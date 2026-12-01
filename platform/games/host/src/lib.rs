@@ -2,6 +2,7 @@
 
 mod wat;
 
+use sha2::{Digest, Sha256};
 use thiserror::Error;
 use wasmi::{
     CompilationMode, Config, Engine, Linker, Memory, Module, Store, StoreLimits,
@@ -20,7 +21,8 @@ const MAX_MEMORY_PAGES: u64 = (MAX_MEMORY_BYTES as u64) / WASM_PAGE_BYTES;
 // pixels every frame from a sine table) uses 4,049,915 fuel units per frame. A limit of
 // 10,000,000 fuel units gives over 2x headroom for a full-screen per-pixel effect while
 // stopping an infinite loop in a few milliseconds.
-const FUEL_PER_FRAME: u64 = 10_000_000;
+pub const FUEL_PER_FRAME: u64 = 10_000_000;
+pub const FRAME_INTERVAL_MS: u64 = 16;
 
 pub const BUTTON_UP: u32 = 1;
 pub const BUTTON_DOWN: u32 = 2;
@@ -166,6 +168,35 @@ impl Game {
         self.last_fuel
     }
 
+    fn screen_at(&self, ptr: i32) -> Result<&[u8], GameError> {
+        if ptr < 0 {
+            return Err(GameError::ScreenOutOfBounds);
+        }
+
+        let offset = ptr as usize;
+        let end = offset
+            .checked_add(SCREEN_BYTES)
+            .ok_or(GameError::ScreenOutOfBounds)?;
+        let data = self.memory.data(&self.store);
+        if end > data.len() {
+            return Err(GameError::ScreenOutOfBounds);
+        }
+
+        Ok(&data[offset..end])
+    }
+
+    /// Reads the current framebuffer without stepping a frame.
+    pub fn current_screen(&mut self) -> Result<&[u8], GameError> {
+        self.store
+            .set_fuel(FUEL_PER_FRAME)
+            .map_err(|_| GameError::ExecutionFailed)?;
+        let ptr = self
+            .game_screen
+            .call(&mut self.store, ())
+            .map_err(|_| GameError::ExecutionFailed)?;
+        self.screen_at(ptr)
+    }
+
     /// One step. `buttons` is the bits above. Runs out of fuel rather than running forever.
     pub fn frame(&mut self, now_ms: u64, buttons: u32) -> Result<&[u8], GameError> {
         self.store
@@ -182,19 +213,113 @@ impl Game {
             .map_err(|_| GameError::ExecutionFailed)?;
         let remaining = self.store.get_fuel().unwrap_or(0);
         self.last_fuel = FUEL_PER_FRAME.saturating_sub(remaining);
-        if ptr < 0 {
-            return Err(GameError::ScreenOutOfBounds);
-        }
-
-        let offset = ptr as usize;
-        let end = offset
-            .checked_add(SCREEN_BYTES)
-            .ok_or(GameError::ScreenOutOfBounds)?;
-        let data = self.memory.data(&self.store);
-        if end > data.len() {
-            return Err(GameError::ScreenOutOfBounds);
-        }
-
-        Ok(&data[offset..end])
+        self.screen_at(ptr)
     }
+}
+
+/// Deterministic daily-challenge seed derived solely from a calendar day index.
+pub fn daily_seed(day: u32) -> u64 {
+    let mut x = (day as u64).wrapping_add(0x9E37_79B9_7F4A_7C15);
+    x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    x ^ (x >> 31)
+}
+
+/// SHA-256 digest of a rendered framebuffer slice.
+pub fn screen_digest(screen: &[u8]) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(screen);
+    hasher.finalize().into()
+}
+
+/// Single recorded input step in a deterministic replay tape.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReplayStep {
+    pub now_ms: u64,
+    pub buttons: u32,
+}
+
+/// Final framebuffer and digest produced by running a deterministic replay.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReplayOutcome {
+    pub digest: [u8; 32],
+    pub framebuffer: Vec<u8>,
+    pub max_frame_fuel: u64,
+}
+
+/// Recorded sequence of inputs for deterministic Wasm game replay.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReplayTape {
+    pub seed: u64,
+    pub steps: Vec<ReplayStep>,
+}
+
+impl ReplayTape {
+    pub fn new(seed: u64) -> Self {
+        Self {
+            seed,
+            steps: Vec::new(),
+        }
+    }
+
+    /// Builds a fixed-timestep tape at `FRAME_INTERVAL_MS` (16 ms) from button bitmasks.
+    pub fn from_inputs(seed: u64, inputs: &[u32]) -> Self {
+        let steps = inputs
+            .iter()
+            .enumerate()
+            .map(|(i, &buttons)| ReplayStep {
+                now_ms: ((i as u64) + 1) * FRAME_INTERVAL_MS,
+                buttons,
+            })
+            .collect();
+        Self { seed, steps }
+    }
+
+    pub fn push(&mut self, now_ms: u64, buttons: u32) {
+        self.steps.push(ReplayStep { now_ms, buttons });
+    }
+
+    fn execute<T>(
+        &self,
+        wasm: &[u8],
+        map_screen: impl FnOnce(&[u8]) -> T,
+    ) -> Result<(T, u64), GameError> {
+        let mut game = Game::load(wasm, self.seed)?;
+        let mut max_frame_fuel = 0u64;
+        let mapped = if let Some((last, head)) = self.steps.split_last() {
+            for step in head {
+                let _ = game.frame(step.now_ms, step.buttons)?;
+                max_frame_fuel = max_frame_fuel.max(game.last_frame_fuel());
+            }
+            let mapped = map_screen(game.frame(last.now_ms, last.buttons)?);
+            max_frame_fuel = max_frame_fuel.max(game.last_frame_fuel());
+            mapped
+        } else {
+            map_screen(game.current_screen()?)
+        };
+        Ok((mapped, max_frame_fuel))
+    }
+
+    /// Executes the tape in a fresh zero-import sandbox and returns the final framebuffer and digest.
+    pub fn run(&self, wasm: &[u8]) -> Result<ReplayOutcome, GameError> {
+        let (framebuffer, max_frame_fuel) = self.execute(wasm, |screen| screen.to_vec())?;
+        let digest = screen_digest(&framebuffer);
+        Ok(ReplayOutcome {
+            digest,
+            framebuffer,
+            max_frame_fuel,
+        })
+    }
+
+    /// Executes the tape in a fresh zero-import sandbox and returns the SHA-256 digest of the final framebuffer.
+    pub fn digest(&self, wasm: &[u8]) -> Result<[u8; 32], GameError> {
+        let (digest, _) = self.execute(wasm, screen_digest)?;
+        Ok(digest)
+    }
+}
+
+/// Replays fixed-timestep (`16` ms) button inputs against `wasm` from `seed`,
+/// enforcing zero imports and returning the SHA-256 digest of the final framebuffer.
+pub fn replay(wasm: &[u8], seed: u64, inputs: &[u32]) -> Result<[u8; 32], GameError> {
+    ReplayTape::from_inputs(seed, inputs).digest(wasm)
 }
