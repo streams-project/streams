@@ -28,7 +28,7 @@ TEST_DIRS = frozenset({"test", "androidTest", "testFixtures", "Tests", "tests"})
 SOURCE_SUFFIXES = frozenset({".kt", ".java", ".swift", ".rs", ".ets", ".ts", ".tsx", ".cpp", ".h"})
 
 SURFACE_FORBIDDEN = (
-    ("ServerAddress declaration", re.compile(r"\b(?:struct|class|fun|fn)\s+ServerAddress\b")),
+    ("ServerAddress declaration", re.compile(r"\b(?:struct|class|fun|fn|function)\s+ServerAddress\b")),
     ("Phone Server composable", re.compile(r"\bfun\s+Server\s*\(")),
     ("Desktop Face::Address", re.compile(r"\bFace::Address\b|\bAsk::Server\b|\bdoor::address\b")),
     ("settings.server usage", re.compile(r'"settings\.server"')),
@@ -45,6 +45,7 @@ HOST_FILES = (
     "apps/android/core/src/main/kotlin/streams/core/Host.kt",
     "apps/apple/Sources/CoreHost/Host.swift",
     "apps/harmony/core/Host.ets",
+    "apps/roku/src/host.ts",
 )
 
 ANDROID_NSC = "apps/android/app/src/main/res/xml/network_security_config.xml"
@@ -56,11 +57,13 @@ APPLE_PLISTS = (
 DOOR_SURFACES = (
     ("apps/web/src/surfaces/door.rs", ("accounts_required", "address::HOME")),
     ("apps/desktop/src/surfaces/door.rs", ("accounts_required", "address::HOME")),
+    ("apps/roku/src/door.ts", ("accounts_required", "ADDRESS.HOME")),
     ("apps/xbox/surfaces/remote/door.cpp", ("accounts_required", "Opening::Home")),
     ("apps/android/surfaces/phone/src/main/kotlin/streams/phone/door/Doors.kt", ("accountsRequired", "Address.HOME")),
     ("apps/android/surfaces/tv/src/main/kotlin/streams/tv/door/Door.kt", ("accountsRequired", "Address.HOME")),
     ("apps/apple/Sources/SurfacesPhone/door/Door.swift", ("accountsRequired", "Address.home")),
     ("apps/apple/Sources/SurfacesTV/door/Door.swift", ("accountsRequired", "Address.home")),
+    ("apps/harmony/surfaces/touch/Door.ets", ("accountsRequired", "ADDRESS.HOME")),
 )
 
 LAUNCHER_MAIN = "launcher/src/main.rs"
@@ -147,11 +150,58 @@ def check_apple_plist_text(rel: str, text: str) -> list[str]:
     return found
 
 
+def _strip_comments_and_tests(rel: str, text: str) -> str:
+    """Strip comments while preserving string literals, plus trailing Rust #[cfg(test)] blocks."""
+    quotes = ('"', "'", "`") if rel.endswith((".ts", ".tsx", ".ets", ".js")) else ('"',)
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    in_quote: str | None = None
+    while i < n:
+        ch = text[i]
+        if in_quote is not None:
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(text[i + 1])
+                i += 2
+                continue
+            if ch == in_quote:
+                in_quote = None
+            i += 1
+            continue
+        if ch in quotes:
+            in_quote = ch
+            out.append(ch)
+            i += 1
+            continue
+        if ch == "/" and i + 1 < n and text[i + 1] == "/":
+            while i < n and text[i] != "\n":
+                i += 1
+            continue
+        if ch == "/" and i + 1 < n and text[i + 1] == "*":
+            i += 2
+            while i + 1 < n and not (text[i] == "*" and text[i + 1] == "/"):
+                if text[i] == "\n":
+                    out.append("\n")
+                i += 1
+            i += 2
+            continue
+        out.append(ch)
+        i += 1
+    code = "".join(out)
+    if rel.endswith(".rs"):
+        cfg_test = re.search(r"^\s*#\[cfg\(test\)\]", code, re.MULTILINE)
+        if cfg_test:
+            code = code[: cfg_test.start()]
+    return code
+
+
 def check_door_text(rel: str, text: str, tokens: tuple[str, ...]) -> list[str]:
+    code = _strip_comments_and_tests(rel, text)
     return [
         f"{rel}: door does not reference {token!r} (accounts_required handling missing)"
         for token in tokens
-        if token not in text
+        if token not in code
     ]
 
 
