@@ -120,7 +120,8 @@ def main() -> int:
         print(f"{path} holds no ids")
         return 1
 
-    tests = test_functions(here / "crates")
+    # The tests that need a real database live beside the server, and their names claim ids too.
+    tests = test_functions(here / "crates") + test_functions(here.parent / "tests" / "wired")
     if not tests:
         print("no tests found: this check would pass for the wrong reason")
         return 1

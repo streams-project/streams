@@ -1,6 +1,6 @@
 //! The account store on Postgres. Queries use the run time API: compile time checked queries need
 //! a live database to prepare, and none is available where this was written. The tests in
-//! `tests/postgres.rs` run these queries and need a real database (`TEST_DATABASE_URL`).
+//! `tests/wired/tests/accounts_on_a_real_database.rs` run these queries on a real database.
 
 use async_trait::async_trait;
 use sqlx::postgres::{PgPool, PgRow};
@@ -681,7 +681,7 @@ impl AccountStore for PgStore {
     ) -> StoreResult<()> {
         let mut tx = self.pool.begin().await.map_err(fail)?;
         sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::text, 0))")
-            .bind(to.0.to_string())
+            .bind(to.0)
             .execute(&mut *tx)
             .await
             .map_err(fail)?;

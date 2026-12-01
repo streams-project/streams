@@ -38,7 +38,7 @@ cross project plan keep id lists of their own that reuse the ledger's letters, s
 one of those rows writes it under its own namespace: `tmt13_...` for threat T13, `fmg5_...` for gate
 G5.
 
-Tests marked `#[ignore]` need a real Postgres in `TEST_DATABASE_URL`, with the chain in
-`migrations/` applied.
+Tests that need a real database are in `../tests/wired`. They start a pinned Postgres of their own,
+downloading it the first time, and apply the chain in `migrations/` to a new database.
 
 Licensed under either of MIT or Apache 2.0, at your option.

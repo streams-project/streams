@@ -1,5 +1,5 @@
 //! Rules both stores must answer alike. Each body is written once here and run twice: against the
-//! memory store in `stores.rs`, and against a real Postgres in `postgres.rs` where one is set. The
+//! memory store in `stores.rs`, and against a real Postgres in `tests/wired/tests/accounts_on_a_real_database.rs`. The
 //! defects these cover were all cases of the two stores differing, so a rule proved on one store
 //! only was not proved at all.
 
@@ -26,9 +26,9 @@ pub struct Both<'a> {
 ///
 /// # Panics
 /// When the store refuses, which is a failure of the test.
-pub async fn make_account(store: &Arc<dyn AccountStore>, email: &str) -> AccountId {
+pub async fn make_account(store: &Arc<dyn AccountStore>, id: AccountId, email: &str) -> AccountId {
     let account = NewAccount {
-        id: AccountId::new(),
+        id,
         email: email.to_owned(),
         first_name: String::from("Ada"),
         last_name: String::from("Lace"),
@@ -349,7 +349,11 @@ pub async fn s57_a_session_of_another_account_is_not_theirs_to_remove(both: &Bot
 ///
 /// # Panics
 /// When the store refuses, or anything of the account is still there.
-pub async fn s55_deleting_an_account_leaves_nothing_of_it(both: &Both<'_>) {
+pub async fn s55_deleting_an_account_leaves_nothing_of_it(
+    both: &Both<'_>,
+    // What the sign in side removes first. The memory store needs nothing here.
+    sign_in_removed: impl std::future::Future<Output = ()>,
+) {
     let profiles = both
         .store
         .profiles_of(both.one)
@@ -386,7 +390,7 @@ pub async fn s55_deleting_an_account_leaves_nothing_of_it(both: &Both<'_>) {
         device_hash: hash_token(&format!("waiting-{}", SessionId::new())),
         user_code: SessionId::new().to_string().chars().take(8).collect(),
         device_name: String::from("tv"),
-        account: Some(both.one),
+        account: None,
         denied: false,
         last_poll_ms: None,
         expires_ms: NOW_MS + 900_000,
@@ -395,7 +399,15 @@ pub async fn s55_deleting_an_account_leaves_nothing_of_it(both: &Both<'_>) {
         .insert_device_code(&waiting)
         .await
         .expect("a waiting sign in");
+    // As the server does it: a code waits with no account, and approving it gives it one.
+    assert!(
+        both.store
+            .approve_device_code(&waiting.device_hash, both.one)
+            .await
+            .expect("an approval")
+    );
 
+    sign_in_removed.await;
     both.store
         .delete_account(both.one)
         .await

@@ -1,6 +1,6 @@
 //! The forward chain, checked without a database: it parses, it only goes forward, no rule hides in
 //! the database, and every table and column the stores name exists. Applying it to a real Postgres
-//! needs `TEST_DATABASE_URL`; see `server-accounts/tests/postgres.rs`.
+//! is done by `tests/wired/tests/database`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};

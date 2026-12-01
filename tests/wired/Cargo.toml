@@ -18,6 +18,9 @@ reqwest = { workspace = true }
 async-trait = { workspace = true }
 bcrypt = { workspace = true }
 server-accounts = { workspace = true }
+server-library = { workspace = true }
+server-play = { workspace = true }
+uuid = { workspace = true }
 sqlx = { workspace = true }
 serde_json = { version = "1", features = ["std"] }
 server-catalog = { workspace = true, features = ["sample"] }

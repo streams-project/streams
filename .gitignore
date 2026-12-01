@@ -23,3 +23,7 @@ __pycache__/
 
 # Worktrees a helper opens inside the repository, so a wide add cannot swallow one as a submodule.
 .claude/worktrees/
+
+# Private working notes stay on this machine.
+/.notes/
+/.tmp/

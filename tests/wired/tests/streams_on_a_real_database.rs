@@ -2,15 +2,9 @@
 //!
 //! These are the tests the in-memory ones cannot stand in for: that the SQL is valid, that two
 //! servers sharing a database share the count, and that two of them claiming at the same moment
-//! cannot both be let in. They need a database, so they are `#[ignore]`d, the way `./check`
-//! expects of a test that cannot run on a machine with nothing behind it.
-//!
-//! Run them against a database with the chain of `server/migrations` applied:
-//!
-//! ```text
-//! DATABASE_URL=postgres://user@127.0.0.1:5432/db cargo test -p server-play --test streams_pg \
-//!     -- --ignored
-//! ```
+//! cannot both be let in.
+
+mod database;
 
 use std::sync::Arc;
 
@@ -84,24 +78,10 @@ impl World {
     }
 }
 
-/// Two pools on the same database: one per server, as a deployment behind a load balancer has.
-async fn two_servers() -> Option<(PgPool, PgPool)> {
-    let url = std::env::var("DATABASE_URL").ok()?;
-    let first = PgPool::connect(&url)
-        .await
-        .expect("the first server's pool");
-    let second = PgPool::connect(&url)
-        .await
-        .expect("the second server's pool");
-    Some((first, second))
-}
-
 #[tokio::test]
-#[ignore = "needs a database with server/migrations applied"]
 async fn the_count_is_shared_between_two_servers() {
-    let Some((first, second)) = two_servers().await else {
-        return;
-    };
+    let db = database::fresh().await;
+    let (first, second) = (db.pool.clone(), db.another_pool().await);
     let world = world(&first, 3).await;
     let one = PgStreamStore::new(first);
     let two = PgStreamStore::new(second);
@@ -117,11 +97,9 @@ async fn the_count_is_shared_between_two_servers() {
 }
 
 #[tokio::test]
-#[ignore = "needs a database with server/migrations applied"]
 async fn a_stream_that_stopped_beating_stops_counting() {
-    let Some((first, second)) = two_servers().await else {
-        return;
-    };
+    let db = database::fresh().await;
+    let (first, second) = (db.pool.clone(), db.another_pool().await);
     let world = world(&first, 3).await;
     let one = PgStreamStore::new(first.clone());
     let two = PgStreamStore::new(second);
@@ -155,11 +133,9 @@ async fn a_stream_that_stopped_beating_stops_counting() {
 }
 
 #[tokio::test]
-#[ignore = "needs a database with server/migrations applied"]
 async fn a_beat_keeps_a_slot_and_a_release_frees_it() {
-    let Some((first, second)) = two_servers().await else {
-        return;
-    };
+    let db = database::fresh().await;
+    let (first, second) = (db.pool.clone(), db.another_pool().await);
     let world = world(&first, 2).await;
     let one = PgStreamStore::new(first.clone());
     let two = PgStreamStore::new(second);
@@ -186,11 +162,9 @@ async fn a_beat_keeps_a_slot_and_a_release_frees_it() {
 }
 
 #[tokio::test]
-#[ignore = "needs a database with server/migrations applied"]
 async fn eight_claims_at_once_on_two_servers_let_two_through() {
-    let Some((first, second)) = two_servers().await else {
-        return;
-    };
+    let db = database::fresh().await;
+    let (first, second) = (db.pool.clone(), db.another_pool().await);
     let world = Arc::new(world(&first, 8).await);
     let one = Arc::new(PgStreamStore::new(first));
     let two = Arc::new(PgStreamStore::new(second));

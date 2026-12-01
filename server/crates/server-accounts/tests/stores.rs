@@ -11,8 +11,8 @@ use server_accounts::{AccountId, AccountStore, MemoryStore};
 /// A memory store with two accounts, as every body here needs.
 async fn both() -> (Arc<dyn AccountStore>, AccountId, AccountId) {
     let store: Arc<dyn AccountStore> = Arc::new(MemoryStore::new());
-    let one = make_account(&store, "one@example.test").await;
-    let two = make_account(&store, "two@example.test").await;
+    let one = make_account(&store, AccountId::new(), "one@example.test").await;
+    let two = make_account(&store, AccountId::new(), "two@example.test").await;
     (store, one, two)
 }
 
@@ -103,7 +103,7 @@ async fn s55_deleting_an_account_leaves_nothing_of_it() {
         one,
         two,
     };
-    conformance::s55_deleting_an_account_leaves_nothing_of_it(&both).await;
+    conformance::s55_deleting_an_account_leaves_nothing_of_it(&both, async {}).await;
 }
 
 #[tokio::test]

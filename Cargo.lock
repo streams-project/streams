@@ -4980,8 +4980,11 @@ dependencies = [
  "serde_json",
  "server-accounts",
  "server-catalog",
+ "server-library",
+ "server-play",
  "sqlx",
  "tokio",
+ "uuid",
 ]
 
 [[package]]

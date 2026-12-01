@@ -1,6 +1,6 @@
 //! The library on Postgres. Queries use the run time API, as `server-accounts` does: compile time
 //! checks need a live database to prepare, and none is available where this was written. The
-//! tests in `tests/postgres.rs` run these queries and need a real database.
+//! tests in `tests/wired/tests/library_on_a_real_database.rs` run these queries on a real database.
 
 use async_trait::async_trait;
 use contract::command::{Change, FeedbackEvent, Outcome, SettingKey};

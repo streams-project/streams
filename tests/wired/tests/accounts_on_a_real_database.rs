@@ -1,12 +1,11 @@
-//! Needs a real database: set `TEST_DATABASE_URL` and run with `--ignored`. The database needs an
-//! `auth.users` table with an `id uuid` column and the chain in `migrations/` applied.
+//! The account store against a real Postgres, migrated from nothing.
 //!
 //! The bodies in `conformance` are the ones that must answer the same here as on the memory store,
-//! and `stores.rs` runs the very same bodies there. Everything in this file waits for a database,
-//! so a rule proved only here is not proved on any machine without one: `tests/wired` is where
-//! these belong, and the handoff for that move names them.
+//! and `server-accounts/tests/stores.rs` runs the very same bodies there.
 
+#[path = "../../../server/crates/server-accounts/tests/conformance/mod.rs"]
 mod conformance;
+mod database;
 
 use std::sync::Arc;
 
@@ -18,9 +17,7 @@ use server_accounts::{
     ManualClock, NewAccount, PgStore, ProfileKind, StepUpMethod,
 };
 
-async fn door() -> (Door, AccountId) {
-    let url = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL");
-    let pool = sqlx::PgPool::connect(&url).await.expect("connect");
+async fn door(pool: &sqlx::PgPool) -> (Door, AccountId) {
     let account = NewAccount {
         id: AccountId::new(),
         email: "pg@example.test".into(),
@@ -29,33 +26,27 @@ async fn door() -> (Door, AccountId) {
     };
     sqlx::query("insert into auth.users (id) values ($1)")
         .bind(account.id.0)
-        .execute(&pool)
+        .execute(pool)
         .await
         .expect("auth row");
-    let store: Arc<dyn AccountStore> = Arc::new(PgStore::new(pool));
+    let store: Arc<dyn AccountStore> = Arc::new(PgStore::new(pool.clone()));
     let door = Door::new(store, Arc::new(ManualClock::new(1_000_000)), DEFAULT_LIMITS);
     door.create_account(&account).await.expect("account");
     (door, account.id)
 }
 
-async fn pool() -> sqlx::PgPool {
-    let url = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL");
-    sqlx::PgPool::connect(&url).await.expect("connect")
-}
-
-/// A store on a real database, with two accounts whose `auth.users` rows are there.
-async fn both() -> (Arc<dyn AccountStore>, AccountId, AccountId) {
-    let pool = pool().await;
+/// A store on the test's database, with two accounts whose `auth.users` rows are there.
+async fn both(pool: &sqlx::PgPool) -> (Arc<dyn AccountStore>, AccountId, AccountId) {
     let store: Arc<dyn AccountStore> = Arc::new(PgStore::new(pool.clone()));
     let mut made = Vec::new();
     for _ in 0..2 {
         let id = AccountId::new();
         sqlx::query("insert into auth.users (id) values ($1)")
             .bind(id.0)
-            .execute(&pool)
+            .execute(pool)
             .await
             .expect("auth row");
-        made.push(make_account(&store, &format!("{id}@example.test")).await);
+        made.push(make_account(&store, id, &format!("{id}@example.test")).await);
     }
     (store, made[0], made[1])
 }
@@ -74,9 +65,9 @@ impl CodePost for Letterbox {
 
 // Two tasks really run at once only on a runtime with more than one thread.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs a real Postgres in TEST_DATABASE_URL"]
 async fn tmt13_one_right_code_signs_in_once_however_many_ask_at_once() {
-    let pool = pool().await;
+    let db = database::fresh().await;
+    let pool = db.pool.clone();
     let post = Arc::new(Letterbox::default());
     let auth = BuiltInAuth::new(pool, post.clone());
     let email = format!("{}@example.test", AccountId::new());
@@ -107,9 +98,9 @@ async fn tmt13_one_right_code_signs_in_once_however_many_ask_at_once() {
 }
 
 #[tokio::test]
-#[ignore = "needs a real Postgres in TEST_DATABASE_URL"]
 async fn tmt1_a_token_write_that_lost_the_race_changes_nothing() {
-    let (store, one, two) = both().await;
+    let db = database::fresh().await;
+    let (store, one, two) = both(&db.pool).await;
     let both = Both {
         store: &store,
         one,
@@ -119,9 +110,9 @@ async fn tmt1_a_token_write_that_lost_the_race_changes_nothing() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs a real Postgres in TEST_DATABASE_URL"]
 async fn n11_an_approved_device_code_is_taken_once() {
-    let (store, one, two) = both().await;
+    let db = database::fresh().await;
+    let (store, one, two) = both(&db.pool).await;
     let both = Both {
         store: &store,
         one,
@@ -131,9 +122,9 @@ async fn n11_an_approved_device_code_is_taken_once() {
 }
 
 #[tokio::test]
-#[ignore = "needs a real Postgres in TEST_DATABASE_URL"]
 async fn tmp8_a_moved_profile_leaves_its_pin_and_kids_flag_behind() {
-    let (store, one, two) = both().await;
+    let db = database::fresh().await;
+    let (store, one, two) = both(&db.pool).await;
     let both = Both {
         store: &store,
         one,
@@ -143,9 +134,9 @@ async fn tmp8_a_moved_profile_leaves_its_pin_and_kids_flag_behind() {
 }
 
 #[tokio::test]
-#[ignore = "needs a real Postgres in TEST_DATABASE_URL"]
 async fn tmp8_a_refused_move_changes_nothing() {
-    let (store, one, two) = both().await;
+    let db = database::fresh().await;
+    let (store, one, two) = both(&db.pool).await;
     let both = Both {
         store: &store,
         one,
@@ -155,9 +146,9 @@ async fn tmp8_a_refused_move_changes_nothing() {
 }
 
 #[tokio::test]
-#[ignore = "needs a real Postgres in TEST_DATABASE_URL"]
 async fn tmt2_only_the_session_that_is_kept_survives() {
-    let (store, one, two) = both().await;
+    let db = database::fresh().await;
+    let (store, one, two) = both(&db.pool).await;
     let both = Both {
         store: &store,
         one,
@@ -167,9 +158,9 @@ async fn tmt2_only_the_session_that_is_kept_survives() {
 }
 
 #[tokio::test]
-#[ignore = "needs a real Postgres in TEST_DATABASE_URL"]
 async fn s57_a_session_of_another_account_is_not_theirs_to_remove() {
-    let (store, one, two) = both().await;
+    let db = database::fresh().await;
+    let (store, one, two) = both(&db.pool).await;
     let both = Both {
         store: &store,
         one,
@@ -179,9 +170,9 @@ async fn s57_a_session_of_another_account_is_not_theirs_to_remove() {
 }
 
 #[tokio::test]
-#[ignore = "needs a real Postgres in TEST_DATABASE_URL"]
 async fn s39_a_picture_name_at_the_limit_is_kept() {
-    let (store, one, two) = both().await;
+    let db = database::fresh().await;
+    let (store, one, two) = both(&db.pool).await;
     let both = Both {
         store: &store,
         one,
@@ -191,9 +182,9 @@ async fn s39_a_picture_name_at_the_limit_is_kept() {
 }
 
 #[tokio::test]
-#[ignore = "needs a real Postgres in TEST_DATABASE_URL"]
 async fn s38_parallel_inserts_cannot_pass_the_limit() {
-    let (door, account) = door().await;
+    let db = database::fresh().await;
+    let (door, account) = door(&db.pool).await;
     let (_, tokens) = door
         .open_session(account, "pg", StepUpMethod::Password)
         .await
@@ -213,9 +204,9 @@ async fn s38_parallel_inserts_cannot_pass_the_limit() {
 }
 
 #[tokio::test]
-#[ignore = "needs a real Postgres in TEST_DATABASE_URL"]
 async fn h60_tmp2_deleting_the_active_profile_clears_the_session_row() {
-    let (door, account) = door().await;
+    let db = database::fresh().await;
+    let (door, account) = door(&db.pool).await;
     let (_, tokens) = door
         .open_session(account, "pg", StepUpMethod::Password)
         .await
@@ -237,21 +228,26 @@ async fn h60_tmp2_deleting_the_active_profile_clears_the_session_row() {
 }
 
 #[tokio::test]
-#[ignore = "needs a real Postgres in TEST_DATABASE_URL"]
 async fn s55_deleting_an_account_leaves_nothing_of_it() {
-    let (store, one, two) = both().await;
+    let db = database::fresh().await;
+    let (store, one, two) = both(&db.pool).await;
     let both = Both {
         store: &store,
         one,
         two,
     };
-    conformance::s55_deleting_an_account_leaves_nothing_of_it(&both).await;
+    // The real order: the sign in row goes first and the foreign keys carry the rest away.
+    let auth = BuiltInAuth::new(db.pool.clone(), Arc::new(Letterbox::default()));
+    conformance::s55_deleting_an_account_leaves_nothing_of_it(&both, async {
+        auth.delete(one).await.expect("the sign in row goes");
+    })
+    .await;
 }
 
 #[tokio::test]
-#[ignore = "needs a real Postgres in TEST_DATABASE_URL"]
 async fn s51_the_prune_keeps_the_retention_it_is_given() {
-    let (store, one, two) = both().await;
+    let db = database::fresh().await;
+    let (store, one, two) = both(&db.pool).await;
     let both = Both {
         store: &store,
         one,
