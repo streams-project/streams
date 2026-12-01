@@ -288,6 +288,82 @@ int main(int count, char **args) {
            "and OK skips the intro to the fixture's seek_to_ms");
     }
 
+    // ----------------------------- Help, Settings, and Gate fixtures into surface state types
+    {
+        const contract::HelpHome helpHome =
+                contract::HelpHome::read(contract::Json::parse(slurp(folder + "HelpHome.basic.json")));
+        const streams::help::Home home = streams::reading::helpHomeOf(helpHome);
+        ok(home.topics.size() == helpHome.topics.size() &&
+               home.policies.size() == helpHome.policies.size(),
+           "HelpHome.basic.json flattens topics and policies into help::Home");
+
+        const contract::HelpArticle helpArt = contract::HelpArticle::read(
+                contract::Json::parse(slurp(folder + "HelpArticle.basic.json")));
+        const streams::help::Document doc = streams::reading::helpArticleOf(helpArt);
+        ok(doc.title == helpArt.title && !doc.sections.empty(),
+           "HelpArticle.basic.json flattens sections into help::Document");
+
+        const contract::HelpPolicy helpPol = contract::HelpPolicy::read(
+                contract::Json::parse(slurp(folder + "HelpPolicy.basic.json")));
+        const streams::help::Document polDoc = streams::reading::helpPolicyOf(helpPol);
+        ok(polDoc.title == helpPol.title,
+           "HelpPolicy.basic.json flattens policy sections into help::Document");
+
+        const contract::LanguageList langList = contract::LanguageList::read(
+                contract::Json::parse(slurp(folder + "LanguageList.basic.json")));
+        const auto langs = streams::reading::languagesOf(langList.languages);
+        ok(langs.size() == langList.languages.size(),
+           "LanguageList.basic.json flattens languages into settings::Language");
+
+        const contract::DeviceList devList = contract::DeviceList::read(
+                contract::Json::parse(slurp(folder + "DeviceList.basic.json")));
+        const auto devs = streams::reading::devicesOf(devList.devices);
+        ok(devs.size() == devList.devices.size(),
+           "DeviceList.basic.json flattens devices into settings::Device");
+
+        const contract::Account acct =
+                contract::Account::read(contract::Json::parse(slurp(folder + "Account.basic.json")));
+        const streams::settings::AccountInfo info = streams::reading::accountOf(acct);
+        ok(info.email == acct.email,
+           "Account.basic.json flattens email into settings::AccountInfo");
+
+        const contract::ProfileSettings profSet = contract::ProfileSettings::read(
+                contract::Json::parse(slurp(folder + "ProfileSettings.basic.json")));
+        const streams::settings::Preferences prefs = streams::reading::preferencesOf(profSet);
+        const std::string expectedColor =
+                profSet.subtitle_style.has_value() && profSet.subtitle_style->count("color")
+                        ? profSet.subtitle_style->at("color")
+                        : std::string("#ffffff");
+        ok(prefs.autoplay_next == profSet.autoplay_next && prefs.sub_color == expectedColor,
+           "ProfileSettings.basic.json flattens preferences into settings::Preferences");
+
+        const contract::AvatarSets sets = contract::AvatarSets::read(
+                contract::Json::parse(slurp(folder + "AvatarSets.basic.json")));
+        const auto avatarRows = streams::reading::avatarSetsOf(sets);
+        ok(avatarRows.size() == sets.sets.size(),
+           "AvatarSets.basic.json flattens sets into gate::AvatarRow");
+
+        const contract::Profile prof =
+                contract::Profile::read(contract::Json::parse(slurp(folder + "Profile.main.json")));
+        const streams::gate::Person person =
+                streams::reading::personOf(prof, "https://stream.invalid");
+        ok(person.id == prof.id && person.name == prof.name && person.main == prof.main,
+           "Profile.main.json flattens into gate::Person");
+
+        const contract::Notifications notif = contract::Notifications::read(
+                contract::Json::parse(slurp(folder + "Notifications.basic.json")));
+        const streams::notifications::Notices notices = streams::reading::notificationsOf(notif);
+        ok(notices.size() == 1 && notices.items[0].kind == "notification.coming" &&
+               notices.items[0].key == "movie:1001" && !notices.more,
+           "Notifications.basic.json flattens into notifications::Notices with kind key");
+
+        const contract::Suggestions sugg = contract::Suggestions::read(
+                contract::Json::parse(slurp(folder + "Suggestions.basic.json")));
+        const auto suggItems = streams::reading::suggestionsOf(sugg);
+        ok(suggItems.size() == 2 && suggItems[0] == "sample" && suggItems[1] == "sample film",
+           "Suggestions.basic.json flattens non-blank search suggestions");
+    }
+
     if (failures > 0) {
         std::printf("%d of %d failed\n", failures, checks);
         return 1;

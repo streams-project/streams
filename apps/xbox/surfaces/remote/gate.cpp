@@ -3,6 +3,62 @@
 #include <algorithm>
 
 namespace streams::gate {
+namespace {
+
+std::string trimmed(const std::string &text) {
+    std::size_t from = 0;
+    while (from < text.size() && text[from] == ' ') {
+        from += 1;
+    }
+    std::size_t to = text.size();
+    while (to > from && text[to - 1] == ' ') {
+        to -= 1;
+    }
+    return text.substr(from, to - from);
+}
+
+int codePointCount(const std::string &text) {
+    int count = 0;
+    for (unsigned char ch : text) {
+        if ((ch & 0xC0u) != 0x80u) {
+            count += 1;
+        }
+    }
+    return count;
+}
+
+std::string takeCodePoints(const std::string &text, int max_points) {
+    if (max_points <= 0) {
+        return std::string();
+    }
+    int count = 0;
+    std::size_t at = 0;
+    while (at < text.size()) {
+        if ((static_cast<unsigned char>(text[at]) & 0xC0u) != 0x80u) {
+            if (count == max_points) {
+                break;
+            }
+            count += 1;
+        }
+        at += 1;
+    }
+    return text.substr(0, at);
+}
+
+std::string fillAge(const std::string &pattern, const std::string &age) {
+    const std::string token = "{age}";
+    std::string out = pattern;
+    std::size_t at = 0;
+    while ((at = out.find(token, at)) != std::string::npos) {
+        out.replace(at, token.size(), age);
+        at += age.size();
+    }
+    return out;
+}
+
+} // namespace
+
+// ------------------------------------------------------------------------------- Pin
 
 Pin::Pin(int digits) : digits_(static_cast<std::size_t>(std::max(digits, 1)), 0) {}
 
@@ -71,9 +127,661 @@ Did Pin::press(Word word) {
     }
 }
 
-Gate::Gate(const std::vector<Person> &people, int profiles_max, int pin_digits, bool from_inside)
-    : people_(people), profiles_max_(profiles_max), pin_digits_(std::max(pin_digits, 1)),
-      from_inside_(from_inside), pin_panel_(std::max(pin_digits, 1)) {}
+// ------------------------------------------------------------------------------- PictureRows
+
+std::vector<AvatarRow> avatarRowsOf(const std::vector<AvatarRow> &sets,
+                                    const std::string &history_label,
+                                    const std::string &worn_avatar_path) {
+    if (worn_avatar_path.empty() || worn_avatar_path[0] != '/') {
+        return sets;
+    }
+    std::vector<AvatarRow> out;
+    out.reserve(sets.size() + 1);
+    if (!sets.empty()) {
+        out.push_back(sets[0]);
+    }
+    out.push_back(AvatarRow{history_label, {worn_avatar_path}});
+    for (std::size_t index = 1; index < sets.size(); ++index) {
+        out.push_back(sets[index]);
+    }
+    return out;
+}
+
+void PictureFocus::reset() {
+    row_ = 0;
+    columns_.clear();
+}
+
+int PictureFocus::column(int of_row) const {
+    const auto found = columns_.find(of_row);
+    return found == columns_.end() ? 0 : found->second;
+}
+
+std::string PictureFocus::chosen(const std::vector<AvatarRow> &rows) const {
+    if (row_ < 0 || static_cast<std::size_t>(row_) >= rows.size()) {
+        return std::string();
+    }
+    const std::vector<std::string> &pics = rows[static_cast<std::size_t>(row_)].pictures;
+    const int col = column(row_);
+    if (col < 0 || static_cast<std::size_t>(col) >= pics.size()) {
+        return std::string();
+    }
+    return pics[static_cast<std::size_t>(col)];
+}
+
+Did PictureFocus::press(Word word, const std::vector<AvatarRow> &rows) {
+    if (rows.empty()) {
+        return Did::Nothing;
+    }
+    const int col = column(row_);
+    switch (word) {
+        case Word::Up:
+            if (row_ > 0) {
+                row_ -= 1;
+                return Did::Moved;
+            }
+            return Did::Nothing;
+        case Word::Down:
+            if (row_ + 1 < static_cast<int>(rows.size())) {
+                row_ += 1;
+                return Did::Moved;
+            }
+            return Did::Nothing;
+        case Word::Left:
+            if (col > 0) {
+                columns_[row_] = col - 1;
+                return Did::Moved;
+            }
+            return Did::Nothing;
+        case Word::Right:
+            if (row_ >= 0 && static_cast<std::size_t>(row_) < rows.size() &&
+                col + 1 < static_cast<int>(rows[static_cast<std::size_t>(row_)].pictures.size())) {
+                columns_[row_] = col + 1;
+                return Did::Moved;
+            }
+            return Did::Nothing;
+        default:
+            return Did::Nothing;
+    }
+}
+
+// ------------------------------------------------------------------------------- EditLock
+
+EditLock::EditLock(const Person &person, int pin_digits)
+    : person_(person), pin_digits_(std::max(pin_digits, 1)) {
+    beginDigits();
+}
+
+void EditLock::beginDigits() {
+    digits_.assign(static_cast<std::size_t>(pin_digits_), 0);
+    at_ = 0;
+}
+
+int EditLock::digit(int index) const {
+    if (index < 0 || static_cast<std::size_t>(index) >= digits_.size()) {
+        return -1;
+    }
+    return digits_[static_cast<std::size_t>(index)];
+}
+
+std::string EditLock::pinValue() const {
+    std::string out;
+    out.reserve(digits_.size());
+    for (int d : digits_) {
+        out.push_back(static_cast<char>('0' + d));
+    }
+    return out;
+}
+
+std::string EditLock::bullets() const {
+    const int count = codePointCount(keys_.text());
+    std::string out;
+    out.reserve(static_cast<std::size_t>(count) * 3);
+    for (int i = 0; i < count; ++i) {
+        out += "\xE2\x80\xA2";
+    }
+    return out;
+}
+
+void EditLock::forget() {
+    password_.clear();
+    first_pin_.clear();
+    new_pin_.clear();
+}
+
+Did EditLock::press(Word word) {
+    if (step_ == LockStep::Password) {
+        password_.clear();
+        if (busy_) {
+            return word == Word::Back ? Did::Went : Did::Nothing;
+        }
+        const streams::keys::Did did = keys_.press(word);
+        switch (did) {
+            case streams::keys::Did::Above:
+            case streams::keys::Did::Nothing:
+                return Did::Nothing;
+            case streams::keys::Did::Went:
+                keys_.hold(std::string());
+                forget();
+                return Did::Went;
+            case streams::keys::Did::Done: {
+                const std::string chosen = keys_.text();
+                keys_.hold(std::string());
+                if (chosen.empty()) {
+                    refused_ = true;
+                    return Did::Moved;
+                }
+                password_ = chosen;
+                busy_ = true;
+                return Did::ConfirmPassword;
+            }
+            case streams::keys::Did::Moved:
+            case streams::keys::Did::Typed:
+            case streams::keys::Did::Turned:
+                return Did::Moved;
+        }
+        return Did::Nothing;
+    }
+
+    // `LockStep::First` / `LockStep::Second`: `LockSteps.kt:146-173`.
+    // Notice `Left` stops at digit 0 here (unlike `PinPanel` where `Left` at 0 leaves).
+    const int count = static_cast<int>(digits_.size());
+    switch (word) {
+        case Word::Left:
+            if (at_ > 0) {
+                at_ -= 1;
+                return Did::Moved;
+            }
+            return Did::Nothing;
+        case Word::Right:
+            if (at_ < count - 1) {
+                at_ += 1;
+                return Did::Moved;
+            }
+            return Did::Nothing;
+        case Word::Up:
+            digits_[static_cast<std::size_t>(at_)] =
+                (digits_[static_cast<std::size_t>(at_)] + 1) % 10;
+            mismatch_ = false;
+            return Did::Moved;
+        case Word::Down:
+            digits_[static_cast<std::size_t>(at_)] =
+                (digits_[static_cast<std::size_t>(at_)] + 9) % 10;
+            mismatch_ = false;
+            return Did::Moved;
+        case Word::Ok: {
+            if (busy_) {
+                return Did::Nothing;
+            }
+            const std::string entered = pinValue();
+            if (step_ == LockStep::First) {
+                first_pin_ = entered;
+                mismatch_ = false;
+                step_ = LockStep::Second;
+                beginDigits();
+                return Did::Moved;
+            }
+            if (entered != first_pin_) {
+                first_pin_.clear();
+                mismatch_ = true;
+                step_ = LockStep::First;
+                beginDigits();
+                return Did::Moved;
+            }
+            busy_ = true;
+            clearing_pin_ = false;
+            new_pin_ = entered;
+            return Did::SavePin;
+        }
+        case Word::Back:
+            forget();
+            return Did::Went;
+    }
+    return Did::Nothing;
+}
+
+Did EditLock::passwordConfirmed(bool ok) {
+    busy_ = false;
+    password_.clear();
+    if (!ok) {
+        refused_ = true;
+        return Did::Moved;
+    }
+    if (person_.has_pin) {
+        busy_ = true;
+        clearing_pin_ = true;
+        new_pin_.clear();
+        return Did::SavePin;
+    }
+    refused_ = false;
+    step_ = LockStep::First;
+    beginDigits();
+    return Did::Moved;
+}
+
+Did EditLock::pinSaved(bool ok) {
+    busy_ = false;
+    if (!ok) {
+        refused_ = true;
+        return Did::Moved;
+    }
+    person_.has_pin = !clearing_pin_;
+    forget();
+    return Did::Edit;
+}
+
+// ------------------------------------------------------------------------------- AddProfile
+
+AddProfile::AddProfile(int name_max) : name_max_(std::max(name_max, 1)) {}
+
+std::string AddProfile::previewName() const {
+    const std::string clean = trimmed(keys_.text());
+    return clean.empty() ? std::string("+") : keys_.text();
+}
+
+bool AddProfile::previewKids() const { return step_ == AddStep::Kids && kids_at_ == 1; }
+
+Did AddProfile::press(Word word) {
+    if (step_ == AddStep::Name) {
+        const streams::keys::Did did = keys_.press(word);
+        if (codePointCount(keys_.text()) > name_max_) {
+            keys_.hold(takeCodePoints(keys_.text(), name_max_));
+        }
+        switch (did) {
+            case streams::keys::Did::Above:
+            case streams::keys::Did::Nothing:
+                return Did::Nothing;
+            case streams::keys::Did::Went:
+                return Did::Went;
+            case streams::keys::Did::Done: {
+                const std::string clean = trimmed(keys_.text());
+                if (clean.empty()) {
+                    refused_ = true;
+                    return Did::Moved;
+                }
+                keys_.hold(takeCodePoints(clean, name_max_));
+                refused_ = false;
+                step_ = AddStep::Kids;
+                kids_at_ = 0;
+                return Did::Moved;
+            }
+            case streams::keys::Did::Moved:
+            case streams::keys::Did::Typed:
+            case streams::keys::Did::Turned:
+                return Did::Moved;
+        }
+        return Did::Nothing;
+    }
+
+    // `AddStep::Kids`: `AddProfile.kt:169-178`, `AddProfile.swift:114-122`.
+    switch (word) {
+        case Word::Up:
+            if (kids_at_ > 0) {
+                kids_at_ -= 1;
+                return Did::Moved;
+            }
+            return Did::Nothing;
+        case Word::Down:
+            if (kids_at_ < 1) {
+                kids_at_ += 1;
+                return Did::Moved;
+            }
+            return Did::Nothing;
+        case Word::Ok:
+            if (busy_) {
+                return Did::Nothing;
+            }
+            busy_ = true;
+            pending_name_ = takeCodePoints(trimmed(keys_.text()), name_max_);
+            pending_kids_ = (kids_at_ == 1);
+            return Did::CreateProfile;
+        case Word::Back:
+            return Did::Went;
+        default:
+            return Did::Nothing;
+    }
+}
+
+Did AddProfile::answered(bool ok) {
+    busy_ = false;
+    if (!ok) {
+        refused_ = true;
+        step_ = AddStep::Name;
+        return Did::Moved;
+    }
+    return Did::Went;
+}
+
+// ------------------------------------------------------------------------------- EditProfile
+
+EditProfile::EditProfile(const Person &person, int pin_digits, const std::string &ui_language)
+    : person_(person),
+      pin_digits_(std::max(pin_digits, 1)),
+      ui_language_(ui_language.empty() ? std::string("en") : ui_language),
+      name_keys_(person.name),
+      lock_(person, pin_digits_) {}
+
+void EditProfile::setLanguages(const std::vector<streams::settings::Language> &languages) {
+    languages_ = languages;
+}
+
+void EditProfile::rebuildAvatarRows() {
+    avatar_rows_ = avatarRowsOf(raw_sets_, history_label_, person_.avatar);
+}
+
+void EditProfile::setAvatarSets(const std::vector<AvatarRow> &sets,
+                                const std::string &history_label) {
+    raw_sets_ = sets;
+    history_label_ = history_label;
+    rebuildAvatarRows();
+    clampMenu();
+}
+
+void EditProfile::setAgeRating(const std::string &age_rating) { age_rating_ = age_rating; }
+
+void EditProfile::setUiLanguage(const std::string &ui_language) {
+    ui_language_ = ui_language.empty() ? std::string("en") : ui_language;
+}
+
+std::vector<EditProfile::EditStep> EditProfile::menuLines() const {
+    std::vector<EditStep> out;
+    out.push_back(EditStep::Name);
+    if (!raw_sets_.empty()) {
+        out.push_back(EditStep::Icon);
+    }
+    out.push_back(EditStep::Language);
+    out.push_back(EditStep::Lock);
+    if (!person_.main) {
+        out.push_back(EditStep::Delete);
+    }
+    return out;
+}
+
+void EditProfile::clampMenu() {
+    const int last = static_cast<int>(menuLines().size());
+    if (menu_at_ > last) {
+        menu_at_ = last;
+    }
+    if (menu_at_ < 0) {
+        menu_at_ = 0;
+    }
+}
+
+bool EditProfile::onDonePill() const {
+    return menu_at_ == static_cast<int>(menuLines().size());
+}
+
+std::string EditProfile::languageName() const {
+    const std::string &code = person_.language.empty() ? ui_language_ : person_.language;
+    for (const streams::settings::Language &lang : languages_) {
+        if (lang.code == code) {
+            return lang.name;
+        }
+    }
+    return std::string();
+}
+
+EditProfile::AgeNote EditProfile::ageNote(const streams::settings::Words &words) const {
+    const std::string key = person_.kids ? std::string("kids") : age_rating_;
+    const std::string chip_key = "profile.age." + key;
+    const std::string help_key = "profile.age." + key + ".help";
+
+    AgeNote note;
+    note.chip = streams::settings::lookup(words, chip_key);
+    if (note.chip.empty()) {
+        note.chip = fillAge(streams::settings::lookup(words, "profile.age.limit"), age_rating_);
+    }
+    note.help = streams::settings::lookup(words, help_key);
+    if (note.help.empty()) {
+        note.help = streams::settings::lookup(words, "profile.age.limit.help");
+    }
+    note.top_ref = menuLines().size() > 4 ? 750 : 690;
+    return note;
+}
+
+Did EditProfile::press(Word word) {
+    switch (step_) {
+        case EditStep::Menu:
+        case EditStep::Delete: {
+            if (asking_delete_) {
+                switch (word) {
+                    case Word::Up:
+                        if (delete_at_ > 0) {
+                            delete_at_ -= 1;
+                            return Did::Moved;
+                        }
+                        return Did::Nothing;
+                    case Word::Down:
+                        if (delete_at_ < 1) {
+                            delete_at_ += 1;
+                            return Did::Moved;
+                        }
+                        return Did::Nothing;
+                    case Word::Ok:
+                        if (delete_at_ == 0) {
+                            if (busy_) {
+                                return Did::Nothing;
+                            }
+                            busy_ = true;
+                            return Did::DeleteProfile;
+                        }
+                        asking_delete_ = false;
+                        return Did::Moved;
+                    case Word::Back:
+                    case Word::Left:
+                        asking_delete_ = false;
+                        return Did::Moved;
+                    default:
+                        return Did::Nothing;
+                }
+            }
+            const std::vector<EditStep> lines = menuLines();
+            const int done_at = static_cast<int>(lines.size());
+            switch (word) {
+                case Word::Up:
+                    if (menu_at_ > 0) {
+                        menu_at_ -= 1;
+                        return Did::Moved;
+                    }
+                    return Did::Nothing;
+                case Word::Down:
+                    if (menu_at_ < done_at) {
+                        menu_at_ += 1;
+                        return Did::Moved;
+                    }
+                    return Did::Nothing;
+                case Word::Ok: {
+                    if (menu_at_ >= done_at) {
+                        return Did::Went;
+                    }
+                    const EditStep chosen = lines[static_cast<std::size_t>(menu_at_)];
+                    if (chosen == EditStep::Delete) {
+                        asking_delete_ = true;
+                        delete_at_ = 1;
+                        return Did::Moved;
+                    }
+                    step_ = chosen;
+                    refused_ = false;
+                    if (chosen == EditStep::Name) {
+                        name_keys_ = streams::keys::Keys(person_.name);
+                    } else if (chosen == EditStep::Icon) {
+                        rebuildAvatarRows();
+                        icon_focus_.reset();
+                    } else if (chosen == EditStep::Language) {
+                        const std::string &current =
+                            person_.language.empty() ? ui_language_ : person_.language;
+                        lang_picker_ = streams::settings::LanguagePicker(languages_, current, false);
+                    } else if (chosen == EditStep::Lock) {
+                        lock_ = EditLock(person_, pin_digits_);
+                    }
+                    return Did::Moved;
+                }
+                case Word::Back:
+                case Word::Left:
+                    return Did::Went;
+                default:
+                    return Did::Nothing;
+            }
+        }
+        case EditStep::Name: {
+            const streams::keys::Did did = name_keys_.press(word);
+            switch (did) {
+                case streams::keys::Did::Above:
+                case streams::keys::Did::Nothing:
+                    return Did::Nothing;
+                case streams::keys::Did::Went:
+                    step_ = EditStep::Menu;
+                    refused_ = false;
+                    return Did::Moved;
+                case streams::keys::Did::Done:
+                    pending_patch_ = ProfilePatch();
+                    pending_patch_.has_name = true;
+                    pending_patch_.name = name_keys_.text();
+                    busy_ = true;
+                    return Did::SaveProfile;
+                case streams::keys::Did::Moved:
+                case streams::keys::Did::Typed:
+                case streams::keys::Did::Turned:
+                    return Did::Moved;
+            }
+            return Did::Nothing;
+        }
+        case EditStep::Icon: {
+            if (word == Word::Back) {
+                step_ = EditStep::Menu;
+                return Did::Moved;
+            }
+            if (word == Word::Ok) {
+                const std::string path = icon_focus_.chosen(avatar_rows_);
+                if (path.empty()) {
+                    step_ = EditStep::Menu;
+                    return Did::Moved;
+                }
+                pending_patch_ = ProfilePatch();
+                pending_patch_.has_avatar = true;
+                pending_patch_.avatar = path;
+                busy_ = true;
+                return Did::SaveProfile;
+            }
+            return icon_focus_.press(word, avatar_rows_);
+        }
+        case EditStep::Language: {
+            const streams::settings::LanguagePicker::Did did = lang_picker_.press(word);
+            if (did == streams::settings::LanguagePicker::Did::Moved) {
+                return Did::Moved;
+            }
+            if (did == streams::settings::LanguagePicker::Did::Nothing) {
+                return Did::Nothing;
+            }
+            if (did == streams::settings::LanguagePicker::Did::Cancelled) {
+                step_ = EditStep::Menu;
+                return Did::Moved;
+            }
+            pending_patch_ = ProfilePatch();
+            pending_patch_.has_language = true;
+            pending_patch_.language = lang_picker_.chosen();
+            busy_ = true;
+            return Did::SaveProfile;
+        }
+        case EditStep::Lock: {
+            const Did did = lock_.press(word);
+            if (did == Did::Went) {
+                step_ = EditStep::Menu;
+                return Did::Moved;
+            }
+            return did;
+        }
+    }
+    return Did::Nothing;
+}
+
+Did EditProfile::saved(bool ok, const Person &updated) {
+    busy_ = false;
+    if (!ok) {
+        refused_ = true;
+        return Did::Moved;
+    }
+    person_ = updated;
+    refused_ = false;
+    rebuildAvatarRows();
+    step_ = EditStep::Menu;
+    clampMenu();
+    return Did::Moved;
+}
+
+Did EditProfile::deleted(bool ok) {
+    busy_ = false;
+    asking_delete_ = false;
+    return ok ? Did::Went : Did::Moved;
+}
+
+Did EditProfile::passwordConfirmed(bool ok) { return lock_.passwordConfirmed(ok); }
+
+Did EditProfile::pinSaved(bool ok) {
+    const Did did = lock_.pinSaved(ok);
+    if (did == Did::Edit) {
+        person_.has_pin = lock_.person().has_pin;
+        step_ = EditStep::Menu;
+        clampMenu();
+        return Did::Moved;
+    }
+    return did;
+}
+
+// ------------------------------------------------------------------------------- Gate
+
+Gate::Gate(const std::vector<Person> &people, int profiles_max, int pin_digits, bool from_inside,
+           int name_max, const std::string &ui_language)
+    : people_(people),
+      profiles_max_(profiles_max),
+      pin_digits_(std::max(pin_digits, 1)),
+      name_max_(std::max(name_max, 1)),
+      from_inside_(from_inside),
+      ui_language_(ui_language.empty() ? std::string("en") : ui_language),
+      pin_panel_(std::max(pin_digits, 1)),
+      adder_(std::max(name_max, 1)) {}
+
+void Gate::setLanguages(const std::vector<streams::settings::Language> &languages) {
+    languages_ = languages;
+    if (step_ == Step::Edit) {
+        editor_.setLanguages(languages_);
+    }
+}
+
+void Gate::setAvatarSets(const std::vector<AvatarRow> &sets, const std::string &history_label) {
+    avatar_sets_ = sets;
+    history_label_ = history_label;
+    if (step_ == Step::Edit) {
+        editor_.setAvatarSets(avatar_sets_, history_label_);
+    }
+}
+
+void Gate::setAgeRating(const std::string &age_rating) {
+    age_rating_ = age_rating;
+    if (step_ == Step::Edit) {
+        editor_.setAgeRating(age_rating_);
+    }
+}
+
+void Gate::setUiLanguage(const std::string &ui_language) {
+    ui_language_ = ui_language.empty() ? std::string("en") : ui_language;
+    if (step_ == Step::Edit) {
+        editor_.setUiLanguage(ui_language_);
+    }
+}
+
+void Gate::openEditor(const Person &person) {
+    editor_ = EditProfile(person, pin_digits_, ui_language_);
+    editor_.setLanguages(languages_);
+    editor_.setAvatarSets(avatar_sets_, history_label_);
+    editor_.setAgeRating(age_rating_);
+    step_ = Step::Edit;
+}
+
+void Gate::openAdder() {
+    adder_ = AddProfile(name_max_);
+    step_ = Step::Add;
+}
 
 bool Gate::canAdd() const { return static_cast<int>(people_.size()) < profiles_max_; }
 
@@ -143,12 +851,91 @@ Did Gate::answered(bool held) {
     const bool toEdit = pencil_;
     pin_panel_ = Pin(pin_digits_);
     if (toEdit) {
-        step_ = Step::Edit;
+        openEditor(entered_);
         forget();
         return Did::Edit;
     }
     step_ = Step::Chooser;
     return Did::Enter;
+}
+
+Did Gate::created(bool ok, const std::string &made, const std::vector<Person> &updated) {
+    if (step_ != Step::Add) {
+        return Did::Nothing;
+    }
+    const Did did = adder_.answered(ok);
+    if (!ok) {
+        return did;
+    }
+    if (!updated.empty()) {
+        arrived(updated);
+    }
+    closed(made);
+    return Did::Moved;
+}
+
+Did Gate::savedEdit(bool ok, const Person &updated) {
+    if (step_ != Step::Edit) {
+        return Did::Nothing;
+    }
+    const Did did = editor_.saved(ok, updated);
+    if (ok) {
+        for (Person &person : people_) {
+            if (person.id == updated.id) {
+                person = updated;
+                break;
+            }
+        }
+    }
+    return did;
+}
+
+Did Gate::deletedEdit(bool ok, const std::vector<Person> &updated) {
+    if (step_ != Step::Edit) {
+        return Did::Nothing;
+    }
+    const std::string deleted_id = editor_.person().id;
+    const Did did = editor_.deleted(ok);
+    if (!ok) {
+        return did;
+    }
+    if (!updated.empty()) {
+        arrived(updated);
+    } else {
+        std::vector<Person> remaining;
+        remaining.reserve(people_.size());
+        for (const Person &person : people_) {
+            if (person.id != deleted_id) {
+                remaining.push_back(person);
+            }
+        }
+        arrived(remaining);
+    }
+    closed();
+    return Did::Moved;
+}
+
+Did Gate::passwordConfirmed(bool ok) {
+    if (step_ != Step::Edit) {
+        return Did::Nothing;
+    }
+    return editor_.passwordConfirmed(ok);
+}
+
+Did Gate::pinSaved(bool ok) {
+    if (step_ != Step::Edit) {
+        return Did::Nothing;
+    }
+    const Did did = editor_.pinSaved(ok);
+    if (ok) {
+        for (Person &person : people_) {
+            if (person.id == editor_.person().id) {
+                person.has_pin = editor_.person().has_pin;
+                break;
+            }
+        }
+    }
+    return did;
 }
 
 // A translation of `Profiles.kt:111-150` branch for branch and in the same order.
@@ -191,7 +978,7 @@ Did Gate::pressChooser(Word word) {
             // `:127-135`, in the Kotlin's own order: a locked profile asks for its PIN before the
             // pencil is read, so editing a locked profile unlocks it first.
             if (person == nullptr) {
-                step_ = Step::Add;
+                openAdder();
                 return Did::Add;
             }
             has_entered_ = true;
@@ -203,33 +990,13 @@ Did Gate::pressChooser(Word word) {
                 return Did::Moved;
             }
             if (pencil_) {
-                step_ = Step::Edit;
+                openEditor(*person);
                 return Did::Edit;
             }
             forget();
             return Did::Enter;
         case Word::Back:
             // `:146`, and the one line on this surface where the two twins disagree.
-            //
-            // Opened from inside with Switch Profiles, Back returns to the page. At the start of a
-            // run `Profiles.kt` answers the press and does nothing, so the app stays open;
-            // `Profiles.swift:103` answers `false`, which hands the press to tvOS, which leaves
-            // the app. Three things say the Kotlin is right and this port follows it:
-            //
-            //   * Netflix on a television never leaves on Back. Four presses, verified, and the
-            //     way out is an Exit line in the profile menu
-            //     (`reference/netflix-on-the-tv.md`'s source note, section 10 item 8).
-            //   * Note 239 section 4 pressed Back five times on our own television's Home with
-            //     focus on the active tab and the app never exited, so note 187's "only the root
-            //     pages leave the app" is not what the build does either.
-            //   * On Xbox nothing would do it for us in any case. Microsoft: when an app handles
-            //     neither KeyDown nor KeyUp for B, `SystemNavigationManager::BackRequested` fires
-            //     and "you have to implement this yourself". Answering `Nothing` here is the
-            //     difference between a gate that stays and a console that suspends the app.
-            //
-            // What is still the owner's: whether a television app should offer a way out at all.
-            // Note 187's "Profile chooser: at the start it leaves" row contradicts both this and
-            // the Kotlin and wants a dated correction; the Android file carries the same note.
             return from_inside_ ? Did::Went : Did::Nothing;
         default:
             return Did::Nothing;
@@ -241,9 +1008,6 @@ Did Gate::press(Word word) {
         const Did did = pin_panel_.press(word);
         if (did == Did::Went) {
             // `Profiles.kt:104`: the panel closes and the chooser is where it was, pencil and all.
-            // The digits go with it, which is the half of "never kept" that a closing panel owns;
-            // the fresh panel is built by the branch that opens one, and building a second one
-            // here would be a line no test could ever see move.
             forget();
             step_ = Step::Chooser;
             return Did::Moved;
@@ -253,10 +1017,21 @@ Did Gate::press(Word word) {
         }
         return did;
     }
-    if (step_ != Step::Chooser) {
-        // The editor and the adder are screens of their own with their own key maps. The gate is
-        // waiting for `closed()` and answers nothing in the meantime.
-        return Did::Nothing;
+    if (step_ == Step::Edit) {
+        const Did did = editor_.press(word);
+        if (did == Did::Went) {
+            closed();
+            return Did::Moved;
+        }
+        return did;
+    }
+    if (step_ == Step::Add) {
+        const Did did = adder_.press(word);
+        if (did == Did::Went) {
+            closed();
+            return Did::Moved;
+        }
+        return did;
     }
     return pressChooser(word);
 }

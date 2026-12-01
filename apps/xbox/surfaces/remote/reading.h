@@ -42,7 +42,12 @@
 #include <vector>
 
 #include "Contract.hpp"
+#include "gate.h"
+#include "help.h"
+#include "notifications.h"
 #include "place.h"
+#include "search.h"
+#include "settings.h"
 #include "watch.h"
 
 namespace streams::reading {
@@ -108,6 +113,37 @@ std::vector<watch::Window> windowsOf(const std::vector<contract::TimeWindow> &wi
 
 // `contract::PlayView`, flattened into `watch::Play`.
 watch::Play playOf(const contract::PlayView &view);
+
+// `contract::HelpSection` list, flattened into `help::Section`.
+std::vector<help::Section> helpSectionsOf(const std::vector<contract::HelpSection> &sections);
+
+// `contract::HelpHome`, flattened into `help::Home`.
+help::Home helpHomeOf(const contract::HelpHome &home);
+
+// `contract::HelpArticle` and `contract::HelpPolicy`, flattened into `help::Document`.
+help::Document helpArticleOf(const contract::HelpArticle &article);
+help::Document helpPolicyOf(const contract::HelpPolicy &policy);
+
+// `contract::Language`, `contract::DeviceSession`, `contract::Account`, `contract::ProfileSettings`,
+// flattened for `streams::settings`.
+settings::Language languageOf(const contract::Language &lang);
+std::vector<settings::Language> languagesOf(const std::vector<contract::Language> &list);
+settings::Device deviceOf(const contract::DeviceSession &device);
+std::vector<settings::Device> devicesOf(const std::vector<contract::DeviceSession> &list);
+settings::AccountInfo accountOf(const contract::Account &account);
+settings::Preferences preferencesOf(const contract::ProfileSettings &settings);
+
+// `contract::AvatarSets` and `contract::Profile`, flattened for `streams::gate`.
+std::vector<gate::AvatarRow> avatarSetsOf(const contract::AvatarSets &sets);
+gate::Person personOf(const contract::Profile &profile, const std::string &server);
+
+// `contract::Notifications` flattened for `streams::notifications` (`Notices.java:122-177`).
+std::string noticeKindKey(const contract::NoticeKind &kind);
+notifications::Notices notificationsOf(const contract::Notifications &answer);
+
+// `contract::Suggestions` and genre nav items flattened for `streams::search`.
+std::vector<std::string> suggestionsOf(const contract::Suggestions &answer);
+std::vector<search::GenreItem> genreItemsOf(const std::vector<contract::NavItem> &nav);
 
 } // namespace streams::reading
 

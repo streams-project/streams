@@ -321,6 +321,132 @@ int main() {
         ok(panel.value() == "0", "its value is what it shows");
     }
 
+    // --------------------------------------------------------- AddProfile, EditProfile, EditLock
+    {
+        Gate gate(three(), ProfilesMax, PinDigits, false);
+        gate.setLanguages({{"en", "English", false}, {"fr", "Français", false}});
+        gate.setAvatarSets({{"Classic", {"/art/a.png", "/art/b.png"}}}, "History");
+        gate.setAgeRating("15");
+
+        // Adder flow from the Add row.
+        press(gate, "DDDO");
+        ok(gate.step() == Step::Add && gate.adder() != nullptr,
+           "OK on the Add row opens AddProfile");
+        press(gate, "DDDRO");
+        ok(gate.step() == Step::Add && gate.adder()->refused() &&
+               gate.adder()->step() == streams::gate::AddProfile::AddStep::Name,
+           "Done on a blank profile name refuses and stays on the keyboard");
+        press(gate, "UUULO"); // return from Done (5,5) to 'g' (2,4) and type 'g'
+        ok(gate.adder()->previewName() == "g", "typing adds a character to AddProfile preview");
+        press(gate, "DDDRO");
+        ok(gate.adder()->step() == streams::gate::AddProfile::AddStep::Kids &&
+               !gate.adder()->previewKids(),
+           "Done on a non-blank name advances to the Kids choice");
+        press(gate, "D");
+        ok(gate.adder()->previewKids(), "Down picks the Kids option");
+        ok(press(gate, "O") == Did::CreateProfile && gate.adder()->pendingName() == "g" &&
+               gate.adder()->pendingKids(),
+           "OK submits CreateProfile with pending name and kids flag");
+        std::vector<Person> with_four = three();
+        Person created_person = person("d");
+        with_four.push_back(created_person);
+        gate.created(true, "d", with_four);
+        ok(gate.step() == Step::Chooser && gate.people().size() == 4 &&
+               gate.on() != nullptr && gate.on()->id == "d",
+           "created() returns to Chooser focused on the newly created profile");
+
+        // Pencil on profile 'm' opens EditProfile (main => Delete is absent).
+        Gate editorGate({[] {
+                            Person main_p = person("m");
+                            main_p.main = true;
+                            main_p.avatar = "/art/custom.png";
+                            return main_p;
+                        }(),
+                         person("p2")},
+                        ProfilesMax, PinDigits, false);
+        editorGate.setLanguages({{"en", "English", false}, {"fr", "Français", false}});
+        editorGate.setAvatarSets({{"Classic", {"/art/a.png", "/art/b.png"}}}, "History");
+        editorGate.setAgeRating("15");
+
+        press(editorGate, "LO");
+        ok(editorGate.step() == Step::Edit && editorGate.editor() != nullptr,
+           "pencil + OK opens EditProfile");
+        ok(editorGate.editor() != nullptr && editorGate.editor()->menuLines().size() == 4,
+           "a main profile omits Delete from EditProfile menuLines");
+        press(editorGate, "O"); // Name
+        ok(editorGate.editor() != nullptr &&
+               editorGate.editor()->step() == streams::gate::EditProfile::EditStep::Name,
+           "first menu line opens Name editor");
+        press(editorGate, "O"); // types 'g'
+        ok(press(editorGate, "DDDRO") == Did::SaveProfile &&
+               editorGate.editor() != nullptr &&
+               editorGate.editor()->pendingPatch().has_name &&
+               editorGate.editor()->pendingPatch().name == "mg",
+           "Done on Name emits SaveProfile with updated name");
+        Person updated = editorGate.people()[0];
+        updated.name = "mg";
+        editorGate.savedEdit(true, updated);
+        ok(editorGate.editor() != nullptr &&
+               editorGate.editor()->step() == streams::gate::EditProfile::EditStep::Menu &&
+               editorGate.editor()->person().name == "mg",
+           "savedEdit updates person and returns to EditProfile Menu");
+
+        // Icon + History row + Language + Lock + Delete on non-main profile.
+        press(editorGate, "DO"); // Icon
+        ok(editorGate.editor() != nullptr &&
+               editorGate.editor()->step() == streams::gate::EditProfile::EditStep::Icon &&
+               editorGate.editor()->avatarRows().size() == 2 &&
+               editorGate.editor()->avatarRows()[1].label == "History",
+           "Icon step includes History row when worn avatar starts with '/'");
+        press(editorGate, "DR"); // walk PictureFocus
+        press(editorGate, "B");  // back to Menu
+        press(editorGate, "DO"); // Language
+        ok(editorGate.editor() != nullptr &&
+               editorGate.editor()->step() == streams::gate::EditProfile::EditStep::Language,
+           "Language opens LanguagePicker");
+        press(editorGate, "DO"); // French
+        ok(editorGate.editor() != nullptr &&
+               editorGate.editor()->pendingPatch().has_language &&
+               editorGate.editor()->pendingPatch().language == "fr",
+           "choosing French sets pending language patch");
+        updated.language = "fr";
+        editorGate.savedEdit(true, updated);
+
+        press(editorGate, "DO"); // Lock
+        ok(editorGate.editor() != nullptr &&
+               editorGate.editor()->step() == streams::gate::EditProfile::EditStep::Lock,
+           "Lock opens EditLock");
+        press(editorGate, "O"); // types 'g' into password keyboard
+        ok(editorGate.editor() != nullptr &&
+               editorGate.editor()->lockFlow().bullets() == "\xE2\x80\xA2",
+           "EditLock masks typed password as bullets");
+        ok(press(editorGate, "DDDRO") == Did::ConfirmPassword &&
+               editorGate.editor() != nullptr &&
+               editorGate.editor()->lockFlow().password() == "g",
+           "Done on password requests ConfirmPassword");
+        editorGate.passwordConfirmed(true);
+        ok(editorGate.editor() != nullptr &&
+               editorGate.editor()->lockFlow().step() == streams::gate::EditLock::LockStep::First,
+           "confirmed password advances EditLock to First PIN digit entry");
+        editorGate.press(Word::Back); // back from Lock step -> Menu
+
+        // Return to Chooser, move down to 'p2', turn pencil on, open EditProfile, and confirm Delete.
+        press(editorGate, "BDLO");
+        ok(editorGate.step() == Step::Edit &&
+               editorGate.editor() != nullptr &&
+               editorGate.editor()->menuLines().size() == 5,
+           "a non-main profile includes Delete in EditProfile");
+        press(editorGate, "DDDDO"); // Delete -> confirm prompt defaulting Cancel (1)
+        ok(editorGate.editor() != nullptr &&
+               editorGate.editor()->askingDelete() && editorGate.editor()->deleteAt() == 1,
+           "Delete opens confirm prompt defaulting to Cancel");
+        ok(press(editorGate, "UO") == Did::DeleteProfile,
+           "Up then OK confirms DeleteProfile");
+        editorGate.deletedEdit(true, {updated});
+        ok(editorGate.step() == Step::Chooser && editorGate.people().size() == 1,
+           "deletedEdit returns to Chooser with updated profiles");
+    }
+
     std::printf("\n%d of %d held\n", checks - failures, checks);
     return failures == 0 ? 0 : 1;
 }

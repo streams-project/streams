@@ -1,8 +1,8 @@
 #!/bin/sh
 # Builds and runs everything in this folder that can run without an Xbox.
 #
-# Ten tests. The core boundary (`host/`) needs the C bridge built as a static library for whatever
-# machine this is; the other nine (`surfaces/remote/`) need nothing but a C++ compiler. All ten are
+# Fourteen tests. The core boundary (`host/`) needs the C bridge built as a static library for whatever
+# machine this is; the other thirteen (`surfaces/remote/`) need nothing but a C++ compiler. All fourteen are
 # plain programs that print a line per check and return non-zero on a failure, and four of them are
 # held against a file nobody here owns: the drawing numbers read `brand.json` and
 # `reference/netflix-on-the-tv.md`, the player reads `strings/en.json`, and the contract reading
@@ -68,10 +68,40 @@ $cxx $flags apps/xbox/surfaces/remote/remote.cpp apps/xbox/surfaces/remote/place
 "$out/title"
 
 echo
-echo "== the profile gate, the pencil, and the panel in front of a locked profile"
-$cxx $flags apps/xbox/surfaces/remote/remote.cpp apps/xbox/surfaces/remote/gate.cpp \
+echo "== the profile gate, the pencil, the lock panel, and the profile editor and adder"
+$cxx $flags apps/xbox/surfaces/remote/remote.cpp apps/xbox/surfaces/remote/keys.cpp \
+    apps/xbox/surfaces/remote/settings.cpp apps/xbox/surfaces/remote/gate.cpp \
     apps/xbox/surfaces/remote/gate_test.cpp -o "$out/gate"
 "$out/gate"
+
+echo
+echo "== get help, the help centre, article reading, and problem screens"
+$cxx $flags -I "$contract" apps/xbox/surfaces/remote/remote.cpp \
+    apps/xbox/surfaces/remote/help.cpp apps/xbox/surfaces/remote/help_test.cpp \
+    -o "$out/help"
+"$out/help" strings/en.json
+
+echo
+echo "== settings: the seven sections, subtitle preview, language grid, and confirm prompts"
+$cxx $flags -I "$contract" apps/xbox/surfaces/remote/remote.cpp \
+    apps/xbox/surfaces/remote/settings.cpp apps/xbox/surfaces/remote/settings_test.cpp \
+    -o "$out/settings"
+"$out/settings" strings/en.json
+
+echo
+echo "== notifications: one column, focus kept by notice id, scroll, read-ahead, and speech"
+$cxx $flags -I "$contract" apps/xbox/surfaces/remote/remote.cpp \
+    apps/xbox/surfaces/remote/settings.cpp apps/xbox/surfaces/remote/notifications.cpp \
+    apps/xbox/surfaces/remote/notifications_test.cpp -o "$out/notifications"
+"$out/notifications" strings/en.json
+
+echo
+echo "== search: seven-across letter grid, Hangul composition, suggestions, genres, and results"
+$cxx $flags -I "$contract" apps/xbox/surfaces/remote/remote.cpp \
+    apps/xbox/surfaces/remote/place.cpp apps/xbox/surfaces/remote/settings.cpp \
+    apps/xbox/surfaces/remote/search.cpp apps/xbox/surfaces/remote/search_test.cpp \
+    -o "$out/search"
+"$out/search" strings/en.json
 
 echo
 echo "== the keyboard: every key from every key, in all four directions"
@@ -95,7 +125,10 @@ $cxx $flags -I "$contract" apps/xbox/surfaces/remote/remote.cpp \
 echo
 echo "== reading the contract into a page, held against the contract's own $wire fixtures"
 $cxx $flags -I "$contract" apps/xbox/surfaces/remote/remote.cpp \
-    apps/xbox/surfaces/remote/place.cpp apps/xbox/surfaces/remote/watch.cpp \
+    apps/xbox/surfaces/remote/keys.cpp apps/xbox/surfaces/remote/place.cpp \
+    apps/xbox/surfaces/remote/settings.cpp apps/xbox/surfaces/remote/help.cpp \
+    apps/xbox/surfaces/remote/gate.cpp apps/xbox/surfaces/remote/notifications.cpp \
+    apps/xbox/surfaces/remote/search.cpp apps/xbox/surfaces/remote/watch.cpp \
     apps/xbox/surfaces/remote/reading.cpp apps/xbox/surfaces/remote/reading_test.cpp \
     -o "$out/reading"
 "$out/reading" "$fixtures"
@@ -108,4 +141,4 @@ $cxx $flags -I platform/bridges/c apps/xbox/host/core_host.cpp apps/xbox/host/sm
 "$out/smoke"
 
 echo
-echo "all ten held. No test here touches an Xbox, WinRT, a screen or a controller."
+echo "all fourteen held. No test here touches an Xbox, WinRT, a screen or a controller."

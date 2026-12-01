@@ -8,10 +8,11 @@ sits outside this repository; paths like `netflix-reference/tv/...` are inside t
 
 Status: no app, and one native route left standing. This folder holds a README, a `.gitignore`,
 `host/` (the C++ side of the core boundary, with a test that drives it) and `surfaces/remote/` (the
-input grammar, the drawing numbers, the reading of the contract into a page and the player, and six
-key maps -- a page of rows, a title's own three pages, the profile gate, the door, the player with
-its `TimeWindow` skip marks and track lists, and the keyboard the door and three other screens
-share -- each with a test). Nothing draws
+input grammar, the drawing numbers, the reading of the contract into pages, notifications, search,
+help, settings, gate, and the player, and all ten key maps -- a page of rows, a title's own three
+pages, notifications, search with its seven-across letter grid, the profile gate with its editor and
+adder, the door, get help and the help centre, settings, the player with its `TimeWindow` skip marks
+and track lists, and the shared QWERTY keyboard -- each with a test). Nothing draws
 a screen, because drawing needs a Windows machine and this is not one. What does not need Windows is written and run here: every test runs on a
 developer's own machine with no Xbox, with `./apps/xbox/check.sh`.
 
@@ -210,15 +211,27 @@ functions carrying UTF-8 JSON, described in `platform/bridges/README.md` - writt
 | `surfaces/remote/place.h` | a page of rows flattened, where the remote is on it, and the tile each row was left on |
 | `surfaces/remote/place.cpp` | that state machine. The key map branch for branch, and in the same order |
 | `surfaces/remote/place_test.cpp` | 82 checks, scripted key sequences. Not run by CI |
-| `surfaces/remote/reading.h` | reading `Contract.hpp` into that page and the player: which rows a page may draw, which picture goes where, `TimeWindow` and `PlayView`, the flattening |
+| `surfaces/remote/reading.h` | reading `Contract.hpp` into that page, notifications, search, help, settings, gate, and the player: which rows a page may draw, which picture goes where, `TimeWindow` and `PlayView`, the flattening |
 | `surfaces/remote/reading.cpp` | that reading. No seam, because C++ needs none |
-| `surfaces/remote/reading_test.cpp` | 48 checks, held against the contract's own fixtures. Not run by CI |
+| `surfaces/remote/reading_test.cpp` | 59 checks, held against the contract's own fixtures. Not run by CI |
 | `surfaces/remote/title.h` | a title's three pages: the menu and the reactions, the seasons and their episodes, the grid of titles like it |
 | `surfaces/remote/title.cpp` | that state machine, and what Play asks for on each of its three branches |
 | `surfaces/remote/title_test.cpp` | 92 checks, scripted key sequences. Not run by CI |
-| `surfaces/remote/gate.h` | the profile gate: the column, the pencil, and the panel in front of a locked profile |
+| `surfaces/remote/gate.h` | the profile gate: the column, the pencil, the lock panel, and the profile editor and adder |
 | `surfaces/remote/gate.cpp` | that state machine. The digits are held only until they have been read once |
-| `surfaces/remote/gate_test.cpp` | 67 checks, scripted key sequences. Not run by CI |
+| `surfaces/remote/gate_test.cpp` | 90 checks, scripted key sequences. Not run by CI |
+| `surfaces/remote/help.h` | get help, the help centre, article/policy reading, and problem screens |
+| `surfaces/remote/help.cpp` | those state machines and `strings/*.json` key lookup |
+| `surfaces/remote/help_test.cpp` | 79 checks, held against `strings/en.json`. Not run by CI |
+| `surfaces/remote/settings.h` | settings: the seven sections, subtitle preview specification, language grid, and confirm prompts |
+| `surfaces/remote/settings.cpp` | that state machine, timestamp formatter, and `strings/*.json` lookup |
+| `surfaces/remote/settings_test.cpp` | 55 checks, held against `strings/en.json`. Not run by CI |
+| `surfaces/remote/notifications.h` | notifications: single focus column kept by notice id, scroll, read-ahead reach, and `NoticeKind` keys |
+| `surfaces/remote/notifications.cpp` | that state machine and polite live-region speech formatting |
+| `surfaces/remote/notifications_test.cpp` | 28 checks, held against `strings/en.json`. Not run by CI |
+| `surfaces/remote/search.h` | search and its seven-across `LetterGrid`: UTF-8 / Hangul Jamo composition, RTL mirroring, `/v1/search/suggest`, genres, and 4-across poster results |
+| `surfaces/remote/search.cpp` | those state machines and generation-guarded suggestion/result landing |
+| `surfaces/remote/search_test.cpp` | 40 checks, held against `strings/en.json`. Not run by CI |
 | `surfaces/remote/keys.h` | the keyboard four screens share: the grid, its ragged fourth row, the shift and the two other pages, and what each key types |
 | `surfaces/remote/keys.cpp` | that state machine. One home for "which key is the remote on", which is the half of the television's defect the television still has |
 | `surfaces/remote/keys_test.cpp` | 78 checks. Scripted sequences, and then every stop of the keyboard walked from every stop in all four directions. Not run by CI |
@@ -228,7 +241,7 @@ functions carrying UTF-8 JSON, described in `platform/bridges/README.md` - writt
 | `surfaces/remote/watch.h` | the player: `TimeWindow` skip marks (`player.skip_intro`, `player.skip_recap`, `player.next`), the transport bar, the top controls, the rating pills, the still-watching prompt, and the audio/subtitle strip and full panel |
 | `surfaces/remote/watch.cpp` | that state machine, and its `strings/*.json` key lookup |
 | `surfaces/remote/watch_test.cpp` | 73 checks, held against `strings/en.json`. Not run by CI |
-| `check.sh` | builds and runs all ten tests on whatever machine this is |
+| `check.sh` | builds and runs all fourteen tests on whatever machine this is |
 
 It holds no rules, exactly as `apps/android/core/src/main/cpp/bridge.c` holds none for Java.
 
@@ -236,12 +249,15 @@ Ran on this machine, 2026-11-16, x86_64 macOS 25.6.0, rustc 1.98.1:
 
     ./apps/xbox/check.sh
 
-Ten suites, 665 checks, with no compiler warnings under `-Wall -Wextra -Wpedantic`: the input
+Fourteen suites, 901 checks, with no compiler warnings under `-Wall -Wextra`: the input
 grammar (39), the drawing numbers against `brand.json` and the television reference (76), where the
 remote goes on a page of rows and where a row opens when it comes back (82), where it goes on a
-title's own three pages (92), the profile gate and its PIN panel (67), the keyboard (78), the door
-(99), the player and its `TimeWindow` skip marks against `strings/en.json` (73), the reading of the
-contract's own fixtures into a page and the player (48), and the core boundary (11). That
+title's own three pages (92), the profile gate with its lock panel and editor/adder (90), get help
+and the help centre against `strings/en.json` (79), settings against `strings/en.json` (55),
+notifications against `strings/en.json` (28), search and its seven-across letter grid against
+`strings/en.json` (40), the keyboard (78), the door (99), the player and its `TimeWindow` skip
+marks against `strings/en.json` (73), the reading of the contract's own fixtures into pages,
+notifications, search, help, settings, gate, and the player (59), and the core boundary (11). That
 proves the C++ side of the boundary, the config shape a console sends (`"class":"box"`,
 `"form":"tv"`), the whole input grammar, every number a painter needs before Windows is involved,
 six key maps, and that a C++ surface reads the contract with nothing between it and the generated
@@ -352,7 +368,7 @@ done as of 2026-11-13 and the largest piece left is the drawing, which cannot st
 | Folder | State |
 |---|---|
 | `host/` | written. The core boundary and its test |
-| `surfaces/remote/` | the input grammar, the drawing numbers, the reading of the contract into a page, and the key maps of four screens and one shared part -- a page of rows, a title, the profile gate, the door, and the keyboard -- all written and tested. **No screens**: what is missing is the drawing, which needs a Windows machine. Note 223 settles its shape -- a UWP C++/WinRT app, one swap chain, Win2D over Direct2D |
+| `surfaces/remote/` | the input grammar, the drawing numbers, the reading of the contract, and the key maps of all ten screens and shared parts -- a page of rows, a title, notifications, search with letter grid, the profile gate with editor/adder, get help and help centre, settings, the door, the player, and the QWERTY keyboard -- all written and tested. **No screens**: what is missing is the drawing, which needs a Windows machine. Note 223 settles its shape -- a UWP C++/WinRT app, one swap chain, Win2D over Direct2D |
 | `ports/` | not written. The five ports every family names: network, secrets, store, player, reel |
 | `adapters/` | not written. What each port does on Xbox, through WinRT |
 
@@ -520,13 +536,11 @@ Two smaller things, recorded because they were looked at and are not what they s
    because on Xbox there is no system behaviour to fall back on -- when an app answers neither
    `KeyDown` nor `KeyUp` for B, `SystemNavigationManager::BackRequested` fires and the app must
    implement it. Unblocked by the owner deciding, and note 187 wants a dated correction either way.
-10. **The screens with no key map yet.** `place.h` is a page of rows, `title.h` is a title's three
-   pages, `gate.h` is the profile gate, `door.h` is the landing and the sign in screen, `watch.h`
-   is the player and its panels, and `keys.h` is the keyboard four screens share. What has none:
-   search and its letter grid (which is `search/LetterGrid.kt`, a different part from the
-   keyboard), settings, get help and the help centre, and the editor and adder the gate opens. Each
-   is the same kind of work and none of it needs Windows. Nothing is blocked on this; it is a list,
-   so that nobody reads six key maps as all of them.
+10. **The screens with no key map yet.** Every television screen (`place.h`, `title.h`, `gate.h`,
+   `help.h`, `settings.h`, `notifications.h`, `search.h`, `door.h`, `watch.h`) and shared input part
+   (`keys.h`, `search.h::LetterKeys`) now has its C++ key map and unit suite tested without Windows;
+   what stays unbuilt on Xbox is the Direct2D/Win2D UWP drawing shell and WinRT ports/adapters
+   once a Windows toolchain is available.
 11. **Whether a trending card should open its title on a server that asks for no accounts.** The
    look round is built because the browser has one and the brief asked for it. What is **not**
    built is the other reading of the same flag: today OK on a trending title's card answers

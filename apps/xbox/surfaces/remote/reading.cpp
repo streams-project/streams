@@ -250,4 +250,266 @@ watch::Play playOf(const contract::PlayView &view) {
     return out;
 }
 
+namespace {
+
+help::BlockKind blockKindOf(const contract::HelpBlockKind &kind) {
+    if (kind.value == contract::HelpBlockKind::paragraph) {
+        return help::BlockKind::Paragraph;
+    }
+    if (kind.value == contract::HelpBlockKind::heading) {
+        return help::BlockKind::Heading;
+    }
+    if (kind.value == contract::HelpBlockKind::steps) {
+        return help::BlockKind::Steps;
+    }
+    if (kind.value == contract::HelpBlockKind::list) {
+        return help::BlockKind::List;
+    }
+    if (kind.value == contract::HelpBlockKind::note) {
+        return help::BlockKind::Note;
+    }
+    if (kind.value == contract::HelpBlockKind::tool) {
+        return help::BlockKind::Tool;
+    }
+    return help::BlockKind::Unknown;
+}
+
+help::ArticleLink articleLinkOf(const contract::HelpLink &link) {
+    help::ArticleLink out;
+    out.slug = link.slug;
+    out.title = link.title;
+    out.summary = link.summary.value_or(std::string());
+    return out;
+}
+
+} // namespace
+
+std::vector<help::Section> helpSectionsOf(const std::vector<contract::HelpSection> &sections) {
+    std::vector<help::Section> out;
+    out.reserve(sections.size());
+    for (const contract::HelpSection &section : sections) {
+        help::Section mapped;
+        mapped.title = section.title.value_or(std::string());
+        mapped.folded = section.folded.value_or(false);
+        for (const contract::HelpBlock &block : section.blocks) {
+            help::Block b;
+            b.kind = blockKindOf(block.kind);
+            b.tool = block.tool.value_or(std::string());
+            if (block.lines.has_value()) {
+                for (const contract::HelpLine &line : *block.lines) {
+                    help::Line l;
+                    for (const contract::HelpRun &run : line.runs) {
+                        help::Run r;
+                        r.text = run.text;
+                        r.bold = run.bold.value_or(false);
+                        r.link = run.link.value_or(std::string());
+                        l.runs.push_back(r);
+                    }
+                    b.lines.push_back(l);
+                }
+            }
+            mapped.blocks.push_back(b);
+        }
+        out.push_back(mapped);
+    }
+    return out;
+}
+
+help::Home helpHomeOf(const contract::HelpHome &home) {
+    help::Home out;
+    for (const contract::HelpTopic &topic : home.topics) {
+        help::Topic t;
+        t.id = topic.id;
+        t.title = topic.title;
+        for (const contract::HelpGroup &group : topic.groups) {
+            help::Group g;
+            g.id = group.id;
+            g.title = group.title;
+            for (const contract::HelpLink &article : group.articles) {
+                g.articles.push_back(articleLinkOf(article));
+            }
+            t.groups.push_back(g);
+        }
+        out.topics.push_back(t);
+    }
+    for (const contract::HelpPolicyLink &policy : home.policies) {
+        out.policies.push_back(help::PolicyLink{policy.id, policy.title});
+    }
+    for (const contract::HelpLink &pop : home.popular) {
+        out.popular.push_back(articleLinkOf(pop));
+    }
+    return out;
+}
+
+help::Document helpArticleOf(const contract::HelpArticle &article) {
+    help::Document out;
+    out.id = article.slug;
+    out.title = article.title;
+    out.sections = helpSectionsOf(article.sections);
+    return out;
+}
+
+help::Document helpPolicyOf(const contract::HelpPolicy &policy) {
+    help::Document out;
+    out.id = policy.id;
+    out.title = policy.title;
+    out.updated = policy.updated.value_or(std::string());
+    out.sections = helpSectionsOf(policy.sections);
+    return out;
+}
+
+settings::Language languageOf(const contract::Language &lang) {
+    settings::Language out;
+    out.code = lang.code;
+    out.name = lang.name;
+    out.rtl = lang.dir.has_value() && lang.dir->value == contract::TextDirection::rtl;
+    return out;
+}
+
+std::vector<settings::Language> languagesOf(const std::vector<contract::Language> &list) {
+    std::vector<settings::Language> out;
+    out.reserve(list.size());
+    for (const contract::Language &lang : list) {
+        out.push_back(languageOf(lang));
+    }
+    return out;
+}
+
+settings::Device deviceOf(const contract::DeviceSession &device) {
+    settings::Device out;
+    out.id = device.id;
+    out.name = device.name;
+    out.device_class = device.class_.value;
+    out.last_seen_ms = device.last_seen_ms;
+    out.current = device.current;
+    return out;
+}
+
+std::vector<settings::Device> devicesOf(const std::vector<contract::DeviceSession> &list) {
+    std::vector<settings::Device> out;
+    out.reserve(list.size());
+    for (const contract::DeviceSession &device : list) {
+        out.push_back(deviceOf(device));
+    }
+    return out;
+}
+
+settings::AccountInfo accountOf(const contract::Account &account) {
+    settings::AccountInfo out;
+    out.email = account.email;
+    out.first_name = account.first_name;
+    out.last_name = account.last_name;
+    return out;
+}
+
+settings::Preferences preferencesOf(const contract::ProfileSettings &settings) {
+    settings::Preferences out;
+    out.autoplay_next = settings.autoplay_next;
+    out.autoplay_previews = settings.autoplay_previews;
+    out.audio_language = settings.audio_language.value_or(std::string());
+    out.subtitle_language = settings.subtitle_language.value_or(std::string());
+    if (settings.subtitle_style.has_value()) {
+        const auto &style = *settings.subtitle_style;
+        if (const auto s = style.find("size"); s != style.end()) {
+            out.sub_size = s->second;
+        }
+        if (const auto c = style.find("color"); c != style.end()) {
+            out.sub_color = c->second;
+        }
+        if (const auto b = style.find("background"); b != style.end()) {
+            out.sub_bg = b->second;
+        }
+    }
+    return out;
+}
+
+std::vector<gate::AvatarRow> avatarSetsOf(const contract::AvatarSets &sets) {
+    std::vector<gate::AvatarRow> out;
+    out.reserve(sets.sets.size());
+    for (const contract::AvatarSet &set : sets.sets) {
+        gate::AvatarRow row;
+        row.label = set.name;
+        for (const contract::AvatarPicture &pic : set.pictures) {
+            row.pictures.push_back(pic.path);
+        }
+        out.push_back(row);
+    }
+    return out;
+}
+
+gate::Person personOf(const contract::Profile &profile, const std::string &server) {
+    gate::Person out;
+    out.id = profile.id;
+    out.name = profile.name;
+    out.picture = face(profile, server);
+    out.kids = profile.kids;
+    out.has_pin = profile.has_pin;
+    out.language = profile.language.value_or(std::string());
+    out.main = profile.main;
+    out.avatar = profile.avatar.value_or(std::string());
+    return out;
+}
+
+std::string noticeKindKey(const contract::NoticeKind &kind) {
+    if (kind.value == contract::NoticeKind::coming) {
+        return "notification.coming";
+    }
+    if (kind.value == contract::NoticeKind::reminder_live) {
+        return "notification.reminder_live";
+    }
+    if (kind.value == contract::NoticeKind::new_arrival) {
+        return "notification.new_arrival";
+    }
+    if (kind.value == contract::NoticeKind::new_season) {
+        return "notification.new_season";
+    }
+    if (kind.value == contract::NoticeKind::new_episode) {
+        return "notification.new_episode";
+    }
+    return std::string();
+}
+
+notifications::Notices notificationsOf(const contract::Notifications &answer) {
+    notifications::Notices out;
+    out.cursor = answer.cursor.value_or(std::string());
+    out.more = answer.has_more;
+    out.items.reserve(answer.items.size());
+    for (const contract::NoticeItem &item : answer.items) {
+        notifications::Notice row;
+        row.id = item.id;
+        row.key = item.tile.title.value;
+        row.name = item.tile.name;
+        row.still = wide(item.tile.images);
+        row.kind = noticeKindKey(item.kind);
+        row.day = item.date.value;
+        row.unread = item.unread;
+        out.items.push_back(std::move(row));
+    }
+    return out;
+}
+
+std::vector<std::string> suggestionsOf(const contract::Suggestions &answer) {
+    std::vector<std::string> out;
+    for (const std::string &item : answer.items) {
+        if (!search::trimQuery(item).empty()) {
+            out.push_back(item);
+        }
+    }
+    return out;
+}
+
+std::vector<search::GenreItem> genreItemsOf(const std::vector<contract::NavItem> &nav) {
+    std::vector<search::GenreItem> out;
+    for (const contract::NavItem &item : nav) {
+        if (item.screen.value != Genre || !item.genre.has_value() || item.genre->empty()) {
+            continue;
+        }
+        out.push_back(search::GenreItem{item.label, *item.genre});
+        if (out.size() >= static_cast<std::size_t>(search::GenresLimit)) {
+            break;
+        }
+    }
+    return out;
+}
+
 } // namespace streams::reading
