@@ -54,6 +54,11 @@ export function watchAddress(key: TitleKey): string {
   return ADDRESS.WATCH + key.replace(':', '/');
 }
 
+/** Where a specific episode plays. `watch/Watch.kt:184`. */
+export function watchEpisodeAddress(key: TitleKey, season: number, episode: number): string {
+  return ADDRESS.WATCH + key.replace(':', '/') + '/' + season.toString() + '/' + episode.toString();
+}
+
 /**
  * Where a tab lives, by the screen's word. `Addresses.kt:14`, which calls `Address.of(screen)`.
  *

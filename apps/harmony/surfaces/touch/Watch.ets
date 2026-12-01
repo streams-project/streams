@@ -1,25 +1,42 @@
-// The player screen and its skip marks. A port of
+// The player screen, its transport controls, track picker, and skip marks. A port of
 // `apps/android/surfaces/phone/src/main/kotlin/streams/phone/watch/Watch.kt` and the time window
 // reading of `apps/android/surfaces/tv/src/main/kotlin/streams/tv/watch/Moments.kt:33-34`.
 //
 // Nothing ticks across the core boundary for skip marks: the core hands `PlayView.windows` over in
 // `Seen.play`, and the surface compares `Seen.positionMs` against each `TimeWindow` to offer
-// `player.skip_intro` or `player.skip_recap`, seeking to `seek_to_ms` (or `end_ms` when absent).
+// `player.skip_intro`, `player.skip_recap`, or `player.next`, seeking to `seek_to_ms` (or `end_ms`
+// when absent) or swapping to `next_episode`.
 //
 // NOT COMPILED. See ../../OPEN-QUESTIONS.md.
 import { LengthMetrics } from '@kit.ArkUI';
-import { TimeWindow } from '../../contract/contract';
-import { pauseAction, seekAction, unpauseAction } from '../../contract/effects';
+import { TimeWindow, Track } from '../../contract/contract';
+import {
+  pauseAction, seekAction, selectAudioAction, selectTextAction, stopAction, unpauseAction,
+} from '../../contract/effects';
 import { Seen, Shell } from '../../ports/Ports';
+import {
+  ICON_BACK, ICON_BACK_10, ICON_CHECK, ICON_FORWARD_10, ICON_LOCKED, ICON_NEXT, ICON_PAUSE,
+  ICON_PLAY, ICON_SUBTITLES,
+} from './Icons';
+import { watchEpisodeAddress } from './Pick';
 import { fill, number, word } from './Words';
 import { READ_ANYWAY, SKIP_ALL } from './Heard';
-import { ACCENT, argb, BLACK, CORNER_BUTTON, INK, round } from './Theme';
 import {
-  CHIP_PAD, HAIRLINE, SEASON_CHIP_HIGH, SEASON_CHIP_TYPE, WATCH_BAR_HIGH, WATCH_CLOCK_BOTTOM,
-  WATCH_CLOCK_TYPE, WATCH_CONTROLS_MS, WATCH_PAD,
+  ACCENT, argb, BLACK, CORNER_BUTTON, CORNER_FIELD, CORNER_PANEL, INK, MUTED, PLATE, round,
+} from './Theme';
+import {
+  BAR_BOX, BAR_ICON, CHIP_PAD, HAIRLINE, SEASON_CHIP_HIGH, SEASON_CHIP_TYPE, WATCH_ACTION_ICON,
+  WATCH_ACTION_ICON_GAP, WATCH_ACTION_PAD_HIGH, WATCH_ACTION_PAD_SIDE, WATCH_ACTIONS_GAP,
+  WATCH_ACTIONS_TOP, WATCH_BAR_GAP, WATCH_BAR_HIGH, WATCH_BAR_PAD_HIGH, WATCH_BAR_PAD_SIDE,
+  WATCH_CLOCK_BOTTOM, WATCH_CLOCK_TYPE, WATCH_CONTROLS_MS, WATCH_EPISODE_TYPE,
+  WATCH_OPTION_PAD_HIGH, WATCH_OPTION_PAD_SIDE, WATCH_OPTION_TYPE, WATCH_PAD,
+  WATCH_PILL_PAD_HIGH, WATCH_PILL_PAD_SIDE, WATCH_PLAY_BOX, WATCH_PLAY_ICON, WATCH_SEEK_BOX,
+  WATCH_SEEK_ICON, WATCH_SHEET_HIGH, WATCH_SHEET_PAD_HIGH, WATCH_SHEET_WIDE,
+  WATCH_SKIP_SHOWN_BOTTOM, WATCH_SMALL_ICON, WATCH_TITLE_TYPE, WATCH_TRANSPORT_GAP,
+  WATCH_UNLOCK_BOTTOM, WATCH_UNLOCK_PAD_SIDE,
 } from './Sizes';
 
-/** A position in milliseconds as `M:SS` or `H:MM:SS`, written in the language's digits. `watch/Watch.kt:51-55`. */
+/** A position in milliseconds as `M:SS` or `H:MM:SS`, written in the language's digits. `watch/Watch.kt:106-110`. */
 export function clock(ms: number): string {
   const whole = ms > 0 ? Math.floor(ms / 1000) : 0;
   const minutes = Math.floor(whole / 60) % 60;
@@ -71,12 +88,53 @@ class PictureSurface extends XComponentController {
   }
 }
 
+const SEEK_MS: number = 10000;
+
+function seekTargetMs(positionMs: number, lengthMs: number, deltaMs: number): number {
+  const next = positionMs + deltaMs;
+  if (lengthMs > 0) {
+    if (next < 0) {
+      return 0;
+    }
+    return next > lengthMs ? lengthMs : next;
+  }
+  return next < 0 ? 0 : next;
+}
+
+function distinctTracks(tracks: Track[]): Track[] {
+  const keys: string[] = [];
+  const chosen: Track[] = [];
+  for (const track of tracks) {
+    const key = track.lang ?? track.id;
+    const at = keys.indexOf(key);
+    if (at < 0) {
+      keys.push(key);
+      chosen.push(track);
+    } else if (track.selected === true) {
+      chosen[at] = track;
+    }
+  }
+  return chosen;
+}
+
+function trackName(track: Track): string {
+  if (track.label !== undefined && track.label.length > 0) {
+    return track.label;
+  }
+  if (track.lang !== undefined && track.lang.length > 0) {
+    return track.lang;
+  }
+  return track.id;
+}
+
 @ComponentV2
 export struct Watch {
   @Require @Param shell: Shell;
   @Require @Param seen: Seen;
 
   @Local shown: boolean = true;
+  @Local locked: boolean = false;
+  @Local showTracks: boolean = false;
   private hideTimer: number = 0;
 
   aboutToAppear(): void {
@@ -84,6 +142,10 @@ export struct Watch {
   }
 
   aboutToDisappear(): void {
+    this.clearHide();
+  }
+
+  private clearHide(): void {
     if (this.hideTimer !== 0) {
       clearTimeout(this.hideTimer);
       this.hideTimer = 0;
@@ -91,14 +153,19 @@ export struct Watch {
   }
 
   private wake(): void {
-    this.shown = true;
-    if (this.hideTimer !== 0) {
-      clearTimeout(this.hideTimer);
-    }
-    this.hideTimer = setTimeout(() => {
-      this.hideTimer = 0;
+    if (this.locked) {
       this.shown = false;
-    }, WATCH_CONTROLS_MS);
+      this.clearHide();
+      return;
+    }
+    this.shown = true;
+    this.clearHide();
+    if (!this.showTracks) {
+      this.hideTimer = setTimeout(() => {
+        this.hideTimer = 0;
+        this.shown = false;
+      }, WATCH_CONTROLS_MS);
+    }
   }
 
   private toggle(): void {
@@ -107,9 +174,42 @@ export struct Watch {
     this.shell.act(playing ? pauseAction() : unpauseAction());
   }
 
+  private seekBy(deltaMs: number): void {
+    this.wake();
+    this.shell.act(seekAction(seekTargetMs(this.seen.positionMs, this.seen.lengthMs, deltaMs)));
+  }
+
   private skip(window: TimeWindow): void {
     this.wake();
     this.shell.act(seekAction(skipTargetMs(window)));
+  }
+
+  private leave(): void {
+    this.shell.act(stopAction());
+    this.shell.back();
+  }
+
+  private creditsWindow(): TimeWindow | null {
+    const play = this.seen.play;
+    if (play === null || play.next_episode === undefined || play.windows === undefined) {
+      return null;
+    }
+    for (const window of play.windows) {
+      if (window.kind === 'credits'
+        && this.seen.positionMs >= window.start_ms
+        && this.seen.positionMs < window.end_ms) {
+        return window;
+      }
+    }
+    return null;
+  }
+
+  private goNext(): void {
+    const play = this.seen.play;
+    if (play === null || play.next_episode === undefined) {
+      return;
+    }
+    this.shell.swap(watchEpisodeAddress(play.title, play.next_episode.season, play.next_episode.episode));
   }
 
   private position(): string {
@@ -139,6 +239,34 @@ export struct Watch {
         .height('100%')
         .accessibilityLevel(SKIP_ALL)
 
+      if (this.seen.play?.state === 'failed') {
+        Text(this.seen.notice ?? word(this.seen, 'error.no_source'))
+          .fontSize(WATCH_TITLE_TYPE)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(INK)
+          .textAlign(TextAlign.Center)
+          .padding({ start: LengthMetrics.vp(WATCH_PAD), end: LengthMetrics.vp(WATCH_PAD) })
+          .align(Alignment.Center)
+          .width('100%')
+      }
+
+      if (this.shown && !this.locked) {
+        Stack()
+          .width('100%')
+          .height('100%')
+          .backgroundColor(argb(BLACK, 0.45))
+          .onClick(() => {
+            this.shown = false;
+            this.clearHide();
+          })
+
+        this.topBar()
+
+        if (this.seen.play?.state !== 'failed') {
+          this.centerTransport()
+        }
+      }
+
       if (skipWindow(this.seen) !== null || this.shown) {
         Column() {
           if (skipWindow(this.seen) !== null) {
@@ -149,7 +277,7 @@ export struct Watch {
             Stack().height(WATCH_CLOCK_BOTTOM)
           }
 
-          if (this.shown) {
+          if (this.shown && !this.locked) {
             this.bar()
           }
         }
@@ -162,15 +290,138 @@ export struct Watch {
         })
         .alignItems(HorizontalAlign.Start)
       }
+
+      if (!this.locked && !this.showTracks && skipWindow(this.seen) === null && this.creditsWindow() !== null) {
+        this.nextEpisodePill()
+      }
+
+      if (this.locked) {
+        this.unlockPill()
+      }
+
+      if (this.showTracks && !this.locked) {
+        this.trackPickerSheet()
+      }
     }
     .width('100%')
     .height('100%')
     .backgroundColor(BLACK)
     .direction(Direction.Ltr)
-    .onClick(() => this.toggle())
+    .onClick(() => {
+      if (!this.locked && !this.shown && !this.showTracks) {
+        this.toggle();
+      }
+    })
     .accessibilityGroup(true)
     .accessibilityText(word(this.seen, this.seen.play?.state === 'playing' ? 'say.pause' : 'common.play'))
     .accessibilityDescription(this.position())
+  }
+
+  @Builder
+  topBar() {
+    Row({ space: WATCH_BAR_GAP }) {
+      Stack() {
+        Image(ICON_BACK)
+          .width(BAR_ICON)
+          .height(BAR_ICON)
+          .fillColor(INK)
+          .accessibilityLevel(SKIP_ALL)
+      }
+      .width(BAR_BOX)
+      .height(BAR_BOX)
+      .borderRadius(round(CORNER_BUTTON, BAR_BOX))
+      .onClick(() => this.leave())
+      .accessibilityGroup(true)
+      .accessibilityLevel(READ_ANYWAY)
+      .accessibilityText(word(this.seen, 'player.back'))
+
+      Column() {
+        if (this.seen.detail !== null && this.seen.detail.name.length > 0) {
+          Text(this.seen.detail.name)
+            .fontSize(WATCH_TITLE_TYPE)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(INK)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+        if (this.seen.play?.episode !== undefined) {
+          Text(number(this.seen.play.episode.season.toString()) + ':' + number(this.seen.play.episode.episode.toString()))
+            .fontSize(WATCH_EPISODE_TYPE)
+            .fontColor(argb(INK, 0.75))
+            .maxLines(1)
+        }
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+    }
+    .width('100%')
+    .padding({
+      start: LengthMetrics.vp(WATCH_BAR_PAD_SIDE),
+      end: LengthMetrics.vp(WATCH_BAR_PAD_SIDE),
+      top: LengthMetrics.vp(WATCH_BAR_PAD_HIGH),
+      bottom: LengthMetrics.vp(WATCH_BAR_PAD_HIGH),
+    })
+    .alignItems(VerticalAlign.Center)
+    .position({ top: 0, start: 0 })
+  }
+
+  @Builder
+  centerTransport() {
+    Row({ space: WATCH_TRANSPORT_GAP }) {
+      Stack() {
+        Image(ICON_BACK_10)
+          .width(WATCH_SEEK_ICON)
+          .height(WATCH_SEEK_ICON)
+          .fillColor(INK)
+          .accessibilityLevel(SKIP_ALL)
+      }
+      .width(WATCH_SEEK_BOX)
+      .height(WATCH_SEEK_BOX)
+      .borderRadius(round(CORNER_BUTTON, WATCH_SEEK_BOX))
+      .backgroundColor(argb(BLACK, 0.45))
+      .onClick(() => this.seekBy(-SEEK_MS))
+      .accessibilityGroup(true)
+      .accessibilityLevel(READ_ANYWAY)
+      .accessibilityText(word(this.seen, 'player.back_10'))
+
+      Stack() {
+        Image(this.seen.play?.state === 'playing' ? ICON_PAUSE : ICON_PLAY)
+          .width(WATCH_PLAY_ICON)
+          .height(WATCH_PLAY_ICON)
+          .fillColor(INK)
+          .accessibilityLevel(SKIP_ALL)
+      }
+      .width(WATCH_PLAY_BOX)
+      .height(WATCH_PLAY_BOX)
+      .borderRadius(round(CORNER_BUTTON, WATCH_PLAY_BOX))
+      .backgroundColor(argb(BLACK, 0.55))
+      .onClick(() => this.toggle())
+      .accessibilityGroup(true)
+      .accessibilityLevel(READ_ANYWAY)
+      .accessibilityText(word(this.seen, this.seen.play?.state === 'playing' ? 'say.pause' : 'common.play'))
+      .accessibilityDescription(this.position())
+
+      Stack() {
+        Image(ICON_FORWARD_10)
+          .width(WATCH_SEEK_ICON)
+          .height(WATCH_SEEK_ICON)
+          .fillColor(INK)
+          .accessibilityLevel(SKIP_ALL)
+      }
+      .width(WATCH_SEEK_BOX)
+      .height(WATCH_SEEK_BOX)
+      .borderRadius(round(CORNER_BUTTON, WATCH_SEEK_BOX))
+      .backgroundColor(argb(BLACK, 0.45))
+      .onClick(() => this.seekBy(SEEK_MS))
+      .accessibilityGroup(true)
+      .accessibilityLevel(READ_ANYWAY)
+      .accessibilityText(word(this.seen, 'player.forward_10'))
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .alignItems(VerticalAlign.Center)
+    .hitTestBehavior(HitTestMode.Transparent)
   }
 
   @Builder
@@ -201,6 +452,80 @@ export struct Watch {
   }
 
   @Builder
+  nextEpisodePill() {
+    Row() {
+      Row({ space: WATCH_ACTION_ICON_GAP }) {
+        Image(ICON_NEXT)
+          .width(WATCH_SMALL_ICON)
+          .height(WATCH_SMALL_ICON)
+          .fillColor(INK)
+          .accessibilityLevel(SKIP_ALL)
+        Text(word(this.seen, 'player.next'))
+          .fontSize(WATCH_CLOCK_TYPE)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(INK)
+          .maxLines(1)
+      }
+      .padding({
+        start: LengthMetrics.vp(WATCH_PILL_PAD_SIDE),
+        end: LengthMetrics.vp(WATCH_PILL_PAD_SIDE),
+        top: LengthMetrics.vp(WATCH_PILL_PAD_HIGH),
+        bottom: LengthMetrics.vp(WATCH_PILL_PAD_HIGH),
+      })
+      .backgroundColor(argb(BLACK, 0.78))
+      .borderRadius(round(CORNER_BUTTON, SEASON_CHIP_HIGH))
+      .border({ width: HAIRLINE, color: argb(INK, 0.6) })
+      .alignItems(VerticalAlign.Center)
+      .onClick(() => this.goNext())
+      .accessibilityGroup(true)
+      .accessibilityLevel(READ_ANYWAY)
+    }
+    .width('100%')
+    .padding({
+      end: LengthMetrics.vp(WATCH_PAD),
+      bottom: LengthMetrics.vp(this.shown ? WATCH_SKIP_SHOWN_BOTTOM : WATCH_PAD),
+    })
+    .justifyContent(FlexAlign.End)
+  }
+
+  @Builder
+  unlockPill() {
+    Row() {
+      Row({ space: WATCH_ACTION_ICON_GAP }) {
+        Image(ICON_LOCKED)
+          .width(WATCH_ACTION_ICON)
+          .height(WATCH_ACTION_ICON)
+          .fillColor(INK)
+          .accessibilityLevel(SKIP_ALL)
+        Text(word(this.seen, 'player.unlock'))
+          .fontSize(WATCH_CLOCK_TYPE)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(INK)
+          .maxLines(1)
+      }
+      .padding({
+        start: LengthMetrics.vp(WATCH_UNLOCK_PAD_SIDE),
+        end: LengthMetrics.vp(WATCH_UNLOCK_PAD_SIDE),
+        top: LengthMetrics.vp(WATCH_PILL_PAD_HIGH),
+        bottom: LengthMetrics.vp(WATCH_PILL_PAD_HIGH),
+      })
+      .backgroundColor(argb(BLACK, 0.78))
+      .borderRadius(round(CORNER_BUTTON, SEASON_CHIP_HIGH))
+      .border({ width: HAIRLINE, color: argb(INK, 0.6) })
+      .alignItems(VerticalAlign.Center)
+      .onClick(() => {
+        this.locked = false;
+        this.wake();
+      })
+      .accessibilityGroup(true)
+      .accessibilityLevel(READ_ANYWAY)
+    }
+    .width('100%')
+    .padding({ bottom: LengthMetrics.vp(WATCH_UNLOCK_BOTTOM) })
+    .justifyContent(FlexAlign.Center)
+  }
+
+  @Builder
   bar() {
     Column() {
       Text(clock(this.seen.positionMs) + ' / ' + clock(this.seen.lengthMs))
@@ -217,10 +542,207 @@ export struct Watch {
       .width('100%')
       .height(WATCH_BAR_HIGH)
       .backgroundColor(argb(INK, 0.33))
+
+      Row({ space: WATCH_ACTIONS_GAP }) {
+        Row({ space: WATCH_ACTION_ICON_GAP }) {
+          Image(ICON_LOCKED)
+            .width(WATCH_ACTION_ICON)
+            .height(WATCH_ACTION_ICON)
+            .fillColor(INK)
+            .accessibilityLevel(SKIP_ALL)
+          Text(word(this.seen, 'player.lock'))
+            .fontSize(WATCH_CLOCK_TYPE)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(INK)
+        }
+        .padding({
+          start: LengthMetrics.vp(WATCH_ACTION_PAD_SIDE),
+          end: LengthMetrics.vp(WATCH_ACTION_PAD_SIDE),
+          top: LengthMetrics.vp(WATCH_ACTION_PAD_HIGH),
+          bottom: LengthMetrics.vp(WATCH_ACTION_PAD_HIGH),
+        })
+        .borderRadius(round(CORNER_BUTTON, SEASON_CHIP_HIGH))
+        .alignItems(VerticalAlign.Center)
+        .onClick(() => {
+          this.locked = true;
+          this.showTracks = false;
+          this.shown = false;
+          this.clearHide();
+        })
+        .accessibilityGroup(true)
+        .accessibilityLevel(READ_ANYWAY)
+
+        Row({ space: WATCH_ACTION_ICON_GAP }) {
+          Image(ICON_SUBTITLES)
+            .width(WATCH_ACTION_ICON)
+            .height(WATCH_ACTION_ICON)
+            .fillColor(INK)
+            .accessibilityLevel(SKIP_ALL)
+          Text(word(this.seen, 'player.subtitles'))
+            .fontSize(WATCH_CLOCK_TYPE)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(INK)
+        }
+        .padding({
+          start: LengthMetrics.vp(WATCH_ACTION_PAD_SIDE),
+          end: LengthMetrics.vp(WATCH_ACTION_PAD_SIDE),
+          top: LengthMetrics.vp(WATCH_ACTION_PAD_HIGH),
+          bottom: LengthMetrics.vp(WATCH_ACTION_PAD_HIGH),
+        })
+        .borderRadius(round(CORNER_BUTTON, SEASON_CHIP_HIGH))
+        .alignItems(VerticalAlign.Center)
+        .onClick(() => {
+          this.showTracks = true;
+          this.wake();
+        })
+        .accessibilityGroup(true)
+        .accessibilityLevel(READ_ANYWAY)
+      }
+      .width('100%')
+      .padding({ top: LengthMetrics.vp(WATCH_ACTIONS_TOP) })
+      .alignItems(VerticalAlign.Center)
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)
     .accessibilityGroup(true)
     .accessibilityText(this.position())
+  }
+
+  @Builder
+  trackPickerSheet() {
+    Stack({ alignContent: Alignment.Bottom }) {
+      Stack()
+        .width('100%')
+        .height('100%')
+        .backgroundColor(argb(BLACK, 0.72))
+        .onClick(() => {
+          this.showTracks = false;
+          this.wake();
+        })
+
+      Column() {
+        Row() {
+          Blank()
+          Row() {
+            Text(word(this.seen, 'say.close'))
+              .fontSize(WATCH_OPTION_TYPE)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(INK)
+          }
+          .padding({
+            start: LengthMetrics.vp(WATCH_ACTION_PAD_SIDE),
+            end: LengthMetrics.vp(WATCH_ACTION_PAD_SIDE),
+            top: LengthMetrics.vp(WATCH_ACTION_PAD_HIGH),
+            bottom: LengthMetrics.vp(WATCH_ACTION_PAD_HIGH),
+          })
+          .borderRadius(round(CORNER_BUTTON, SEASON_CHIP_HIGH))
+          .onClick(() => {
+            this.showTracks = false;
+            this.wake();
+          })
+          .accessibilityGroup(true)
+          .accessibilityLevel(READ_ANYWAY)
+        }
+        .width('100%')
+
+        Stack().height(WATCH_ACTION_ICON_GAP)
+
+        Row({ space: WATCH_PAD }) {
+          Scroll() {
+            Column() {
+              Text(word(this.seen, 'player.audio'))
+                .fontSize(WATCH_EPISODE_TYPE)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(MUTED)
+                .margin({ bottom: WATCH_ACTION_ICON_GAP })
+
+              ForEach(distinctTracks(this.seen.audio), (sound: Track) => {
+                this.trackOptionRow(
+                  trackName(sound),
+                  sound.selected === true,
+                  () => this.shell.act(selectAudioAction(sound.id)),
+                )
+              }, (sound: Track) => sound.id)
+            }
+            .width('100%')
+            .alignItems(HorizontalAlign.Start)
+          }
+          .layoutWeight(1)
+
+          Scroll() {
+            Column() {
+              Text(word(this.seen, 'player.subtitles'))
+                .fontSize(WATCH_EPISODE_TYPE)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(MUTED)
+                .margin({ bottom: WATCH_ACTION_ICON_GAP })
+
+              this.trackOptionRow(
+                word(this.seen, 'player.subtitles_off'),
+                distinctTracks(this.seen.text).every((item: Track) => item.selected !== true),
+                () => this.shell.act(selectTextAction(undefined)),
+              )
+
+              ForEach(distinctTracks(this.seen.text), (line: Track) => {
+                this.trackOptionRow(
+                  trackName(line),
+                  line.selected === true,
+                  () => this.shell.act(selectTextAction(line.id)),
+                )
+              }, (line: Track) => line.id)
+            }
+            .width('100%')
+            .alignItems(HorizontalAlign.Start)
+          }
+          .layoutWeight(1)
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Top)
+      }
+      .width('100%')
+      .constraintSize({ maxWidth: WATCH_SHEET_WIDE, maxHeight: WATCH_SHEET_HIGH })
+      .backgroundColor(PLATE)
+      .borderRadius({ topLeft: CORNER_PANEL, topRight: CORNER_PANEL })
+      .padding({
+        start: LengthMetrics.vp(WATCH_PAD),
+        end: LengthMetrics.vp(WATCH_PAD),
+        top: LengthMetrics.vp(WATCH_SHEET_PAD_HIGH),
+        bottom: LengthMetrics.vp(WATCH_SHEET_PAD_HIGH),
+      })
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  @Builder
+  trackOptionRow(label: string, chosen: boolean, pick: () => void) {
+    Row() {
+      Text(label)
+        .fontSize(WATCH_OPTION_TYPE)
+        .fontWeight(chosen ? FontWeight.Bold : FontWeight.Normal)
+        .fontColor(chosen ? ACCENT : INK)
+        .layoutWeight(1)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+      if (chosen) {
+        Image(ICON_CHECK)
+          .width(WATCH_SMALL_ICON)
+          .height(WATCH_SMALL_ICON)
+          .fillColor(ACCENT)
+          .accessibilityLevel(SKIP_ALL)
+      }
+    }
+    .width('100%')
+    .padding({
+      start: LengthMetrics.vp(WATCH_OPTION_PAD_SIDE),
+      end: LengthMetrics.vp(WATCH_OPTION_PAD_SIDE),
+      top: LengthMetrics.vp(WATCH_OPTION_PAD_HIGH),
+      bottom: LengthMetrics.vp(WATCH_OPTION_PAD_HIGH),
+    })
+    .borderRadius(CORNER_FIELD)
+    .alignItems(VerticalAlign.Center)
+    .onClick(pick)
+    .accessibilityGroup(true)
+    .accessibilityLevel(READ_ANYWAY)
   }
 }

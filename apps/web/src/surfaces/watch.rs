@@ -1,9 +1,14 @@
 //! The player page. The core runs the session; this draws its state and passes on the controls.
 
-use contract::core_msg::{Action, PlayState, PlayView};
+use std::collections::BTreeMap;
+
+use contract::account::ProfileSettings;
+use contract::command::{Command, SettingKey};
+use contract::core_msg::{Action, HttpMethod, PlayState, PlayView, SessionState};
 use contract::play::{TimeWindow, WindowKind};
 use leptos::html::Div;
 use leptos::prelude::*;
+use serde_json::json;
 
 use super::words::{fill, in_digits};
 use super::{label_text, maybe_text, watch_address};
@@ -109,6 +114,151 @@ fn active_skip(shared: Shared) -> Option<(String, SkipOffer)> {
     Some((words, offer))
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum CaptionSize {
+    Small,
+    #[default]
+    Medium,
+    Large,
+}
+
+impl CaptionSize {
+    const fn wire(self) -> &'static str {
+        match self {
+            Self::Small => "0",
+            Self::Medium => "1",
+            Self::Large => "2",
+        }
+    }
+
+    const fn css(self) -> &'static str {
+        match self {
+            Self::Small => "80%",
+            Self::Medium => "100%",
+            Self::Large => "130%",
+        }
+    }
+
+    const fn label(self) -> &'static str {
+        match self {
+            Self::Small => "settings.size_small",
+            Self::Medium => "settings.size_medium",
+            Self::Large => "settings.size_large",
+        }
+    }
+
+    fn parse(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "0" | "small" => Self::Small,
+            "2" | "large" => Self::Large,
+            _ => Self::Medium,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum CaptionColor {
+    #[default]
+    White,
+    Yellow,
+}
+
+impl CaptionColor {
+    const fn wire(self) -> &'static str {
+        match self {
+            Self::White => "#ffffff",
+            Self::Yellow => "#ffff00",
+        }
+    }
+
+    const fn css(self) -> &'static str {
+        self.wire()
+    }
+
+    const fn label(self) -> &'static str {
+        match self {
+            Self::White => "settings.color_white",
+            Self::Yellow => "settings.color_yellow",
+        }
+    }
+
+    fn parse(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "#ffff00" | "yellow" => Self::Yellow,
+            _ => Self::White,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum CaptionBg {
+    #[default]
+    None,
+    Black,
+}
+
+impl CaptionBg {
+    const fn wire(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Black => "black",
+        }
+    }
+
+    const fn css(self) -> &'static str {
+        match self {
+            Self::None => "transparent",
+            Self::Black => "rgb(0 0 0 / 90%)",
+        }
+    }
+
+    const fn label(self) -> &'static str {
+        match self {
+            Self::None => "settings.bg_none",
+            Self::Black => "settings.bg_black",
+        }
+    }
+
+    fn parse(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "black" | "#000000" | "#000" => Self::Black,
+            _ => Self::None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct CaptionStyle {
+    size: CaptionSize,
+    color: CaptionColor,
+    background: CaptionBg,
+}
+
+impl CaptionStyle {
+    fn from_map(map: &BTreeMap<String, String>) -> Self {
+        Self {
+            size: map
+                .get("size")
+                .map_or(CaptionSize::Medium, |v| CaptionSize::parse(v)),
+            color: map
+                .get("color")
+                .map_or(CaptionColor::White, |v| CaptionColor::parse(v)),
+            background: map
+                .get("background")
+                .map_or(CaptionBg::None, |v| CaptionBg::parse(v)),
+        }
+    }
+
+    fn to_setting_json(self) -> String {
+        json!({
+            "size": self.size.wire(),
+            "color": self.color.wire(),
+            "background": self.background.wire(),
+        })
+        .to_string()
+    }
+}
+
 #[component]
 pub fn Watch() -> impl IntoView {
     let shared = expect_context::<Shared>();
@@ -116,10 +266,60 @@ pub fn Watch() -> impl IntoView {
     let silent = RwSignal::new(false);
     let shown = RwSignal::new(true);
     let idle = RwSignal::new(0_u32);
-    stage.on_load(move |element| player::attach(&element, shared));
+    let caption_style = RwSignal::new(CaptionStyle::default());
+    let captions_open = RwSignal::new(false);
+    let caption_edited = RwSignal::new(false);
+    let loaded_profile = RwSignal::new(None::<String>);
+    stage.on_load(move |element| {
+        player::attach(&element, shared);
+        let style = caption_style.get_untracked();
+        player::caption_style(
+            style.size.wire(),
+            style.color.wire(),
+            style.background.wire(),
+        );
+    });
     Effect::new(move |_| {
         shared.clock.track();
         silent.set(player::muted());
+    });
+    let active_profile = Memo::new(move |_| {
+        shared.session.with(|session| {
+            session
+                .as_ref()
+                .filter(|s| s.state == SessionState::SignedIn)
+                .and_then(|s| s.profile.clone())
+        })
+    });
+    Effect::new(move |_| {
+        let Some(profile) = active_profile.get() else {
+            return;
+        };
+        if loaded_profile.get_untracked().as_deref() == Some(profile.as_str()) {
+            return;
+        }
+        loaded_profile.set(Some(profile));
+        host::ask(
+            HttpMethod::Get,
+            "/v1/profiles/me/settings",
+            None,
+            move |status, text| {
+                if !(200..300).contains(&status) || caption_edited.get_untracked() {
+                    return;
+                }
+                if let Ok(settings) = serde_json::from_str::<ProfileSettings>(&text) {
+                    caption_style.set(CaptionStyle::from_map(&settings.subtitle_style));
+                }
+            },
+        );
+    });
+    Effect::new(move |_| {
+        let style = caption_style.get();
+        player::caption_style(
+            style.size.wire(),
+            style.color.wire(),
+            style.background.wire(),
+        );
     });
     let state = Memo::new(move |_| {
         shared
@@ -140,12 +340,23 @@ pub fn Watch() -> impl IntoView {
         idle.set(count);
         set_timeout(
             move || {
-                if idle.get_untracked() == count && playing() {
+                if idle.get_untracked() == count && playing() && !captions_open.get_untracked() {
                     shown.set(false);
                 }
             },
             std::time::Duration::from_millis(CONTROLS_STAY_MS as u64),
         );
+    };
+    let apply_style = move |next: CaptionStyle| {
+        caption_edited.set(true);
+        caption_style.set(next);
+        wake();
+        host::act(Action::Command {
+            command: Command::Setting {
+                key: SettingKey::SubtitleStyle,
+                value: next.to_setting_json(),
+            },
+        });
     };
     let seek = move |event: leptos::ev::Event| {
         if let Ok(to_ms) = event_target_value(&event).parse() {
@@ -157,6 +368,14 @@ pub fn Watch() -> impl IntoView {
     // and never pause, which is what this was: the whole surface was one `div` with a click
     // handler, reachable by no key and announced to no reader.
     let _keys = window_event_listener(leptos::ev::keydown, move |event| {
+        if captions_open.get_untracked() {
+            if event.key() == "Escape" {
+                captions_open.set(false);
+                event.prevent_default();
+                wake();
+            }
+            return;
+        }
         let at = shared.clock.get_untracked().time_ms;
         match event.key().as_str() {
             " " | "Enter" | "MediaPlayPause" | "k" => flip(),
@@ -192,7 +411,20 @@ pub fn Watch() -> impl IntoView {
         ))
     };
     view! {
-        <div class="watch" class:bare=move || !shown.get() on:mousemove=move |_| wake()>
+        <div
+            class="watch"
+            class:bare=move || !shown.get() && !captions_open.get()
+            style=move || {
+                let style = caption_style.get();
+                format!(
+                    "--cue-size:{};--cue-color:{};--cue-bg:{};",
+                    style.size.css(),
+                    style.color.css(),
+                    style.background.css()
+                )
+            }
+            on:mousemove=move |_| wake()
+        >
             // The picture is the film, and the film is not words. The controls below are what a
             // reader reaches, so the stage is marked rather than left as a silent stop.
             <div class="stage" node_ref=stage aria-hidden="true"></div>
@@ -220,6 +452,100 @@ pub fn Watch() -> impl IntoView {
                     {words}
                 </button>
             })}
+            {move || captions_open.get().then(|| view! {
+                <div
+                    id="watch-captions"
+                    class="watch-popover"
+                    role="dialog"
+                    aria-label=move || label_text(shared, "settings.subtitles")
+                >
+                    <div class="watch-popover-head">
+                        <h2>{move || label_text(shared, "settings.subtitles")}</h2>
+                        <button
+                            class="plain"
+                            aria-label=move || label_text(shared, "say.close")
+                            on:click=move |_| {
+                                captions_open.set(false);
+                                wake();
+                            }
+                        >
+                            {move || label_text(shared, "say.close")}
+                        </button>
+                    </div>
+                    <div class="caption-preview">
+                        <span>{move || label_text(shared, "settings.subtitle_preview")}</span>
+                    </div>
+                    <div class="caption-group">
+                        <span class="caption-label">{move || label_text(shared, "settings.subtitle_size")}</span>
+                        <div class="caption-options">
+                            {[CaptionSize::Small, CaptionSize::Medium, CaptionSize::Large].into_iter().map(|size| {
+                                let selected = move || caption_style.get().size == size;
+                                view! {
+                                    <button
+                                        type="button"
+                                        class="caption-option"
+                                        class:chosen=selected
+                                        aria-pressed=move || if selected() { "true" } else { "false" }
+                                        on:click=move |_| {
+                                            let mut next = caption_style.get_untracked();
+                                            next.size = size;
+                                            apply_style(next);
+                                        }
+                                    >
+                                        {move || label_text(shared, size.label())}
+                                    </button>
+                                }
+                            }).collect_view()}
+                        </div>
+                    </div>
+                    <div class="caption-group">
+                        <span class="caption-label">{move || label_text(shared, "settings.subtitle_color")}</span>
+                        <div class="caption-options">
+                            {[CaptionColor::White, CaptionColor::Yellow].into_iter().map(|color| {
+                                let selected = move || caption_style.get().color == color;
+                                view! {
+                                    <button
+                                        type="button"
+                                        class="caption-option"
+                                        class:chosen=selected
+                                        aria-pressed=move || if selected() { "true" } else { "false" }
+                                        on:click=move |_| {
+                                            let mut next = caption_style.get_untracked();
+                                            next.color = color;
+                                            apply_style(next);
+                                        }
+                                    >
+                                        {move || label_text(shared, color.label())}
+                                    </button>
+                                }
+                            }).collect_view()}
+                        </div>
+                    </div>
+                    <div class="caption-group">
+                        <span class="caption-label">{move || label_text(shared, "settings.subtitle_background")}</span>
+                        <div class="caption-options">
+                            {[CaptionBg::None, CaptionBg::Black].into_iter().map(|background| {
+                                let selected = move || caption_style.get().background == background;
+                                view! {
+                                    <button
+                                        type="button"
+                                        class="caption-option"
+                                        class:chosen=selected
+                                        aria-pressed=move || if selected() { "true" } else { "false" }
+                                        on:click=move |_| {
+                                            let mut next = caption_style.get_untracked();
+                                            next.background = background;
+                                            apply_style(next);
+                                        }
+                                    >
+                                        {move || label_text(shared, background.label())}
+                                    </button>
+                                }
+                            }).collect_view()}
+                        </div>
+                    </div>
+                </div>
+            })}
             <div class="watch-bottom">
                 // The bar is a slider, and a slider has to say where it is: a reader hears a bare
                 // number from a range otherwise, with no idea what of.
@@ -240,16 +566,19 @@ pub fn Watch() -> impl IntoView {
                     <span>{position_says}</span>
                     <span class="grow"></span>
                     {move || silent.get().then(|| view! {
-                        // A film that had to start without sound, and the one control that turns it
-                        // on. `strings/` has no key for those words; `player.audio` is the nearest
-                        // it has, and **`player.unmute` is in the report**.
-                        <button class="plain" on:click=move |_| {
-                            player::unmute();
-                            silent.set(false);
-                        }>{label_text(shared, "player.audio")}</button>
+                        <button
+                            class="plain"
+                            aria-label=move || label_text(shared, "player.unmute")
+                            on:click=move |_| {
+                                player::unmute();
+                                silent.set(false);
+                            }
+                        >
+                            {move || label_text(shared, "player.unmute")}
+                        </button>
                     })}
                     {move || (shared.audio.with(Vec::len) > 1).then(|| view! {
-                        <select aria-label=label_text(shared, "player.audio") on:change=move |event| {
+                        <select aria-label=move || label_text(shared, "player.audio") on:change=move |event| {
                             host::act(Action::SelectAudio { track: event_target_value(&event) });
                         }>
                             {shared.audio.get().into_iter().map(|track| {
@@ -259,31 +588,38 @@ pub fn Watch() -> impl IntoView {
                         </select>
                     })}
                     {move || (!shared.text.with(Vec::is_empty)).then(|| view! {
-                        <select aria-label=label_text(shared, "player.subtitles") on:change=move |event| {
+                        <select aria-label=move || label_text(shared, "player.subtitles") on:change=move |event| {
                             let track = event_target_value(&event);
                             let track = (!track.is_empty()).then_some(track);
                             host::act(Action::SelectText { track });
                         }>
-                            <option value="">{label_text(shared, "player.subtitles_off")}</option>
+                            <option value="">{move || label_text(shared, "player.subtitles_off")}</option>
                             {shared.text.get().into_iter().map(|track| {
                                 let name = track.label.or(track.lang).unwrap_or_else(|| track.id.clone());
                                 view! { <option value=track.id>{name}</option> }
                             }).collect_view()}
                         </select>
                     })}
-                    {move || next().map(|address| view! {
-                        <button class="plain" on:click=move |_| host::go(&address)>
-                            {label_text(shared, "player.next")}
-                        </button>
-                    })}
-                    // Full screen has no key in `strings/` and no surface with an equivalent: a
-                    // television is already full screen and a phone's player fills its window.
-                    // **`player.full_screen` is in the report.** Until it exists the control is
-                    // drawn with the brand's own mark and named by `say.show_more`, which is the
-                    // nearest the strings have to "give this more room".
                     <button
                         class="plain"
-                        aria-label=move || label_text(shared, "say.show_more")
+                        aria-label=move || label_text(shared, "settings.subtitles")
+                        aria-expanded=move || if captions_open.get() { "true" } else { "false" }
+                        aria-controls="watch-captions"
+                        on:click=move |_| {
+                            captions_open.update(|open| *open = !*open);
+                            wake();
+                        }
+                    >
+                        {move || label_text(shared, "settings.subtitles")}
+                    </button>
+                    {move || next().map(|address| view! {
+                        <button class="plain" on:click=move |_| host::go(&address)>
+                            {move || label_text(shared, "player.next")}
+                        </button>
+                    })}
+                    <button
+                        class="plain"
+                        aria-label=move || label_text(shared, "player.full_screen")
                         on:click=move |_| player::fullscreen()
                     >
                         <span aria-hidden="true">"⛶"</span>
@@ -468,24 +804,96 @@ mod tests {
             "error.no_source",
             "player.audio",
             "player.back",
+            "player.full_screen",
             "player.next",
             "player.skip_intro",
             "player.skip_recap",
             "player.subtitles",
             "player.subtitles_off",
+            "player.unmute",
+            "say.close",
             "say.loading",
             "say.pause",
             "say.position",
-            "say.show_more",
+            "settings.bg_black",
+            "settings.bg_none",
+            "settings.color_white",
+            "settings.color_yellow",
+            "settings.size_large",
+            "settings.size_medium",
+            "settings.size_small",
+            "settings.subtitle_background",
+            "settings.subtitle_color",
+            "settings.subtitle_preview",
+            "settings.subtitle_size",
+            "settings.subtitles",
         ] {
             assert!(book.contains_key(label), "strings/en.json has no {label}");
         }
-        // The two the player asks for that no language has yet.
-        for missing in ["player.unmute", "player.full_screen"] {
-            assert!(
-                !book.contains_key(missing),
-                "{missing} is in strings/en.json now: wire it and move it to the list above"
-            );
-        }
+    }
+
+    #[test]
+    fn caption_style_parses_wire_and_word_values_and_serializes_canonical_json() {
+        use std::collections::BTreeMap;
+
+        use super::{CaptionBg, CaptionColor, CaptionSize, CaptionStyle};
+
+        assert_eq!(
+            CaptionStyle::from_map(&BTreeMap::new()),
+            CaptionStyle {
+                size: CaptionSize::Medium,
+                color: CaptionColor::White,
+                background: CaptionBg::None,
+            }
+        );
+
+        let words = BTreeMap::from([
+            (String::from("size"), String::from("large")),
+            (String::from("color"), String::from("yellow")),
+            (String::from("background"), String::from("black")),
+        ]);
+        let parsed = CaptionStyle::from_map(&words);
+        assert_eq!(
+            parsed,
+            CaptionStyle {
+                size: CaptionSize::Large,
+                color: CaptionColor::Yellow,
+                background: CaptionBg::Black,
+            }
+        );
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&parsed.to_setting_json()).unwrap(),
+            serde_json::json!({
+                "size": "2",
+                "color": "#ffff00",
+                "background": "black"
+            })
+        );
+
+        let small = BTreeMap::from([
+            (String::from("size"), String::from("0")),
+            (String::from("color"), String::from("#FFFFFF")),
+            (String::from("background"), String::from("none")),
+        ]);
+        assert_eq!(
+            CaptionStyle::from_map(&small),
+            CaptionStyle {
+                size: CaptionSize::Small,
+                color: CaptionColor::White,
+                background: CaptionBg::None,
+            }
+        );
+    }
+
+    #[test]
+    fn stylesheet_wires_video_cue_styles_to_caption_variables() {
+        let css = source("apps/web/style.css");
+        let flat_css = crate::surfaces::tests_support::flat(&css);
+        assert!(
+            flat_css.contains(
+                "video::cue { font-size: var(--cue-size); color: var(--cue-color); background-color: var(--cue-bg);"
+            ),
+            "apps/web/style.css must style video::cue with --cue-size, --cue-color, and --cue-bg"
+        );
     }
 }

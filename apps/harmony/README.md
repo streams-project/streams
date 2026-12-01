@@ -4,7 +4,7 @@ ArkUI app for Huawei phones and tablets. **Touch** surface, **native** core.
 
 Part of an open video platform.
 
-Status: **an app whose ArkTS has never been compiled.** The route switch, Home with its billboard
+Status: **an app whose ArkTS has never been compiled.** The route switch, the door and sign-in screens, Home with its billboard
 and rows, the title page, the player, the profile gate, search and the notifications feed are written and laid
 out against the measured reference, and not one line of them has been compiled: no HarmonyOS SDK, no
 DevEco Studio and no Huawei device were on the machine they were written on, and `node`, `npx` and
@@ -115,10 +115,11 @@ So that nobody later mistakes this for a finished app:
 3. **No project file.** `build-profile.json5`, `oh-package.json5`, `module.json5`, `AppScope/app.json5`
    and `hvigorfile.ts` are versioned with the SDK. Where they go and what they must contain is now
    known (Q6); the files themselves still want the SDK that stamps today's version numbers into them.
-4. **Two routes draw nothing.** `start` and `sign_in` have no screen in this folder, and
-   `surfaces/touch/Root.ets` names each one with the Kotlin that specifies it rather than sending
-   the viewer somewhere that looks like it worked.
-5. **The icons do not exist.** `surfaces/touch/Icons.ets` names all 23 as `$r('app.media.*')`
+4. **The opening and utility targets draw nothing.** `app/Opening.kt` and the `wait`, `upgrade`,
+   `activate`, and `not_found` targets have no screen in this folder, and
+   `surfaces/touch/Root.ets` names them rather than sending the viewer somewhere that looks like it
+   worked. `start` and `sign_in` are drawn by `surfaces/touch/Door.ets`.
+5. **The icons do not exist.** `surfaces/touch/Icons.ets` names all 28 as `$r('app.media.*')`
    references; what they resolve against is a module `resources/base/media` folder, which is part of
    Q6.
 6. **Nothing RUNS the ArkTS, and nothing on this machine can.** `./apps/harmony/check.sh` holds this

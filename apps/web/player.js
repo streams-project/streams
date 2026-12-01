@@ -132,6 +132,23 @@
     volume: function (percent) { video.volume = percent / 100; },
     audio: function (track) { if (hls) hls.audioTrack = Number(track); },
     text: function (track) { if (hls) hls.subtitleTrack = track === null ? -1 : Number(track); },
+    cueStyle: function (size, color, background) {
+      const sizeWord = String(size || "").toLowerCase();
+      const fontSize = (sizeWord === "0" || sizeWord === "small")
+        ? "80%"
+        : (sizeWord === "2" || sizeWord === "large")
+          ? "130%"
+          : "100%";
+      const colorWord = String(color || "").toLowerCase();
+      const ink = (colorWord === "#ffff00" || colorWord === "yellow") ? "#ffff00" : "#ffffff";
+      const bgWord = String(background || "").toLowerCase();
+      const bg = (bgWord === "black" || bgWord === "#000000" || bgWord === "#000")
+        ? "rgb(0 0 0 / 90%)"
+        : "transparent";
+      video.style.setProperty("--cue-size", fontSize);
+      video.style.setProperty("--cue-color", ink);
+      video.style.setProperty("--cue-bg", bg);
+    },
     close: close,
     fullscreen: function () {
       const page = document.documentElement;

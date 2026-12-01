@@ -4,24 +4,24 @@
 // It is also the one place that holds `Seen`, measures the window, and sets the language's digits.
 // Everything under it is handed what it needs and reaches nothing itself.
 //
-// WHAT IS NOT BEHIND THIS SWITCH. Two of the twelve targets have no screen in this folder, and
-// they are listed by name rather than sent somewhere that looks like it worked:
+// `start` and `sign_in` are drawn by `Door.ets` (`door/Doors.kt`), `screen` = notifications is
+// drawn by `Notifications.ets`, `screen` = search is drawn by `Search.ets`, and `watch` is drawn
+// by `Watch.ets` from `watch/Watch.kt` and `tv/watch/Moments.kt`.
 //
-//   `start`                     `door/Doors.kt`
-//   `sign_in`                   the phone's sign in form, and the television's code screen
+// WHAT IS NOT BEHIND THIS SWITCH. Targets without a screen in this folder draw nothing rather than
+// a placeholder (`apps/roku`'s mistake) -- a viewer who reaches a blank page has at least not been
+// told a lie about it:
+//
+//   `wait`, `upgrade`,          utility targets and `activate` (television approval)
+//   `activate`, `not_found`
 //   the opening                 `app/Opening.kt`, which covers the first screen while it builds
 //                               and lifts as it hands over
 //
-// `screen` = notifications gained a screen of its own on 2026-11-13 (`Notifications.ets`), and
-// `watch` is drawn by `Watch.ets` from `watch/Watch.kt` and `tv/watch/Moments.kt`.
-//
-// A target with no screen draws nothing. That is deliberate: a placeholder would be the `apps/roku`
-// mistake -- something that looks like a surface and is not -- and a viewer who reaches a blank page
-// has at least not been told a lie about it. Each one is an open item in the note with the Kotlin
-// that is its specification.
+// Each missing piece is an open item in the note with the Kotlin that is its specification.
 //
 // NOT COMPILED. See ../../OPEN-QUESTIONS.md.
 import { Seen, Shell } from '../../ports/Ports';
+import { DoorScreen, SignInScreen } from './Door';
 import { Home } from './Home';
 import { Gate } from './Gate';
 import { SearchScreen } from './Search';
@@ -106,6 +106,16 @@ export struct Root {
         screenWide: this.wide,
         screenHigh: this.high,
       })
+    } else if (this.target() === 'start') {
+      DoorScreen({
+        shell: this.shell,
+        seen: this.seen,
+      })
+    } else if (this.target() === 'sign_in') {
+      SignInScreen({
+        shell: this.shell,
+        seen: this.seen,
+      })
     } else if (this.target() === 'title') {
       Title({
         shell: this.shell,
@@ -163,12 +173,12 @@ export struct Root {
     return this.target() === 'screen' && this.seen.route?.screen === 'notifications';
   }
 
-  /** `app/Root.kt:71-72`: home, the kids' home, and every other server-built page. */
+  /** `app/Root.kt:74-75`: home, the kids' home, and every other server-built page. */
   private isBrowse(): boolean {
     const target = this.target();
     if (target === 'home' || target === 'kids_home') {
       return true;
     }
-    return target === 'screen' && !this.isNotifications();
+    return target === 'screen' && !this.isNotifications() && !this.isSearch();
   }
 }

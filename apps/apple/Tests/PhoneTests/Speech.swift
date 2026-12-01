@@ -399,9 +399,8 @@ final class SpeechTests: XCTestCase {
 
     // MARK: - The player
 
-    /// The phone player is one tap surface over the picture and its bar: named by what a tap does
-    /// (pause while playing, play while paused) and valued by how far through the film it is, in
-    /// the words `strings/` gives for `say.position`.
+    /// The phone player exposes its transport controls, interactive scrubber, lock toggle, and
+    /// track sheet trigger, all named from `strings/` and valued with `say.position`.
     func testThePlayerSaysWhatATapDoesAndWhereTheFilmIs() {
         Speaking.digits = "latn"
         let (shell, seen) = homeSeen()
@@ -415,13 +414,23 @@ final class SpeechTests: XCTestCase {
 
         XCTAssertEqual(silent(playing), [], "the playing player has a stop that says nothing")
         XCTAssertEqual(assetNames(playing), [], "the player reads a picture's file name")
-        XCTAssertEqual(words(playing), [seen.words["say.pause"]!], "a playing film does not offer to pause")
-        XCTAssertEqual(words(paused), [seen.words["common.play"]!], "a paused film does not offer to play")
-        XCTAssertEqual(playing.first?.isButton, true, "the player surface does not say it is a button")
-        let said = seen.words["say.position"]!.fill("at", "0:41").fill("length", "10:34")
+        XCTAssertEqual(saying(playing, seen.words["say.pause"]!)?.isButton, true, "a playing film does not offer to pause")
+        XCTAssertEqual(playing.filter { $0.label == seen.words["say.pause"]! }.count, 1, "controls shown should expose a single pause button")
+        XCTAssertNil(saying(playing, seen.words["common.play"]!), "a playing film should not offer to play")
+        XCTAssertEqual(saying(paused, seen.words["common.play"]!)?.isButton, true, "a paused film does not offer to play")
+        XCTAssertNil(saying(paused, seen.words["say.pause"]!), "a paused film should not offer to pause")
+        for key in ["player.back", "player.back_10", "player.forward_10", "player.lock"] {
+            XCTAssertEqual(saying(playing, seen.words[key]!)?.isButton, true, "missing button for \(key)")
+        }
         XCTAssertEqual(
-            playing.first?.value, said,
-            "the player does not say how far through the film it is, in the words the strings give"
+            saying(playing, sayBoth(seen.words["player.audio"], seen.words["player.subtitles"]))?.isButton,
+            true,
+            "missing tracks button"
+        )
+        let said = seen.words["say.position"]!.fill("at", "0:41").fill("length", "10:34")
+        XCTAssertTrue(
+            playing.contains { $0.value == said || $0.label == said },
+            "the player does not say how far through the film it is, in the words the strings give: \(playing)"
         )
         XCTAssertEqual(notFromTheCode(playing, seen.words), [])
         XCTAssertEqual(notFromTheCode(paused, seen.words), [])
@@ -436,7 +445,252 @@ final class SpeechTests: XCTestCase {
         seen.play = PlayView(state: .playing, title: try! TitleKey("movie:11"))
         let found = heard(Watch(shell: shell, seen: seen), size: phone)
         XCTAssertEqual(silent(found), [], "the player has nothing to read")
-        XCTAssertEqual(found.first?.value, "0:30", "a player with no length should still say where it is")
+        XCTAssertEqual(assetNames(found), [])
+        XCTAssertTrue(
+            found.contains { $0.value == "0:30" },
+            "a player with no length should still say where it is: \(found)"
+        )
+    }
+
+    /// Transport buttons seek +/- 10s, pause/play, go back, and the lock toggle hides transport controls.
+    func testThePlayerControlsTriggerActionsAndScreenLockToggles() throws {
+        Speaking.digits = "latn"
+        let shell = RecordingPlayerShell()
+        shell.seen.words = phoneWords
+        shell.seen.positionMs = 41_000
+        shell.seen.lengthMs = 634_000
+        shell.seen.play = PlayView(state: .playing, title: try! TitleKey("movie:11"))
+
+        XCTAssertEqual(seekBackTarget(4_000), 0)
+        XCTAssertEqual(seekBackTarget(41_000), 31_000)
+        XCTAssertEqual(seekForwardTarget(41_000, lengthMs: 634_000), 51_000)
+        XCTAssertEqual(seekForwardTarget(630_000, lengthMs: 634_000), 634_000)
+        XCTAssertEqual(seekForwardTarget(30_000, lengthMs: 0), 40_000)
+
+        let host = hostInWindow(Watch(shell: shell, seen: shell.seen), size: phone)
+        defer { host.window.isHidden = true }
+
+        let posSaid = phoneWords["say.position"]!.fill("at", "0:41").fill("length", "10:34")
+        let slider = try XCTUnwrap(findElement(in: host.view, label: posSaid))
+        slider.accessibilityIncrement()
+        pump(host.view)
+
+        XCTAssertTrue(activateElement(in: host.view, label: phoneWords["player.back_10"]!))
+        XCTAssertTrue(activateElement(in: host.view, label: phoneWords["player.forward_10"]!))
+        XCTAssertTrue(activateElement(in: host.view, label: phoneWords["say.pause"]!))
+        XCTAssertTrue(activateElement(in: host.view, label: phoneWords["player.back"]!))
+
+        XCTAssertEqual(shell.acted, [
+            .seek(ActionSeek(toMs: 51_000)),
+            .seek(ActionSeek(toMs: 31_000)),
+            .seek(ActionSeek(toMs: 51_000)),
+            .pause(ActionPause()),
+            .stop(ActionStop()),
+        ])
+        XCTAssertEqual(shell.backs, 1)
+
+        XCTAssertTrue(activateElement(in: host.view, label: phoneWords["player.lock"]!))
+        pump(host.view)
+        let locked = heard(in: host.view)
+        XCTAssertEqual(silent(locked), [])
+        XCTAssertEqual(assetNames(locked), [])
+        XCTAssertEqual(words(locked), [phoneWords["player.unlock"]!])
+        XCTAssertEqual(notFromTheCode(locked, phoneWords), [])
+
+        XCTAssertTrue(activateElement(in: host.view, label: phoneWords["player.unlock"]!))
+        pump(host.view)
+        let unlocked = heard(in: host.view)
+        XCTAssertNotNil(saying(unlocked, phoneWords["player.lock"]!))
+        XCTAssertNotNil(saying(unlocked, phoneWords["player.back_10"]!))
+    }
+
+    /// Active intro, recap, and credits windows offer their skip button and trigger seek or next episode.
+    func testThePlayerOffersTimeWindowSkipAndRunsIt() throws {
+        Speaking.digits = "latn"
+        let title = try TitleKey("tv:42")
+        let nextEp = EpisodeRef(episode: 3, season: 1)
+        let windows = [
+            Contract.TimeWindow(endMs: 25_000, kind: .recap, startMs: 5_000),
+            Contract.TimeWindow(endMs: 90_000, kind: .intro, seekToMs: 92_000, startMs: 30_000),
+            Contract.TimeWindow(endMs: 1_260_000, kind: .credits, startMs: 1_200_000),
+        ]
+        let play = PlayView(
+            episode: EpisodeRef(episode: 2, season: 1),
+            nextEpisode: nextEp,
+            state: .playing,
+            title: title,
+            windows: windows
+        )
+
+        XCTAssertNil(activeSkipOffer(play: play, positionMs: 4_999))
+        XCTAssertEqual(
+            activeSkipOffer(play: play, positionMs: 5_000),
+            PhoneSkipOffer(labelKey: "player.skip_recap", target: .seek(25_000))
+        )
+        XCTAssertNil(activeSkipOffer(play: play, positionMs: 25_000))
+        XCTAssertEqual(
+            activeSkipOffer(play: play, positionMs: 45_000),
+            PhoneSkipOffer(labelKey: "player.skip_intro", target: .seek(92_000))
+        )
+        XCTAssertEqual(
+            activeSkipOffer(play: play, positionMs: 1_210_000),
+            PhoneSkipOffer(labelKey: "player.next", target: .next("/watch/tv/42/1/3"))
+        )
+        var finale = play
+        finale.nextEpisode = nil
+        XCTAssertNil(activeSkipOffer(play: finale, positionMs: 1_210_000))
+
+        // Render and activate Skip Intro.
+        let introShell = RecordingPlayerShell()
+        introShell.seen.words = phoneWords
+        introShell.seen.positionMs = 45_000
+        introShell.seen.lengthMs = 1_260_000
+        introShell.seen.play = play
+        let introHost = hostInWindow(Watch(shell: introShell, seen: introShell.seen), size: phone)
+        XCTAssertNotNil(saying(heard(in: introHost.view), phoneWords["player.skip_intro"]!))
+        XCTAssertTrue(activateElement(in: introHost.view, label: phoneWords["player.skip_intro"]!))
+        introHost.window.isHidden = true
+        XCTAssertEqual(introShell.acted, [.seek(ActionSeek(toMs: 92_000))])
+
+        // Render and activate Next Episode during credits.
+        let creditsShell = RecordingPlayerShell()
+        creditsShell.seen.words = phoneWords
+        creditsShell.seen.positionMs = 1_210_000
+        creditsShell.seen.lengthMs = 1_260_000
+        creditsShell.seen.play = play
+        let creditsHost = hostInWindow(Watch(shell: creditsShell, seen: creditsShell.seen), size: phone)
+        XCTAssertNotNil(saying(heard(in: creditsHost.view), phoneWords["player.next"]!))
+        XCTAssertTrue(activateElement(in: creditsHost.view, label: phoneWords["player.next"]!))
+        creditsHost.window.isHidden = true
+        XCTAssertEqual(creditsShell.swapped, ["/watch/tv/42/1/3"])
+    }
+
+    /// Audio and subtitle tracks speak outside any ScrollView and send selection actions on tap.
+    func testTheTrackSheetListsAudioAndSubtitlesAndSelectsTracks() {
+        let shell = RecordingPlayerShell()
+        shell.seen.words = phoneWords
+        shell.seen.language = "en"
+        shell.seen.positionMs = 41_000
+        shell.seen.lengthMs = 634_000
+        shell.seen.play = PlayView(state: .playing, title: try! TitleKey("movie:11"))
+        shell.seen.audio = [
+            Track(id: "audio:0", label: "English", lang: "en", selected: true),
+            Track(id: "audio:1", label: "Spanish", lang: "es", selected: false),
+        ]
+        shell.seen.text = [
+            Track(id: "text:0", label: "English", lang: "en", selected: false),
+            Track(id: "text:1", label: "Arabic", lang: "ar", selected: true),
+        ]
+
+        // Host the flat track list outside ScrollView so every row reaches the accessibility tree.
+        var picked = 0
+        let listHost = hostInWindow(WatchTrackLists(shell: shell, seen: shell.seen) { picked += 1 }, size: phone)
+        let listHeard = heard(in: listHost.view)
+        XCTAssertEqual(silent(listHeard), [])
+        XCTAssertEqual(assetNames(listHeard), [])
+        XCTAssertEqual(
+            notFromTheCode(listHeard, phoneWords, names: ["English", "Spanish", "Arabic"]),
+            []
+        )
+        XCTAssertTrue(listHeard.contains { $0.label == phoneWords["player.audio"] && $0.kinds.contains("header") })
+        XCTAssertTrue(listHeard.contains { $0.label == phoneWords["player.subtitles"] && $0.kinds.contains("header") })
+
+        let selectedItems = listHeard.filter { $0.isSelected }
+        XCTAssertEqual(selectedItems.map(\.label), ["English", "Arabic"])
+        XCTAssertTrue(selectedItems.allSatisfy { $0.value == phoneWords["say.chosen"] })
+        let offItem = saying(listHeard, phoneWords["player.subtitles_off"]!)
+        XCTAssertNotNil(offItem)
+        XCTAssertEqual(offItem?.isSelected, false)
+        XCTAssertEqual(offItem?.value, "")
+
+        XCTAssertTrue(activateElement(in: listHost.view, label: "Spanish"))
+        XCTAssertTrue(activateElement(in: listHost.view, label: phoneWords["player.subtitles_off"]!))
+        XCTAssertEqual(picked, 2)
+        XCTAssertEqual(shell.acted, [
+            .selectAudio(ActionSelectAudio(track: "audio:1")),
+            .selectText(ActionSelectText(track: nil)),
+        ])
+        listHost.window.isHidden = true
+
+        // Open the track sheet directly from Watch and close it via say.close.
+        let watchHost = hostInWindow(Watch(shell: shell, seen: shell.seen), size: phone)
+        let tracksLabel = sayBoth(phoneWords["player.audio"], phoneWords["player.subtitles"])
+        XCTAssertTrue(activateElement(in: watchHost.view, label: tracksLabel))
+        pump(watchHost.view)
+        let sheetOpenHeard = heard(in: watchHost.view)
+        XCTAssertNotNil(saying(sheetOpenHeard, phoneWords["say.close"]!))
+        XCTAssertNil(saying(sheetOpenHeard, phoneWords["say.pause"]!), "underlying transport controls must be hidden while track sheet is open")
+        XCTAssertTrue(activateElement(in: watchHost.view, label: phoneWords["say.close"]!))
+        pump(watchHost.view)
+        let sheetClosedHeard = heard(in: watchHost.view)
+        XCTAssertNil(saying(sheetClosedHeard, phoneWords["say.close"]!))
+        XCTAssertNotNil(saying(sheetClosedHeard, phoneWords["say.pause"]!))
+        watchHost.window.isHidden = true
+    }
+
+    // MARK: - Search
+
+    /// Every control pinned on Search speaks in words from `strings/`, with no silent stops or asset file names.
+    func testSearchControlsSpeakAndLabelFieldClearSuggestionsAndStates() {
+        let (shell, seen) = searchSeen()
+        let state = SearchState()
+        state.offered = [tile("North Road", "movie:12"), tile("Glasshouse", "tv:13")]
+        state.landedSuggestions(generation: state.nextSuggestGeneration(), items: ["North Road", "Nightbus"])
+
+        let blankHeard = heard(SearchView(shell: shell, seen: seen, state: state), size: phone, settle: 0.25)
+        XCTAssertFalse(blankHeard.isEmpty, "Search rendered no accessibility elements")
+        XCTAssertEqual(silent(blankHeard), [], "something on blank Search is reached and says nothing: \(blankHeard)")
+        XCTAssertEqual(assetNames(blankHeard), [], "something on blank Search reads a picture's file name")
+        XCTAssertTrue(words(blankHeard).contains(seen.words["common.back"]!), "missing back button")
+        XCTAssertTrue(words(blankHeard).contains(seen.words["nav.search"]!), "missing search label")
+        XCTAssertTrue(words(blankHeard).contains(seen.words["search.recommended"]!), "missing recommended header")
+        XCTAssertTrue(words(blankHeard).contains("North Road"), "missing suggestion pill")
+        XCTAssertTrue(words(blankHeard).contains("Nightbus"), "missing suggestion pill")
+        XCTAssertNil(saying(blankHeard, seen.words["say.delete"]!), "clear button must not show while text is empty")
+        let searchTab = blankHeard.first { $0.isButton && $0.label == seen.words["nav.search"] && $0.isSelected }
+        XCTAssertNotNil(searchTab, "BottomBar Search tab must be marked selected on Search")
+        XCTAssertEqual(
+            notFromTheCode(blankHeard, seen.words, names: ["North Road", "Nightbus", "Home", "My Example"]),
+            [],
+            "Search says something that is in neither the strings nor the catalogue"
+        )
+
+        // While searching with no results yet, loading indicator carries say.loading and Clear button speaks say.delete.
+        state.text = "zzzz"
+        let loadingHeard = heard(SearchView(shell: shell, seen: seen, state: state), size: phone, settle: 0.15)
+        XCTAssertEqual(silent(loadingHeard), [], "loading Search has silent elements")
+        XCTAssertEqual(saying(loadingHeard, seen.words["say.delete"]!)?.isButton, true, "missing clear button when text is non-empty")
+        XCTAssertTrue(words(loadingHeard).contains(seen.words["say.loading"]!), "loading spinner must speak say.loading")
+
+        // Once search settles with no results, error.not_found speaks with no silent stops.
+        let emptyHeard = heard(SearchView(shell: shell, seen: seen, state: state), size: phone, within: 2) {
+            state.searched
+        }
+        XCTAssertEqual(silent(emptyHeard), [], "something on empty Search results says nothing")
+        XCTAssertEqual(assetNames(emptyHeard), [], "empty Search results reads a picture's file name")
+        XCTAssertEqual(saying(emptyHeard, seen.words["say.delete"]!)?.isButton, true, "missing clear button when text is non-empty")
+        XCTAssertTrue(words(emptyHeard).contains(seen.words["error.not_found"]!), "missing error.not_found label")
+        XCTAssertEqual(
+            notFromTheCode(emptyHeard, seen.words, names: ["North Road", "Nightbus", "Home", "My Example"]),
+            []
+        )
+    }
+
+    /// Tiles in SearchGrid read as their title names (never asset names) and fetch posters sized to the grid cell.
+    func testSearchGridTilesSpeakAndRequestSizedArtwork() throws {
+        let (shell, seen) = searchSeen()
+        let tiles = [tile("North Road", "movie:12"), tile("Glasshouse", "tv:13")]
+        let found = heard(
+            SearchGrid(pictures: shell.pictures, tiles: tiles, words: seen.words, pageWide: phone.width, open: { _ in }),
+            size: phone,
+            settle: 0.2
+        )
+        XCTAssertEqual(silent(found), [])
+        XCTAssertEqual(assetNames(found), [])
+        XCTAssertEqual(words(found), ["North Road", "Glasshouse"])
+        XCTAssertTrue(found.allSatisfy(\.isButton))
+        XCTAssertFalse(shell.shown.asked.isEmpty)
+        XCTAssertTrue(shell.shown.asked.allSatisfy { $0.wide > 0 && $0.high > 0 })
     }
 
     // MARK: - Decoration
@@ -459,5 +713,78 @@ final class SpeechTests: XCTestCase {
         )
         XCTAssertEqual(assetNames(spoken), [])
     }
+}
+
+@MainActor
+private func hostInWindow<V: SwiftUI.View>(_ view: V, size: CGSize) -> (window: UIWindow, view: UIView, controller: UIHostingController<V>) {
+    _ = heard(EmptyView(), size: size)
+    let controller = UIHostingController(rootView: view)
+    let window = UIWindow(frame: CGRect(origin: .zero, size: size))
+    window.rootViewController = controller
+    window.isHidden = false
+    window.makeKeyAndVisible()
+    controller.view.frame = CGRect(origin: .zero, size: size)
+    pump(controller.view, settle: 0.12)
+    return (window, controller.view, controller)
+}
+
+@MainActor
+private func pump(_ view: UIView, settle: TimeInterval = 0.08) {
+    view.setNeedsLayout()
+    view.layoutIfNeeded()
+    RunLoop.current.run(until: Date().addingTimeInterval(settle))
+}
+
+@MainActor
+private func findElement(in node: AnyObject, label: String) -> NSObject? {
+    guard let obj = node as? NSObject else { return nil }
+    if obj.accessibilityElementsHidden { return nil }
+    if let view = obj as? UIView, view.isHidden || view.alpha == 0 { return nil }
+    if obj.isAccessibilityElement && obj.accessibilityLabel == label { return obj }
+    if let elements = obj.accessibilityElements, !elements.isEmpty {
+        for child in elements {
+            if let found = findElement(in: child as AnyObject, label: label) { return found }
+        }
+        return nil
+    }
+    if let view = obj as? UIView {
+        for sub in view.subviews {
+            if let found = findElement(in: sub, label: label) { return found }
+        }
+    }
+    return nil
+}
+
+@MainActor
+private func activateElement(in view: UIView, label: String) -> Bool {
+    guard let target = findElement(in: view, label: label) else { return false }
+    let didActivate = target.accessibilityActivate()
+    pump(view)
+    return didActivate
+}
+
+@MainActor
+private final class RecordingPlayerShell: Shell {
+    let seen = Seen()
+    let shown = ToldPictures()
+    let playing = NoPlayer()
+    private(set) var acted: [Action] = []
+    private(set) var swapped: [String] = []
+    private(set) var backs = 0
+
+    var pictures: Pictures { shown }
+    var player: Player { playing }
+    var reel: Reel { fatalError("no screen under test reels") }
+    func retry() {}
+    func go(_ address: String) { swapped.append(address) }
+    func swap(_ address: String) { swapped.append(address) }
+    func back() { backs += 1 }
+    func act(_ action: Action) { acted.append(action) }
+    func ask(_ path: String, reply: @escaping (Int, String) -> Void) { reply(0, "") }
+    func send(_ method: String, _ path: String, _ body: String, reply: @escaping (Int, String) -> Void) { reply(0, "") }
+    func keep(_ profile: Profile) {}
+    func keepAll(_ profiles: [Profile]) {}
+    func speak(_ language: String?) {}
+    func refreshNotifications() {}
 }
 #endif

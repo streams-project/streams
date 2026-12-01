@@ -6,7 +6,10 @@ import androidx.compose.ui.test.onRoot
 import contract.DeviceSignInState
 import contract.DeviceSignInView
 import contract.RouteTarget
+import contract.ScreenName
+import contract.Suggestions
 import contract.Target
+import contract.contractJson
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -16,6 +19,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import streams.phone.notifications.NotificationsScreen
 import streams.phone.profiles.Gate
+import streams.phone.search.SearchScreen
 import streams.ports.Seen
 import streams.shared.Brand
 
@@ -107,14 +111,14 @@ class SweepTest {
 
     @Test fun code() {
         // With the code in hand, which is the state this screen exists for. Without one it says
-        // "Getting a code...", and a sweep that only ever saw that would never read the code out.
+        // `signin.getting`, and a sweep that only ever saw that would never read the code out.
         val device = DeviceSignInView(
             state = DeviceSignInState.WAITING,
             userCode = "KHTP-2291",
             verificationUri = "$SERVER/link",
             expiresIn = 600,
         )
-        sweep("Code", listOf("Sign in on your phone", "KHTP-2291", "$SERVER/link")) {
+        sweep("Code", listOf(words.getValue("signin.phone"), words.getValue("signin.step2"), "KHTP-2291", "$SERVER/link")) {
             Code(Showing(), seen(Target.SIGN_IN).copy(device = device))
         }
     }
@@ -173,6 +177,35 @@ class SweepTest {
         )
         assertEquals(
             "Notifications has a control that answers a tap and says nothing",
+            emptyList<String>(),
+            silentControls(root),
+        )
+    }
+
+    @Test fun search() {
+        val seen = homeSeen().copy(route = RouteTarget(target = Target.SCREEN, screen = ScreenName.SEARCH))
+        val shell = Showing(seen)
+        compose.setContent { Brand { SearchScreen(shell, seen) } }
+        compose.runOnIdle {
+            shell.answerWhere(200, contractJson.encodeToString(contract.Screen.serializer(), homeScreen)) {
+                it == "/v1/screens/home"
+            }
+            shell.answerWhere(200, contractJson.encodeToString(Suggestions.serializer(), Suggestions(items = listOf(lead.name)))) {
+                it == "/v1/search/suggest?q="
+            }
+        }
+        statusBar(compose)
+        val root = compose.onRoot().fetchSemanticsNode()
+        val reading = Reached.of(root)
+        println("SWEEP Search: ${reading.size} stops -> ${reading.words()}")
+        val says = listOf(words.getValue("nav.search"), words.getValue("search.recommended"), lead.name)
+        assertEquals(
+            "Search does not say this to a reader: ${reading.words()}",
+            emptyList<String>(),
+            says.filter { want -> reading.none { it.label.contains(want) } },
+        )
+        assertEquals(
+            "Search has a control that answers a tap and says nothing",
             emptyList<String>(),
             silentControls(root),
         )

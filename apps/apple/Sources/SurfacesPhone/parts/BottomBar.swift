@@ -15,6 +15,43 @@ struct BarItem: Identifiable {
     var id: String { icon + word }
 }
 
+@MainActor
+func makeBarItems(shell: Shell, seen: Seen, here: String) -> [BarItem] {
+    var items: [BarItem] = []
+
+    let homeLabel = seen.nav.first(where: { $0.screen == .home })?.label ?? seen.say("nav.home")
+    items.append(BarItem(icon: "icon_home", word: homeLabel, here: here == "home" || here == "kids") {
+        shell.go(Address.home)
+    })
+
+    if let clips = seen.nav.first(where: { $0.screen == .clips }) {
+        items.append(BarItem(icon: "icon_clips", word: clips.label, here: here == "clips") {
+            shell.go(Address.clips)
+        })
+    }
+
+    let searchWord = seen.say("nav.search")
+    let searchLabel = searchWord.isEmpty ? (seen.nav.first(where: { $0.screen == .search })?.label ?? "") : searchWord
+    items.append(BarItem(icon: "icon_search", word: searchLabel, here: here == "search") {
+        shell.go(Address.search)
+    })
+
+    let person = seen.profiles.first(where: { $0.id == seen.active }) ?? seen.profiles.first
+    if let mine = seen.nav.first(where: { $0.screen == .mine }) {
+        items.append(BarItem(
+            icon: "icon_user",
+            word: mine.label,
+            here: here == "mine",
+            face: person,
+            server: seen.server
+        ) {
+            shell.go(Address.mine)
+        })
+    }
+
+    return items
+}
+
 /// The bar's plate, the chosen item's plate and the idle words, as the reference's.
 private let barFill = Color(red: 0x2D / 255, green: 0x2D / 255, blue: 0x2D / 255)
 private let chosenFill = Color(red: 0x38 / 255, green: 0x38 / 255, blue: 0x38 / 255)

@@ -28,22 +28,42 @@ internal class Showing(seen: Seen = Seen()) : Shell {
     private val state = MutableStateFlow(seen)
     override val seen: StateFlow<Seen> = state
 
+    /** Puts a new state in front of the screen, as the core would. */
+    fun show(next: Seen) { state.value = next }
+
     /** What the screen asked the network for, in order. */
     val asks = mutableListOf<String>()
     /** Where the screen was told to travel, in order. */
     val went = mutableListOf<String>()
 
-    private val waiting = mutableListOf<(Int, String) -> Unit>()
+    /** Everything the screen asked the core to do, in order. */
+    val acted = mutableListOf<Action>()
+
+    private val waiting = mutableListOf<Pair<String, (Int, String) -> Unit>>()
 
     override fun ask(path: String, reply: (status: Int, text: String) -> Unit) {
         asks += path
-        waiting += reply
+        waiting += path to reply
     }
 
     /** Answers the oldest ask still waiting, as the network would. */
     fun answer(status: Int, text: String) {
         check(waiting.isNotEmpty()) { "nothing was asked" }
-        waiting.removeAt(0)(status, text)
+        waiting.removeAt(0).second(status, text)
+    }
+
+    /** Answers the oldest waiting ask whose path matches [predicate]. */
+    fun answerWhere(status: Int, text: String, predicate: (String) -> Boolean) {
+        val index = waiting.indexOfFirst { predicate(it.first) }
+        check(index >= 0) { "no pending ask matched among ${waiting.map { it.first }}" }
+        waiting.removeAt(index).second(status, text)
+    }
+
+    /** Answers the newest waiting ask whose path matches [predicate]. */
+    fun answerLatestWhere(status: Int, text: String, predicate: (String) -> Boolean) {
+        val index = waiting.indexOfLast { predicate(it.first) }
+        check(index >= 0) { "no pending ask matched among ${waiting.map { it.first }}" }
+        waiting.removeAt(index).second(status, text)
     }
 
     override val pictures: Pictures = NoPictures
@@ -71,7 +91,7 @@ internal class Showing(seen: Seen = Seen()) : Shell {
     override fun swap(address: String) { went += address }
     override fun back() { went += "back" }
     override fun retry() = error("a screen reading test is already connected")
-    override fun act(action: Action) = Unit
+    override fun act(action: Action) { acted += action }
     override fun send(method: String, path: String, body: String, reply: (Int, String) -> Unit) =
         error("a screen reading test reads, it never sends")
     override fun keep(profile: Profile) = Unit

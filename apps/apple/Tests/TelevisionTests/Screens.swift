@@ -53,6 +53,7 @@ let tvWords: [String: String] = [
     "say.profile_locked": "{name}, locked with a PIN",
     "say.shift": "Shift",
     "say.space": "Space",
+    "search.recommended": "Your Search Recommendations",
     "settings.autoplay_next": "Autoplay next episode",
     "settings.intro": "Change playback, language, subtitles and account options for this TV.",
     "settings.off": "Off",

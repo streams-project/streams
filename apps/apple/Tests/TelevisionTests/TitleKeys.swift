@@ -1,5 +1,10 @@
 #if canImport(UIKit)
 import Contract
+import Heard
+import Ports
+import Stand
+import SwiftUI
+import UIKit
 import XCTest
 
 @testable import SurfacesTV
@@ -74,6 +79,93 @@ final class TitleKeysTests: XCTestCase {
         XCTAssertEqual(cardIn(1, 0), 0, "nothing arrived: the first card, not -1")
         XCTAssertEqual(cardIn(6, 4), 3, "a shorter list landed under the card")
         XCTAssertEqual(cardIn(2, 4), 2, "a card the list has is left where it is")
+    }
+}
+
+@MainActor
+final class EpisodesLayoutTests: XCTestCase {
+    private let tv = CGSize(width: 1920, height: 1080)
+
+    func testEpisodeCardMatchesMeasured459By261Reference() throws {
+        let repository = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let measured = try String(
+            contentsOf: repository.appendingPathComponent("reference/netflix-on-the-tv.md"),
+            encoding: .utf8
+        )
+        XCTAssertEqual(episodeCardWide, 459)
+        XCTAssertEqual(episodeCardHigh, 261)
+        XCTAssertTrue(
+            measured.contains("**\(Int(episodeCardWide)) x \(Int(episodeCardHigh))"),
+            "episode card dimensions do not match the measured reference"
+        )
+
+        let stillURL = "https://example.invalid/ep1.jpg"
+        let episode = Episode(
+            images: [Contract.Image(role: .still, url: stillURL)],
+            name: "Chapter One",
+            number: 1,
+            overview: "A pilot episode.",
+            runtimeMin: 48
+        )
+        let pictures = ToldPictures(.paint(aPicture()))
+        let drawn = heard(
+            EpisodeCard(
+                pictures: pictures,
+                episode: episode,
+                label: "Episode 1",
+                runtime: "48m",
+                on: false
+            ),
+            size: tv
+        )
+        let scale = UIScreen.main.scale
+        let asked = try XCTUnwrap(pictures.asked.first { $0.url == stillURL })
+        XCTAssertEqual(Double(asked.wide), Double(459 * scale), accuracy: Double(scale))
+        XCTAssertEqual(Double(asked.high), Double(261 * scale), accuracy: Double(scale))
+        let card = try XCTUnwrap(drawn.first { $0.label.contains("Chapter One") })
+        XCTAssertEqual(card.frame.height, 261, accuracy: 1)
+    }
+
+    func testEpisodesScreenMeasuresEpisodeCardStillAndHeight() throws {
+        let stillURL = "https://example.invalid/ep1-screen.jpg"
+        let season = Season(
+            episodes: [
+                Episode(
+                    images: [Contract.Image(role: .still, url: stillURL)],
+                    name: "The Beginning",
+                    number: 1,
+                    overview: "First episode.",
+                    runtimeMin: 45
+                )
+            ],
+            number: 1
+        )
+        let detail = TitleDetail(
+            name: "Example Show",
+            seasons: [SeasonSummary(episodeCount: 1, number: 1)],
+            title: try TitleKey("tv:42")
+        )
+        let seen = Seen()
+        seen.words = tvWords
+        let wire = String(decoding: try JSONEncoder().encode(season), as: UTF8.self)
+        let shell = TellingShell(seen: seen, answers: ["/v1/titles/tv/42/seasons/1": wire])
+        let drawn = heard(
+            Episodes(shell: shell, seen: seen, data: detail, leave: {}),
+            size: tv,
+            until: { !shell.shown.asked.isEmpty }
+        )
+        let scale = UIScreen.main.scale
+        let asked = try XCTUnwrap(shell.shown.asked.first { $0.url == stillURL })
+        XCTAssertEqual(Double(asked.wide), Double(459 * scale), accuracy: Double(scale))
+        XCTAssertEqual(Double(asked.high), Double(261 * scale), accuracy: Double(scale))
+        let card = try XCTUnwrap(drawn.first { $0.isButton && $0.label.contains("The Beginning") })
+        // Focused episode cards draw a 4pt focus stroke centered on the card edge (+2pt top and bottom).
+        XCTAssertEqual(card.frame.height, episodeCardHigh + 4, accuracy: 1)
     }
 }
 #endif

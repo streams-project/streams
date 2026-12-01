@@ -69,6 +69,8 @@ let phoneWords: [String: String] = [
     "common.done": "Done",
     "common.more_info": "More Info",
     "door.sign_in": "Sign In",
+    "error.no_source": "This title cannot play right now.",
+    "error.not_found": "That is not here.",
     "list.add": "My List",
     "list.added": "In My List",
     "nav.home": "Home",
@@ -94,12 +96,29 @@ let phoneWords: [String: String] = [
     "say.cast": "Play on another device",
     "say.chosen": "Selected",
     "say.close": "Close",
+    "say.delete": "Delete",
+    "say.loading": "Loading",
+    "search.recommended": "Your Search Recommendations",
     "say.season_pick": "Choose a season",
     "say.show_less": "Tap for less",
     "say.show_more": "Tap for more",
     "say.unread": "Not read yet",
+    "player.audio": "Audio",
+    "player.back": "Back",
+    "player.back_10": "Seek back 10 seconds",
     "player.down": "Not for me",
+    "player.forward_10": "Seek forward 10 seconds",
+    "player.lock": "Lock screen",
     "player.love": "Love this!",
+    "player.next": "Next Episode",
+    "player.skip_intro": "Skip Intro",
+    "player.skip_recap": "Skip Recap",
+    "player.still": "Are you still watching?",
+    "player.still.no": "I'm Done",
+    "player.still.yes": "Continue Watching",
+    "player.subtitles": "Subtitles",
+    "player.subtitles_off": "Off",
+    "player.unlock": "Unlock screen",
     "player.up": "I like this",
     "remind.me": "Remind Me",
     "remind.set": "Reminder Set",
@@ -206,6 +225,15 @@ func homeSeen() -> (NoShell, Seen) {
         ],
         ttlS: 60
     )
+    return (shell, seen)
+}
+
+/// Search as the core opens it: ScreenName.search with no initial Screen payload.
+@MainActor
+func searchSeen() -> (NoShell, Seen) {
+    let (shell, seen) = homeSeen()
+    seen.route = RouteTarget(screen: .search, target: .screen)
+    seen.screen = nil
     return (shell, seen)
 }
 #endif

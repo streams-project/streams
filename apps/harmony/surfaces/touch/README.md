@@ -27,6 +27,7 @@ an API.
 | File | What it draws | Read from |
 |---|---|---|
 | `Root.ets` | the one route switch, the window's size, the mirroring | `app/Root.kt` |
+| `Door.ets` | the landing screen (`start`) and sign-in form (`sign_in`) | `door/Doors.kt` |
 | `Home.ets` | a main page: tinted top, header, billboard, rows, floating bar, categories | `browse/Home.kt` |
 | `Rows.ets` | one row and the page its name opens | `browse/Rows.kt:75-243,491-583` |
 | `Tiles.ets` | the plain tile, the Top 10 tile, the Continue tile | `browse/Rows.kt:249-489` |
@@ -39,7 +40,7 @@ an API.
 | `GateTint.ets` | the gate's colour model, HSV by hand | `profiles/GateTint.kt` |
 | `Search.ets` | search — read its head before changing it | `tv/search/Search.kt` for behaviour only |
 | `Notifications.ets` | the notifications feed, its paging and its read mark | `notifications/Notifications.kt` |
-| `Watch.ets` | the player, its timeline bar and its skip marks (`TimeWindow`) | `watch/Watch.kt`, `tv/watch/Moments.kt` |
+| `Watch.ets` | the player, its transport controls, track picker and skip marks (`TimeWindow`) | `watch/Watch.kt`, `tv/watch/Moments.kt` |
 | `Face.ets` | a profile's picture, or its first letter | `shared/Face.kt` |
 | `Pictures.ets` | `Art`, which draws what the `Pictures` port hands back | `shared/Art.kt` |
 | `Paging.ets` | how a page and a row grow through `/v1/more/{cursor}` | `browse/Paging.kt` |
@@ -49,15 +50,14 @@ an API.
 | `Theme.ets` | colours and corners, from `brand.json` | `shared/Theme.kt`, `brand.json` |
 | `Heard.ets` | what a screen reader is handed | `shared/Says.kt` |
 | `Pick.ets` | which picture a place wants, and where a tap goes | `shared/Art.kt`, `shared/Addresses.kt` |
-| `Icons.ets` | the 23 icons, named in one place; **the files do not exist yet** | the Kotlin's `R.drawable.icon_*` |
+| `Icons.ets` | the 28 icons, named in one place; **the files do not exist yet** | the Kotlin's `R.drawable.icon_*` |
 
 ## What is not written, and is not pretended
 
-Two routes draw nothing, each named in `Root.ets` with the Kotlin that specifies it: `start`
-(`door/Doors.kt`) and `sign_in`. The opening (`app/Opening.kt`) is not
-here either. Adding and editing a profile (`profiles/AddProfile.kt`, `profiles/EditProfile.kt`) are
-raised by the gate and go nowhere. A blank page is the honest state; a placeholder would be the
-`apps/roku` mistake.
+The opening (`app/Opening.kt`) and utility targets (`wait`, `upgrade`, `activate`, `not_found`) draw
+nothing here, as named in `Root.ets`. Adding and editing a profile (`profiles/AddProfile.kt`,
+`profiles/EditProfile.kt`) and the PIN sheet (`profiles/PinSheet.kt`) are raised by the gate and go
+nowhere. A blank page is the honest state; a placeholder would be the `apps/roku` mistake.
 
 ## The measured shape every screen here meets
 

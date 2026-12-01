@@ -2,6 +2,10 @@ import Contract
 import Ports
 import SwiftUI
 
+/// The measured still size on an episode card (`reference/netflix-on-the-tv.md`, "Episodes screen").
+let episodeCardWide: CGFloat = 459
+let episodeCardHigh: CGFloat = 261
+
 private let cardX: CGFloat = 776
 private let cardY: CGFloat = 140
 private let cardStep: CGFloat = 284
@@ -14,7 +18,7 @@ private let cardFoot = LinearGradient(
     startPoint: .top, endPoint: .bottom
 )
 
-private struct EpisodeCard: View {
+struct EpisodeCard: View {
     let pictures: Pictures
     let episode: Episode
     let label: String
@@ -26,11 +30,11 @@ private struct EpisodeCard: View {
         ZStack(alignment: .topLeading) {
             ZStack(alignment: .bottomLeading) {
                 Raised
-                Art(pictures, wide(episode.images), box: CGSize(width: 456, height: 256))
+                Art(pictures, wide(episode.images), box: CGSize(width: episodeCardWide, height: episodeCardHigh))
                 cardFoot
                 Text(label).brand(24, 500).foregroundStyle(.white).padding(.leading, 20.ref).padding(.bottom, 14.ref)
             }
-            .frame(width: 456.ref, height: 256.ref)
+            .frame(width: episodeCardWide.ref, height: episodeCardHigh.ref)
             .clipShape(shape)
             .overlay(shape.stroke(.white, lineWidth: on ? 4.ref : 0))
             .offset(x: cardX.ref)
@@ -42,7 +46,7 @@ private struct EpisodeCard: View {
             .frame(width: 590.ref, alignment: .leading)
             .offset(x: wordsX.ref, y: 44.ref)
         }
-        .frame(width: 1920.ref, height: 256.ref, alignment: .topLeading)
+        .frame(width: 1920.ref, height: episodeCardHigh.ref, alignment: .topLeading)
         // The card draws its number, its name, what it is about and how long it runs: all of it is
         // words already, so the card gathers them rather than being given a label of its own. The
         // still behind them is decoration (`Art` marks itself) and the white outline that says

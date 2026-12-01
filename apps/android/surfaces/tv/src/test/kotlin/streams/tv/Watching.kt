@@ -54,20 +54,34 @@ internal class Watching(seen: Seen = Seen(), private val filmReel: Reel? = null)
     /** Everything the screen asked the player to do, in order. */
     val commanded = mutableListOf<DriverCommand>()
 
-    private val replies = mutableListOf<(Int, String) -> Unit>()
+    private val replies = mutableListOf<Pair<String, (Int, String) -> Unit>>()
 
     /** Puts a new state in front of the screen, as the core would. */
     fun show(next: Seen) { state.value = next }
 
     override fun ask(path: String, reply: (status: Int, text: String) -> Unit) {
         asks += path
-        replies += reply
+        replies += path to reply
     }
 
     /** Answers the oldest ask still waiting, as the server would. */
     fun answer(status: Int, text: String) {
         check(replies.isNotEmpty()) { "nothing was asked" }
-        replies.removeAt(0)(status, text)
+        replies.removeAt(0).second(status, text)
+    }
+
+    /** Answers the oldest waiting ask whose path matches [predicate]. */
+    fun answerWhere(status: Int, text: String, predicate: (String) -> Boolean) {
+        val index = replies.indexOfFirst { predicate(it.first) }
+        check(index >= 0) { "no pending ask matched among ${replies.map { it.first }}" }
+        replies.removeAt(index).second(status, text)
+    }
+
+    /** Answers the newest waiting ask whose path matches [predicate]. */
+    fun answerLatestWhere(status: Int, text: String, predicate: (String) -> Boolean) {
+        val index = replies.indexOfLast { predicate(it.first) }
+        check(index >= 0) { "no pending ask matched among ${replies.map { it.first }}" }
+        replies.removeAt(index).second(status, text)
     }
 
     override val pictures: Pictures = NoPictures

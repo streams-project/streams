@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -25,6 +26,8 @@ import streams.shared.installLoader
 import streams.shared.Speaking
 import streams.phone.notifications.NotificationsScreen
 import streams.phone.profiles.Gate
+import streams.phone.search.SearchScreen
+import streams.phone.search.SearchState
 import streams.ports.Shell
 
 /** The one place that picks a surface. `tv` chooses the remote's layouts over the phone's. */
@@ -36,6 +39,7 @@ fun Root(shell: Shell, tv: Boolean) {
     // them -- have already composed and asked. `installLoader` itself holds it to one call.
     installLoader()
     val seen by shell.seen.collectAsStateWithLifecycle()
+    val search = remember(seen.active) { SearchState() }
     // The language decides direction, digits, plural forms and text size, as on the TV; the
     // system's own text size is kept and multiplied, never replaced.
     Speaking.arabicDigits = seen.words["language.digits"] == "arab"
@@ -65,6 +69,8 @@ fun Root(shell: Shell, tv: Boolean) {
                 target == Target.WATCH -> Watch(shell, seen, tv)
                 target == Target.SCREEN && seen.route?.screen?.value == "notifications" ->
                     NotificationsScreen(shell, seen)
+                target == Target.SCREEN && seen.route?.screen?.value == "search" ->
+                    SearchScreen(shell, seen, search)
                 target == Target.HOME || target == Target.KIDS_HOME || target == Target.SCREEN ->
                     Home(shell, seen)
                 else -> Text(seen.words["error.not_found"].orEmpty(), Modifier.align(Alignment.Center))

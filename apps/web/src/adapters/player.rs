@@ -114,3 +114,8 @@ pub fn unmute() {
 pub fn fullscreen() {
     call("fullscreen", &[]);
 }
+
+/// Update subtitle cue CSS variables on the video element.
+pub fn caption_style(size: &str, color: &str, background: &str) {
+    call("cueStyle", &[size.into(), color.into(), background.into()]);
+}

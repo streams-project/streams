@@ -38,10 +38,12 @@ import androidx.compose.ui.unit.sp
 import contract.ActionDeviceSignIn
 import contract.ActionSignIn
 import contract.Address
+import contract.DeviceSignInState
 import streams.ports.Seen
 import streams.ports.Shell
 import streams.shared.Join
 import streams.shared.Muted
+import streams.shared.fill
 
 @Composable
 fun Door(shell: Shell, seen: Seen) {
@@ -134,18 +136,28 @@ fun SignIn(shell: Shell, seen: Seen) {
 @Composable
 fun Code(shell: Shell, seen: Seen) {
     LaunchedEffect(Unit) { shell.act(ActionDeviceSignIn(deviceName = "Android TV")) }
+    val words = seen.words
     Column(Modifier.fillMaxSize().padding(64.dp), verticalArrangement = Arrangement.Center) {
-        Text("Sign in on your phone", fontSize = 40.sp, fontWeight = FontWeight.Bold)
+        Text(words["signin.phone"].orEmpty(), fontSize = 40.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(24.dp))
         val device = seen.device
-        if (device?.userCode == null) {
-            Text("Getting a code...", color = Muted, fontSize = 24.sp)
-        } else {
-            Text("Go to", color = Muted, fontSize = 24.sp)
-            Text(device.verificationUri.orEmpty(), fontSize = 28.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(12.dp))
-            Text("and enter", color = Muted, fontSize = 24.sp)
-            Text(device.userCode.orEmpty(), fontSize = 72.sp, fontWeight = FontWeight.Black)
+        when {
+            device?.state == DeviceSignInState.OFF -> {
+                Text(words["signin.off"].orEmpty(), color = Muted, fontSize = 24.sp)
+            }
+            device?.userCode == null -> {
+                Text(words["signin.getting"].orEmpty(), color = Muted, fontSize = 24.sp)
+            }
+            else -> {
+                Text(
+                    words["signin.step1"].orEmpty().fill("address", device.verificationUri.orEmpty()),
+                    color = Muted,
+                    fontSize = 24.sp,
+                )
+                Spacer(Modifier.height(12.dp))
+                Text(words["signin.step2"].orEmpty(), color = Muted, fontSize = 24.sp)
+                Text(device.userCode.orEmpty(), fontSize = 72.sp, fontWeight = FontWeight.Black)
+            }
         }
     }
 }

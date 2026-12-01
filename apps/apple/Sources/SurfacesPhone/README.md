@@ -8,7 +8,7 @@ Android phone (`apps/android/surfaces/phone/src/main/kotlin/streams/phone`) and 
 | app | Root (Phone), sizes, shared items |
 | door | Landing, sign in |
 | profiles | Profiles chooser and management |
-| browse | Home, header, chip row, billboard, section rows |
+| browse | Home, header, chip row, billboard, section rows, search, notifications |
 | title | Title page, episodes, More Like This |
-| watch | Player and timeline bar |
+| watch | Player, timeline scrubber, skip windows, screen lock, audio and subtitle track sheet |
 | parts | Bottom bar, floating tab capsule |

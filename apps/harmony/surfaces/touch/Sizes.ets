@@ -562,9 +562,63 @@ export const NOTICES_AHEAD: number = 3;
 // ---------------------------------------------------------------------------------------------
 // The player screen, read from `apps/android/surfaces/phone/src/main/kotlin/streams/phone/watch/Watch.kt`.
 
-/** The controls stay up for 3000 ms, 24 in from the edge, the clock 14 above a 4 bar. `watch/Watch.kt:46,105,109-110`. */
+/** The controls stay up for 3000 ms, 24 in from the edge, the clock 14 above a 4 bar. `watch/Watch.kt:93,399,403,405,437`. */
 export const WATCH_CONTROLS_MS: number = 3000;
 export const WATCH_PAD: number = 24;
 export const WATCH_CLOCK_BOTTOM: number = 14;
 export const WATCH_CLOCK_TYPE: number = 14;
 export const WATCH_BAR_HIGH: number = 4;
+
+/** The player top bar: 16 by 12 padding, 12 between back and title (16) / episode (13). `watch/Watch.kt:291,293,315,325`. */
+export const WATCH_BAR_PAD_SIDE: number = 16;
+export const WATCH_BAR_PAD_HIGH: number = 12;
+export const WATCH_BAR_GAP: number = 12;
+export const WATCH_TITLE_TYPE: number = 16;
+export const WATCH_EPISODE_TYPE: number = 13;
+
+/** Center transport: 36 apart, 56 seek circles with 32 icons, 68 play/pause circle with 36 icon. `watch/Watch.kt:336,341,351,357,370`. */
+export const WATCH_TRANSPORT_GAP: number = 36;
+export const WATCH_SEEK_BOX: number = 56;
+export const WATCH_SEEK_ICON: number = 32;
+export const WATCH_PLAY_BOX: number = 68;
+export const WATCH_PLAY_ICON: number = 36;
+
+/** Bottom actions and pills: 8 top, 16 apart, 12 by 8 button padding, 8 icon gap, 20 icon. `watch/Watch.kt:458-459,471,473,478,523,532,540,560,569`. */
+export const WATCH_ACTIONS_TOP: number = 8;
+export const WATCH_ACTIONS_GAP: number = 16;
+export const WATCH_ACTION_PAD_SIDE: number = 12;
+export const WATCH_ACTION_PAD_HIGH: number = 8;
+export const WATCH_ACTION_ICON_GAP: number = 8;
+export const WATCH_ACTION_ICON: number = 20;
+export const WATCH_SKIP_SHOWN_BOTTOM: number = 168;
+export const WATCH_PILL_PAD_SIDE: number = 16;
+export const WATCH_PILL_PAD_HIGH: number = 10;
+export const WATCH_SMALL_ICON: number = 18;
+export const WATCH_UNLOCK_BOTTOM: number = 28;
+export const WATCH_UNLOCK_PAD_SIDE: number = 18;
+
+/** Track picker sheet: at most 720 wide and 460 tall, 20 vertical pad, 15 option type, 10 by 12 row pad. `watch/Watch.kt:626-627,636,653,736,743`. */
+export const WATCH_SHEET_WIDE: number = 720;
+export const WATCH_SHEET_HIGH: number = 460;
+export const WATCH_SHEET_PAD_HIGH: number = 20;
+export const WATCH_OPTION_TYPE: number = 15;
+export const WATCH_OPTION_PAD_SIDE: number = 10;
+export const WATCH_OPTION_PAD_HIGH: number = 12;
+
+// ---------------------------------------------------------------------------------------------
+// The door and sign-in screens, read from `apps/android/surfaces/phone/src/main/kotlin/streams/phone/door/Doors.kt`.
+
+/** The landing screen: 32 pad, 56 brand title, 32 under it, 48 buttons 12 apart. `door/Doors.kt:55,59-60,65,69,72,79`. */
+export const DOOR_PAD: number = 32;
+export const DOOR_BRAND_TYPE: number = 56;
+export const DOOR_BRAND_GAP: number = 32;
+export const DOOR_BUTTON_HIGH: number = 48;
+export const DOOR_BUTTON_GAP: number = 12;
+
+/** Sign in: 32 by 48 pad, 32 heading, 24 before fields, 12 between fields, 24 before submit, 16 before notice. `door/Doors.kt:98,100-101,110,121,124,129`. */
+export const SIGNIN_PAD_SIDE: number = 32;
+export const SIGNIN_PAD_HIGH: number = 48;
+export const SIGNIN_TITLE_TYPE: number = 32;
+export const SIGNIN_GAP: number = 24;
+export const SIGNIN_FIELD_GAP: number = 12;
+export const SIGNIN_NOTICE_GAP: number = 16;

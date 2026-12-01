@@ -11,6 +11,9 @@
   /* The least a column of the whole-row grid may be. A scrolling row has no floor: how many
      tiles fill one is a step of the window's width, below, and the tile is what is left over. */
   --tile-least: 190px;
+  --cue-size: 100%;
+  --cue-color: #ffffff;
+  --cue-bg: transparent;
 }
 
 /* The page edge by width class: 12, 24 and 40 at 600 and 840, which are the three margins and the
@@ -456,6 +459,77 @@ button { cursor: pointer; border: 0; background: none; }
 .age-dark-red { color: #b23228; }
 .age-blue { color: #5aa8e4; }
 .age-grey { color: var(--muted); }
+
+/* WebVTT cue styling controlled by player caption preferences, plus the player caption popover. */
+video::cue {
+  font-size: var(--cue-size);
+  color: var(--cue-color);
+  background-color: var(--cue-bg);
+  text-shadow: 0 1px 3px rgb(0 0 0 / 85%);
+}
+.watch-popover {
+  position: absolute;
+  z-index: 4;
+  inset-inline-end: var(--edge);
+  bottom: calc(var(--unit) * 24);
+  width: min(360px, calc(100vw - var(--edge) * 2));
+  display: grid;
+  gap: calc(var(--unit) * 3);
+  padding: calc(var(--unit) * 4);
+  border-radius: var(--radius-panel);
+  border: 1px solid var(--glass-strong);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 60%);
+}
+.watch-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  & h2 { font-size: 16px; font-weight: 600; }
+}
+.caption-preview {
+  display: grid;
+  place-items: center;
+  min-height: calc(var(--unit) * 14);
+  padding: calc(var(--unit) * 3);
+  border-radius: var(--radius-field);
+  background: var(--background);
+  font-size: 16px;
+  text-align: center;
+  & span {
+    padding: 2px calc(var(--unit) * 2);
+    border-radius: 4px;
+    font-size: var(--cue-size);
+    color: var(--cue-color);
+    background-color: var(--cue-bg);
+    text-shadow: 0 1px 3px rgb(0 0 0 / 85%);
+  }
+}
+.caption-group {
+  display: grid;
+  gap: var(--unit);
+}
+.caption-label {
+  color: var(--muted);
+  font-size: 13px;
+}
+.caption-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--unit) * 2);
+}
+.caption-option {
+  padding: var(--unit) calc(var(--unit) * 3);
+  border-radius: var(--radius-button);
+  background: var(--raised);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  transition: background-color 120ms linear, color 120ms linear;
+  &:hover, &:focus-visible { background: var(--glass-strong); }
+  &.chosen { background: var(--accent); color: var(--accent-text); }
+}
 
 /* Operator health entry footer and dashboard (`/ops`). */
 .page-foot {

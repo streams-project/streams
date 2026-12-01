@@ -1,13 +1,21 @@
 package streams.phone
 
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import contract.Address
+import contract.DeviceSignInState
+import contract.DeviceSignInView
 import contract.RouteTarget
 import contract.Target
+import java.io.File
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -18,6 +26,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import streams.ports.Seen
 import streams.shared.Brand
+import streams.shared.fill
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w411dp-h914dp-xxhdpi")
@@ -127,6 +136,54 @@ class DoorSignInTest {
         assertTrue(
             "sign in button bottom (${button.boundsInRoot.bottom}) must stay above keyboard half (< 55% of $rootHeight)",
             button.boundsInRoot.bottom < rootHeight * 0.55f,
+        )
+    }
+
+    @Test
+    fun `code screen localizes waiting, off, and active code states across languages`() {
+        val arabicWords = Json.parseToJsonElement(File(repoRoot(), "strings/ar.json").readText())
+            .jsonObject
+            .mapValues { (_, value) -> value.jsonPrimitive.content.replace("{brand}", BRAND) }
+
+        val waitingSeen = Seen(
+            brand = BRAND,
+            server = SERVER,
+            words = arabicWords,
+            route = RouteTarget(target = Target.SIGN_IN),
+            device = null,
+        )
+        val shell = Showing(waitingSeen)
+        compose.setContent {
+            val state by shell.seen.collectAsState()
+            Brand { Code(shell, state) }
+        }
+        compose.onNodeWithText(arabicWords.getValue("signin.phone")).assertExists()
+        compose.onNodeWithText(arabicWords.getValue("signin.getting")).assertExists()
+
+        val offSeen = waitingSeen.copy(
+            device = DeviceSignInView(state = DeviceSignInState.OFF),
+        )
+        shell.show(offSeen)
+        compose.waitForIdle()
+        compose.onNodeWithText(arabicWords.getValue("signin.off")).assertExists()
+
+        val readySeen = waitingSeen.copy(
+            device = DeviceSignInView(
+                state = DeviceSignInState.WAITING,
+                userCode = "ABCD-1234",
+                verificationUri = "$SERVER/link",
+                expiresIn = 600,
+            ),
+        )
+        shell.show(readySeen)
+        compose.waitForIdle()
+        compose.onNodeWithText(arabicWords.getValue("signin.phone")).assertExists()
+        compose.onNodeWithText(arabicWords.getValue("signin.step1").fill("address", "$SERVER/link")).assertExists()
+        compose.onNodeWithText(arabicWords.getValue("signin.step2")).assertExists()
+        compose.onNodeWithText("ABCD-1234").assertExists()
+        assertTrue(
+            "no English literal may appear in Arabic Code screen",
+            compose.onAllNodesWithText("Sign in on your phone").fetchSemanticsNodes().isEmpty(),
         )
     }
 }

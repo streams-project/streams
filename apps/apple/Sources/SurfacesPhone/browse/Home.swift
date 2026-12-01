@@ -202,7 +202,7 @@ struct Home: View {
                 // Floating bottom bar
                 VStack {
                     Spacer()
-                    BottomBar(pictures: shell.pictures, items: makeBarItems(shell: shell, seen: seen, onHome: onHome))
+                    BottomBar(pictures: shell.pictures, items: makeBarItems(shell: shell, seen: seen, here: here))
                         .padding(.bottom, 9)
                 }
 
@@ -363,45 +363,6 @@ struct Home: View {
                 go: openCategories
             )
         ]
-    }
-
-    private func makeBarItems(shell: Shell, seen: Seen, onHome: Bool) -> [BarItem] {
-        var items: [BarItem] = []
-
-        // Home
-        let homeLabel = seen.nav.first(where: { $0.screen.rawValue == "home" })?.label ?? "Home"
-        items.append(BarItem(icon: "icon_home", word: homeLabel, here: onHome) {
-            shell.go(Address.home)
-        })
-
-        // Clips if offered
-        if let clips = seen.nav.first(where: { $0.screen.rawValue == "clips" }) {
-            items.append(BarItem(icon: "icon_clips", word: clips.label, here: false) {
-                shell.go(Address.clips)
-            })
-        }
-
-        // Search
-        let searchLabel = seen.words["nav.search"] ?? "Search"
-        items.append(BarItem(icon: "icon_search", word: searchLabel, here: false) {
-            shell.go(Address.search)
-        })
-
-        // Mine with profile face
-        let person = seen.profiles.first(where: { $0.id == seen.active }) ?? seen.profiles.first
-        if let mine = seen.nav.first(where: { $0.screen.rawValue == "mine" }) {
-            items.append(BarItem(
-                icon: "icon_user",
-                word: mine.label,
-                here: false,
-                face: person,
-                server: seen.server
-            ) {
-                shell.go(Address.mine)
-            })
-        }
-
-        return items
     }
 }
 

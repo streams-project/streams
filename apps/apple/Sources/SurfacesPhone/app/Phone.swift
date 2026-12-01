@@ -6,6 +6,7 @@ import SwiftUI
 /// size, then the page the core routes to. Pages here are the M1 skeleton;
 public struct Phone: View {
     let shell: Shell
+    @State private var search = SearchState()
 
     public init(shell: Shell) {
         self.shell = shell
@@ -22,6 +23,9 @@ public struct Phone: View {
         }
         .environment(\.layoutDirection, seen.rtl ? .rightToLeft : .leftToRight)
         .preferredColorScheme(.dark)
+        .onChange(of: seen.active) { _, _ in
+            search = SearchState()
+        }
     }
 
     @ViewBuilder
@@ -40,7 +44,7 @@ public struct Phone: View {
         } else if target == .watch {
             Watch(shell: shell, seen: seen)
         } else if target == .home || target == .kidsHome || target == .screen {
-            Pages(shell: shell, seen: seen)
+            Pages(shell: shell, seen: seen, search: search)
         } else {
             ProgressView().tint(.white)
         }

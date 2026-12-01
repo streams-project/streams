@@ -169,6 +169,10 @@ export function enterProfileAction(profile: string, pin?: string): Action {
   return { action: 'enter_profile', profile, pin };
 }
 
+export function signInAction(email: string, password: string): Action {
+  return { action: 'sign_in', email, password };
+}
+
 export function pauseAction(): Action {
   return { action: 'pause' };
 }
@@ -179,6 +183,14 @@ export function unpauseAction(): Action {
 
 export function seekAction(toMs: number): Action {
   return { action: 'seek', to_ms: toMs };
+}
+
+export function selectAudioAction(track: string): Action {
+  return { action: 'select_audio', track };
+}
+
+export function selectTextAction(track?: string): Action {
+  return track === undefined ? { action: 'select_text' } : { action: 'select_text', track };
 }
 
 export function stopAction(): Action {

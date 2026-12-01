@@ -132,7 +132,20 @@ public struct Art: SwiftUI.View {
         return Color.clear
             .overlay {
                 if let now {
-                    now.resizable().aspectRatio(contentMode: fit ? .fit : .fill)
+                    Canvas { context, size in
+                        let resolved = context.resolve(now)
+                        let natural = resolved.size
+                        guard natural.width > 0, natural.height > 0, size.width > 0, size.height > 0 else { return }
+                        let scale = fit
+                            ? min(size.width / natural.width, size.height / natural.height)
+                            : max(size.width / natural.width, size.height / natural.height)
+                        let drawSize = CGSize(width: natural.width * scale, height: natural.height * scale)
+                        let origin = CGPoint(
+                            x: (size.width - drawSize.width) / 2,
+                            y: (size.height - drawSize.height) / 2
+                        )
+                        context.draw(resolved, in: CGRect(origin: origin, size: drawSize))
+                    }
                 }
             }
             .clipped()
