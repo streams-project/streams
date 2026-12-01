@@ -456,3 +456,101 @@ button { cursor: pointer; border: 0; background: none; }
 .age-dark-red { color: #b23228; }
 .age-blue { color: #5aa8e4; }
 .age-grey { color: var(--muted); }
+
+/* Operator health entry footer and dashboard (`/ops`). */
+.page-foot {
+  display: flex;
+  justify-content: flex-end;
+  padding: calc(var(--unit) * 6) var(--edge) calc(var(--unit) * 4);
+}
+.ops-top { border-bottom: 1px solid var(--glass); }
+.ops-body {
+  display: grid;
+  gap: calc(var(--unit) * 5);
+  padding: calc(var(--unit) * 6) var(--edge);
+}
+.ops-note { color: var(--muted); }
+.ops-summary {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--unit) * 3);
+  padding: calc(var(--unit) * 4);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+.ops-summary-label { color: var(--muted); font-weight: 500; }
+.ops-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: calc(var(--unit) * 4);
+}
+.ops-card {
+  display: grid;
+  gap: calc(var(--unit) * 3);
+  align-content: start;
+  padding: calc(var(--unit) * 5);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  & h2 { font-size: 18px; font-weight: 600; }
+}
+.ops-auth { max-width: 520px; }
+.ops-token-form {
+  display: grid;
+  gap: calc(var(--unit) * 3);
+  & input {
+    padding: calc(var(--unit) * 3);
+    border-radius: var(--radius-field);
+    border: 1px solid var(--glass-strong);
+    background: var(--raised);
+  }
+  & button { justify-self: start; }
+}
+.ops-list {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: calc(var(--unit) * 2) calc(var(--unit) * 4);
+  margin: 0;
+  & dt { color: var(--muted); font-size: 14px; }
+  & dd { margin: 0; font-size: 14px; word-break: break-word; }
+}
+.ops-finders {
+  display: grid;
+  gap: calc(var(--unit) * 2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  & li { display: flex; justify-content: space-between; align-items: center; gap: calc(var(--unit) * 2); font-size: 13px; }
+}
+.ops-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+.ops-state {
+  display: inline-block;
+  padding: 2px calc(var(--unit) * 2);
+  border-radius: var(--radius-chip);
+  background: var(--raised);
+  font-size: 12px;
+  font-weight: 600;
+}
+.ops-state-ready { color: #6ac46a; }
+.ops-state-degraded { color: #e4c04a; }
+.ops-state-down { color: #e4584a; }
+.ops-empty { color: var(--muted); font-size: 14px; }
+.ops-reachability-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: calc(var(--unit) * 3);
+}
+.ops-day { color: var(--muted); font-size: 13px; }
+.ops-table-wrap { overflow-x: auto; }
+.ops-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  & th, & td {
+    padding: calc(var(--unit) * 2) calc(var(--unit) * 3);
+    border-bottom: 1px solid var(--glass);
+    text-align: start;
+    white-space: nowrap;
+  }
+  & th { color: var(--muted); font-weight: 500; }
+}

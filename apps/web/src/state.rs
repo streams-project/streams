@@ -44,6 +44,8 @@ pub struct Shared {
     /// How many notices are waiting, for the bell. The phone's `seen.unreadNotifications`
     /// (`apps/android/surfaces/phone/.../browse/Home.kt:231`).
     pub unread: RwSignal<u32>,
+    /// Current browser pathname, so `/ops` renders without colliding with core routes.
+    pub path: RwSignal<String>,
 }
 
 impl Shared {
@@ -66,6 +68,7 @@ impl Shared {
             lang: RwSignal::new(String::new()),
             digits: RwSignal::new(String::new()),
             unread: RwSignal::new(0),
+            path: RwSignal::new(String::from("/")),
         }
     }
 }

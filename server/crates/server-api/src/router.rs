@@ -15,7 +15,7 @@ use tower_http::cors::{Any, CorsLayer};
 use crate::error::ApiError;
 use crate::guard::guard;
 use crate::routes::{
-    account, auth, commands, devices, help, mail, notifications, pages, play, profiles, start,
+    account, auth, commands, devices, help, mail, notifications, ops, pages, play, profiles, start,
     titles,
 };
 use crate::state::Shared;
@@ -65,6 +65,7 @@ async fn nothing_here() -> ApiError {
 /// Every route, with the layers every route shares.
 pub fn router(state: Shared) -> Router {
     Router::new()
+        .route("/internal/health", get(ops::health))
         .route("/internal/mail", post(mail::hook))
         .route("/v1/hello", get(start::hello))
         .route("/v1/ready", get(start::ready))

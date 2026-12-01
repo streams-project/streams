@@ -2,4 +2,4 @@
 //! the outside. This is the one place that says which adapter fills a port, and the surfaces reach
 //! the world only through here. `./check` enforces that.
 
-pub use crate::adapters::{address, player};
+pub use crate::adapters::{address, ops, player};

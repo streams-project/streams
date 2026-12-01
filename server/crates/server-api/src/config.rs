@@ -152,6 +152,10 @@ pub const SETTINGS: &[(&str, &str)] = &[
         "BUILD_ID",
         "The build shown in errors and ready. Without it the crate version is used.",
     ),
+    (
+        "OPERATOR_TOKEN",
+        "Bearer token for operator routes. Without it the operator page is off.",
+    ),
 ];
 
 /// One feature the server could not turn on.
@@ -199,6 +203,7 @@ pub struct Config {
     pub help_dir: Option<PathBuf>,
     pub address_header: Option<String>,
     pub build: String,
+    pub operator_token: Option<String>,
     /// Features that are off, each with its reason.
     pub off: Vec<Off>,
 }
@@ -375,6 +380,7 @@ impl Config {
             help_dir,
             address_header: value("CLIENT_ADDRESS_HEADER").map(|h| h.to_ascii_lowercase()),
             build: value("BUILD_ID").unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_owned()),
+            operator_token: value("OPERATOR_TOKEN"),
             off,
         }
     }

@@ -85,6 +85,10 @@ fn viewport_width() -> f64 {
         .unwrap_or(f64::INFINITY)
 }
 
+fn sync_path(shared: Shared) {
+    shared.path.set(address::pathname());
+}
+
 /// Open the core once and start it at the address the page was opened on.
 pub fn start(shared: Shared) {
     let config: CoreConfig = serde_json::from_value(json!({
@@ -113,6 +117,7 @@ pub fn start(shared: Shared) {
     listen();
     // Read first: the core can finish starting within this step and rewrite the bar.
     let opened_at = address::current();
+    sync_path(shared);
     step(Vec::new());
     go(&opened_at);
     read_words(shared, &language::preferred());
@@ -234,6 +239,9 @@ pub fn count_notices(shared: Shared) {
 }
 
 fn go_silently() {
+    if let Some(shared) = shared() {
+        sync_path(shared);
+    }
     step(vec![event(EventBody::Address {
         address: address::current(),
     })]);
@@ -292,8 +300,23 @@ fn touched() {
 
 /// Ask the core to open an address.
 pub fn go(address: &str) {
+    address::leave_ops(address);
+    if let Some(shared) = shared() {
+        sync_path(shared);
+    }
     step(vec![event(EventBody::Address {
         address: address.to_owned(),
+    })]);
+}
+
+/// Open the operator health console and move the core off any earlier route.
+pub fn open_ops() {
+    address::open_ops();
+    if let Some(shared) = shared() {
+        sync_path(shared);
+    }
+    step(vec![event(EventBody::Address {
+        address: address::current(),
     })]);
 }
 
@@ -476,7 +499,12 @@ fn perform(effect: Effect, results: &mut Vec<Event>) {
                 shared.notice.set(Some(notice));
             }
         }
-        EffectBody::Open { target } => address::write(&target),
+        EffectBody::Open { target } => {
+            address::write(&target);
+            if let Some(shared) = shared() {
+                sync_path(shared);
+            }
+        }
         EffectBody::Log { code, detail, .. } => {
             let line = format!("{code} {}", detail.unwrap_or_default());
             web_sys::console::log_1(&line.into());

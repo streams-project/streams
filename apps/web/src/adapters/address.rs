@@ -5,6 +5,40 @@ use contract::core_msg::{RouteTarget, Target};
 
 use crate::host::window;
 
+const OPS: &str = "/ops";
+
+pub fn pathname() -> String {
+    window()
+        .location()
+        .pathname()
+        .unwrap_or_else(|_| String::from("/"))
+}
+
+/// True when `path` addresses the operator health console.
+#[must_use]
+pub fn is_ops_path(path: &str) -> bool {
+    let bare = path.split(['?', '#']).next().unwrap_or(path);
+    bare.trim_end_matches('/') == OPS
+}
+
+pub fn open_ops() {
+    if is_ops_path(&pathname()) {
+        return;
+    }
+    if let Ok(history) = window().history() {
+        let _ = history.push_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(OPS));
+    }
+}
+
+pub fn leave_ops(target_address: &str) {
+    if !is_ops_path(&pathname()) || is_ops_path(target_address) {
+        return;
+    }
+    if let Ok(history) = window().history() {
+        let _ = history.push_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(target_address));
+    }
+}
+
 pub fn current() -> String {
     let location = window().location();
     let path = location.pathname().unwrap_or_else(|_| "/".to_owned());
@@ -68,5 +102,20 @@ pub fn write(target: &RouteTarget) {
     }
     if let Ok(history) = window().history() {
         let _ = history.push_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(&address));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_ops_path;
+
+    #[test]
+    fn recognizes_ops_paths_with_or_without_trailing_slash_or_query() {
+        assert!(is_ops_path("/ops"));
+        assert!(is_ops_path("/ops/"));
+        assert!(is_ops_path("/ops?refresh=1"));
+        assert!(!is_ops_path("/"));
+        assert!(!is_ops_path("/browse"));
+        assert!(!is_ops_path("/ops/extra"));
     }
 }

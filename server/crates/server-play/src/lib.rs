@@ -15,7 +15,7 @@ pub use drm::{
     Drm, DrmError, DrmReply, DrmSource, HttpDrm, MAX_CHALLENGE_BYTES, MAX_DRM_BYTES, MemoryDrm,
 };
 
-pub use finder::{Finder, FinderError, HttpFinder, MemoryFinder};
+pub use finder::{Finder, FinderError, FinderStatus, HttpFinder, MemoryFinder};
 pub use gate::{Play, PlayAsk, PlayError};
 pub use health::{Health, HostSummary, Tally};
 pub use log::{MemoryPlayLog, PgPlayLog, PlayLog};

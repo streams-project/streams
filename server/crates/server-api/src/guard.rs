@@ -20,9 +20,12 @@ use crate::live::LiveValues;
 use crate::state::Shared;
 
 /// Routes any client may read at any version, so an old client can learn it is old. Open and not
-/// counted. The mail hook comes from the auth service and proves itself by signature.
+/// counted. Internal routes prove themselves: the mail hook by signature, health by operator token.
 fn is_start_route(path: &str) -> bool {
-    matches!(path, "/v1/hello" | "/v1/ready" | "/internal/mail")
+    matches!(
+        path,
+        "/v1/hello" | "/v1/ready" | "/internal/mail" | "/internal/health"
+    )
 }
 
 /// The wire dates this build answers.

@@ -20,7 +20,7 @@ use server_rules::answer::{PlayExtras, SafePlayAnswer};
 use thiserror::Error;
 use uuid::Uuid;
 
-use crate::finder::Finder;
+use crate::finder::{Finder, FinderStatus};
 use crate::rank::{Viewing, rank};
 use crate::streams::{Claim, STREAMS_MAX_DEFAULT, StreamKey, StreamStore};
 
@@ -382,6 +382,11 @@ impl Play {
             Some(streams) => streams.live(scope.account()).await,
             None => 0,
         }
+    }
+
+    /// Health of the configured finder endpoints.
+    pub async fn finder_health(&self) -> Vec<FinderStatus> {
+        self.finder.health().await
     }
 }
 

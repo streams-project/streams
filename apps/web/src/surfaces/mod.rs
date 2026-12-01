@@ -4,6 +4,7 @@ mod browse;
 mod door;
 mod empty;
 mod notifications;
+mod ops;
 mod search;
 pub mod sizes;
 mod title;
@@ -17,6 +18,7 @@ use contract::{EpisodeRef, TitleKey};
 use leptos::prelude::*;
 
 use crate::host;
+use crate::ports::address as port_address;
 use crate::state::Shared;
 
 /// The address of a title's page. Film and series ids overlap, so the kind stays in the address
@@ -143,33 +145,41 @@ pub fn App() -> impl IntoView {
     let shared = Shared::new();
     provide_context(shared);
     Effect::new(move |_| host::start(shared));
+    let is_ops = Memo::new(move |_| shared.path.with(|path| port_address::is_ops_path(path)));
     let route = Memo::new(move |_| {
         shared
             .route
             .with(|route| route.as_ref().map(|route| (route.target, route.screen)))
     });
-    let screen = move || match route.get() {
-        None | Some((Target::Wait, _)) => view! { <Waiting/> }.into_any(),
-        Some((Target::Start, _)) => view! { <door::Landing/> }.into_any(),
-        Some((Target::SignIn, _)) => view! { <door::SignIn/> }.into_any(),
-        Some((Target::Profiles, _)) => view! { <door::Profiles/> }.into_any(),
-        Some((Target::Activate, _)) => view! { <door::Activate/> }.into_any(),
-        Some((Target::Watch, _)) => view! { <watch::Watch/> }.into_any(),
-        Some((Target::Title, _)) => view! { <browse::Browse/><title::Details/> }.into_any(),
-        // The notices page is a page of its own and not a page of rows: it reads
-        // `/v1/notifications`, which no screen route builds. The phone picks it out of
-        // `Target.SCREEN` the same way (`apps/android/surfaces/phone/.../app/Root.kt:69-70`).
-        Some((Target::Screen, Some(ScreenName::Notifications))) => {
-            view! { <notifications::Notices/> }.into_any()
+    let screen = move || {
+        if is_ops.get() {
+            return view! { <ops::Ops/> }.into_any();
         }
-        Some((Target::NotFound, _)) => view! { <Message label="problem.not_found"/> }.into_any(),
-        Some((Target::Upgrade, _)) => view! { <Message label="problem.upgrade"/> }.into_any(),
-        Some(_) => view! { <browse::Browse/> }.into_any(),
+        match route.get() {
+            None | Some((Target::Wait, _)) => view! { <Waiting/> }.into_any(),
+            Some((Target::Start, _)) => view! { <door::Landing/> }.into_any(),
+            Some((Target::SignIn, _)) => view! { <door::SignIn/> }.into_any(),
+            Some((Target::Profiles, _)) => view! { <door::Profiles/> }.into_any(),
+            Some((Target::Activate, _)) => view! { <door::Activate/> }.into_any(),
+            Some((Target::Watch, _)) => view! { <watch::Watch/> }.into_any(),
+            Some((Target::Title, _)) => view! { <browse::Browse/><title::Details/> }.into_any(),
+            // The notices page is a page of its own and not a page of rows: it reads
+            // `/v1/notifications`, which no screen route builds. The phone picks it out of
+            // `Target.SCREEN` the same way (`apps/android/surfaces/phone/.../app/Root.kt:69-70`).
+            Some((Target::Screen, Some(ScreenName::Notifications))) => {
+                view! { <notifications::Notices/> }.into_any()
+            }
+            Some((Target::NotFound, _)) => {
+                view! { <Message label="problem.not_found"/> }.into_any()
+            }
+            Some((Target::Upgrade, _)) => view! { <Message label="problem.upgrade"/> }.into_any(),
+            Some(_) => view! { <browse::Browse/> }.into_any(),
+        }
     };
     view! {
         <NoticeBar/>
         {screen}
-        {move || shared.gate.get().then(|| view! { <door::Profiles/> })}
+        {move || (!is_ops.get() && shared.gate.get()).then(|| view! { <door::Profiles/> })}
     }
 }
 

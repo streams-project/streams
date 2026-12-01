@@ -3,6 +3,7 @@
 pub mod address;
 pub mod language;
 pub mod network;
+pub mod ops;
 pub mod player;
 pub mod secrets;
 pub mod timers;

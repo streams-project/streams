@@ -905,6 +905,7 @@ pub fn Browse() -> impl IntoView {
                     .collect_view()
                     .into_any(),
             }}
+            <super::ops::OpsEntry/>
         </main>
     }
 }

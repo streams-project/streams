@@ -4,7 +4,8 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use contract::finder::{FindAnswer, FindOutcome, FindRequest, FoundSource};
+use contract::finder::{FindAnswer, FindOutcome, FindRequest, FinderHealth, FoundSource};
+use contract::hello::ServiceState;
 use moka::sync::Cache;
 use net_guard::{Ask, Guard, Limits};
 use thiserror::Error;
@@ -17,6 +18,14 @@ pub enum FinderError {
     Unavailable,
 }
 
+/// Health of one configured finder endpoint.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FinderStatus {
+    pub address: String,
+    pub build: Option<String>,
+    pub state: ServiceState,
+}
+
 /// What play needs from a finder.
 #[async_trait]
 pub trait Finder: Send + Sync {
@@ -24,6 +33,10 @@ pub trait Finder: Send + Sync {
     async fn find(&self, request: &FindRequest) -> Result<FindAnswer, FinderError>;
     /// The rest of a partial answer.
     async fn rest(&self, job: &str) -> Result<FindAnswer, FinderError>;
+    /// Health of each configured finder endpoint.
+    async fn health(&self) -> Vec<FinderStatus> {
+        Vec::new()
+    }
 }
 
 /// A finder with answers set by a test.
@@ -35,6 +48,8 @@ pub struct MemoryFinder {
     pub seen: Mutex<Vec<FindRequest>>,
     /// True makes every call fail.
     pub down: std::sync::atomic::AtomicBool,
+    /// True reports degraded/resting provider health without failing calls.
+    pub degraded: std::sync::atomic::AtomicBool,
 }
 
 impl MemoryFinder {
@@ -109,6 +124,21 @@ impl Finder for MemoryFinder {
             answers.remove(0)
         })
     }
+
+    async fn health(&self) -> Vec<FinderStatus> {
+        let state = if self.down.load(std::sync::atomic::Ordering::SeqCst) {
+            ServiceState::Down
+        } else if self.degraded.load(std::sync::atomic::Ordering::SeqCst) {
+            ServiceState::Degraded
+        } else {
+            ServiceState::Ready
+        };
+        vec![FinderStatus {
+            address: String::from("memory"),
+            build: None,
+            state,
+        }]
+    }
 }
 
 /// The largest answer a finder may send. A source list is facts about a few dozen addresses.
@@ -121,6 +151,9 @@ const BACKSTOP: Duration = Duration::from_secs(12);
 
 /// How long the late attempts of a job may take. A job is already running, so reading it is quick.
 const REST_BUDGET: Duration = Duration::from_secs(3);
+
+/// How long an operator health probe waits on one finder endpoint.
+const HEALTH_BUDGET: Duration = Duration::from_millis(1500);
 
 /// Job handles remembered, and for how long. A handle is followed up only while the play session
 /// holding it lives, so these are that cache's own numbers (`gate.rs`: six hours, a hundred
@@ -287,6 +320,47 @@ impl Finder for HttpFinder {
             })
             .collect();
         merge(self.all(asks, REST_BUDGET).await).ok_or(FinderError::Unavailable)
+    }
+
+    async fn health(&self) -> Vec<FinderStatus> {
+        let mut calling = tokio::task::JoinSet::new();
+        for address in &self.addresses {
+            let address = address.clone();
+            let guard = self.guard.clone();
+            calling.spawn(async move {
+                let ask = Ask::get(format!("{address}/v1/health"));
+                let limits = Limits::provider(ANSWER_BYTES).within(HEALTH_BUDGET);
+                match guard.fetch_with(&ask, limits).await {
+                    Ok(fetched) if fetched.ok() => {
+                        match serde_json::from_slice::<FinderHealth>(&fetched.bytes) {
+                            Ok(parsed) => FinderStatus {
+                                address,
+                                build: Some(parsed.build),
+                                state: parsed.state,
+                            },
+                            Err(_) => FinderStatus {
+                                address,
+                                build: None,
+                                state: ServiceState::Degraded,
+                            },
+                        }
+                    }
+                    _ => FinderStatus {
+                        address,
+                        build: None,
+                        state: ServiceState::Down,
+                    },
+                }
+            });
+        }
+        let mut out = Vec::with_capacity(self.addresses.len());
+        while let Some(done) = calling.join_next().await {
+            if let Ok(status) = done {
+                out.push(status);
+            }
+        }
+        out.sort_by(|a, b| a.address.cmp(&b.address));
+        out
     }
 }
 
@@ -499,5 +573,34 @@ mod tests {
         assert_eq!(merged.job.as_deref(), Some("j1"));
         assert_eq!(merged.sources.len(), 1);
         assert_eq!(merge(Vec::new()), None, "nothing answered");
+    }
+
+    #[tokio::test]
+    async fn health_probes_report_ready_degraded_and_down_finders() {
+        let ready = finder_at(
+            r#"{"build":"b-ready","state":"ready"}"#.to_owned(),
+            Duration::ZERO,
+        )
+        .await;
+        let dark = finder_at(
+            r#"{"build":"b-dark","state":"degraded"}"#.to_owned(),
+            Duration::ZERO,
+        )
+        .await;
+        let dead = String::from("http://127.0.0.1:1");
+        let finder =
+            HttpFinder::new(&[ready.clone(), dark.clone(), dead.clone()], "token").expect("finder");
+        let statuses = finder.health().await;
+        assert_eq!(statuses.len(), 3);
+        let by_addr: std::collections::BTreeMap<&str, &FinderStatus> = statuses
+            .iter()
+            .map(|status| (status.address.as_str(), status))
+            .collect();
+        assert_eq!(by_addr[ready.as_str()].state, ServiceState::Ready);
+        assert_eq!(by_addr[ready.as_str()].build.as_deref(), Some("b-ready"));
+        assert_eq!(by_addr[dark.as_str()].state, ServiceState::Degraded);
+        assert_eq!(by_addr[dark.as_str()].build.as_deref(), Some("b-dark"));
+        assert_eq!(by_addr[dead.as_str()].state, ServiceState::Down);
+        assert_eq!(by_addr[dead.as_str()].build, None);
     }
 }

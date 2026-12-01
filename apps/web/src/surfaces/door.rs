@@ -107,6 +107,7 @@ pub fn Landing() -> impl IntoView {
                     }.into_any()
                 }}
             </main>
+            <super::ops::OpsEntry/>
         </div>
     }
 }
@@ -186,6 +187,7 @@ pub fn SignIn() -> impl IntoView {
                     }.into_any()
                 }}
             </main>
+            <super::ops::OpsEntry/>
         </div>
     }
 }
