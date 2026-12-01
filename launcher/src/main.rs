@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use launcher::address::{self, Family, Site};
+use launcher::backup::{self, BackupContext};
 use launcher::brand::{Brand, Refusal};
 use launcher::data::{self, Data, Found};
 use launcher::films;
@@ -147,7 +148,12 @@ fn open_stack() -> Result<Stack> {
     let root = find_root()?;
     let brand = Brand::read_or_say(&root.join("brand.json"));
     let home = match std::env::var_os("STACK_HOME") {
-        Some(home) => PathBuf::from(home),
+        Some(home) => {
+            if home.is_empty() || home.to_string_lossy().trim().is_empty() {
+                bail!("STACK_HOME is set to an empty path");
+            }
+            PathBuf::from(home)
+        }
         None => {
             let user = std::env::var_os("HOME").context("HOME is not set")?;
             // With no brand to name the folder, the program's own file name names it, which is
@@ -827,37 +833,26 @@ fn doctor(stack: &Stack) -> bool {
     good & database(stack)
 }
 
-async fn backup(stack: &Stack, words: &[String]) -> Result<()> {
-    let bin = postgres::install(&stack.home.join("postgres")).await?;
-    let default = stack.home.join("backups");
-    std::fs::create_dir_all(&default)?;
-    let file = match words.first() {
-        Some(path) => PathBuf::from(path),
-        None => default.join(format!("backup-{}.sql", std::process::id())),
+fn backup_cmd(stack: &Stack, words: &[String]) -> Result<()> {
+    let command = stack.command();
+    let ctx = BackupContext {
+        root: &stack.root,
+        home: &stack.home,
+        brand: stack.brand.as_ref().ok(),
+        command: &command,
     };
-    let data = stack.home.join("database/data");
-    if !data.join("PG_VERSION").exists() {
-        bail!("there is no database yet");
-    }
-    if data.join("postmaster.pid").exists() {
-        bail!("stop the service first, a backup runs while it is stopped");
-    }
-    let mut ports = Ports::default();
-    let database = Postgres::start(&bin, &data, ports.take_and_free()?)?;
-    let output = Command::new(bin.join("pg_dump"))
-        .arg(&database.url)
-        .arg("--file")
-        .arg(&file)
-        .output()?;
-    drop(database);
-    if !output.status.success() {
-        bail!(
-            "the backup failed: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        );
-    }
-    println!("Saved {}", file.display());
-    Ok(())
+    backup::run_backup(&ctx, words)
+}
+
+fn restore_cmd(stack: &Stack, words: &[String]) -> Result<()> {
+    let command = stack.command();
+    let ctx = BackupContext {
+        root: &stack.root,
+        home: &stack.home,
+        brand: stack.brand.as_ref().ok(),
+        command: &command,
+    };
+    backup::run_restore(&ctx, words)
 }
 
 fn server_visitor_settings(
@@ -1139,6 +1134,7 @@ fn help(command: &str) {
         "{command} up [--port N] [--public] [--site-address URL]   start everything\n\
          {command} doctor                                            check this install\n\
          {command} backup [FILE]                                     save the database, while stopped\n\
+         {command} restore FILE                                      restore the database, while stopped\n\
          {command} build <web|android|apple|desktop> [--server URL]  build and bind a family\n\
          {command} install                                           put this program in bin/"
     );
@@ -1153,7 +1149,8 @@ async fn run() -> Result<bool> {
     match word {
         "up" => up(&stack, &up_options(rest)?).await?,
         "doctor" => return Ok(doctor(&stack)),
-        "backup" => backup(&stack, rest).await?,
+        "backup" => backup_cmd(&stack, rest)?,
+        "restore" => restore_cmd(&stack, rest)?,
         "build" => build(&stack, rest)?,
         "install" => install(&stack)?,
         _ => help(&stack.command()),

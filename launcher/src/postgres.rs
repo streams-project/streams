@@ -114,6 +114,15 @@ pub async fn install(cache: &Path) -> Result<PathBuf> {
     Ok(bin)
 }
 
+/// The cached pinned Postgres `bin` folder if unpacked in `cache`.
+#[must_use]
+pub fn cache_bin(cache: &Path) -> Option<PathBuf> {
+    let bin = cache
+        .join(archive_name(std::env::consts::OS, std::env::consts::ARCH))
+        .join("bin");
+    bin.join("postgres").exists().then_some(bin)
+}
+
 /// The `bin` folder of Postgres if this machine already has one, fetching nothing.
 ///
 /// `doctor` looks with this: a check that quietly downloaded 92 MB would not be a check a person
@@ -125,10 +134,16 @@ pub fn installed(cache: &Path) -> Option<PathBuf> {
         let bin = PathBuf::from(named);
         return bin.join("postgres").exists().then_some(bin);
     }
-    let bin = cache
-        .join(archive_name(std::env::consts::OS, std::env::consts::ARCH))
-        .join("bin");
-    bin.join("postgres").exists().then_some(bin)
+    cache_bin(cache)
+}
+
+/// Pick a free loopback TCP port for immediate use.
+///
+/// # Errors
+/// When no port could be bound.
+pub fn free_port() -> Result<u16> {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+    Ok(listener.local_addr()?.port())
 }
 
 /// The address of the database kept in `data` while it listens on `port`.
