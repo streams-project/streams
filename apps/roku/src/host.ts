@@ -26,18 +26,23 @@ import { ROUTE } from "./api";
 import type {
   Action,
   Command,
+  Features,
+  Hello,
   Nav,
+  Profile,
+  ProfileLimits,
   Screen,
   ScreenName,
   Strings,
   TitleDetail,
 } from "./contract";
 import { ADDRESS } from "./contract";
-import { SERVER_KEY, encryptionOf, serverFrom, tidy } from "./door";
+import { SERVER_KEY, accountsRequiredOf, encryptionOf, serverFrom, tidy, visitorLanding } from "./door";
 import { ASK_MS, LOST_MS } from "./numbers";
 import type { Clock, Launch, Network, Player, Reply, Seen, Shell, Stop, Store } from "./ports";
 import { NOTHING_SEEN } from "./ports";
 import { targetOf } from "./route";
+import { tierOfViewer, type Tier } from "./tier";
 
 /** The language this app asks for when nothing else has said one. (`core/Host.kt:89`) */
 export const DEFAULT_LANGUAGE = "en";
@@ -177,9 +182,24 @@ export class Host implements Shell {
       return;
     }
     this.connection += 1;
-    this.change({ server: address, serverPlain: plain, refused: "", nav: [] });
+    this.brand = "";
+    this.features = null;
+    this.rawStrings = null;
+    this.change({
+      server: address,
+      serverPlain: plain,
+      refused: "",
+      nav: [],
+      brand: "",
+      accountsRequired: true,
+      tier: null,
+      limits: null,
+    });
     this.fittings.store.put(SERVER_KEY, address);
     this.speak(this.fittings.launch.parameters()[LANGUAGE_PARAMETER] ?? null);
+    this.ofServer(ROUTE.hello(), (text) => {
+      this.applyHello(JSON.parse(text) as Hello);
+    });
     this.ofServer(ROUTE.nav(), (text) => {
       this.change({ nav: (JSON.parse(text) as Nav).items });
     });
@@ -364,23 +384,81 @@ export class Host implements Shell {
       } catch {
         return;
       }
-      const words: Record<string, string> = {};
-      for (const key of Object.keys(read.texts)) {
-        words[key] = (read.texts[key] ?? "").replace("{brand}", this.brand);
-      }
-      this.change({ words, language: read.lang, rtl: read.dir === "rtl" });
+      this.rawStrings = read;
+      this.change({
+        words: this.filledWords(read.texts),
+        language: read.lang,
+        rtl: read.dir === "rtl",
+      });
     });
   }
 
   /**
-   * The brand's name, for the `{brand}` a word may carry.
+   * The brand's name and server features from `/v1/hello`.
    *
-   * Empty, and knowingly. Android reads it from `View.hello.brand.name` as the core hands the view
-   * over (`core/Host.kt:343-348`); nothing in this folder reads `Hello` yet, so a word with
-   * `{brand}` in it draws with the mark missing rather than with the wrong name in it. The README
-   * lists `GET /v1/hello` under what is not written.
+   * Starts empty (`""`) and with `accountsRequired: true` until `/v1/hello` answers; once it
+   * arrives, `{brand}` placeholders are filled, `accountsRequired` is updated, and `tier` resolves
+   * from the active profile's limits or `hello.features.visitor_tier`.
    */
-  private readonly brand = "";
+  private brand = "";
+  private features: Features | null = null;
+  private rawStrings: Strings | null = null;
+
+  private filledWords(texts: Record<string, string>): Record<string, string> {
+    const words: Record<string, string> = {};
+    for (const key of Object.keys(texts)) {
+      words[key] = (texts[key] ?? "").replace("{brand}", this.brand);
+    }
+    return words;
+  }
+
+  private currentTier(limits: ProfileLimits | null = this.state.limits): Tier | null {
+    const active = this.state.active;
+    const profile =
+      active === null ? null : (this.state.profiles.find((one) => one.id === active) ?? null);
+    return tierOfViewer(profile, limits, this.features);
+  }
+
+  private applyHello(hello: Hello): void {
+    this.brand = hello.brand.name;
+    this.features = hello.features;
+    const accountsRequired = accountsRequiredOf(hello);
+    const tier = this.currentTier();
+    const patch: Partial<Seen> = {
+      brand: this.brand,
+      accountsRequired,
+      tier,
+    };
+    if (this.rawStrings !== null) {
+      patch.words = this.filledWords(this.rawStrings.texts);
+    }
+    this.change(patch);
+    if (this.here === ADDRESS.START && !accountsRequired) {
+      this.swap(visitorLanding(accountsRequired));
+    }
+  }
+
+  /**
+   * Set the active profile and resolve its age tier from `limits` (or load `/v1/profiles/{id}/limits`
+   * when no limits are handed in directly).
+   */
+  setProfile(profiles: Profile[], active: string | null, limits: ProfileLimits | null = null): void {
+    const selected =
+      active === null ? null : (profiles.find((one) => one.id === active) ?? null);
+    const tier = tierOfViewer(selected, limits, this.features);
+    this.change({ profiles, active, limits, tier });
+    if (selected !== null && limits === null) {
+      const mine = this.connection;
+      this.ofServer(ROUTE.profileLimits(selected.id), (text) => {
+        if (mine !== this.connection || this.state.active !== selected.id) return;
+        const loaded = JSON.parse(text) as ProfileLimits;
+        this.change({
+          limits: loaded,
+          tier: tierOfViewer(selected, loaded, this.features),
+        });
+      });
+    }
+  }
 
   // ---- what the viewer changed -------------------------------------------
 
@@ -425,7 +503,7 @@ export class Host implements Shell {
 //     the `Store` port for the 32 KB that decides it.
 //   * **Playing.** `Player` is a port with a refusing adapter behind it. The Video node's field
 //     list was not read and there is no answer yet on HLS or DRM.
-//   * **`Hello`.** Limits, features, the brand's name and the moved-address table. Nothing reads
-//     it, so `{brand}` draws empty and `src/route.ts` mirrors no moved table.
+//   * **`Hello` moved-address table.** `brand.name`, `accounts_required`, and `visitor_tier` are
+//     read from `GET /v1/hello`, while `src/route.ts` still mirrors no moved-address table.
 //   * **Stepping anything.** `POST /v1/core/step` is in `src/api.ts` as `ROUTE.step` and is called
 //     from nowhere, because it does not answer yet.

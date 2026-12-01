@@ -17,11 +17,13 @@ import type {
   DriverCommand,
   NavItem,
   Profile,
+  ProfileLimits,
   RouteTarget,
   Screen,
   TitleDetail,
   Track,
 } from "./contract";
+import type { Tier } from "./tier";
 
 /**
  * What a screen sees. A port of `Ports.kt:175-211`, with the fields the screens in this folder
@@ -41,6 +43,14 @@ export interface Seen {
   /** True when that language runs right to left: the interface mirrors, the player never does. */
   rtl: boolean;
   detail: TitleDetail | null;
+  /** Brand display name from `/v1/hello`, used to fill `{brand}` in interface strings. */
+  brand: string;
+  /** Whether the server requires an account before browsing; safe default is true until `/v1/hello` says false. */
+  accountsRequired: boolean;
+  /** Active age tier from profile limits or `hello.features.visitor_tier`, or null when unknown. */
+  tier: Tier | null;
+  /** Active profile's rating and blocked-title limits when loaded. */
+  limits: ProfileLimits | null;
   /** Where this app's server lives. Empty until the app is given an address. */
   server: string;
   /**
@@ -85,6 +95,10 @@ export const NOTHING_SEEN: Seen = {
   language: "",
   rtl: false,
   detail: null,
+  brand: "",
+  accountsRequired: true,
+  tier: null,
+  limits: null,
   server: "",
   serverPlain: false,
   refused: "",

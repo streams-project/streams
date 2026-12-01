@@ -17,7 +17,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { NoPlayer } from "../adapters";
-import { ADDRESS } from "../contract";
+import { ADDRESS, type Hello, type Profile, type ProfileLimits } from "../contract";
 import { SERVER_KEY, SERVER_PARAMETER } from "../door";
 import { Host, LANGUAGE_PARAMETER } from "../host";
 import { LOST_MS } from "../numbers";
@@ -32,6 +32,10 @@ function fixture(name: string): string {
 
 const HOME = fixture("Screen.home.json");
 const NAV = fixture("Nav.basic.json");
+const HELLO = fixture("Hello.basic.json");
+const LIMITS = fixture("ProfileLimits.basic.json");
+const MAIN_PROFILE = JSON.parse(fixture("Profile.main.json")) as Profile;
+const KIDS_PROFILE = JSON.parse(fixture("Profile.kids.json")) as Profile;
 const FILM = fixture("TitleDetail.film.json");
 const SERIES = fixture("TitleDetail.series.json");
 const ARABIC = fixture("Strings.ar.json");
@@ -616,5 +620,64 @@ describe("the screens are told when the state moves", () => {
     expect(saw).toHaveLength(1);
     all.host.start();
     expect(saw[saw.length - 1]).toBe("https://streams.example");
+  });
+});
+
+describe("hello, visitor access, and profile tiers", () => {
+  it("fills brand, accountsRequired, and {brand} strings from /v1/hello regardless of arrival order", () => {
+    const all = made(LAUNCHED);
+    all.host.start();
+    all.network.answer("/v1/strings/en", 200, ENGLISH);
+    expect(all.seen().words["home.welcome"]).toBe("Welcome to ");
+
+    all.network.answer("/v1/hello", 200, HELLO);
+    expect(all.seen().brand).toBe("Sample Video");
+    expect(all.seen().accountsRequired).toBe(true);
+    expect(all.seen().tier).toBeNull();
+    expect(all.seen().words["home.welcome"]).toBe("Welcome to Sample Video");
+  });
+
+  it("applies visitor_tier and enters home when accounts_required is false", () => {
+    const all = made(LAUNCHED);
+    all.host.start();
+    all.host.go(ADDRESS.START);
+    const parsed = JSON.parse(HELLO) as Hello;
+    const openHello: Hello = {
+      ...parsed,
+      features: { ...parsed.features, accounts_required: false, visitor_tier: "older_kids" },
+    };
+    all.network.answer("/v1/hello", 200, JSON.stringify(openHello));
+    expect(all.seen().accountsRequired).toBe(false);
+    expect(all.seen().tier).toBe("older_kids");
+    expect(all.seen().route).toEqual({ target: "home" });
+  });
+
+  it("resolves active profile limits and clamps kids profiles", () => {
+    const all = running();
+    const parsedLimits = JSON.parse(LIMITS) as ProfileLimits;
+    all.host.setProfile([MAIN_PROFILE, KIDS_PROFILE], KIDS_PROFILE.id, parsedLimits);
+    expect(all.seen().tier).toBe("older_kids");
+    expect(all.seen().limits?.blocked_titles).toEqual(["Sample Film"]);
+
+    all.host.setProfile([MAIN_PROFILE, KIDS_PROFILE], MAIN_PROFILE.id);
+    expect(all.seen().tier).toBeNull();
+    expect(all.network.paths()).toContain("https://streams.example/v1/profiles/p1/limits");
+    all.network.answer("/v1/profiles/p1/limits", 200, LIMITS);
+    expect(all.seen().tier).toBe("fifteen");
+  });
+
+  it("drops stale profile limits after switching profiles or re-pointing the server", () => {
+    const all = running();
+    all.host.setProfile([MAIN_PROFILE, KIDS_PROFILE], MAIN_PROFILE.id);
+    all.host.setProfile([MAIN_PROFILE, KIDS_PROFILE], KIDS_PROFILE.id, JSON.parse(LIMITS) as ProfileLimits);
+    all.network.answer("/v1/profiles/p1/limits", 200, JSON.stringify({ age_rating: "18", blocked_titles: [] }));
+    expect(all.seen().tier).toBe("older_kids");
+
+    all.launch.set({ [SERVER_PARAMETER]: "https://other.example" });
+    all.host.start();
+    expect(all.seen().brand).toBe("");
+    expect(all.seen().accountsRequired).toBe(true);
+    expect(all.seen().tier).toBeNull();
+    expect(all.seen().limits).toBeNull();
   });
 });

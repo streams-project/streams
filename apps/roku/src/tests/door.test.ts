@@ -11,14 +11,17 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { ADDRESS, type Hello } from "../contract";
 import {
   SERVER_KEY,
   SERVER_PARAMETER,
+  accountsRequiredOf,
   encryptionOf,
   hostOf,
   ownNetwork,
   serverFrom,
   tidy,
+  visitorLanding,
 } from "../door";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
@@ -159,5 +162,27 @@ describe("plain http reaches only the viewer's own network", () => {
   it("takes https whatever case it was typed in", () => {
     expect(encryptionOf("HTTPS://Example.Test")).toBe(false);
     expect(encryptionOf("HTTP://LOCALHOST")).toBe(true);
+  });
+});
+
+describe("visitor access from the door", () => {
+  const hello = JSON.parse(
+    readFileSync(
+      join(ROOT, "platform", "contract", "fixtures", "2026-11-05", "valid", "Hello.basic.json"),
+      "utf8",
+    ),
+  ) as Hello;
+
+  it("defaults accounts_required to true until /v1/hello says false", () => {
+    expect(accountsRequiredOf(null)).toBe(true);
+    expect(accountsRequiredOf(hello)).toBe(true);
+    expect(accountsRequiredOf({ ...hello, features: { ...hello.features, accounts_required: false } })).toBe(
+      false,
+    );
+  });
+
+  it("opens Home for visitors when accounts are not required", () => {
+    expect(visitorLanding(false)).toBe(ADDRESS.HOME);
+    expect(visitorLanding(true)).toBe(ADDRESS.SIGN_IN);
   });
 });

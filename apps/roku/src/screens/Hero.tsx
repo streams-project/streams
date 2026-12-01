@@ -34,6 +34,7 @@ export function Hero(props: {
   language: string;
   /** 0 Play, 1 More info, -1 the remote is somewhere else on the page. */
   button: number;
+  eligible?: boolean;
 }) {
   const mark = (): string | null => heroLogo(props.lead, props.detail);
   const story = (): string => props.detail?.overview ?? "";
@@ -127,19 +128,33 @@ export function Hero(props: {
         color={COLOUR.muted}
         lineSpacing={STORY_LINE - STORY_SIZE}
       />
-      <Pill
-        word={playWord()}
-        on={props.button === 0}
-        icon={icon(ICON.play)}
-        x={HERO.inset}
-        y={stack().buttons}
-      />
-      <Pill
-        word={say(props.words, KEY.moreInfo)}
-        on={props.button === 1}
-        x={HERO.inset + pillWide(playWord(), icon(ICON.play)) + BUTTON_GAP}
-        y={stack().buttons}
-      />
+      <Show
+        when={props.eligible !== false}
+        fallback={
+          <label
+            text={say(props.words, KEY.titleRefused)}
+            translation={[HERO.inset, stack().buttons]}
+            width={HERO.column}
+            color={COLOUR.muted}
+          />
+        }
+      >
+        <group>
+          <Pill
+            word={playWord()}
+            on={props.button === 0}
+            icon={icon(ICON.play)}
+            x={HERO.inset}
+            y={stack().buttons}
+          />
+          <Pill
+            word={say(props.words, KEY.moreInfo)}
+            on={props.button === 1}
+            x={HERO.inset + pillWide(playWord(), icon(ICON.play)) + BUTTON_GAP}
+            y={stack().buttons}
+          />
+        </group>
+      </Show>
     </group>
   );
 }

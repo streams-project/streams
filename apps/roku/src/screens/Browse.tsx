@@ -24,6 +24,7 @@ import { PageGrowth } from "../growth";
 import { COLOUR, PAGE_EDGE, ROW_NAME_SIZE, SCREEN_HIGH, SCREEN_WIDE } from "../numbers";
 import { answerIsThisPage, heroOn, rowsOn, screenOf } from "../page";
 import type { Shell } from "../ports";
+import { eligible } from "../tier";
 import { KEY, say, sayBoth } from "../words";
 import type { Word } from "../keys";
 import { Hero } from "./Hero";
@@ -44,12 +45,13 @@ export function Browse(props: { shell: Shell }) {
     const screen = data();
     return screen !== null && answerIsThisPage(current(), asked(), screen.name);
   });
+  const blocked = (): readonly string[] | undefined => seen().limits?.blocked_titles;
   const rows = createMemo(() => {
     const screen = data();
     if (screen === null) return [];
-    return rowsOn(current(), asked(), screen.name, screen.sections, extra());
+    return rowsOn(current(), asked(), screen.name, screen.sections, extra(), seen().tier, blocked());
   });
-  const lead = createMemo(() => heroOn(current(), data()?.sections ?? []));
+  const lead = createMemo(() => heroOn(current(), data()?.sections ?? [], seen().tier, blocked()));
   const tabs = createMemo(() => tabsOf(seen().nav));
   const active = createMemo(() => {
     const at = tabs().findIndex((item) => item.screen === current());
@@ -146,9 +148,15 @@ export function Browse(props: { shell: Shell }) {
       case "title":
         props.shell.go(titleAddress(choice.title));
         return;
-      case "watch":
+      case "watch": {
+        const held = detail();
+        if (held !== null && held.title === choice.title && !eligible(seen().tier, held, blocked())) {
+          props.shell.go(titleAddress(choice.title));
+          return;
+        }
         props.shell.go(watchAddress(choice.title));
         return;
+      }
       default:
         return;
     }
@@ -243,6 +251,11 @@ export function Browse(props: { shell: Shell }) {
             words={seen().words}
             language={seen().language}
             button={onButton()}
+            eligible={
+              detail()?.title === tile.title
+                ? eligible(seen().tier, detail(), blocked())
+                : eligible(seen().tier, tile, blocked())
+            }
           />
         )}
       </Show>

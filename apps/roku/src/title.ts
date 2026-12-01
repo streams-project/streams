@@ -9,6 +9,7 @@
 
 import type { Rating, TitleDetail } from "./contract";
 import type { Word } from "./keys";
+import { eligible, type Tier } from "./tier";
 import { KEY, fill, say } from "./words";
 
 /** The two places the remote can be on a title's page. (`TitlePage.kt:52`) */
@@ -47,9 +48,15 @@ export function isSeries(data: TitleDetail): boolean {
 
 /**
  * The lines this title's menu has. A film has no episodes; a title with nothing like it has no
- * grid. (`TitlePage.kt:101-106`)
+ * grid; a title outside the viewer's tier or on the blocked list has no playable menu.
+ * (`TitlePage.kt:101-106`)
  */
-export function linesOf(data: TitleDetail): Line[] {
+export function linesOf(
+  data: TitleDetail,
+  tier: Tier | null = null,
+  blockedTitles?: readonly string[],
+): Line[] {
+  if (!eligible(tier, data, blockedTitles)) return [];
   const lines: Line[] = ["play"];
   if (data.seasons !== undefined && data.seasons.length > 0) lines.push("episodes");
   if (data.more_like_this !== undefined && data.more_like_this.length > 0) lines.push("more");
@@ -99,11 +106,20 @@ export class TitleFocus {
   saved: boolean;
   rating: Rating | null;
 
+  /** True when the title's certificate and name are allowed under the active tier. */
+  readonly allowed: boolean;
+
   private readonly lines: Line[];
 
-  constructor(data: TitleDetail, line = 0) {
-    this.lines = linesOf(data);
-    this.line = Math.min(line, this.lines.length - 1);
+  constructor(
+    data: TitleDetail,
+    line = 0,
+    tier: Tier | null = null,
+    blockedTitles?: readonly string[],
+  ) {
+    this.allowed = eligible(tier, data, blockedTitles);
+    this.lines = linesOf(data, tier, blockedTitles);
+    this.line = this.lines.length === 0 ? 0 : Math.min(line, this.lines.length - 1);
     this.saved = data.in_list === true;
     this.rating = data.rating ?? null;
   }
@@ -117,6 +133,10 @@ export class TitleFocus {
    * `back` when the page should leave. Every branch is `TitlePage.kt:143-171`.
    */
   press(word: Word): Deed {
+    if (!this.allowed) {
+      if (word === "left" || word === "back") return { kind: "back" };
+      return { kind: "nothing" };
+    }
     switch (word) {
       case "up":
         if (this.part === "menu" && this.line > 0) this.line -= 1;

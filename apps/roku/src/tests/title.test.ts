@@ -153,3 +153,35 @@ describe("what a press does", () => {
     expect(focus.press("ok")).toEqual({ kind: "rate", rating: "down" });
   });
 });
+
+describe("title eligibility against active tier and blocked titles", () => {
+  it("hides menu actions and blocks playback when the certificate exceeds the tier", () => {
+    const mature = film({ age: { label: "15", tone: "red" } });
+    expect(linesOf(mature, "older_kids")).toEqual([]);
+    const blocked = new TitleFocus(mature, 0, "older_kids");
+    expect(blocked.allowed).toBe(false);
+    expect(blocked.press("ok")).toEqual({ kind: "nothing" });
+    expect(blocked.press("up")).toEqual({ kind: "nothing" });
+    expect(blocked.press("back")).toEqual({ kind: "back" });
+    expect(blocked.press("left")).toEqual({ kind: "back" });
+
+    expect(linesOf(mature, "fifteen")).toEqual(["play", "list"]);
+    const allowed = new TitleFocus(mature, 0, "fifteen");
+    expect(allowed.allowed).toBe(true);
+    expect(allowed.press("ok")).toEqual({ kind: "play" });
+  });
+
+  it("blocks titles named in blocked_titles regardless of tier", () => {
+    const named = film({ name: "Sample Film" });
+    expect(linesOf(named, "adult", ["Sample Film"])).toEqual([]);
+    const focus = new TitleFocus(named, 0, "adult", ["Sample Film"]);
+    expect(focus.allowed).toBe(false);
+    expect(focus.press("ok")).toEqual({ kind: "nothing" });
+  });
+
+  it("keeps unrated titles eligible when the server delivered them", () => {
+    const unrated = film();
+    expect(linesOf(unrated, "little_kids")).toEqual(["play", "list"]);
+    expect(new TitleFocus(unrated, 0, "little_kids").allowed).toBe(true);
+  });
+});

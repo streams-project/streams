@@ -21,15 +21,20 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import type { Features, Hello, Profile, ProfileLimits, TitleDetail } from "../contract";
 import {
   RATINGS,
   TIERS,
   certificateFits,
+  eligible,
   isKids,
   maxCert,
   tierOfMaturity,
   tierOfProfile,
   tierOfRating,
+  tierOfViewer,
+  titleBlocked,
+  visitorTierOf,
 } from "../tier";
 
 /** The repository root, four folders up from `apps/roku/src/tests`. */
@@ -203,5 +208,46 @@ describe("the Rust this mirrors, read from disk", () => {
     const ceiling = /tier > Self::(\w+)/.exec(parts);
     expect(ceiling).not.toBeNull();
     expect(tierOfProfile("18", null, true)).toBe(snake(ceiling?.[1] ?? ""));
+  });
+});
+
+describe("visitor and profile tier resolution for screens", () => {
+  const hello = fixture("Hello.basic.json") as unknown as Hello;
+  const film = fixture("TitleDetail.film.json") as unknown as TitleDetail;
+  const profileLimits = limits as unknown as ProfileLimits;
+  const main = mainProfile as unknown as Profile;
+  const kids = kidsProfile as unknown as Profile;
+
+  it("reads visitor_tier only when accounts are not required", () => {
+    expect(visitorTierOf(hello.features)).toBeNull();
+    const open: Features = { ...hello.features, accounts_required: false, visitor_tier: "older_kids" };
+    expect(visitorTierOf(open)).toBe("older_kids");
+    expect(visitorTierOf({ accounts_required: false, visitor_tier: "PG" })).toBe("older_kids");
+    expect(visitorTierOf({ accounts_required: false, visitor_tier: "teens" })).toBe("twelve");
+    expect(visitorTierOf({ accounts_required: false, visitor_tier: "unknown" })).toBeNull();
+  });
+
+  it("resolves the viewer's tier from profile limits or visitor_tier without defaulting open", () => {
+    expect(tierOfViewer(main, profileLimits, hello.features)).toBe("fifteen");
+    expect(tierOfViewer(kids, profileLimits, hello.features)).toBe("older_kids");
+    expect(tierOfViewer(main, null, hello.features)).toBeNull();
+    expect(tierOfViewer(null, null, { accounts_required: false, visitor_tier: "twelve" })).toBe("twelve");
+    expect(tierOfViewer(null, null, hello.features)).toBeNull();
+  });
+
+  it("checks certificate eligibility and blocked titles from the contract fixtures", () => {
+    const adultRated: TitleDetail = { ...film, age: { label: "18", tone: "red" } };
+    const pgRated: TitleDetail = { ...film, name: "Other Film", age: { label: "PG", tone: "green" } };
+
+    expect(eligible("older_kids", adultRated)).toBe(false);
+    expect(eligible("adult", adultRated)).toBe(true);
+    expect(eligible("older_kids", pgRated)).toBe(true);
+    expect(eligible("older_kids", film)).toBe(true);
+
+    expect(titleBlocked("Sample Film", profileLimits.blocked_titles)).toBe(true);
+    expect(titleBlocked("  sample-film! ", profileLimits.blocked_titles)).toBe(true);
+    expect(eligible("adult", adultRated, profileLimits.blocked_titles)).toBe(false);
+    expect(eligible(null, film, profileLimits.blocked_titles)).toBe(false);
+    expect(eligible("fifteen", pgRated, profileLimits.blocked_titles)).toBe(true);
   });
 });

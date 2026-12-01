@@ -32,6 +32,8 @@
 // answer from what it was handed, and says `null` for the rest rather than guessing. The server
 // stays the one that decides what a page contains; this decides what this screen may draw of it.
 
+import type { Features, Profile, ProfileLimits } from "./contract";
+
 /**
  * The tiers, narrowest first, in the order `server/crates/server-rules/src/tier.rs:7-15` declares
  * them. Every rank below is a position in this list, so the order has one home.
@@ -130,4 +132,70 @@ export function certificateFits(tier: Tier, label: string | null | undefined): b
 /** A tier's position in `TIERS`, counting from 1. 0 when the word is not a tier. */
 function rankOf(tier: Tier): number {
   return TIERS.indexOf(tier) + 1;
+}
+
+/**
+ * The tier in force for a visitor when the server allows browsing without an account.
+ * Returns `null` when accounts are required or when `visitor_tier` is absent or unknown.
+ */
+export function visitorTierOf(features: Features | null | undefined): Tier | null {
+  if (features?.accounts_required !== false) return null;
+  const word = features.visitor_tier;
+  return tierOfRating(word) ?? tierOfMaturity(word);
+}
+
+/**
+ * The active viewer's age tier: a signed-in profile's saved rating limit clamped for Kids
+ * profiles, or the visitor tier from `/v1/hello` when accounts are not required.
+ * Never defaults a missing profile limit to `adult`.
+ */
+export function tierOfViewer(
+  profile: Profile | null | undefined,
+  limits: ProfileLimits | null | undefined,
+  features: Features | null | undefined,
+): Tier | null {
+  if (profile !== null && profile !== undefined) {
+    if (limits === null || limits === undefined) return null;
+    return tierOfProfile(limits.age_rating, null, profile.kids);
+  }
+  return visitorTierOf(features);
+}
+
+/** Normalise a title name for blocked-list matching, matching `server-rules/src/block.rs`. */
+function normaliseTitle(text: string): string {
+  return text
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+
+/** True when `name` matches an entry in `blockedTitles` after normalisation. */
+export function titleBlocked(
+  name: string,
+  blockedTitles: readonly string[] | undefined,
+): boolean {
+  if (blockedTitles === undefined || blockedTitles.length === 0) return false;
+  const target = normaliseTitle(name);
+  if (target === "") return false;
+  return blockedTitles.some((blocked) => normaliseTitle(blocked) === target);
+}
+
+/**
+ * Whether a title or tile may be shown and played for `tier` under `blockedTitles`.
+ *
+ * A blocked title is always refused. For certificates, `certificateFits` is authoritative only
+ * when both `tier` and a known rating `age.label` are present; when either is unknown (`null`),
+ * the screen draws what the server sent rather than guessing.
+ */
+export function eligible(
+  tier: Tier | null,
+  item: { name: string; age?: { label: string } | undefined } | null | undefined,
+  blockedTitles?: readonly string[],
+): boolean {
+  if (item === null || item === undefined) return true;
+  if (titleBlocked(item.name, blockedTitles)) return false;
+  if (tier === null) return true;
+  return certificateFits(tier, item.age?.label) !== false;
 }

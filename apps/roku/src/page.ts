@@ -10,6 +10,7 @@
 // `src/tests/page.test.ts` is that check, and it needs no Roku.
 
 import type { Screen, Section, SectionKind, Tile } from "./contract";
+import { eligible, type Tier } from "./tier";
 
 /** The tab that has nothing to show yet. The server builds no rows for it. (`Page.kt:21`) */
 const GAMES = "games";
@@ -24,6 +25,24 @@ const GAMES = "games";
  * any string here. A misspelling is caught by `src/tests/page.test.ts`, not by the compiler.
  */
 const ROW_KINDS: SectionKind[] = ["row", "ranked", "continue", "grid"];
+
+/** Filter out tiles blocked for the active profile or ineligible for `tier`. */
+function allowedSections(
+  sections: Section[],
+  tier: Tier | null,
+  blockedTitles?: readonly string[],
+): Section[] {
+  if (tier === null && (blockedTitles === undefined || blockedTitles.length === 0)) {
+    return sections;
+  }
+  return sections.map((section) => {
+    if (section.tiles === undefined) return section;
+    return {
+      ...section,
+      tiles: section.tiles.filter((tile) => eligible(tier, tile, blockedTitles)),
+    };
+  });
+}
 
 /** A section with no tiles is not drawn: a row with no titles in it is an empty line under a name. */
 function filled(sections: Section[]): Section[] {
@@ -51,15 +70,25 @@ export function rowsOn(
   answerName: string,
   answer: Section[],
   extra: Section[],
+  tier: Tier | null = null,
+  blockedTitles?: readonly string[],
 ): Section[] {
-  const held = filled(current === GAMES ? [] : answer);
-  const all = answerIsThisPage(current, asked, answerName) ? held.concat(filled(extra)) : held;
+  const held = filled(current === GAMES ? [] : allowedSections(answer, tier, blockedTitles));
+  const more = filled(allowedSections(extra, tier, blockedTitles));
+  const all = answerIsThisPage(current, asked, answerName) ? held.concat(more) : held;
   return all.filter((section) => ROW_KINDS.indexOf(section.kind) >= 0);
 }
 
 /** The title the top of a page opens with, or nothing when the page has no hero of its own. (`Page.kt:52-55`) */
-export function heroOn(current: string, answer: Section[]): Tile | null {
-  const hero = filled(current === GAMES ? [] : answer).find((section) => section.kind === "hero");
+export function heroOn(
+  current: string,
+  answer: Section[],
+  tier: Tier | null = null,
+  blockedTitles?: readonly string[],
+): Tile | null {
+  const hero = filled(current === GAMES ? [] : allowedSections(answer, tier, blockedTitles)).find(
+    (section) => section.kind === "hero",
+  );
   const tile = hero?.tiles?.[0];
   return tile ?? null;
 }

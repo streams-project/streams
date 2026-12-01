@@ -9,7 +9,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import type { Screen, Section, Tile } from "../contract";
+import type { ProfileLimits, Screen, Section, Tile } from "../contract";
 import { answerIsThisPage, heroOn, pageKey, rowsOn, screenOf } from "../page";
 
 /** The fixture corpus, four folders up from `apps/roku/src/tests`. */
@@ -144,5 +144,22 @@ describe("the page's own name and key", () => {
     expect(pageKey("p1", "genre", "83")).not.toBe(pageKey("p1", "genre", "34399"));
     // And apart from the same page under another profile.
     expect(pageKey("p1", "home", null)).not.toBe(pageKey("p2", "home", null));
+  });
+});
+
+describe("blocked title filtering on rows and hero", () => {
+  const home = JSON.parse(
+    readFileSync(join(CORPUS, "valid", "Screen.home.json"), "utf8"),
+  ) as Screen;
+  const limits = JSON.parse(
+    readFileSync(join(CORPUS, "valid", "ProfileLimits.basic.json"), "utf8"),
+  ) as ProfileLimits;
+
+  it("drops blocked titles from rows and hero and removes sections left empty", () => {
+    expect(limits.blocked_titles).toEqual(["Sample Film"]);
+    expect(heroOn("home", home.sections, "fifteen", limits.blocked_titles)).toBeNull();
+    const rows = rowsOn("home", null, home.name, home.sections, [], "fifteen", limits.blocked_titles);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.tiles?.map((one) => one.title)).toEqual(["tv:1001"]);
   });
 });

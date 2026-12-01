@@ -26,9 +26,10 @@ import {
 } from "../numbers";
 import type { Shell } from "../ports";
 import { ICON, RATING_ICONS, icon } from "../icons";
+import { eligible } from "../tier";
 import { FACES, REACTION_COUNT, TitleFocus, isSeries, lineWord, linesOf } from "../title";
 import { FactsLine } from "./Parts";
-import { say } from "../words";
+import { KEY, say } from "../words";
 import type { Word } from "../keys";
 import { screenRemote } from "./remote";
 
@@ -48,22 +49,31 @@ export function TitlePage(props: { shell: Shell }) {
     return held.title === seen().route?.title ? held : null;
   };
 
+  const blocked = (): readonly string[] | undefined => seen().limits?.blocked_titles;
+
   // A new title starts at its summary, and the line opened there is kept for coming back to it.
   // (`TitlePage.kt:89-90`, and note 187's row for this page)
   let focus: TitleFocus | null = null;
   let heldFor: string | null = null;
+  let heldTier: string | null = null;
+  let heldBlocked: readonly string[] | undefined = undefined;
   function state(): TitleFocus | null {
     const held = data();
     if (held === null) return null;
-    if (focus === null || heldFor !== held.title) {
-      focus = new TitleFocus(held);
+    const tier = seen().tier;
+    const refused = blocked();
+    if (focus === null || heldFor !== held.title || heldTier !== tier || heldBlocked !== refused) {
+      focus = new TitleFocus(held, 0, tier, refused);
       heldFor = held.title;
+      heldTier = tier;
+      heldBlocked = refused;
     }
     return focus;
   }
 
   /** Play: a film from where it was left, a series from the episode the viewer is on. (`TitlePage.kt:114-130`) */
   function play(held: TitleDetail): void {
+    if (!eligible(seen().tier, held, blocked())) return;
     if (!isSeries(held)) {
       props.shell.go(watchAddress(held.title));
       return;
@@ -166,60 +176,74 @@ export function TitlePage(props: { shell: Shell }) {
               color={COLOUR.muted}
               lineSpacing={TITLE_STORY.line - TITLE_STORY.size}
             />
-            {/* The three ratings. Each carries its own word: three faces and no words is a control a
-                person cannot hear. (`Reactions.kt:34-39`) */}
-            <For each={FACES}>
-              {(face: { rating: string; word: string }, index: () => number) => (
-                <group
-                  translation={[TITLE_REACTIONS.x + index() * REACTION_STEP, TITLE_REACTIONS.y]}
-                >
-                  <rectangle
-                    width={REACTION_SIZE}
-                    height={REACTION_SIZE}
-                    color={
-                      state()?.part === "reactions" && state()?.reaction === index()
-                        ? COLOUR.focus
-                        : COLOUR.none
-                    }
-                  />
-                  <poster
-                    uri={icon(
-                      // Filled when this is the rating the viewer gave. (`Reactions.kt:55`)
-                      state()?.rating === face.rating
-                        ? (RATING_ICONS[index()]?.filled ?? ICON.thumbUp)
-                        : (RATING_ICONS[index()]?.plain ?? ICON.thumbUp),
-                    )}
-                    width={38}
-                    height={38}
-                    translation={[(REACTION_SIZE - 38) / 2, (REACTION_SIZE - 38) / 2]}
-                    audioGuideText={say(seen().words, face.word)}
-                  />
-                </group>
-              )}
-            </For>
-            {/* The menu. The line the remote is on is filled; the rest are plain. (`parts/Menu.kt`) */}
-            <For each={linesOf(held)}>
-              {(line, index: () => number) => (
-                <group
-                  translation={[PAGE_EDGE, TITLE_MENU.y + index() * (LINE_HIGH + LINE_GAP)]}
-                >
-                  <rectangle
-                    width={TITLE_MENU.wide}
-                    height={LINE_HIGH}
-                    color={
-                      state()?.part === "menu" && state()?.line === index()
-                        ? COLOUR.tabHere
-                        : COLOUR.none
-                    }
-                  />
-                  <label
-                    text={lineWord(line, held, state()?.saved ?? false, seen().words)}
-                    translation={[16, (LINE_HIGH - 28) / 2]}
-                    color={COLOUR.text}
-                  />
-                </group>
-              )}
-            </For>
+            <Show
+              when={eligible(seen().tier, held, blocked())}
+              fallback={
+                <label
+                  text={say(seen().words, KEY.titleRefused)}
+                  translation={[PAGE_EDGE, TITLE_MENU.y]}
+                  width={TITLE_MENU.wide}
+                  color={COLOUR.muted}
+                />
+              }
+            >
+              <group>
+                {/* The three ratings. Each carries its own word: three faces and no words is a control a
+                    person cannot hear. (`Reactions.kt:34-39`) */}
+                <For each={FACES}>
+                  {(face: { rating: string; word: string }, index: () => number) => (
+                    <group
+                      translation={[TITLE_REACTIONS.x + index() * REACTION_STEP, TITLE_REACTIONS.y]}
+                    >
+                      <rectangle
+                        width={REACTION_SIZE}
+                        height={REACTION_SIZE}
+                        color={
+                          state()?.part === "reactions" && state()?.reaction === index()
+                            ? COLOUR.focus
+                            : COLOUR.none
+                        }
+                      />
+                      <poster
+                        uri={icon(
+                          // Filled when this is the rating the viewer gave. (`Reactions.kt:55`)
+                          state()?.rating === face.rating
+                            ? (RATING_ICONS[index()]?.filled ?? ICON.thumbUp)
+                            : (RATING_ICONS[index()]?.plain ?? ICON.thumbUp),
+                        )}
+                        width={38}
+                        height={38}
+                        translation={[(REACTION_SIZE - 38) / 2, (REACTION_SIZE - 38) / 2]}
+                        audioGuideText={say(seen().words, face.word)}
+                      />
+                    </group>
+                  )}
+                </For>
+                {/* The menu. The line the remote is on is filled; the rest are plain. (`parts/Menu.kt`) */}
+                <For each={linesOf(held, seen().tier, blocked())}>
+                  {(line, index: () => number) => (
+                    <group
+                      translation={[PAGE_EDGE, TITLE_MENU.y + index() * (LINE_HIGH + LINE_GAP)]}
+                    >
+                      <rectangle
+                        width={TITLE_MENU.wide}
+                        height={LINE_HIGH}
+                        color={
+                          state()?.part === "menu" && state()?.line === index()
+                            ? COLOUR.tabHere
+                            : COLOUR.none
+                        }
+                      />
+                      <label
+                        text={lineWord(line, held, state()?.saved ?? false, seen().words)}
+                        translation={[16, (LINE_HIGH - 28) / 2]}
+                        color={COLOUR.text}
+                      />
+                    </group>
+                  )}
+                </For>
+              </group>
+            </Show>
             {/*
               The facts, in the one order every screen draws them in: genre, year, length or
               seasons, age. This page built its own line out of the year and the running time until

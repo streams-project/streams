@@ -138,6 +138,7 @@ export const KEY = {
    */
   errorNoServer: "error.no_server",
   sayTryAgain: "say.try_again",
+  titleRefused: "error.title_refused",
   /** How the language writes its digits, and whether it wants larger text. (`Television.kt:53-56`) */
   digits: "language.digits",
   textScale: "language.text_scale",

@@ -15,6 +15,8 @@
 // clearing its registry; when none is passed, a kept value or the bound build address still starts
 // straight into the app.
 
+import { ADDRESS, type Hello } from "./contract";
+
 /** The name of the launch parameter that carries the address. This surface's own, not Roku's. */
 export const SERVER_PARAMETER = "server";
 
@@ -79,6 +81,22 @@ export function hostOf(address: string): string {
 function upTo(text: string, mark: string): string {
   const at = text.indexOf(mark);
   return at < 0 ? text : text.slice(0, at);
+}
+
+/**
+ * Whether this server requires an account before browsing.
+ * Defaults to `true` until `/v1/hello` explicitly reports `accounts_required: false`.
+ */
+export function accountsRequiredOf(hello: Hello | null | undefined): boolean {
+  return hello?.features.accounts_required ?? true;
+}
+
+/**
+ * Where a visitor goes from the door: `ADDRESS.HOME` when accounts are not required, or
+ * `ADDRESS.SIGN_IN` when an account is required.
+ */
+export function visitorLanding(accountsRequired: boolean): string {
+  return accountsRequired ? ADDRESS.SIGN_IN : ADDRESS.HOME;
 }
 
 /**

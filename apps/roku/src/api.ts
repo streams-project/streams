@@ -81,6 +81,9 @@ export const ROUTE = {
   /** `api.rs:598`. The menu for this class and profile: what the top bar draws as tabs. */
   nav: () => "/v1/nav",
 
+  /** `api.rs:600`. Age rating limit and blocked titles for one profile. */
+  profileLimits: (id: string) => `/v1/profiles/${id}/limits`,
+
   /** `api.rs:606`. A built page of rows. */
   screen: (name: ScreenName) => `/v1/screens/${name}`,
 
