@@ -485,7 +485,7 @@ async fn up(stack: &Stack, options: &UpOptions) -> Result<()> {
     address::write_deployment(&stack.root, &site_address)?;
     let [accounts_required, visitor_tier] =
         server_visitor_settings(|name| std::env::var(name).ok());
-    let server = Program {
+    let mut server = Program {
         name: String::from("server"),
         path: stack.programs.join("server"),
         log: log_path(&stack.home, "server"),
@@ -547,6 +547,9 @@ async fn up(stack: &Stack, options: &UpOptions) -> Result<()> {
             visitor_tier,
         ]),
     };
+    for (name, value) in server_drm_settings(|name| std::env::var(name).ok()) {
+        server.env.insert(String::from(name), value);
+    }
 
     // The children take the ports from here on, so the holder lets go of them first.
     ports.release();
@@ -853,6 +856,24 @@ fn restore_cmd(stack: &Stack, words: &[String]) -> Result<()> {
         command: &command,
     };
     backup::run_restore(&ctx, words)
+}
+
+/// The DRM settings a person set in their own environment. The server is started with a clean one,
+/// so a setting not passed on here cannot be set at all.
+fn server_drm_settings(read_env: impl Fn(&str) -> Option<String>) -> Vec<(&'static str, String)> {
+    [
+        "DRM_ENABLED",
+        "DRM_LICENSE_ADDRESS",
+        "DRM_CERT_ADDRESS",
+        "DRM_TOKEN",
+    ]
+    .into_iter()
+    .filter_map(|name| {
+        read_env(name)
+            .filter(|value| !value.trim().is_empty())
+            .map(|value| (name, value))
+    })
+    .collect()
 }
 
 fn server_visitor_settings(
@@ -1338,5 +1359,26 @@ mod tests {
             "http://127.0.0.1:8080"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_drm_settings_a_person_set_reach_the_server_and_no_others() {
+        assert!(server_drm_settings(|_| None).is_empty());
+        let forwarded = server_drm_settings(|name| match name {
+            "DRM_ENABLED" => Some(String::from("false")),
+            "DRM_LICENSE_ADDRESS" => Some(String::from("https://drm.example/key")),
+            "DRM_TOKEN" => Some(String::from("  ")),
+            _ => None,
+        });
+        assert_eq!(
+            forwarded,
+            [
+                ("DRM_ENABLED", String::from("false")),
+                (
+                    "DRM_LICENSE_ADDRESS",
+                    String::from("https://drm.example/key")
+                ),
+            ]
+        );
     }
 }

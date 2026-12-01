@@ -154,6 +154,8 @@ export interface Attempt {
   headers: Record<string, string>;
   height?: number;
   id: string;
+  /** Key delivery path for a protected stream. Filled only by the server. */
+  key?: KeyDelivery;
   kind: AttemptKind;
   url: string;
   /** True when the finder fetched and read this address. */
@@ -922,6 +924,8 @@ export interface FoundSource {
   group: string;
   headers: Record<string, string>;
   height?: number;
+  /** Key system a protected source requires. The server holds every licence address. */
+  key_system?: KeySystem;
   kind: AttemptKind;
   url: string;
   verified: boolean;

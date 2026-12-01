@@ -4,6 +4,7 @@ use contract::command::{Command, CommandBatch, Outcome, SettingKey};
 use contract::core_msg::{CoreIn, CoreOut, Effect, EffectBody, Event, EventBody};
 use contract::driver::{DriverCommand, DriverEvent, KeySystem};
 use contract::error::{ErrorBody, ErrorCode};
+use contract::finder::FoundSource;
 use contract::hello::{BrandValues, Features};
 use contract::play::{Attempt, AttemptKind};
 use contract::screen::{Section, SectionKind};
@@ -488,4 +489,49 @@ fn an_attempt_bitrate_is_optional_and_is_bits_per_second() {
     let read: Attempt = serde_json::from_value(value.clone()).unwrap();
     assert_eq!(read.bitrate, Some(4_500_000));
     assert_eq!(serde_json::to_value(&read).unwrap(), value);
+}
+
+#[test]
+fn an_attempt_key_is_optional_and_carries_only_a_path() {
+    let read: Attempt = serde_json::from_value(attempt()).unwrap();
+    assert!(read.key.is_none());
+    let mut value = attempt();
+    value["key"] = json!({
+        "system": "fair_play",
+        "path": "/v1/play/p1/key",
+        "certificate_path": "/v1/play/p1/key/cert"
+    });
+    let read: Attempt = serde_json::from_value(value.clone()).unwrap();
+    let key = read.key.as_ref().expect("key delivery");
+    assert_eq!(key.system, KeySystem::FairPlay);
+    assert_eq!(key.path, "/v1/play/p1/key");
+    assert_eq!(
+        key.certificate_path.as_deref(),
+        Some("/v1/play/p1/key/cert")
+    );
+    assert_eq!(serde_json::to_value(&read).unwrap(), value);
+}
+
+#[test]
+fn found_source_key_system_is_optional_and_unknown_reads_safely() {
+    let base = json!({
+        "url": "https://media.example/dash.mpd",
+        "kind": "dash",
+        "group": "g1",
+        "headers": {},
+        "verified": true
+    });
+    let clear: FoundSource = serde_json::from_value(base.clone()).unwrap();
+    assert!(clear.key_system.is_none());
+
+    let mut protected = base.clone();
+    protected["key_system"] = json!("widevine");
+    let widevine: FoundSource = serde_json::from_value(protected.clone()).unwrap();
+    assert_eq!(widevine.key_system, Some(KeySystem::Widevine));
+    assert_eq!(serde_json::to_value(&widevine).unwrap(), protected);
+
+    let mut future = base;
+    future["key_system"] = json!("future_drm");
+    let unknown: FoundSource = serde_json::from_value(future).unwrap();
+    assert_eq!(unknown.key_system, Some(KeySystem::Unknown));
 }

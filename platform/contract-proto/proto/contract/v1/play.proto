@@ -6,6 +6,7 @@ package contract.v1;
 
 import "contract/constraints/v1/constraints.proto";
 import "contract/v1/common.proto";
+import "contract/v1/driver.proto";
 
 // Ask to play a title. refused/PlayRequest.bare_id_number.json (title 1001) and
 // .bare_id_text.json ("550") are both refused by `closed` on TitleKey.kind: a bare
@@ -42,6 +43,8 @@ message Attempt {
   // hand it 10 and push `audio` and `expires_at_ms` along, so every Attempt already
   // on a wire would read its audio list as a bitrate.
   optional uint32 bitrate = 12;
+  // Key delivery path for a protected stream. Absent for clear sources.
+  KeyDelivery key = 13;
 }
 
 // Age card shown once at the start of play.

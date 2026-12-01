@@ -235,6 +235,7 @@ fn c16_no_wire_type_carries_a_provider_name() {
         "bitrate",
         "audio",
         "expires_at_ms",
+        "key",
     ] {
         assert!(!required.contains(&field), "{field}");
         assert!(attempt["properties"].get(field).is_some(), "{field}");
@@ -399,7 +400,7 @@ fn h57_h91_a_bare_id_is_refused_in_the_five_client_languages() {
 }
 
 #[test]
-fn a_key_delivery_holds_a_path_only_and_an_open_is_the_only_place_a_key_is_named() {
+fn a_key_delivery_holds_a_path_only_and_only_attempt_and_open_carry_it() {
     let all = schemas();
     let key = &all["KeyDelivery"];
     let properties = key["properties"].as_object().unwrap();
@@ -433,6 +434,26 @@ fn a_key_delivery_holds_a_path_only_and_an_open_is_the_only_place_a_key_is_named
             .any(|field| field == "key"),
         "a key is never required of an open"
     );
+    assert!(
+        all["Attempt"]["properties"]["key"]["$ref"]
+            .as_str()
+            .is_some_and(|target| target.ends_with("/KeyDelivery")),
+        "an attempt carries an optional key delivery"
+    );
+    assert!(
+        open["properties"]["key"]["$ref"]
+            .as_str()
+            .is_some_and(|target| target.ends_with("/KeyDelivery")),
+        "an open carries an optional key delivery"
+    );
+    assert!(
+        all["FoundSource"]["properties"].get("key").is_none(),
+        "a finder declares a key system, never a key delivery path"
+    );
+    assert!(
+        all["FoundSource"]["properties"].get("key_system").is_some(),
+        "a finder may name a key system"
+    );
     let mut carriers = Vec::new();
     walk(&all, &mut |map| {
         if let Some(Value::String(target)) = map.get("$ref")
@@ -441,5 +462,9 @@ fn a_key_delivery_holds_a_path_only_and_an_open_is_the_only_place_a_key_is_named
             carriers.push(());
         }
     });
-    assert_eq!(carriers.len(), 1, "only an open carries a key delivery");
+    assert_eq!(
+        carriers.len(),
+        2,
+        "only an attempt and an open carry a key delivery"
+    );
 }

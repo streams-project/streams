@@ -255,6 +255,8 @@ data class Attempt(
     @SerialName("headers") val headers: Map<String, String>,
     @SerialName("height") val height: Long? = null,
     @SerialName("id") val id: String,
+    /** Key delivery path for a protected stream. Filled only by the server. */
+    @SerialName("key") val key: KeyDelivery? = null,
     @SerialName("kind") val kind: AttemptKind,
     @SerialName("url") val url: String,
     /** True when the finder fetched and read this address. */
@@ -1390,6 +1392,8 @@ data class FoundSource(
     @SerialName("group") val group: String,
     @SerialName("headers") val headers: Map<String, String>,
     @SerialName("height") val height: Long? = null,
+    /** Key system a protected source requires. The server holds every licence address. */
+    @SerialName("key_system") val keySystem: KeySystem? = null,
     @SerialName("kind") val kind: AttemptKind,
     @SerialName("url") val url: String,
     @SerialName("verified") val verified: Boolean,

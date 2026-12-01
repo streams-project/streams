@@ -72,6 +72,7 @@ fn source(url: &str) -> FoundSource {
         container: None,
         height: None,
         audio: Vec::new(),
+        key_system: None,
     }
 }
 

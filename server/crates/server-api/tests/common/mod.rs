@@ -69,12 +69,19 @@ pub fn harness_on(pairs: &[(&str, &str)], auth: Arc<dyn AuthService>) -> Harness
 /// A server whose finder a test scripts.
 #[must_use]
 pub fn harness_play(finder: Arc<dyn server_play::Finder>) -> Harness {
+    harness_play_with(finder, &[])
+}
+
+/// A server whose finder a test scripts, with extra configuration pairs.
+#[must_use]
+pub fn harness_play_with(finder: Arc<dyn server_play::Finder>, extra: &[(&str, &str)]) -> Harness {
     let dir = folder("play");
     let manifest = write_sample(&dir);
-    let settings = [
+    let mut settings = vec![
         ("FINDER_URLS", "http://unused.invalid"),
         ("FINDER_TOKEN", "unused"),
     ];
+    settings.extend_from_slice(extra);
     let mut server = make(&settings, Some(&manifest), dir, None);
     let state = Arc::get_mut(&mut server.state).expect("one owner");
     state.play = Some(server_play::Play::new(finder));
@@ -141,6 +148,7 @@ pub struct Answer {
     pub status: StatusCode,
     pub headers: axum::http::HeaderMap,
     pub body: serde_json::Value,
+    pub bytes: Vec<u8>,
 }
 
 impl Answer {
@@ -151,6 +159,7 @@ impl Answer {
             status: parts.status,
             headers: parts.headers,
             body: serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null),
+            bytes: bytes.to_vec(),
         }
     }
 
@@ -168,8 +177,10 @@ pub struct Call {
     token: Option<String>,
     body: Option<serde_json::Value>,
     raw: Option<String>,
+    raw_bytes: Option<Vec<u8>>,
     headers: Vec<(String, String)>,
     version: bool,
+    peer: Option<std::net::SocketAddr>,
 }
 
 /// A request with the wire date set.
@@ -181,8 +192,10 @@ pub fn call(method: Method, path: &str) -> Call {
         token: None,
         body: None,
         raw: None,
+        raw_bytes: None,
         headers: Vec::new(),
         version: true,
+        peer: None,
     }
 }
 
@@ -212,6 +225,12 @@ impl Call {
     }
 
     #[must_use]
+    pub fn bytes(mut self, body: impl Into<Vec<u8>>) -> Self {
+        self.raw_bytes = Some(body.into());
+        self
+    }
+
+    #[must_use]
     pub fn header(mut self, name: &str, value: &str) -> Self {
         self.headers.push((name.to_owned(), value.to_owned()));
         self
@@ -220,6 +239,12 @@ impl Call {
     #[must_use]
     pub fn no_version(mut self) -> Self {
         self.version = false;
+        self
+    }
+
+    #[must_use]
+    pub fn peer(mut self, addr: std::net::SocketAddr) -> Self {
+        self.peer = Some(addr);
         self
     }
 
@@ -239,10 +264,19 @@ impl Call {
                 request = request.header("content-type", "application/json");
                 Body::from(serde_json::to_vec(&value).expect("json"))
             }
-            None => self.raw.map_or_else(Body::empty, Body::from),
+            None => match (self.raw_bytes, self.raw) {
+                (Some(bytes), _) => Body::from(bytes),
+                (None, Some(text)) => Body::from(text),
+                (None, None) => Body::empty(),
+            },
         };
+        let mut req = request.body(body).expect("request");
+        if let Some(addr) = self.peer {
+            req.extensions_mut()
+                .insert(axum::extract::ConnectInfo(addr));
+        }
         let response = server_api::router(state.clone())
-            .oneshot(request.body(body).expect("request"))
+            .oneshot(req)
             .await
             .expect("answer");
         Answer::read(response).await

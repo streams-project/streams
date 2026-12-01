@@ -19,6 +19,7 @@ fn attempt(url: &str, group: &str, kind: AttemptKind) -> Attempt {
         bitrate: None,
         audio: Vec::new(),
         expires_at_ms: None,
+        key: None,
     }
 }
 

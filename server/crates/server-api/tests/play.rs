@@ -7,7 +7,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use axum::http::{Method, StatusCode};
-use common::{Harness, call, get, harness_play};
+use common::{Harness, call, get, harness_play, harness_play_with};
+use contract::driver::KeySystem;
 use contract::finder::{FindAnswer, FindOutcome, FoundSource};
 use contract::play::{AttemptKind, PlayAnswer};
 use serde_json::json;
@@ -24,6 +25,7 @@ fn source(url: &str) -> FoundSource {
         container: None,
         height: None,
         audio: Vec::new(),
+        key_system: None,
     }
 }
 
@@ -670,4 +672,444 @@ async fn c53_s108_a_fault_report_is_kept_whatever_the_consent_answer() {
         .await;
     assert_eq!(sent.status, StatusCode::OK, "{}", sent.body);
     assert_eq!(log.reports.lock().expect("the log").len(), 1);
+}
+
+async fn spawn_mock_drm() -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind mock drm");
+    let port = listener.local_addr().expect("addr").port();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut socket, _)) = listener.accept().await else {
+                break;
+            };
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 8192];
+                let mut total = 0usize;
+                let mut header_end = None;
+                while total < buf.len() {
+                    let Ok(n) = socket.read(&mut buf[total..]).await else {
+                        return;
+                    };
+                    if n == 0 {
+                        break;
+                    }
+                    total += n;
+                    if let Some(pos) = buf[..total].windows(4).position(|w| w == b"\r\n\r\n") {
+                        header_end = Some(pos + 4);
+                        break;
+                    }
+                }
+                let Some(head_end) = header_end else {
+                    return;
+                };
+                let head = String::from_utf8_lossy(&buf[..head_end]).to_string();
+                let path = head
+                    .lines()
+                    .next()
+                    .and_then(|line| line.split_whitespace().nth(1))
+                    .unwrap_or("");
+                let mut content_length = 0usize;
+                let mut auth = None::<String>;
+                let mut req_ct = None::<String>;
+                for line in head.lines().skip(1) {
+                    if let Some((name, value)) = line.split_once(':') {
+                        let lower = name.trim().to_ascii_lowercase();
+                        let val = value.trim().to_owned();
+                        if lower == "content-length" {
+                            content_length = val.parse().unwrap_or(0);
+                        } else if lower == "authorization" {
+                            auth = Some(val);
+                        } else if lower == "content-type" {
+                            req_ct = Some(val);
+                        }
+                    }
+                }
+                while total < head_end + content_length {
+                    let Ok(n) = socket.read(&mut buf[total..]).await else {
+                        return;
+                    };
+                    if n == 0 {
+                        break;
+                    }
+                    total += n;
+                }
+                let body = &buf[head_end..head_end + content_length];
+                let (status, ct, reply): (&str, &str, Vec<u8>) = match path {
+                    "/license" => {
+                        if auth.as_deref() != Some("Bearer mock-drm-secret") {
+                            ("401 Unauthorized", "application/octet-stream", Vec::new())
+                        } else {
+                            let _ = &req_ct;
+                            let mut out = Vec::from(b"LIC:");
+                            out.extend_from_slice(body);
+                            ("200 OK", "application/octet-stream", out)
+                        }
+                    }
+                    "/cert" => {
+                        if auth.as_deref() != Some("Bearer mock-drm-secret") {
+                            ("401 Unauthorized", "application/octet-stream", Vec::new())
+                        } else {
+                            (
+                                "200 OK",
+                                "application/pkix-cert",
+                                b"DER-CERT-BYTES".to_vec(),
+                            )
+                        }
+                    }
+                    _ => ("404 Not Found", "text/plain", Vec::new()),
+                };
+                let head_resp = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: {ct}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    reply.len()
+                );
+                let _ = socket.write_all(head_resp.as_bytes()).await;
+                let _ = socket.write_all(&reply).await;
+            });
+        }
+    });
+    format!("http://127.0.0.1:{port}")
+}
+
+fn protected_source(
+    url: &str,
+    kind: AttemptKind,
+    height: Option<u32>,
+    key_system: KeySystem,
+) -> FoundSource {
+    FoundSource {
+        url: url.to_owned(),
+        kind,
+        group: String::from("a-provider"),
+        headers: BTreeMap::new(),
+        verified: true,
+        container: Some(String::from(if kind == AttemptKind::Dash {
+            "fmp4"
+        } else {
+            "ts"
+        })),
+        height,
+        audio: Vec::new(),
+        key_system: Some(key_system),
+    }
+}
+
+#[tokio::test]
+async fn drm_capability_filtering_returns_path_only_key_delivery_and_honest_miss() {
+    let finder = Arc::new(MemoryFinder::answering(FindAnswer {
+        outcome: FindOutcome::Found,
+        sources: vec![
+            protected_source(
+                "https://cdn.example/fp.m3u8",
+                AttemptKind::Hls,
+                Some(1080),
+                KeySystem::FairPlay,
+            ),
+            protected_source(
+                "https://cdn.example/wv_hd.mpd",
+                AttemptKind::Dash,
+                Some(1080),
+                KeySystem::Widevine,
+            ),
+            protected_source(
+                "https://cdn.example/wv_sd.mpd",
+                AttemptKind::Dash,
+                Some(720),
+                KeySystem::Widevine,
+            ),
+        ],
+        job: None,
+    }));
+    finder.push(FindAnswer {
+        outcome: FindOutcome::Found,
+        sources: vec![
+            protected_source(
+                "https://cdn.example/fp.m3u8",
+                AttemptKind::Hls,
+                Some(1080),
+                KeySystem::FairPlay,
+            ),
+            protected_source(
+                "https://cdn.example/wv_hd.mpd",
+                AttemptKind::Dash,
+                Some(1080),
+                KeySystem::Widevine,
+            ),
+            protected_source(
+                "https://cdn.example/wv_sd.mpd",
+                AttemptKind::Dash,
+                Some(720),
+                KeySystem::Widevine,
+            ),
+        ],
+        job: None,
+    });
+    // Protected sources are offered only by a server that can hand out their licences.
+    let server = harness_play_with(
+        finder,
+        &[("DRM_LICENSE_ADDRESS", "https://drm.example/key")],
+    );
+    let token = enter(&server, false).await;
+
+    // Uncapable device (no capability card registered) drops every protected source.
+    let miss = play("movie:100").token(&token).on(&server.state).await;
+    assert_eq!(miss.status, StatusCode::NOT_FOUND, "{}", miss.body);
+    assert_eq!(miss.code(), "no_source");
+
+    // Capable TV device supporting Widevine up to 720p receives only wv_sd with path-only key.
+    let mut card: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../platform/contract/fixtures/2026-11-05/valid/CapabilityCard.tv_protected.json"
+    ))
+    .unwrap();
+    card["key_systems"] = json!(["widevine"]);
+    card["secure_max_height"] = json!(720);
+    card["attempt_kinds"] = json!(["hls", "dash"]);
+    card["containers"] = json!(["ts", "fmp4"]);
+    let registered = call(Method::POST, "/v1/devices/me")
+        .token(&token)
+        .json(json!({ "device_key": "0123456789abcdef", "card_hash": "tv-wv", "card": card }))
+        .on(&server.state)
+        .await;
+    assert_eq!(registered.status, StatusCode::OK, "{}", registered.body);
+
+    let answer = play("movie:100").token(&token).on(&server.state).await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
+    assert_eq!(answer.body["dropped"], 2);
+    let attempts = answer.body["attempts"].as_array().unwrap();
+    assert_eq!(attempts.len(), 1);
+    let play_id = answer.body["play_id"].as_str().unwrap();
+    assert_eq!(
+        attempts[0]["key"],
+        json!({
+            "system": "widevine",
+            "path": format!("/v1/play/{play_id}/key"),
+        })
+    );
+}
+
+#[tokio::test]
+async fn drm_switched_off_offers_no_protected_source_to_a_device_that_could_play_it() {
+    let finder = Arc::new(MemoryFinder::answering(FindAnswer {
+        outcome: FindOutcome::Found,
+        sources: vec![protected_source(
+            "https://cdn.example/wv.mpd",
+            AttemptKind::Dash,
+            Some(720),
+            KeySystem::Widevine,
+        )],
+        job: None,
+    }));
+    let server = harness_play_with(
+        finder,
+        &[
+            ("DRM_LICENSE_ADDRESS", "https://drm.example/key"),
+            ("DRM_ENABLED", "false"),
+        ],
+    );
+    let token = enter(&server, false).await;
+    let card: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../platform/contract/fixtures/2026-11-05/valid/CapabilityCard.tv_protected.json"
+    ))
+    .unwrap();
+    let registered = call(Method::POST, "/v1/devices/me")
+        .token(&token)
+        .json(json!({ "device_key": "0123456789abcdef", "card_hash": "tv-off", "card": card }))
+        .on(&server.state)
+        .await;
+    assert_eq!(registered.status, StatusCode::OK, "{}", registered.body);
+
+    let miss = play("movie:100").token(&token).on(&server.state).await;
+    assert_eq!(miss.status, StatusCode::NOT_FOUND, "{}", miss.body);
+    assert_eq!(miss.code(), "no_source");
+}
+
+#[tokio::test]
+async fn unconfigured_drm_returns_unsupported_off_error_and_checks_ownership() {
+    let finder = Arc::new(MemoryFinder::answering(found(&[
+        "https://host.example/1.m3u8",
+    ])));
+    let server = harness_play(finder);
+    let token = enter(&server, false).await;
+    let other_user = enter(&server, false).await;
+
+    let played = play("movie:100").token(&token).on(&server.state).await;
+    assert_eq!(played.status, StatusCode::OK, "{}", played.body);
+    let id = played.body["play_id"].as_str().unwrap();
+
+    // Another user cannot probe key delivery even when DRM is off.
+    let stolen = call(Method::POST, &format!("/v1/play/{id}/key"))
+        .token(&other_user)
+        .bytes(b"challenge")
+        .on(&server.state)
+        .await;
+    assert_eq!(stolen.status, StatusCode::NOT_FOUND);
+
+    // Owner gets honest 503 error.off.drm when DRM_LICENSE_ADDRESS is unset.
+    let off = call(Method::POST, &format!("/v1/play/{id}/key"))
+        .token(&token)
+        .bytes(b"challenge")
+        .on(&server.state)
+        .await;
+    assert_eq!(off.status, StatusCode::SERVICE_UNAVAILABLE, "{}", off.body);
+    assert_eq!(off.code(), "unsupported");
+    assert_eq!(off.body["label"], "error.off.drm");
+
+    let cert_off = call(Method::GET, &format!("/v1/play/{id}/key/cert"))
+        .token(&token)
+        .on(&server.state)
+        .await;
+    assert_eq!(
+        cert_off.status,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "{}",
+        cert_off.body
+    );
+    assert_eq!(cert_off.code(), "unsupported");
+    assert_eq!(cert_off.body["label"], "error.off.drm");
+}
+
+#[tokio::test]
+async fn drm_proxy_delivers_licence_and_cert_and_enforces_ownership_and_caps() {
+    let base = spawn_mock_drm().await;
+    let license_url = format!("{base}/license");
+    let cert_url = format!("{base}/cert");
+    let finder = Arc::new(MemoryFinder::answering(FindAnswer {
+        outcome: FindOutcome::Found,
+        sources: vec![protected_source(
+            "https://cdn.example/wv.mpd",
+            AttemptKind::Dash,
+            Some(720),
+            KeySystem::Widevine,
+        )],
+        job: None,
+    }));
+    let server = harness_play_with(
+        finder,
+        &[
+            ("DRM_LICENSE_ADDRESS", license_url.as_str()),
+            ("DRM_CERT_ADDRESS", cert_url.as_str()),
+            ("DRM_TOKEN", "mock-drm-secret"),
+        ],
+    );
+    let token = enter(&server, false).await;
+    let other_user = enter(&server, false).await;
+
+    let card: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../platform/contract/fixtures/2026-11-05/valid/CapabilityCard.tv_protected.json"
+    ))
+    .unwrap();
+    let registered = call(Method::POST, "/v1/devices/me")
+        .token(&token)
+        .json(json!({ "device_key": "0123456789abcdef", "card_hash": "tv-drm", "card": card }))
+        .on(&server.state)
+        .await;
+    assert_eq!(registered.status, StatusCode::OK, "{}", registered.body);
+
+    let played = play("movie:100").token(&token).on(&server.state).await;
+    assert_eq!(played.status, StatusCode::OK, "{}", played.body);
+    let raw_play = played.body.to_string();
+    assert!(
+        !raw_play.contains(&base),
+        "the DRM server address leaked: {raw_play}"
+    );
+    assert!(!raw_play.contains("mock-drm-secret"), "DRM token leaked");
+
+    let play_id = played.body["play_id"].as_str().unwrap();
+    let key_path = format!("/v1/play/{play_id}/key");
+    let cert_path = format!("/v1/play/{play_id}/key/cert");
+    assert_eq!(
+        played.body["attempts"][0]["key"],
+        json!({
+            "system": "widevine",
+            "path": key_path,
+            "certificate_path": cert_path,
+        })
+    );
+
+    // Owner proxies licence challenge and receives the licence bytes + no-store.
+    let licence = call(Method::POST, &key_path)
+        .token(&token)
+        .header("content-type", "application/x-playback")
+        .bytes(b"binary-challenge")
+        .on(&server.state)
+        .await;
+    assert_eq!(licence.status, StatusCode::OK);
+    assert_eq!(licence.headers["cache-control"], "no-store");
+    assert_eq!(licence.headers["content-type"], "application/octet-stream");
+    assert_eq!(licence.bytes, b"LIC:binary-challenge");
+
+    // Owner fetches certificate via relative path.
+    let cert = call(Method::GET, &cert_path)
+        .token(&token)
+        .on(&server.state)
+        .await;
+    assert_eq!(cert.status, StatusCode::OK);
+    assert_eq!(cert.headers["cache-control"], "no-store");
+    assert_eq!(cert.headers["content-type"], "application/octet-stream");
+    assert_eq!(cert.bytes, b"DER-CERT-BYTES");
+
+    // Oversized challenge is refused cleanly.
+    let huge = call(Method::POST, &key_path)
+        .token(&token)
+        .bytes(vec![0u8; server_play::MAX_CHALLENGE_BYTES + 1])
+        .on(&server.state)
+        .await;
+    assert_eq!(huge.status, StatusCode::BAD_REQUEST, "{}", huge.body);
+    assert_eq!(huge.code(), "bad_request");
+
+    // Another user is refused with 404.
+    assert_eq!(
+        call(Method::POST, &key_path)
+            .token(&other_user)
+            .bytes(b"x")
+            .on(&server.state)
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        call(Method::GET, &cert_path)
+            .token(&other_user)
+            .on(&server.state)
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+
+    // Switching to another profile on the same session invalidates ownership.
+    let list = get("/v1/profiles").token(&token).on(&server.state).await;
+    let kids = list.body["profiles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["kids"] == true)
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    call(Method::POST, &format!("/v1/profiles/{kids}/enter"))
+        .token(&token)
+        .json(json!({}))
+        .on(&server.state)
+        .await;
+    assert_eq!(
+        call(Method::POST, &key_path)
+            .token(&token)
+            .bytes(b"x")
+            .on(&server.state)
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        call(Method::GET, &cert_path)
+            .token(&token)
+            .on(&server.state)
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
 }

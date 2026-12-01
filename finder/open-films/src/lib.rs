@@ -120,6 +120,8 @@ impl Provider for OpenFilms {
                 container: None,
                 height: film.height,
                 audio: film.audio.clone(),
+                // Open films are not protected.
+                key_system: None,
             })
             .collect())
     }

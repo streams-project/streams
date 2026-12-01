@@ -617,3 +617,115 @@ fn a_report_keeps_the_error_class_of_the_host_that_broke() {
         "it ended at the host it had moved to, which is where it gave up"
     );
 }
+
+#[test]
+fn a_protected_attempt_forwards_key_delivery_to_open() {
+    let mut core = Core::open_json(CONFIG).unwrap();
+    step(&mut core, 0, &json!([]));
+    let out = step(
+        &mut core,
+        1,
+        &action("a1", json!({"action": "play", "title": "movie:7"})),
+    );
+    let play = effect_id(&out, "/v1/play");
+    let mut protected = attempt("one", FIRST, "g1");
+    protected["key"] = json!({
+        "system": "fair_play",
+        "path": "/v1/play/p9/key",
+        "certificate_path": "/v1/play/p9/key/cert",
+    });
+    let answer = json!({
+        "play_id": "p9",
+        "attempts": [protected],
+        "start_at_ms": 0,
+        "dropped": 0,
+        "more": false,
+    });
+    let out = step(
+        &mut core,
+        2,
+        &json!([{"id": play, "type": "http_done", "status": 200, "body": answer.to_string()}]),
+    );
+    assert_eq!(
+        player_ops(&out),
+        [json!({
+            "op": "open",
+            "url": FIRST,
+            "headers": {},
+            "start_at_ms": 0,
+            "generation": 1,
+            "key": {
+                "system": "fair_play",
+                "path": "/v1/play/p9/key",
+                "certificate_path": "/v1/play/p9/key/cert",
+            },
+        })]
+    );
+}
+
+#[test]
+fn a_key_error_fails_over_and_gives_up_honestly_when_exhausted() {
+    let mut core = Core::open_json(CONFIG).unwrap();
+    step(&mut core, 0, &json!([]));
+    let out = step(
+        &mut core,
+        1,
+        &action("a1", json!({"action": "play", "title": "movie:7"})),
+    );
+    let play = effect_id(&out, "/v1/play");
+    let mut protected = attempt("one", FIRST, "g1");
+    protected["key"] = json!({
+        "system": "widevine",
+        "path": "/v1/play/p10/key",
+    });
+    let answer = json!({
+        "play_id": "p10",
+        "attempts": [protected, attempt("two", SECOND, "g2")],
+        "start_at_ms": 0,
+        "dropped": 0,
+        "more": false,
+    });
+    step(
+        &mut core,
+        2,
+        &json!([{"id": play, "type": "http_done", "status": 200, "body": answer.to_string()}]),
+    );
+    let failover = step(
+        &mut core,
+        3,
+        &driver(1, &json!({"kind": "error", "class": "key"})),
+    );
+    assert_eq!(
+        player_ops(&failover),
+        [json!({"op": "close"}), open(2, 0, SECOND)]
+    );
+    assert_eq!(failover["view"]["play"]["state"], "switching");
+
+    let exhausted = step(
+        &mut core,
+        4,
+        &driver(2, &json!({"kind": "error", "class": "key"})),
+    );
+    assert_eq!(exhausted["view"]["play"]["state"], "failed");
+    let notice = exhausted["effects"]
+        .as_array()
+        .expect("effects")
+        .iter()
+        .find(|effect| effect["kind"] == "view" && effect["notice"]["label"] == "play-failed");
+    assert!(
+        notice.is_some(),
+        "expected play-failed notice in {exhausted}"
+    );
+
+    let stopped = step(&mut core, 5_000, &action("a2", json!({"action": "stop"})));
+    let events = reported(&stopped, "p10");
+    let key_failures: Vec<&Value> = events
+        .iter()
+        .filter(|e| e["name"] == "failure" && e["failure"] == "key")
+        .collect();
+    assert_eq!(
+        key_failures.len(),
+        2,
+        "expected two key failures in {events:?}"
+    );
+}

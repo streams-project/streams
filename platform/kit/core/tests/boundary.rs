@@ -51,7 +51,13 @@ use serde_json::{Value, json};
 /// The number below is the measured size of the build that introduced it, with no slack. Zero
 /// slack is deliberate: every growth should be a decision somebody wrote down, which is what this
 /// comment is.
-const SIZE_CEILING: u64 = 706_003;
+///
+/// 2026-12-01: from 706_003, for 3_839 bytes. DRM comes in with the work of a side worktree
+/// (`KeySystem` on a source and `KeyDelivery` on an attempt now reach the core's wire), and the
+/// owner decided the feature is wanted, behind a switch. The owner also decided that protobuf
+/// replaces JSON before the accounts work; JSON handling was 65% of this module on 2026-11-13, so
+/// this number is expected to come down then and should be lowered to what is measured.
+const SIZE_CEILING: u64 = 709_842;
 
 /// What a television actually downloads, which nothing measured until 2026-11-14.
 ///
@@ -66,7 +72,9 @@ const SIZE_CEILING: u64 = 706_003;
 /// budget this should be derived from -- a television on a slow connection, a first-paint
 /// deadline -- has never been stated, and stating it is the owner's. When it is, this is the
 /// number that should carry it, and the raw one above stays only as a growth alarm.
-const GZIP_CEILING: u64 = 193_005;
+///
+/// 2026-12-01: from 193_005, for the DRM wire types written above `SIZE_CEILING`.
+const GZIP_CEILING: u64 = 194_324;
 
 /// One run of one session: its name, its tape and the bytes the native run wrote.
 struct Run {

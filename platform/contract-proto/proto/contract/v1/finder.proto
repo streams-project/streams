@@ -28,6 +28,8 @@ message FoundSource {
   optional string container = 6;
   optional uint32 height = 7;
   repeated string audio = 8;
+  // Key system a protected source requires. Absent for clear sources.
+  optional KeySystem key_system = 9;
 }
 
 // Answer, possibly partial when the budget ran out.

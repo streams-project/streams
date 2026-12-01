@@ -8,7 +8,7 @@ use server_catalog::DataSlot;
 use server_help::Help;
 use server_library::Library;
 use server_pages::Pages;
-use server_play::{HttpSubtitles, Play, PlayLog, Subtitles};
+use server_play::{Drm, HttpDrm, HttpSubtitles, Play, PlayLog, Subtitles};
 use server_rules::answer::Images;
 use tokio::sync::Semaphore;
 
@@ -43,6 +43,8 @@ pub struct AppState {
     play_log: Option<Arc<dyn PlayLog>>,
     /// Off with no subtitle source.
     pub subtitles: Option<Subtitles>,
+    /// Off with no DRM licence server.
+    pub drm: Option<Drm>,
     /// Off with no mail provider.
     pub mail: Option<Arc<dyn MailSender>>,
     pub live: LiveFile,
@@ -66,6 +68,19 @@ impl AppState {
         let subtitles = subtitle_url_and_token(&config)
             .and_then(|(url, token)| HttpSubtitles::new(url, token).ok())
             .map(|source| Subtitles::new(Arc::new(source)));
+        let drm = config.drm_license_address.as_deref().and_then(|license| {
+            match HttpDrm::new(
+                license,
+                config.drm_cert_address.as_deref(),
+                config.drm_token.as_deref(),
+            ) {
+                Ok(source) => Some(Drm::new(Arc::new(source))),
+                Err(error) => {
+                    tracing::warn!("drm is off: {error}");
+                    None
+                }
+            }
+        });
         let live = LiveFile::new(config.live_settings.clone());
         let mut sizes = server_rules::answer::ImageSizes::default();
         if let Some(s) = &config.image_size_poster {
@@ -117,6 +132,7 @@ impl AppState {
             play: None,
             play_log: None,
             subtitles,
+            drm,
             mail: None,
             live,
             images,

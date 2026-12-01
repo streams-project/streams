@@ -268,3 +268,101 @@ fn bytes_that_are_no_core_in_are_refused() {
     let empty = p::CoreIn::default().encode_to_vec();
     assert_eq!(step_proto(&mut core, &empty), Err(BadMessage));
 }
+
+#[test]
+fn protected_attempt_open_carries_key_delivery_identically_on_both_paths() {
+    let mut json_core = core();
+    let mut proto_core = core();
+    both(&mut json_core, &mut proto_core, 0, (&json!([]), Vec::new()));
+
+    let play_action =
+        json!([{"id": "p1", "type": "action", "action": {"action": "play", "title": "movie:7"}}]);
+    let proto_play = vec![event(
+        "p1",
+        p::event::Body::Action(p::event::ActionEvent {
+            action: Some(p::Action {
+                action: Some(p::action::Action::Play(p::action::Play {
+                    title: Some(p::TitleKey {
+                        kind: p::TitleKind::Movie as i32,
+                        id: 7,
+                    }),
+                    episode: None,
+                })),
+            }),
+        }),
+    )];
+    let first_bytes = both(
+        &mut json_core,
+        &mut proto_core,
+        1,
+        (&play_action, proto_play),
+    );
+    let first_out = out_from_bytes(&first_bytes).unwrap();
+    let play_effect = first_out
+        .effects
+        .iter()
+        .find(|effect| match &effect.body {
+            Some(p::effect::Body::Http(http)) => http.path.as_deref() == Some("/v1/play"),
+            _ => false,
+        })
+        .and_then(|effect| effect.id.clone())
+        .expect("a /v1/play effect");
+
+    let answer = json!({
+        "play_id": "p1",
+        "attempts": [{
+            "id": "a0",
+            "url": "https://media.example/master.m3u8",
+            "kind": "hls",
+            "group": "g1",
+            "headers": {},
+            "verified": true,
+            "key": {
+                "system": "fair_play",
+                "path": "/v1/play/p1/key",
+                "certificate_path": "/v1/play/p1/key/cert",
+            },
+        }],
+        "start_at_ms": 0,
+        "dropped": 0,
+        "more": false,
+    })
+    .to_string();
+    let open_bytes = both(
+        &mut json_core,
+        &mut proto_core,
+        2,
+        (
+            &json!([{"id": play_effect, "type": "http_done", "status": 200, "body": answer}]),
+            vec![event(
+                &play_effect,
+                p::event::Body::HttpDone(p::event::HttpDone {
+                    status: Some(200),
+                    headers: alloc_map(),
+                    body: Some(answer),
+                }),
+            )],
+        ),
+    );
+    let open_out = out_from_bytes(&open_bytes).unwrap();
+    let opened = open_out
+        .effects
+        .iter()
+        .find_map(|effect| match &effect.body {
+            Some(p::effect::Body::Player(player)) => match &player.command.as_ref()?.op {
+                Some(p::driver_command::Op::Open(open)) => Some(open.clone()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .expect("an open command");
+    assert_eq!(
+        opened.key,
+        Some(p::KeyDelivery {
+            system: Some(p::KeySystem::FairPlay as i32),
+            path: Some(String::from("/v1/play/p1/key")),
+            headers: alloc_map(),
+            certificate_path: Some(String::from("/v1/play/p1/key/cert")),
+        })
+    );
+}

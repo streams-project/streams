@@ -4,6 +4,7 @@ use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use crate::driver::KeySystem;
 use crate::hello::ServiceState;
 use crate::play::AttemptKind;
 use crate::title::{EpisodeRef, TitleKey};
@@ -44,6 +45,9 @@ wire! {
         pub height: Option<u32>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         pub audio: Vec<String>,
+        /// Key system a protected source requires. The server holds every licence address.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub key_system: Option<KeySystem>,
     }
 
     /// Answer, possibly partial when the budget ran out.

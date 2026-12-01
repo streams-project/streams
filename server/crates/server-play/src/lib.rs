@@ -1,6 +1,7 @@
 //! The play gate: eligibility first, then the finder, then one ranking, then the card. Provider
 //! names stop here, and video bytes never cross this server.
 
+pub mod drm;
 mod finder;
 mod gate;
 pub mod health;
@@ -9,6 +10,10 @@ mod marks;
 mod rank;
 pub mod streams;
 pub mod subtitles;
+
+pub use drm::{
+    Drm, DrmError, DrmReply, DrmSource, HttpDrm, MAX_CHALLENGE_BYTES, MAX_DRM_BYTES, MemoryDrm,
+};
 
 pub use finder::{Finder, FinderError, HttpFinder, MemoryFinder};
 pub use gate::{Play, PlayAsk, PlayError};

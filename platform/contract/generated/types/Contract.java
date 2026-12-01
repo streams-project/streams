@@ -1420,11 +1420,12 @@ public final class Contract {
         private final Map<String, String> headers;
         private final Long height;
         private final String id;
+        private final KeyDelivery key;
         private final AttemptKind kind;
         private final String url;
         private final boolean verified;
 
-        public Attempt(List<String> audio, Long bitrate, List<String> codecs, String container, Long expiresAtMs, String group, Map<String, String> headers, Long height, String id, AttemptKind kind, String url, boolean verified) {
+        public Attempt(List<String> audio, Long bitrate, List<String> codecs, String container, Long expiresAtMs, String group, Map<String, String> headers, Long height, String id, KeyDelivery key, AttemptKind kind, String url, boolean verified) {
             this.audio = audio;
             this.bitrate = bitrate;
             this.codecs = codecs;
@@ -1434,6 +1435,7 @@ public final class Contract {
             this.headers = headers;
             this.height = height;
             this.id = id;
+            this.key = key;
             this.kind = kind;
             this.url = url;
             this.verified = verified;
@@ -1515,6 +1517,15 @@ public final class Contract {
             return id;
         }
 
+        /** Key delivery path for a protected stream. Filled only by the server. */
+        public boolean hasKey() {
+            return key != null;
+        }
+
+        public KeyDelivery getKey() {
+            return key == null ? null : key;
+        }
+
         public AttemptKind getKind() {
             return kind;
         }
@@ -1539,9 +1550,10 @@ public final class Contract {
             Object $raw6 = Json.need($fields, "headers", "Attempt");
             Object $raw7 = Json.at($fields, "height");
             Object $raw8 = Json.need($fields, "id", "Attempt");
-            Object $raw9 = Json.need($fields, "kind", "Attempt");
-            Object $raw10 = Json.need($fields, "url", "Attempt");
-            Object $raw11 = Json.need($fields, "verified", "Attempt");
+            Object $raw9 = Json.at($fields, "key");
+            Object $raw10 = Json.need($fields, "kind", "Attempt");
+            Object $raw11 = Json.need($fields, "url", "Attempt");
+            Object $raw12 = Json.need($fields, "verified", "Attempt");
             return new Attempt(
                     $raw0 == null ? null : Json.list($raw0, $x0 -> Json.asText($x0)),
                     $raw1 == null ? null : Long.valueOf(Json.asLong($raw1)),
@@ -1552,9 +1564,10 @@ public final class Contract {
                     Json.map($raw6, $x0 -> Json.asText($x0)),
                     $raw7 == null ? null : Long.valueOf(Json.asLong($raw7)),
                     Json.asText($raw8),
-                    AttemptKind.read($raw9),
-                    Json.asText($raw10),
-                    Json.asBool($raw11));
+                    $raw9 == null ? null : KeyDelivery.read($raw9),
+                    AttemptKind.read($raw10),
+                    Json.asText($raw11),
+                    Json.asBool($raw12));
         }
 
         @Override
@@ -1611,6 +1624,10 @@ public final class Contract {
             }
             $count = Json.key($out, $count, "id");
             Json.text($out, id);
+            if (key != null) {
+                $count = Json.key($out, $count, "key");
+                key.write($out);
+            }
             $count = Json.key($out, $count, "kind");
             kind.write($out);
             $count = Json.key($out, $count, "url");
@@ -8684,16 +8701,18 @@ public final class Contract {
         private final String group;
         private final Map<String, String> headers;
         private final Long height;
+        private final KeySystem keySystem;
         private final AttemptKind kind;
         private final String url;
         private final boolean verified;
 
-        public FoundSource(List<String> audio, String container, String group, Map<String, String> headers, Long height, AttemptKind kind, String url, boolean verified) {
+        public FoundSource(List<String> audio, String container, String group, Map<String, String> headers, Long height, KeySystem keySystem, AttemptKind kind, String url, boolean verified) {
             this.audio = audio;
             this.container = container;
             this.group = group;
             this.headers = headers;
             this.height = height;
+            this.keySystem = keySystem;
             this.kind = kind;
             this.url = url;
             this.verified = verified;
@@ -8739,6 +8758,15 @@ public final class Contract {
             return height == null ? 0L : height;
         }
 
+        /** Key system a protected source requires. The server holds every licence address. */
+        public boolean hasKeySystem() {
+            return keySystem != null;
+        }
+
+        public KeySystem getKeySystem() {
+            return keySystem == null ? null : keySystem;
+        }
+
         public AttemptKind getKind() {
             return kind;
         }
@@ -8758,18 +8786,20 @@ public final class Contract {
             Object $raw2 = Json.need($fields, "group", "FoundSource");
             Object $raw3 = Json.need($fields, "headers", "FoundSource");
             Object $raw4 = Json.at($fields, "height");
-            Object $raw5 = Json.need($fields, "kind", "FoundSource");
-            Object $raw6 = Json.need($fields, "url", "FoundSource");
-            Object $raw7 = Json.need($fields, "verified", "FoundSource");
+            Object $raw5 = Json.at($fields, "key_system");
+            Object $raw6 = Json.need($fields, "kind", "FoundSource");
+            Object $raw7 = Json.need($fields, "url", "FoundSource");
+            Object $raw8 = Json.need($fields, "verified", "FoundSource");
             return new FoundSource(
                     $raw0 == null ? null : Json.list($raw0, $x0 -> Json.asText($x0)),
                     $raw1 == null ? null : Json.asText($raw1),
                     Json.asText($raw2),
                     Json.map($raw3, $x0 -> Json.asText($x0)),
                     $raw4 == null ? null : Long.valueOf(Json.asLong($raw4)),
-                    AttemptKind.read($raw5),
-                    Json.asText($raw6),
-                    Json.asBool($raw7));
+                    $raw5 == null ? null : KeySystem.read($raw5),
+                    AttemptKind.read($raw6),
+                    Json.asText($raw7),
+                    Json.asBool($raw8));
         }
 
         @Override
@@ -8804,6 +8834,10 @@ public final class Contract {
             if (height != null) {
                 $count = Json.key($out, $count, "height");
                 $out.append(height);
+            }
+            if (keySystem != null) {
+                $count = Json.key($out, $count, "key_system");
+                keySystem.write($out);
             }
             $count = Json.key($out, $count, "kind");
             kind.write($out);

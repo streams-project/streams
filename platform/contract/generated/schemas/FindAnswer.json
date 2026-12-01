@@ -46,6 +46,10 @@
           "minimum": 0,
           "type": "integer"
         },
+        "key_system": {
+          "$ref": "#/$defs/KeySystem",
+          "description": "Key system a protected source requires. The server holds every licence address."
+        },
         "kind": {
           "$ref": "#/$defs/AttemptKind"
         },
@@ -64,6 +68,16 @@
         "verified"
       ],
       "type": "object"
+    },
+    "KeySystem": {
+      "description": "A key system a player can open a protected stream with. The word is the contract's own;\neach adapter maps it to the name its platform uses.",
+      "enum": [
+        "widevine",
+        "play_ready",
+        "fair_play",
+        "clear_key"
+      ],
+      "type": "string"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",

@@ -478,6 +478,8 @@ public struct Attempt: Codable, Equatable, Sendable {
     public var headers: [String: String]
     public var height: Int?
     public var id: String
+    /// Key delivery path for a protected stream. Filled only by the server.
+    public var key: KeyDelivery?
     public var kind: AttemptKind
     public var url: String
     /// True when the finder fetched and read this address.
@@ -493,12 +495,13 @@ public struct Attempt: Codable, Equatable, Sendable {
         case headers = "headers"
         case height = "height"
         case id = "id"
+        case key = "key"
         case kind = "kind"
         case url = "url"
         case verified = "verified"
     }
 
-    public init(audio: [String]? = nil, bitrate: Int? = nil, codecs: [String]? = nil, container: String? = nil, expiresAtMs: Int? = nil, group: String, headers: [String: String], height: Int? = nil, id: String, kind: AttemptKind, url: String, verified: Bool) {
+    public init(audio: [String]? = nil, bitrate: Int? = nil, codecs: [String]? = nil, container: String? = nil, expiresAtMs: Int? = nil, group: String, headers: [String: String], height: Int? = nil, id: String, key: KeyDelivery? = nil, kind: AttemptKind, url: String, verified: Bool) {
         self.audio = audio
         self.bitrate = bitrate
         self.codecs = codecs
@@ -508,6 +511,7 @@ public struct Attempt: Codable, Equatable, Sendable {
         self.headers = headers
         self.height = height
         self.id = id
+        self.key = key
         self.kind = kind
         self.url = url
         self.verified = verified
@@ -2924,6 +2928,8 @@ public struct FoundSource: Codable, Equatable, Sendable {
     public var group: String
     public var headers: [String: String]
     public var height: Int?
+    /// Key system a protected source requires. The server holds every licence address.
+    public var keySystem: KeySystem?
     public var kind: AttemptKind
     public var url: String
     public var verified: Bool
@@ -2934,17 +2940,19 @@ public struct FoundSource: Codable, Equatable, Sendable {
         case group = "group"
         case headers = "headers"
         case height = "height"
+        case keySystem = "key_system"
         case kind = "kind"
         case url = "url"
         case verified = "verified"
     }
 
-    public init(audio: [String]? = nil, container: String? = nil, group: String, headers: [String: String], height: Int? = nil, kind: AttemptKind, url: String, verified: Bool) {
+    public init(audio: [String]? = nil, container: String? = nil, group: String, headers: [String: String], height: Int? = nil, keySystem: KeySystem? = nil, kind: AttemptKind, url: String, verified: Bool) {
         self.audio = audio
         self.container = container
         self.group = group
         self.headers = headers
         self.height = height
+        self.keySystem = keySystem
         self.kind = kind
         self.url = url
         self.verified = verified

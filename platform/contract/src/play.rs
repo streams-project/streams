@@ -7,7 +7,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::client::CoreMode;
-use crate::driver::ErrorClass;
+use crate::driver::{ErrorClass, KeyDelivery};
 use crate::title::{EpisodeRef, TitleKey};
 
 words! {
@@ -75,6 +75,9 @@ wire! {
         /// Wall time, ms since 1970, after which the address stops working.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub expires_at_ms: Option<u64>,
+        /// Key delivery path for a protected stream. Filled only by the server.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub key: Option<KeyDelivery>,
     }
 
     /// Age card shown once at the start of play.

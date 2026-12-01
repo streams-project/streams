@@ -1,9 +1,10 @@
 //! Play routes. A title refused by the rules reaches no finder, and a play id works only for the
 //! session and profile that made it.
 
+use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
-use axum::http::header::{ACCEPT, CONTENT_TYPE};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::header::{ACCEPT, CACHE_CONTROL, CONTENT_TYPE};
+use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use contract::account::Done;
 use contract::client::{CapabilityCard, DeviceClass};
@@ -13,7 +14,10 @@ use contract::{EpisodeRef, TitleKey, TitleKind};
 use serde::Deserialize;
 use server_play::health::{fold, today};
 use server_play::subtitles::detect::detect_marks_from_cues;
-use server_play::{Play, PlayAsk, SubtitleError, Subtitles, marks_of, pick_marks, windows_of};
+use server_play::{
+    Drm, DrmError, DrmReply, MAX_CHALLENGE_BYTES, Play, PlayAsk, SubtitleError, Subtitles,
+    marks_of, pick_marks, windows_of,
+};
 use server_rules::Viewer;
 
 use crate::answer::{Body, Keep, send, send_cleared};
@@ -62,6 +66,8 @@ pub async fn play(
         card,
         budget_ms,
         embeds: live.embeds,
+        drm: state.drm.is_some(),
+        drm_cert: state.drm.as_ref().is_some_and(Drm::has_certificate),
     };
     let answer = gate(&state)?
         .play(&set, &viewer, &watching.scope, library, ask)
@@ -253,6 +259,66 @@ pub async fn events(
         }
     }
     send(&headers, &Done { done: true }, Keep::Never)
+}
+
+fn drm(state: &Shared) -> ApiResult<&Drm> {
+    state.drm.as_ref().ok_or_else(|| ApiError::off("drm"))
+}
+
+impl From<DrmError> for ApiError {
+    fn from(error: DrmError) -> Self {
+        match error {
+            DrmError::Bad => Self::bad("drm_challenge"),
+            DrmError::NoCert => Self::off("drm"),
+            DrmError::Refused(400) => Self::bad("drm_challenge"),
+            DrmError::Refused(403) => Self::refused("drm_refused"),
+            _ => Self::busy(ErrorCode::Overloaded, "drm_unavailable", 5),
+        }
+    }
+}
+
+fn drm_response(reply: DrmReply) -> Response {
+    let mut headers = HeaderMap::new();
+    let content_type = reply
+        .content_type
+        .as_deref()
+        .and_then(|value| HeaderValue::from_str(value).ok())
+        .unwrap_or_else(|| HeaderValue::from_static("application/octet-stream"));
+    headers.insert(CONTENT_TYPE, content_type);
+    headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    (StatusCode::OK, headers, reply.bytes).into_response()
+}
+
+/// `POST /v1/play/{id}/key`: proxy a licence challenge for this session's play.
+pub async fn key(
+    State(state): State<Shared>,
+    watching: Watching,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> ApiResult<Response> {
+    gate(&state)?.check(&id, &watching.scope)?;
+    let service = drm(&state)?;
+    if body.len() > MAX_CHALLENGE_BYTES {
+        return Err(ApiError::bad("drm_challenge"));
+    }
+    let content_type = headers
+        .get(CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok());
+    let reply = service.licence(&body, content_type).await?;
+    Ok(drm_response(reply))
+}
+
+/// `GET /v1/play/{id}/key/cert`: proxy the DRM service certificate for this session's play.
+pub async fn key_cert(
+    State(state): State<Shared>,
+    watching: Watching,
+    Path(id): Path<String>,
+) -> ApiResult<Response> {
+    gate(&state)?.check(&id, &watching.scope)?;
+    let service = drm(&state)?;
+    let reply = service.certificate().await?;
+    Ok(drm_response(reply))
 }
 
 /// The wire word of a client class, which is how the table spells it.

@@ -4,7 +4,7 @@
 // does. Every line below comes from a field option in proto/contract/v1, so no
 // rule can be stated in one language and not another.
 //
-// 219 messages in the contract, 187 with a validator, 646 fields read.
+// 219 messages in the contract, 187 with a validator, 648 fields read.
 // Rules: required 333, bounds 3, closed 2, value 1.
 // Declared losses: 49 repeated fields refuse absence today and cannot on a
 // proto3 wire.
@@ -258,6 +258,9 @@ pub fn attempt(m: &c::Attempt) -> Result<(), Refused> {
     }
     if m.verified.is_none() {
         return Err(Refused::new(Rule::Required, "contract.v1.Attempt.verified"));
+    }
+    if let Some(inner) = &m.key {
+        key_delivery(inner)?;
     }
     Ok(())
 }

@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use contract::client::CapabilityCard;
+use contract::driver::{KeyDelivery, KeySystem};
 use contract::finder::FoundSource;
 use contract::play::{Attempt, AttemptKind};
 use sha2::{Digest, Sha256};
@@ -23,6 +24,10 @@ pub struct Viewing {
     pub kids: bool,
     /// The operator allows embeds. Off by default and in store builds.
     pub embeds: bool,
+    /// True when the server can hand out DRM licences. Off, no protected source is offered.
+    pub drm: bool,
+    /// True when the server offers a DRM certificate endpoint.
+    pub drm_cert: bool,
 }
 
 /// How well a source's audio suits the viewer. A multi audio source, or the viewer's language,
@@ -84,6 +89,22 @@ pub fn keep_for(source: &FoundSource, card: Option<&CapabilityCard>, viewing: &V
     }
     if source.kind == AttemptKind::Embed && !viewing.embeds {
         return false;
+    }
+    if let Some(system) = source.key_system {
+        if !viewing.drm || system == KeySystem::Unknown {
+            return false;
+        }
+        let Some(card) = card else {
+            return false;
+        };
+        if !card.key_systems.contains(&system) {
+            return false;
+        }
+        if let Some(max) = card.secure_max_height
+            && source.height.unwrap_or(0) > max
+        {
+            return false;
+        }
     }
     let Some(card) = card else {
         return source.kind != AttemptKind::Embed;
@@ -149,20 +170,30 @@ pub fn rank(
     let attempts = kept
         .into_iter()
         .enumerate()
-        .map(|(n, source)| Attempt {
-            id: format!("a{n}"),
-            headers: usable_headers(&source.headers),
-            group: opaque_group(&source.group, salt),
-            url: source.url,
-            kind: source.kind,
-            verified: source.verified,
-            container: source.container,
-            codecs: Vec::new(),
-            height: source.height,
-            // Nothing fills this yet: a finder reports a `FoundSource`, which carries no bitrate.
-            bitrate: None,
-            audio: source.audio,
-            expires_at_ms: None,
+        .map(|(n, source)| {
+            let key = source.key_system.map(|system| KeyDelivery {
+                system,
+                path: format!("/v1/play/{salt}/key"),
+                headers: BTreeMap::new(),
+                certificate_path: (system == KeySystem::FairPlay || viewing.drm_cert)
+                    .then(|| format!("/v1/play/{salt}/key/cert")),
+            });
+            Attempt {
+                id: format!("a{n}"),
+                headers: usable_headers(&source.headers),
+                group: opaque_group(&source.group, salt),
+                url: source.url,
+                kind: source.kind,
+                verified: source.verified,
+                container: source.container,
+                codecs: Vec::new(),
+                height: source.height,
+                // Nothing fills this yet: a finder reports a `FoundSource`, which carries no bitrate.
+                bitrate: None,
+                audio: source.audio,
+                expires_at_ms: None,
+                key,
+            }
         })
         .collect();
     (attempts, dropped)
@@ -182,6 +213,7 @@ mod tests {
             container: None,
             height,
             audio: audio.iter().map(ToString::to_string).collect(),
+            key_system: None,
         }
     }
 
@@ -387,5 +419,120 @@ mod tests {
         assert_eq!(attempts[0].headers.len(), 1);
         assert!(attempts[0].headers.contains_key("Referer"));
         assert!(!attempts[0].group.contains("provider"));
+    }
+
+    #[test]
+    fn protected_sources_require_matching_card_capability_and_secure_height() {
+        let v = Viewing {
+            drm: true,
+            ..viewing()
+        };
+        let mut widevine_hd = source(
+            "https://a.example/dash.mpd",
+            AttemptKind::Dash,
+            Some(1080),
+            &[],
+        );
+        widevine_hd.container = Some(String::from("fmp4"));
+        widevine_hd.key_system = Some(KeySystem::Widevine);
+
+        let mut widevine_adaptive = source(
+            "https://a.example/adaptive.mpd",
+            AttemptKind::Dash,
+            None,
+            &[],
+        );
+        widevine_adaptive.container = Some(String::from("fmp4"));
+        widevine_adaptive.key_system = Some(KeySystem::Widevine);
+
+        let mut unknown_drm = widevine_adaptive.clone();
+        unknown_drm.key_system = Some(KeySystem::Unknown);
+
+        assert!(!keep_for(&widevine_hd, None, &v));
+
+        let mut card: CapabilityCard = serde_json::from_str(include_str!(
+            "../../../../platform/contract/fixtures/2026-11-05/valid/CapabilityCard.tv_protected.json"
+        ))
+        .unwrap();
+        card.attempt_kinds = vec![AttemptKind::Hls, AttemptKind::Dash];
+        card.containers = vec![String::from("ts"), String::from("fmp4")];
+        card.key_systems = vec![KeySystem::Widevine];
+        card.secure_max_height = Some(720);
+
+        assert!(!keep_for(&widevine_hd, Some(&card), &v));
+        assert!(keep_for(&widevine_adaptive, Some(&card), &v));
+        assert!(!keep_for(&unknown_drm, Some(&card), &v));
+
+        let (attempts, dropped) = rank(
+            vec![widevine_hd, widevine_adaptive.clone()],
+            Some(&card),
+            &v,
+            "play-xyz",
+        );
+        assert_eq!(dropped, 1);
+        assert_eq!(attempts.len(), 1);
+        let key = attempts[0].key.as_ref().expect("assembled key delivery");
+        assert_eq!(key.system, KeySystem::Widevine);
+        assert_eq!(key.path, "/v1/play/play-xyz/key");
+        assert!(key.headers.is_empty());
+        assert_eq!(key.certificate_path, None);
+
+        let (cert_attempts, _) = rank(
+            vec![widevine_adaptive],
+            Some(&card),
+            &Viewing {
+                drm_cert: true,
+                ..v.clone()
+            },
+            "play-xyz",
+        );
+        assert_eq!(
+            cert_attempts[0]
+                .key
+                .as_ref()
+                .and_then(|k| k.certificate_path.as_deref()),
+            Some("/v1/play/play-xyz/key/cert")
+        );
+
+        let mut fairplay = source(
+            "https://a.example/fp.m3u8",
+            AttemptKind::Hls,
+            Some(720),
+            &[],
+        );
+        fairplay.key_system = Some(KeySystem::FairPlay);
+        card.key_systems = vec![KeySystem::FairPlay];
+        let (fp_attempts, _) = rank(vec![fairplay], Some(&card), &v, "play-fp");
+        let fp_key = fp_attempts[0].key.as_ref().expect("fairplay key");
+        assert_eq!(fp_key.system, KeySystem::FairPlay);
+        assert_eq!(fp_key.path, "/v1/play/play-fp/key");
+        assert_eq!(
+            fp_key.certificate_path.as_deref(),
+            Some("/v1/play/play-fp/key/cert")
+        );
+    }
+
+    #[test]
+    fn a_protected_source_is_not_offered_while_drm_is_off() {
+        let mut protected = source(
+            "https://a.example/film.mpd",
+            AttemptKind::Dash,
+            Some(720),
+            &[],
+        );
+        protected.container = Some(String::from("fmp4"));
+        protected.key_system = Some(KeySystem::Widevine);
+        let mut card: CapabilityCard = serde_json::from_str(include_str!(
+            "../../../../platform/contract/fixtures/2026-11-05/valid/CapabilityCard.tv_protected.json"
+        ))
+        .unwrap();
+        card.attempt_kinds = vec![AttemptKind::Dash];
+        card.containers = vec![String::from("fmp4")];
+        card.key_systems = vec![KeySystem::Widevine];
+        card.secure_max_height = None;
+
+        // The device could play it. The server has no licence to give, so offering it would only
+        // fail at the licence step.
+        assert!(!keep_for(&protected, Some(&card), &viewing()));
     }
 }

@@ -129,6 +129,22 @@ pub const SETTINGS: &[(&str, &str)] = &[
         "Address of a subtitle program, called with FINDER_TOKEN. Without it subtitle files are off.",
     ),
     (
+        "DRM_ENABLED",
+        "false turns DRM off. Without it DRM is on when DRM_LICENSE_ADDRESS is set.",
+    ),
+    (
+        "DRM_LICENSE_ADDRESS",
+        "Address of the DRM licence service. Without it DRM key delivery is off.",
+    ),
+    (
+        "DRM_CERT_ADDRESS",
+        "Address of the DRM service certificate. Without it certificate delivery is off.",
+    ),
+    (
+        "DRM_TOKEN",
+        "Bearer token for the DRM service. Without it DRM requests carry no token.",
+    ),
+    (
         "CLIENT_ADDRESS_HEADER",
         "The one header the front proxy sets. Without it the peer address is used.",
     ),
@@ -164,6 +180,9 @@ pub struct Config {
     pub finder_token: Option<String>,
     /// A subtitle program. Off without it.
     pub subtitle_url: Option<String>,
+    pub drm_license_address: Option<String>,
+    pub drm_cert_address: Option<String>,
+    pub drm_token: Option<String>,
     pub site_address: Option<String>,
     pub web_root: Option<String>,
     pub mail_hook_secret: Option<String>,
@@ -303,6 +322,16 @@ impl Config {
         }
         let live_settings = value("LIVE_SETTINGS").map(PathBuf::from);
         let subtitle_url = value("SUBTITLE_URL");
+        // One switch for the whole feature, so it can be turned off without taking the address out.
+        let drm_switched_off = value("DRM_ENABLED").as_deref() == Some("false");
+        let drm_license_address = value("DRM_LICENSE_ADDRESS").filter(|_| !drm_switched_off);
+        let drm_cert_address = value("DRM_CERT_ADDRESS");
+        let drm_token = value("DRM_TOKEN");
+        if drm_switched_off {
+            note("drm", "DRM_ENABLED is false");
+        } else if drm_license_address.is_none() {
+            note("drm", "DRM_LICENSE_ADDRESS is not set");
+        }
         let help_dir = value("HELP_DIR").map(PathBuf::from);
         if help_dir.is_none() {
             note("help", "HELP_DIR is not set");
@@ -314,6 +343,9 @@ impl Config {
         Self {
             listen,
             subtitle_url,
+            drm_license_address,
+            drm_cert_address,
+            drm_token,
             data_manifest,
             data_keys,
             index_path,
@@ -368,6 +400,12 @@ impl Config {
     pub fn playback_ready(&self) -> bool {
         !self.finder_urls.is_empty() && self.finder_token.is_some()
     }
+
+    /// True when DRM licence delivery has a configured service address.
+    #[must_use]
+    pub fn drm_ready(&self) -> bool {
+        self.drm_license_address.is_some()
+    }
 }
 
 #[cfg(test)]
@@ -420,6 +458,19 @@ mod tests {
     }
 
     #[test]
+    fn drm_enabled_false_turns_drm_off_even_with_an_address() {
+        let pairs = [
+            ("DRM_LICENSE_ADDRESS", "https://drm.example/key"),
+            ("DRM_ENABLED", "false"),
+        ];
+        let config = Config::from_pairs(&pairs);
+        assert!(!config.drm_ready());
+        assert!(config.off.iter().any(|off| off.feature == "drm"));
+        let on = Config::from_pairs(&[pairs[0], ("DRM_ENABLED", "true")]);
+        assert!(on.drm_ready());
+    }
+
+    #[test]
     fn s213_a_missing_setting_turns_its_feature_off_and_says_so() {
         let config = Config::from_pairs(&[]);
         let names: Vec<&str> = config.off.iter().map(|off| off.feature).collect();
@@ -428,11 +479,18 @@ mod tests {
             "accounts",
             "images",
             "playback",
+            "drm",
             "public titles",
             "brand",
         ] {
             assert!(names.contains(&feature), "{feature} is not reported off");
         }
+        let with_drm = Config::from_pairs(&[("DRM_LICENSE_ADDRESS", "https://drm.example/key")]);
+        assert!(with_drm.drm_ready());
+        assert!(
+            !with_drm.off.iter().any(|off| off.feature == "drm"),
+            "drm should not be reported off when DRM_LICENSE_ADDRESS is set"
+        );
         assert!(
             config.accounts_required,
             "S153: accounts stay required by default"

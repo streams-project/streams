@@ -77,6 +77,8 @@ pub struct PlayAsk {
     pub card: Option<CapabilityCard>,
     pub budget_ms: Option<u32>,
     pub embeds: bool,
+    pub drm: bool,
+    pub drm_cert: bool,
 }
 
 /// The play gate.
@@ -242,9 +244,15 @@ impl Play {
             original_language: item.original_language.clone(),
             kids: viewer.tier().is_kids(),
             embeds: ask.embeds,
+            drm: ask.drm,
+            drm_cert: ask.drm_cert,
         };
         let (mut attempts, dropped) = rank(found.sources, ask.card.as_ref(), &viewing, &play_id);
         attempts.truncate(ATTEMPTS_MAX);
+        if attempts.is_empty() && found.outcome != FindOutcome::Pending && found.job.is_none() {
+            self.release(scope, &play_id).await;
+            return Err(PlayError::NoSource);
+        }
         let start_at_ms = library
             .start_at_ms(scope.profile(), title, episode.clone())
             .await
@@ -432,6 +440,7 @@ mod tests {
                 container: None,
                 height: None,
                 audio: Vec::new(),
+                key_system: None,
             }],
             job: None,
         }
@@ -483,6 +492,8 @@ mod tests {
             card: None,
             budget_ms: None,
             embeds: false,
+            drm: false,
+            drm_cert: false,
         }
     }
 
@@ -605,5 +616,45 @@ mod tests {
         assert!(start(&gate, &two).await.is_ok());
         assert!(start(&gate, &three).await.is_ok());
         assert_eq!(gate.live_streams(&one).await, 0);
+    }
+
+    #[tokio::test]
+    async fn capability_filtered_protected_sources_return_no_source_and_release_slot() {
+        use contract::driver::KeySystem;
+
+        let store = Arc::new(MemoryStreamStore::new());
+        let found = finder();
+        let mut protected = FoundSource {
+            url: String::from("https://host.example/protected.mpd"),
+            kind: AttemptKind::Dash,
+            group: String::from("a-provider"),
+            headers: std::collections::BTreeMap::new(),
+            verified: true,
+            container: Some(String::from("fmp4")),
+            height: Some(1080),
+            audio: Vec::new(),
+            key_system: Some(KeySystem::Widevine),
+        };
+        found.push(FindAnswer {
+            outcome: FindOutcome::Found,
+            sources: vec![protected.clone()],
+            job: None,
+        });
+        protected.key_system = None;
+        protected.kind = AttemptKind::Hls;
+        protected.url = String::from("https://host.example/clear.m3u8");
+        protected.container = None;
+        found.push(FindAnswer {
+            outcome: FindOutcome::Found,
+            sources: vec![protected],
+            job: None,
+        });
+
+        let gate = Play::new(found).limiting(store, 1);
+        let (door, account) = account().await;
+        let one = device(&door, account).await;
+        assert_eq!(start(&gate, &one).await, Err(PlayError::NoSource));
+        assert_eq!(gate.live_streams(&one).await, 0);
+        assert!(start(&gate, &one).await.is_ok());
     }
 }

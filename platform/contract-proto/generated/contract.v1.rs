@@ -2152,216 +2152,6 @@ pub struct ProfileGate {
     #[prost(uint32, optional, tag = "2")]
     pub ttl_s: ::core::option::Option<u32>,
 }
-/// Ask to play a title. refused/PlayRequest.bare_id_number.json (title 1001) and
-/// .bare_id_text.json ("550") are both refused by `closed` on TitleKey.kind: a bare
-/// id arrives with no kind, and no kind is the zero value.
-#[derive(Clone, Copy, PartialEq, ::prost::Message)]
-pub struct PlayRequest {
-    #[prost(message, optional, tag = "1")]
-    pub title: ::core::option::Option<TitleKey>,
-    #[prost(message, optional, tag = "2")]
-    pub episode: ::core::option::Option<EpisodeRef>,
-}
-/// One way to play. Attempts arrive in the order to try, ranked once on the server.
-/// `headers` is required even when empty, and no provider name is carried (C16).
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct Attempt {
-    #[prost(string, optional, tag = "1")]
-    pub id: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(string, optional, tag = "2")]
-    pub url: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(enumeration = "AttemptKind", optional, tag = "3")]
-    pub kind: ::core::option::Option<i32>,
-    /// Opaque group. After a failure the core skips other attempts of this group.
-    #[prost(string, optional, tag = "4")]
-    pub group: ::core::option::Option<::prost::alloc::string::String>,
-    /// Headers the player must send, such as Referer, Origin, User-Agent. The wrapper
-    /// is what makes refused/Attempt.no_headers.json refusable at all: as a bare map
-    /// it was byte-identical to its valid twin.
-    #[prost(message, optional, tag = "5")]
-    pub headers: ::core::option::Option<Headers>,
-    /// True when the finder fetched and read this address.
-    #[prost(bool, optional, tag = "6")]
-    pub verified: ::core::option::Option<bool>,
-    #[prost(string, optional, tag = "7")]
-    pub container: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(string, repeated, tag = "8")]
-    pub codecs: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    #[prost(uint32, optional, tag = "9")]
-    pub height: ::core::option::Option<u32>,
-    #[prost(string, repeated, tag = "10")]
-    pub audio: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    /// Wall time, ms since 1970, after which the address stops working.
-    #[prost(uint64, optional, tag = "11")]
-    pub expires_at_ms: ::core::option::Option<u64>,
-    /// Bits per second the source declares. Absent when nothing read one.
-    ///
-    /// 12, although platform/contract/src/play.rs declares `bitrate` between `height`
-    /// and `audio`. A field number is forever: numbering from declaration order would
-    /// hand it 10 and push `audio` and `expires_at_ms` along, so every Attempt already
-    /// on a wire would read its audio list as a bitrate.
-    #[prost(uint32, optional, tag = "12")]
-    pub bitrate: ::core::option::Option<u32>,
-}
-/// Age card shown once at the start of play.
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct AgeCard {
-    #[prost(string, optional, tag = "1")]
-    pub label: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(string, repeated, tag = "2")]
-    pub reasons: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-}
-/// Answer to a play request.
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct PlayAnswer {
-    #[prost(string, optional, tag = "1")]
-    pub play_id: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(message, repeated, tag = "2")]
-    pub attempts: ::prost::alloc::vec::Vec<Attempt>,
-    /// Where to start.
-    #[prost(uint64, optional, tag = "3")]
-    pub start_at_ms: ::core::option::Option<u64>,
-    #[prost(message, optional, tag = "4")]
-    pub age_card: ::core::option::Option<AgeCard>,
-    #[prost(string, optional, tag = "5")]
-    pub audio_default: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(string, optional, tag = "6")]
-    pub subtitle_default: ::core::option::Option<::prost::alloc::string::String>,
-    /// The next episode in the server's order, across seasons. Absent on the last one.
-    #[prost(message, optional, tag = "7")]
-    pub next_episode: ::core::option::Option<EpisodeRef>,
-    /// This profile's setting: the next episode starts by itself at the end of play.
-    #[prost(bool, tag = "8")]
-    pub autoplay_next: bool,
-    /// Attempts removed by the capability card.
-    #[prost(uint32, optional, tag = "9")]
-    pub dropped: ::core::option::Option<u32>,
-    /// True when more attempts may arrive through `/v1/play/{id}/more`.
-    #[prost(bool, optional, tag = "10")]
-    pub more: ::core::option::Option<bool>,
-}
-/// Late attempts.
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct MoreAttempts {
-    #[prost(message, repeated, tag = "1")]
-    pub attempts: ::prost::alloc::vec::Vec<Attempt>,
-    #[prost(bool, optional, tag = "2")]
-    pub more: ::core::option::Option<bool>,
-}
-/// One subtitle file of a language, in the order to try.
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct SubtitleFile {
-    #[prost(string, optional, tag = "1")]
-    pub id: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(bool, tag = "2")]
-    pub hearing_impaired: bool,
-}
-/// One language.
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct SubtitleLanguage {
-    #[prost(string, optional, tag = "1")]
-    pub lang: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(string, optional, tag = "2")]
-    pub label: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(message, repeated, tag = "3")]
-    pub files: ::prost::alloc::vec::Vec<SubtitleFile>,
-}
-/// `/v1/subtitles`.
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct SubtitleList {
-    #[prost(message, repeated, tag = "1")]
-    pub languages: ::prost::alloc::vec::Vec<SubtitleLanguage>,
-}
-/// One cue.
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct Cue {
-    #[prost(uint64, optional, tag = "1")]
-    pub start_ms: ::core::option::Option<u64>,
-    #[prost(uint64, optional, tag = "2")]
-    pub end_ms: ::core::option::Option<u64>,
-    #[prost(string, optional, tag = "3")]
-    pub text: ::core::option::Option<::prost::alloc::string::String>,
-}
-/// `/v1/subtitles/{file}`. The core checks `last_end_ms` against the driver's
-/// duration.
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct SubtitleBody {
-    #[prost(message, repeated, tag = "1")]
-    pub cues: ::prost::alloc::vec::Vec<Cue>,
-    #[prost(uint64, optional, tag = "2")]
-    pub last_end_ms: ::core::option::Option<u64>,
-}
-/// A span of a video the host compares to player time. Nothing ticks across the
-/// boundary.
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct TimeWindow {
-    #[prost(enumeration = "WindowKind", optional, tag = "1")]
-    pub kind: ::core::option::Option<i32>,
-    #[prost(uint64, optional, tag = "2")]
-    pub start_ms: ::core::option::Option<u64>,
-    #[prost(uint64, optional, tag = "3")]
-    pub end_ms: ::core::option::Option<u64>,
-    /// Where a skip button moves to.
-    #[prost(uint64, optional, tag = "4")]
-    pub seek_to_ms: ::core::option::Option<u64>,
-    #[prost(string, optional, tag = "5")]
-    pub text: ::core::option::Option<::prost::alloc::string::String>,
-}
-/// Ask for skip marks, after first frame, series only.
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct MarksRequest {
-    #[prost(string, optional, tag = "1")]
-    pub attempt: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(string, optional, tag = "2")]
-    pub file: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(uint64, optional, tag = "3")]
-    pub duration_ms: ::core::option::Option<u64>,
-    /// Signed, and it defaults to 0 today, so implicit presence is right. `int32`
-    /// rather than `sint32`: a negative delay is rare and the one-byte common case
-    /// matters more than the ten-byte rare one.
-    #[prost(int32, tag = "4")]
-    pub delay_ms: i32,
-}
-/// Skip marks.
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct Marks {
-    #[prost(message, repeated, tag = "1")]
-    pub windows: ::prost::alloc::vec::Vec<TimeWindow>,
-}
-/// One thing that happened during play.
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct PlayEvent {
-    #[prost(enumeration = "PlayEventName", optional, tag = "1")]
-    pub name: ::core::option::Option<i32>,
-    #[prost(uint64, optional, tag = "2")]
-    pub at_ms: ::core::option::Option<u64>,
-    #[prost(string, optional, tag = "3")]
-    pub attempt: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(uint64, optional, tag = "4")]
-    pub first_frame_ms: ::core::option::Option<u64>,
-    #[prost(enumeration = "ErrorClass", optional, tag = "5")]
-    pub failure: ::core::option::Option<i32>,
-    #[prost(string, optional, tag = "6")]
-    pub host: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(enumeration = "CoreMode", optional, tag = "7")]
-    pub rung: ::core::option::Option<i32>,
-}
-/// `/v1/play/{id}/events`.
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct PlayEvents {
-    #[prost(message, repeated, tag = "1")]
-    pub events: ::prost::alloc::vec::Vec<PlayEvent>,
-}
-/// `/v1/reports`.
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct Report {
-    #[prost(string, optional, tag = "1")]
-    pub code: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(string, optional, tag = "2")]
-    pub build: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(string, optional, tag = "3")]
-    pub detail: ::core::option::Option<::prost::alloc::string::String>,
-}
 /// One audio or text track, with the tag the manifest gave it.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Track {
@@ -2552,6 +2342,219 @@ pub mod driver_event {
         #[prost(message, tag = "6")]
         Error(ErrorEvent),
     }
+}
+/// Ask to play a title. refused/PlayRequest.bare_id_number.json (title 1001) and
+/// .bare_id_text.json ("550") are both refused by `closed` on TitleKey.kind: a bare
+/// id arrives with no kind, and no kind is the zero value.
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct PlayRequest {
+    #[prost(message, optional, tag = "1")]
+    pub title: ::core::option::Option<TitleKey>,
+    #[prost(message, optional, tag = "2")]
+    pub episode: ::core::option::Option<EpisodeRef>,
+}
+/// One way to play. Attempts arrive in the order to try, ranked once on the server.
+/// `headers` is required even when empty, and no provider name is carried (C16).
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct Attempt {
+    #[prost(string, optional, tag = "1")]
+    pub id: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "2")]
+    pub url: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(enumeration = "AttemptKind", optional, tag = "3")]
+    pub kind: ::core::option::Option<i32>,
+    /// Opaque group. After a failure the core skips other attempts of this group.
+    #[prost(string, optional, tag = "4")]
+    pub group: ::core::option::Option<::prost::alloc::string::String>,
+    /// Headers the player must send, such as Referer, Origin, User-Agent. The wrapper
+    /// is what makes refused/Attempt.no_headers.json refusable at all: as a bare map
+    /// it was byte-identical to its valid twin.
+    #[prost(message, optional, tag = "5")]
+    pub headers: ::core::option::Option<Headers>,
+    /// True when the finder fetched and read this address.
+    #[prost(bool, optional, tag = "6")]
+    pub verified: ::core::option::Option<bool>,
+    #[prost(string, optional, tag = "7")]
+    pub container: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, repeated, tag = "8")]
+    pub codecs: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(uint32, optional, tag = "9")]
+    pub height: ::core::option::Option<u32>,
+    #[prost(string, repeated, tag = "10")]
+    pub audio: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// Wall time, ms since 1970, after which the address stops working.
+    #[prost(uint64, optional, tag = "11")]
+    pub expires_at_ms: ::core::option::Option<u64>,
+    /// Bits per second the source declares. Absent when nothing read one.
+    ///
+    /// 12, although platform/contract/src/play.rs declares `bitrate` between `height`
+    /// and `audio`. A field number is forever: numbering from declaration order would
+    /// hand it 10 and push `audio` and `expires_at_ms` along, so every Attempt already
+    /// on a wire would read its audio list as a bitrate.
+    #[prost(uint32, optional, tag = "12")]
+    pub bitrate: ::core::option::Option<u32>,
+    /// Key delivery path for a protected stream. Absent for clear sources.
+    #[prost(message, optional, tag = "13")]
+    pub key: ::core::option::Option<KeyDelivery>,
+}
+/// Age card shown once at the start of play.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AgeCard {
+    #[prost(string, optional, tag = "1")]
+    pub label: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, repeated, tag = "2")]
+    pub reasons: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+}
+/// Answer to a play request.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct PlayAnswer {
+    #[prost(string, optional, tag = "1")]
+    pub play_id: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(message, repeated, tag = "2")]
+    pub attempts: ::prost::alloc::vec::Vec<Attempt>,
+    /// Where to start.
+    #[prost(uint64, optional, tag = "3")]
+    pub start_at_ms: ::core::option::Option<u64>,
+    #[prost(message, optional, tag = "4")]
+    pub age_card: ::core::option::Option<AgeCard>,
+    #[prost(string, optional, tag = "5")]
+    pub audio_default: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "6")]
+    pub subtitle_default: ::core::option::Option<::prost::alloc::string::String>,
+    /// The next episode in the server's order, across seasons. Absent on the last one.
+    #[prost(message, optional, tag = "7")]
+    pub next_episode: ::core::option::Option<EpisodeRef>,
+    /// This profile's setting: the next episode starts by itself at the end of play.
+    #[prost(bool, tag = "8")]
+    pub autoplay_next: bool,
+    /// Attempts removed by the capability card.
+    #[prost(uint32, optional, tag = "9")]
+    pub dropped: ::core::option::Option<u32>,
+    /// True when more attempts may arrive through `/v1/play/{id}/more`.
+    #[prost(bool, optional, tag = "10")]
+    pub more: ::core::option::Option<bool>,
+}
+/// Late attempts.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct MoreAttempts {
+    #[prost(message, repeated, tag = "1")]
+    pub attempts: ::prost::alloc::vec::Vec<Attempt>,
+    #[prost(bool, optional, tag = "2")]
+    pub more: ::core::option::Option<bool>,
+}
+/// One subtitle file of a language, in the order to try.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SubtitleFile {
+    #[prost(string, optional, tag = "1")]
+    pub id: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(bool, tag = "2")]
+    pub hearing_impaired: bool,
+}
+/// One language.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SubtitleLanguage {
+    #[prost(string, optional, tag = "1")]
+    pub lang: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "2")]
+    pub label: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(message, repeated, tag = "3")]
+    pub files: ::prost::alloc::vec::Vec<SubtitleFile>,
+}
+/// `/v1/subtitles`.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SubtitleList {
+    #[prost(message, repeated, tag = "1")]
+    pub languages: ::prost::alloc::vec::Vec<SubtitleLanguage>,
+}
+/// One cue.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct Cue {
+    #[prost(uint64, optional, tag = "1")]
+    pub start_ms: ::core::option::Option<u64>,
+    #[prost(uint64, optional, tag = "2")]
+    pub end_ms: ::core::option::Option<u64>,
+    #[prost(string, optional, tag = "3")]
+    pub text: ::core::option::Option<::prost::alloc::string::String>,
+}
+/// `/v1/subtitles/{file}`. The core checks `last_end_ms` against the driver's
+/// duration.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SubtitleBody {
+    #[prost(message, repeated, tag = "1")]
+    pub cues: ::prost::alloc::vec::Vec<Cue>,
+    #[prost(uint64, optional, tag = "2")]
+    pub last_end_ms: ::core::option::Option<u64>,
+}
+/// A span of a video the host compares to player time. Nothing ticks across the
+/// boundary.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TimeWindow {
+    #[prost(enumeration = "WindowKind", optional, tag = "1")]
+    pub kind: ::core::option::Option<i32>,
+    #[prost(uint64, optional, tag = "2")]
+    pub start_ms: ::core::option::Option<u64>,
+    #[prost(uint64, optional, tag = "3")]
+    pub end_ms: ::core::option::Option<u64>,
+    /// Where a skip button moves to.
+    #[prost(uint64, optional, tag = "4")]
+    pub seek_to_ms: ::core::option::Option<u64>,
+    #[prost(string, optional, tag = "5")]
+    pub text: ::core::option::Option<::prost::alloc::string::String>,
+}
+/// Ask for skip marks, after first frame, series only.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct MarksRequest {
+    #[prost(string, optional, tag = "1")]
+    pub attempt: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "2")]
+    pub file: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(uint64, optional, tag = "3")]
+    pub duration_ms: ::core::option::Option<u64>,
+    /// Signed, and it defaults to 0 today, so implicit presence is right. `int32`
+    /// rather than `sint32`: a negative delay is rare and the one-byte common case
+    /// matters more than the ten-byte rare one.
+    #[prost(int32, tag = "4")]
+    pub delay_ms: i32,
+}
+/// Skip marks.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct Marks {
+    #[prost(message, repeated, tag = "1")]
+    pub windows: ::prost::alloc::vec::Vec<TimeWindow>,
+}
+/// One thing that happened during play.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct PlayEvent {
+    #[prost(enumeration = "PlayEventName", optional, tag = "1")]
+    pub name: ::core::option::Option<i32>,
+    #[prost(uint64, optional, tag = "2")]
+    pub at_ms: ::core::option::Option<u64>,
+    #[prost(string, optional, tag = "3")]
+    pub attempt: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(uint64, optional, tag = "4")]
+    pub first_frame_ms: ::core::option::Option<u64>,
+    #[prost(enumeration = "ErrorClass", optional, tag = "5")]
+    pub failure: ::core::option::Option<i32>,
+    #[prost(string, optional, tag = "6")]
+    pub host: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(enumeration = "CoreMode", optional, tag = "7")]
+    pub rung: ::core::option::Option<i32>,
+}
+/// `/v1/play/{id}/events`.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct PlayEvents {
+    #[prost(message, repeated, tag = "1")]
+    pub events: ::prost::alloc::vec::Vec<PlayEvent>,
+}
+/// `/v1/reports`.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct Report {
+    #[prost(string, optional, tag = "1")]
+    pub code: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "2")]
+    pub build: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "3")]
+    pub detail: ::core::option::Option<::prost::alloc::string::String>,
 }
 /// One change to a profile's facts.
 ///
@@ -3480,6 +3483,9 @@ pub struct FoundSource {
     pub height: ::core::option::Option<u32>,
     #[prost(string, repeated, tag = "8")]
     pub audio: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// Key system a protected source requires. Absent for clear sources.
+    #[prost(enumeration = "KeySystem", optional, tag = "9")]
+    pub key_system: ::core::option::Option<i32>,
 }
 /// Answer, possibly partial when the budget ran out.
 #[derive(Clone, PartialEq, ::prost::Message)]

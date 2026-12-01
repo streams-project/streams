@@ -41,4 +41,8 @@ G5.
 Tests that need a real database are in `../tests/wired`. They start a pinned Postgres of their own,
 downloading it the first time, and apply the chain in `migrations/` to a new database.
 
+DRM is on when `DRM_LICENSE_ADDRESS` names the licence service, and `DRM_ENABLED=false` turns it
+off without taking the address out. While it is off no protected source is offered. `DRM_CERT_ADDRESS`
+and `DRM_TOKEN` are optional.
+
 Licensed under either of MIT or Apache 2.0, at your option.

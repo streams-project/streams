@@ -786,6 +786,22 @@ pub const ROUTES: &[Route] = &[
         "Done",
         PLAY,
     ),
+    write(
+        "POST",
+        "/v1/play/{id}/key",
+        "playKey",
+        "Licence challenge for a protected stream.",
+        None,
+        "Done",
+        PLAY,
+    ),
+    read(
+        "/v1/play/{id}/key/cert",
+        "playKeyCert",
+        "Service certificate for a protected stream.",
+        "Done",
+        PLAY,
+    ),
     with_query(
         read(
             "/v1/subtitles",

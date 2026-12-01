@@ -1737,6 +1737,72 @@ struct AttemptKind {
     }
 };
 
+/// A key system a player can open a protected stream with. The word is the contract's own; each adapter maps it to the name its platform uses.
+struct KeySystem {
+    std::string value;
+
+    static constexpr std::string_view widevine = "widevine";
+    static constexpr std::string_view play_ready = "play_ready";
+    static constexpr std::string_view fair_play = "fair_play";
+    static constexpr std::string_view clear_key = "clear_key";
+
+    static KeySystem read(const Json::Value& document) {
+        return KeySystem{Json::as_text(document)};
+    }
+
+    void write(std::string& out) const {
+        Json::text(out, this->value);
+    }
+};
+
+/// Where a protected stream's keys come from.  A path, never an address, as an http effect is. The host holds the base address, so the licence server is the same server the core already talks to, and there is nowhere in this type to name another one.
+struct KeyDelivery {
+    /// Where the key system's server certificate is read, for the systems that ask for one before the first request. A path, never an address.
+    std::optional<std::string> certificate_path;
+    /// Headers the player must send with the licence request.
+    std::optional<std::map<std::string, std::string>> headers;
+    /// A path, never an address.
+    std::string path;
+    KeySystem system;
+
+    static KeyDelivery read(const Json::Value& document) {
+        const Json::Value& fields = Json::object(document);
+        const Json::Value* raw0 = Json::at(fields, "certificate_path");
+        const Json::Value* raw1 = Json::at(fields, "headers");
+        const Json::Value* raw2 = Json::need(fields, "path", "KeyDelivery");
+        const Json::Value* raw3 = Json::need(fields, "system", "KeyDelivery");
+        return KeyDelivery{
+                raw0 == nullptr ? std::optional<std::string>() : std::optional<std::string>(Json::as_text(*raw0)),
+                raw1 == nullptr ? std::optional<std::map<std::string, std::string>>() : std::optional<std::map<std::string, std::string>>(Json::map<std::string>(*raw1, [](const Json::Value& x0) { return Json::as_text(x0); })),
+                Json::as_text(*raw2),
+                KeySystem::read(*raw3)};
+    }
+
+    void write(std::string& out) const {
+        out += '{';
+        int count = 0;
+        if (this->certificate_path.has_value()) {
+            count = Json::key(out, count, "certificate_path");
+            Json::text(out, (*this->certificate_path));
+        }
+        if (this->headers.has_value()) {
+            count = Json::key(out, count, "headers");
+            out += '{';
+            int n0 = 0;
+            for (const auto& entry0 : (*this->headers)) {
+                n0 = Json::key(out, n0, entry0.first);
+                Json::text(out, entry0.second);
+            }
+            out += '}';
+        }
+        count = Json::key(out, count, "path");
+        Json::text(out, this->path);
+        count = Json::key(out, count, "system");
+        this->system.write(out);
+        out += '}';
+    }
+};
+
 /// One way to play. Attempts arrive in the order to try, ranked once on the server. `headers` is required, even when empty, and no provider name is carried.
 struct Attempt {
     std::optional<std::vector<std::string>> audio;
@@ -1752,6 +1818,8 @@ struct Attempt {
     std::map<std::string, std::string> headers;
     std::optional<std::int64_t> height;
     std::string id;
+    /// Key delivery path for a protected stream. Filled only by the server.
+    std::optional<KeyDelivery> key;
     AttemptKind kind;
     std::string url;
     /// True when the finder fetched and read this address.
@@ -1768,9 +1836,10 @@ struct Attempt {
         const Json::Value* raw6 = Json::need(fields, "headers", "Attempt");
         const Json::Value* raw7 = Json::at(fields, "height");
         const Json::Value* raw8 = Json::need(fields, "id", "Attempt");
-        const Json::Value* raw9 = Json::need(fields, "kind", "Attempt");
-        const Json::Value* raw10 = Json::need(fields, "url", "Attempt");
-        const Json::Value* raw11 = Json::need(fields, "verified", "Attempt");
+        const Json::Value* raw9 = Json::at(fields, "key");
+        const Json::Value* raw10 = Json::need(fields, "kind", "Attempt");
+        const Json::Value* raw11 = Json::need(fields, "url", "Attempt");
+        const Json::Value* raw12 = Json::need(fields, "verified", "Attempt");
         return Attempt{
                 raw0 == nullptr ? std::optional<std::vector<std::string>>() : std::optional<std::vector<std::string>>(Json::list<std::string>(*raw0, [](const Json::Value& x0) { return Json::as_text(x0); })),
                 raw1 == nullptr ? std::optional<std::int64_t>() : std::optional<std::int64_t>(Json::as_long(*raw1)),
@@ -1781,9 +1850,10 @@ struct Attempt {
                 Json::map<std::string>(*raw6, [](const Json::Value& x0) { return Json::as_text(x0); }),
                 raw7 == nullptr ? std::optional<std::int64_t>() : std::optional<std::int64_t>(Json::as_long(*raw7)),
                 Json::as_text(*raw8),
-                AttemptKind::read(*raw9),
-                Json::as_text(*raw10),
-                Json::as_bool(*raw11)};
+                raw9 == nullptr ? std::optional<KeyDelivery>() : std::optional<KeyDelivery>(KeyDelivery::read(*raw9)),
+                AttemptKind::read(*raw10),
+                Json::as_text(*raw11),
+                Json::as_bool(*raw12)};
     }
 
     void write(std::string& out) const {
@@ -1839,6 +1909,10 @@ struct Attempt {
         }
         count = Json::key(out, count, "id");
         Json::text(out, this->id);
+        if (this->key.has_value()) {
+            count = Json::key(out, count, "key");
+            (*this->key).write(out);
+        }
         count = Json::key(out, count, "kind");
         this->kind.write(out);
         count = Json::key(out, count, "url");
@@ -2078,24 +2152,6 @@ struct InputKind {
 
     static InputKind read(const Json::Value& document) {
         return InputKind{Json::as_text(document)};
-    }
-
-    void write(std::string& out) const {
-        Json::text(out, this->value);
-    }
-};
-
-/// A key system a player can open a protected stream with. The word is the contract's own; each adapter maps it to the name its platform uses.
-struct KeySystem {
-    std::string value;
-
-    static constexpr std::string_view widevine = "widevine";
-    static constexpr std::string_view play_ready = "play_ready";
-    static constexpr std::string_view fair_play = "fair_play";
-    static constexpr std::string_view clear_key = "clear_key";
-
-    static KeySystem read(const Json::Value& document) {
-        return KeySystem{Json::as_text(document)};
     }
 
     void write(std::string& out) const {
@@ -4186,54 +4242,6 @@ struct CoreOutTag {
 
     void write(std::string& out) const {
         Json::text(out, word);
-    }
-};
-
-/// Where a protected stream's keys come from.  A path, never an address, as an http effect is. The host holds the base address, so the licence server is the same server the core already talks to, and there is nowhere in this type to name another one.
-struct KeyDelivery {
-    /// Where the key system's server certificate is read, for the systems that ask for one before the first request. A path, never an address.
-    std::optional<std::string> certificate_path;
-    /// Headers the player must send with the licence request.
-    std::optional<std::map<std::string, std::string>> headers;
-    /// A path, never an address.
-    std::string path;
-    KeySystem system;
-
-    static KeyDelivery read(const Json::Value& document) {
-        const Json::Value& fields = Json::object(document);
-        const Json::Value* raw0 = Json::at(fields, "certificate_path");
-        const Json::Value* raw1 = Json::at(fields, "headers");
-        const Json::Value* raw2 = Json::need(fields, "path", "KeyDelivery");
-        const Json::Value* raw3 = Json::need(fields, "system", "KeyDelivery");
-        return KeyDelivery{
-                raw0 == nullptr ? std::optional<std::string>() : std::optional<std::string>(Json::as_text(*raw0)),
-                raw1 == nullptr ? std::optional<std::map<std::string, std::string>>() : std::optional<std::map<std::string, std::string>>(Json::map<std::string>(*raw1, [](const Json::Value& x0) { return Json::as_text(x0); })),
-                Json::as_text(*raw2),
-                KeySystem::read(*raw3)};
-    }
-
-    void write(std::string& out) const {
-        out += '{';
-        int count = 0;
-        if (this->certificate_path.has_value()) {
-            count = Json::key(out, count, "certificate_path");
-            Json::text(out, (*this->certificate_path));
-        }
-        if (this->headers.has_value()) {
-            count = Json::key(out, count, "headers");
-            out += '{';
-            int n0 = 0;
-            for (const auto& entry0 : (*this->headers)) {
-                n0 = Json::key(out, n0, entry0.first);
-                Json::text(out, entry0.second);
-            }
-            out += '}';
-        }
-        count = Json::key(out, count, "path");
-        Json::text(out, this->path);
-        count = Json::key(out, count, "system");
-        this->system.write(out);
-        out += '}';
     }
 };
 
@@ -6516,6 +6524,8 @@ struct FoundSource {
     std::string group;
     std::map<std::string, std::string> headers;
     std::optional<std::int64_t> height;
+    /// Key system a protected source requires. The server holds every licence address.
+    std::optional<KeySystem> key_system;
     AttemptKind kind;
     std::string url;
     bool verified = false;
@@ -6527,18 +6537,20 @@ struct FoundSource {
         const Json::Value* raw2 = Json::need(fields, "group", "FoundSource");
         const Json::Value* raw3 = Json::need(fields, "headers", "FoundSource");
         const Json::Value* raw4 = Json::at(fields, "height");
-        const Json::Value* raw5 = Json::need(fields, "kind", "FoundSource");
-        const Json::Value* raw6 = Json::need(fields, "url", "FoundSource");
-        const Json::Value* raw7 = Json::need(fields, "verified", "FoundSource");
+        const Json::Value* raw5 = Json::at(fields, "key_system");
+        const Json::Value* raw6 = Json::need(fields, "kind", "FoundSource");
+        const Json::Value* raw7 = Json::need(fields, "url", "FoundSource");
+        const Json::Value* raw8 = Json::need(fields, "verified", "FoundSource");
         return FoundSource{
                 raw0 == nullptr ? std::optional<std::vector<std::string>>() : std::optional<std::vector<std::string>>(Json::list<std::string>(*raw0, [](const Json::Value& x0) { return Json::as_text(x0); })),
                 raw1 == nullptr ? std::optional<std::string>() : std::optional<std::string>(Json::as_text(*raw1)),
                 Json::as_text(*raw2),
                 Json::map<std::string>(*raw3, [](const Json::Value& x0) { return Json::as_text(x0); }),
                 raw4 == nullptr ? std::optional<std::int64_t>() : std::optional<std::int64_t>(Json::as_long(*raw4)),
-                AttemptKind::read(*raw5),
-                Json::as_text(*raw6),
-                Json::as_bool(*raw7)};
+                raw5 == nullptr ? std::optional<KeySystem>() : std::optional<KeySystem>(KeySystem::read(*raw5)),
+                AttemptKind::read(*raw6),
+                Json::as_text(*raw7),
+                Json::as_bool(*raw8)};
     }
 
     void write(std::string& out) const {
@@ -6572,6 +6584,10 @@ struct FoundSource {
         if (this->height.has_value()) {
             count = Json::key(out, count, "height");
             out += std::to_string((*this->height));
+        }
+        if (this->key_system.has_value()) {
+            count = Json::key(out, count, "key_system");
+            (*this->key_system).write(out);
         }
         count = Json::key(out, count, "kind");
         this->kind.write(out);
