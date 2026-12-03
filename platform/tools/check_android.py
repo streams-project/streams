@@ -123,25 +123,27 @@ def sdk_home() -> tuple[str | None, str | None]:
     """The Android SDK, and what is missing when there is none.
 
     A folder counts as an SDK when it holds `platforms`: an empty ~/Library/Android/sdk is left
-    behind by an Android Studio that was opened once and never used, and handing that to Gradle
-    fails deep inside the Android plugin instead of here.
+    behind by an Android Studio that was opened once and never used, and GitHub's runner pre-sets
+    ANDROID_HOME to a path the workflow deletes for disk space. Handing either to Gradle fails deep
+    inside the Android plugin instead of here.
     """
+    candidates: list[Path] = []
     for variable in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
         named = os.environ.get(variable)
         if named:
-            return named, None
-    guesses = list(SDK_GUESSES)
+            candidates.append(Path(named))
     local = ANDROID / "local.properties"
     if local.is_file():
         for line in local.read_text().splitlines():
             if line.startswith("sdk.dir="):
-                guesses.insert(0, Path(line.split("=", 1)[1].strip()))
-    for folder in guesses:
+                candidates.append(Path(line.split("=", 1)[1].strip()))
+    candidates.extend(SDK_GUESSES)
+    for folder in candidates:
         if (folder / "platforms").is_dir():
             return str(folder), None
     return None, (
-        "no Android SDK: ANDROID_HOME and ANDROID_SDK_ROOT are not set and no `platforms` folder "
-        "in " + " or ".join(str(folder) for folder in guesses)
+        "no Android SDK: no `platforms` folder in "
+        + " or ".join(str(folder) for folder in candidates)
     )
 
 

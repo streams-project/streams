@@ -129,6 +129,45 @@ class Probes(unittest.TestCase):
                 if value is not None:
                     os.environ[name] = value
 
+    def test_a_stale_android_home_is_not_believed(self):
+        """CI pre-sets ANDROID_HOME and then deletes /usr/local/lib/android for disk space.
+        Believing ANDROID_HOME without checking for `platforms` hands Gradle a deleted path."""
+        empty = Path(tempfile.mkdtemp(prefix="stale-sdk-"))
+        missing = empty / "deleted-sdk"
+        hollow = empty / "empty-sdk"
+        hollow.mkdir()
+        real = empty / "real-sdk"
+        (real / "platforms").mkdir(parents=True)
+
+        code, output, _ = run_without(
+            ("ANDROID_HOME", "ANDROID_SDK_ROOT", "HOME"),
+            {"ANDROID_HOME": str(missing), "HOME": str(empty)},
+        )
+        self.assertEqual(code, 0, output)
+        self.assertIn("android: NOT RUN", output)
+        self.assertIn("no Android SDK", output)
+
+        was = {name: os.environ.pop(name, None) for name in ("ANDROID_HOME", "ANDROID_SDK_ROOT")}
+        guesses = android.SDK_GUESSES
+        try:
+            android.SDK_GUESSES = ()
+            os.environ["ANDROID_HOME"] = str(hollow)
+            sdk, why = android.sdk_home()
+            self.assertIsNone(sdk)
+            self.assertIn("no Android SDK", why)
+
+            os.environ["ANDROID_SDK_ROOT"] = str(real)
+            sdk, why = android.sdk_home()
+            self.assertEqual(sdk, str(real))
+            self.assertIsNone(why)
+        finally:
+            android.SDK_GUESSES = guesses
+            for name in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
+                os.environ.pop(name, None)
+            for name, value in was.items():
+                if value is not None:
+                    os.environ[name] = value
+
 
 class Reports(unittest.TestCase):
     def test_a_failure_in_the_xml_is_named(self):

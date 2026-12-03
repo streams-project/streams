@@ -367,6 +367,13 @@ class Config(unittest.TestCase):
         self.assertEqual(written["compilerOptions"]["module"], "commonjs")
         self.assertFalse(written["compilerOptions"]["noEmit"])
 
+    def test_json_default_imports_have_es_module_interop(self):
+        """Files that default-import `brand.json` fail under `tsc` with TS1259 unless
+        `esModuleInterop` is enabled alongside `resolveJsonModule`."""
+        text = (roku.ROKU / "tsconfig.json").read_text()
+        self.assertIn('"resolveJsonModule": true', text)
+        self.assertIn('"esModuleInterop": true', text)
+
 
 class Overlay(unittest.TestCase):
     def test_a_compiled_suite_finds_the_fixtures_it_walks_up_to(self):
