@@ -102,7 +102,7 @@ pub struct Held {
 /// Every table the server holds, in migration order.
 ///
 /// Adding a table to `server/migrations` without adding it here fails `cargo test -p
-/// server-accounts`, which is what `./check` runs.
+/// server-domain`, which is what `./check` runs.
 pub const HELD: &[Held] = &[
     // ---- 0000_auth.sql
     Held {

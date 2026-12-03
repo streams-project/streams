@@ -57,7 +57,7 @@ impl<'a> PageContext<'a> {
                 let in_season = if e.lgbtq_central {
                     self.profiles
                         .get(item.id)
-                        .is_some_and(|p| p.lgbtq == server_catalog::profiles::Lgbtq::Central)
+                        .is_some_and(|p| p.lgbtq == server_domain::catalog::Lgbtq::Central)
                 } else {
                     !e.keywords.is_empty()
                         && item

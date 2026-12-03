@@ -1,7 +1,7 @@
 //! Facts attached to every tile so the client only draws them: up to three tags (tone words of the
 //! title's profile, then its genres) and badges (chart rank, new).
 use contract::screen::{Badge, BadgeKind};
-use server_catalog::profiles::TitleProfile;
+use server_domain::catalog::TitleProfile;
 
 /// Up to `max` tags: tone words of the profile (as display names, no repeats), then genres until the list is full. A title without a profile gets genres only.
 pub fn item_tags(profile: Option<&TitleProfile>, genres: &[String], max: usize) -> Vec<String> {

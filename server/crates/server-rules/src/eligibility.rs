@@ -1,8 +1,8 @@
 //! The one eligibility function, and the audience rules beside it.
 
-use server_catalog::catalog::{CatalogItem, FLAG_SUGGESTIVE};
-use server_catalog::channels::KidsChannels;
-use server_catalog::profiles::{ADULT, FAMILY, KIDS, ProfileStore, TEEN};
+use server_domain::catalog::{
+    ADULT, CatalogItem, FAMILY, FLAG_SUGGESTIVE, KIDS, KidsChannels, TEEN, TitleProfiles,
+};
 
 use crate::tier::Tier;
 
@@ -44,7 +44,7 @@ fn has_genre(item: &CatalogItem, name: &str) -> bool {
 
 /// May this tier see this title?
 #[must_use]
-pub fn eligible(tier: Tier, item: &CatalogItem, models: &ProfileStore) -> bool {
+pub fn eligible(tier: Tier, item: &CatalogItem, models: &(impl TitleProfiles + ?Sized)) -> bool {
     if tier == Tier::Adult {
         return true;
     }
@@ -95,7 +95,7 @@ pub fn eligible(tier: Tier, item: &CatalogItem, models: &ProfileStore) -> bool {
 pub fn audience_fits(
     keeps_children: bool,
     tier: Tier,
-    models: &ProfileStore,
+    models: &(impl TitleProfiles + ?Sized),
     item: &CatalogItem,
 ) -> bool {
     if keeps_children || tier.is_kids() {
@@ -113,7 +113,7 @@ pub fn audience_fits(
 /// Whether a title is made for children, for a children's home page. A U or PG certificate alone
 /// is not enough.
 #[must_use]
-pub fn kid_interest(models: &ProfileStore, item: &CatalogItem) -> bool {
+pub fn kid_interest(models: &(impl TitleProfiles + ?Sized), item: &CatalogItem) -> bool {
     match models.get(item.id) {
         Some(model) => model.audience & (KIDS | FAMILY) != 0,
         None => item
@@ -138,7 +138,20 @@ pub fn is_childrens_title(channels: &KidsChannels, item: &CatalogItem) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
+    use server_domain::catalog::{Lgbtq, TitleProfile};
+
     use super::*;
+
+    #[derive(Default)]
+    struct MemoryProfiles(HashMap<u32, TitleProfile>);
+
+    impl TitleProfiles for MemoryProfiles {
+        fn get(&self, key: u32) -> Option<&TitleProfile> {
+            self.0.get(&key)
+        }
+    }
 
     fn item(genres: &[&str], keywords: &[&str], adult: bool, flags: u8) -> CatalogItem {
         CatalogItem {
@@ -184,15 +197,22 @@ mod tests {
     }
 
     fn allows(tier: Tier, it: &CatalogItem) -> bool {
-        eligible(tier, it, &ProfileStore::empty())
+        eligible(tier, it, &MemoryProfiles::default())
     }
 
-    fn with_model(line: &str) -> ProfileStore {
-        let dir = std::env::temp_dir().join(format!("rules_{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join(format!("{}.jsonl", line.len()));
-        std::fs::write(&path, line).unwrap();
-        ProfileStore::load(&path)
+    fn with_model(id: u32, audience: u8, content: &[&str]) -> MemoryProfiles {
+        let mut map = HashMap::new();
+        map.insert(
+            id,
+            TitleProfile {
+                audience,
+                lgbtq: Lgbtq::None,
+                themes: Vec::new(),
+                tone: Vec::new(),
+                content: content.iter().map(|s| (*s).to_owned()).collect(),
+            },
+        );
+        MemoryProfiles(map)
     }
 
     #[test]
@@ -277,7 +297,7 @@ mod tests {
 
     #[test]
     fn s68_an_unrated_title_uses_the_model_profile() {
-        let kids = with_model(r#"{"k":"movie:1","p":{"audience":"kids, family","content":[]}}"#);
+        let kids = with_model(1, KIDS | FAMILY, &[]);
         let unrated = {
             let mut it = item(&["Drama"], &[], false, 0);
             it.media_type = "movie".into();
@@ -285,7 +305,7 @@ mod tests {
         };
         assert!(eligible(Tier::OlderKids, &unrated, &kids));
         assert!(eligible(Tier::Twelve, &unrated, &kids));
-        let grown = with_model(r#"{"k":"movie:1","p":{"audience":"adult","content":["nudity"]}}"#);
+        let grown = with_model(1, ADULT, &["nudity"]);
         assert!(!eligible(Tier::OlderKids, &unrated, &grown));
         assert!(!eligible(Tier::Twelve, &unrated, &grown));
         assert!(!eligible(Tier::Fifteen, &unrated, &grown));
@@ -295,7 +315,7 @@ mod tests {
 
     #[test]
     fn s70_audience_on_an_adult_genre_page() {
-        let none = ProfileStore::empty();
+        let none = MemoryProfiles::default();
         let family = with_cert(item(&["Family"], &[], false, 0), 2);
         assert!(!audience_fits(false, Tier::Adult, &none, &family));
         assert!(audience_fits(true, Tier::Adult, &none, &family));
@@ -327,8 +347,8 @@ mod tests {
         let mut cartoon = item(&["Animation"], &[], false, 0);
         cartoon.cert_gb = 1;
         assert!(is_childrens_title(&listed, &cartoon));
-        assert!(kid_interest(&ProfileStore::empty(), &cartoon));
-        assert!(!kid_interest(&ProfileStore::empty(), &rated(1)));
+        assert!(kid_interest(&MemoryProfiles::default(), &cartoon));
+        assert!(!kid_interest(&MemoryProfiles::default(), &rated(1)));
     }
 
     /// Why a set with no channel list may fail open on this clause: the age gate does not read it,

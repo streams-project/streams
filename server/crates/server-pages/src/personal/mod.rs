@@ -4,9 +4,9 @@
 //! Every row carries `meta` with a translation key and arguments (`title_key`, `title_args`) and, for rows about a title, a `reason`, so a client can write the title in its own language.
 use crate::page::{PageContext, Row, entry_noise};
 use serde_json::json;
-use server_catalog::catalog::CatalogItem;
 use server_catalog::det::HashSet;
 use server_catalog::vectors::{cosine_sim, l2_normalize};
+use server_domain::catalog::CatalogItem;
 
 mod collections;
 mod rows;

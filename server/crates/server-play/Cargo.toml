@@ -20,8 +20,8 @@ net-guard = { path = "../../../platform/base/net-guard" }
 regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-server-accounts.workspace = true
 server-catalog.workspace = true
+server-domain.workspace = true
 server-library.workspace = true
 server-rules.workspace = true
 sha2.workspace = true
@@ -33,4 +33,5 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+server-accounts.workspace = true
 server-catalog = { workspace = true, features = ["sample"] }

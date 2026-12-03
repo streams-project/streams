@@ -9,6 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+server-domain.workspace = true
 async-trait.workspace = true
 base64.workspace = true
 bcrypt.workspace = true

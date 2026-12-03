@@ -54,6 +54,7 @@ part_guards() {
 }
 
 part_rust() {
+    run python3 platform/tools/check_layers.py
     run cargo fmt --all -- --check
     # --keep-going, so a crate that does not compile does not hide the others that do not either.
     run cargo clippy --workspace --all-targets --locked --keep-going -- -D warnings
@@ -133,6 +134,7 @@ part_tools() {
     run python3 tools/test_check_apple.py
     run python3 tools/test_check_roku.py
     run python3 tools/test_check_bound_server.py
+    run python3 tools/test_check_layers.py
     run python3 tools/test_check_parts.py
 }
 

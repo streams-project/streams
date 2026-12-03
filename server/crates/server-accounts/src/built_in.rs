@@ -10,10 +10,11 @@ use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
+use server_domain::AccountId;
+
 use crate::auth::{AuthError, AuthService, Identity, PASSWORD_MAX_BYTES};
 use crate::mail::render::{Brand, Kind, Request, render};
 use crate::mail::{Letter, MailSender};
-use crate::profile::AccountId;
 
 /// Digits in a code.
 pub const CODE_DIGITS: u32 = 8;

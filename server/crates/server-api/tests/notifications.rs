@@ -10,7 +10,8 @@ use contract::notification::{NoticeKind, NotificationCount, Notifications};
 use contract::screen::TitleDetail;
 use serde_json::json;
 
-use server_accounts::{AccountId, StepUpMethod};
+use server_accounts::StepUpMethod;
+use server_domain::AccountId;
 
 /// A token whose session entered the named kind of profile.
 async fn enter(server: &Harness, kids: bool) -> (AccountId, String, String) {

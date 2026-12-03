@@ -91,7 +91,7 @@ fn id_number(id: &str) -> u64 {
 /// The page a request belongs to: one of the pages it suits, picked by its id so the requests spread evenly over the pages and the choice is the same in every process.
 fn choose_owner(
     def: &RequestDef,
-    members: &[&server_catalog::catalog::CatalogItem],
+    members: &[&server_domain::catalog::CatalogItem],
     facts: &crate::genre_spec::SpecFacts<'_>,
 ) -> (&'static str, Option<crate::genre_spec::GenreSpec>) {
     let plain: &'static str = match def.page.as_str() {
@@ -101,7 +101,7 @@ fn choose_owner(
     };
     let mut suits: Vec<(&'static str, Option<crate::genre_spec::GenreSpec>)> = vec![(plain, None)];
     for surface in ["movie", "tv"] {
-        let of_surface: Vec<&server_catalog::catalog::CatalogItem> = members
+        let of_surface: Vec<&server_domain::catalog::CatalogItem> = members
             .iter()
             .copied()
             .filter(|i| i.media_type == surface)
@@ -174,14 +174,14 @@ impl RequestStore {
         let started = std::time::Instant::now();
         let version = file.version.unwrap_or(1);
         // every title once, in a fixed order, so members come out the same in every process
-        let mut items: Vec<&server_catalog::catalog::CatalogItem> = catalog.values().collect();
+        let mut items: Vec<&server_domain::catalog::CatalogItem> = catalog.values().collect();
         items.sort_by_key(|i| i.id);
         let requests: Vec<Request> = file
             .requests
             .into_par_iter()
             .map(|def| {
                 let format = def.format.clone().unwrap_or_else(|| "both".to_string());
-                let mut members: Vec<&server_catalog::catalog::CatalogItem> = items
+                let mut members: Vec<&server_domain::catalog::CatalogItem> = items
                     .iter()
                     .copied()
                     .filter(|i| {
@@ -250,7 +250,7 @@ impl RequestStore {
                     (best.iter().sum::<f32>() / best.len() as f32 / 20_001f32.ln()).clamp(0.0, 1.0)
                 };
                 let head = &members[..members.len().min(200)];
-                let for_children = |i: &&&server_catalog::catalog::CatalogItem| {
+                let for_children = |i: &&&server_domain::catalog::CatalogItem| {
                     i.genres.iter().any(|g| g == "Kids" || g == "Family")
                         || (i.genres.iter().any(|g| g == "Animation") && (1..=2).contains(&i.cert))
                 };

@@ -13,7 +13,7 @@ pub fn genre_ok_with(
     if matches!(spec, crate::genre_spec::GenreSpec::Lgbtq)
         && let Some(p) = profiles.get(item.id)
     {
-        return p.lgbtq == server_catalog::profiles::Lgbtq::Central;
+        return p.lgbtq == server_domain::catalog::Lgbtq::Central;
     }
     spec.matches(item, facts)
 }
@@ -104,10 +104,10 @@ impl<'a> PageContext<'a> {
     /// News, talk and soap never fill default rows (a page that asks for them keeps them); seasonal titles only
     /// appear inside their window (the Halloween page lifts the Halloween rule).
     pub(crate) fn allowed_by_nets(&self, item: &CatalogItem) -> bool {
-        use server_catalog::catalog::{
+        use server_domain::catalog::{
             FLAG_CHRISTMAS, FLAG_HALLOWEEN, FLAG_NONSCRIPTED, FLAG_SUGGESTIVE, FLAG_WRESTLING_EVENT,
         };
-        let f = item.flags & server_catalog::catalog::FLAGS_RULES;
+        let f = item.flags & server_domain::catalog::FLAGS_RULES;
         if f == 0 {
             return true;
         }

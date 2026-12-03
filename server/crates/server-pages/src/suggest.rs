@@ -2,9 +2,9 @@
 //! and a little noise per session and slot, at most three titles of a genre.
 
 use server_catalog::DataSet;
-use server_catalog::catalog::CatalogItem;
 use server_catalog::det::{HashMap, HashSet};
 use server_catalog::quality::chart_ok;
+use server_domain::catalog::CatalogItem;
 
 use crate::page::{Tier, eligible, entry_noise};
 

@@ -1,46 +1,4 @@
-//! Age certificates as ranks and labels.
-
-/// The real GB certificate as a label, None when the title has no GB rating.
-pub fn gb_label(rank: u8) -> Option<&'static str> {
-    Some(match rank {
-        1 => "U",
-        2 => "PG",
-        3 => "12",
-        4 => "15",
-        5 => "18",
-        _ => return None,
-    })
-}
-
-/// The label a client shows for a certificate rank: the British rating, or NR (not rated) when there is none.
-pub fn cert_label(cert: u8) -> &'static str {
-    match cert {
-        1 => "U",
-        2 => "PG",
-        3 => "12",
-        4 => "15",
-        5 => "18",
-        _ => "NR",
-    }
-}
-
-/// US certificate codes: 1 G, 2 PG, 3 PG-13, 4 R, 5 NC-17 (films), 6 TV-Y, 7 TV-Y7, 8 TV-G, 9 TV-PG, 10 TV-14, 11 TV-MA.
-pub fn us_label(code: u8) -> Option<&'static str> {
-    Some(match code {
-        1 => "G",
-        2 => "PG",
-        3 => "PG-13",
-        4 => "R",
-        5 => "NC-17",
-        6 => "TV-Y",
-        7 => "TV-Y7",
-        8 => "TV-G",
-        9 => "TV-PG",
-        10 => "TV-14",
-        11 => "TV-MA",
-        _ => return None,
-    })
-}
+//! Age certificates parsed from catalog JSON into ranks and codes.
 
 /// The real GB rank (1 to 5) and US code of a certificates column, each 0 when the country has none that is a rating.
 pub fn cert_codes(certs: Option<&str>) -> (u8, u8) {

@@ -9,8 +9,9 @@ use contract::account::{
 };
 use contract::command::SettingKey;
 use contract::screen::ScreenName;
-use server_accounts::profile::STARTING_AVATARS;
-use server_accounts::{Door, Profile, ProfileId, ProfileKind, ProfileLimitsRow, ProfilePatch};
+use server_accounts::Door;
+use server_domain::profile::STARTING_AVATARS;
+use server_domain::{Profile, ProfileId, ProfileKind, ProfileLimitsRow, ProfilePatch};
 use server_rules::{Tier, Viewer};
 
 use crate::answer::{Body, Keep, send, send_cleared};

@@ -5,7 +5,7 @@
 use async_trait::async_trait;
 use contract::command::{Change, FeedbackEvent, Outcome, SettingKey};
 use contract::{EpisodeRef, Rating, TitleKey, TitleKind};
-use server_accounts::ProfileId;
+use server_domain::ProfileId;
 use sqlx::postgres::{PgPool, PgRow};
 use sqlx::{Postgres, Row as _, Transaction};
 use time::OffsetDateTime;
@@ -964,7 +964,7 @@ impl LibraryStore for PgLibrary {
     }
 
     /// One transaction over every table of this store keyed to the profile. The names come from
-    /// `server_accounts::holdings::HELD`, where each of them is an entry, and the counter row goes
+    /// `server_domain::holdings::HELD`, where each of them is an entry, and the counter row goes
     /// last so a batch that is waiting on it is not left holding a lock on a row that is gone.
     async fn delete_profile(&self, profile: ProfileId) -> Row<()> {
         let mut tx = self.pool.begin().await.map_err(fail)?;

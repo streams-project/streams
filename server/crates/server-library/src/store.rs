@@ -4,7 +4,7 @@
 use async_trait::async_trait;
 use contract::command::{Change, Outcome, SettingKey};
 use contract::{EpisodeRef, TitleKey};
-use server_accounts::ProfileId;
+use server_domain::ProfileId;
 use thiserror::Error;
 
 use crate::model::{

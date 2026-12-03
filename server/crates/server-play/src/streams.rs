@@ -20,7 +20,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use async_trait::async_trait;
-use server_accounts::{AccountId, ProfileId, SessionId};
+use server_domain::{AccountId, ProfileId, SessionId};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -330,7 +330,7 @@ impl StreamStore for PgStreamStore {
 #[cfg(test)]
 mod tests {
     use super::{Claim, MemoryStreamStore, STREAM_STALE_S, StreamKey, StreamStore};
-    use server_accounts::{AccountId, ProfileId, SessionId};
+    use server_domain::{AccountId, ProfileId, SessionId};
 
     fn key(account: AccountId, session: SessionId) -> StreamKey {
         StreamKey {

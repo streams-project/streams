@@ -3320,6 +3320,7 @@ dependencies = [
  "server-accounts",
  "server-api",
  "server-catalog",
+ "server-domain",
  "server-library",
  "server-pages",
  "server-play",
@@ -3344,6 +3345,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "server-domain",
  "sha2",
  "sqlx",
  "thiserror 2.0.21",
@@ -3365,6 +3367,7 @@ dependencies = [
  "serde_json",
  "server-accounts",
  "server-catalog",
+ "server-domain",
  "server-help",
  "server-library",
  "server-pages",
@@ -3395,11 +3398,25 @@ dependencies = [
  "serde",
  "serde_json",
  "server-catalog",
+ "server-domain",
  "sha2",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
  "usearch",
+]
+
+[[package]]
+name = "server-domain"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "hmac",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.21",
+ "uuid",
 ]
 
 [[package]]
@@ -3421,6 +3438,7 @@ dependencies = [
  "serde",
  "serde_json",
  "server-accounts",
+ "server-domain",
  "sqlx",
  "thiserror 2.0.21",
  "time",
@@ -3441,8 +3459,8 @@ dependencies = [
  "rustc-hash",
  "serde",
  "serde_json",
- "server-accounts",
  "server-catalog",
+ "server-domain",
  "server-library",
  "server-rules",
  "sha2",
@@ -3465,6 +3483,7 @@ dependencies = [
  "serde_json",
  "server-accounts",
  "server-catalog",
+ "server-domain",
  "server-library",
  "server-rules",
  "sha2",
@@ -3483,10 +3502,8 @@ dependencies = [
  "contract",
  "serde",
  "serde_json",
- "server-accounts",
- "server-catalog",
+ "server-domain",
  "thiserror 2.0.21",
- "tokio",
  "trybuild",
  "unicode-normalization",
 ]
@@ -4980,6 +4997,7 @@ dependencies = [
  "serde_json",
  "server-accounts",
  "server-catalog",
+ "server-domain",
  "server-library",
  "server-play",
  "sqlx",

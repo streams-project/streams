@@ -132,7 +132,8 @@ mod cert_tests {
 
     #[test]
     fn s69_both_real_certificates_are_kept() {
-        use super::{cert_codes, us_label};
+        use super::cert_codes;
+        use server_domain::catalog::us_label;
         assert_eq!(cert_codes(Some(r#"{"GB":"15","US":"TV-14"}"#)), (4, 10));
         assert_eq!(cert_codes(Some(r#"{"US":"PG-13"}"#)), (0, 3));
         assert_eq!(cert_codes(Some(r#"{"GB":"12A"}"#)), (3, 0));

@@ -27,8 +27,7 @@ pub mod topics;
 pub mod vectors;
 pub mod vibe;
 
-pub use catalog::{CatalogItem, CatalogMap, SharedCatalog, item_key};
-pub use channels::KidsChannels;
+pub use catalog::{CatalogMap, SharedCatalog, item_key};
 pub use dataset::{DataSet, DataSlot, SwapError};
 pub use index::{HnswIndex, IndexStamp};
 pub use manifest::{DataFiles, DataTrust, DatasetManifest, FileEntry, ManifestError, role};

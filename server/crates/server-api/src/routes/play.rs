@@ -192,7 +192,7 @@ pub async fn list_subtitles(
     let set = data(&state)?;
     let viewer = Viewer::of(&watching.scope)?;
     viewer
-        .see(&set, packed(title))
+        .see(set.as_ref(), packed(title))
         .ok_or_else(|| ApiError::refused("title_refused"))?;
     let list = subtitles(&state)?.list(title, episode.as_ref()).await?;
     send(&headers, &list, Keep::Never)
@@ -219,7 +219,7 @@ pub async fn subtitle_file(
     let set = data(&state)?;
     let viewer = Viewer::of(&watching.scope)?;
     viewer
-        .see(&set, packed(title))
+        .see(set.as_ref(), packed(title))
         .ok_or_else(|| ApiError::refused("title_refused"))?;
     let wants_text = headers
         .get(ACCEPT)

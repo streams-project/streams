@@ -4,10 +4,10 @@ use std::sync::Arc;
 
 use contract::client::DeviceClass;
 use contract::screen::{ScreenName, SectionKind};
-use server_catalog::catalog::{CatalogItem, FLAG_NONSCRIPTED};
 use server_catalog::manifest::role;
 use server_catalog::sample::{sample_trust, special, write_composed_sample, write_sample};
 use server_catalog::{DataSet, item_key};
+use server_domain::catalog::{CatalogItem, FLAG_NONSCRIPTED};
 use server_pages::genre_spec::{GenreSpec, SpecFacts, resolve};
 use server_pages::hero::{HeroAsk, hero_keys};
 use server_pages::more_like::more_like_keys;
@@ -220,9 +220,9 @@ fn s72_quality_gates_for_rows_and_for_judged_pages() {
     assert!(!member_quality_for(Some(&stand_up), &niche, &judged));
     // the rest of the gate: an overview of some length, both pictures, and popularity
     for (why, flag) in [
-        ("overview", server_catalog::catalog::FLAG_OVERVIEW),
-        ("poster", server_catalog::catalog::FLAG_POSTER),
-        ("backdrop", server_catalog::catalog::FLAG_BACKDROP),
+        ("overview", server_domain::catalog::FLAG_OVERVIEW),
+        ("poster", server_domain::catalog::FLAG_POSTER),
+        ("backdrop", server_domain::catalog::FLAG_BACKDROP),
     ] {
         let mut broken = good.clone();
         broken.flags &= !flag;
@@ -252,7 +252,7 @@ fn s72_quality_gates_for_rows_and_for_judged_pages() {
 
 #[test]
 fn s73_the_safety_nets_keep_talk_suggestive_and_out_of_season_titles_out_of_the_pool() {
-    use server_catalog::catalog::{FLAG_CHRISTMAS, FLAG_SUGGESTIVE, compute_flags};
+    use server_domain::catalog::{FLAG_CHRISTMAS, FLAG_SUGGESTIVE, compute_flags};
 
     let data = set("nets", false);
     let requests = RequestStore::default();

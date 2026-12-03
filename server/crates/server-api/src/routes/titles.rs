@@ -137,7 +137,7 @@ pub async fn season(
     let set = data(&state)?;
     let visible = reader
         .viewer
-        .see(&set, packed(key))
+        .see(set.as_ref(), packed(key))
         .ok_or_else(|| ApiError::refused("title_refused"))?;
     let (name, facts) = catalogue(&set)
         .filter(|_| key.kind() == TitleKind::Tv)

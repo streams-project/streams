@@ -15,9 +15,10 @@ use std::time::Duration;
 use async_trait::async_trait;
 use axum::http::{Method, StatusCode};
 use common::{call, harness_on};
-use server_accounts::{AccountId, AuthError, AuthService, Identity};
+use server_accounts::{AuthError, AuthService, Identity};
 use server_api::deadline::STORE_DEADLINE_MS;
 use server_api::state::REQUEST_DEADLINE_MS;
+use server_domain::AccountId;
 
 /// A database that is up but never answers: every call parks for ever, which is what a pool
 /// waiting on a host that has gone away does, and is the condition the measurement was taken in.

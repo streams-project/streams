@@ -9,11 +9,11 @@ use contract::finder::{FindOutcome, FindRequest};
 use contract::play::{AgeCard, Attempt, MoreAttempts, PlayRequest};
 use contract::{EpisodeRef, TitleKey, TitleKind};
 use moka::sync::Cache;
-use server_accounts::ProfileScope;
-use server_catalog::catalog::cert_label;
 use server_catalog::manifest::role;
 use server_catalog::seasons::next_episode;
 use server_catalog::{DataSet, item_key};
+use server_domain::ProfileScope;
+use server_domain::catalog::cert_label;
 use server_library::Library;
 use server_rules::Viewer;
 use server_rules::answer::{PlayExtras, SafePlayAnswer};
@@ -399,13 +399,11 @@ mod tests {
     use contract::finder::{FindAnswer, FindOutcome, FoundSource};
     use contract::play::{AttemptKind, PlayRequest};
     use contract::{TitleKey, TitleKind};
-    use server_accounts::limits::DEFAULT_LIMITS;
-    use server_accounts::{
-        AccountId, AccountStore, Door, ManualClock, MemoryStore, NewAccount, ProfileScope,
-        StepUpMethod,
-    };
+    use server_accounts::{Door, MemoryStore, StepUpMethod};
     use server_catalog::sample::{sample_trust, write_sample};
     use server_catalog::{DataSet, DataSlot};
+    use server_domain::limits::DEFAULT_LIMITS;
+    use server_domain::{AccountId, AccountStore, ManualClock, NewAccount, ProfileScope};
     use server_library::{Library, LibraryStore, MemoryLibrary};
     use server_rules::Viewer;
 

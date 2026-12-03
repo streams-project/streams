@@ -2,19 +2,23 @@
 
 use std::sync::Arc;
 
-use crate::auth::AuthService;
-use crate::clock::Clock;
-use crate::error::DoorError;
-use crate::limits::AccountLimits;
-use crate::meter::{Meter, MeterKey};
-use crate::pin::{self, PinCheck, PinOutcome};
-use crate::profile::{
+use server_domain::clock::Clock;
+use server_domain::error::DoorError;
+use server_domain::limits::AccountLimits;
+use server_domain::meter::{Meter, MeterKey};
+use server_domain::pin::{PinCheck, PinOutcome, pin_shape_ok};
+use server_domain::profile::{
     AccountId, NewAccount, Profile, ProfileId, ProfileKind, ProfileLimitsRow, ProfilePatch,
     STARTING_AVATARS, SessionId, avatar_ok, clean_profile_name, starting_profiles,
 };
-use crate::session::{Consent, DeviceSession, IssuedTokens, RefreshOutcome};
-use crate::store::{AccountStore, DeviceCard};
-use crate::token::{TokenHash, hash_token, new_token};
+use server_domain::scope::ProfileScope;
+use server_domain::session::{Consent, DeviceSession, IssuedTokens, RefreshOutcome};
+use server_domain::store::{AccountStore, DeviceCard};
+use server_domain::token::{TokenHash, hash_token};
+
+use crate::auth::AuthService;
+use crate::pin::hash_pin;
+use crate::token::new_token;
 
 /// How a step up was made.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,71 +59,6 @@ impl Member {
     #[must_use]
     pub const fn active_profile(&self) -> Option<ProfileId> {
         self.session.active_profile
-    }
-}
-
-/// Proof that this request acts for one profile of one account. The fields are private and no
-/// function outside the door builds one, so a query that takes a scope can only be reached
-/// through the session row.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ProfileScope {
-    account: AccountId,
-    session: SessionId,
-    profile: ProfileId,
-    kind: ProfileKind,
-    age_limit: String,
-    maturity: String,
-    blocked_names: Vec<String>,
-    consent: Consent,
-}
-
-impl ProfileScope {
-    /// The account.
-    #[must_use]
-    pub const fn account(&self) -> AccountId {
-        self.account
-    }
-
-    /// The session.
-    #[must_use]
-    pub const fn session(&self) -> SessionId {
-        self.session
-    }
-
-    /// The profile.
-    #[must_use]
-    pub const fn profile(&self) -> ProfileId {
-        self.profile
-    }
-
-    /// The kind of profile.
-    #[must_use]
-    pub const fn kind(&self) -> ProfileKind {
-        self.kind
-    }
-
-    /// The age limit word as saved.
-    #[must_use]
-    pub fn age_limit(&self) -> &str {
-        &self.age_limit
-    }
-
-    /// The older coarse level.
-    #[must_use]
-    pub fn maturity(&self) -> &str {
-        &self.maturity
-    }
-
-    /// Names this profile never sees, as typed.
-    #[must_use]
-    pub fn blocked_names(&self) -> &[String] {
-        &self.blocked_names
-    }
-
-    /// Consent of this session.
-    #[must_use]
-    pub const fn consent(&self) -> Consent {
-        self.consent
     }
 }
 
@@ -311,7 +250,8 @@ impl Door {
     /// # Errors
     /// The store's refusal.
     pub async fn create_account(&self, account: &NewAccount) -> Result<(), DoorError> {
-        let profiles = starting_profiles(account, &self.limits);
+        let profiles =
+            starting_profiles(account, [ProfileId::new(), ProfileId::new()], &self.limits);
         self.store.create_account(account, &profiles).await?;
         Ok(())
     }
@@ -381,16 +321,7 @@ impl Door {
             .profile(member.session.account, active)
             .await?
             .ok_or(DoorError::ProfileRequired)?;
-        Ok(ProfileScope {
-            account: profile.account,
-            session: member.session.id,
-            profile: profile.id,
-            kind: profile.kind,
-            age_limit: profile.age_limit,
-            maturity: profile.maturity,
-            blocked_names: profile.blocked_names,
-            consent: member.session.consent,
-        })
+        ProfileScope::mint_for_door(&member.session, profile)
     }
 
     /// Enter a profile: check the PIN on the server, then write the active profile to the
@@ -738,12 +669,10 @@ impl Door {
             .ok_or(DoorError::NotFound)?;
         let event = match pin {
             Some(pin) => {
-                if !pin::pin_shape_ok(pin, &self.limits) {
+                if !pin_shape_ok(pin, &self.limits) {
                     return Err(DoorError::BadValue("pin"));
                 }
-                self.store
-                    .set_pin(profile, Some(pin::hash_pin(pin)))
-                    .await?;
+                self.store.set_pin(profile, Some(hash_pin(pin))).await?;
                 "pin_set"
             }
             None => {

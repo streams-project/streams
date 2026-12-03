@@ -112,7 +112,7 @@ impl EventStore {
     /// Whether a title belongs to the event: it carries one of its keywords, or it is in one of
     /// its languages and genres, for an event with no keywords of its own.
     #[must_use]
-    pub fn title_belongs(&self, id: &str, item: &crate::catalog::CatalogItem) -> bool {
+    pub fn title_belongs(&self, id: &str, item: &server_domain::catalog::CatalogItem) -> bool {
         self.get(id).is_some_and(|e| {
             item.keywords
                 .iter()

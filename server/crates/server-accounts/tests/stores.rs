@@ -6,7 +6,8 @@ mod conformance;
 use std::sync::Arc;
 
 use conformance::{Both, make_account};
-use server_accounts::{AccountId, AccountStore, MemoryStore};
+use server_accounts::MemoryStore;
+use server_domain::{AccountId, AccountStore};
 
 /// A memory store with two accounts, as every body here needs.
 async fn both() -> (Arc<dyn AccountStore>, AccountId, AccountId) {

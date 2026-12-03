@@ -1,6 +1,6 @@
 //! The hero: a session seeded weighted draw from the top quality pool of a page.
 
-use server_catalog::catalog::{CatalogItem, FLAG_SUGGESTIVE};
+use server_domain::catalog::{CatalogItem, FLAG_SUGGESTIVE};
 
 use crate::genre_spec::{GenreSpec, SpecFacts};
 use crate::noise::session_uniform;

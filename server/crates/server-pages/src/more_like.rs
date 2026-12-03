@@ -2,10 +2,10 @@
 //! and rate well. The title page has no other source, and an empty answer hides the section.
 
 use server_catalog::DataSet;
-use server_catalog::catalog::CatalogItem;
 use server_catalog::det::{HashMap, HashSet};
 use server_catalog::people::normalise;
 use server_catalog::vectors::l2_normalize;
+use server_domain::catalog::CatalogItem;
 
 use crate::page::{Tier, eligible};
 

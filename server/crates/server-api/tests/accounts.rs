@@ -1234,7 +1234,7 @@ async fn a_brand_with_no_pictures_answers_an_empty_list() {
 /// own doc comment said "everything held about the account".
 ///
 /// The sections are not a list in the test either: both sides read
-/// `server_accounts::holdings::export_names()`, so a table added to that list with no section
+/// `server_domain::holdings::export_names()`, so a table added to that list with no section
 /// fails here, which is the half of the rule a type cannot carry.
 #[tokio::test]
 async fn s129_s130_the_export_carries_every_table_the_list_names() {
@@ -1286,7 +1286,7 @@ async fn s129_s130_the_export_carries_every_table_the_list_names() {
         .await;
     assert_eq!(export.status, StatusCode::OK, "{}", export.body);
     let body = export.body.as_object().expect("an export body");
-    for name in server_accounts::holdings::export_names() {
+    for name in server_domain::holdings::export_names() {
         assert!(
             body.contains_key(name),
             "the list says {name} is exported and the body has no such section: {:?}",
@@ -1367,7 +1367,7 @@ async fn s55_deleting_a_profile_and_an_account_takes_the_library_with_them() {
         .to_owned();
     let library = server.state.library.clone().expect("the library");
     let put_a_list_entry = |id: &str| {
-        let id = server_accounts::ProfileId::parse(id).expect("a profile id");
+        let id = server_domain::ProfileId::parse(id).expect("a profile id");
         let library = library.clone();
         async move {
             let mut tx = library.store().begin(id).await.expect("a writer");
@@ -1391,7 +1391,7 @@ async fn s55_deleting_a_profile_and_an_account_takes_the_library_with_them() {
     put_a_list_entry(&kept).await;
     put_a_list_entry(&going).await;
     let holds = |id: &str| {
-        let id = server_accounts::ProfileId::parse(id).expect("a profile id");
+        let id = server_domain::ProfileId::parse(id).expect("a profile id");
         let library = library.clone();
         async move {
             !library

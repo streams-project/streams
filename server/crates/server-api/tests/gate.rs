@@ -8,8 +8,9 @@ use common::{Harness, call, get, harness, member};
 use contract::TitleKind;
 use contract::screen::{GateLineKind, ImageRole, ProfileGate};
 use serde_json::json;
-use server_accounts::{AccountId, StepUpMethod};
+use server_accounts::StepUpMethod;
 use server_catalog::sample::{SEASON_COMING_BACK, sample_titles, special};
+use server_domain::AccountId;
 use server_rules::{Tier, Viewer};
 
 const IMAGES: (&str, &str) = ("IMAGE_BASE", "https://images.host.example/t/w780");

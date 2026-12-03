@@ -12,7 +12,7 @@ use contract::error::{ErrorCode, Notice};
 use contract::version::{
     API_VERSION_HEADER, VersionFit, VersionRange, WIRE_MIN, WIRE_VERSION, WireDate,
 };
-use server_accounts::MeterKey;
+use server_domain::MeterKey;
 
 use crate::caller::{address_of, client_class};
 use crate::error::{ApiError, ApiResult, finish_failure};
@@ -125,7 +125,7 @@ fn enter(state: &Shared, request: &Request) -> ApiResult<()> {
             state.clock.now_ms(),
         )
         .map_err(|retry_after_s| {
-            ApiError::from(server_accounts::DoorError::RateLimited { retry_after_s })
+            ApiError::from(server_domain::DoorError::RateLimited { retry_after_s })
         })?;
     check_wire(request.headers())?;
     check_floor(request.headers(), &state.live.values())

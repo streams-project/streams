@@ -1,6 +1,6 @@
 //! Deletion, in one place, walking the one list of what we hold.
 //!
-//! `server_accounts::holdings::HELD` says for every table how deletion reaches it. Three answers
+//! `server_domain::holdings::HELD` says for every table how deletion reaches it. Three answers
 //! exist and all three are answered here:
 //!
 //! * `Removal::Cascade` — the foreign keys carry the row away with `auth.users`. The test beside
@@ -16,7 +16,8 @@
 //! CI runs and nothing in it modelled the cascade, so "deleting a profile removes its library"
 //! was a claim proved against nothing.
 
-use server_accounts::{Member, Profile, ProfileId};
+use server_accounts::Member;
+use server_domain::{Profile, ProfileId};
 
 use crate::deadline;
 use crate::error::{ApiError, ApiResult};

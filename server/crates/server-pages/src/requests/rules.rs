@@ -1,6 +1,6 @@
 //! The fact rules of a request: what a title must carry to be in the row. Every list is "any of"; an empty list or a missing bound asks nothing.
 use serde::Deserialize;
-use server_catalog::catalog::CatalogItem;
+use server_domain::catalog::CatalogItem;
 
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Rules {
@@ -146,7 +146,7 @@ impl Rules {
             && !self
                 .us_ratings_any
                 .iter()
-                .any(|r| server_catalog::catalog::us_label(it.cert_us) == Some(r.as_str()))
+                .any(|r| server_domain::catalog::us_label(it.cert_us) == Some(r.as_str()))
         {
             return false;
         }

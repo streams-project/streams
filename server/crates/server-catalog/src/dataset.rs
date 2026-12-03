@@ -7,12 +7,12 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use anyhow::Result;
 use arc_swap::{ArcSwap, ArcSwapOption};
+use server_domain::catalog::{CatalogItem, KidsChannels, TitleLookup, TitleProfile};
 use thiserror::Error;
 use tracing::{info, warn};
 
 use crate::catalog::{CatalogMap, load_catalog};
 use crate::centroid::CentroidVault;
-use crate::channels::KidsChannels;
 use crate::cluster::ClusterSeeds;
 use crate::det::HashMap;
 use crate::events::EventStore;
@@ -282,6 +282,16 @@ impl DataSet {
     }
 }
 
+impl TitleLookup for DataSet {
+    fn title(&self, key: u32) -> Option<&CatalogItem> {
+        self.catalog.get(&key)
+    }
+
+    fn title_profile(&self, key: u32) -> Option<&TitleProfile> {
+        self.profiles.get(key)
+    }
+}
+
 /// Search reads a full text table. With none its text step would quietly find nothing, so a set
 /// without one is refused at load.
 fn require_text_index(db: &Path) -> Result<(), SwapError> {
@@ -330,7 +340,7 @@ fn load_kids_channels(files: &DataFiles, dropped: &mut Vec<String>) -> KidsChann
         dropped.push(role::KIDS_CHANNELS.to_owned());
         return KidsChannels::default();
     };
-    let channels = KidsChannels::load(path);
+    let channels = crate::channels::load(path);
     if channels.is_empty() {
         dropped.push(role::KIDS_CHANNELS.to_owned());
     }

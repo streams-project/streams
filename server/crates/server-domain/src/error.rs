@@ -1,8 +1,24 @@
-//! What the door can answer. 401, 429 and 503 stay apart.
+//! What the door and store can answer. 401, 429 and 503 stay apart.
 
 use thiserror::Error;
 
-use crate::store::StoreError;
+/// Why a store call failed.
+#[derive(Clone, Copy, Debug, Error, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum StoreError {
+    #[error("the store did not answer")]
+    Unavailable,
+    #[error("no such row")]
+    NotFound,
+    #[error("the profile limit is reached")]
+    LimitReached,
+    #[error("a profile of this account has that name")]
+    NameTaken,
+    #[error("that handle is taken")]
+    HandleTaken,
+    #[error("a rule refused the change: {0}")]
+    Rule(&'static str),
+}
 
 /// Why a call was stopped.
 #[derive(Clone, Debug, Error, PartialEq, Eq)]

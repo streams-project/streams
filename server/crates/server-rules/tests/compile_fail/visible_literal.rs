@@ -1,4 +1,4 @@
-use server_catalog::catalog::CatalogItem;
+use server_domain::catalog::CatalogItem;
 use server_rules::Visible;
 
 fn fake(item: &CatalogItem) -> Visible<'_> {

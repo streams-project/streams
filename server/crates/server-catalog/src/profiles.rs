@@ -1,64 +1,9 @@
-//! Model written profiles of titles: audience, themes, tone, LGBTQ+ presence and content flags.
+//! Model written profiles of titles: loading, parsing, and store lookups.
 use crate::catalog::item_key;
 use crate::det::HashMap;
 use serde_json::Value;
+use server_domain::catalog::{ADULT, FAMILY, KIDS, Lgbtq, TEEN, TitleProfile, TitleProfiles};
 use std::path::Path;
-
-pub const KIDS: u8 = 1;
-pub const FAMILY: u8 = 2;
-pub const TEEN: u8 = 4;
-pub const ADULT: u8 = 8;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Lgbtq {
-    Central,
-    Present,
-    None,
-    Unknown,
-}
-
-#[derive(Debug, Clone)]
-pub struct TitleProfile {
-    /// Bit set of the audiences the model named (KIDS, FAMILY, TEEN, ADULT)
-    pub audience: u8,
-    pub lgbtq: Lgbtq,
-    pub themes: Vec<String>,
-    pub tone: Vec<String>,
-    pub content: Vec<String>,
-}
-
-impl TitleProfile {
-    /// A children's or family title for a limited profile when the title has no age certificate. Measured against the real certificates of 1,525
-    /// popular titles that have one: audience kids or family only (no teen, no adult named) and no heavy content flag gave 303 of 303 correct
-    /// (all U or PG), recall 20 percent. Looser rules let 12 and 15 titles through (precision 0.89), so they are not used.
-    pub fn suits_children(&self) -> bool {
-        self.audience & (KIDS | FAMILY) != 0
-            && self.audience & (TEEN | ADULT) == 0
-            && !self.content.iter().any(|c| {
-                matches!(
-                    c.as_str(),
-                    "violence"
-                        | "sex"
-                        | "nudity"
-                        | "horror"
-                        | "drugs"
-                        | "abuse"
-                        | "suicide"
-                        | "strong language"
-                        | "war"
-                )
-            })
-    }
-
-    /// Suits teenagers: no flag for sex, nudity or abuse, and the model did not name only adults.
-    pub fn suits_teens(&self) -> bool {
-        self.audience != ADULT
-            && !self
-                .content
-                .iter()
-                .any(|c| matches!(c.as_str(), "sex" | "nudity" | "abuse"))
-    }
-}
 
 /// "kids", "family, teen", ["teen", "adult"] ... to the audience bit set. Unknown words are ignored.
 pub fn parse_audience(v: &Value) -> u8 {
@@ -331,6 +276,12 @@ impl ProfileStore {
             .map(|(d, n)| (d, n as f32 / total))
             .collect();
         store
+    }
+}
+
+impl TitleProfiles for ProfileStore {
+    fn get(&self, key: u32) -> Option<&TitleProfile> {
+        Self::get(self, key)
     }
 }
 

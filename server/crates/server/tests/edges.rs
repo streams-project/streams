@@ -6,37 +6,36 @@ use std::path::Path;
 
 /// Each library crate and the local crates it may take.
 const ALLOWED: &[(&str, &[&str])] = &[
-    ("server-accounts", &[]),
-    ("server-catalog", &[]),
-    (
-        "server-rules",
-        &["server-accounts", "server-catalog", "contract"],
-    ),
-    ("server-library", &["server-accounts", "contract"]),
+    ("server-domain", &[]),
+    ("server-accounts", &["server-domain"]),
+    ("server-catalog", &["server-domain"]),
+    ("server-rules", &["server-domain", "contract"]),
+    ("server-library", &["server-domain", "contract"]),
     ("server-help", &["contract"]),
     (
         "server-pages",
         &[
+            "server-domain",
             "server-rules",
             "server-catalog",
             "server-library",
-            "server-accounts",
             "contract",
         ],
     ),
     (
         "server-play",
         &[
+            "server-domain",
             "server-rules",
             "server-catalog",
             "server-library",
-            "server-accounts",
             "contract",
         ],
     ),
     (
         "server-api",
         &[
+            "server-domain",
             "server-accounts",
             "server-catalog",
             "server-rules",
@@ -101,6 +100,7 @@ fn tmk14_the_rules_read_no_setting() {
 fn h26_only_the_binary_reads_the_process_environment() {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     for name in [
+        "server-domain",
         "server-accounts",
         "server-catalog",
         "server-library",
@@ -123,15 +123,10 @@ fn h26_only_the_binary_reads_the_process_environment() {
     }
 }
 
-/// The one file of `server-accounts` that may write a video word, and why.
-///
-/// `holdings.rs` names every table of `server/migrations` exactly once, by the name the table
-/// really has, and two of those tables are called `episode_progress` and `refused_trailers`. A
-/// register of what is held about a person cannot name a table by a word the table does not use:
-/// the person is entitled to be told we keep how far through an episode they were, and its own
-/// test reads the migration files, so a softer word would fail there instead. The exemption is
-/// therefore on the register and on nothing else, and `the_register_only_names_tables_and_says
-/// _what_they_are_for` below holds it to naming and describing rather than to doing video work.
+/// The data register in `server-domain`, which names every table of `server/migrations` exactly
+/// once by its real table name (including `episode_progress` and `refused_trailers`).
+/// `the_register_only_names_tables_and_says_what_they_are_for` below holds it to naming and
+/// describing rather than doing video work.
 const REGISTER: &str = "holdings.rs";
 
 /// The words that belong to the catalogue and not to accounts.
@@ -156,9 +151,6 @@ fn accounts_sources() -> Vec<std::path::PathBuf> {
 #[test]
 fn a_project_that_takes_only_accounts_gets_no_video_word() {
     for path in accounts_sources() {
-        if path.file_name().is_some_and(|name| name == REGISTER) {
-            continue;
-        }
         let text = std::fs::read_to_string(&path)
             .expect("source")
             .to_lowercase();
@@ -168,14 +160,13 @@ fn a_project_that_takes_only_accounts_gets_no_video_word() {
     }
 }
 
-/// The register's exemption, bounded: every video word in it names a table or says what the table
-/// is for. A `fn`, a `match`, an `if` or a call carrying one of these words would be video work
-/// living in the accounts crate, which is what the test above exists to stop, and the exemption
-/// must not become the hole that lets it in.
+/// The register's bound: every video word in it names a table or says what the table is for. A
+/// `fn`, a `match`, an `if` or a call carrying one of these words would be video work living in
+/// the register, which this test exists to stop.
 #[test]
 fn the_register_only_names_tables_and_says_what_they_are_for() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../server-accounts/src")
+        .join("../server-domain/src")
         .join(REGISTER);
     let text = std::fs::read_to_string(&path).expect("the register");
     let mut checked = 0usize;

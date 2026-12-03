@@ -31,9 +31,7 @@ fn limits(state: &AppState) -> Limits {
     let values = state
         .door
         .as_ref()
-        .map_or(server_accounts::limits::DEFAULT_LIMITS, |door| {
-            *door.limits()
-        });
+        .map_or(server_domain::limits::DEFAULT_LIMITS, |door| *door.limits());
     Limits {
         profiles_max: values.profiles_max,
         profile_name_max: values.profile_name_max,

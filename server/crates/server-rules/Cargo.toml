@@ -11,13 +11,10 @@ workspace = true
 [dependencies]
 contract.workspace = true
 serde.workspace = true
-server-accounts.workspace = true
-server-catalog.workspace = true
+server-domain.workspace = true
 thiserror.workspace = true
 unicode-normalization.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
-server-catalog = { workspace = true, features = ["sample"] }
-tokio.workspace = true
 trybuild.workspace = true

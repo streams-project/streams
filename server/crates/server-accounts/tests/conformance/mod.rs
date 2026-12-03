@@ -5,9 +5,10 @@
 
 use std::sync::Arc;
 
-use server_accounts::pin::{PinCheck, PinOutcome};
-use server_accounts::profile::{AVATAR_MAX_CHARS, starting_profiles};
-use server_accounts::{
+use server_domain::limits::DEFAULT_LIMITS;
+use server_domain::pin::{PinCheck, PinOutcome};
+use server_domain::profile::{AVATAR_MAX_CHARS, starting_profiles};
+use server_domain::{
     AccountId, AccountStore, Consent, DeviceCard, DeviceCodeRow, DeviceSession, NewAccount,
     Profile, ProfileId, ProfileKind, ProfilePatch, SessionId, StoreError, hash_token,
 };
@@ -33,7 +34,11 @@ pub async fn make_account(store: &Arc<dyn AccountStore>, id: AccountId, email: &
         first_name: String::from("Ada"),
         last_name: String::from("Lace"),
     };
-    let profiles = starting_profiles(&account, &server_accounts::limits::DEFAULT_LIMITS);
+    let profiles = starting_profiles(
+        &account,
+        [ProfileId::new(), ProfileId::new()],
+        &DEFAULT_LIMITS,
+    );
     store
         .create_account(&account, &profiles)
         .await

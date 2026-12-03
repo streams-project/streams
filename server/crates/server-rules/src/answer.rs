@@ -12,7 +12,7 @@ use contract::screen::{
 };
 use contract::{EpisodeRef, TitleKey, TitleKind};
 use serde::Serialize;
-use server_catalog::catalog::CatalogItem;
+use server_domain::catalog::CatalogItem;
 
 use crate::viewer::Visible;
 

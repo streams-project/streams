@@ -5,18 +5,19 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-
-use crate::clock::{Clock, SystemClock};
-use crate::pin::{self, PinCheck, PinOutcome, PinRow};
-use crate::profile::{
+use server_domain::clock::Clock;
+use server_domain::pin::{self, PinCheck, PinOutcome, PinRow};
+use server_domain::profile::{
     AccountId, NewAccount, Profile, ProfileId, ProfileKind, ProfileLimitsRow, ProfilePatch,
     SessionId, name_key,
 };
-use crate::session::{Consent, DeviceSession};
-use crate::store::{
+use server_domain::session::{Consent, DeviceSession};
+use server_domain::store::{
     AccountNames, AccountStore, DeviceCard, DeviceCodeRow, StoreError, StoreResult,
 };
-use crate::token::TokenHash;
+use server_domain::token::TokenHash;
+
+use crate::clock::SystemClock;
 
 #[derive(Default)]
 struct Rows {
@@ -375,7 +376,7 @@ impl AccountStore for MemoryStore {
             return Ok(PinOutcome::Pass);
         };
         let at = self.clock.now_ms();
-        let (outcome, next) = pin::decide(&row, check);
+        let (outcome, next) = pin::decide(&row, check, crate::pin::verify_pin);
         if let Some(next) = next {
             let locked =
                 next.locked_until_ms != row.locked_until_ms && next.locked_until_ms.is_some();

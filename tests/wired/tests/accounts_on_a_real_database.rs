@@ -11,11 +11,9 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use conformance::{Both, make_account};
-use server_accounts::limits::DEFAULT_LIMITS;
-use server_accounts::{
-    AccountId, AccountStore, AuthError, AuthService, BuiltInAuth, CodePost, Door, DoorError,
-    ManualClock, NewAccount, PgStore, ProfileKind, StepUpMethod,
-};
+use server_accounts::{AuthError, AuthService, BuiltInAuth, CodePost, Door, PgStore, StepUpMethod};
+use server_domain::limits::DEFAULT_LIMITS;
+use server_domain::{AccountId, AccountStore, DoorError, ManualClock, NewAccount, ProfileKind};
 
 async fn door(pool: &sqlx::PgPool) -> (Door, AccountId) {
     let account = NewAccount {

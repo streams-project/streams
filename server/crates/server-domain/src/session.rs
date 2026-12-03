@@ -89,7 +89,7 @@ impl DeviceSession {
     /// The next token for a presented current token. It carries the session id, so any older
     /// token of this session still names it and ends it when shown.
     #[must_use]
-    pub(crate) fn next_for(&self, current: &str) -> String {
+    pub fn next_for(&self, current: &str) -> String {
         format!("{}.{}", self.id, derive_next(current, &self.refresh_salt))
     }
 }

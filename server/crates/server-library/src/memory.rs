@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use contract::command::{Change, Outcome, SettingKey};
 use contract::{EpisodeRef, Rating, TitleKey};
-use server_accounts::ProfileId;
+use server_domain::ProfileId;
 use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
 
 use crate::apply::{progress_change, title_change};

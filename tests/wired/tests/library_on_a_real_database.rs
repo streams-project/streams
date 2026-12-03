@@ -2,7 +2,7 @@
 
 mod database;
 
-use server_accounts::{AccountId, ProfileId};
+use server_domain::{AccountId, ProfileId};
 use server_library::{LibraryStore, LibraryTx, PgLibrary};
 
 #[tokio::test]

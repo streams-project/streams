@@ -1,5 +1,5 @@
 //! Attribute rows: rows defined by a fact of the catalog instead of by a topic group. The titles of each kind are listed once at load, best quality first.
-use crate::catalog::CatalogItem;
+use server_domain::catalog::CatalogItem;
 
 pub struct AttrSpec {
     pub id: &'static str,

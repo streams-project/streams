@@ -3,13 +3,20 @@
 
 use std::collections::HashSet;
 
-use server_accounts::ProfileScope;
-use server_catalog::DataSet;
-use server_catalog::catalog::CatalogItem;
+use server_domain::ProfileScope;
+use server_domain::catalog::{CatalogItem, TitleLookup, TitleProfile, TitleProfiles};
 
 use crate::block::normalise_name;
 use crate::eligibility::eligible;
 use crate::tier::{RuleError, Tier};
+
+struct LookupProfiles<'a, T: TitleLookup + ?Sized>(&'a T);
+
+impl<T: TitleLookup + ?Sized> TitleProfiles for LookupProfiles<'_, T> {
+    fn get(&self, key: u32) -> Option<&TitleProfile> {
+        self.0.title_profile(key)
+    }
+}
 
 /// Proof that a title passed the tier check. Only a [`Viewer`] makes one, and only a viewer of
 /// the same tier can turn it into [`Visible`].
@@ -90,9 +97,9 @@ impl Viewer {
 
     /// The tier check alone, for lists cached per tier.
     #[must_use]
-    pub fn tier_check(&self, data: &DataSet, key: u32) -> Option<TierVisible> {
-        let item = data.catalog.get(&key)?;
-        eligible(self.tier, item, &data.profiles).then_some(TierVisible {
+    pub fn tier_check(&self, data: &(impl TitleLookup + ?Sized), key: u32) -> Option<TierVisible> {
+        let item = data.title(key)?;
+        eligible(self.tier, item, &LookupProfiles(data)).then_some(TierVisible {
             key,
             tier: self.tier,
         })
@@ -102,19 +109,23 @@ impl Viewer {
     #[must_use]
     pub fn visible<'data>(
         &self,
-        data: &'data DataSet,
+        data: &'data (impl TitleLookup + ?Sized),
         proof: TierVisible,
     ) -> Option<Visible<'data>> {
         if proof.tier != self.tier {
             return None;
         }
-        let item = data.catalog.get(&proof.key)?;
+        let item = data.title(proof.key)?;
         (!self.blocks(item)).then_some(Visible { item })
     }
 
     /// Both checks for one title.
     #[must_use]
-    pub fn see<'data>(&self, data: &'data DataSet, key: u32) -> Option<Visible<'data>> {
+    pub fn see<'data>(
+        &self,
+        data: &'data (impl TitleLookup + ?Sized),
+        key: u32,
+    ) -> Option<Visible<'data>> {
         let proof = self.tier_check(data, key)?;
         self.visible(data, proof)
     }

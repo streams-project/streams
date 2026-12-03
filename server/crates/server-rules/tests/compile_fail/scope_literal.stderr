@@ -3,3 +3,9 @@ error[E0599]: no associated function or constant named `default` found for struc
   |
 4 |     let _ = ProfileScope::default();
   |                           ^^^^^^^ associated function or constant not found in `ProfileScope`
+  |
+note: if you're trying to build a new `ProfileScope`, consider using `ProfileScope::mint_for_door` which returns `Result<ProfileScope, DoorError>`
+ --> $WORKSPACE/server/crates/server-domain/src/scope.rs
+  |
+  |     pub fn mint_for_door(session: &DeviceSession, profile: Profile) -> Result<Self, DoorError> {
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

@@ -38,6 +38,7 @@ publish = false
 
 [workspace.dependencies]
 contract = { path = "platform/contract" }
+server-domain = { path = "server/crates/server-domain" }
 server-accounts = { path = "server/crates/server-accounts" }
 server-catalog = { path = "server/crates/server-catalog" }
 server-rules = { path = "server/crates/server-rules" }

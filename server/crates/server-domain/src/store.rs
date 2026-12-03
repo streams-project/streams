@@ -1,32 +1,14 @@
 //! Everything the accounts need from a database. Postgres in production, memory in tests.
 
 use async_trait::async_trait;
-use thiserror::Error;
 
+pub use crate::error::StoreError;
 use crate::pin::{PinCheck, PinOutcome};
 use crate::profile::{
     AccountId, NewAccount, Profile, ProfileId, ProfileLimitsRow, ProfilePatch, SessionId,
 };
 use crate::session::{Consent, DeviceSession};
 use crate::token::TokenHash;
-
-/// Why a store call failed.
-#[derive(Clone, Copy, Debug, Error, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum StoreError {
-    #[error("the store did not answer")]
-    Unavailable,
-    #[error("no such row")]
-    NotFound,
-    #[error("the profile limit is reached")]
-    LimitReached,
-    #[error("a profile of this account has that name")]
-    NameTaken,
-    #[error("that handle is taken")]
-    HandleTaken,
-    #[error("a rule refused the change: {0}")]
-    Rule(&'static str),
-}
 
 /// One device sign in waiting for approval. Only the hash of the device code is kept.
 #[derive(Clone, Debug, PartialEq, Eq)]

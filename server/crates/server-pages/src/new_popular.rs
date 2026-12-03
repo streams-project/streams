@@ -2,10 +2,10 @@
 //! the rules and stays off this screen until the data builder holds it.
 
 use server_catalog::DataSet;
-use server_catalog::catalog::CatalogItem;
 use server_catalog::det::HashSet;
 use server_catalog::fresh::parse_days;
 use server_catalog::quality::chart_ok;
+use server_domain::catalog::CatalogItem;
 
 use crate::page::{Row, RowItem, Tier, eligible, is_childrens_title};
 

@@ -6,11 +6,9 @@ use contract::command::{
     Change, Command, CommandBatch, CommandOp, FeedbackEvent, Outcome, SettingKey,
 };
 use contract::{EpisodeRef, Rating, TitleKey, TitleKind};
-use server_accounts::limits::DEFAULT_LIMITS;
-use server_accounts::{
-    AccountId, AccountStore, Consent, Door, ManualClock, MemoryStore, NewAccount, ProfileScope,
-    StepUpMethod,
-};
+use server_accounts::{Door, MemoryStore, StepUpMethod};
+use server_domain::limits::DEFAULT_LIMITS;
+use server_domain::{AccountId, AccountStore, Consent, ManualClock, NewAccount, ProfileScope};
 use server_library::{Library, LibraryStore, MemoryLibrary, TitleFacts};
 
 struct Facts;

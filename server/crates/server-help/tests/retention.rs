@@ -1,7 +1,7 @@
 //! The retention list of the privacy policy, against the one list of what an account owns.
 //!
 //! The policy's "how long we keep it" section is not written from memory: every bullet names the
-//! tables it accounts for, and this check reads `server-accounts/src/holdings.rs` to prove the two
+//! tables it accounts for, and this check reads `server-domain/src/holdings.rs` to prove the two
 //! agree. A table added to the schema reaches that list (its own test sees to that) and then
 //! fails here until the policy says how long it lives. The file is read as text, the way
 //! `holdings.rs` itself reads the migrations, so no crate edge is added for a check.
@@ -17,7 +17,7 @@ const NAMED: Named<'static> = Named {
 };
 
 fn held() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../server-accounts/src/holdings.rs")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../server-domain/src/holdings.rs")
 }
 
 /// Every table of the inventory with the life it is declared to have.

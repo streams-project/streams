@@ -5,10 +5,11 @@
 //! the chooser shows other titles tomorrow.
 
 use server_catalog::DataSet;
-use server_catalog::catalog::{CatalogItem, FLAG_SUGGESTIVE, item_key};
+use server_catalog::catalog::item_key;
 use server_catalog::det::{HashMap, HashSet};
 use server_catalog::fresh::ymd;
 use server_catalog::seasons::SeasonStart;
+use server_domain::catalog::{CatalogItem, FLAG_SUGGESTIVE};
 
 use crate::hero::is_banner_format;
 use crate::new_popular::top_today;

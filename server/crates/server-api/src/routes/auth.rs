@@ -10,7 +10,8 @@ use contract::account::{
     RecoveryFinish, RecoveryStart, RefreshRequest, SignUp, SignedIn as SignedInWire,
 };
 use server_accounts::flows::{DEVICE_CODE_S, DEVICE_POLL_S};
-use server_accounts::{DevicePollState, Door, IssuedTokens, SignUpAsk, SignedIn};
+use server_accounts::{DevicePollState, Door, SignUpAsk, SignedIn};
+use server_domain::IssuedTokens;
 
 use crate::answer::{Body, Keep, send};
 use crate::caller::{Caller, ClientOrigin};

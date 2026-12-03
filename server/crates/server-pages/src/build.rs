@@ -15,9 +15,9 @@ use contract::screen::{
 };
 use moka::sync::Cache;
 use server_catalog::DataSet;
-use server_catalog::catalog::CatalogItem;
 use server_catalog::det::HashSet;
 use server_catalog::manifest::role;
+use server_domain::catalog::CatalogItem;
 use server_rules::age::{RatingSystem, age_mark};
 use server_rules::answer::{
     DetailExtras, Images, SafeMore, SafeProfileGate, SafeScreen, SafeSection, SafeSuggestions,

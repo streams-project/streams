@@ -1,8 +1,8 @@
 //! Row titles from what is in the row. Candidates run from most to least specific; the page builder takes the first one
 //! not yet used on the page (page.rs `claim_title`) and falls back to the older generic titles in titles.rs.
 
-use server_catalog::catalog::CatalogItem;
 use server_catalog::det::HashMap;
+use server_domain::catalog::CatalogItem;
 
 mod fit;
 mod themes;

@@ -1,4 +1,4 @@
-use crate::catalog::CatalogItem;
+use server_domain::catalog::CatalogItem;
 
 /// Bayesian quality score constants.
 /// CalibratedRating(i) = (pop × vote + C × μ₀) / (pop + C)

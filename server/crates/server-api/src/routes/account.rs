@@ -79,7 +79,7 @@ const PER_PROFILE_MAX: usize = 10_000;
 /// `GET /v1/account/export`: everything held about the account, with no PIN hash.
 ///
 /// The sections are not a list kept here. They are the entries of
-/// `server_accounts::holdings::HELD` marked [`server_accounts::Export::Under`], which is the same
+/// `server_domain::holdings::HELD` marked [`server_domain::Export::Under`], which is the same
 /// list the deletion path and the schema check read, so a table that is held and not exported is
 /// a failing test and not a silent omission. `exported_sections` is checked against that list by
 /// `tests/accounts.rs`.
@@ -148,7 +148,7 @@ pub async fn export(
     for (name, value) in library_sections(&state, &profiles).await? {
         shape.insert(name, value);
     }
-    let missing: Vec<&str> = server_accounts::holdings::export_names()
+    let missing: Vec<&str> = server_domain::holdings::export_names()
         .into_iter()
         .filter(|name| !shape.contains_key(*name))
         .collect();
@@ -168,7 +168,7 @@ fn body_failed() -> ApiError {
 /// The sections that come from the library store, one entry per profile in each.
 async fn library_sections(
     state: &Shared,
-    profiles: &[server_accounts::Profile],
+    profiles: &[server_domain::Profile],
 ) -> ApiResult<Vec<(String, serde_json::Value)>> {
     let mut library_rows = Vec::new();
     let mut progress_rows = Vec::new();

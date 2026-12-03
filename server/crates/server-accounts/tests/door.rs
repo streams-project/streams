@@ -2,10 +2,11 @@
 
 use std::sync::Arc;
 
-use server_accounts::limits::DEFAULT_LIMITS;
-use server_accounts::{
-    AccountId, Consent, Door, DoorError, IssuedTokens, ManualClock, Member, MemoryStore,
-    NewAccount, ProfileId, ProfileKind, ProfileLimitsRow, ProfilePatch, SessionId, StepUpMethod,
+use server_accounts::{Door, Member, MemoryStore, StepUpMethod};
+use server_domain::limits::DEFAULT_LIMITS;
+use server_domain::{
+    AccountId, Consent, DoorError, IssuedTokens, ManualClock, NewAccount, ProfileId, ProfileKind,
+    ProfileLimitsRow, ProfilePatch, SessionId,
 };
 
 struct Bench {

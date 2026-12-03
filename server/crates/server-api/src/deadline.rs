@@ -7,14 +7,14 @@
 //! Why it is here: with Postgres down, `POST /v1/auth/password` answered `deadline_exceeded`
 //! after 15.003 s and `POST /v1/auth/signup` after 15.017 s, both the request deadline to the
 //! millisecond (measured 2026-11-11). The answer this crate already has for a store that is not
-//! there - [`server_accounts::DoorError::Unavailable`], which `error.rs` turns into "busy, try
+//! there - [`server_domain::DoorError::Unavailable`], which `error.rs` turns into "busy, try
 //! again in 5 s" - was never reached, because the call did not fail, it waited. The deadline
 //! below is what turns that wait into that failure.
 
 use std::future::Future;
 use std::time::Duration;
 
-use server_accounts::DoorError;
+use server_domain::DoorError;
 
 use crate::error::{ApiError, ApiResult};
 

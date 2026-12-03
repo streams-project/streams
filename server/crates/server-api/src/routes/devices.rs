@@ -9,7 +9,8 @@ use contract::account::{
 };
 use contract::client::DeviceClass;
 use serde::Deserialize;
-use server_accounts::{Consent, Door, SessionId};
+use server_accounts::Door;
+use server_domain::{Consent, SessionId};
 
 use crate::answer::{Body, Keep, send};
 use crate::caller::Caller;
@@ -29,7 +30,7 @@ fn door(state: &Shared) -> ApiResult<&Door> {
 /// One device as the account reads it. The class is `Unknown` until the card is read, which the
 /// device list does not do; [`session_view_with_card`] is the view that knows it.
 #[must_use]
-pub fn session_view(session: &server_accounts::DeviceSession, current: SessionId) -> DeviceSession {
+pub fn session_view(session: &server_domain::DeviceSession, current: SessionId) -> DeviceSession {
     DeviceSession {
         id: session.id.to_string(),
         name: session.device_name.clone(),
@@ -43,7 +44,7 @@ pub fn session_view(session: &server_accounts::DeviceSession, current: SessionId
 /// card this build cannot read leaves the class `Unknown`, which is what it meant before.
 #[must_use]
 pub fn session_view_with_card(
-    session: &server_accounts::DeviceSession,
+    session: &server_domain::DeviceSession,
     current: SessionId,
     card: Option<&serde_json::Value>,
 ) -> DeviceSession {

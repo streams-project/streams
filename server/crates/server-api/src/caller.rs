@@ -4,7 +4,8 @@ use axum::extract::FromRequestParts;
 use axum::http::HeaderMap;
 use axum::http::request::Parts;
 use contract::client::DeviceClass;
-use server_accounts::{Door, Member, ProfileScope};
+use server_accounts::{Door, Member};
+use server_domain::ProfileScope;
 use server_rules::Viewer;
 
 use crate::deadline;
@@ -109,7 +110,7 @@ impl FromRequestParts<Shared> for Caller {
 
     async fn from_request_parts(parts: &mut Parts, state: &Shared) -> ApiResult<Self> {
         let door = door(state)?;
-        let token = bearer(&parts.headers).ok_or(server_accounts::DoorError::Unauthorized)?;
+        let token = bearer(&parts.headers).ok_or(server_domain::DoorError::Unauthorized)?;
         Ok(Self(deadline::store(door.member(token)).await?))
     }
 }

@@ -1,7 +1,7 @@
 //! Genre pages: turn what a client sends for `genre` into a rule over catalogue items.
 
-use server_catalog::catalog::CatalogItem;
 use server_catalog::events::EventStore;
+use server_domain::catalog::CatalogItem;
 
 /// What a rule reads besides the title.
 #[derive(Clone, Copy, Debug)]

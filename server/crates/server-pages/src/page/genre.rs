@@ -549,7 +549,7 @@ impl<'a> PageContext<'a> {
             // concrete names from the catalog's own keywords come first; then the theme most of the row's titles share (from their profiles, when at
             // least half of them have one and half of those carry it); then the older generic names
             let mut candidates = crate::row_label::candidates(&row_catalog);
-            let row_profiles: Vec<&server_catalog::profiles::TitleProfile> = rows[row_idx]
+            let row_profiles: Vec<&server_domain::catalog::TitleProfile> = rows[row_idx]
                 .items
                 .iter()
                 .filter_map(|i| self.profiles.get(i.id))

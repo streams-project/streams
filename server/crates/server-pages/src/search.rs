@@ -3,10 +3,10 @@
 
 use rusqlite::{Connection, OpenFlags};
 use server_catalog::DataSet;
-use server_catalog::catalog::CatalogItem;
 use server_catalog::det::HashSet;
 use server_catalog::manifest::role;
 use server_catalog::people::{normalise, within_edits};
+use server_domain::catalog::CatalogItem;
 
 use crate::page::{Tier, eligible};
 

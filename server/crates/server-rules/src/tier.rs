@@ -1,6 +1,6 @@
 //! The age tier of a profile.
 
-use server_accounts::{Profile, ProfileKind, ProfileScope};
+use server_domain::{Profile, ProfileKind, ProfileScope};
 use thiserror::Error;
 
 /// A tier, narrowest first.
@@ -123,7 +123,7 @@ impl Tier {
 
 #[cfg(test)]
 mod tests {
-    use server_accounts::{AccountId, Profile, ProfileId, ProfileKind};
+    use server_domain::{AccountId, Profile, ProfileId, ProfileKind};
 
     use super::Tier;
 

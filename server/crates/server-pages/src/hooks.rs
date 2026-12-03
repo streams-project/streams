@@ -3,7 +3,8 @@
 //! suits. Every line carries a translation key with its arguments and the English text as a fallback. The choice rotates with the session and every six hours.
 use crate::page::entry_noise;
 use serde_json::{Value, json};
-use server_catalog::catalog::{Catalog, CatalogItem};
+use server_catalog::catalog::Catalog;
+use server_domain::catalog::CatalogItem;
 
 pub struct HookEnv<'a> {
     pub catalog: &'a Catalog,

@@ -80,7 +80,7 @@ pub async fn changes(
         deadline::store(library(&state)?.changes(scope.profile(), query.cursor.as_deref())).await?;
     let set = data(&state)?;
     let viewer = Viewer::of(scope)?;
-    let keep = |title: &TitleKey| viewer.see(&set, packed(*title)).is_some();
+    let keep = |title: &TitleKey| viewer.see(set.as_ref(), packed(*title)).is_some();
     send_cleared(&headers, &SafeChanges::new(found, keep), Keep::Never)
 }
 

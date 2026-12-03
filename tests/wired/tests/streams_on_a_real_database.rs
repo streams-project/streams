@@ -8,7 +8,7 @@ mod database;
 
 use std::sync::Arc;
 
-use server_accounts::{AccountId, ProfileId, SessionId};
+use server_domain::{AccountId, ProfileId, SessionId};
 use server_play::{Claim, PgStreamStore, StreamKey, StreamStore};
 use sqlx::PgPool;
 use uuid::Uuid;

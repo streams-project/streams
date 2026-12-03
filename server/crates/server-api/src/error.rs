@@ -3,7 +3,7 @@
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use contract::error::{ErrorBody, ErrorCode, Notice};
-use server_accounts::DoorError;
+use server_domain::DoorError;
 use server_library::LibraryError;
 use server_pages::PageError;
 use server_play::PlayError;

@@ -21,6 +21,12 @@ macro_rules! id_type {
                 Self(Uuid::new_v4())
             }
 
+            /// Wrap an existing UUID.
+            #[must_use]
+            pub const fn from_uuid(id: Uuid) -> Self {
+                Self(id)
+            }
+
             /// Read an id from text.
             ///
             /// # Errors
@@ -187,10 +193,15 @@ pub fn main_profile_name(first_name: &str, email: &str, limits: &AccountLimits) 
 
 /// The two profiles of a new account: main named from the person, then Kids.
 #[must_use]
-pub fn starting_profiles(account: &NewAccount, limits: &AccountLimits) -> [Profile; 2] {
+pub fn starting_profiles(
+    account: &NewAccount,
+    ids: [ProfileId; 2],
+    limits: &AccountLimits,
+) -> [Profile; 2] {
+    let [main_id, kids_id] = ids;
     [
         Profile {
-            id: ProfileId::new(),
+            id: main_id,
             account: account.id,
             name: main_profile_name(&account.first_name, &account.email, limits),
             avatar: String::from(STARTING_AVATARS[0]),
@@ -204,7 +215,7 @@ pub fn starting_profiles(account: &NewAccount, limits: &AccountLimits) -> [Profi
             blocked_names: Vec::new(),
         },
         Profile {
-            id: ProfileId::new(),
+            id: kids_id,
             account: account.id,
             name: String::from("Kids"),
             avatar: String::from(STARTING_AVATARS[1]),
@@ -265,12 +276,16 @@ mod tests {
     #[test]
     fn s123_a_new_account_gets_main_and_kids() {
         let account = NewAccount {
-            id: AccountId::new(),
+            id: AccountId::from_uuid(Uuid::from_u128(1)),
             email: "a@b.test".into(),
             first_name: "Ada".into(),
             last_name: "L".into(),
         };
-        let [main, kids] = starting_profiles(&account, &DEFAULT_LIMITS);
+        let main_id = ProfileId::from_uuid(Uuid::from_u128(2));
+        let kids_id = ProfileId::from_uuid(Uuid::from_u128(3));
+        let [main, kids] = starting_profiles(&account, [main_id, kids_id], &DEFAULT_LIMITS);
+        assert_eq!(main.id, main_id);
+        assert_eq!(kids.id, kids_id);
         assert!(main.is_main && !main.auto_kids && main.kind == ProfileKind::Adult);
         assert!(kids.auto_kids && !kids.is_main && kids.kind == ProfileKind::Kids);
         assert_eq!(

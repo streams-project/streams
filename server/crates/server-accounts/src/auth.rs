@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use async_trait::async_trait;
 use thiserror::Error;
 
-use crate::profile::AccountId;
+use server_domain::AccountId;
 
 /// A person the auth service knows.
 #[derive(Clone, Debug, PartialEq, Eq)]

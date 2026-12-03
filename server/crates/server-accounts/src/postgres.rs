@@ -3,20 +3,19 @@
 //! `tests/wired/tests/accounts_on_a_real_database.rs` run these queries on a real database.
 
 use async_trait::async_trait;
-use sqlx::postgres::{PgPool, PgRow};
-use sqlx::{Row, Transaction};
-use time::OffsetDateTime;
-
-use crate::pin::{self, PinCheck, PinOutcome, PinRow};
-use crate::profile::{
+use server_domain::pin::{self, PinCheck, PinOutcome, PinRow};
+use server_domain::profile::{
     AccountId, NewAccount, Profile, ProfileId, ProfileKind, ProfileLimitsRow, ProfilePatch,
     SessionId,
 };
-use crate::session::{Consent, DeviceSession};
-use crate::store::{
+use server_domain::session::{Consent, DeviceSession};
+use server_domain::store::{
     AccountNames, AccountStore, DeviceCard, DeviceCodeRow, StoreError, StoreResult,
 };
-use crate::token::TokenHash;
+use server_domain::token::TokenHash;
+use sqlx::postgres::{PgPool, PgRow};
+use sqlx::{Row, Transaction};
+use time::OffsetDateTime;
 
 /// Accounts on one pool.
 #[derive(Clone, Debug)]
@@ -485,7 +484,7 @@ impl AccountStore for PgStore {
                 .map_err(fail)?
                 .map(to_ms),
         };
-        let (outcome, next) = pin::decide(&current, check);
+        let (outcome, next) = pin::decide(&current, check, crate::pin::verify_pin);
         if let Some(next) = next {
             sqlx::query(
                 "update profile_pins set failed_attempts = $2, lock_count = $3, locked_until = $4 \
