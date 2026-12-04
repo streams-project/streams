@@ -16,7 +16,7 @@ pub async fn perform(
     method: HttpMethod,
     path: String,
     headers: BTreeMap<String, String>,
-    body: Option<String>,
+    body: Option<Body>,
     deadline_ms: u32,
     to: BodyTarget,
 ) {
@@ -24,7 +24,7 @@ pub async fn perform(
     let result = send(method, &path, &headers, body, deadline_ms).await;
     let event = match result {
         Err(reason) => {
-            hand_reply(&id, 0, String::new());
+            hand_reply(&id, 0, Vec::new());
             EventBody::HttpFailed { reason }
         }
         Ok((status, etag, text)) => {
@@ -45,7 +45,7 @@ pub async fn perform(
             EventBody::HttpDone {
                 status,
                 headers,
-                body: (!to_screen && !text.is_empty()).then(|| Body::from(text)),
+                body: (!to_screen && !text.is_empty()).then_some(Body(text)),
             }
         }
     };
@@ -94,9 +94,9 @@ async fn send(
     method: HttpMethod,
     path: &str,
     headers: &BTreeMap<String, String>,
-    body: Option<String>,
+    body: Option<Body>,
     deadline_ms: u32,
-) -> Result<(u32, Option<String>, String), NoAnswerReason> {
+) -> Result<(u32, Option<String>, Vec<u8>), NoAnswerReason> {
     let abort = AbortController::new().map_err(|_| NoAnswerReason::Offline)?;
     let init = RequestInit::new();
     init.set_method(method_word(method));
@@ -105,9 +105,9 @@ async fn send(
     for (name, value) in headers {
         let _ = list.set(name, value);
     }
+    // The media type is the core's, in `headers`: this app's handle sends protobuf.
     if let Some(body) = body {
-        let _ = list.set("content-type", "application/json");
-        init.set_body(&body.into());
+        init.set_body(&js_sys::Uint8Array::from(body.as_bytes()).into());
     }
     init.set_headers(&list);
     let _deadline = Deadline::stops(deadline_ms, &abort);
@@ -118,11 +118,12 @@ async fn send(
         .map_err(|_| NoAnswerReason::Offline)?;
     let status = u32::from(response.status());
     let etag = response.headers().get("etag").ok().flatten();
-    let reading = response.text().map_err(|_| NoAnswerReason::Offline)?;
-    let text = JsFuture::from(reading)
+    let reading = response
+        .array_buffer()
+        .map_err(|_| NoAnswerReason::Offline)?;
+    let buffer = JsFuture::from(reading)
         .await
-        .map_err(|_| NoAnswerReason::Timeout)?
-        .as_string()
-        .unwrap_or_default();
-    Ok((status, etag, text))
+        .map_err(|_| NoAnswerReason::Timeout)?;
+    let bytes = js_sys::Uint8Array::new(&buffer).to_vec();
+    Ok((status, etag, bytes))
 }

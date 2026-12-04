@@ -68,10 +68,9 @@ impl Network for HttpNetwork {
             for (name, value) in &headers {
                 request = request.header(name, value);
             }
+            // The media type is the core's, in `headers`: this host's handle sends protobuf.
             if let Some(body) = body {
-                request = request
-                    .header("content-type", "application/json")
-                    .body(body);
+                request = request.body(body);
             }
             let answer = match request.send().await {
                 Err(error) => Answer::NoReply {
@@ -84,8 +83,12 @@ impl Network for HttpNetwork {
                         .get(ETAG)
                         .and_then(|value| value.to_str().ok())
                         .map(str::to_owned);
-                    match reply.text().await {
-                        Ok(text) => Answer::Reply { status, etag, text },
+                    match reply.bytes().await {
+                        Ok(body) => Answer::Reply {
+                            status,
+                            etag,
+                            body: body.to_vec(),
+                        },
                         // The status reached this host and the body did not, which is not an
                         // answer: half an answer read as one would be kept as a page.
                         Err(error) => Answer::NoReply {

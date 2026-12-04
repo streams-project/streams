@@ -307,7 +307,7 @@ pub fn Watch() -> impl IntoView {
                 if !(200..300).contains(&status) || caption_edited.get_untracked() {
                     return;
                 }
-                if let Ok(settings) = serde_json::from_str::<ProfileSettings>(&text) {
+                if let Some(settings) = host::read::<ProfileSettings>(&text) {
                     caption_style.set(CaptionStyle::from_map(&settings.subtitle_style));
                 }
             },

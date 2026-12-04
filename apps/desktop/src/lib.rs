@@ -22,7 +22,7 @@ pub mod surfaces;
 
 pub use adapters::{FileSecrets, FileStore, HttpNetwork, NoPlayer};
 pub use host::{
-    APP, DEPLOYMENT_FILE, DeploymentError, Host, Opening, Ports, Reply, Settings, Turn,
+    APP, DEPLOYMENT_FILE, DeploymentError, Host, Opening, Ports, Reply, Settings, Turn, WIRE,
     server_from_deployment,
 };
 pub use ports::{Answer, Call, Done, Network, Player, Secrets, Store};

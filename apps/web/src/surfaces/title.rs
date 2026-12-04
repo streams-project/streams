@@ -53,7 +53,7 @@ fn play_first(title: TitleKey, season: u32) {
     host::ask(HttpMethod::Get, &path, None, move |status, text| {
         let first = (200..300)
             .contains(&status)
-            .then(|| serde_json::from_str::<Season>(&text).ok())
+            .then(|| host::read::<Season>(&text))
             .flatten()
             .and_then(|read| read.episodes.first().map(|episode| episode.number))
             .unwrap_or(1);
@@ -133,7 +133,7 @@ fn Episodes(title: TitleKey, seasons: Vec<u32>) -> impl IntoView {
         let path = format!("/v1/titles/{kind}/{id}/seasons/{number}");
         host::ask(HttpMethod::Get, &path, None, move |status, text| {
             if (200..300).contains(&status) {
-                season.set(serde_json::from_str(&text).ok());
+                season.set(host::read(&text));
             }
         });
     });

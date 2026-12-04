@@ -38,7 +38,7 @@ use contract::hello::{Hello, Strings};
 use contract::play::{TimeWindow, WindowKind};
 use contract::screen::{Nav, NavItem, Screen, ScreenName};
 
-use crate::host::Turn;
+use crate::host::{Turn, WIRE};
 pub use scene::{Corner, Ink, Letters, Mark, Part, Rect, Touch};
 use scene::{Field, Scene};
 pub use sizes::Window;
@@ -205,18 +205,18 @@ impl Surface {
             self.view(view);
         }
         for page in &turn.pages {
-            if let Ok(screen) = serde_json::from_slice::<Screen>(page.body.as_bytes()) {
+            if let Some(screen) = WIRE.read::<Screen>(page.body.as_bytes()) {
                 self.screen = Some(screen);
                 self.down = 0.0;
                 self.paged.clear();
-            } else if let Ok(nav) = serde_json::from_slice::<Nav>(page.body.as_bytes()) {
+            } else if let Some(nav) = WIRE.read::<Nav>(page.body.as_bytes()) {
                 self.nav = nav.items;
             }
         }
         for reply in &turn.replies {
             if reply.request == WORDS
                 && (200..300).contains(&reply.status)
-                && let Ok(strings) = serde_json::from_str::<Strings>(&reply.body)
+                && let Some(strings) = WIRE.read::<Strings>(&reply.body)
             {
                 self.words = strings.texts;
             }
@@ -459,6 +459,12 @@ pub mod reading {
     use std::collections::BTreeMap;
     use std::path::{Path, PathBuf};
 
+    /// A value written as JSON in a test, as the bytes the host's wire carries it in.
+    pub fn on_the_wire<T: core_rules::wire::Wired>(json: &str) -> Vec<u8> {
+        let value: T = serde_json::from_str(json).expect("the test's value reads");
+        crate::host::WIRE.write(&value).expect("written").0
+    }
+
     /// The repository, found by walking up: a test's working folder is not promised.
     pub fn repo_root() -> PathBuf {
         let mut here: Option<&Path> = Some(Path::new(env!("CARGO_MANIFEST_DIR")));
@@ -592,6 +598,7 @@ pub mod reading {
 
 #[cfg(test)]
 mod tests {
+    use super::reading::on_the_wire;
     use super::reading::{english, source};
     use super::{Ask, Face, Field, Surface, Window};
     use crate::host::{Reply, Turn};
@@ -721,7 +728,10 @@ mod tests {
         turn.replies.push(Reply {
             request: id,
             status: 200,
-            body: r#"{"lang":"fr","dir":"ltr","texts":{"door.sign_in":"Se connecter"}}"#.to_owned(),
+            // Answers arrive on the host's wire.
+            body: on_the_wire::<contract::hello::Strings>(
+                r#"{"lang":"fr","dir":"ltr","texts":{"door.sign_in":"Se connecter"}}"#,
+            ),
         });
         surface.apply(&turn);
         assert_eq!(surface.text("door.sign_in"), "Se connecter");

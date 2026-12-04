@@ -12,10 +12,9 @@
 //! read yet.
 
 use contract::core_msg::HttpMethod;
-use contract::notification::{NoticeItem, NoticeKind, Notifications};
+use contract::notification::{NoticeItem, NoticeKind, NotificationRead, Notifications};
 use contract::screen::ImageRole;
 use leptos::prelude::*;
-use serde_json::json;
 
 use super::words::{filled, in_digits};
 use super::{image, label_text, maybe_text, title_address};
@@ -77,7 +76,7 @@ pub fn Notices() -> impl IntoView {
         host::ask(HttpMethod::Get, &path, None, move |status, text| {
             let feed = (200..300)
                 .contains(&status)
-                .then(|| serde_json::from_str::<Notifications>(&text).ok())
+                .then(|| host::read::<Notifications>(&text))
                 .flatten();
             // A part that does not arrive stops this page: asking the same cursor again would be a
             // loop against a server that has already said no (`Paging.kt:93-95`).
@@ -141,11 +140,13 @@ pub fn Notices() -> impl IntoView {
 
     let open = move |item: &NoticeItem| {
         if item.unread {
-            let body = json!({ "up_to": item.id }).to_string();
+            let body = host::write(&NotificationRead {
+                up_to: item.id.clone(),
+            });
             host::ask(
                 HttpMethod::Post,
                 "/v1/notifications/read",
-                Some(body),
+                body,
                 move |_, _| host::count_notices(shared),
             );
             let id = item.id.clone();

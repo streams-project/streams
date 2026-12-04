@@ -6,12 +6,11 @@
 //! beside it and the control takes the nearest key the server really has. Nothing here invents
 //! English, and nothing here is silent.
 
-use contract::account::Profile;
+use contract::account::{DeviceDecision, Profile, SignUp};
 use contract::address;
 use contract::core_msg::{Action, HttpMethod};
 use contract::error::ErrorBody;
 use leptos::prelude::*;
-use serde_json::json;
 
 use super::{brand_name, label_text, maybe_text};
 use crate::host;
@@ -222,13 +221,16 @@ fn Join() -> impl IntoView {
         trouble.set(None);
         let (address, secret) = (email.get(), password.get());
         let (first, last) = name_parts(&name.get());
-        let body = json!({
-            "email": address, "password": secret, "first_name": first, "last_name": last,
+        let body = host::write(&SignUp {
+            email: address.clone(),
+            password: secret.clone(),
+            first_name: first,
+            last_name: last,
         });
         host::ask(
             HttpMethod::Post,
             "/v1/auth/signup",
-            Some(body.to_string()),
+            body,
             move |status, _| {
                 if (200..300).contains(&status) {
                     host::act(Action::SignIn {
@@ -268,12 +270,12 @@ fn plain_code(text: &str) -> String {
 }
 
 /// The label for an answer that is not a yes.
-fn refused_label(status: u32, body: &str) -> String {
+fn refused_label(status: u32, body: &[u8]) -> String {
     match status {
         0 => "problem-offline".to_owned(),
         404 => "error.code".to_owned(),
-        _ => serde_json::from_str::<ErrorBody>(body)
-            .map_or_else(|_| "problem-failed".to_owned(), |error| error.label),
+        _ => host::read::<ErrorBody>(body)
+            .map_or_else(|| "problem-failed".to_owned(), |error| error.label),
     }
 }
 
@@ -316,11 +318,13 @@ pub fn Activate() -> impl IntoView {
         }
         sending.set(true);
         trouble.set(None);
-        let body = json!({ "user_code": user_code }).to_string();
+        let body = host::write(&DeviceDecision {
+            user_code: user_code.clone(),
+        });
         host::ask(
             HttpMethod::Post,
             path,
-            Some(body),
+            body,
             move |status, text| match status {
                 200..300 => answered.set(Some(when_done)),
                 // No token went out, and the core is on its way to sign in with this address
@@ -469,14 +473,25 @@ mod tests {
 
     #[test]
     fn a_refusal_names_what_a_person_can_do() {
-        assert_eq!(refused_label(0, ""), "problem-offline");
-        assert_eq!(refused_label(404, ""), "error.code");
-        let decided = r#"{"code":"refused","label":"error.device_decided","build":""}"#;
-        assert_eq!(refused_label(403, decided), "error.device_decided");
-        let busy =
-            r#"{"code":"rate_limited","label":"error.rate_limited","build":"","retry_after_s":60}"#;
-        assert_eq!(refused_label(429, busy), "error.rate_limited");
-        assert_eq!(refused_label(500, "not json"), "problem-failed");
+        // Refusals arrive on this app's wire, so each is written there first.
+        let on_the_wire = |json: &str| {
+            let refusal: contract::error::ErrorBody =
+                serde_json::from_str(json).expect("a refusal");
+            crate::host::write(&refusal).expect("written").0
+        };
+        assert_eq!(refused_label(0, b""), "problem-offline");
+        assert_eq!(refused_label(404, b""), "error.code");
+        let decided =
+            on_the_wire(r#"{"code":"refused","label":"error.device_decided","build":""}"#);
+        assert_eq!(refused_label(403, &decided), "error.device_decided");
+        let busy = on_the_wire(
+            r#"{"code":"rate_limited","label":"error.rate_limited","build":"","retry_after_s":60}"#,
+        );
+        assert_eq!(refused_label(429, &busy), "error.rate_limited");
+        assert_eq!(
+            refused_label(500, b"\xff\xff not a refusal"),
+            "problem-failed"
+        );
     }
 
     /// Every label a refusal can name is one the strings file carries, so a refused sign in always
@@ -485,9 +500,9 @@ mod tests {
     fn every_label_a_refusal_names_is_in_the_strings_file() {
         let book = english();
         for label in [
-            refused_label(0, ""),
-            refused_label(404, ""),
-            refused_label(500, "not json"),
+            refused_label(0, b""),
+            refused_label(404, b""),
+            refused_label(500, b"not a refusal"),
         ] {
             assert!(book.contains_key(&label), "strings/en.json has no {label}");
         }

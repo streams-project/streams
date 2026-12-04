@@ -25,10 +25,13 @@ fn folder(name: &str) -> PathBuf {
 fn a_secret_goes_in_comes_back_and_goes() {
     let secrets = FileSecrets::new(folder("secrets-round-trip"));
     assert_eq!(secrets.get("session"), None);
-    assert!(secrets.put("session", r#"{"kept":true}"#));
-    assert_eq!(secrets.get("session").as_deref(), Some(r#"{"kept":true}"#));
-    assert!(secrets.put("session", "second"));
-    assert_eq!(secrets.get("session").as_deref(), Some("second"));
+    assert!(secrets.put("session", br#"{"kept":true}"#));
+    assert_eq!(
+        secrets.get("session").as_deref(),
+        Some(&br#"{"kept":true}"#[..])
+    );
+    assert!(secrets.put("session", b"second"));
+    assert_eq!(secrets.get("session").as_deref(), Some(&b"second"[..]));
     secrets.delete("session");
     assert_eq!(secrets.get("session"), None);
     // Deleting what is not there is not a fault: the core drops a secret it never wrote.
@@ -42,7 +45,7 @@ fn a_secret_file_is_the_owners_alone() {
 
     let at = folder("secrets-rights");
     let secrets = FileSecrets::new(&at);
-    assert!(secrets.put("device", "key"));
+    assert!(secrets.put("device", b"key"));
     let only = std::fs::read_dir(&at)
         .expect("the folder")
         .filter_map(Result::ok)
@@ -59,7 +62,7 @@ fn a_refused_folder_is_said_to_be_refused_rather_than_pretended() {
     let blocked = at.join("wall");
     std::fs::write(&blocked, "").expect("a file in the way");
     let secrets = FileSecrets::new(blocked.join("secrets"));
-    assert!(!secrets.put("session", "token"));
+    assert!(!secrets.put("session", b"token"));
     assert_eq!(secrets.get("session"), None);
 }
 
@@ -73,7 +76,7 @@ fn the_store_lists_the_layers_own_keys_in_order_and_nothing_else() {
         "index",
         "c/0000000000000001",
     ] {
-        assert!(store.put(key, key), "{key} was refused");
+        assert!(store.put(key, key.as_bytes()), "{key} was refused");
     }
     // A file this host did not write, which must never come back as a key.
     std::fs::write(at.join("notes.txt"), "stray").expect("a stray file");
@@ -85,7 +88,7 @@ fn the_store_lists_the_layers_own_keys_in_order_and_nothing_else() {
         ]
     );
     assert_eq!(store.keys("index"), vec![String::from("index")]);
-    assert_eq!(store.get("index").as_deref(), Some("index"));
+    assert_eq!(store.get("index").as_deref(), Some(&b"index"[..]));
     store.delete("index");
     assert_eq!(store.get("index"), None);
     assert!(store.keys("").contains(&String::from("c/0000000000000001")));
@@ -147,10 +150,10 @@ fn a_real_answer_brings_back_its_status_its_etag_and_its_body() {
     let (_runtime, port) = network();
     let at = once("HTTP/1.1 200 OK\r\nContent-Length: 13\r\nETag: \"w-7\"\r\n\r\n{\"screen\":1}\n");
     match ask(&port, format!("{at}/v1/screens/home"), 5_000) {
-        Answer::Reply { status, etag, text } => {
+        Answer::Reply { status, etag, body } => {
             assert_eq!(status, 200);
             assert_eq!(etag.as_deref(), Some("\"w-7\""));
-            assert_eq!(text, "{\"screen\":1}\n");
+            assert_eq!(body, b"{\"screen\":1}\n");
         }
         Answer::NoReply { reason } => panic!("no answer came: {reason:?}"),
     }
@@ -161,9 +164,9 @@ fn an_error_status_is_an_answer_too() {
     let (_runtime, port) = network();
     let at = once("HTTP/1.1 503 Service Unavailable\r\nContent-Length: 2\r\n\r\n{}");
     match ask(&port, format!("{at}/v1/hello"), 5_000) {
-        Answer::Reply { status, text, .. } => {
+        Answer::Reply { status, body, .. } => {
             assert_eq!(status, 503);
-            assert_eq!(text, "{}");
+            assert_eq!(body, b"{}");
         }
         Answer::NoReply { reason } => panic!("no answer came: {reason:?}"),
     }
@@ -222,4 +225,14 @@ fn no_film_plays_and_a_command_to_a_host_with_no_driver_goes_nowhere_quietly() {
     ] {
         player.command(command);
     }
+}
+
+/// A value an earlier build kept as text reads back as its bytes, and bytes that are no text are
+/// kept whole: the protobuf session is bytes (decision 82).
+#[test]
+fn bytes_that_are_no_text_are_kept_whole() {
+    let secrets = FileSecrets::new(folder("secrets-bytes"));
+    let bytes = [0x0a, 0x02, b'r', b't', 0xff, 0x00];
+    assert!(secrets.put("session.pb", &bytes));
+    assert_eq!(secrets.get("session.pb").as_deref(), Some(&bytes[..]));
 }

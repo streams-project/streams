@@ -2,11 +2,12 @@
 //! asked in which order, and what one turn hands a surface. The core's own rules are proved
 //! against the core in `platform/kit/core`, not again here.
 
+use contract::account::SignedIn;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use contract::core_msg::{Action, Event, EventBody, HttpMethod, Target};
-use desktop::{Answer, Call, Done, Host, Network, NoPlayer, Ports, Secrets, Settings, Store};
+use desktop::{Answer, Call, Done, Host, Network, NoPlayer, Ports, Secrets, Settings, Store, WIRE};
 
 const SERVER: &str = "http://127.0.0.1:1";
 
@@ -58,7 +59,7 @@ impl Wrote {
 struct Scripted {
     seen: Seen,
     wrote: Wrote,
-    lines: Vec<(&'static str, u32, &'static str)>,
+    lines: Vec<(&'static str, u32, Vec<u8>)>,
 }
 
 impl Network for Scripted {
@@ -72,11 +73,13 @@ impl Network for Scripted {
         self.wrote
             .add(path.clone(), call.headers.keys().cloned().collect());
         let found = self.lines.iter().find(|(at, _, _)| *at == path);
-        let (status, text) = found.map_or((503, "{}"), |(_, status, text)| (*status, *text));
+        let (status, body) = found.map_or((503, Vec::new()), |(_, status, body)| {
+            (*status, body.clone())
+        });
         done(Answer::Reply {
             status,
             etag: None,
-            text: String::from(text),
+            body,
         });
     }
 
@@ -102,12 +105,12 @@ struct Keys {
 }
 
 impl Secrets for Keys {
-    fn get(&self, name: &str) -> Option<String> {
+    fn get(&self, name: &str) -> Option<Vec<u8>> {
         self.seen.add(format!("secret get {name}"));
         None
     }
 
-    fn put(&self, name: &str, _value: &str) -> bool {
+    fn put(&self, name: &str, _value: &[u8]) -> bool {
         self.seen.add(format!("secret put {name}"));
         self.writes
     }
@@ -122,12 +125,12 @@ struct Files {
 }
 
 impl Store for Files {
-    fn get(&self, key: &str) -> Option<String> {
+    fn get(&self, key: &str) -> Option<Vec<u8>> {
         self.seen.add(format!("store get {key}"));
         None
     }
 
-    fn put(&self, key: &str, _value: &str) -> bool {
+    fn put(&self, key: &str, _value: &[u8]) -> bool {
         self.seen.add(format!("store put {key}"));
         true
     }
@@ -163,7 +166,7 @@ fn host(network: Box<dyn Network>, seen: &Seen, writes: bool) -> Host {
     Host::with_ports(&settings(), ports).expect("a host opens")
 }
 
-fn scripted(lines: Vec<(&'static str, u32, &'static str)>, seen: &Seen) -> Box<dyn Network> {
+fn scripted(lines: Vec<(&'static str, u32, Vec<u8>)>, seen: &Seen) -> Box<dyn Network> {
     Box::new(Scripted {
         seen: seen.clone(),
         wrote: Wrote::default(),
@@ -177,15 +180,20 @@ fn a_run_begins_with_the_layers_own_files_then_what_was_kept_then_hello() {
     let mut host = host(scripted(Vec::new(), &seen), &seen, true);
     host.step(Vec::new());
     assert_eq!(
-        seen.all()[..5],
+        seen.all()[..8],
         [
-            // The layer loads before the core runs at all: its waiting commands, then its index.
+            // The layer loads before the core runs at all: its waiting commands, then its index,
+            // under this host's protobuf names, then what a JSON build kept, which is read once
+            // (decision 82, D1b).
+            "store list qp/",
+            "store get index.pb",
             "store list q/",
             "store get index",
             // Then the core reads what it kept, and only then does it reach a server.
             "secret get device",
-            "secret get session",
+            "secret get session.pb",
             "net /v1/hello",
+            "secret put device",
         ]
     );
 }
@@ -219,7 +227,7 @@ fn a_turn_hands_a_surface_the_views_and_the_targets_the_core_opened() {
 fn a_request_a_surface_prepared_comes_back_under_the_id_it_gave() {
     let seen = Seen::default();
     let mut host = host(
-        scripted(vec![("/v1/screens/home", 200, r#"{"sections":[]}"#)], &seen),
+        scripted(vec![("/v1/screens/home", 200, PAGE.to_vec())], &seen),
         &seen,
         true,
     );
@@ -243,7 +251,10 @@ fn a_request_a_surface_prepared_comes_back_under_the_id_it_gave() {
         .collect();
     assert_eq!(mine.len(), 1, "replies were {:?}", turn.replies);
     assert_eq!(mine[0].status, 200);
-    assert_eq!(mine[0].body, r#"{"sections":[]}"#);
+    assert_eq!(
+        mine[0].body, PAGE,
+        "the answer reaches whoever asked, byte for byte"
+    );
     assert!(seen.all().contains(&String::from("net /v1/screens/home")));
 }
 
@@ -277,6 +288,15 @@ fn a_request_that_got_no_answer_is_told_to_whoever_asked_as_status_0() {
 /// A sign in answer the core accepts, so the next thing it does is keep the session.
 const SIGNED_IN: &str = r#"{"user_id":"u1","email":"someone@example.test","access_token":"aaaaaaaaaaaaaaaaaaaaaaaa","refresh_token":"rrrrrrrrrrrrrrrrrrrrrrrr","expires_in":900}"#;
 
+/// The sign in answer as the host's wire carries it (decision 82: protobuf).
+fn signed_in() -> Vec<u8> {
+    let value: SignedIn = serde_json::from_str(SIGNED_IN).expect("a sign in answer");
+    WIRE.write(&value).expect("written").0
+}
+
+/// Bytes a surface asked for and the host only passes on, so they need be no message at all.
+const PAGE: &[u8] = b"a page the host hands on unread";
+
 fn signs_in(host: &mut Host) {
     host.step(Vec::new());
     host.drain();
@@ -296,13 +316,13 @@ fn signs_in(host: &mut Host) {
 fn a_secret_store_that_takes_writes_is_handed_the_session_to_keep() {
     let seen = Seen::default();
     let mut host = host(
-        scripted(vec![("/v1/auth/password", 200, SIGNED_IN)], &seen),
+        scripted(vec![("/v1/auth/password", 200, signed_in())], &seen),
         &seen,
         true,
     );
     signs_in(&mut host);
     assert!(
-        seen.all().contains(&String::from("secret put session")),
+        seen.all().contains(&String::from("secret put session.pb")),
         "the session was never kept: {:?}",
         seen.all()
     );
@@ -315,7 +335,7 @@ fn a_refused_write_is_answered_unsupported_and_the_core_asks_that_port_no_more()
     // `Unsupported` the core stops using the port and holds its tokens in memory, so a session
     // that signs in after it is never offered to the store at all.
     let mut host = host(
-        scripted(vec![("/v1/auth/password", 200, SIGNED_IN)], &seen),
+        scripted(vec![("/v1/auth/password", 200, signed_in())], &seen),
         &seen,
         false,
     );
@@ -378,10 +398,10 @@ fn the_401_a_surface_never_sees_is_decided_by_the_header_the_core_really_wrote()
             seen: seen.clone(),
             wrote: wrote.clone(),
             lines: vec![
-                ("/v1/auth/password", 200, SIGNED_IN),
+                ("/v1/auth/password", 200, signed_in()),
                 // The answer a token that was just accepted should never get, and the one the
                 // core answers by refreshing rather than by giving up.
-                ("/v1/screens/home", 401, r#"{"code":"token_expired"}"#),
+                ("/v1/screens/home", 401, b"token expired".to_vec()),
             ],
         }),
         &seen,

@@ -395,7 +395,9 @@ mod tests {
     use super::super::tests::route;
     use super::super::{Ask, Face, Surface, Window, sizes};
     use crate::host::Turn;
+    use crate::surfaces::reading::on_the_wire;
     use contract::core_msg::{Action, Target};
+    use contract::screen::{Nav, Screen};
 
     const WINDOWS: [(f64, f64); 5] = [
         (390.0, 844.0),
@@ -449,15 +451,17 @@ mod tests {
         let mut turn = Turn::default();
         turn.pages.push(contract::core_msg::ScreenBody {
             request: "page".to_owned(),
-            body: a_page().into(),
+            body: on_the_wire::<Screen>(&a_page()).into(),
             stale: false,
         });
         turn.pages.push(contract::core_msg::ScreenBody {
             request: "nav".to_owned(),
-            body: r#"{"ttl_s":60,"items":[
+            body: on_the_wire::<Nav>(
+                r#"{"ttl_s":60,"items":[
                 {"id":"home","label":"Home","screen":"home"},
                 {"id":"films","label":"Films","screen":"films"}
-            ]}"#
+            ]}"#,
+            )
             .into(),
             stale: false,
         });

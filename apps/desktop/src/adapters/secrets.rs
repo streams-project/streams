@@ -29,11 +29,11 @@ impl FileSecrets {
 }
 
 impl Secrets for FileSecrets {
-    fn get(&self, name: &str) -> Option<String> {
-        std::fs::read_to_string(self.path(name)).ok()
+    fn get(&self, name: &str) -> Option<Vec<u8>> {
+        std::fs::read(self.path(name)).ok()
     }
 
-    fn put(&self, name: &str, value: &str) -> bool {
+    fn put(&self, name: &str, value: &[u8]) -> bool {
         write_whole(&self.path(name), value)
     }
 

@@ -41,7 +41,7 @@ fn key_of(name: &str) -> Option<String> {
 /// Write a whole file, or say it was refused. The bytes land under a temporary name and are
 /// renamed over the old file, so a run that stops halfway leaves the last good copy and never a
 /// half written session.
-fn write_whole(path: &std::path::Path, value: &str) -> bool {
+fn write_whole(path: &std::path::Path, value: &[u8]) -> bool {
     use std::io::Write as _;
 
     let Some(folder) = path.parent() else {
@@ -57,7 +57,7 @@ fn write_whole(path: &std::path::Path, value: &str) -> bool {
         // A temporary left by a run that stopped halfway may carry another mode, so this says it
         // again on a file it did not create.
         own_only(&file)?;
-        file.write_all(value.as_bytes())?;
+        file.write_all(value)?;
         file.sync_all()
     });
     if written.is_err() || std::fs::rename(&temporary, path).is_err() {

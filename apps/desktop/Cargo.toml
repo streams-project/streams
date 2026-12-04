@@ -13,7 +13,8 @@ path = "src/lib.rs"
 
 [dependencies]
 contract.workspace = true
-core-rules = { path = "../../platform/core", package = "core" }
+# `proto`: this host speaks protobuf to its server through the core (decision 82, D4).
+core-rules = { path = "../../platform/core", package = "core", features = ["proto"] }
 offline = { path = "../../platform/offline" }
 rand.workspace = true
 # The workspace client and the workspace runtime, as `launcher`, `finder/service`, `net-guard` and

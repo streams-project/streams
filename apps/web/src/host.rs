@@ -10,7 +10,8 @@ use contract::core_msg::{
 };
 use contract::screen::ScreenName;
 use contract::version::WIRE_VERSION;
-use core_rules::{Core, Step};
+use core_rules::wire::Wired;
+use core_rules::{Core, Step, Wire};
 use js_sys::Date;
 use leptos::prelude::*;
 use serde_json::json;
@@ -22,7 +23,7 @@ use crate::adapters::{address, language, network, player, secrets, timers};
 use crate::state::Shared;
 
 /// A form's answer: the status, then the body.
-type Reply = Box<dyn FnOnce(u32, String)>;
+type Reply = Box<dyn FnOnce(u32, Vec<u8>)>;
 
 /// Activity counts at most this often, the same rate as the other three hosts.
 const TOUCH_EVERY_MS: u64 = 10_000;
@@ -100,6 +101,21 @@ fn sync_path(shared: Shared) {
     shared.path.set(address::pathname());
 }
 
+/// The wire this app speaks to the server, through the core and for every answer a screen reads
+/// itself (decision 82). Protobuf: the core asks for it, and every body here is read and written
+/// through the same seam the core uses.
+pub const WIRE: Wire = Wire::Proto;
+
+/// An answer a screen asked for, read on this app's wire.
+pub fn read<T: Wired>(bytes: &[u8]) -> Option<T> {
+    WIRE.read(bytes)
+}
+
+/// A request body, written on this app's wire.
+pub fn write<T: Wired>(value: &T) -> Option<Body> {
+    WIRE.write(value)
+}
+
 /// Open the core once and start it at the address the page was opened on.
 pub fn start(shared: Shared) {
     let config: CoreConfig = serde_json::from_value(json!({
@@ -109,7 +125,7 @@ pub fn start(shared: Shared) {
         "seed": seed(),
     }))
     .expect("the config is well formed");
-    let machine = Core::open(config).expect("the seed is 32 hex digits");
+    let machine = Core::open_with(config, WIRE).expect("the seed is 32 hex digits");
     HOST.with_borrow_mut(|host| {
         *host = Some(Host {
             machine,
@@ -150,7 +166,7 @@ pub fn read_words(shared: Shared, lang: &str) {
             }
             return;
         }
-        let Ok(strings) = serde_json::from_str::<contract::hello::Strings>(&text) else {
+        let Some(strings) = read::<contract::hello::Strings>(&text) else {
             return;
         };
         let rtl = strings.dir == contract::hello::TextDirection::Rtl;
@@ -240,9 +256,7 @@ pub fn count_notices(shared: Shared) {
             if !(200..300).contains(&status) {
                 return;
             }
-            if let Ok(count) =
-                serde_json::from_str::<contract::notification::NotificationCount>(&text)
-            {
+            if let Some(count) = read::<contract::notification::NotificationCount>(&text) {
                 shared.unread.set(count.unread);
             }
         },
@@ -342,8 +356,8 @@ pub fn act(action: Action) {
 pub fn ask(
     method: HttpMethod,
     path: &str,
-    body: Option<String>,
-    reply: impl FnOnce(u32, String) + 'static,
+    body: Option<Body>,
+    reply: impl FnOnce(u32, Vec<u8>) + 'static,
 ) {
     let id = HOST.with_borrow_mut(|host| {
         let host = host.as_mut().expect("the host started");
@@ -358,7 +372,7 @@ pub fn ask(
             action: Action::Request {
                 method,
                 path: path.to_owned(),
-                body: body.map(Body::from),
+                body,
             },
         },
     }]);
@@ -496,15 +510,12 @@ fn perform(effect: Effect, results: &mut Vec<Event>) {
             method,
             path,
             headers,
-            body.and_then(Body::into_text),
+            body,
             deadline_ms,
             to,
         )),
         EffectBody::Secret { op, name, value } => {
-            results.push(answer(
-                id,
-                secrets::perform(op, &name, value.and_then(Body::into_text)),
-            ));
+            results.push(answer(id, secrets::perform(op, &name, value)));
         }
         EffectBody::Timer { op, after_ms } => timers::perform(id, op, after_ms),
         EffectBody::Player { command } => player::run(command),
@@ -527,7 +538,7 @@ fn perform(effect: Effect, results: &mut Vec<Event>) {
     }
 }
 
-pub fn hand_reply(id: &str, status: u32, text: String) {
+pub fn hand_reply(id: &str, status: u32, text: Vec<u8>) {
     let waiting =
         HOST.with_borrow_mut(|host| host.as_mut().and_then(|host| host.replies.remove(id)));
     if let Some(reply) = waiting {
@@ -535,16 +546,16 @@ pub fn hand_reply(id: &str, status: u32, text: String) {
     }
 }
 
-pub fn keep_page(path: &str, text: &str) {
+pub fn keep_page(path: &str, text: &[u8]) {
     let Some(shared) = shared() else { return };
     if path.starts_with("/v1/nav") {
-        if let Ok(nav) = serde_json::from_str::<contract::screen::Nav>(text) {
+        if let Some(nav) = read::<contract::screen::Nav>(text) {
             shared.nav.set(nav.items);
         }
     } else if path.starts_with("/v1/screens/") {
-        shared.screen.set(serde_json::from_str(text).ok());
+        shared.screen.set(read(text));
     } else if path.contains("/titles/") {
-        shared.detail.set(serde_json::from_str(text).ok());
+        shared.detail.set(read(text));
     }
 }
 

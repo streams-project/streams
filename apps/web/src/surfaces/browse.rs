@@ -208,7 +208,7 @@ impl Depth {
         host::ask(HttpMethod::Get, &path, None, move |status, text| {
             let more = (200..300)
                 .contains(&status)
-                .then(|| serde_json::from_str::<More>(&text).ok())
+                .then(|| host::read::<More>(&text))
                 .flatten();
             if let Some(more) = &more
                 && !more.tiles.is_empty()
@@ -764,7 +764,7 @@ impl Page {
         host::ask(HttpMethod::Get, &path, None, move |status, text| {
             let more = (200..300)
                 .contains(&status)
-                .then(|| serde_json::from_str::<More>(&text).ok())
+                .then(|| host::read::<More>(&text))
                 .flatten();
             if let Some(more) = &more
                 && !more.sections.is_empty()
