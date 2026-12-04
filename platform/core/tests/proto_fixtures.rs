@@ -1,7 +1,8 @@
 //! Every contract fixture a core can be handed decides the same on both wires.
 //!
 //! Only built with `--features proto`. For each valid `CoreConfig` fixture, a core
-//! opened from its JSON and a core opened from its protobuf bytes take the same
+//! opened from its JSON and a core opened from its protobuf bytes (bodies kept on JSON, so
+//! only the step boundary's codec differs) take the same
 //! first step and then the same fixture input: every `CoreIn` fixture, every `Event`
 //! fixture inside a `CoreIn`, and every `Action` fixture inside an action event. The
 //! answers are compared as `contract.v1.CoreOut` values, so a difference anywhere in
@@ -16,8 +17,8 @@ use contract::version::WIRE_VERSION;
 use contract_proto::contract as p;
 use contract_proto::convert::ProtoWire;
 use contract_proto::prost::Message as _;
-use platform_core::proto::step_proto;
-use platform_core::{BadMessage, Core, step_json};
+use platform_core::proto::{read_config, step_proto};
+use platform_core::{BadMessage, Core, Wire, step_json};
 use serde_json::json;
 
 fn valid() -> PathBuf {
@@ -77,7 +78,11 @@ fn proto_answer(core: &mut Core, input: &CoreIn) -> Result<p::CoreOut, BadMessag
 fn pair(config_json: &str) -> (Core, Core) {
     let config: CoreConfig = serde_json::from_str(config_json).unwrap();
     let mut by_json = Core::open_json(config_json).unwrap();
-    let mut by_proto = Core::open_proto(&config.encode_proto().unwrap()).unwrap();
+    // The step boundary alone: both cores keep JSON bodies, so only the codec at the boundary
+    // differs. What a protobuf handle does with its bodies is `tests/wire.rs`.
+    let read = read_config(&config.encode_proto().unwrap()).unwrap();
+    assert_eq!(read, config, "the config reads back as it was written");
+    let mut by_proto = Core::open_with(read, Wire::Json).unwrap();
     let first = empty_in(0);
     assert_eq!(
         json_answer(&mut by_json, &first),

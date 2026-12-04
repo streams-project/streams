@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use contract::Body;
 use contract::core_msg::{BodyTarget, EventBody, HttpMethod, NoAnswerReason};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::Closure;
@@ -44,7 +45,7 @@ pub async fn perform(
             EventBody::HttpDone {
                 status,
                 headers,
-                body: (!to_screen && !text.is_empty()).then_some(text),
+                body: (!to_screen && !text.is_empty()).then(|| Body::from(text)),
             }
         }
     };

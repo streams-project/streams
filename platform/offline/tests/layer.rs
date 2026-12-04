@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
+use contract::Body;
 use contract::core_msg::{
     Action, BodyTarget, CoreIn, CoreInTag, CoreOut, CoreOutTag, Effect, EffectBody, Event,
     EventBody, HttpClass, HttpMethod, SessionState, SessionView, StoreOp, View,
@@ -69,7 +70,7 @@ fn store_done(id: &str, value: Option<&str>, keys: &[&str]) -> Event {
     Event {
         id: Some(id.to_string()),
         body: EventBody::StoreDone {
-            value: value.map(str::to_string),
+            value: value.map(Body::from),
             keys: keys.iter().map(|key| (*key).to_string()).collect(),
         },
     }
@@ -84,7 +85,7 @@ fn http_done(id: &str, status: u32, headers: &[(&str, &str)], body: Option<&str>
                 .iter()
                 .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
                 .collect(),
-            body: body.map(str::to_string),
+            body: body.map(Body::from),
         },
     }
 }
@@ -113,7 +114,7 @@ fn command(id: &str, scope: &str, ops: &str) -> Effect {
             method: HttpMethod::Post,
             path: "/v1/commands".to_string(),
             headers: BTreeMap::new(),
-            body: Some(format!("{{\"ops\":[{ops}]}}")),
+            body: Some(format!("{{\"ops\":[{ops}]}}").into()),
             deadline_ms: 60_000,
             class: HttpClass::Command,
             to: BodyTarget::Core,
@@ -159,7 +160,7 @@ fn queue_put(out: &CoreOut) -> Option<String> {
             op: StoreOp::Put,
             key: Some(key),
             value: Some(value),
-        } if key.starts_with("q/") => Some(value.clone()),
+        } if key.starts_with("q/") => value.clone().into_text(),
         _ => None,
     })
 }
@@ -260,7 +261,11 @@ fn requests(tape: &Rc<RefCell<Tape>>) -> Vec<(HttpMethod, String, Option<String>
         .filter_map(|event| match &event.body {
             EventBody::Action {
                 action: Action::Request { method, path, body },
-            } => Some((*method, path.clone(), body.clone())),
+            } => Some((
+                *method,
+                path.clone(),
+                body.clone().and_then(Body::into_text),
+            )),
             _ => None,
         })
         .collect()
@@ -272,9 +277,11 @@ fn answers(tape: &Rc<RefCell<Tape>>) -> Vec<(String, u32, Option<String>)> {
         .seen
         .iter()
         .filter_map(|event| match &event.body {
-            EventBody::HttpDone { status, body, .. } => {
-                Some((event.id.clone().unwrap_or_default(), *status, body.clone()))
-            }
+            EventBody::HttpDone { status, body, .. } => Some((
+                event.id.clone().unwrap_or_default(),
+                *status,
+                body.clone().and_then(Body::into_text),
+            )),
             _ => None,
         })
         .collect()

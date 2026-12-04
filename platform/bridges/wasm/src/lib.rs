@@ -140,7 +140,10 @@ pub mod exports {
     ) -> *mut CoreHandle {
         // SAFETY: passed on from this function's own promise.
         let bytes = unsafe { bytes_at(cfg_ptr, cfg_len) };
-        let read = bytes.map(|bytes| core_rules::proto::read_config(bytes).and_then(Machine::open));
+        let read = bytes.map(|bytes| {
+            core_rules::proto::read_config(bytes)
+                .and_then(|config| Machine::open_with(config, core_rules::Wire::Proto))
+        });
         match read {
             Some(Ok(machine)) => Box::into_raw(Box::new(CoreHandle {
                 machine,

@@ -12,6 +12,7 @@ mod macros;
 pub mod account;
 pub mod address;
 pub mod api;
+mod body;
 pub mod client;
 pub mod command;
 pub mod core_msg;
@@ -26,6 +27,7 @@ pub mod screen;
 mod title;
 pub mod version;
 
+pub use body::Body;
 pub use title::{
     EpisodeRef, MAX_KEYS_PER_LIST, MAX_TITLE_ID, Rating, TITLE_ID_PATTERN, TitleKey, TitleKeyError,
     TitleKind, is_completed, watch_percent,

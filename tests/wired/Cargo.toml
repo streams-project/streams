@@ -12,6 +12,11 @@ path = "src/lib.rs"
 
 [dev-dependencies]
 contract = { workspace = true }
+# The protobuf handle, stepped through the machine `core_open_proto` holds (decision 82). This turns
+# the core's `proto` feature on in workspace test builds; the wasm and size checks build apart.
+contract-proto = { path = "../../platform/contract-proto", features = ["convert"] }
+core-rules = { path = "../../platform/core", package = "core", features = ["proto"] }
+offline = { path = "../../platform/offline" }
 kit-core = { path = "../../platform/kit/core" }
 launcher = { path = "../../launcher" }
 reqwest = { workspace = true }

@@ -3719,8 +3719,8 @@ pub mod action {
         pub method: ::core::option::Option<i32>,
         #[prost(string, optional, tag = "2")]
         pub path: ::core::option::Option<::prost::alloc::string::String>,
-        #[prost(string, optional, tag = "3")]
-        pub body: ::core::option::Option<::prost::alloc::string::String>,
+        #[prost(bytes = "vec", optional, tag = "3")]
+        pub body: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
     }
     #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Action {
@@ -3785,8 +3785,8 @@ pub mod event {
             ::prost::alloc::string::String,
         >,
         /// Absent when the body went to the screen.
-        #[prost(string, optional, tag = "3")]
-        pub body: ::core::option::Option<::prost::alloc::string::String>,
+        #[prost(bytes = "vec", optional, tag = "3")]
+        pub body: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
     }
     /// An http effect got no answer at all.
     #[derive(Clone, Copy, PartialEq, ::prost::Message)]
@@ -3796,15 +3796,15 @@ pub mod event {
     }
     #[derive(Clone, PartialEq, ::prost::Message)]
     pub struct StoreDone {
-        #[prost(string, optional, tag = "1")]
-        pub value: ::core::option::Option<::prost::alloc::string::String>,
+        #[prost(bytes = "vec", optional, tag = "1")]
+        pub value: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
         #[prost(string, repeated, tag = "2")]
         pub keys: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
     }
     #[derive(Clone, PartialEq, ::prost::Message)]
     pub struct SecretDone {
-        #[prost(string, optional, tag = "1")]
-        pub value: ::core::option::Option<::prost::alloc::string::String>,
+        #[prost(bytes = "vec", optional, tag = "1")]
+        pub value: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
     }
     #[derive(Clone, Copy, PartialEq, ::prost::Message)]
     pub struct TimerFired {}
@@ -3913,8 +3913,8 @@ pub struct ScreenBody {
     /// Id of the http effect this answers.
     #[prost(string, optional, tag = "1")]
     pub request: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(string, optional, tag = "2")]
-    pub body: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(bytes = "vec", optional, tag = "2")]
+    pub body: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
     /// True when this copy is past its ttl and was kept for when the network is gone.
     #[prost(bool, tag = "3")]
     pub stale: bool,
@@ -3962,8 +3962,8 @@ pub mod effect {
             ::prost::alloc::string::String,
             ::prost::alloc::string::String,
         >,
-        #[prost(string, optional, tag = "4")]
-        pub body: ::core::option::Option<::prost::alloc::string::String>,
+        #[prost(bytes = "vec", optional, tag = "4")]
+        pub body: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
         #[prost(uint32, optional, tag = "5")]
         pub deadline_ms: ::core::option::Option<u32>,
         #[prost(enumeration = "super::HttpClass", optional, tag = "6")]
@@ -3980,8 +3980,8 @@ pub mod effect {
         pub op: ::core::option::Option<i32>,
         #[prost(string, optional, tag = "2")]
         pub key: ::core::option::Option<::prost::alloc::string::String>,
-        #[prost(string, optional, tag = "3")]
-        pub value: ::core::option::Option<::prost::alloc::string::String>,
+        #[prost(bytes = "vec", optional, tag = "3")]
+        pub value: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
     }
     #[derive(Clone, PartialEq, ::prost::Message)]
     pub struct Secret {
@@ -3989,8 +3989,8 @@ pub mod effect {
         pub op: ::core::option::Option<i32>,
         #[prost(string, optional, tag = "2")]
         pub name: ::core::option::Option<::prost::alloc::string::String>,
-        #[prost(string, optional, tag = "3")]
-        pub value: ::core::option::Option<::prost::alloc::string::String>,
+        #[prost(bytes = "vec", optional, tag = "3")]
+        pub value: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
     }
     #[derive(Clone, Copy, PartialEq, ::prost::Message)]
     pub struct Timer {

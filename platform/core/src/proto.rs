@@ -14,8 +14,8 @@
 //!     JSON writes the word `unknown`. `DeviceClass::Unknown` is the exception: it
 //!     is written as `UNSPECIFIED` (0). The only such values reach the core from a
 //!     server's `Hello`.
-//!   * Every http body and kept value inside the core is still JSON text. Moving
-//!     them is Step 5 P2b (`.tmp/step5-protobuf-spec.md`).
+//!   * A protobuf handle also asks for and sends protobuf bodies (decision 82, `crate::wire`).
+//!     Kept values are still JSON text until D1b (`.tmp/step5-protobuf-spec.md`).
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -62,7 +62,7 @@ impl Core {
     /// # Errors
     /// Bytes that are not a valid config, or a bad seed.
     pub fn open_proto(start: &[u8]) -> Result<Self, BadMessage> {
-        Self::open(read_config(start)?)
+        Self::open_with(read_config(start)?, crate::Wire::Proto)
     }
 }
 

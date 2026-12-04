@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
+use contract::Body;
 use contract::api::{self, Auth};
 use contract::core_msg::{BodyTarget, CoreOut, Effect, EffectBody, HttpClass, HttpMethod, StoreOp};
 use contract::version::{API_VERSION_HEADER, WIRE_VERSION};
@@ -345,8 +346,14 @@ impl Host<'_> {
                 class,
                 to,
                 ..
-            } => self.http(&id, method, &path, &headers, body, class, to, results),
-            EffectBody::Store { op, key, value } => self.store_effect(&id, op, key, value, results),
+            } => {
+                let body = body.and_then(Body::into_text);
+                self.http(&id, method, &path, &headers, body, class, to, results)
+            }
+            EffectBody::Store { op, key, value } => {
+                let value = value.and_then(Body::into_text);
+                self.store_effect(&id, op, key, value, results)
+            }
             EffectBody::Secret { op, name, value } => {
                 if !self.script.device.secret {
                     results.push(json!({"id": id, "type": "unsupported"}));
@@ -360,7 +367,8 @@ impl Host<'_> {
                         }
                     }
                     contract::core_msg::SecretOp::Put => {
-                        self.secrets.insert(name, value.unwrap_or_default());
+                        self.secrets
+                            .insert(name, value.and_then(Body::into_text).unwrap_or_default());
                     }
                     contract::core_msg::SecretOp::Delete => {
                         self.secrets.remove(&name);
@@ -380,7 +388,7 @@ impl Host<'_> {
                     self.since.notices.push(notice.label);
                 }
                 if let Some(body) = body {
-                    let page: Value = serde_json::from_str(&body.body)
+                    let page: Value = serde_json::from_slice(body.body.as_bytes())
                         .map_err(|error| format!("kept body is not JSON: {error}"))?;
                     self.since
                         .pages

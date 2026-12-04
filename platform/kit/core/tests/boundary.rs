@@ -57,7 +57,16 @@ use serde_json::{Value, json};
 /// owner decided the feature is wanted, behind a switch. The owner also decided that protobuf
 /// replaces JSON before the accounts work; JSON handling was 65% of this module on 2026-11-13, so
 /// this number is expected to come down then and should be lowered to what is measured.
-const SIZE_CEILING: u64 = 709_842;
+///
+/// 2026-12-04: from 709_842, for 2_455 bytes (decision 82, D1a). Every http body and kept value is
+/// now `contract::Body`, bytes that are a string on the JSON wire, and every body goes through one
+/// seam that picks the wire (`core/src/wire.rs`). The JSON-only module grew 4_407 bytes over the
+/// build before it; 2_455 of that is past the old number. Looked for first: a second serde_json
+/// reader per type (`from_slice` beside `from_str`) was 25_612 and is gone; `Body`'s serializer
+/// error path is 146. The rest is spread over the body paths, with no single part to take out. The
+/// compressed module stays under `GZIP_CEILING` unchanged (194_249 measured). Expected to come
+/// down when JSON leaves the module (D7), and to be lowered then to what is measured.
+const SIZE_CEILING: u64 = 712_297;
 
 /// What a television actually downloads, which nothing measured until 2026-11-14.
 ///

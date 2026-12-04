@@ -13,7 +13,7 @@ use contract::error::Notice;
 use contract::hello::Hello;
 use contract::play::TimeWindow;
 use contract::version::WireDate;
-use contract::{EpisodeRef, TitleKey};
+use contract::{Body, EpisodeRef, TitleKey};
 
 use crate::contract as p;
 use crate::convert::common::{
@@ -134,7 +134,7 @@ impl ProtoWire for Action {
             Self::Request { method, path, body } => pa::Action::Request(pa::Request {
                 method: Some(http_method_out(*method)?),
                 path: Some(path.clone()),
-                body: body.clone(),
+                body: body.as_ref().map(|b| b.0.clone()),
             }),
             _ => return Err(ConvertError::UnknownEnum("Action")),
         };
@@ -193,7 +193,7 @@ impl ProtoWire for Action {
             pa::Action::Request(m) => Self::Request {
                 method: http_method_in(req(m.method, "Action.Request.method")?)?,
                 path: req(m.path, "Action.Request.path")?,
-                body: m.body,
+                body: m.body.map(Body),
             },
         })
     }
@@ -212,17 +212,17 @@ impl ProtoWire for Event {
             } => pe::Body::HttpDone(pe::HttpDone {
                 status: Some(*status),
                 headers: headers.clone(),
-                body: body.clone(),
+                body: body.as_ref().map(|b| b.0.clone()),
             }),
             EventBody::HttpFailed { reason } => pe::Body::HttpFailed(pe::HttpFailed {
                 reason: Some(no_answer_reason_out(*reason)?),
             }),
             EventBody::StoreDone { value, keys } => pe::Body::StoreDone(pe::StoreDone {
-                value: value.clone(),
+                value: value.as_ref().map(|v| v.0.clone()),
                 keys: keys.clone(),
             }),
             EventBody::SecretDone { value } => pe::Body::SecretDone(pe::SecretDone {
-                value: value.clone(),
+                value: value.as_ref().map(|v| v.0.clone()),
             }),
             EventBody::TimerFired => pe::Body::TimerFired(pe::TimerFired {}),
             EventBody::Unsupported => pe::Body::Unsupported(pe::Unsupported {}),
@@ -263,16 +263,18 @@ impl ProtoWire for Event {
             Some(pe::Body::HttpDone(m)) => EventBody::HttpDone {
                 status: req(m.status, "Event.HttpDone.status")?,
                 headers: m.headers,
-                body: m.body,
+                body: m.body.map(Body),
             },
             Some(pe::Body::HttpFailed(m)) => EventBody::HttpFailed {
                 reason: no_answer_reason_in(req(m.reason, "Event.HttpFailed.reason")?)?,
             },
             Some(pe::Body::StoreDone(m)) => EventBody::StoreDone {
-                value: m.value,
+                value: m.value.map(Body),
                 keys: m.keys,
             },
-            Some(pe::Body::SecretDone(m)) => EventBody::SecretDone { value: m.value },
+            Some(pe::Body::SecretDone(m)) => EventBody::SecretDone {
+                value: m.value.map(Body),
+            },
             Some(pe::Body::TimerFired(_)) => EventBody::TimerFired,
             Some(pe::Body::Unsupported(_)) => EventBody::Unsupported,
             Some(pe::Body::Cancelled(_)) => EventBody::Cancelled,
@@ -331,7 +333,7 @@ impl ProtoWire for ScreenBody {
     fn to_proto(&self) -> Result<Self::Proto, ConvertError> {
         Ok(p::ScreenBody {
             request: Some(self.request.clone()),
-            body: Some(self.body.clone()),
+            body: Some(self.body.0.clone()),
             stale: self.stale,
         })
     }
@@ -340,7 +342,7 @@ impl ProtoWire for ScreenBody {
         v::screen_body(&wire)?;
         Ok(Self {
             request: req(wire.request, "ScreenBody.request")?,
-            body: req(wire.body, "ScreenBody.body")?,
+            body: Body(req(wire.body, "ScreenBody.body")?),
             stale: wire.stale,
         })
     }
@@ -394,7 +396,7 @@ impl ProtoWire for Effect {
                 method: Some(http_method_out(*method)?),
                 path: Some(path.clone()),
                 headers: headers.clone(),
-                body: body.clone(),
+                body: body.as_ref().map(|b| b.0.clone()),
                 deadline_ms: Some(*deadline_ms),
                 class: Some(http_class_out(*class)?),
                 to: Some(body_target_out(*to)?),
@@ -403,12 +405,12 @@ impl ProtoWire for Effect {
             EffectBody::Store { op, key, value } => pe::Body::Store(pe::Store {
                 op: Some(store_op_out(*op)?),
                 key: key.clone(),
-                value: value.clone(),
+                value: value.as_ref().map(|v| v.0.clone()),
             }),
             EffectBody::Secret { op, name, value } => pe::Body::Secret(pe::Secret {
                 op: Some(secret_op_out(*op)?),
                 name: Some(name.clone()),
-                value: value.clone(),
+                value: value.as_ref().map(|v| v.0.clone()),
             }),
             EffectBody::Timer { op, after_ms } => pe::Body::Timer(pe::Timer {
                 op: Some(timer_op_out(*op)?),
@@ -451,7 +453,7 @@ impl ProtoWire for Effect {
                 method: http_method_in(req(m.method, "Effect.Http.method")?)?,
                 path: req(m.path, "Effect.Http.path")?,
                 headers: m.headers,
-                body: m.body,
+                body: m.body.map(Body),
                 deadline_ms: req(m.deadline_ms, "Effect.Http.deadline_ms")?,
                 class: http_class_in(req(m.class, "Effect.Http.class")?)?,
                 to: body_target_in(req(m.to, "Effect.Http.to")?)?,
@@ -460,12 +462,12 @@ impl ProtoWire for Effect {
             Some(pe::Body::Store(m)) => EffectBody::Store {
                 op: store_op_in(req(m.op, "Effect.Store.op")?)?,
                 key: m.key,
-                value: m.value,
+                value: m.value.map(Body),
             },
             Some(pe::Body::Secret(m)) => EffectBody::Secret {
                 op: secret_op_in(req(m.op, "Effect.Secret.op")?)?,
                 name: req(m.name, "Effect.Secret.name")?,
-                value: m.value,
+                value: m.value.map(Body),
             },
             Some(pe::Body::Timer(m)) => EffectBody::Timer {
                 op: timer_op_in(req(m.op, "Effect.Timer.op")?)?,

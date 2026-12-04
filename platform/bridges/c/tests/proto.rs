@@ -60,7 +60,7 @@ fn close(handle: *mut CoreHandle) {
 }
 
 #[test]
-fn a_protobuf_handle_answers_the_same_core_out_as_a_json_handle() {
+fn a_protobuf_handle_answers_what_a_json_handle_does_and_asks_for_protobuf() {
     let by_proto = open_proto(&config_bytes(CONFIG));
     assert!(!by_proto.is_null());
     // SAFETY: the pointer and length come from one slice.
@@ -70,7 +70,20 @@ fn a_protobuf_handle_answers_the_same_core_out_as_a_json_handle() {
     let (json_status, text) = step(by_json, FIRST.as_bytes());
     assert_eq!(json_status, OK);
     let from_json: CoreOut = serde_json::from_slice(&text).unwrap();
-    assert_eq!(CoreOut::decode_proto(&bytes).unwrap(), from_json);
+    let mut from_proto = CoreOut::decode_proto(&bytes).unwrap();
+    // Decision 82: a protobuf handle asks for protobuf answers. Nothing else differs.
+    let mut asked = 0;
+    for effect in &mut from_proto.effects {
+        if let EffectBody::Http { headers, .. } = &mut effect.body {
+            assert_eq!(
+                headers.remove("Accept").as_deref(),
+                Some("application/x-protobuf")
+            );
+            asked += 1;
+        }
+    }
+    assert!(asked > 0, "the first step asks for hello");
+    assert_eq!(from_proto, from_json);
     close(by_proto);
     close(by_json);
 }

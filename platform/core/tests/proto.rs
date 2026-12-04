@@ -139,7 +139,7 @@ fn member(json_core: &mut Core, proto_core: &mut Core) -> Vec<u8> {
                 p::event::Body::HttpDone(p::event::HttpDone {
                     status: Some(200),
                     headers: alloc_map(),
-                    body: Some(tokens),
+                    body: Some(tokens.into_bytes()),
                 }),
             )],
         ),
@@ -250,7 +250,7 @@ fn an_answer_with_no_status_is_refused_rather_than_given_one() {
             p::event::Body::HttpDone(p::event::HttpDone {
                 status: None,
                 headers: alloc_map(),
-                body: Some("{}".to_string()),
+                body: Some(b"{}".to_vec()),
             }),
         )],
     );
@@ -339,7 +339,7 @@ fn protected_attempt_open_carries_key_delivery_identically_on_both_paths() {
                 p::event::Body::HttpDone(p::event::HttpDone {
                     status: Some(200),
                     headers: alloc_map(),
-                    body: Some(answer),
+                    body: Some(answer.into_bytes()),
                 }),
             )],
         ),

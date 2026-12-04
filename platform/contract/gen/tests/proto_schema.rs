@@ -99,6 +99,19 @@ mod decided {
     /// `CommandOp` holds `op_id`, `age_ms` and a `Command`; the arms are `Command`'s
     /// (`command.proto`). The arms are still checked, under `Command`.
     pub const FLATTENED: &[&str] = &["CommandOp"];
+
+    /// Fields that are `contract::Body` in the Rust: a string on the JSON wire and `bytes` here
+    /// (decision 82). Text in the shape, because the JSON Schema of a body is a string.
+    pub const BYTES: &[&str] = &[
+        "contract.v1.Action.Request.body",
+        "contract.v1.Effect.Http.body",
+        "contract.v1.Event.HttpDone.body",
+        "contract.v1.ScreenBody.body",
+        "contract.v1.Event.StoreDone.value",
+        "contract.v1.Event.SecretDone.value",
+        "contract.v1.Effect.Store.value",
+        "contract.v1.Effect.Secret.value",
+    ];
 }
 
 fn root() -> PathBuf {
@@ -399,6 +412,10 @@ fn every_field_the_contract_has_is_in_the_schema_with_the_same_name_and_type() {
                     "{name}.{} is in the contract and not in the schema",
                     field.wire
                 )),
+                Some(found)
+                    if field.ty == Ty::Text
+                        && decided::BYTES.contains(&found.full_name())
+                        && matches!(found.kind(), Kind::Bytes) => {}
                 Some(found) if !kind_matches(&field.ty, &found, &aliased) => {
                     problems.push(format!(
                         "{name}.{} is {:?} in the contract and {:?} in the schema",
@@ -700,4 +717,23 @@ fn the_schema_is_not_numbered_in_declaration_order_and_must_never_be() {
          Witnesses:\n  {}",
         witnesses.join("\n  ")
     );
+}
+
+#[test]
+fn every_field_named_as_bytes_is_bytes_in_the_schema() {
+    let pool = pool();
+    for name in decided::BYTES {
+        let (message, field) = name.rsplit_once('.').expect("a field path has a dot");
+        let found = pool
+            .get_message_by_name(message)
+            .and_then(|m| m.get_field_by_name(field))
+            .unwrap_or_else(|| {
+                panic!("{name} is named in decided::BYTES and is not in the schema")
+            });
+        assert!(
+            matches!(found.kind(), Kind::Bytes),
+            "{name} is named in decided::BYTES and is {:?} in the schema",
+            found.kind()
+        );
+    }
 }

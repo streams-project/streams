@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use contract::Body;
 use contract::client::{CoreMode, DeviceClass, Form};
 use contract::core_msg::{
     BodyTarget, CoreConfig, CoreConfigTag, CoreIn, CoreOut, Effect, EffectBody, Event, EventBody,
@@ -353,7 +354,8 @@ impl Host {
                     method,
                     url: format!("{}{path}", self.server),
                     headers,
-                    body,
+                    // A JSON handle: every body it writes is UTF-8 text.
+                    body: body.and_then(|body| body.as_text().map(ToString::to_string)),
                     deadline_ms,
                 };
                 let back = self.back.clone();
@@ -397,13 +399,14 @@ impl Host {
         }
     }
 
-    fn secret(&self, op: SecretOp, name: &str, value: Option<String>) -> EventBody {
+    fn secret(&self, op: SecretOp, name: &str, value: Option<Body>) -> EventBody {
         match op {
             SecretOp::Get => EventBody::SecretDone {
-                value: self.secrets.get(name),
+                value: self.secrets.get(name).map(Body::from),
             },
             SecretOp::Put => {
-                if self.secrets.put(name, &value.unwrap_or_default()) {
+                let value = value.unwrap_or_default();
+                if self.secrets.put(name, value.as_text().unwrap_or_default()) {
                     EventBody::SecretDone { value: None }
                 } else {
                     EventBody::Unsupported
@@ -416,15 +419,16 @@ impl Host {
         }
     }
 
-    fn stored(&self, op: StoreOp, key: Option<String>, value: Option<String>) -> EventBody {
+    fn stored(&self, op: StoreOp, key: Option<String>, value: Option<Body>) -> EventBody {
         let key = key.unwrap_or_default();
         match op {
             StoreOp::Get => EventBody::StoreDone {
-                value: self.store.get(&key),
+                value: self.store.get(&key).map(Body::from),
                 keys: Vec::new(),
             },
             StoreOp::Put => {
-                if self.store.put(&key, &value.unwrap_or_default()) {
+                let value = value.unwrap_or_default();
+                if self.store.put(&key, value.as_text().unwrap_or_default()) {
                     EventBody::StoreDone {
                         value: None,
                         keys: Vec::new(),
@@ -502,7 +506,7 @@ fn messages(id: String, to: BodyTarget, carried_token: bool, answer: Answer) -> 
             if to_screen {
                 out.push(Back::Page(ScreenBody {
                     request: id.clone(),
-                    body: text.clone(),
+                    body: Body::from(text.as_str()),
                     stale: false,
                 }));
             }
@@ -521,7 +525,7 @@ fn messages(id: String, to: BodyTarget, carried_token: bool, answer: Answer) -> 
                 EventBody::HttpDone {
                     status,
                     headers,
-                    body: (!to_screen && !text.is_empty()).then_some(text),
+                    body: (!to_screen && !text.is_empty()).then(|| Body::from(text)),
                 },
             )));
             out
@@ -591,7 +595,7 @@ mod tests {
                 Back::Page(body) => {
                     assert_eq!(body.request, "ask-1");
                     assert!(!body.stale);
-                    page = Some(body.body);
+                    page = body.body.into_text();
                 }
                 Back::Reply(one) => {
                     assert_eq!(one.request, "ask-1");
@@ -630,7 +634,10 @@ mod tests {
             }) => {
                 assert_eq!(status, 200);
                 assert_eq!(headers.get("etag").map(String::as_str), Some("\"w-7\""));
-                assert_eq!(body.as_deref(), Some("{\"ok\":1}"));
+                assert_eq!(
+                    body.as_ref().and_then(contract::Body::as_text),
+                    Some("{\"ok\":1}")
+                );
             }
             other => panic!("the core was given {other:?}"),
         }
@@ -656,7 +663,10 @@ mod tests {
         match event {
             Some(EventBody::HttpDone { status, body, .. }) => {
                 assert_eq!(status, 409);
-                assert_eq!(body.as_deref(), Some("{\"code\":\"busy\"}"));
+                assert_eq!(
+                    body.as_ref().and_then(contract::Body::as_text),
+                    Some("{\"code\":\"busy\"}")
+                );
             }
             other => panic!("the core was given {other:?}"),
         }

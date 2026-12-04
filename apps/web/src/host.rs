@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
+use contract::Body;
 use contract::core_msg::{
     Action, CoreConfig, CoreIn, CoreOut, Effect, EffectBody, Event, EventBody, HttpMethod,
     SessionState, SessionView, View,
@@ -357,7 +358,7 @@ pub fn ask(
             action: Action::Request {
                 method,
                 path: path.to_owned(),
-                body,
+                body: body.map(Body::from),
             },
         },
     }]);
@@ -495,12 +496,15 @@ fn perform(effect: Effect, results: &mut Vec<Event>) {
             method,
             path,
             headers,
-            body,
+            body.and_then(Body::into_text),
             deadline_ms,
             to,
         )),
         EffectBody::Secret { op, name, value } => {
-            results.push(answer(id, secrets::perform(op, &name, value)));
+            results.push(answer(
+                id,
+                secrets::perform(op, &name, value.and_then(Body::into_text)),
+            ));
         }
         EffectBody::Timer { op, after_ms } => timers::perform(id, op, after_ms),
         EffectBody::Player { command } => player::run(command),

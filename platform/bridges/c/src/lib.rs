@@ -163,7 +163,10 @@ pub unsafe extern "C" fn core_open_proto(cfg_ptr: *const u8, cfg_len: usize) -> 
     let Some(bytes) = (unsafe { bytes_at(cfg_ptr, cfg_len) }) else {
         return ptr::null_mut();
     };
-    let opened = catch_unwind(|| core_rules::proto::read_config(bytes).and_then(Machine::open));
+    let opened = catch_unwind(|| {
+        core_rules::proto::read_config(bytes)
+            .and_then(|config| Machine::open_with(config, core_rules::Wire::Proto))
+    });
     handle_of(opened, Wire::Proto)
 }
 

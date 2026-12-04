@@ -107,7 +107,7 @@ message Action {
   message Request {
     optional HttpMethod method = 1 [(contract.constraints.v1.field) = {required: true}];
     optional string path = 2 [(contract.constraints.v1.field) = {required: true}];
-    optional string body = 3;
+    optional bytes body = 3;
   }
 
   oneof action {
@@ -139,18 +139,18 @@ message Event {
     // Optional today, so a bare map rather than the wrapper.
     map<string, string> headers = 2;
     // Absent when the body went to the screen.
-    optional string body = 3;
+    optional bytes body = 3;
   }
   // An http effect got no answer at all.
   message HttpFailed {
     optional NoAnswerReason reason = 1 [(contract.constraints.v1.field) = {required: true}];
   }
   message StoreDone {
-    optional string value = 1;
+    optional bytes value = 1;
     repeated string keys = 2;
   }
   message SecretDone {
-    optional string value = 1;
+    optional bytes value = 1;
   }
   message TimerFired {}
   // The host cannot perform this effect.
@@ -221,7 +221,7 @@ message CoreIn {
 message ScreenBody {
   // Id of the http effect this answers.
   optional string request = 1 [(contract.constraints.v1.field) = {required: true}];
-  optional string body = 2 [(contract.constraints.v1.field) = {required: true}];
+  optional bytes body = 2 [(contract.constraints.v1.field) = {required: true}];
   // True when this copy is past its ttl and was kept for when the network is gone.
   bool stale = 3;
 }
@@ -247,7 +247,7 @@ message Effect {
     optional HttpMethod method = 1 [(contract.constraints.v1.field) = {required: true}];
     optional string path = 2 [(contract.constraints.v1.field) = {required: true}];
     map<string, string> headers = 3;
-    optional string body = 4;
+    optional bytes body = 4;
     optional uint32 deadline_ms = 5 [(contract.constraints.v1.field) = {required: true}];
     optional HttpClass class = 6 [(contract.constraints.v1.field) = {required: true}];
     optional BodyTarget to = 7 [(contract.constraints.v1.field) = {required: true}];
@@ -257,12 +257,12 @@ message Effect {
   message Store {
     optional StoreOp op = 1 [(contract.constraints.v1.field) = {required: true}];
     optional string key = 2;
-    optional string value = 3;
+    optional bytes value = 3;
   }
   message Secret {
     optional SecretOp op = 1 [(contract.constraints.v1.field) = {required: true}];
     optional string name = 2 [(contract.constraints.v1.field) = {required: true}];
-    optional string value = 3;
+    optional bytes value = 3;
   }
   message Timer {
     optional TimerOp op = 1 [(contract.constraints.v1.field) = {required: true}];

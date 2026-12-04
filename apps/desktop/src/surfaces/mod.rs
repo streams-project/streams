@@ -205,11 +205,11 @@ impl Surface {
             self.view(view);
         }
         for page in &turn.pages {
-            if let Ok(screen) = serde_json::from_str::<Screen>(&page.body) {
+            if let Ok(screen) = serde_json::from_slice::<Screen>(page.body.as_bytes()) {
                 self.screen = Some(screen);
                 self.down = 0.0;
                 self.paged.clear();
-            } else if let Ok(nav) = serde_json::from_str::<Nav>(&page.body) {
+            } else if let Ok(nav) = serde_json::from_slice::<Nav>(page.body.as_bytes()) {
                 self.nav = nav.items;
             }
         }

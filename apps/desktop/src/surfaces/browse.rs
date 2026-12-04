@@ -449,7 +449,7 @@ mod tests {
         let mut turn = Turn::default();
         turn.pages.push(contract::core_msg::ScreenBody {
             request: "page".to_owned(),
-            body: a_page(),
+            body: a_page().into(),
             stale: false,
         });
         turn.pages.push(contract::core_msg::ScreenBody {
@@ -458,7 +458,7 @@ mod tests {
                 {"id":"home","label":"Home","screen":"home"},
                 {"id":"films","label":"Films","screen":"films"}
             ]}"#
-            .to_owned(),
+            .into(),
             stale: false,
         });
         surface.apply(&turn);

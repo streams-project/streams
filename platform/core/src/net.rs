@@ -5,11 +5,13 @@ use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
+use contract::Body;
 use contract::api::{self, Auth};
 use contract::core_msg::{BodyTarget, EffectBody, HttpClass, HttpMethod, NoAnswerReason};
 use contract::version::{API_VERSION_HEADER, WIRE_VERSION};
 
 use crate::config::{self, Config};
+use crate::wire::Wire;
 
 /// How long the host may spend on one request.
 pub const REQUEST_DEADLINE_MS: u32 = 60_000;
@@ -144,7 +146,9 @@ const fn method_word(method: HttpMethod) -> &'static str {
     }
 }
 
-fn route_of(method: HttpMethod, path: &str) -> Option<&'static api::Route> {
+/// The contract route a request goes to, by method and path (a query is ignored).
+#[must_use]
+pub fn route_of(method: HttpMethod, path: &str) -> Option<&'static api::Route> {
     let path = path.split('?').next().unwrap_or(path);
     api::find(method_word(method), path)
 }
@@ -189,7 +193,7 @@ pub(crate) enum Purpose {
 pub(crate) struct Request {
     pub method: HttpMethod,
     pub path: String,
-    pub body: Option<String>,
+    pub body: Option<Body>,
     pub to: BodyTarget,
     pub purpose: Purpose,
 }
@@ -205,7 +209,7 @@ impl Request {
         }
     }
 
-    pub(crate) fn with_body(mut self, body: String) -> Self {
+    pub(crate) fn with_body(mut self, body: Body) -> Self {
         self.body = Some(body);
         self
     }
@@ -248,20 +252,27 @@ pub(crate) struct Held {
 /// Ids, requests on their way and the headers every request carries.
 pub(crate) struct Net {
     headers: BTreeMap<String, String>,
+    /// Media type of every body this handle sends.
+    media: &'static str,
     next_id: u64,
     pending: BTreeMap<String, Pending>,
     held: Vec<Held>,
 }
 
 impl Net {
-    pub(crate) fn new(config: &Config) -> Self {
+    pub(crate) fn new(config: &Config, wire: Wire) -> Self {
         let mut headers = BTreeMap::new();
         headers.insert(API_VERSION_HEADER.to_string(), WIRE_VERSION.to_string());
         for (name, value) in config::client_headers(config) {
             headers.insert(name.to_string(), value);
         }
+        // A JSON handle sends no `Accept`, as before: the server answers JSON by default.
+        if wire != Wire::Json {
+            headers.insert("Accept".to_string(), wire.media().to_string());
+        }
         Self {
             headers,
+            media: wire.media(),
             next_id: 0,
             pending: BTreeMap::new(),
             held: Vec::new(),
@@ -283,7 +294,7 @@ impl Net {
         let class = request.class();
         let mut headers = self.headers.clone();
         if request.body.is_some() {
-            headers.insert("Content-Type".to_string(), "application/json".to_string());
+            headers.insert("Content-Type".to_string(), self.media.to_string());
         }
         if let Some(token) = token.filter(|token| !token.is_empty()) {
             headers.insert("Authorization".to_string(), format!("Bearer {token}"));

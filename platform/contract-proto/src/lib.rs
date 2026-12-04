@@ -28,6 +28,7 @@ pub mod contract {
 }
 
 pub mod rules;
+pub mod ttl;
 
 #[cfg(feature = "convert")]
 pub mod convert;

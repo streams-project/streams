@@ -1,5 +1,6 @@
 //! The secrets port, on local storage.
 
+use contract::Body;
 use contract::core_msg::{EventBody, SecretOp};
 
 use crate::host::window;
@@ -27,5 +28,7 @@ pub fn perform(op: SecretOp, name: &str, value: Option<String>) -> EventBody {
             let _ = store.remove_item(&key);
         }
     }
-    EventBody::SecretDone { value: held }
+    EventBody::SecretDone {
+        value: held.map(Body::from),
+    }
 }

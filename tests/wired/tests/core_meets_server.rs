@@ -7,9 +7,27 @@ use std::process::{Child, Command, Stdio};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use contract::core_msg::{CoreOut, Effect, EffectBody};
-use contract::version::WIRE_VERSION;
+use contract::Body;
+use contract::account::{
+    DeviceCardAnswer, DeviceCode, DeviceDecision, DeviceTokenAnswer, Done, ProfileEntered,
+    ProfileList, SignUp, SignedIn,
+};
+use contract::command::CommandAnswer;
+use contract::core_msg::{
+    Action, BodyTarget, CoreConfig, CoreIn, CoreInTag, CoreOut, Effect, EffectBody, Event,
+    EventBody, HttpMethod, NoAnswerReason,
+};
+use contract::error::ErrorBody;
+use contract::hello::Hello;
+use contract::play::{Marks, MoreAttempts, PlayAnswer};
+use contract::screen::{Nav, Screen, TitleDetail};
+use contract::version::{WIRE_VERSION, WireDate};
+use contract_proto::convert::ProtoWire as _;
+use core_rules::net::route_of;
+use core_rules::wire::Wired;
+use core_rules::{Step as _, Wire};
 use kit_core::boundary::Boundary;
+use offline::Machine;
 use serde_json::{Value, json};
 
 const TOKEN: &str = "a-service-token-for-this-run-only";
@@ -80,9 +98,19 @@ async fn wait_for(url: &str) {
     }
 }
 
+/// What the host steps: the C boundary a device links, with JSON text, or the machine a protobuf
+/// handle holds (`core_open_proto` is `Machine::open_with(config, Wire::Proto)` behind the ABI).
+enum Driver {
+    Json(Boundary),
+    Proto(Box<Machine>),
+}
+
 /// A host in the plainest form: it performs every effect for real and writes down what it saw.
+/// It runs on either wire, and writes down every answer as the JSON value it decodes to, so one
+/// scenario proves both.
 struct Host {
-    machine: Boundary,
+    driver: Driver,
+    wire: Wire,
     base: String,
     client: reqwest::Client,
     secrets: BTreeMap<String, String>,
@@ -93,19 +121,57 @@ struct Host {
     sent: Vec<String>,
     logs: Vec<String>,
     answers: Vec<String>,
-    bodies: Vec<(String, String)>,
+    bodies: Vec<(String, Value)>,
+    /// The media type of every answer that had a body.
+    media: Vec<String>,
+    /// The device's store, for the offline layer.
+    store: BTreeMap<String, Body>,
+    /// Method and path of each request, by effect id, so a kept page can be read.
+    asked: BTreeMap<String, (HttpMethod, String)>,
     view: Value,
     wake: Option<u64>,
 }
 
 impl Host {
-    fn open(base: &str, class: &str, form: &str, seed: &str) -> Self {
-        let config = json!({
+    fn open(base: &str, class: &str, form: &str, seed: &str, wire: Wire) -> Self {
+        Self::opened(base, class, form, seed, wire, None)
+    }
+
+    /// With the offline layer and a store of this many bytes.
+    fn layered(base: &str, seed: &str, wire: Wire, storage_bytes: u64) -> Self {
+        let layer = json!({"boot_id": "boot-1", "storage_bytes": storage_bytes});
+        Self::opened(base, "web", "desktop", seed, wire, Some(layer))
+    }
+
+    fn opened(
+        base: &str,
+        class: &str,
+        form: &str,
+        seed: &str,
+        wire: Wire,
+        layer: Option<Value>,
+    ) -> Self {
+        let mut config = json!({
             "app": "wired", "class": class, "contract": WIRE_VERSION, "form": form, "mode": "local",
             "os": "test", "seed": seed, "type": "core_config", "version": "1.0.0",
         });
+        if let Some(layer) = layer {
+            config["layer"] = layer;
+        }
+        let driver = match wire {
+            Wire::Json => {
+                Driver::Json(Boundary::open(&config.to_string()).expect("the core opens"))
+            }
+            Wire::Proto => {
+                let config: CoreConfig = serde_json::from_value(config).expect("a config");
+                Driver::Proto(Box::new(
+                    Machine::open_with(config, Wire::Proto).expect("the core opens"),
+                ))
+            }
+        };
         Self {
-            machine: Boundary::open(&config.to_string()).expect("the core opens"),
+            driver,
+            wire,
             base: base.to_owned(),
             client: reqwest::Client::new(),
             secrets: BTreeMap::new(),
@@ -117,6 +183,9 @@ impl Host {
             logs: Vec::new(),
             answers: Vec::new(),
             bodies: Vec::new(),
+            media: Vec::new(),
+            store: BTreeMap::new(),
+            asked: BTreeMap::new(),
             view: json!({}),
             wake: None,
         }
@@ -139,18 +208,73 @@ impl Host {
         }
     }
 
-    async fn step(&mut self, mut events: Vec<Value>) {
+    /// A screen's request, with its body written on this host's wire.
+    async fn request<T: Wired>(&mut self, id: &str, method: HttpMethod, path: &str, body: &T) {
+        let event = Event {
+            id: Some(id.to_owned()),
+            body: EventBody::Action {
+                action: Action::Request {
+                    method,
+                    path: path.to_owned(),
+                    body: Some(self.wire.write(body).expect("a body this wire can write")),
+                },
+            },
+        };
+        self.step_typed(vec![event]).await;
+    }
+
+    /// Every answer with a body came in this host's wire.
+    fn spoke_only_its_wire(&self) {
+        let wanted = self.wire.media();
+        assert!(!self.media.is_empty());
+        let other: Vec<&String> = self
+            .media
+            .iter()
+            .filter(|m| !m.starts_with(wanted))
+            .collect();
+        assert!(other.is_empty(), "answers not in {wanted}: {other:?}");
+    }
+
+    /// The last answer from this path, as the JSON value it decodes to.
+    fn last_body(&self, path: &str) -> Value {
+        self.bodies
+            .iter()
+            .rev()
+            .find(|(asked, _)| asked == path)
+            .map(|(_, body)| body.clone())
+            .unwrap_or_else(|| panic!("no answer from {path}: {:?}", self.answers))
+    }
+
+    fn core_step(&mut self, input: &CoreIn) -> CoreOut {
+        match &mut self.driver {
+            Driver::Json(boundary) => {
+                let text = serde_json::to_string(input).expect("an input");
+                let output = boundary.step(&text).expect("a step");
+                serde_json::from_str(&output).expect("the core's message")
+            }
+            Driver::Proto(machine) => machine.step(input.clone()),
+        }
+    }
+
+    async fn step(&mut self, events: Vec<Value>) {
+        let events = events
+            .into_iter()
+            .map(|event| serde_json::from_value(event).expect("an event"))
+            .collect();
+        self.step_typed(events).await;
+    }
+
+    async fn step_typed(&mut self, mut events: Vec<Event>) {
         for _ in 0..64 {
             let mono = u64::try_from(self.began.elapsed().as_millis()).expect("millis");
-            let input = json!({
-                "contract": WIRE_VERSION,
-                "type": "core_in",
-                "now_ms": 1_793_836_800_000_u64 + mono,
-                "mono_ms": mono,
-                "events": events,
-            });
-            let output = self.machine.step(&input.to_string()).expect("a step");
-            let out: CoreOut = serde_json::from_str(&output).expect("the core's message");
+            let input = CoreIn {
+                contract: WireDate::current(),
+                tag: CoreInTag::default(),
+                now_ms: 1_793_836_800_000 + mono,
+                mono_ms: mono,
+                events,
+            };
+            let out = self.core_step(&input);
             assert!(out.unsupported.is_empty(), "{:?}", out.unsupported);
             let view = out.view.as_ref().map(serde_json::to_value);
             if let Some(Ok(Value::Object(parts))) = view {
@@ -170,7 +294,26 @@ impl Host {
         panic!("the core never settled");
     }
 
-    async fn perform(&mut self, effect: Effect, results: &mut Vec<Value>) {
+    /// An answer as the JSON value it decodes to on this host's wire.
+    fn read(&self, method: HttpMethod, path: &str, status: u16, bytes: &[u8]) -> Value {
+        if bytes.is_empty() {
+            return Value::Null;
+        }
+        match self.wire {
+            Wire::Json => serde_json::from_slice(bytes).unwrap_or(Value::Null),
+            Wire::Proto => {
+                let response = route_of(method, path).map_or("", |route| route.response);
+                let name = if (200..300).contains(&status) {
+                    response
+                } else {
+                    "ErrorBody"
+                };
+                proto_value(name, bytes)
+            }
+        }
+    }
+
+    async fn perform(&mut self, effect: Effect, results: &mut Vec<Event>) {
         let Effect { id, body } = effect;
         match body {
             EffectBody::Http {
@@ -184,23 +327,27 @@ impl Host {
                 let word = serde_json::to_value(method).expect("method");
                 let word = word.as_str().expect("a word").to_uppercase();
                 self.sent.push(format!("{word} {path}"));
+                self.asked.insert(id.clone(), (method, path.clone()));
                 let mut request = self.client.request(
                     reqwest::Method::from_bytes(word.as_bytes()).expect("a method"),
                     format!("{}{path}", self.base),
                 );
+                // The core names the media type of its body, and what it accepts, in these.
                 for (name, value) in &headers {
                     request = request.header(name, value);
                 }
                 if let Some(body) = body {
-                    request = request
-                        .header("content-type", "application/json")
-                        .body(body);
+                    request = request.body(body.0);
                 }
-                let answer = request.send().await;
-                let answer = match answer {
+                let answer = match request.send().await {
                     Ok(answer) => answer,
                     Err(_) => {
-                        results.push(json!({"id": id, "type": "http_failed", "reason": "offline"}));
+                        results.push(Event {
+                            id: Some(id),
+                            body: EventBody::HttpFailed {
+                                reason: NoAnswerReason::Offline,
+                            },
+                        });
                         return;
                     }
                 };
@@ -210,45 +357,95 @@ impl Host {
                     .get("etag")
                     .and_then(|v| v.to_str().ok())
                     .map(str::to_owned);
-                let text = answer.text().await.expect("a body");
-                self.bodies.push((path.clone(), text.clone()));
+                let media = answer
+                    .headers()
+                    .get("content-type")
+                    .and_then(|v| v.to_str().ok())
+                    .map(str::to_owned);
+                let bytes = answer.bytes().await.expect("a body").to_vec();
+                if !bytes.is_empty() {
+                    self.media.push(media.unwrap_or_default());
+                }
+                let value = self.read(method, &path, status, &bytes);
+                self.bodies.push((path.clone(), value.clone()));
                 self.answers.push(format!(
                     "{status} {path} {}",
-                    text.chars().take(300).collect::<String>()
+                    value.to_string().chars().take(300).collect::<String>()
                 ));
-                let mut event = json!({"id": id, "type": "http_done", "status": status});
-                if let Some(etag) = etag {
-                    event["headers"] = json!({"etag": etag});
+                let to_screen = to == BodyTarget::Screen && (200..300).contains(&status);
+                if to_screen {
+                    self.pages.push(value);
                 }
-                let to_screen = serde_json::to_value(to).expect("target") == json!("screen");
-                if to_screen && (200..300).contains(&status) {
-                    self.pages
-                        .push(serde_json::from_str(&text).expect("a page"));
-                } else if !text.is_empty() {
-                    event["body"] = json!(text);
-                }
-                results.push(event);
+                results.push(Event {
+                    id: Some(id),
+                    body: EventBody::HttpDone {
+                        status: u32::from(status),
+                        headers: etag
+                            .map(|etag| ("etag".to_owned(), etag))
+                            .into_iter()
+                            .collect(),
+                        body: (!to_screen && !bytes.is_empty()).then_some(Body(bytes)),
+                    },
+                });
             }
             EffectBody::Secret { op, name, value } => {
                 let word = serde_json::to_value(op).expect("op");
-                let mut event = json!({"id": id, "type": "secret_done"});
+                let mut answer = None;
                 match word.as_str() {
-                    Some("get") => {
-                        if let Some(held) = self.secrets.get(&name) {
-                            event["value"] = json!(held);
-                        }
-                    }
+                    Some("get") => answer = self.secrets.get(&name).cloned(),
                     Some("put") => {
-                        self.secrets.insert(name, value.unwrap_or_default());
+                        self.secrets
+                            .insert(name, value.and_then(Body::into_text).unwrap_or_default());
                     }
                     _ => {
                         self.secrets.remove(&name);
                     }
                 }
-                results.push(event);
+                results.push(Event {
+                    id: Some(id),
+                    body: EventBody::SecretDone {
+                        value: answer.map(Body::from),
+                    },
+                });
             }
-            EffectBody::Store { .. } | EffectBody::Timer { .. } => {
-                results.push(json!({"id": id, "type": "unsupported"}));
+            EffectBody::Store { op, key, value } => {
+                let key = key.unwrap_or_default();
+                let mut done = EventBody::StoreDone {
+                    value: None,
+                    keys: Vec::new(),
+                };
+                match serde_json::to_value(op).expect("op").as_str() {
+                    Some("get") => {
+                        done = EventBody::StoreDone {
+                            value: self.store.get(&key).cloned(),
+                            keys: Vec::new(),
+                        };
+                    }
+                    Some("put") => {
+                        self.store.insert(key, value.unwrap_or_default());
+                    }
+                    Some("delete") => {
+                        self.store.remove(&key);
+                    }
+                    Some("list") => {
+                        let keys = self.store.keys().filter(|k| k.starts_with(&key));
+                        done = EventBody::StoreDone {
+                            value: None,
+                            keys: keys.cloned().collect(),
+                        };
+                    }
+                    other => panic!("a store op this host does not know: {other:?}"),
+                }
+                results.push(Event {
+                    id: Some(id),
+                    body: done,
+                });
+            }
+            EffectBody::Timer { .. } => {
+                results.push(Event {
+                    id: Some(id),
+                    body: EventBody::Unsupported,
+                });
             }
             EffectBody::Player { command } => {
                 self.player
@@ -260,14 +457,48 @@ impl Host {
             }
             EffectBody::View { body, .. } => {
                 if let Some(body) = body {
-                    self.pages
-                        .push(serde_json::from_str(&body.body).expect("a kept page"));
+                    let (method, path) = self.asked.get(&body.request).cloned().expect("asked");
+                    let page = self.read(method, &path, 200, body.body.as_bytes());
+                    self.pages.push(page);
                 }
             }
             EffectBody::Log { code, .. } => self.logs.push(code),
             other => panic!("an effect this host does not know: {other:?}"),
         }
     }
+}
+
+/// A protobuf answer as the JSON value of the contract type the route table names.
+fn proto_value(name: &str, bytes: &[u8]) -> Value {
+    macro_rules! read {
+        ($($ty:ident),* $(,)?) => {
+            match name {
+                $(stringify!($ty) => serde_json::to_value(
+                    $ty::decode_proto(bytes).unwrap_or_else(|e| panic!("{name}: {e:?}")),
+                )
+                .expect("a value"),)*
+                other => panic!("this host reads no {other}"),
+            }
+        };
+    }
+    read!(
+        CommandAnswer,
+        DeviceCardAnswer,
+        DeviceCode,
+        DeviceTokenAnswer,
+        Done,
+        ErrorBody,
+        Hello,
+        Marks,
+        MoreAttempts,
+        Nav,
+        PlayAnswer,
+        ProfileEntered,
+        ProfileList,
+        Screen,
+        SignedIn,
+        TitleDetail,
+    )
 }
 
 /// A real database, migrated from nothing by the server's own command.
@@ -293,6 +524,15 @@ async fn migrated(dir: &Path, server: &Path) -> launcher::postgres::Postgres {
 }
 
 /// The first title key anywhere in a page.
+fn join(email: &str, password: &str) -> SignUp {
+    SignUp {
+        email: email.to_owned(),
+        password: password.to_owned(),
+        first_name: "Ada".to_owned(),
+        last_name: "Viewer".to_owned(),
+    }
+}
+
 fn first_title(page: &Value) -> Option<Value> {
     match page {
         Value::String(text) if text.starts_with("movie:") || text.starts_with("tv:") => {
@@ -306,9 +546,18 @@ fn first_title(page: &Value) -> Option<Value> {
 
 #[tokio::test]
 async fn a_visitor_opens_the_app_sees_home_and_a_title_starts_playing() {
+    visitor_plays(Wire::Json).await;
+}
+
+#[tokio::test]
+async fn a_visitor_on_a_protobuf_handle_sees_home_and_a_title_starts_playing() {
+    visitor_plays(Wire::Proto).await;
+}
+
+async fn visitor_plays(wire: Wire) {
     let server_binary = built("server");
     let finder_binary = built("finder-open-films");
-    let dir = std::env::temp_dir().join(format!("wired_{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("wired_{}_{wire:?}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let manifest = server_catalog::sample::write_sample(&dir);
     let keys = server_catalog::sample::write_sample_key(&dir);
@@ -354,7 +603,13 @@ async fn a_visitor_opens_the_app_sees_home_and_a_title_starts_playing() {
     );
     wait_for(&format!("{base}/v1/ready")).await;
 
-    let mut host = Host::open(&base, "web", "desktop", "00112233445566778899aabbccddeeff");
+    let mut host = Host::open(
+        &base,
+        "web",
+        "desktop",
+        "00112233445566778899aabbccddeeff",
+        wire,
+    );
 
     // The app opens, then the device asks for the address it was launched at.
     host.step(Vec::new()).await;
@@ -390,11 +645,12 @@ async fn a_visitor_opens_the_app_sees_home_and_a_title_starts_playing() {
     // The visitor joins, signs in through the core, and enters the profile the account came with.
     let password = "a-password-for-this-run";
     let email = "viewer@example.test";
-    let join =
-        json!({"email": email, "password": password, "first_name": "Ada", "last_name": "Viewer"});
-    host.step(vec![json!({"type": "action", "id": "join-1", "action": {
-        "action": "request", "method": "POST", "path": "/v1/auth/signup", "body": join.to_string(),
-    }})])
+    host.request(
+        "join-1",
+        HttpMethod::Post,
+        "/v1/auth/signup",
+        &join(email, password),
+    )
     .await;
     assert!(
         host.answers
@@ -418,14 +674,7 @@ async fn a_visitor_opens_the_app_sees_home_and_a_title_starts_playing() {
         "action": "request", "method": "GET", "path": "/v1/profiles",
     }})])
     .await;
-    let profiles = host
-        .bodies
-        .iter()
-        .rev()
-        .find(|(path, _)| path == "/v1/profiles")
-        .map(|(_, body)| body.clone())
-        .expect("the profile list");
-    let profiles: Value = serde_json::from_str(&profiles).expect("profiles");
+    let profiles = host.last_body("/v1/profiles");
     let profile = profiles["profiles"][0]["id"]
         .as_str()
         .unwrap_or_else(|| panic!("no profile in {profiles}"))
@@ -472,6 +721,7 @@ async fn a_visitor_opens_the_app_sees_home_and_a_title_starts_playing() {
         .find(|section| section["kind"] == "continue")
         .unwrap_or_else(|| panic!("no continue row in {sections:?}"));
     assert_eq!(resumed["tiles"][0]["title"], title, "{resumed}");
+    host.spoke_only_its_wire();
 
     drop(_server);
     drop(_finder);
@@ -483,11 +733,11 @@ async fn a_visitor_opens_the_app_sees_home_and_a_title_starts_playing() {
 /// a prepared request sent with its session's token.
 async fn decide(phone: &mut Host, decision: &str, user_code: &Value) {
     let path = format!("/v1/auth/device/{decision}");
+    let body = DeviceDecision {
+        user_code: user_code.as_str().expect("a code").to_owned(),
+    };
     phone
-        .step(vec![json!({"type": "action", "id": decision, "action": {
-            "action": "request", "method": "POST", "path": path,
-            "body": json!({"user_code": user_code}).to_string(),
-        }})])
+        .request(decision, HttpMethod::Post, &path, &body)
         .await;
     let wanted = format!("200 {path} ");
     assert!(
@@ -499,8 +749,17 @@ async fn decide(phone: &mut Host, decision: &str, user_code: &Value) {
 
 #[tokio::test]
 async fn a_tv_shows_a_code_a_phone_denies_then_approves_and_the_core_reaches_the_picker() {
+    tv_signs_in(Wire::Json).await;
+}
+
+#[tokio::test]
+async fn a_tv_on_a_protobuf_handle_signs_in_through_a_phone() {
+    tv_signs_in(Wire::Proto).await;
+}
+
+async fn tv_signs_in(wire: Wire) {
     let server_binary = built("server");
-    let dir = std::env::temp_dir().join(format!("wired_tv_{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("wired_tv_{}_{wire:?}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let manifest = server_catalog::sample::write_sample(&dir);
     let keys = server_catalog::sample::write_sample_key(&dir);
@@ -521,15 +780,22 @@ async fn a_tv_shows_a_code_a_phone_denies_then_approves_and_the_core_reaches_the
     );
     wait_for(&format!("{base}/v1/ready")).await;
 
-    let mut phone = Host::open(&base, "web", "phone", "00112233445566778899aabbccddeeff");
+    let mut phone = Host::open(
+        &base,
+        "web",
+        "phone",
+        "00112233445566778899aabbccddeeff",
+        wire,
+    );
     phone.step(Vec::new()).await;
     let (email, password) = ("viewer@example.test", "a-password-for-this-run");
-    let join =
-        json!({"email": email, "password": password, "first_name": "Ada", "last_name": "Viewer"});
     phone
-        .step(vec![json!({"type": "action", "id": "join-1", "action": {
-            "action": "request", "method": "POST", "path": "/v1/auth/signup", "body": join.to_string(),
-        }})])
+        .request(
+            "join-1",
+            HttpMethod::Post,
+            "/v1/auth/signup",
+            &join(email, password),
+        )
         .await;
     phone
         .step(vec![json!({"type": "action", "action": {
@@ -538,7 +804,7 @@ async fn a_tv_shows_a_code_a_phone_denies_then_approves_and_the_core_reaches_the
         .await;
     assert_eq!(phone.view["session"]["state"], "signed_in");
 
-    let mut tv = Host::open(&base, "tv", "tv", "ffeeddccbbaa99887766554433221100");
+    let mut tv = Host::open(&base, "tv", "tv", "ffeeddccbbaa99887766554433221100", wire);
     let press = json!({"type": "action", "action": {
         "action": "device_sign_in", "device_name": "Wired TV",
     }});
@@ -562,12 +828,7 @@ async fn a_tv_shows_a_code_a_phone_denies_then_approves_and_the_core_reaches_the
             "expires_in": 900,
         })
     );
-    let answer = tv
-        .bodies
-        .iter()
-        .find(|(path, _)| path == "/v1/auth/device/code")
-        .expect("the code answer");
-    let answer: Value = serde_json::from_str(&answer.1).expect("a code");
+    let answer = tv.last_body("/v1/auth/device/code");
     let device_code = answer["device_code"].as_str().expect("a device code");
 
     // Nobody has answered, so the server says to wait.
@@ -601,6 +862,82 @@ async fn a_tv_shows_a_code_a_phone_denies_then_approves_and_the_core_reaches_the
     assert!(!profiles.is_empty(), "{}", tv.view);
     assert!(tv.secrets.contains_key("session"));
     assert!(!tv.view.to_string().contains(device_code));
+    tv.spoke_only_its_wire();
+    phone.spoke_only_its_wire();
+
+    drop(_server);
+    drop(database);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_layered_core_keeps_home_for_its_ttl() {
+    keeps_home(Wire::Json).await;
+}
+
+#[tokio::test]
+async fn a_layered_core_on_a_protobuf_handle_keeps_home_for_its_ttl() {
+    keeps_home(Wire::Proto).await;
+}
+
+/// The offline layer keeps each page it may keep for the `ttl_s` the page carries. On protobuf it
+/// reads that number by field, not by name (`contract_proto::ttl`), so this is where a wrong
+/// number would show: the index would say the page is good for no time at all.
+async fn keeps_home(wire: Wire) {
+    let server_binary = built("server");
+    let dir = std::env::temp_dir().join(format!("wired_kept_{}_{wire:?}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let manifest = server_catalog::sample::write_sample(&dir);
+    let keys = server_catalog::sample::write_sample_key(&dir);
+    let database = migrated(&dir, &server_binary).await;
+    let server_port = free_port();
+    let base = format!("http://127.0.0.1:{server_port}");
+    let _server = start(
+        &server_binary,
+        &[
+            ("SERVER_LISTEN", format!("127.0.0.1:{server_port}")),
+            ("DATABASE_URL", database.url.clone()),
+            ("DATA_MANIFEST", manifest.to_string_lossy().into_owned()),
+            ("DATA_PUBLIC_KEYS", keys.to_string_lossy().into_owned()),
+            ("ACCOUNTS_REQUIRED", String::from("false")),
+            ("VISITOR_TIER", String::from("15")),
+            ("BRAND_NAME", String::from("Wired")),
+        ],
+    );
+    wait_for(&format!("{base}/v1/ready")).await;
+
+    let mut host = Host::layered(&base, "00112233445566778899aabbccddeeff", wire, 4_000_000);
+    host.step(Vec::new()).await;
+    host.step(vec![json!({"type": "address", "address": "/browse"})])
+        .await;
+    let home = host.pages.last().cloned().expect("home came back");
+    let ttl_s = home["ttl_s"].as_u64().expect("a page carries its ttl");
+    assert!(ttl_s > 0, "{home}");
+
+    // The index says how long each kept page stays good, and it is JSON until D1b.
+    let index = host.store.get("index").expect("the layer wrote its index");
+    let index: Value = serde_json::from_slice(index.as_bytes()).expect("the index");
+    let screens: Vec<&Value> = index["entries"]
+        .as_object()
+        .expect("entries")
+        .iter()
+        .filter(|(key, _)| key.contains("/v1/screens/"))
+        .map(|(_, entry)| entry)
+        .collect();
+    assert!(!screens.is_empty(), "no screen was kept: {index}");
+    for entry in &screens {
+        assert_eq!(entry["ttl_ms"], json!(ttl_s * 1_000), "{entry}");
+        let kept = entry["store_key"].as_str().expect("a store key");
+        let body = host.store.get(kept).expect("the kept body");
+        // Kept as it came: on protobuf the bytes are a Screen, not text.
+        match wire {
+            Wire::Json => assert!(body.as_text().is_some()),
+            Wire::Proto => {
+                Screen::decode_proto(body.as_bytes()).expect("a protobuf screen");
+            }
+        }
+    }
+    host.spoke_only_its_wire();
 
     drop(_server);
     drop(database);
