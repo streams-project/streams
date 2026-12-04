@@ -17,7 +17,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
-use cache::{Cache, INDEX_KEY, Index, Waiter, key_of};
+use cache::{Cache, EntryExt as _, Index, Waiter, key_of};
 use contract::Body;
 use contract::command::{Changes, CommandAnswer, CommandBatch};
 use contract::core_msg::{
@@ -29,7 +29,7 @@ use contract::error::ErrorBody;
 use contract::version::WireDate;
 use core_rules::net::{Next, problem_of_status, route_of};
 use core_rules::{BadMessage, Core, Step, Wire};
-use queue::{Admitted, Hold, KEY_PREFIX, Kept, Queue, SESSION_MAX};
+use queue::{Admitted, Hold, Kept, KeptExt as _, Queue, SESSION_MAX};
 
 /// What the host tells the layer at start.
 pub use contract::core_msg::LayerConfig as Config;
@@ -44,9 +44,12 @@ enum Phase {
 /// What an effect of this layer is waiting for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Own {
-    QueueList,
-    QueueItem,
-    Index,
+    /// The keys of kept commands, as a handle on this wire named them.
+    QueueList(Wire),
+    /// One kept command, on this wire.
+    QueueItem(Wire),
+    /// The index, on this wire.
+    Index(Wire),
     Write,
     /// An http effect of the core, taken for the cache, by key and scope.
     Fetch {
@@ -159,8 +162,10 @@ impl<S: Step> Layer<S> {
 
     /// The same layer around a core whose bodies are on `wire`.
     #[must_use]
-    pub const fn on(mut self, wire: Wire) -> Self {
+    pub fn on(mut self, wire: Wire) -> Self {
         self.wire = wire;
+        self.cache.wire = wire;
+        self.queue = core::mem::take(&mut self.queue).on(wire);
         self
     }
 
@@ -195,47 +200,71 @@ impl<S: Step> Layer<S> {
     }
 
     fn write_index(&mut self, out: &mut Merged) {
-        // Kept values are JSON on every wire until D1b (`.tmp/step5-protobuf-spec.md`).
-        if let Ok(text) = serde_json::to_vec(&self.cache.index) {
-            self.write(String::from(INDEX_KEY), Body(text), out);
+        if let Some(body) = self.wire.write(&self.cache.index) {
+            self.write(String::from(self.wire.index_key()), body, out);
         }
+    }
+
+    /// Ask for what this wire keeps, and for what an earlier wire kept, which is read once.
+    fn load_from(&mut self, wire: Wire, out: &mut Merged) {
+        let prefix = String::from(wire.queue_prefix());
+        self.store(StoreOp::List, prefix, None, Own::QueueList(wire), out);
+        let index = String::from(wire.index_key());
+        self.store(StoreOp::Get, index, None, Own::Index(wire), out);
     }
 
     fn load(&mut self, out: &mut Merged) {
         if self.durable {
             self.phase = Phase::Loading;
-            let list = Own::QueueList;
-            self.store(StoreOp::List, String::from(KEY_PREFIX), None, list, out);
-            let index = Own::Index;
-            self.store(StoreOp::Get, String::from(INDEX_KEY), None, index, out);
+            self.load_from(self.wire, out);
+            if let Some(earlier) = self.wire.earlier() {
+                self.load_from(earlier, out);
+            }
         } else {
             self.phase = Phase::Ready;
+        }
+    }
+
+    /// A command an earlier wire kept: written again on this handle's wire, and its earlier copy
+    /// deleted. It is the viewer's action, so it is never dropped by the move.
+    fn move_kept(&mut self, earlier: Wire, kept: &mut Kept, out: &mut Merged) {
+        if let Some(body) = self.wire.write(&*kept) {
+            kept.bytes = u64::try_from(body.len()).unwrap_or(u64::MAX);
+            self.write(self.queue.key_of(kept), body, out);
+            self.delete(kept.key_on(earlier), out);
         }
     }
 
     fn load_step(&mut self, event: Event, out: &mut Merged) {
         let own = event.id.as_deref().and_then(|id| self.own.remove(id));
         match (own, event.body) {
-            (Some(Own::QueueList), EventBody::StoreDone { keys, .. }) => {
+            (Some(Own::QueueList(wire)), EventBody::StoreDone { keys, .. }) => {
                 for key in keys {
-                    self.store(StoreOp::Get, key, None, Own::QueueItem, out);
+                    self.store(StoreOp::Get, key, None, Own::QueueItem(wire), out);
                 }
             }
-            (Some(Own::QueueItem), EventBody::StoreDone { value, .. }) => {
+            (Some(Own::QueueItem(wire)), EventBody::StoreDone { value, .. }) => {
                 let text = value.unwrap_or_default();
-                if let Ok(mut kept) =
-                    serde_json::from_str::<Kept>(text.as_text().unwrap_or_default())
-                {
+                if let Some(mut kept) = wire.read::<Kept>(text.as_bytes()) {
                     kept.bytes = u64::try_from(text.len()).unwrap_or(u64::MAX);
+                    if wire != self.wire {
+                        self.move_kept(wire, &mut kept, out);
+                    }
                     self.loaded.push(kept);
                 }
             }
-            (Some(Own::Index), EventBody::StoreDone { value, .. }) => {
-                if let Some(index) = value.and_then(|text| {
-                    text.as_text()
-                        .and_then(|text| serde_json::from_str::<Index>(text).ok())
-                }) {
-                    self.cache.index = index;
+            (Some(Own::Index(wire)), EventBody::StoreDone { value, .. }) => {
+                if let Some(index) = value.and_then(|text| wire.read::<Index>(text.as_bytes())) {
+                    if wire == self.wire {
+                        self.cache.index = index;
+                    } else {
+                        // Pages an earlier wire kept are not converted: they are only copies,
+                        // and their bodies are on that wire. They and their index go.
+                        for entry in index.entries.into_values() {
+                            self.delete(entry.store_key, out);
+                        }
+                        self.delete(String::from(wire.index_key()), out);
+                    }
                 }
             }
             (Some(_), EventBody::Unsupported) => {
@@ -425,7 +454,7 @@ impl<S: Step> Layer<S> {
             self.delete(key, out);
         }
         if let Some(text) = text {
-            self.write(kept.key(), text.into(), out);
+            self.write(self.queue.key_of(&kept), text, out);
         }
         true
     }

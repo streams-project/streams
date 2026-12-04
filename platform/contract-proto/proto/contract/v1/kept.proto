@@ -1,0 +1,53 @@
+// What a core keeps on its own device across a restart (decision 82, D1b). Read
+// back only by the core or its offline layer on the next start; no host reads
+// them. platform/contract/src/kept.rs. C2, C7, C100.
+syntax = "proto3";
+
+package contract.v1;
+
+import "contract/constraints/v1/constraints.proto";
+import "contract/v1/command.proto";
+
+// What survives a restart of a session. Only the refresh token: the access
+// token is short lived.
+message KeptSession {
+  optional string refresh_token = 1 [(contract.constraints.v1.field) = {required: true}];
+  optional string user_id = 2 [(contract.constraints.v1.field) = {required: true}];
+  optional string email = 3 [(contract.constraints.v1.field) = {required: true}];
+  optional string profile = 4;
+  // True when the kept profile's home is the Kids home.
+  bool kids = 5;
+  // Wall time of the last activity, so time away reaches across a restart.
+  optional uint64 seen_ms = 6;
+}
+
+// One kept answer of the offline layer. Its body is in the store under
+// `store_key`.
+message KeptEntry {
+  optional string store_key = 1 [(contract.constraints.v1.field) = {required: true}];
+  optional string scope = 2;
+  optional uint64 ttl_ms = 3 [(contract.constraints.v1.field) = {required: true}];
+  optional uint64 stored_mono = 4 [(contract.constraints.v1.field) = {required: true}];
+  optional string boot = 5 [(contract.constraints.v1.field) = {required: true}];
+  optional string etag = 6;
+  optional uint64 bytes = 7 [(contract.constraints.v1.field) = {required: true}];
+  optional uint64 seq = 8 [(contract.constraints.v1.field) = {required: true}];
+  // True after the server said this changed.
+  bool stale = 9;
+}
+
+// The part of the offline layer's cache that survives a restart.
+message KeptIndex {
+  map<string, KeptEntry> entries = 1;
+  map<string, string> cursors = 2;
+  uint64 next = 3;
+}
+
+// One command the offline layer holds until the server acknowledges it.
+message KeptCommand {
+  optional uint64 seq = 1 [(contract.constraints.v1.field) = {required: true}];
+  optional string scope = 2;
+  CommandOp op = 3 [(contract.constraints.v1.field) = {required: true}];
+  optional uint64 mono_ms = 4 [(contract.constraints.v1.field) = {required: true}];
+  optional string boot = 5 [(contract.constraints.v1.field) = {required: true}];
+}

@@ -7,42 +7,33 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use contract::core_msg::BodyTarget;
-use serde::{Deserialize, Serialize};
+use core_rules::Wire;
 
 /// Key of the index in the store.
-pub const INDEX_KEY: &str = "index";
+pub const INDEX_KEY: &str = Wire::Json.index_key();
 
 /// Prefix of kept bodies in the store.
-pub const BODY_PREFIX: &str = "c/";
+pub const BODY_PREFIX: &str = Wire::Json.body_prefix();
 
-/// One kept answer.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Entry {
-    pub store_key: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub scope: Option<String>,
-    pub ttl_ms: u64,
-    pub stored_mono: u64,
-    pub boot: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub etag: Option<String>,
-    pub bytes: u64,
-    pub seq: u64,
-    /// True after the server said this changed.
-    #[serde(default)]
-    pub stale: bool,
-}
+/// One kept answer. The type is the contract's, so one schema keeps it on both wires.
+pub use contract::kept::KeptEntry as Entry;
 
-impl Entry {
+/// The part that survives a restart.
+pub use contract::kept::KeptIndex as Index;
+
+/// What the layer does with an entry. A trait because the type is the contract's.
+pub trait EntryExt {
     /// A new entry. Its key, scope and order are set when it is stored.
     #[must_use]
-    pub fn new(
-        ttl_ms: u64,
-        stored_mono: u64,
-        boot: &str,
-        etag: Option<String>,
-        bytes: u64,
-    ) -> Self {
+    fn new(ttl_ms: u64, stored_mono: u64, boot: &str, etag: Option<String>, bytes: u64) -> Self;
+
+    /// Freshness needs the same boot, because monotonic time restarts with it.
+    #[must_use]
+    fn fresh(&self, boot: &str, mono_ms: u64) -> bool;
+}
+
+impl EntryExt for Entry {
+    fn new(ttl_ms: u64, stored_mono: u64, boot: &str, etag: Option<String>, bytes: u64) -> Self {
         Self {
             store_key: String::new(),
             scope: None,
@@ -56,25 +47,12 @@ impl Entry {
         }
     }
 
-    /// Freshness needs the same boot, because monotonic time restarts with it.
-    #[must_use]
-    pub fn fresh(&self, boot: &str, mono_ms: u64) -> bool {
+    fn fresh(&self, boot: &str, mono_ms: u64) -> bool {
         !self.stale
             && self.boot == boot
             && mono_ms >= self.stored_mono
             && mono_ms - self.stored_mono < self.ttl_ms
     }
-}
-
-/// The part that survives a restart.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Index {
-    #[serde(default)]
-    pub entries: BTreeMap<String, Entry>,
-    #[serde(default)]
-    pub cursors: BTreeMap<String, String>,
-    #[serde(default)]
-    pub next: u64,
 }
 
 /// One effect waiting for a shared answer.
@@ -90,6 +68,8 @@ pub struct Cache {
     pub index: Index,
     /// Requests on their way, by key.
     pub waiting: BTreeMap<String, Vec<Waiter>>,
+    /// The wire kept bodies are on, which names their keys.
+    pub wire: Wire,
 }
 
 /// The key of a request: scope and path.
@@ -110,7 +90,7 @@ impl Cache {
         entry.scope = scope;
         self.index.next += 1;
         entry.store_key = self.index.entries.get(&key).map_or_else(
-            || format!("{BODY_PREFIX}{:016x}", entry.seq),
+            || format!("{}{:016x}", self.wire.body_prefix(), entry.seq),
             |old| old.store_key.clone(),
         );
         let store_key = entry.store_key.clone();

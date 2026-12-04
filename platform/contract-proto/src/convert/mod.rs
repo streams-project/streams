@@ -134,6 +134,7 @@ mod error;
 mod finder;
 mod hello;
 mod help;
+mod kept;
 mod notification;
 mod play;
 mod screen;

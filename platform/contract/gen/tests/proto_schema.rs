@@ -193,7 +193,7 @@ struct Expect {
 }
 
 fn expected_messages() -> BTreeMap<String, Expect> {
-    let (defs, _) = contract_gen::schemas::definitions();
+    let (defs, _) = contract_gen::schemas::definitions_with_kept();
     let mut out: BTreeMap<String, Expect> = BTreeMap::new();
     for item in items(&defs) {
         let here = full(&item.name);
@@ -270,7 +270,7 @@ fn expected_messages() -> BTreeMap<String, Expect> {
 
 /// Every enum the contract asks for, as a full name and its words in order.
 fn expected_enums() -> BTreeMap<String, Vec<String>> {
-    let (defs, _) = contract_gen::schemas::definitions();
+    let (defs, _) = contract_gen::schemas::definitions_with_kept();
     items(&defs)
         .into_iter()
         .filter_map(|item| match item.shape {
@@ -282,7 +282,7 @@ fn expected_enums() -> BTreeMap<String, Vec<String>> {
 
 /// Contract names that reach the schema as a scalar rather than a type of their own.
 fn aliases() -> BTreeSet<String> {
-    let (defs, _) = contract_gen::schemas::definitions();
+    let (defs, _) = contract_gen::schemas::definitions_with_kept();
     items(&defs)
         .into_iter()
         .filter(|item| matches!(item.shape, Shape::Alias(_)))

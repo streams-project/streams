@@ -20,6 +20,7 @@ use contract::error::{ErrorBody, ErrorCode, Notice};
 use contract::finder::{FindAnswer, FindRequest, FinderHealth};
 use contract::hello::{Hello, LanguageList, Ready, Strings};
 use contract::help::{HelpArticle, HelpHome, HelpPolicy, HelpResults};
+use contract::kept::{KeptCommand, KeptIndex, KeptSession};
 use contract::notification::{
     NoticeItem, NoticeKind, NotificationCount, NotificationRead, Notifications,
 };
@@ -43,8 +44,21 @@ pub const DEFS_PATH: &str = "/components/schemas";
 pub const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
 
 /// All definitions by name, and the names that get a schema file of their own.
+/// Every contract type a client is generated for, and the roots among them.
 #[must_use]
 pub fn definitions() -> (BTreeMap<String, Value>, Vec<String>) {
+    collect(false)
+}
+
+/// The same, with what a core keeps on its own device (`contract::kept`). Those are in the
+/// protobuf schema and tied to it like every other type, but no client is generated for them,
+/// so only the schema tests read this.
+#[must_use]
+pub fn definitions_with_kept() -> (BTreeMap<String, Value>, Vec<String>) {
+    collect(true)
+}
+
+fn collect(kept: bool) -> (BTreeMap<String, Value>, Vec<String>) {
     let mut settings = SchemaSettings::draft2020_12();
     settings.definitions_path = DEFS_PATH.into();
     let mut generator = settings.into_generator();
@@ -163,6 +177,9 @@ pub fn definitions() -> (BTreeMap<String, Value>, Vec<String>) {
         NotificationRead,
         Notifications,
     );
+    if kept {
+        add!(KeptCommand, KeptIndex, KeptSession);
+    }
     let defs: Map<String, Value> = generator.take_definitions(true);
     let defs = defs
         .into_iter()

@@ -71,15 +71,22 @@ fn a_protobuf_handle_answers_what_a_json_handle_does_and_asks_for_protobuf() {
     assert_eq!(json_status, OK);
     let from_json: CoreOut = serde_json::from_slice(&text).unwrap();
     let mut from_proto = CoreOut::decode_proto(&bytes).unwrap();
-    // Decision 82: a protobuf handle asks for protobuf answers. Nothing else differs.
+    // Decision 82: a protobuf handle asks for protobuf answers.
+    // It also keeps its session under its own name (D1b).
     let mut asked = 0;
     for effect in &mut from_proto.effects {
-        if let EffectBody::Http { headers, .. } = &mut effect.body {
-            assert_eq!(
-                headers.remove("Accept").as_deref(),
-                Some("application/x-protobuf")
-            );
-            asked += 1;
+        match &mut effect.body {
+            EffectBody::Http { headers, .. } => {
+                assert_eq!(
+                    headers.remove("Accept").as_deref(),
+                    Some("application/x-protobuf")
+                );
+                asked += 1;
+            }
+            EffectBody::Secret { name, .. } if name == "session.pb" => {
+                *name = "session".to_string();
+            }
+            _ => {}
         }
     }
     assert!(asked > 0, "the first step asks for hello");

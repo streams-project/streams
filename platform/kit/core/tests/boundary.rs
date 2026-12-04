@@ -66,7 +66,13 @@ use serde_json::{Value, json};
 /// error path is 146. The rest is spread over the body paths, with no single part to take out. The
 /// compressed module stays under `GZIP_CEILING` unchanged (194_249 measured). Expected to come
 /// down when JSON leaves the module (D7), and to be lowered then to what is measured.
-const SIZE_CEILING: u64 = 712_297;
+///
+/// 2026-12-04: from 712_297, for 831 bytes (decision 82, D1b). What the core and its offline
+/// layer keep moved into `contract::kept`, so one schema keeps it on both wires, and every kept
+/// key is named by the handle's wire. The protobuf-only part (reading what an earlier wire kept,
+/// once) is behind the `proto` feature or folds away in a JSON-only build; this is the rest. The
+/// compressed module stays under `GZIP_CEILING` unchanged (194_266 measured).
+const SIZE_CEILING: u64 = 713_128;
 
 /// What a television actually downloads, which nothing measured until 2026-11-14.
 ///

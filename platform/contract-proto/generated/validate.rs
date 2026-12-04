@@ -4,8 +4,8 @@
 // does. Every line below comes from a field option in proto/contract/v1, so no
 // rule can be stated in one language and not another.
 //
-// 219 messages in the contract, 187 with a validator, 651 fields read.
-// Rules: required 333, bounds 3, closed 2, value 1.
+// 223 messages in the contract, 190 with a validator, 674 fields read.
+// Rules: required 346, bounds 3, closed 2, value 1.
 // Declared losses: 49 repeated fields refuse absence today and cannot on a
 // proto3 wire.
 
@@ -1846,6 +1846,70 @@ pub fn image(m: &c::Image) -> Result<(), Refused> {
     }
     if m.url.is_none() {
         return Err(Refused::new(Rule::Required, "contract.v1.Image.url"));
+    }
+    Ok(())
+}
+
+/// `contract.v1.KeptCommand`.
+///
+/// # Errors
+/// The first rule the message breaks, naming the field.
+pub fn kept_command(m: &c::KeptCommand) -> Result<(), Refused> {
+    if m.seq.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.KeptCommand.seq"));
+    }
+    match &m.op {
+        None => return Err(Refused::new(Rule::Required, "contract.v1.KeptCommand.op")),
+        Some(inner) => command_op(inner)?,
+    }
+    if m.mono_ms.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.KeptCommand.mono_ms"));
+    }
+    if m.boot.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.KeptCommand.boot"));
+    }
+    Ok(())
+}
+
+/// `contract.v1.KeptEntry`.
+///
+/// # Errors
+/// The first rule the message breaks, naming the field.
+pub fn kept_entry(m: &c::KeptEntry) -> Result<(), Refused> {
+    if m.store_key.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.KeptEntry.store_key"));
+    }
+    if m.ttl_ms.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.KeptEntry.ttl_ms"));
+    }
+    if m.stored_mono.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.KeptEntry.stored_mono"));
+    }
+    if m.boot.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.KeptEntry.boot"));
+    }
+    if m.bytes.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.KeptEntry.bytes"));
+    }
+    if m.seq.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.KeptEntry.seq"));
+    }
+    Ok(())
+}
+
+/// `contract.v1.KeptSession`.
+///
+/// # Errors
+/// The first rule the message breaks, naming the field.
+pub fn kept_session(m: &c::KeptSession) -> Result<(), Refused> {
+    if m.refresh_token.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.KeptSession.refresh_token"));
+    }
+    if m.user_id.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.KeptSession.user_id"));
+    }
+    if m.email.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.KeptSession.email"));
     }
     Ok(())
 }

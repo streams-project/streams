@@ -19,6 +19,7 @@ use contract::core_msg::{
 };
 use contract::error::ErrorBody;
 use contract::hello::Hello;
+use contract::kept::{KeptEntry, KeptIndex};
 use contract::play::{Marks, MoreAttempts, PlayAnswer};
 use contract::screen::{Nav, Screen, TitleDetail};
 use contract::version::{WIRE_VERSION, WireDate};
@@ -113,7 +114,7 @@ struct Host {
     wire: Wire,
     base: String,
     client: reqwest::Client,
-    secrets: BTreeMap<String, String>,
+    secrets: BTreeMap<String, Body>,
     began: Instant,
     pages: Vec<Value>,
     routes: Vec<Value>,
@@ -394,8 +395,7 @@ impl Host {
                 match word.as_str() {
                     Some("get") => answer = self.secrets.get(&name).cloned(),
                     Some("put") => {
-                        self.secrets
-                            .insert(name, value.and_then(Body::into_text).unwrap_or_default());
+                        self.secrets.insert(name, value.unwrap_or_default());
                     }
                     _ => {
                         self.secrets.remove(&name);
@@ -403,9 +403,7 @@ impl Host {
                 }
                 results.push(Event {
                     id: Some(id),
-                    body: EventBody::SecretDone {
-                        value: answer.map(Body::from),
-                    },
+                    body: EventBody::SecretDone { value: answer },
                 });
             }
             EffectBody::Store { op, key, value } => {
@@ -860,7 +858,7 @@ async fn tv_signs_in(wire: Wire) {
         .as_array()
         .expect("profiles");
     assert!(!profiles.is_empty(), "{}", tv.view);
-    assert!(tv.secrets.contains_key("session"));
+    assert!(tv.secrets.contains_key(wire.session_secret()));
     assert!(!tv.view.to_string().contains(device_code));
     tv.spoke_only_its_wire();
     phone.spoke_only_its_wire();
@@ -914,21 +912,26 @@ async fn keeps_home(wire: Wire) {
     let ttl_s = home["ttl_s"].as_u64().expect("a page carries its ttl");
     assert!(ttl_s > 0, "{home}");
 
-    // The index says how long each kept page stays good, and it is JSON until D1b.
-    let index = host.store.get("index").expect("the layer wrote its index");
-    let index: Value = serde_json::from_slice(index.as_bytes()).expect("the index");
-    let screens: Vec<&Value> = index["entries"]
-        .as_object()
-        .expect("entries")
+    // The index says how long each kept page stays good. It is kept on the handle's wire, under
+    // the wire's own name (D1b).
+    let index = host
+        .store
+        .get(wire.index_key())
+        .expect("the layer wrote its index");
+    let index: KeptIndex = wire
+        .read(index.as_bytes())
+        .expect("the index reads on its wire");
+    let screens: Vec<&KeptEntry> = index
+        .entries
         .iter()
         .filter(|(key, _)| key.contains("/v1/screens/"))
         .map(|(_, entry)| entry)
         .collect();
-    assert!(!screens.is_empty(), "no screen was kept: {index}");
+    assert!(!screens.is_empty(), "no screen was kept: {index:?}");
     for entry in &screens {
-        assert_eq!(entry["ttl_ms"], json!(ttl_s * 1_000), "{entry}");
-        let kept = entry["store_key"].as_str().expect("a store key");
-        let body = host.store.get(kept).expect("the kept body");
+        assert_eq!(entry.ttl_ms, ttl_s * 1_000, "{entry:?}");
+        assert!(entry.store_key.starts_with(wire.body_prefix()), "{entry:?}");
+        let body = host.store.get(&entry.store_key).expect("the kept body");
         // Kept as it came: on protobuf the bytes are a Screen, not text.
         match wire {
             Wire::Json => assert!(body.as_text().is_some()),

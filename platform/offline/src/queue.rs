@@ -6,9 +6,10 @@
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use contract::Body;
 use contract::command::{Command, CommandBatch, CommandOp, OpAnswer, Outcome};
+use core_rules::Wire;
 use core_rules::net::Backoff;
-use serde::{Deserialize, Serialize};
 
 /// Wait after a change before sending. Each new change starts it again.
 pub const DEBOUNCE_MS: u64 = 4_000;
@@ -22,33 +23,34 @@ pub const BATCH_MAX: usize = 400;
 pub const SESSION_MAX: usize = 64;
 
 /// Prefix of queue keys in the store.
-pub const KEY_PREFIX: &str = "q/";
+pub const KEY_PREFIX: &str = Wire::Json.queue_prefix();
 
-/// One kept command.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Kept {
-    pub seq: u64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub scope: Option<String>,
-    pub op: CommandOp,
-    pub mono_ms: u64,
-    pub boot: String,
-    /// Bytes this takes in the store.
-    #[serde(skip)]
-    pub bytes: u64,
-    /// Kept for this session only: never written, so never deleted and gone on the next start.
-    /// Skipped, and false by default, so an op read back from the store is a stored one.
-    #[serde(skip)]
-    pub session_only: bool,
-}
+/// One kept command. The type is the contract's, so one schema keeps it on both wires.
+pub use contract::kept::KeptCommand as Kept;
 
-impl Kept {
+/// What the queue does with a kept command. A trait because the type is the contract's.
+pub trait KeptExt {
+    /// Its key in the store of a JSON handle.
     #[must_use]
-    pub fn key(&self) -> String {
-        format!("{KEY_PREFIX}{:016x}", self.seq)
-    }
+    fn key(&self) -> String;
+
+    /// Its key in the store of a handle on `wire`.
+    #[must_use]
+    fn key_on(&self, wire: Wire) -> String;
 
     /// `None` when this op was made in another boot, or the clock ran backwards.
+    fn age_ms(&self, boot: &str, mono_ms: u64) -> Option<u64>;
+}
+
+impl KeptExt for Kept {
+    fn key(&self) -> String {
+        self.key_on(Wire::Json)
+    }
+
+    fn key_on(&self, wire: Wire) -> String {
+        format!("{}{:016x}", wire.queue_prefix(), self.seq)
+    }
+
     fn age_ms(&self, boot: &str, mono_ms: u64) -> Option<u64> {
         (self.boot == boot).then(|| mono_ms.checked_sub(self.mono_ms))?
     }
@@ -61,7 +63,7 @@ impl Kept {
 /// sequence number back.
 pub struct Planned {
     kept: Kept,
-    text: String,
+    text: Body,
     /// The op id of the unsent position of the same title and episode. An op id, not a position
     /// in `Queue::ops`: anything may leave the queue between `plan` and `admit`, and a stale
     /// index would remove another op or run past the end, which panics in a core with no
@@ -99,7 +101,7 @@ pub enum Hold {
 pub struct Admitted {
     pub kept: Kept,
     /// The text the store must hold. `None` for a `Hold::Session` op, which is never written.
-    pub text: Option<String>,
+    pub text: Option<Body>,
     /// The key of the unsent position this op replaced, if it was still in the queue.
     pub replaced: Option<String>,
 }
@@ -112,9 +114,24 @@ pub struct Queue {
     in_flight: Vec<String>,
     flush_at: Option<u64>,
     backoff: Backoff,
+    /// The wire every kept command is written on, and so named under.
+    wire: Wire,
 }
 
 impl Queue {
+    /// The same queue, keeping its commands on `wire`.
+    #[must_use]
+    pub fn on(mut self, wire: Wire) -> Self {
+        self.wire = wire;
+        self
+    }
+
+    /// The store key of a kept command of this queue.
+    #[must_use]
+    pub fn key_of(&self, kept: &Kept) -> String {
+        kept.key_on(self.wire)
+    }
+
     /// Put back what the store held, in the order it was made.
     pub fn load(&mut self, mut kept: Vec<Kept>) {
         kept.sort_by_key(|item| item.seq);
@@ -145,7 +162,7 @@ impl Queue {
             bytes: 0,
             session_only: false,
         };
-        let text = serde_json::to_string(&kept).ok()?;
+        let text = self.wire.write(&kept)?;
         kept.bytes = u64::try_from(text.len()).unwrap_or(u64::MAX);
         let replaces = self
             .position_slot(&kept.op, kept.scope.as_deref())
@@ -189,7 +206,7 @@ impl Queue {
             .replaceable_id(replaces.as_deref())
             .map(|index| self.ops.remove(index))
             .filter(|gone| !gone.session_only)
-            .map(|gone| gone.key());
+            .map(|gone| gone.key_on(self.wire));
         let text = match hold {
             Hold::Stored => Some(text),
             Hold::Session => {
@@ -324,7 +341,7 @@ impl Queue {
             .ops
             .iter()
             .filter(|kept| settled(kept) && !kept.session_only)
-            .map(Kept::key)
+            .map(|kept| kept.key_on(self.wire))
             .collect();
         self.ops.retain(|kept| !settled(kept));
         self.in_flight.clear();
@@ -361,7 +378,7 @@ impl Queue {
             .ops
             .iter()
             .filter(|kept| !kept.session_only)
-            .map(Kept::key)
+            .map(|kept| kept.key_on(self.wire))
             .collect();
         self.ops.clear();
         keys

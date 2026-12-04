@@ -584,3 +584,49 @@ fn stress_large_screen_and_command_batch_round_trip_smaller_than_json() {
         CapabilityCard::decode_proto(&[]),
     );
 }
+
+/// What a core keeps reads back as it was written, and the JSON form is the one JSON handles
+/// always wrote (decision 82, D1b).
+#[test]
+fn kept_values_round_trip_and_keep_their_json() {
+    use contract::kept::{KeptCommand, KeptIndex, KeptSession};
+    let session: KeptSession = serde_json::from_str(
+        r#"{"refresh_token":"rt","user_id":"u1","email":"a@b.example","profile":"p1","kids":true,"seen_ms":5}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        KeptSession::decode_proto(&session.encode_proto().unwrap()).unwrap(),
+        session
+    );
+    let bare: KeptSession =
+        serde_json::from_str(r#"{"refresh_token":"rt","user_id":"u1","email":"a@b.example"}"#)
+            .unwrap();
+    assert_eq!(
+        serde_json::to_string(&bare).unwrap(),
+        r#"{"refresh_token":"rt","user_id":"u1","email":"a@b.example"}"#
+    );
+    assert_eq!(
+        KeptSession::decode_proto(&bare.encode_proto().unwrap()).unwrap(),
+        bare
+    );
+
+    let index: KeptIndex = serde_json::from_str(
+        r#"{"entries":{"|/v1/nav":{"store_key":"c/1","ttl_ms":60000,"stored_mono":9,"boot":"b","etag":"\"e\"","bytes":12,"seq":1}},"cursors":{"u1/p1":"c9"},"next":2}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        KeptIndex::decode_proto(&index.encode_proto().unwrap()).unwrap(),
+        index
+    );
+
+    let command: KeptCommand = serde_json::from_str(
+        r#"{"seq":3,"scope":"u1/p1","op":{"op_id":"run-1","command":"list","title":"movie:550","in_list":true},"mono_ms":7,"boot":"b"}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        KeptCommand::decode_proto(&command.encode_proto().unwrap()).unwrap(),
+        command
+    );
+    // A kept value missing what it must hold is refused, not read as empty.
+    assert!(KeptSession::decode_proto(&[]).is_err());
+}

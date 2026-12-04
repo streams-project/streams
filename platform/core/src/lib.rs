@@ -44,7 +44,7 @@ use net::{Backoff, Held, Net, Pending, Problem, Purpose, Request};
 use pairing::{Due, Pairing};
 use player::{Player, Tick};
 use routes::{Who, decide, safe_next, target};
-use session::{DEVICE_SECRET, Kept, SESSION_SECRET, Session};
+use session::{DEVICE_SECRET, Kept, Session};
 pub use wire::Wire;
 
 /// The two times every input carries.
@@ -89,6 +89,9 @@ impl Out {
 #[derive(Clone, Copy)]
 enum SecretWait {
     Session,
+    /// The session as an earlier wire kept it, read once when this wire keeps none.
+    #[cfg(feature = "proto")]
+    EarlierSession(Wire),
     Device,
     Write,
 }
@@ -199,14 +202,10 @@ impl Core {
     }
 
     fn keep_session(&mut self, out: &mut Out) {
-        if let Some(text) = self.session.kept_text(self.gate.last_seen()) {
-            self.secret(
-                SecretOp::Put,
-                SESSION_SECRET,
-                Some(text.into()),
-                SecretWait::Write,
-                out,
-            );
+        let kept = self.session.kept(self.gate.last_seen());
+        if let Some(body) = kept.and_then(|kept| self.wire.write(&kept)) {
+            let name = self.wire.session_secret();
+            self.secret(SecretOp::Put, name, Some(body), SecretWait::Write, out);
         }
     }
 
@@ -214,13 +213,8 @@ impl Core {
         self.gate.seen(now.wall_ms);
         // The device key comes first: a kept session uses it as soon as it is back.
         self.secret(SecretOp::Get, DEVICE_SECRET, None, SecretWait::Device, out);
-        self.secret(
-            SecretOp::Get,
-            SESSION_SECRET,
-            None,
-            SecretWait::Session,
-            out,
-        );
+        let name = self.wire.session_secret();
+        self.secret(SecretOp::Get, name, None, SecretWait::Session, out);
         self.send_hello(now, out);
         self.go(now, target(Target::Wait), false, out);
     }
@@ -590,13 +584,8 @@ impl Core {
         self.net.forget_session();
         self.gate.clear();
         self.nav_loaded = false;
-        self.secret(
-            SecretOp::Delete,
-            SESSION_SECRET,
-            None,
-            SecretWait::Write,
-            out,
-        );
+        let name = self.wire.session_secret();
+        self.secret(SecretOp::Delete, name, None, SecretWait::Write, out);
         out.view.session = Some(self.session.view());
         out.view.gate = Some(GateView { ask: false });
         out.view.profiles = Some(ProfileList {
@@ -861,28 +850,53 @@ impl Core {
         }
     }
 
+    fn restore_session(&mut self, now: Now, kept: Kept, out: &mut Out) {
+        if let Some(seen_ms) = kept.seen_ms {
+            self.gate.restore(seen_ms);
+        }
+        self.session.restore(kept);
+        self.pairing.stop();
+        self.gate.set_active(self.session.profile().is_some());
+        out.view.session = Some(self.session.view());
+        self.refresh(out);
+        self.send(
+            now,
+            Request::new(HttpMethod::Get, "/v1/profiles", Purpose::Profiles),
+            out,
+        );
+        self.send_card(now, false, out);
+    }
+
     fn secret_done(&mut self, now: Now, wait: SecretWait, value: Option<Body>, out: &mut Out) {
         match wait {
             SecretWait::Session => {
-                match value.and_then(|kept| {
-                    kept.as_text()
-                        .and_then(|text| serde_json::from_str::<Kept>(text).ok())
-                }) {
-                    Some(kept) => {
-                        if let Some(seen_ms) = kept.seen_ms {
-                            self.gate.restore(seen_ms);
+                let kept = value.and_then(|kept| self.wire.read::<Kept>(kept.as_bytes()));
+                match kept {
+                    Some(kept) => self.restore_session(now, kept, out),
+                    None => {
+                        #[cfg(feature = "proto")]
+                        if let Some(earlier) = self.wire.earlier() {
+                            let name = earlier.session_secret();
+                            let wait = SecretWait::EarlierSession(earlier);
+                            self.secret(SecretOp::Get, name, None, wait, out);
+                            return;
                         }
-                        self.session.restore(kept);
-                        self.pairing.stop();
-                        self.gate.set_active(self.session.profile().is_some());
+                        self.session.none_kept();
                         out.view.session = Some(self.session.view());
-                        self.refresh(out);
-                        self.send(
-                            now,
-                            Request::new(HttpMethod::Get, "/v1/profiles", Purpose::Profiles),
-                            out,
-                        );
-                        self.send_card(now, false, out);
+                    }
+                }
+                self.settle(now, out);
+            }
+            // Read once, kept again on this handle's wire, and the earlier copy deleted, so the
+            // viewer is not signed out by the move and no JSON is left behind.
+            #[cfg(feature = "proto")]
+            SecretWait::EarlierSession(earlier) => {
+                match value.and_then(|kept| earlier.read::<Kept>(kept.as_bytes())) {
+                    Some(kept) => {
+                        self.restore_session(now, kept, out);
+                        self.keep_session(out);
+                        let name = earlier.session_secret();
+                        self.secret(SecretOp::Delete, name, None, SecretWait::Write, out);
                     }
                     None => {
                         self.session.none_kept();

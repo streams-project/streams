@@ -4158,3 +4158,76 @@ pub struct HostedStep {
     #[prost(message, optional, tag = "2")]
     pub input: ::core::option::Option<CoreIn>,
 }
+/// What survives a restart of a session. Only the refresh token: the access
+/// token is short lived.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct KeptSession {
+    #[prost(string, optional, tag = "1")]
+    pub refresh_token: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "2")]
+    pub user_id: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "3")]
+    pub email: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "4")]
+    pub profile: ::core::option::Option<::prost::alloc::string::String>,
+    /// True when the kept profile's home is the Kids home.
+    #[prost(bool, tag = "5")]
+    pub kids: bool,
+    /// Wall time of the last activity, so time away reaches across a restart.
+    #[prost(uint64, optional, tag = "6")]
+    pub seen_ms: ::core::option::Option<u64>,
+}
+/// One kept answer of the offline layer. Its body is in the store under
+/// `store_key`.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct KeptEntry {
+    #[prost(string, optional, tag = "1")]
+    pub store_key: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "2")]
+    pub scope: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(uint64, optional, tag = "3")]
+    pub ttl_ms: ::core::option::Option<u64>,
+    #[prost(uint64, optional, tag = "4")]
+    pub stored_mono: ::core::option::Option<u64>,
+    #[prost(string, optional, tag = "5")]
+    pub boot: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "6")]
+    pub etag: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(uint64, optional, tag = "7")]
+    pub bytes: ::core::option::Option<u64>,
+    #[prost(uint64, optional, tag = "8")]
+    pub seq: ::core::option::Option<u64>,
+    /// True after the server said this changed.
+    #[prost(bool, tag = "9")]
+    pub stale: bool,
+}
+/// The part of the offline layer's cache that survives a restart.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct KeptIndex {
+    #[prost(btree_map = "string, message", tag = "1")]
+    pub entries: ::prost::alloc::collections::BTreeMap<
+        ::prost::alloc::string::String,
+        KeptEntry,
+    >,
+    #[prost(btree_map = "string, string", tag = "2")]
+    pub cursors: ::prost::alloc::collections::BTreeMap<
+        ::prost::alloc::string::String,
+        ::prost::alloc::string::String,
+    >,
+    #[prost(uint64, tag = "3")]
+    pub next: u64,
+}
+/// One command the offline layer holds until the server acknowledges it.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct KeptCommand {
+    #[prost(uint64, optional, tag = "1")]
+    pub seq: ::core::option::Option<u64>,
+    #[prost(string, optional, tag = "2")]
+    pub scope: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(message, optional, tag = "3")]
+    pub op: ::core::option::Option<CommandOp>,
+    #[prost(uint64, optional, tag = "4")]
+    pub mono_ms: ::core::option::Option<u64>,
+    #[prost(string, optional, tag = "5")]
+    pub boot: ::core::option::Option<::prost::alloc::string::String>,
+}

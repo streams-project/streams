@@ -95,6 +95,58 @@ impl Wire {
         }
     }
 
+    /// Name of the secret that keeps the session. A protobuf handle keeps everything under new
+    /// names, so a value is never read on the wrong wire and no first byte is ever guessed at.
+    #[must_use]
+    pub const fn session_secret(self) -> &'static str {
+        match self {
+            Self::Json => "session",
+            #[cfg(feature = "proto")]
+            Self::Proto => "session.pb",
+        }
+    }
+
+    /// Store key of the offline layer's index.
+    #[must_use]
+    pub const fn index_key(self) -> &'static str {
+        match self {
+            Self::Json => "index",
+            #[cfg(feature = "proto")]
+            Self::Proto => "index.pb",
+        }
+    }
+
+    /// Prefix of the offline layer's queued commands in the store.
+    #[must_use]
+    pub const fn queue_prefix(self) -> &'static str {
+        match self {
+            Self::Json => "q/",
+            #[cfg(feature = "proto")]
+            Self::Proto => "qp/",
+        }
+    }
+
+    /// Prefix of the offline layer's kept page bodies in the store.
+    #[must_use]
+    pub const fn body_prefix(self) -> &'static str {
+        match self {
+            Self::Json => "c/",
+            #[cfg(feature = "proto")]
+            Self::Proto => "cp/",
+        }
+    }
+
+    /// The wire whose kept values this handle reads once, rewrites on its own wire and deletes:
+    /// a device that moves to protobuf keeps its session and its queued commands.
+    #[must_use]
+    pub const fn earlier(self) -> Option<Self> {
+        match self {
+            Self::Json => None,
+            #[cfg(feature = "proto")]
+            Self::Proto => Some(Self::Json),
+        }
+    }
+
     /// The bytes of a body, for a hash that only this core computes.
     #[must_use]
     pub fn bytes_of<T: Wired>(self, value: &T) -> Vec<u8> {

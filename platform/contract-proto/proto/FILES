@@ -15,3 +15,4 @@ contract/v1/help.proto
 contract/v1/finder.proto
 contract/v1/notification.proto
 contract/v1/core.proto
+contract/v1/kept.proto

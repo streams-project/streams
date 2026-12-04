@@ -5,7 +5,6 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use contract::account::SignedIn;
 use contract::core_msg::{EndReason, SessionState, SessionView};
-use serde::{Deserialize, Serialize};
 
 use crate::Now;
 
@@ -17,27 +16,11 @@ const RENEW_MARGIN_MS: u64 = 120_000;
 /// well inside that. One wait of 300 s landed just past it and ended a good session.
 const RETRY_AFTER_MS: [u64; 4] = [5_000, 20_000, 60_000, 120_000];
 
-/// Secret name of the session.
-pub(crate) const SESSION_SECRET: &str = "session";
-
 /// Secret name of the device key, which outlives a session.
 pub(crate) const DEVICE_SECRET: &str = "device";
 
-/// What survives a restart. Only the refresh token: the access token is short lived.
-#[derive(Serialize, Deserialize)]
-pub(crate) struct Kept {
-    pub refresh_token: String,
-    pub user_id: String,
-    pub email: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub profile: Option<String>,
-    /// True when the kept profile's home is the Kids home.
-    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
-    pub kids: bool,
-    /// Wall time of the last activity, so time away reaches across a restart.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub seen_ms: Option<u64>,
-}
+/// What survives a restart. The type is the contract's, so one schema keeps it on both wires.
+pub(crate) use contract::kept::KeptSession as Kept;
 
 /// One owner of tokens, so one refresher per device.
 pub(crate) struct Session {
@@ -166,16 +149,15 @@ impl Session {
         !self.refresh.is_empty()
     }
 
-    pub(crate) fn kept_text(&self, seen_ms: Option<u64>) -> Option<String> {
-        let kept = Kept {
+    pub(crate) fn kept(&self, seen_ms: Option<u64>) -> Option<Kept> {
+        Some(Kept {
             refresh_token: self.refresh.clone(),
             user_id: self.user_id.clone()?,
             email: self.email.clone().unwrap_or_default(),
             profile: self.profile.clone(),
             kids: self.kids,
             seen_ms,
-        };
-        serde_json::to_string(&kept).ok()
+        })
     }
 
     /// Opaque scope of this account and profile, once a profile is in use.
