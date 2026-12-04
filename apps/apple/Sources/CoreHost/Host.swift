@@ -177,7 +177,10 @@ public final class Host: Shell, @unchecked Sendable {
 
     private func seed() -> String {
         var bytes = [UInt8](repeating: 0, count: 16)
-        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        // A failed call leaves the bytes at zero, and the seed becomes this device's key.
+        guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
+            fatalError("the system gave no random bytes for the seed")
+        }
         return bytes.map { String(format: "%02x", $0) }.joined()
     }
 
