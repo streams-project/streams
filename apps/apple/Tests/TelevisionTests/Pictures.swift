@@ -1,4 +1,5 @@
 #if canImport(UIKit)
+import Foundation
 import Contract
 import Heard
 import Ports
@@ -287,13 +288,12 @@ private final class LandingShell: Shell {
     func swap(_ address: String) {}
     func back() {}
     func act(_ action: Action) {}
-    func ask(_ path: String, reply: @escaping (Int, String) -> Void) {
-        guard path == "/v1/public/trending" else { return reply(0, "") }
-        let answer = try! JSONEncoder().encode(PublicTitles(titles: titles))
-        reply(200, String(data: answer, encoding: .utf8)!)
+    func ask(_ path: String, reply: @escaping (Int, Data) -> Void) {
+        guard path == "/v1/public/trending" else { return reply(0, Data()) }
+        reply(200, wire(PublicTitles(titles: titles)))
     }
-    func send(_ method: String, _ path: String, _ body: String, reply: @escaping (Int, String) -> Void) {
-        reply(0, "")
+    func send(_ method: String, _ path: String, _ body: Data, reply: @escaping (Int, Data) -> Void) {
+        reply(0, Data())
     }
     func keep(_ profile: Profile) {}
     func keepAll(_ profiles: [Profile]) {}

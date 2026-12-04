@@ -43,15 +43,15 @@ struct Home: View {
     var body: some View {
         let words = seen.words
         let sections = seen.screen?.sections ?? []
-        let lead = sections.first(where: { $0.kind == .hero })?.tiles?.first
+        let lead = sections.first(where: { $0.kind == .hero })?.tiles.first
         let rows = sections.filter { rowKinds.contains($0.kind) }
-        let here = seen.route?.screen?.rawValue ?? "home"
+        let here = seen.route.flatMap { $0.hasScreen ? $0.screen : nil }?.word ?? "home"
         let onHome = here == "home" || here == "kids"
         let pickedGenre = here == "genre"
-            ? seen.nav.first(where: { $0.screen.rawValue == "genre" && $0.genre == seen.route?.genre })?.label
+            ? seen.nav.first(where: { $0.screen.word == "genre" && $0.genre == seen.route?.genre })?.label
             : nil
         let title = pickedGenre
-            ?? seen.nav.first(where: { $0.screen.rawValue == here })?.label
+            ?? seen.nav.first(where: { $0.screen.word == here })?.label
             ?? words["app.title"] ?? seen.brand
 
         let inList = saved ?? false
@@ -225,7 +225,7 @@ struct Home: View {
 
                                 let locale = Locale(identifier: seen.language.isEmpty ? "en" : seen.language)
                                 let genres = seen.nav
-                                    .filter { $0.screen.rawValue == "genre" }
+                                    .filter { $0.screen.word == "genre" }
                                     .sorted {
                                         $0.label.compare($1.label, options: [.caseInsensitive, .diacriticInsensitive], locale: locale) == .orderedAscending
                                     }
@@ -307,7 +307,7 @@ struct Home: View {
     private func readMore() {
         guard !asking,
               let screen = seen.screen,
-              let cursor = screen.cursor,
+              let cursor = screen.hasCursor ? screen.cursor : nil,
               !cursor.isEmpty else { return }
         let name = screen.name
         asking = true
@@ -318,13 +318,13 @@ struct Home: View {
                       var screen = seen.screen,
                       screen.name == name,
                       screen.cursor == cursor,
-                      let more = try? JSONDecoder().decode(More.self, from: Data(text.utf8))
+                      let more = try? More(serializedBytes: text)
                 else { return }
                 let gained = more.sections ?? []
                 screen.sections.append(contentsOf: gained)
                 // An answer with no rows in it ends the page, whatever cursor it carries, so a
                 // page that has run out cannot ask again for ever.
-                screen.cursor = gained.isEmpty ? nil : more.cursor
+                if gained.isEmpty || !more.hasCursor { screen.clearCursor() } else { screen.cursor = more.cursor }
                 seen.screen = screen
             }
         }
@@ -340,7 +340,7 @@ struct Home: View {
         if onHome {
             var chips: [Chip] = []
             for screen in chipScreens {
-                if let item = seen.nav.first(where: { $0.screen.rawValue == screen }) {
+                if let item = seen.nav.first(where: { $0.screen.word == screen }) {
                     chips.append(Chip(word: item.label, chosen: false) {
                         shell.go(tabAddress(screen))
                     })

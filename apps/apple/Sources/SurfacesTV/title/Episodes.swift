@@ -159,7 +159,7 @@ struct Episodes: View {
         let path = data.title.rawValue.replacingOccurrences(of: ":", with: "/")
         let number = seasons[safe: chosen]?.number ?? 1
         // The cards of the season the page is on, which is none of them until it answers.
-        let episodes = cardsOf(arrived, number)
+        let episodes = cardsOf(arrived, Int(number))
 
         func press(_ word: Word) -> Bool {
             switch word {
@@ -179,7 +179,7 @@ struct Episodes: View {
                     inList = false
                 // The season the card came from, which `cardsOf` has already made the chosen
                 // one: naming it here is what keeps the two from being able to disagree.
-                } else if let address = watchAddress(path, arrived, number, card) {
+                } else if let address = watchAddress(path, arrived, Int(number), card) {
                     shell.go(address)
                 }
             case .back: leave()
@@ -226,7 +226,7 @@ struct Episodes: View {
                             pictures: shell.pictures,
                             episode: episode,
                             label: seen.say("title.episode").fill("n", episode.number),
-                            runtime: episode.runtimeMin.map { seen.words.counted("title.length.minutes", $0) },
+                            runtime: (episode.hasRuntimeMin ? Int(episode.runtimeMin) : nil).map { seen.words.counted("title.length.minutes", $0) },
                             on: !inList && index == card
                         )
                         .offset(y: (CGFloat(index) * cardStep).ref)
@@ -239,22 +239,22 @@ struct Episodes: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .remote(says: hereIs) { press($0) }
         .onAppear {
-            if let now = data.resume?.episode, let at = seasons.firstIndex(where: { $0.number == now.season }) {
+            if let now = (data.hasResume ? data.resume : nil)?.episode, let at = seasons.firstIndex(where: { $0.number == now.season }) {
                 chosen = at
                 line = at
             }
         }
         .task(id: number) {
             let brought = await shell.read("/v1/titles/\(path)/seasons/\(number)")
-                .flatMap { try? JSONDecoder().decode(Season.self, from: Data($0.utf8)).episodes } ?? []
+                .flatMap { try? Season(serializedBytes: $0).episodes } ?? []
             // A season the viewer has already left. The read is not stopped by the cancel -- the
             // port's reply resumes it whenever it comes -- so an answer for the season before can
             // land after the answer for the one on screen, and without this it replaces it: the
             // chosen season then has no list at all and the cards stay empty until the viewer
             // changes season again.
             if Task.isCancelled { return }
-            arrived = Arrived(season: number, episodes: brought)
-            if !placed, let now = data.resume?.episode, number == now.season {
+            arrived = Arrived(season: Int(number), episodes: brought)
+            if !placed, let now = (data.hasResume ? data.resume : nil)?.episode, number == now.season {
                 card = brought.firstIndex { $0.number == now.episode } ?? 0
                 placed = true
             } else {

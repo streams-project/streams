@@ -114,8 +114,8 @@ public func buildSettingsRows(
     case .devices:
         var rows = devices.map { device in
             let tag = device.current ? " · \(words["settings.device_current"] ?? "")" : ""
-            let label = "\(device.name) (\(device.`class`.rawValue))\(tag)"
-            let seenText = formatSeenMs(device.lastSeenMs)
+            let label = "\(device.name) (\(device.`class`.word))\(tag)"
+            let seenText = formatSeenMs(Int(device.lastSeenMs))
             let action: SettingsAction? = device.current ? nil : .askRemoveDevice(id: device.id, name: device.name)
             return SettingsRow(label, value: seenText, action: action)
         }

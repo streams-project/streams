@@ -484,7 +484,7 @@ private struct Landing: View {
             // The titles load under the opening when there is one, and the opening waits for the
             // showreel and the next card, so nothing comes in late.
             let list = await shell.read("/v1/public/trending")
-                .flatMap { try? JSONDecoder().decode(PublicTitles.self, from: Data($0.utf8)).titles } ?? []
+                .flatMap { try? PublicTitles(serializedBytes: $0).titles } ?? []
             cards = list
             if slidesOf(list.first).isEmpty { peekReady = true }
             // Read ahead from here and not from the body: the reads are started once, by the answer

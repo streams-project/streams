@@ -1,4 +1,5 @@
 #if canImport(UIKit)
+import Foundation
 import Contract
 import Heard
 import Ports
@@ -217,7 +218,7 @@ final class PicturesTests: XCTestCase {
     /// port, at the address the catalogue gave for it.
     func testATilesPosterComesThroughThePort() {
         let (_, seen) = homeSeen()
-        let tile = (seen.screen?.sections ?? []).first { $0.kind == .row }!.tiles!.first!
+        let tile = (seen.screen?.sections ?? []).first { $0.kind == .row }!.tiles.first!
         let told = ToldPictures(.paint(aPicture()))
         _ = heard(
             TileCard(
@@ -252,7 +253,7 @@ final class PicturesTests: XCTestCase {
         // width down - is the test below.
         for pageWide in [phone.width, 1024] {
             let (shell, seen) = titleSeen()
-            let tile = seen.detail!.moreLikeThis!.first!
+            let tile = seen.detail!.moreLikeThis.first!
             let found = heard(
                 PhoneMoreLike(shell: shell, data: seen.detail!, pageWide: pageWide),
                 size: CGSize(width: pageWide, height: 800)
@@ -285,7 +286,7 @@ final class PicturesTests: XCTestCase {
     func testAWiderPageAsksForABiggerPictureThanAPhone() {
         func rungAsked(_ pageWide: CGFloat) -> Int {
             let (shell, seen) = titleSeen()
-            let tile = seen.detail!.moreLikeThis!.first!
+            let tile = seen.detail!.moreLikeThis.first!
             _ = heard(Title(shell: shell, seen: seen), size: CGSize(width: pageWide, height: 2000), settle: 0.6)
             let asked = shell.shown.asked.first { $0.url == tall(tile.images)! }
             return UrlPictures.key(asked ?? Want(url: "")).wide
@@ -317,7 +318,7 @@ final class PicturesTests: XCTestCase {
             unread: true
         )
         let feed = Notifications(cursor: nil, hasMore: false, items: [item])
-        let shell = FeedShell(feed: String(data: try! JSONEncoder().encode(feed), encoding: .utf8)!)
+        let shell = FeedShell(feed: wire(feed))
         shell.seen.words = phoneWords
         // The feed is read in a `.task`, then its rows draw, so this one needs more than a turn of
         // the loop: 0.6 s is what `Heard` says a page of rows takes on iPhone 17.
@@ -421,9 +422,9 @@ private final class FeedShell: Shell {
     let seen = Seen()
     let shown = ToldPictures(.refuse("no test here draws the picture itself"))
     var pictures: Pictures { shown }
-    private let feed: String
+    private let feed: Data
 
-    init(feed: String) {
+    init(feed: Data) {
         self.feed = feed
     }
 
@@ -434,11 +435,11 @@ private final class FeedShell: Shell {
     func swap(_ address: String) {}
     func back() {}
     func act(_ action: Action) {}
-    func ask(_ path: String, reply: @escaping (Int, String) -> Void) {
-        reply(200, path.hasPrefix("/v1/notifications") ? feed : "")
+    func ask(_ path: String, reply: @escaping (Int, Data) -> Void) {
+        reply(200, path.hasPrefix("/v1/notifications") ? feed : Data())
     }
-    func send(_ method: String, _ path: String, _ body: String, reply: @escaping (Int, String) -> Void) {
-        reply(0, "")
+    func send(_ method: String, _ path: String, _ body: Data, reply: @escaping (Int, Data) -> Void) {
+        reply(0, Data())
     }
     func keep(_ profile: Profile) {}
     func keepAll(_ profiles: [Profile]) {}

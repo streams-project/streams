@@ -5,7 +5,7 @@ private func badgeLabel(_ badge: Contract.Badge, _ words: [String: String]) -> S
     switch badge.kind {
     case .new: return words["badge.new"] ?? ""
     case .ranked:
-        guard let rank = badge.rank else { return "" }
+        guard let rank = badge.hasRank ? badge.rank : nil else { return "" }
         return (words["badge.ranked"] ?? "").fill("rank", rank)
     default: return ""
     }

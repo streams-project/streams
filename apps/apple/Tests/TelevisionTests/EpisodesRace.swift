@@ -1,4 +1,5 @@
 #if canImport(UIKit)
+import Foundation
 import Contract
 import Heard
 import Ports
@@ -26,12 +27,12 @@ import XCTest
 final class EpisodesRaceTests: XCTestCase {
     private let tv = CGSize(width: 1920, height: 1080)
 
-    private func season(_ number: Int, _ names: [String]) -> String {
+    private func season(_ number: Int, _ names: [String]) -> Data {
         let season = Season(
             episodes: names.enumerated().map { Episode(name: $1, number: $0 + 1) },
             number: number
         )
-        return String(decoding: try! JSONEncoder().encode(season), as: UTF8.self)
+        return wire(season)
     }
 
     private func series() -> TitleDetail {
@@ -169,15 +170,15 @@ private func remoteOf(_ view: UIView) -> RemoteUIView? {
 @MainActor
 private final class HeldShell: Shell {
     let seen: Seen
-    var answers: [String: String] = [:]
-    private(set) var held: [String: (Int, String) -> Void] = [:]
+    var answers: [String: Data] = [:]
+    private(set) var held: [String: (Int, Data) -> Void] = [:]
     private(set) var went: [String] = []
     let shown = ToldPictures()
     var pictures: Pictures { shown }
 
     init(seen: Seen) { self.seen = seen }
 
-    func release(_ path: String, _ body: String) {
+    func release(_ path: String, _ body: Data) {
         held.removeValue(forKey: path)?(200, body)
     }
 
@@ -188,10 +189,10 @@ private final class HeldShell: Shell {
     func swap(_ address: String) {}
     func back() {}
     func act(_ action: Action) {}
-    func ask(_ path: String, reply: @escaping (Int, String) -> Void) {
+    func ask(_ path: String, reply: @escaping (Int, Data) -> Void) {
         if let body = answers[path] { reply(200, body) } else { held[path] = reply }
     }
-    func send(_ method: String, _ path: String, _ body: String, reply: @escaping (Int, String) -> Void) { reply(0, "") }
+    func send(_ method: String, _ path: String, _ body: Data, reply: @escaping (Int, Data) -> Void) { reply(0, Data()) }
     func keep(_ profile: Profile) {}
     func keepAll(_ profiles: [Profile]) {}
     func speak(_ language: String?) {}

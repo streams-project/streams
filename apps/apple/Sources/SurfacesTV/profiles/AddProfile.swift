@@ -46,26 +46,26 @@ struct AddProfile: View {
     @State private var busy = false
 
     var body: some View {
-        let preview = Profile(
-            hasPin: false, id: "", kids: step == .kids && kidsAt == 1, main: false,
-            name: keys.text.trimmingCharacters(in: .whitespaces).isEmpty ? "+" : keys.text
-        )
+        let preview = Profile.with {
+            $0.kids = step == .kids && kidsAt == 1
+            $0.name = keys.text.trimmingCharacters(in: .whitespaces).isEmpty ? "+" : keys.text
+        }
 
         func create(_ kids: Bool) {
             if busy { return }
             busy = true
             Task {
                 let trimmed = String(keys.text.trimmingCharacters(in: .whitespaces).prefix(nameMax))
-                let body = String(data: try! JSONEncoder().encode(ProfileCreate(kids: kids, name: trimmed)), encoding: .utf8)!
+                let body = try! ProfileCreate.with { $0.kids = kids; $0.name = trimmed }.serializedData()
                 guard let answer = await shell.write("POST", "/v1/profiles", body),
-                      let created = try? JSONDecoder().decode(Profile.self, from: Data(answer.utf8)) else {
+                      let created = try? Profile(serializedBytes: answer) else {
                     refused = true
                     busy = false
                     step = .name
                     return
                 }
                 let list = await shell.read("/v1/profiles")
-                    .flatMap { try? JSONDecoder().decode(ProfileList.self, from: Data($0.utf8)).profiles }
+                    .flatMap { try? ProfileList(serializedBytes: $0).profiles }
                 shell.keepAll(list ?? seen.profiles + [created])
                 finish(created.id)
             }

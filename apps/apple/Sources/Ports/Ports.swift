@@ -3,19 +3,21 @@
 import Contract
 import Foundation
 import Observation
+import SwiftProtobuf
 
 public struct Call: Sendable {
     public let method: String
     public let url: String
     public let headers: [String: String]
-    public let body: String?
+    /// Bytes, in the media type the core named in `headers` (protobuf, decision 82).
+    public let body: Data?
     public let deadlineMs: Int64
 
     public init(
         method: String,
         url: String,
         headers: [String: String],
-        body: String?,
+        body: Data?,
         deadlineMs: Int64
     ) {
         self.method = method
@@ -27,7 +29,7 @@ public struct Call: Sendable {
 }
 
 public enum Answer: Sendable {
-    case reply(status: Int, text: String, etag: String?)
+    case reply(status: Int, body: Data, etag: String?)
     case noReply(reason: String)
 }
 
@@ -38,17 +40,17 @@ public protocol Network: AnyObject, Sendable {
 }
 
 public protocol Secrets: AnyObject, Sendable {
-    func get(_ name: String) -> String?
+    func get(_ name: String) -> Data?
     /// False when the store refused the write. The caller must say so rather than pretend: a
     /// session token that was never written signs the viewer out at the next launch.
     @discardableResult
-    func put(_ name: String, _ value: String) -> Bool
+    func put(_ name: String, _ value: Data) -> Bool
     func drop(_ name: String)
 }
 
 public protocol Store: AnyObject, Sendable {
-    func get(_ key: String) -> String?
-    func put(_ key: String, _ value: String)
+    func get(_ key: String) -> Data?
+    func put(_ key: String, _ value: Data)
     func delete(_ key: String)
     func keys(_ prefix: String) -> [String]
 }
@@ -260,10 +262,39 @@ extension Seen {
     /// required") leaves the door asking for an account, and only an explicit `false` opens it.
     /// Before this the line sat inline in `CoreHost/Host.swift`, which no test target can build, so
     /// nothing could break it and be seen.
+    /// A hello with no `accounts_required` is the server saying nothing, and the contract's answer
+    /// to that is that accounts are required: a visitor is let in only by a server that says so.
     public func take(_ hello: Hello) {
-        brand = hello.brand.name
-        accountsRequired = hello.features.accountsRequired ?? true
+        if hello.hasBrand { brand = hello.brand.name }
+        accountsRequired = hello.features.hasAccountsRequired ? hello.features.accountsRequired : true
     }
+
+    /// What one step's view changes. A part the view carries replaces the old one; an absent part
+    /// keeps it. Every part is read through its presence check: a protobuf message hands back a
+    /// default for a part it does not carry, so a missed check would quietly replace the route
+    /// with an empty one on every step (decision 82, D3). Returns the profile put in use, if any.
+    @discardableResult
+    public func take(_ view: View) -> String? {
+        if view.hasRoute { route = view.route }
+        if view.hasDeviceSignIn { device = view.deviceSignIn }
+        if view.hasProfiles { profiles = view.profiles.profiles }
+        if view.hasPlay { play = view.play }
+        if view.hasHello { take(view.hello) }
+        if view.hasSession && view.session.hasProfile {
+            active = view.session.profile
+            return view.session.profile
+        }
+        return nil
+    }
+}
+
+/// How long until the core asks to be stepped again, capped, or nil when it asks for no wake.
+public func wakeAfter(_ out: CoreOut, nowMonoMs: Int64, capMs: Int64) -> Int64? {
+    guard out.hasNextWakeMs else { return nil }
+    return max(0, min(Int64(out.nextWakeMs) - nowMonoMs, capMs))
+}
+
+extension Seen {
 }
 
 public protocol Shell: AnyObject {
@@ -283,8 +314,11 @@ public protocol Shell: AnyObject {
     func swap(_ address: String)
     func back()
     func act(_ action: Action)
-    func ask(_ path: String, reply: @escaping (Int, String) -> Void)
-    func send(_ method: String, _ path: String, _ body: String, reply: @escaping (Int, String) -> Void)
+    /// A read. The answer is on the core's wire, protobuf (decision 82): read it with
+    /// `try T(serializedBytes:)`, or use `read(_:as:)`.
+    func ask(_ path: String, reply: @escaping (Int, Data) -> Void)
+    /// A change the viewer made. `body` is a message's bytes.
+    func send(_ method: String, _ path: String, _ body: Data, reply: @escaping (Int, Data) -> Void)
     func keep(_ profile: Profile)
     func keepAll(_ profiles: [Profile])
     func speak(_ language: String?)
@@ -292,18 +326,24 @@ public protocol Shell: AnyObject {
 }
 
 extension Shell {
-    public func read(_ path: String) async -> String? {
+    public func read(_ path: String) async -> Data? {
         await withCheckedContinuation { continuation in
-            ask(path) { status, text in
-                continuation.resume(returning: (200...299).contains(status) ? text : nil)
+            ask(path) { status, body in
+                continuation.resume(returning: (200...299).contains(status) ? body : nil)
             }
         }
     }
 
-    public func write(_ method: String, _ path: String, _ body: String) async -> String? {
+    /// A read, as the message it holds, or nil when the read or the message failed.
+    public func read<T: SwiftProtobuf.Message>(_ path: String, as: T.Type) async -> T? {
+        guard let body = await read(path) else { return nil }
+        return try? T(serializedBytes: body)
+    }
+
+    public func write(_ method: String, _ path: String, _ body: Data = Data()) async -> Data? {
         await withCheckedContinuation { continuation in
-            send(method, path, body) { status, text in
-                continuation.resume(returning: (200...299).contains(status) ? text : nil)
+            send(method, path, body) { status, answer in
+                continuation.resume(returning: (200...299).contains(status) ? answer : nil)
             }
         }
     }

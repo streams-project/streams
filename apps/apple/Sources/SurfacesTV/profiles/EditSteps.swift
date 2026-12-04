@@ -65,8 +65,8 @@ struct EditMenu: View {
         if sets { lines.append((.icon, MenuLine(word: seen.say("profile.icon"), icon: "icon_face"))) }
         lines.append((.language, MenuLine(word: seen.say("profile.language"), icon: "icon_language")))
         lines.append((.lock, MenuLine(
-            word: seen.say(person.hasPin ? "profile.lock.remove" : "profile.lock"),
-            icon: person.hasPin ? "icon_lock_open" : "icon_locked"
+            word: seen.say(person.hasPin_p ? "profile.lock.remove" : "profile.lock"),
+            icon: person.hasPin_p ? "icon_lock_open" : "icon_locked"
         )))
         if !person.main { lines.append((.delete, MenuLine(word: seen.say("profile.delete")))) }
         let askLines = [MenuLine(word: seen.say("profile.delete")), MenuLine(word: seen.say("common.cancel"))]

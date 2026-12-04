@@ -115,15 +115,15 @@ func searchQuery(_ typed: String) -> String {
     typed.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
 }
 
-func suggestionsOf(_ text: String?) -> [String] {
-    guard let text, let decoded = try? JSONDecoder().decode(Contract.Suggestions.self, from: Data(text.utf8)) else {
+func suggestionsOf(_ text: Data?) -> [String] {
+    guard let text, let decoded = try? Contract.Suggestions(serializedBytes: text) else {
         return []
     }
     return decoded.items
 }
 
-private func tilesOf(_ text: String?, _ limit: Int) -> [Tile] {
-    guard let text, let screen = try? JSONDecoder().decode(Contract.Screen.self, from: Data(text.utf8)) else { return [] }
+private func tilesOf(_ text: Data?, _ limit: Int) -> [Tile] {
+    guard let text, let screen = try? Contract.Screen(serializedBytes: text) else { return [] }
     var seen = Set<TitleKey>()
     return Array(screen.sections.flatMap { $0.tiles ?? [] }.filter { seen.insert($0.title).inserted }.prefix(limit))
 }
@@ -191,7 +191,7 @@ public struct Search: View {
                 case .left: if state.tab == 0 { state.tab = searchTab } else if state.tab > 0 { state.tab -= 1 }
                 case .right: if state.tab == searchTab { state.tab = 0 } else if state.tab < tabs.count - 1 { state.tab += 1 }
                 case .down: state.zone = .letters
-                case .ok: if let tab = tabs[safe: state.tab] { shell.go(Address.of(tab.screen.rawValue)) }
+                case .ok: if let tab = tabs[safe: state.tab] { shell.go(Address.of(tab.screen.word)) }
                 // From the bar Back returns to the letters first; from the letters it leaves.
                 case .back:
                     state.tab = searchTab

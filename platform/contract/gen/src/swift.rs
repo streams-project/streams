@@ -46,6 +46,28 @@ fn name(word: &str) -> String {
     }
 }
 
+/// The case swift-protobuf generates for a word's schema value: the word lowercased, split on `-`
+/// and `_`, in lower camel case (`GET` is `get`, `dark_red` is `darkRed`), escaped when reserved.
+fn proto_case(word: &str) -> String {
+    let mut out = String::new();
+    for (index, part) in word.to_lowercase().split(['-', '_']).enumerate() {
+        let mut letters = part.chars();
+        if let Some(first) = letters.next() {
+            if index == 0 {
+                out.push(first);
+            } else {
+                out.extend(first.to_uppercase());
+            }
+            out.extend(letters);
+        }
+    }
+    if RESERVED.contains(&out.as_str()) {
+        format!("`{out}`")
+    } else {
+        out
+    }
+}
+
 fn ty(ty: &Ty) -> String {
     match ty {
         Ty::Text => "String".into(),
@@ -335,6 +357,35 @@ fn metadata(out: &mut String) {
 pub fn write_metadata() -> String {
     let mut out = String::from("// Generated from the contract. Do not edit.\n\n");
     metadata(&mut out);
+    out
+}
+
+/// The word of every word enum, both ways, for the protobuf types a client generates from the
+/// schema (decision 82). The case names are the ones swift-protobuf derives from the schema's values.
+#[must_use]
+pub fn write_words(items: &[Item]) -> String {
+    let mut out = String::from("// Generated from the contract. Do not edit.\n");
+    for item in items {
+        let Shape::Words(list) = &item.shape else {
+            continue;
+        };
+        let type_name = &item.name;
+        let _ = writeln!(out, "\nextension {type_name} {{");
+        out.push_str("    /// The word the JSON contract wrote, for keys and addresses; \"\" for a value this build does not know.\n");
+        out.push_str("    public var word: String {\n        switch self {\n");
+        for word in list {
+            let _ = writeln!(out, "        case .{}: return \"{word}\"", proto_case(word));
+        }
+        out.push_str("        default: return \"\"\n        }\n    }\n\n");
+        out.push_str(
+            "    /// The value a word names, or nil for a word this build does not know.\n",
+        );
+        out.push_str("    public init?(word: String) {\n        switch word {\n");
+        for word in list {
+            let _ = writeln!(out, "        case \"{word}\": self = .{}", proto_case(word));
+        }
+        out.push_str("        default: return nil\n        }\n    }\n}\n");
+    }
     out
 }
 

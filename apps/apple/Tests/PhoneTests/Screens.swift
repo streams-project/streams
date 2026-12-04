@@ -48,8 +48,8 @@ final class NoShell: Shell {
     // series' title page reached only the three controls pinned outside its scroll view, while the
     // same page for a film - which asks for nothing - reached all of them. An empty answer fails to
     // decode, which is the "gets nothing" this stub is for.
-    func ask(_ path: String, reply: @escaping (Int, String) -> Void) { reply(0, "") }
-    func send(_ method: String, _ path: String, _ body: String, reply: @escaping (Int, String) -> Void) { reply(0, "") }
+    func ask(_ path: String, reply: @escaping (Int, Data) -> Void) { reply(0, Data()) }
+    func send(_ method: String, _ path: String, _ body: Data, reply: @escaping (Int, Data) -> Void) { reply(0, Data()) }
     func keep(_ profile: Profile) {}
     func keepAll(_ profiles: [Profile]) {}
     func speak(_ language: String?) {}

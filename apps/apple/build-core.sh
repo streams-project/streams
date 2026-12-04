@@ -8,7 +8,11 @@ export PATH="$HOME/.cargo/bin:$PATH"
 python3 "$HERE/write-brand.py"
 mkdir -p "$HERE/Sources/CoreBridge/include" "$HERE/Sources/Contract" "$HERE/target"
 cp "$ROOT/platform/bridges/c/core.h" "$HERE/Sources/CoreBridge/include/core.h"
-cp "$ROOT/platform/contract/generated/types/Contract.swift" "$HERE/Sources/Contract/Contract.swift"
+# The addresses and the versions; the wire types are generated from the protobuf schema by the
+# package's plugin (decision 82). The JSON types in Contract.swift must not be here as well.
+rm -f "$HERE/Sources/Contract/Contract.swift"
+cp "$ROOT/platform/contract/generated/types/ContractMetadata.swift" "$HERE/Sources/Contract/ContractMetadata.swift"
+cp "$ROOT/platform/contract/generated/types/ContractWords.swift" "$HERE/Sources/Contract/ContractWords.swift"
 
 RAW_ARCHS="${ARCHS:-$(uname -m)}"
 if [ "${CURRENT_ARCH:-}" != "undefined_arch" ] && [ -n "${CURRENT_ARCH:-}" ]; then
@@ -90,7 +94,7 @@ for a in $RAW_ARCHS; do
     cd "$ROOT"
     # shellcheck disable=SC2086
     RUSTC_BOOTSTRAP=1 CARGO_TARGET_DIR="$OUT_DIR" CARGO_BUILD_JOBS=3 \
-        nice -n 10 cargo build --locked --profile native -p bridge-c \
+        nice -n 10 cargo build --locked --profile native -p bridge-c --features proto \
         --target "$T" $S
 done
 

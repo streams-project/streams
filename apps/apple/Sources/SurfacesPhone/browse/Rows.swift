@@ -53,11 +53,11 @@ public struct SectionRow: View {
     public var body: some View {
         let rawTiles = section.tiles ?? []
         let tiles = rawTiles.filter { !hiddenTitles.contains($0.title.rawValue) }
-        let hasMore = section.cursor != nil || rawTiles.count > 10
+        let hasMore = section.hasCursor || rawTiles.count > 10
 
         if !tiles.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
-                if let title = section.title, !title.isEmpty {
+                if let title = section.hasTitle ? section.title : nil, !title.isEmpty {
                     Button {
                         if hasMore {
                             if let openGrid {
@@ -97,7 +97,7 @@ public struct SectionRow: View {
                         ForEach(Array(tiles.enumerated()), id: \.element.title.rawValue) { index, tile in
                             switch section.kind {
                             case .ranked:
-                                let rank = tile.badges?.first(where: { $0.rank != nil })?.rank ?? (index + 1)
+                                let rank = tile.badges.first(where: { $0.hasRank }).map { Int($0.rank) } ?? (index + 1)
                                 RankedTileCard(
                                     pictures: pictures,
                                     rank: rank,
@@ -118,7 +118,7 @@ public struct SectionRow: View {
                                     }
                                 )
                             default:
-                                let rank = tile.badges?.first(where: { $0.rank != nil })?.rank
+                                let rank = tile.badges.first(where: { $0.hasRank }).map { Int($0.rank) }
                                 TileCard(
                                     pictures: pictures,
                                     tile: tile,
@@ -353,7 +353,7 @@ struct TileCard: View {
                         .padding(6)
                 }
 
-                if tile.badges?.contains(where: { $0.kind == .new }) == true {
+                if tile.badges.contains(where: { $0.kind == .new }) == true {
                     Text(words["badge.new"] ?? "New")
                         .brand(10, 700)
                         .foregroundStyle(.white)

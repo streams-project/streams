@@ -1,4 +1,5 @@
 #if canImport(UIKit)
+import Foundation
 import Contract
 import Heard
 import Ports
@@ -82,22 +83,16 @@ final class DoorTests: XCTestCase {
     }
 }
 
-/// The hello fixture the contract tests hold (`platform/contract/fixtures`), with its one feature
-/// set the way the test says. Read from the file, so the hello is decoded off the wire shape a
-/// server sends and not built by hand, and `nil` really leaves the key out of the JSON.
+/// A hello as a server answers it, with its one feature set the way the test says: `nil` leaves
+/// it unset, which the contract reads as "accounts are required".
 private func aHello(accountsRequired: Bool?) throws -> Hello {
-    let repository = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent()  // PhoneTests
-        .deletingLastPathComponent()  // Tests
-        .deletingLastPathComponent()  // apple
-        .deletingLastPathComponent()  // apps
-        .deletingLastPathComponent()  // the repository
-    let file = repository.appendingPathComponent("platform/contract/fixtures/2026-11-05/valid/Hello.basic.json")
-    var json = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
-    var features = try XCTUnwrap(json["features"] as? [String: Any])
-    if let accountsRequired { features["accounts_required"] = accountsRequired } else { features.removeValue(forKey: "accounts_required") }
-    json["features"] = features
-    return try JSONDecoder().decode(Hello.self, from: JSONSerialization.data(withJSONObject: json))
+    Hello.with {
+        $0.contract = VersionRange.with { $0.min = ContractDate.with { $0.ymd = 20261105 }; $0.max = ContractDate.with { $0.ymd = 20261105 } }
+        $0.features = Features.with { if let accountsRequired { $0.accountsRequired = accountsRequired } }
+        $0.playback = true
+        $0.brand = BrandValues.with { $0.name = "Sample Video"; $0.supportEmail = "support@host.example" }
+        $0.ttlS = 300
+    }
 }
 
 @MainActor
@@ -156,8 +151,8 @@ private final class PhoneDoorShell: Shell {
     func swap(_ address: String) { went.append(address) }
     func back() {}
     func act(_ action: Action) {}
-    func ask(_ path: String, reply: @escaping (Int, String) -> Void) { reply(0, "") }
-    func send(_ method: String, _ path: String, _ body: String, reply: @escaping (Int, String) -> Void) { reply(0, "") }
+    func ask(_ path: String, reply: @escaping (Int, Data) -> Void) { reply(0, Data()) }
+    func send(_ method: String, _ path: String, _ body: Data, reply: @escaping (Int, Data) -> Void) { reply(0, Data()) }
     func keep(_ profile: Profile) {}
     func keepAll(_ profiles: [Profile]) {}
     func speak(_ language: String?) {}

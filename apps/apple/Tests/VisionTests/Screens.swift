@@ -51,8 +51,8 @@ final class NoShell: Shell {
     func swap(_ address: String) {}
     func back() {}
     func act(_ action: Action) {}
-    func ask(_ path: String, reply: @escaping (Int, String) -> Void) { reply(0, "") }
-    func send(_ method: String, _ path: String, _ body: String, reply: @escaping (Int, String) -> Void) { reply(0, "") }
+    func ask(_ path: String, reply: @escaping (Int, Data) -> Void) { reply(0, Data()) }
+    func send(_ method: String, _ path: String, _ body: Data, reply: @escaping (Int, Data) -> Void) { reply(0, Data()) }
     func keep(_ profile: Profile) {}
     func keepAll(_ profiles: [Profile]) {}
     func speak(_ language: String?) {}
@@ -106,19 +106,19 @@ let visionWords: [String: String] = [
 
 /// A tile as the catalogue sends one. `TitleKey` refuses anything but `movie:` or `tv:` and a
 /// number, so the keys here are real ones and `try!` is the assertion that they are.
-func tile(_ name: String, _ key: String, badges: [Contract.Badge]? = nil, percent: Int? = nil) -> Tile {
-    Tile(
-        badges: badges,
-        images: [Contract.Image(role: .backdrop, url: "https://example.invalid/\(name).jpg")],
-        name: name,
-        percent: percent,
-        tags: ["Thrilling", "Dark"],
-        title: try! TitleKey(key)
-    )
+func tile(_ name: String, _ key: String, badges: [Contract.Badge] = [], percent: Int? = nil) -> Tile {
+    Tile.with {
+        $0.badges = badges
+        $0.images = [Contract.Image(role: .backdrop, url: "https://example.invalid/\(name).jpg")]
+        $0.name = name
+        if let percent { $0.percent = UInt32(percent) }
+        $0.tags = ["Thrilling", "Dark"]
+        $0.title = try! TitleKey(key)
+    }
 }
 
 func section(_ id: String, _ title: String, _ kind: SectionKind, _ tiles: [Tile]) -> Contract.Section {
-    Contract.Section(id: id, kind: kind, tiles: tiles, title: title)
+    Contract.Section.with { $0.id = id; $0.kind = kind; $0.tiles = tiles; $0.title = title }
 }
 
 /// A profile as the server sends one.
@@ -130,9 +130,10 @@ func person(_ name: String, _ id: String) -> Profile {
 /// viewer has started.
 @MainActor
 func aHomeScreen() -> Contract.Screen {
-    Contract.Screen(
-        name: .home,
-        sections: [
+    Contract.Screen.with {
+        $0.name = .home
+        $0.ttlS = 60
+        $0.sections = [
             section("hero", "", .hero, [tile("Sunfall", "movie:101")]),
             section("picks", "Picked for You Today", .row, [
                 tile("Harbour Light", "movie:102"),
@@ -140,33 +141,31 @@ func aHomeScreen() -> Contract.Screen {
                 tile("Nightbus", "movie:104"),
             ]),
             section("top", "Top 10 Today", .ranked, [
-                tile("Glasshouse", "movie:105", badges: [Contract.Badge(kind: .ranked, rank: 1)]),
-                tile("Paper Moon", "tv:106", badges: [Contract.Badge(kind: .ranked, rank: 2)]),
+                tile("Glasshouse", "movie:105", badges: [Contract.Badge.with { $0.kind = .ranked; $0.rank = 1 }]),
+                tile("Paper Moon", "tv:106", badges: [Contract.Badge.with { $0.kind = .ranked; $0.rank = 2 }]),
             ]),
             section("continue", "Continue Watching", .continue, [
                 tile("Salt Road", "tv:107", percent: 72),
             ]),
-        ],
-        ttlS: 60
-    )
+        ]
+    }
 }
 
 /// One title, as a detail answer carries it.
 @MainActor
 func aTitle(series: Bool = false) -> TitleDetail {
-    TitleDetail(
-        age: nil,
-        genres: ["Thriller"],
-        images: [Contract.Image(role: .backdrop, url: "https://example.invalid/hero.jpg")],
-        inList: false,
-        moreLikeThis: [tile("Nightbus", "movie:104"), tile("Paper Moon", "tv:106")],
-        name: "Harbour Light",
-        overview: "A harbourmaster finds a boat nobody will claim.",
-        runtimeMin: 104,
-        seasons: series ? [SeasonSummary(episodeCount: 6, number: 1)] : nil,
-        title: try! TitleKey(series ? "tv:103" : "movie:102"),
-        year: 2019
-    )
+    TitleDetail.with {
+        $0.genres = ["Thriller"]
+        $0.images = [Contract.Image(role: .backdrop, url: "https://example.invalid/hero.jpg")]
+        $0.inList = false
+        $0.moreLikeThis = [tile("Nightbus", "movie:104"), tile("Paper Moon", "tv:106")]
+        $0.name = "Harbour Light"
+        $0.overview = "A harbourmaster finds a boat nobody will claim."
+        $0.runtimeMin = 104
+        if series { $0.seasons = [SeasonSummary.with { $0.episodeCount = 6; $0.number = 1 }] }
+        $0.title = try! TitleKey(series ? "tv:103" : "movie:102")
+        $0.year = 2019
+    }
 }
 
 /// A shell holding a page of rows, ready to draw.

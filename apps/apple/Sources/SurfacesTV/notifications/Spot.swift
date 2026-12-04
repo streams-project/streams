@@ -89,7 +89,7 @@ struct Spot {
     static let edge: CGFloat = 3
 
     /// What is drawn now: one answer to `GET /v1/notifications`, with later pages joined on the end.
-    private(set) var feed = Notifications(cursor: nil, hasMore: false, items: [])
+    private(set) var feed = Notifications()
 
     /// Which line the remote is on.
     private(set) var at = 0
@@ -118,13 +118,9 @@ struct Spot {
     /// The next page joined on the end. The cursor and the flag come from the later answer, because
     /// they describe what is left rather than what has arrived.
     mutating func andThen(_ later: Notifications) {
-        arrived(
-            Notifications(
-                cursor: later.cursor,
-                hasMore: later.hasMore,
-                items: feed.items + later.items
-            )
-        )
+        var joined = later
+        joined.items = feed.items + later.items
+        arrived(joined)
     }
 
     /// Everything down to and including a notice, marked read.
@@ -137,7 +133,7 @@ struct Spot {
         for index in 0...to where items[index].unread {
             items[index].unread = false
         }
-        feed = Notifications(cursor: feed.cursor, hasMore: feed.hasMore, items: items)
+        feed.items = items
     }
 
     /// The last line's place, or -1 for an empty feed.
@@ -173,7 +169,7 @@ struct Spot {
     /// An empty feed the server says has more - `{"items": [], "has_more": true}` - still asks,
     /// because `at` is 0 and `last` is -1.
     var wantsMore: Bool {
-        feed.hasMore && at >= last - Spot.reach
+        feed.hasMore_p && at >= last - Spot.reach
     }
 
     /// One word from the remote. True when something moved, which is the one thing that redraws.
@@ -246,5 +242,5 @@ let noticeKinds: Set<NoticeKind> = [.coming, .reminderLive, .newArrival, .newSea
 /// what the phone's `default: return ""` does. The notice still draws its name and its day, so a
 /// viewer sees the thing that happened even when this build has no word for what kind it was.
 func noticeKey(_ kind: NoticeKind) -> String {
-    noticeKinds.contains(kind) ? "notification.\(kind.rawValue)" : ""
+    noticeKinds.contains(kind) ? "notification.\(kind.word)" : ""
 }

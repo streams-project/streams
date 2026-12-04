@@ -66,7 +66,7 @@ struct HelpBody: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 28.ref) {
             ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
-                if let title = section.title { Text(title).brand(36, 700).foregroundStyle(.white) }
+                if section.hasTitle { Text(section.title).brand(36, 700).foregroundStyle(.white) }
                 ForEach(Array(section.blocks.enumerated()), id: \.offset) { _, block in Block(block: block) }
             }
         }

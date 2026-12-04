@@ -54,7 +54,7 @@ public struct Settings: View {
 
     private func refreshDevices() async {
         if let text = await shell.read("/v1/devices"),
-           let list = try? JSONDecoder().decode(DeviceList.self, from: Data(text.utf8)) {
+           let list = try? DeviceList(serializedBytes: text) {
             devices = list.devices
         }
     }
@@ -67,12 +67,12 @@ public struct Settings: View {
             shell.act(.command(ActionCommand(command: .clearHistory(CommandClearHistory()))))
         case let .askRemoveDevice(id, _):
             Task {
-                _ = await shell.write("DELETE", "/v1/devices?id=\(id)", "")
+                _ = await shell.write("DELETE", "/v1/devices?id=\(id)")
                 await refreshDevices()
             }
         case .askRemoveOtherDevices:
             Task {
-                _ = await shell.write("DELETE", "/v1/devices", "")
+                _ = await shell.write("DELETE", "/v1/devices")
                 await refreshDevices()
             }
         case .askSignOutEverywhere:
@@ -212,7 +212,7 @@ public struct Settings: View {
     public var body: some View {
         if let target = langPicker {
             let list = target == .subtitle
-                ? [Language(code: "", dir: .ltr, name: seen.words["settings.off"] ?? "")] + languages
+                ? [Language.with { $0.code = ""; $0.dir = .ltr; $0.name = seen.words["settings.off"] ?? "" }] + languages
                 : languages
             let current = target == .subtitle
                 ? (subtitleLanguage ?? "")
@@ -296,16 +296,16 @@ public struct Settings: View {
             .remote(says: hereIs(sections: sections, rows: rows)) { press($0, rowsCount: rows.count) }
             .task {
                 if let text = await shell.read("/v1/languages"),
-                   let list = try? JSONDecoder().decode(LanguageList.self, from: Data(text.utf8)) {
+                   let list = try? LanguageList(serializedBytes: text) {
                     languages = list.languages
                 }
                 if let text = await shell.read("/v1/profiles/me/settings"),
-                   let loaded = try? JSONDecoder().decode(ProfileSettings.self, from: Data(text.utf8)) {
+                   let loaded = try? ProfileSettings(serializedBytes: text) {
                     autoplayNext = loaded.autoplayNext
                     autoplayPreviews = loaded.autoplayPreviews
                     audioLanguage = loaded.audioLanguage
                     subtitleLanguage = loaded.subtitleLanguage
-                    if let style = loaded.subtitleStyle {
+                    if case let style = loaded.subtitleStyle, !style.isEmpty {
                         subSize = style["size"] ?? "1"
                         subColor = style["color"] ?? "#ffffff"
                         subBg = style["background"] ?? "none"
@@ -313,7 +313,7 @@ public struct Settings: View {
                 }
                 await refreshDevices()
                 if let text = await shell.read("/v1/account"),
-                   let acc = try? JSONDecoder().decode(Account.self, from: Data(text.utf8)) {
+                   let acc = try? Account(serializedBytes: text) {
                     account = acc
                 }
             }

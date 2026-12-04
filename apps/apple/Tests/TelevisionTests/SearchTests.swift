@@ -137,11 +137,11 @@ final class SearchTests: XCTestCase {
             ],
             ttlS: 60
         )
-        let answers: [String: String] = [
-            "/v1/screens/home": try encodeWire(homeScreen),
-            "/v1/search/suggest?q=a": try encodeWire(Suggestions(items: ["Arrival", "Aliens"])),
-            "/v1/search?q=a": try encodeWire(aResults),
-            "/v1/search?q=Aliens": try encodeWire(aliensResults),
+        let answers: [String: Data] = [
+            "/v1/screens/home": wire(homeScreen),
+            "/v1/search/suggest?q=a": wire(Suggestions(items: ["Arrival", "Aliens"])),
+            "/v1/search?q=a": wire(aResults),
+            "/v1/search?q=Aliens": wire(aliensResults),
         ]
         let shell = SearchTellingShell(seen: seen, answers: answers)
         let state = SearchState()
@@ -212,9 +212,6 @@ final class SearchTests: XCTestCase {
         XCTAssertFalse(shell.asked.contains("/v1/search/suggest?q="))
     }
 
-    private func encodeWire<T: Encodable>(_ value: T) throws -> String {
-        String(decoding: try JSONEncoder().encode(value), as: UTF8.self)
-    }
 
     private func hostTV<V: SwiftUI.View>(_ view: V) -> (window: UIWindow, view: UIView, controller: UIHostingController<V>) {
         _ = heard(EmptyView(), size: tv)
@@ -257,12 +254,12 @@ final class SearchTests: XCTestCase {
 @MainActor
 private final class SearchTellingShell: Shell {
     let seen: Seen
-    let answers: [String: String]
+    let answers: [String: Data]
     let shown = ToldPictures()
     private(set) var asked: [String] = []
     private(set) var backs = 0
 
-    init(seen: Seen, answers: [String: String]) {
+    init(seen: Seen, answers: [String: Data]) {
         self.seen = seen
         self.answers = answers
     }
@@ -275,12 +272,12 @@ private final class SearchTellingShell: Shell {
     func swap(_ address: String) {}
     func back() { backs += 1 }
     func act(_ action: Action) {}
-    func ask(_ path: String, reply: @escaping (Int, String) -> Void) {
+    func ask(_ path: String, reply: @escaping (Int, Data) -> Void) {
         asked.append(path)
-        if let body = answers[path] { reply(200, body) } else { reply(404, "") }
+        if let body = answers[path] { reply(200, body) } else { reply(404, Data()) }
     }
-    func send(_ method: String, _ path: String, _ body: String, reply: @escaping (Int, String) -> Void) {
-        reply(200, "")
+    func send(_ method: String, _ path: String, _ body: Data, reply: @escaping (Int, Data) -> Void) {
+        reply(200, Data())
     }
     func keep(_ profile: Profile) {}
     func keepAll(_ profiles: [Profile]) {}

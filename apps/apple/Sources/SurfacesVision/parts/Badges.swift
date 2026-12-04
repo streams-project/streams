@@ -5,8 +5,8 @@ private func badgeLabel(_ badge: Contract.Badge, _ words: [String: String]) -> S
     switch badge.kind {
     case .new: return words["badge.new"] ?? ""
     case .ranked:
-        guard let rank = badge.rank else { return "" }
-        return (words["badge.ranked"] ?? "").fill("rank", rank)
+        guard badge.hasRank else { return "" }
+        return (words["badge.ranked"] ?? "").fill("rank", badge.rank)
     default: return ""
     }
 }
@@ -62,12 +62,12 @@ public struct TileBadges: SwiftUI.View {
 /// the same bargain `sayBoth` makes in `SurfacesShared/Says.swift`, which this uses.
 public func tileWords(_ tile: Tile, _ words: [String: String]) -> String {
     var said = tile.name
-    for badge in tile.badges ?? [] {
+    for badge in tile.badges {
         let word = badgeLabel(badge, words)
         if !word.isEmpty { said = sayBoth(said, word) }
     }
-    if let percent = tile.percent, percent > 0 {
-        said = sayBoth(said, (words["say.watched_percent"] ?? "").fill("percent", percent))
+    if tile.hasPercent, tile.percent > 0 {
+        said = sayBoth(said, (words["say.watched_percent"] ?? "").fill("percent", tile.percent))
     }
     return said
 }

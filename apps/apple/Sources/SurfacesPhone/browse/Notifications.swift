@@ -101,7 +101,7 @@ public struct NotificationsView: View {
                                     .contentShape(Rectangle())
                                     .onTapGesture {
                                         if item.unread {
-                                            shell.send("POST", "/v1/notifications/read", "{\"up_to\":\"\(item.id)\"}") { _, _ in
+                                            shell.send("POST", "/v1/notifications/read", (try? NotificationRead.with { $0.upTo = item.id }.serializedData()) ?? Data()) { _, _ in
                                                 shell.refreshNotifications()
                                             }
                                             if let index = items.firstIndex(where: { $0.id == item.id }) {
@@ -137,9 +137,9 @@ public struct NotificationsView: View {
             Task { @MainActor in
                 loading = false
                 guard (200...299).contains(status),
-                      let parsed = try? JSONDecoder().decode(Notifications.self, from: Data(text.utf8)) else { return }
-                self.cursor = parsed.cursor
-                self.hasMore = parsed.hasMore
+                      let parsed = try? Notifications(serializedBytes: text) else { return }
+                self.cursor = parsed.hasCursor ? parsed.cursor : nil
+                self.hasMore = parsed.hasMore_p
                 self.items = parsed.items
             }
         }
@@ -151,9 +151,9 @@ public struct NotificationsView: View {
             Task { @MainActor in
                 loadingMore = false
                 guard (200...299).contains(status),
-                      let parsed = try? JSONDecoder().decode(Notifications.self, from: Data(text.utf8)) else { return }
-                self.cursor = parsed.cursor
-                self.hasMore = parsed.hasMore
+                      let parsed = try? Notifications(serializedBytes: text) else { return }
+                self.cursor = parsed.hasCursor ? parsed.cursor : nil
+                self.hasMore = parsed.hasMore_p
                 self.items.append(contentsOf: parsed.items)
             }
         }
@@ -161,7 +161,7 @@ public struct NotificationsView: View {
 
     @ViewBuilder
     private func notificationRow(_ item: NoticeItem, words: [String: String]) -> some View {
-        let poster = item.tile.images?.first(where: { $0.role == .poster })
+        let poster = item.tile.images.first(where: { $0.role == .poster })
         let kindLabel = labelFor(item.kind, words: words)
 
         HStack(spacing: 16) {

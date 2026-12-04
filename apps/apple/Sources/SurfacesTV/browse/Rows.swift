@@ -143,7 +143,7 @@ private struct OpenCard: View {
 
 /// The rank a ranked row gives a tile: the one the answer carries, or its place in the row.
 private func rankOf(_ tile: Tile, _ index: Int) -> Int {
-    (tile.badges ?? []).compactMap(\.rank).first ?? index + 1
+    tile.badges.first(where: { $0.hasRank }).map { Int($0.rank) } ?? index + 1
 }
 
 /// The same tile without the rank badge, for a row that draws the rank as a numeral instead.

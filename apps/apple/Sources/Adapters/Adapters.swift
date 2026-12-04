@@ -87,10 +87,8 @@ public final class UrlNetwork: Network, @unchecked Sendable {
         for (key, value) in call.headers {
             request.setValue(value, forHTTPHeaderField: key)
         }
-        if let body = call.body {
-            request.setValue("application/json", forHTTPHeaderField: "content-type")
-            request.httpBody = body.data(using: .utf8)
-        }
+        // The media type is the core's, in `call.headers`: this host's handle sends protobuf.
+        request.httpBody = call.body
 
         let task = session.dataTask(with: request) { data, response, error in
             if let error = error as? URLError {
@@ -107,9 +105,8 @@ public final class UrlNetwork: Network, @unchecked Sendable {
                 return
             }
 
-            let text = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
             let etag = http.value(forHTTPHeaderField: "etag")
-            done(.reply(status: http.statusCode, text: text, etag: etag))
+            done(.reply(status: http.statusCode, body: data ?? Data(), etag: etag))
         }
         task.resume()
     }
@@ -122,7 +119,9 @@ public final class KeychainSecrets: Secrets, @unchecked Sendable {
 
     public init() {}
 
-    public func get(_ name: String) -> String? {
+    /// The bytes as kept. An item an earlier build wrote as text reads back as its UTF-8 bytes,
+    /// which is what the core reads a JSON session from (decision 82).
+    public func get(_ name: String) -> Data? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -133,11 +132,11 @@ public final class KeychainSecrets: Secrets, @unchecked Sendable {
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
         guard status == errSecSuccess, let data = item as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+        return data
     }
 
-    public func put(_ name: String, _ value: String) -> Bool {
-        let data = Data(value.utf8)
+    public func put(_ name: String, _ value: Data) -> Bool {
+        let data = value
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -187,18 +186,18 @@ public final class FileStore: Store, @unchecked Sendable {
         return folder.appendingPathComponent(hex)
     }
 
-    public func get(_ key: String) -> String? {
-        let file = fileOf(key)
-        guard let content = try? String(contentsOf: file, encoding: .utf8) else { return nil }
-        guard let newline = content.firstIndex(of: "\n") else { return nil }
-        return String(content[content.index(after: newline)...])
+    /// The bytes after the key's line. A value an earlier build wrote reads back as its UTF-8 bytes.
+    public func get(_ key: String) -> Data? {
+        guard let content = try? Data(contentsOf: fileOf(key)),
+              let newline = content.firstIndex(of: UInt8(ascii: "\n")) else { return nil }
+        return Data(content[content.index(after: newline)...])
     }
 
-    public func put(_ key: String, _ value: String) {
+    public func put(_ key: String, _ value: Data) {
         let file = fileOf(key)
         let part = folder.appendingPathComponent(file.lastPathComponent + partExtension)
-        let payload = "\(key)\n\(value)"
-        guard (try? payload.write(to: part, atomically: true, encoding: .utf8)) != nil else { return }
+        let payload = Data("\(key)\n".utf8) + value
+        guard (try? payload.write(to: part, options: .atomic)) != nil else { return }
         _ = try? FileManager.default.removeItem(at: file)
         _ = try? FileManager.default.moveItem(at: part, to: file)
     }
@@ -214,14 +213,32 @@ public final class FileStore: Store, @unchecked Sendable {
         }
         var found: [String] = []
         for item in items where !item.lastPathComponent.hasSuffix(partExtension) {
-            guard let content = try? String(contentsOf: item, encoding: .utf8) else { continue }
-            let firstLine = content.components(separatedBy: "\n").first ?? ""
+            // The key's line alone, as bytes: the value after it may be protobuf, which is no text.
+            guard let content = try? Data(contentsOf: item) else { continue }
+            let line = content.prefix(while: { $0 != UInt8(ascii: "\n") })
+            guard let firstLine = String(data: Data(line), encoding: .utf8) else { continue }
             if firstLine.hasPrefix(prefix) {
                 found.append(firstLine)
             }
         }
         return found
     }
+}
+
+/// The driver's events, as contract.v1 messages (decision 82).
+private func driverEvent(_ kind: DriverEvent.OneOf_Kind) -> DriverEvent {
+    DriverEvent.with { $0.kind = kind }
+}
+
+private func driverPosition(timeMs: Int, durationMs: Int?) -> DriverEvent {
+    driverEvent(.position(.with {
+        $0.timeMs = UInt64(max(0, timeMs))
+        if let durationMs { $0.durationMs = UInt64(max(0, durationMs)) }
+    }))
+}
+
+private func driverFailed(_ kind: ErrorClass) -> DriverEvent {
+    driverEvent(.error(.with { $0.`class` = kind }))
 }
 
 /// Subtitle sizes against the system's own, for size 0, 1 and 2.
@@ -249,17 +266,17 @@ public final class AvPlayer: Player, @unchecked Sendable {
         tick = engine.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 1), queue: .main) { [weak self] time in
             guard let self, self.engine.timeControlStatus == .playing else { return }
             let length = self.engine.currentItem?.duration.seconds ?? .nan
-            self.report(self.generation, .position(DriverEventPosition(
-                durationMs: length.isFinite ? Int(length * 1000) : nil,
-                timeMs: Int(time.seconds * 1000)
-            )))
+            self.report(self.generation, driverPosition(
+                timeMs: Int(time.seconds * 1000),
+                durationMs: length.isFinite ? Int(length * 1000) : nil
+            ))
         }
         watching.append(engine.observe(\.timeControlStatus) { [weak self] player, _ in
             DispatchQueue.main.async {
                 guard let self else { return }
                 switch player.timeControlStatus {
                 case .waitingToPlayAtSpecifiedRate where player.reasonForWaitingToPlay == .toMinimizeStalls:
-                    self.report(self.generation, .stalled(DriverEventStalled()))
+                    self.report(self.generation, driverEvent(.stalled(.init())))
                 case .playing where self.screen == nil:
                     // With no picture on screen, playing is the first sign that it works.
                     self.saw()
@@ -273,13 +290,13 @@ public final class AvPlayer: Player, @unchecked Sendable {
         let at = engine.currentTime().seconds
         let length = engine.currentItem?.duration.seconds ?? .nan
         guard at.isFinite else { return }
-        report(generation, .position(DriverEventPosition(durationMs: length.isFinite ? Int(length * 1000) : nil, timeMs: Int(at * 1000))))
+        report(generation, driverPosition(timeMs: Int(at * 1000), durationMs: length.isFinite ? Int(length * 1000) : nil))
     }
 
     private func saw() {
         guard !firstFrame else { return }
         firstFrame = true
-        report(generation, .firstFrame(DriverEventFirstFrame()))
+        report(generation, driverEvent(.firstFrame(.init())))
     }
 
     public func listen(_ report: @escaping (Int64, DriverEvent) -> Void) {
@@ -331,7 +348,8 @@ public final class AvPlayer: Player, @unchecked Sendable {
 
     public func command(_ given: DriverCommand) {
         DispatchQueue.main.async {
-            switch given {
+            guard let op = given.op else { return }
+            switch op {
             case .open(let open): self.open(open)
             case .play: self.engine.play()
             case .pause: self.engine.pause()
@@ -346,12 +364,11 @@ public final class AvPlayer: Player, @unchecked Sendable {
                 self.engine.defaultRate = Float(rate.percent) / 100
                 if self.engine.timeControlStatus == .playing { self.engine.rate = self.engine.defaultRate }
             case .selectAudio(let audio): self.choose(self.audioGroup, audio.track)
-            case .selectText(let text): self.choose(self.textGroup, text.track)
+            case .selectText(let text): self.choose(self.textGroup, text.hasTrack ? text.track : nil)
             case .close:
                 self.engine.pause()
                 self.forget()
                 self.engine.replaceCurrentItem(with: nil)
-            default: break
             }
         }
     }
@@ -364,37 +381,41 @@ public final class AvPlayer: Player, @unchecked Sendable {
         textGroup = nil
     }
 
-    private func open(_ given: DriverCommandOpen) {
+    private func open(_ given: DriverCommand.Open) {
         forget()
         generation = Int64(given.generation)
         firstFrame = false
         guard let address = URL(string: given.url) else {
-            report(generation, .error(DriverEventError(class: .network)))
+            report(generation, driverFailed(.network))
             return
         }
-        let options: [String: Any] = given.headers.isEmpty ? [:] : ["AVURLAssetHTTPHeaderFieldsKey": given.headers]
+        let headers = given.headers.values
+        let options: [String: Any] = headers.isEmpty ? [:] : ["AVURLAssetHTTPHeaderFieldsKey": headers]
         let item = AVPlayerItem(asset: AVURLAsset(url: address, options: options))
-        if let bits = given.maxBitrate { item.preferredPeakBitRate = Double(bits) }
-        if let tall = given.maxHeight { item.preferredMaximumResolution = CGSize(width: Double(tall) * 16 / 9, height: Double(tall)) }
+        if given.hasMaxBitrate { item.preferredPeakBitRate = Double(given.maxBitrate) }
+        if given.hasMaxHeight {
+            let tall = Double(given.maxHeight)
+            item.preferredMaximumResolution = CGSize(width: tall * 16 / 9, height: tall)
+        }
         let run = generation
         itemWatching.append(item.observe(\.status) { [weak self] item, _ in
             DispatchQueue.main.async {
                 guard let self, run == self.generation else { return }
                 switch item.status {
                 case .readyToPlay: Task { await self.readTracks(item, run) }
-                case .failed: self.report(run, .error(DriverEventError(class: Self.kind(of: item.error))))
+                case .failed: self.report(run, driverFailed(Self.kind(of: item.error)))
                 default: break
                 }
             }
         })
         itemNotes.append(NotificationCenter.default.addObserver(
             forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main
-        ) { [weak self] _ in self?.report(run, .ended(DriverEventEnded())) })
+        ) { [weak self] _ in self?.report(run, driverEvent(.ended(.init()))) })
         itemNotes.append(NotificationCenter.default.addObserver(
             forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: .main
         ) { [weak self] note in
             let error = note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
-            self?.report(run, .error(DriverEventError(class: Self.kind(of: error))))
+            self?.report(run, driverFailed(Self.kind(of: error)))
         })
         engine.replaceCurrentItem(with: item)
         dress()
@@ -433,15 +454,19 @@ public final class AvPlayer: Player, @unchecked Sendable {
             guard let group else { return [] }
             let chosen = item.currentMediaSelection.selectedMediaOption(in: group)
             return group.options.enumerated().map { index, option in
-                Track(
-                    id: "\(name):\(index)",
-                    label: option.displayName,
-                    lang: option.extendedLanguageTag ?? option.locale?.identifier,
-                    selected: option == chosen
-                )
+                Track.with {
+                    $0.id = "\(name):\(index)"
+                    $0.label = option.displayName
+                    if let lang = option.extendedLanguageTag ?? option.locale?.identifier { $0.lang = lang }
+                    $0.selected = option == chosen
+                }
             }
         }
-        report(generation, .tracks(DriverEventTracks(audio: listed(audioGroup, "audio"), text: listed(textGroup, "text"))))
+        let tracks = DriverEvent.Tracks.with {
+            $0.audio = listed(audioGroup, "audio")
+            $0.text = listed(textGroup, "text")
+        }
+        report(generation, driverEvent(.tracks(tracks)))
     }
 
     private func choose(_ group: AVMediaSelectionGroup?, _ id: String?) {

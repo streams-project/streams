@@ -32,7 +32,7 @@ public struct Face: View {
     }
 
     public var body: some View {
-        let avatar = person?.avatar.flatMap { $0.hasPrefix("/") || $0.hasPrefix("http") ? $0 : nil }
+        let avatar = person.flatMap { $0.hasAvatar && ($0.avatar.hasPrefix("/") || $0.avatar.hasPrefix("http")) ? $0.avatar : nil }
         let plate = person?.kids == true ? Join : Accent
         ZStack {
             plate

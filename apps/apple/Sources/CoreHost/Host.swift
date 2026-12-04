@@ -2,6 +2,28 @@ import Contract
 import CoreBridge
 import Foundation
 import Ports
+import SwiftProtobuf
+
+/// The events this host hands the core, built once here.
+enum Events {
+    static func address(_ address: String) -> Event {
+        Event.with { $0.address = Event.Address.with { $0.address = address } }
+    }
+
+    static func action(_ action: Action, id: String? = nil) -> Event {
+        Event.with {
+            if let id { $0.id = id }
+            $0.action = Event.ActionEvent.with { $0.action = action }
+        }
+    }
+
+    static func unsupported(_ id: String) -> Event {
+        Event.with {
+            $0.id = id
+            $0.unsupported = Event.Unsupported()
+        }
+    }
+}
 
 public enum NativeCore {
     public static func abi() -> Int {
@@ -12,6 +34,14 @@ public enum NativeCore {
         config.withUnsafeBytes { buf in
             guard let base = buf.bindMemory(to: UInt8.self).baseAddress else { return nil }
             return core_open(base, buf.count)
+        }
+    }
+
+    /// A handle on contract.v1 protobuf: the config, every step and every body (decision 82).
+    public static func openProto(config: Data) -> OpaquePointer? {
+        config.withUnsafeBytes { buf in
+            guard let base = buf.bindMemory(to: UInt8.self).baseAddress else { return nil }
+            return core_open_proto(base, buf.count)
         }
     }
 
@@ -59,15 +89,14 @@ public final class Host: Shell, @unchecked Sendable {
     private var matched: String? = nil
     private var eventQueue: [Event] = []
     private var asks: Int = 0
-    private var waiting: [String: (Int, String) -> Void] = [:]
+    private var waiting: [String: (Int, Data) -> Void] = [:]
     private var trail: [String] = []
     private var here: String = "/"
     private var wakeWorkItem: DispatchWorkItem? = nil
     private var lastTouch: Int64 = 0
     private var restarts: Int = 0
 
-    private let encoder = JSONEncoder()
-    private let decoder = JSONDecoder()
+    private let contract = ContractDate.with { $0.ymd = UInt64(wireVersion.filter(\.isNumber))! }
 
     /// Nothing here has a default, `pictures` included: a port with a stand-in behind it lets an
     /// entry point ship without an adapter and fail at run time, and this one draws every screen.
@@ -114,16 +143,16 @@ public final class Host: Shell, @unchecked Sendable {
         }
 
         network.watch { [weak self] online in
-            self?.sendEvents([Event(id: nil, body: .network(EventNetwork(online: online)))])
+            self?.sendEvents([Event.with { $0.network = Event.Network.with { $0.online = online } }])
         }
 
         player.listen { [weak self] generation, event in
             guard let self = self else { return }
-            switch event {
+            switch event.kind {
             case .position(let pos):
                 Task { @MainActor in
                     self.seen.positionMs = Int64(pos.timeMs)
-                    if let dur = pos.durationMs { self.seen.lengthMs = Int64(dur) }
+                    if pos.hasDurationMs { self.seen.lengthMs = Int64(pos.durationMs) }
                 }
             case .tracks(let tr):
                 Task { @MainActor in
@@ -133,7 +162,11 @@ public final class Host: Shell, @unchecked Sendable {
             default:
                 break
             }
-            self.sendEvents([Event(id: nil, body: .driver(EventDriver(event: event, generation: Int(generation))))])
+            let driver = Event.Driver.with {
+                $0.generation = UInt32(truncatingIfNeeded: generation)
+                $0.event = event
+            }
+            self.sendEvents([Event.with { $0.driver = driver }])
         }
 
         if !trimmed.isEmpty {
@@ -153,26 +186,25 @@ public final class Host: Shell, @unchecked Sendable {
     }
 
     private func open() {
-        let config = try! CoreConfig(
-            app: "apple",
-            class: deviceClass,
-            contract: WireDate(wireVersion),
-            form: form,
-            mode: .local,
-            os: os,
-            seed: seed(),
-            type: .value,
-            version: version
-        )
+        let config = CoreConfig.with {
+            $0.app = "apple"
+            $0.`class` = deviceClass
+            $0.contract = contract
+            $0.form = form
+            $0.mode = .local
+            $0.os = os
+            $0.seed = seed()
+            $0.version = version
+        }
         guard NativeCore.abi() == abiVersion else {
             fatalError("this core has another ABI")
         }
-        guard let cfgData = try? encoder.encode(config),
-              let h = NativeCore.open(config: cfgData) else {
+        guard let cfgData = try? config.serializedData(),
+              let h = NativeCore.openProto(config: cfgData) else {
             fatalError("the core did not open")
         }
         self.handle = h
-        sendEvents([Event(id: nil, body: .address(EventAddress(address: "/")))])
+        sendEvents([Events.address("/")])
     }
 
     private func seed() -> String {
@@ -188,58 +220,64 @@ public final class Host: Shell, @unchecked Sendable {
         queue.async {
             self.trail.append(self.here)
             self.here = address
-            self.sendEvents([Event(id: nil, body: .address(EventAddress(address: address)))])
+            self.sendEvents([Events.address(address)])
         }
     }
 
     public func shown(_ visible: Bool) {
         reel.hold(!visible)
-        let pause: [Event] = visible ? [] : [Event(id: nil, body: .action(EventAction(action: .pause(ActionPause()))))]
-        sendEvents(pause + [Event(id: nil, body: .visibility(EventVisibility(visible: visible)))])
+        let pause: [Event] = visible ? [] : [Events.action(Action.with { $0.pause = Action.Pause() })]
+        sendEvents(pause + [Event.with { $0.visibility = Event.Visibility.with { $0.visible = visible } }])
     }
 
     public func touched() {
         let now = Int64(ProcessInfo.processInfo.systemUptime * 1000)
         if now - lastTouch < Self.touchEveryMs { return }
         lastTouch = now
-        sendEvents([Event(id: nil, body: .activity(EventActivity()))])
+        sendEvents([Event.with { $0.activity = Event.Activity() }])
     }
 
     public func swap(_ address: String) {
         queue.async {
             self.here = address
-            self.sendEvents([Event(id: nil, body: .address(EventAddress(address: address)))])
+            self.sendEvents([Events.address(address)])
         }
     }
 
     public func back() {
         queue.async {
             self.here = self.trail.popLast() ?? "/"
-            self.sendEvents([Event(id: nil, body: .address(EventAddress(address: self.here)))])
+            self.sendEvents([Events.address(self.here)])
         }
     }
 
     public func act(_ action: Action) {
-        sendEvents([Event(id: nil, body: .action(EventAction(action: action)))])
+        sendEvents([Events.action(action)])
     }
 
-    public func ask(_ path: String, reply: @escaping (Int, String) -> Void) {
+    public func ask(_ path: String, reply: @escaping (Int, Data) -> Void) {
+        request("GET", path, nil, reply)
+    }
+
+    public func send(_ method: String, _ path: String, _ body: Data, reply: @escaping (Int, Data) -> Void) {
+        request(method, path, body, reply)
+    }
+
+    private static let methods: [String: HttpMethod] = [
+        "GET": .get, "POST": .post, "PUT": .put, "PATCH": .patch, "DELETE": .delete,
+    ]
+
+    private func request(_ method: String, _ path: String, _ body: Data?, _ reply: @escaping (Int, Data) -> Void) {
         queue.async {
             self.asks += 1
             let id = "ask-\(self.asks)"
             self.waiting[id] = reply
-            let action = ActionRequest(method: .gET, path: path)
-            self.sendEvents([Event(id: id, body: .action(EventAction(action: .request(action))))])
-        }
-    }
-
-    public func send(_ method: String, _ path: String, _ body: String, reply: @escaping (Int, String) -> Void) {
-        queue.async {
-            self.asks += 1
-            let id = "ask-\(self.asks)"
-            self.waiting[id] = reply
-            let action = ActionRequest(body: body, method: HttpMethod(rawValue: method), path: path)
-            self.sendEvents([Event(id: id, body: .action(EventAction(action: .request(action))))])
+            let prepared = Action.Request.with {
+                $0.method = Self.methods[method.uppercased()] ?? .unspecified
+                $0.path = path
+                if let body { $0.body = body }
+            }
+            self.sendEvents([Events.action(Action.with { $0.request = prepared }, id: id)])
         }
     }
 
@@ -272,11 +310,11 @@ public final class Host: Shell, @unchecked Sendable {
     public func refreshNotifications() {
         Task { @MainActor in
             guard self.seen.active != nil else { return }
-            self.ask("/v1/notifications/count") { [weak self] status, text in
+            self.ask("/v1/notifications/count") { [weak self] status, body in
                 guard let self = self, (200...299).contains(status),
-                      let count = try? self.decoder.decode(NotificationCount.self, from: Data(text.utf8)) else { return }
+                      let count = try? NotificationCount(serializedBytes: body) else { return }
                 Task { @MainActor in
-                    self.seen.unreadNotifications = count.unread
+                    self.seen.unreadNotifications = Int(count.unread)
                 }
             }
         }
@@ -290,18 +328,15 @@ public final class Host: Shell, @unchecked Sendable {
             repeat {
                 let batch = self.eventQueue
                 self.eventQueue.removeAll()
-                let mono = Int(ProcessInfo.processInfo.systemUptime * 1000)
-                let now = Int(Date().timeIntervalSince1970 * 1000)
-                let input = CoreIn(
-                    contract: try! WireDate(wireVersion),
-                    events: batch,
-                    monoMs: mono,
-                    nowMs: now,
-                    type: .value
-                )
-                guard let inData = try? self.encoder.encode(input),
+                let input = CoreIn.with {
+                    $0.contract = self.contract
+                    $0.events = batch
+                    $0.monoMs = UInt64(ProcessInfo.processInfo.systemUptime * 1000)
+                    $0.nowMs = UInt64(Date().timeIntervalSince1970 * 1000)
+                }
+                guard let inData = try? input.serializedData(),
                       let outData = NativeCore.step(handle: h, input: inData),
-                      let out = try? self.decoder.decode(CoreOut.self, from: outData) else {
+                      let out = try? CoreOut(serializedBytes: outData) else {
                     // A refused step lost its whole batch, so the core may be waiting on answers it
                     // will never get, and it keeps no timer of its own. Dropping it quietly leaves
                     // the app sitting there with nothing moving, so start the core again.
@@ -322,7 +357,7 @@ public final class Host: Shell, @unchecked Sendable {
         wakeWorkItem = nil
         let pending = waiting
         waiting.removeAll()
-        for reply in pending.values { reply(0, "") }
+        for reply in pending.values { reply(0, Data()) }
     }
 
     /// Opens a fresh core and gives every waiting ask its no answer, up to a few tries.
@@ -337,7 +372,7 @@ public final class Host: Shell, @unchecked Sendable {
     }
 
     private func readWords(_ language: String, _ brand: String) {
-        ask("/v1/strings/\(language)") { [weak self] status, text in
+        ask("/v1/strings/\(language)") { [weak self] status, body in
             guard let self = self else { return }
             // A language this server does not have falls back to English, so a screen always has words.
             if !(200...299).contains(status) && language != Self.defaultLanguage {
@@ -345,12 +380,12 @@ public final class Host: Shell, @unchecked Sendable {
                 return
             }
             if (200...299).contains(status),
-               let read = try? self.decoder.decode(Strings.self, from: Data(text.utf8)) {
+               let read = try? Strings(serializedBytes: body) {
                 // A right to left language's words start with a right to left mark, so a line that
                 // opens with the brand's Latin name still reads right to left.
                 let rtl = read.dir == .rtl
                 var mapped: [String: String] = [:]
-                for (key, text) in read.texts {
+                for (key, text) in read.texts.values {
                     let mark = rtl && !key.hasPrefix("language.") ? "\u{200F}" : ""
                     mapped[key] = mark + text.replacingOccurrences(of: "{brand}", with: brand)
                 }
@@ -366,7 +401,8 @@ public final class Host: Shell, @unchecked Sendable {
     private func matchLanguage() {
         Task { @MainActor in
             let now = self.seen
-            guard let wanted = now.profiles.first(where: { $0.id == now.active })?.language else { return }
+            guard let profile = now.profiles.first(where: { $0.id == now.active }), profile.hasLanguage else { return }
+            let wanted = profile.language
             if wanted != now.language && wanted != self.matched {
                 self.matched = wanted
                 self.readWords(wanted, now.brand)
@@ -375,7 +411,8 @@ public final class Host: Shell, @unchecked Sendable {
     }
 
     private func apply(_ out: CoreOut) {
-        if let hello = out.view?.hello {
+        if out.hasView && out.view.hasHello {
+            let hello = out.view.hello
             Task { @MainActor in
                 // Before any profile, the screens speak the device's language when the server has it.
                 if self.seen.words.isEmpty {
@@ -384,30 +421,20 @@ public final class Host: Shell, @unchecked Sendable {
                 }
             }
         }
-        if let view = out.view {
+        if out.hasView {
+            let view = out.view
             Task { @MainActor in
-                if let r = view.route { self.seen.route = r }
-                if let d = view.deviceSignIn { self.seen.device = d }
-                if let p = view.profiles?.profiles { self.seen.profiles = p }
-                if let pl = view.play { self.seen.play = pl }
-                if let hello = view.hello {
-                    self.seen.take(hello)
-                }
-                if let s = view.session?.profile {
-                    let prev = self.seen.active
-                    self.seen.active = s
-                    if s != prev {
-                        self.refreshNotifications()
-                    }
+                let prev = self.seen.active
+                if let now = self.seen.take(view), now != prev {
+                    self.refreshNotifications()
                 }
                 self.matchLanguage()
             }
         }
 
         self.wakeWorkItem?.cancel()
-        if let at = out.nextWakeMs {
-            let mono = Int(ProcessInfo.processInfo.systemUptime * 1000)
-            let after = max(0, min(Int64(at - mono), Self.wakeCapMs))
+        let mono = Int64(ProcessInfo.processInfo.systemUptime * 1000)
+        if let after = wakeAfter(out, nowMonoMs: mono, capMs: Self.wakeCapMs) {
             let item = DispatchWorkItem { [weak self] in
                 self?.sendEvents([])
             }
@@ -431,62 +458,86 @@ public final class Host: Shell, @unchecked Sendable {
         case .player(let playerEffect):
             player.command(playerEffect.command)
         case .view(let viewEffect):
-            if let n = viewEffect.notice {
+            if viewEffect.hasNotice {
+                let n = viewEffect.notice
                 Task { @MainActor in
                     self.said(n.text.isEmpty ? self.seen.words[n.label] : n.text)
                 }
             }
         case .open, .log:
             break
-        case .timer, .unknown:
-            eventQueue.append(Event(id: effect.id, body: .unsupported(EventUnsupported())))
+        case .timer, .none:
+            eventQueue.append(Events.unsupported(effect.id))
         }
     }
 
-    private func kept(_ id: String, _ effect: EffectStore) -> Event {
-        let key = effect.key ?? ""
+    private func storeDone(_ id: String, value: Data? = nil, keys: [String] = []) -> Event {
+        Event.with {
+            $0.id = id
+            $0.storeDone = Event.StoreDone.with {
+                if let value { $0.value = value }
+                $0.keys = keys
+            }
+        }
+    }
+
+    private func secretDone(_ id: String, value: Data? = nil) -> Event {
+        Event.with {
+            $0.id = id
+            $0.secretDone = Event.SecretDone.with { if let value { $0.value = value } }
+        }
+    }
+
+    private func kept(_ id: String, _ effect: Effect.Store) -> Event {
+        let key = effect.key
         switch effect.op {
         case .get:
-            return Event(id: id, body: .storeDone(EventStoreDone(value: store.get(key))))
+            return storeDone(id, value: store.get(key))
         case .put:
-            store.put(key, effect.value ?? "")
-            return Event(id: id, body: .storeDone(EventStoreDone()))
+            store.put(key, effect.value)
+            return storeDone(id)
         case .delete:
             store.delete(key)
-            return Event(id: id, body: .storeDone(EventStoreDone()))
+            return storeDone(id)
         case .list:
-            return Event(id: id, body: .storeDone(EventStoreDone(keys: store.keys(key))))
+            return storeDone(id, keys: store.keys(key))
         default:
-            return Event(id: id, body: .unsupported(EventUnsupported()))
+            return Events.unsupported(id)
         }
     }
 
-    private func secret(_ id: String, _ effect: EffectSecret) -> Event {
+    private func secret(_ id: String, _ effect: Effect.Secret) -> Event {
         let name = "core:\(effect.name)"
         switch effect.op {
         case .get:
-            return Event(id: id, body: .secretDone(EventSecretDone(value: secrets.get(name))))
+            return secretDone(id, value: secrets.get(name))
         case .put:
             // A refused write is not a write. Saying it was done would sign the viewer out at the
             // next launch with no signal, where the core keeps the tokens in memory instead.
-            guard secrets.put(name, effect.value ?? "") else {
-                return Event(id: id, body: .unsupported(EventUnsupported()))
-            }
-            return Event(id: id, body: .secretDone(EventSecretDone()))
+            guard secrets.put(name, effect.value) else { return Events.unsupported(id) }
+            return secretDone(id)
         case .delete:
             secrets.drop(name)
-            return Event(id: id, body: .secretDone(EventSecretDone()))
+            return secretDone(id)
         default:
-            return Event(id: id, body: .unsupported(EventUnsupported()))
+            return Events.unsupported(id)
         }
     }
 
-    private func http(_ id: String, _ effect: EffectHttp) {
+    private static let methodWords: [HttpMethod: String] = [
+        .get: "GET", .post: "POST", .put: "PUT", .patch: "PATCH", .delete: "DELETE",
+    ]
+
+    private static let reasons: [String: NoAnswerReason] = [
+        "offline": .offline, "timeout": .timeout, "tls": .tls, "clock_wrong": .clockWrong, "cancelled": .cancelled,
+    ]
+
+    private func http(_ id: String, _ effect: Effect.Http) {
         let call = Call(
-            method: effect.method.rawValue,
+            method: Self.methodWords[effect.method] ?? "GET",
             url: base + effect.path,
-            headers: effect.headers ?? [:],
-            body: effect.body,
+            headers: effect.headers,
+            body: effect.hasBody ? effect.body : nil,
             deadlineMs: Int64(effect.deadlineMs)
         )
         network.send(call) { [weak self] answer in
@@ -494,41 +545,40 @@ public final class Host: Shell, @unchecked Sendable {
             switch answer {
             case .noReply(let reason):
                 self.queue.async {
-                    self.waiting.removeValue(forKey: id)?(0, "")
+                    self.waiting.removeValue(forKey: id)?(0, Data())
                 }
-                self.sendEvents([Event(id: id, body: .httpFailed(EventHttpFailed(reason: NoAnswerReason(rawValue: reason))))])
-            case .reply(let status, let text, let etag):
+                let failed = Event.HttpFailed.with { $0.reason = Self.reasons[reason] ?? .offline }
+                self.sendEvents([Event.with { $0.id = id; $0.httpFailed = failed }])
+            case .reply(let status, let body, let etag):
                 let good = (200...299).contains(status)
                 let toScreen = effect.to == .screen && good
                 if toScreen {
-                    self.keepScreen(effect.path, text)
+                    self.keepScreen(effect.path, body)
                 }
                 self.queue.async {
-                    self.waiting.removeValue(forKey: id)?(status, text)
+                    self.waiting.removeValue(forKey: id)?(status, body)
                 }
-                let bodyToSend = (!toScreen && !text.isEmpty) ? text : nil
-                var headersMap: [String: String]? = nil
-                if let tag = etag { headersMap = ["etag": tag] }
-                let done = EventHttpDone(body: bodyToSend, headers: headersMap, status: status)
-                self.sendEvents([Event(id: id, body: .httpDone(done))])
+                let done = Event.HttpDone.with {
+                    $0.status = UInt32(status)
+                    if !toScreen && !body.isEmpty { $0.body = body }
+                    if let etag { $0.headers = ["etag": etag] }
+                }
+                self.sendEvents([Event.with { $0.id = id; $0.httpDone = done }])
             }
         }
     }
 
-    private func keepScreen(_ path: String, _ text: String) {
-        let data = Data(text.utf8)
+    private func keepScreen(_ path: String, _ body: Data) {
         Task { @MainActor in
-            if path.hasPrefix("/v1/nav"),
-               let nav = try? self.decoder.decode(Nav.self, from: data) {
+            if path.hasPrefix("/v1/nav"), let nav = try? Nav(serializedBytes: body) {
                 self.seen.nav = nav.items
-            } else if path.hasPrefix("/v1/screens/"),
-                      let screen = try? self.decoder.decode(Screen.self, from: data) {
+            } else if path.hasPrefix("/v1/screens/"), let screen = try? Screen(serializedBytes: body) {
                 self.seen.screen = screen
             } else if path.hasPrefix("/v1/notifications/count"),
-                      let count = try? self.decoder.decode(NotificationCount.self, from: data) {
-                self.seen.unreadNotifications = count.unread
+                      let count = try? NotificationCount(serializedBytes: body) {
+                self.seen.unreadNotifications = Int(count.unread)
             } else if path.contains("/titles/") && !path.contains("/seasons/"),
-                      let detail = try? self.decoder.decode(TitleDetail.self, from: data) {
+                      let detail = try? TitleDetail(serializedBytes: body) {
                 self.seen.detail = detail
             }
         }

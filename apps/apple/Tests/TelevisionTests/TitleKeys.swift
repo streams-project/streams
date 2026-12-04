@@ -152,8 +152,8 @@ final class EpisodesLayoutTests: XCTestCase {
         )
         let seen = Seen()
         seen.words = tvWords
-        let wire = String(decoding: try JSONEncoder().encode(season), as: UTF8.self)
-        let shell = TellingShell(seen: seen, answers: ["/v1/titles/tv/42/seasons/1": wire])
+        let answer = Stand.wire(season)
+        let shell = TellingShell(seen: seen, answers: ["/v1/titles/tv/42/seasons/1": answer])
         let drawn = heard(
             Episodes(shell: shell, seen: seen, data: detail, leave: {}),
             size: tv,

@@ -118,7 +118,7 @@ private struct BarFace: View {
     let server: String
 
     var body: some View {
-        let avatar = person.avatar.flatMap {
+        let avatar = (person.hasAvatar ? person.avatar : nil).flatMap {
             $0.hasPrefix("/") || $0.hasPrefix("http") ? $0 : nil
         }
         let fullUrl = avatar.map { $0.hasPrefix("/") ? server + $0 : $0 }

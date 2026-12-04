@@ -65,14 +65,14 @@ private func playTitle(_ shell: Shell, _ data: TitleDetail) {
         shell.go(Address.watch + data.path)
         return
     }
-    if let next = data.resume?.episode {
+    if let next = (data.hasResume ? data.resume : nil)?.episode {
         shell.go("\(Address.watch)\(data.path)/\(next.season)/\(next.episode)")
         return
     }
-    let number = data.seasons?.first?.number ?? 1
+    let number = data.seasons.first?.number ?? 1
     Task {
         let season = await shell.read("/v1/titles/\(data.path)/seasons/\(number)")
-            .flatMap { try? JSONDecoder().decode(Season.self, from: Data($0.utf8)) }
+            .flatMap { try? Season(serializedBytes: $0) }
         let first = season?.episodes.first?.number ?? 1
         shell.go("\(Address.watch)\(data.path)/\(number)/\(first)")
     }
@@ -204,13 +204,13 @@ public struct Title: View {
 
                                 // Meta line: year, age badge, seasons/length, HD badge
                                 HStack(spacing: 8) {
-                                    if let year = data.year {
+                                    if let year = data.hasYear ? data.year : nil {
                                         Text(number(year))
                                             .brand(14, 400)
                                             .foregroundStyle(Muted)
                                     }
 
-                                    if let age = data.age {
+                                    if let age = data.hasAge ? data.age : nil {
                                         Text(age.label)
                                             .brand(12, 500)
                                             .foregroundStyle(.white.opacity(0.9))
@@ -219,8 +219,8 @@ public struct Title: View {
                                             .background(Color.white.opacity(0.15), in: RoundedRectangle(cornerRadius: Corner.field))
                                     }
 
-                                    let seasonsCount = data.seasons?.count ?? 0
-                                    let minutes = data.runtimeMin
+                                    let seasonsCount = data.seasons.count ?? 0
+                                    let minutes = data.hasRuntimeMin ? Int(data.runtimeMin) : nil
                                     if seasonsCount > 0 {
                                         Text(words.counted("title.season", seasonsCount))
                                             .brand(14, 400)
@@ -239,7 +239,7 @@ public struct Title: View {
                                         .overlay(RoundedRectangle(cornerRadius: 3).stroke(Color.white.opacity(0.4), lineWidth: 1))
                                 }
 
-                                if let availableFrom = data.availableFrom {
+                                if let availableFrom = data.hasAvailableFrom ? data.availableFrom : nil {
                                     let dateText = availableFrom.rawValue
                                     let comingLabel = words["gate.coming"]?.replacingOccurrences(of: "{date}", with: dateText) ?? "Coming on \(dateText)"
                                     Text(comingLabel)
@@ -295,7 +295,7 @@ public struct Title: View {
                                 }
 
                                 // Synopsis: 16 sp, expandable (3 lines with "more")
-                                if let overview = data.overview, !overview.isEmpty {
+                                if let overview = data.hasOverview ? data.overview : nil, !overview.isEmpty {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(overview)
                                             .brand(16, 400)
@@ -553,7 +553,7 @@ public struct Title: View {
             .onAppear {
                 saved = data.inList == true
                 reminded = data.reminderSet == true
-                rating = data.rating
+                rating = data.hasRating ? data.rating : nil
                 selectedTab = isSeries ? .episodes : .moreLikeThis
             }
         }
@@ -654,19 +654,19 @@ struct PhoneEpisodes: View {
 
             VStack(spacing: 16) {
                 ForEach(episodes, id: \.number) { episode in
-                    PhoneEpisodeRow(episode: episode, seasonNumber: seasonNumber, dataPath: data.path, shell: shell)
+                    PhoneEpisodeRow(episode: episode, seasonNumber: Int(seasonNumber), dataPath: data.path, shell: shell)
                 }
             }
         }
         .padding(.horizontal, 10)
         .task(id: "\(data.path)-\(seasonNumber)") {
             if let text = await shell.read("/v1/titles/\(data.path)/seasons/\(seasonNumber)"),
-               let decoded = try? JSONDecoder().decode(Season.self, from: Data(text.utf8)) {
+               let decoded = try? Season(serializedBytes: text) {
                 episodes = decoded.episodes
             }
         }
         .onAppear {
-            if let resumeSeason = data.resume?.episode?.season,
+            if data.hasResume, data.resume.hasEpisode, case let resumeSeason = data.resume.episode.season,
                let idx = seasons.firstIndex(where: { $0.number == resumeSeason }) {
                 chosenSeasonIndex = idx
             }
@@ -710,7 +710,7 @@ private struct PhoneEpisodeRow: View {
                         .frame(width: 36, height: 36)
 
                         // Progress bar in accent blue on bottom edge
-                        if let percent = episode.percent, percent > 0 {
+                        if let percent = episode.hasPercent ? episode.percent : nil, percent > 0 {
                             VStack {
                                 Spacer()
                                 GeometryReader { geo in
@@ -734,8 +734,8 @@ private struct PhoneEpisodeRow: View {
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
 
-                        if let minutes = episode.runtimeMin, minutes > 0 {
-                            Text(shell.seen.words.counted("title.length.minutes", minutes))
+                        if let minutes = episode.hasRuntimeMin ? episode.runtimeMin : nil, minutes > 0 {
+                            Text(shell.seen.words.counted("title.length.minutes", Int(minutes)))
                                 .brand(12, 400)
                                 .foregroundStyle(Muted)
                         }
@@ -744,7 +744,7 @@ private struct PhoneEpisodeRow: View {
                 }
 
                 // Synopsis below
-                if let overview = episode.overview, !overview.isEmpty {
+                if let overview = episode.hasOverview ? episode.overview : nil, !overview.isEmpty {
                     Text(overview)
                         .brand(13, 400)
                         .foregroundStyle(Muted)
@@ -760,7 +760,7 @@ private struct PhoneEpisodeRow: View {
         // over it are decoration (`Art` and `Icon` mark themselves). The bar across the bottom of
         // the still is how far through the episode the viewer is, and it is the one thing on the row
         // a person listening cannot see at all, so it is read as the row's state.
-        .saysItsWords(state: watchedWord(episode.percent, shell.seen.words))
+        .saysItsWords(state: watchedWord(episode.hasPercent ? Int(episode.percent) : nil, shell.seen.words))
     }
 }
 

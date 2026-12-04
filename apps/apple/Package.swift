@@ -24,6 +24,12 @@ let package = Package(
         .library(name: "SurfacesPhone", targets: ["SurfacesPhone"]),
         .library(name: "SurfacesVision", targets: ["SurfacesVision"]),
     ],
+    // The wire types are generated from platform/contract-proto/proto at build time by this package's
+    // plugin, which also builds the protoc it runs (decision 82, D3). Nothing generated is committed.
+    // Pinned exactly: the generated code calls into this runtime, and one version apart is not supported.
+    dependencies: [
+        .package(url: "https://github.com/apple/swift-protobuf.git", exact: "1.42.1"),
+    ],
     targets: [
         .target(
             name: "CoreBridge",
@@ -38,45 +44,47 @@ let package = Package(
         ),
         .target(
             name: "Contract",
-            path: "Sources/Contract"
+            dependencies: [.product(name: "SwiftProtobuf", package: "swift-protobuf")],
+            path: "Sources/Contract",
+            plugins: [.plugin(name: "SwiftProtobufPlugin", package: "swift-protobuf")]
         ),
         .target(
             name: "Ports",
-            dependencies: ["Contract"],
+            dependencies: ["Contract", .product(name: "SwiftProtobuf", package: "swift-protobuf")],
             path: "Sources/Ports"
         ),
         .target(
             name: "CoreHost",
-            dependencies: ["CoreBridge", "Contract", "Ports"],
+            dependencies: ["CoreBridge", "Contract", "Ports", .product(name: "SwiftProtobuf", package: "swift-protobuf")],
             path: "Sources/CoreHost"
         ),
         .target(
             name: "Adapters",
-            dependencies: ["Contract", "Ports"],
+            dependencies: ["Contract", "Ports", .product(name: "SwiftProtobuf", package: "swift-protobuf")],
             path: "Sources/Adapters"
         ),
         .target(
             name: "SurfacesShared",
-            dependencies: ["Contract", "Ports"],
+            dependencies: ["Contract", "Ports", .product(name: "SwiftProtobuf", package: "swift-protobuf")],
             path: "Sources/SurfacesShared",
             exclude: ["README.md"],
             resources: [.process("Resources")]
         ),
         .target(
             name: "SurfacesPhone",
-            dependencies: ["Contract", "Ports", "SurfacesShared"],
+            dependencies: ["Contract", "Ports", "SurfacesShared", .product(name: "SwiftProtobuf", package: "swift-protobuf")],
             path: "Sources/SurfacesPhone",
             exclude: ["README.md"]
         ),
         .target(
             name: "SurfacesVision",
-            dependencies: ["Contract", "Ports", "SurfacesShared"],
+            dependencies: ["Contract", "Ports", "SurfacesShared", .product(name: "SwiftProtobuf", package: "swift-protobuf")],
             path: "Sources/SurfacesVision",
             exclude: ["README.md"]
         ),
         .target(
             name: "SurfacesTV",
-            dependencies: ["Contract", "Ports", "SurfacesShared"],
+            dependencies: ["Contract", "Ports", "SurfacesShared", .product(name: "SwiftProtobuf", package: "swift-protobuf")],
             path: "Sources/SurfacesTV",
             exclude: ["README.md"],
             resources: [.process("Resources")]
@@ -91,7 +99,7 @@ let package = Package(
         // support only, the same way `Heard` is: no product carries it, so no app links it.
         .target(
             name: "Stand",
-            dependencies: ["Contract", "Ports"],
+            dependencies: ["Contract", "Ports", .product(name: "SwiftProtobuf", package: "swift-protobuf")],
             path: "Tests/Stand"
         ),
         .testTarget(

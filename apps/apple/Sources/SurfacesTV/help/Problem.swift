@@ -98,13 +98,13 @@ public struct UpgradeProblem: View {
 /// the tab before is still in hand, and drawing it would show the page the viewer has just left.
 @MainActor
 public func screenHere(_ seen: Seen) -> Bool {
-    let wanted: String? = switch seen.route?.target {
-    case .home: "home"
-    case .kidsHome: "kids"
-    default: seen.route?.screen?.rawValue
+    let wanted: ScreenName? = switch seen.route?.target {
+    case .home: .home
+    case .kidsHome: .kids
+    default: seen.route.flatMap { $0.hasScreen ? $0.screen : nil }
     }
-    guard let name = seen.screen?.name.rawValue else { return false }
-    return wanted == nil || name == wanted
+    guard let screen = seen.screen else { return false }
+    return wanted == nil || screen.name == wanted
 }
 
 /// Draws `Browse`, or the offline problem screen when the target screen stays missing for 8 seconds.

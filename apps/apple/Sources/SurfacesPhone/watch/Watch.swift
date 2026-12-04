@@ -53,9 +53,9 @@ func activeSkipOffer(play: PlayView?, positionMs: Int64) -> PhoneSkipOffer? {
     guard let play, play.state != .failed, play.stillAsking != true else { return nil }
     if let part = activeWindow(in: play.windows, at: positionMs, kinds: [.intro, .recap]) {
         let key = part.kind == .intro ? "player.skip_intro" : "player.skip_recap"
-        return PhoneSkipOffer(labelKey: key, target: .seek(part.seekToMs ?? part.endMs))
+        return PhoneSkipOffer(labelKey: key, target: .seek(Int(part.hasSeekToMs ? part.seekToMs : part.endMs)))
     }
-    guard let episode = play.nextEpisode,
+    guard let episode = play.hasNextEpisode ? play.nextEpisode : nil,
           activeWindow(in: play.windows, at: positionMs, kinds: [.credits]) != nil else {
         return nil
     }
@@ -70,7 +70,7 @@ func uniqueTracks(_ tracks: [Track]) -> [Track] {
     var order: [String] = []
     var groups: [String: [Track]] = [:]
     for track in tracks {
-        let key = track.lang ?? track.id
+        let key = track.hasLang ? track.lang : track.id
         if groups[key] == nil { order.append(key) }
         groups[key, default: []].append(track)
     }
@@ -81,12 +81,12 @@ func uniqueTracks(_ tracks: [Track]) -> [Track] {
 
 func phoneTrackName(_ track: Track, _ language: String) -> String {
     let locale = language.isEmpty ? "en" : language
-    if let lang = track.lang,
+    if let lang = track.hasLang ? track.lang : nil,
        let word = Locale(identifier: locale).localizedString(forLanguageCode: lang),
        !word.isEmpty {
         return word.prefix(1).uppercased() + word.dropFirst()
     }
-    if let label = track.label, !label.isEmpty { return label }
+    if let label = track.hasLabel ? track.label : nil, !label.isEmpty { return label }
     return track.id
 }
 
@@ -462,7 +462,7 @@ public struct Watch: View {
                             .accessibilityAddTraits(.isHeader)
 
                         Button {
-                            if let episode = play?.nextEpisode, let play {
+                            if let play, play.hasNextEpisode, case let episode = play.nextEpisode {
                                 let path = play.title.rawValue.replacingOccurrences(of: ":", with: "/")
                                 shell.swap("\(Address.watch)\(path)/\(episode.season)/\(episode.episode)")
                             } else {
@@ -540,7 +540,7 @@ public struct Watch: View {
                                             .brand(16, 700)
                                             .foregroundStyle(.white)
                                             .lineLimit(1)
-                                        if let episode = play?.episode {
+                                        if let episode = play.flatMap({ $0.hasEpisode ? $0.episode : nil }) {
                                             Text("S\(episode.season): E\(episode.episode)")
                                                 .brand(12, 400)
                                                 .foregroundStyle(.white.opacity(0.75))
@@ -705,12 +705,12 @@ public struct Watch: View {
                 detail = have
             } else {
                 detail = await shell.read("/v1/titles/" + key.rawValue.replacingOccurrences(of: ":", with: "/"))
-                    .flatMap { try? JSONDecoder().decode(TitleDetail.self, from: Data($0.utf8)) }
+                    .flatMap { try? TitleDetail(serializedBytes: $0) }
             }
         }
         .task {
             kept = await shell.read("/v1/profiles/me/settings")
-                .flatMap { try? JSONDecoder().decode(ProfileSettings.self, from: Data($0.utf8)) }
+                .flatMap { try? ProfileSettings(serializedBytes: $0) }
         }
         .onChange(of: kept) { _, now in
             let look = now?.subtitleStyle ?? [:]
@@ -720,7 +720,7 @@ public struct Watch: View {
                 background: look["background"] ?? "none"
             )
         }
-        .task(id: "\(play?.state.rawValue ?? "") \(asking)") {
+        .task(id: "\(play?.state.word ?? "") \(asking)") {
             guard play?.state == .ended && !asking else { return }
             try? await Task.sleep(nanoseconds: UInt64(endedWait * 1e9))
             if !Task.isCancelled { shell.back() }

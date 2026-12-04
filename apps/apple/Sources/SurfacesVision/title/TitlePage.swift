@@ -20,12 +20,12 @@ extension TitleDetail {
 /// looked at or pressed.
 @MainActor
 private func playWord(_ data: TitleDetail, _ seen: Seen) -> String {
-    let resume = data.resume
-    let episode = resume?.episode
+    let resume = data.hasResume ? data.resume : nil
+    let episode = resume.flatMap { $0.hasEpisode ? $0.episode : nil }
     let key: String
     if !data.isSeries {
         key = resume != nil ? "title.resume" : "common.play"
-    } else if episode != nil && (resume?.positionS ?? 0) > 0 {
+    } else if episode != nil && (resume.map { Int($0.positionS) } ?? 0) > 0 {
         key = "title.continue_episode"
     } else {
         key = "title.play_episode"
@@ -66,7 +66,7 @@ public struct TitlePage: SwiftUI.View {
                     .onChange(of: data.title, initial: true) { _, now in
                         if shown != now {
                             shown = now
-                            rating = data.rating
+                            rating = data.hasRating ? data.rating : nil
                             saved = data.inList == true
                         }
                     }
@@ -113,7 +113,8 @@ public struct TitlePage: SwiftUI.View {
                 // the page rather than cut into it, and it costs no area to say so. See `Surface`.
                 .forward(Depth.panel)
                 .padding(.horizontal, inset)
-                if let like = data.moreLikeThis, !like.isEmpty {
+                if !data.moreLikeThis.isEmpty {
+                    let like = data.moreLikeThis
                     Row(
                         pictures: shell.pictures,
                         section: Contract.Section(
@@ -134,14 +135,15 @@ public struct TitlePage: SwiftUI.View {
             shell.go(Address.watch + data.path)
             return
         }
-        if let next = data.resume?.episode {
+        if data.hasResume, data.resume.hasEpisode {
+            let next = data.resume.episode
             shell.go("\(Address.watch)\(data.path)/\(next.season)/\(next.episode)")
             return
         }
-        let number = data.seasons?.first?.number ?? 1
+        let number = data.seasons.first?.number ?? 1
         Task {
             let season = await shell.read("/v1/titles/\(data.path)/seasons/\(number)")
-                .flatMap { try? JSONDecoder().decode(Season.self, from: Data($0.utf8)) }
+                .flatMap { try? Season(serializedBytes: $0) }
             shell.go("\(Address.watch)\(data.path)/\(number)/\(season?.episodes.first?.number ?? 1)")
         }
     }

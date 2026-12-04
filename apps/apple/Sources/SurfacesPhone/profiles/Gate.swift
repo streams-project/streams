@@ -372,7 +372,7 @@ public struct GateView: View {
         Button {
             if isManaging {
                 // Tapping in manage mode
-            } else if profile.hasPin {
+            } else if profile.hasPin_p {
                 selectedProfileForPin = profile
                 showPinSheet = true
             } else {
@@ -383,7 +383,7 @@ public struct GateView: View {
                 ZStack(alignment: .bottomTrailing) {
                     // Avatar box
                     ZStack {
-                        if let avatarUrl = profile.avatar {
+                        if let avatarUrl = profile.hasAvatar ? profile.avatar : nil {
                             // The letter sits under the picture rather than in place of it. It is
                             // what was drawn while the old fetch was in flight and what was left
                             // if it failed, and both of those still have to be true of a face
@@ -426,7 +426,7 @@ public struct GateView: View {
                     .frame(maxWidth: 88)
 
                 // Lock icon
-                if profile.hasPin {
+                if profile.hasPin_p {
                     Icon("icon_locked", 12, tint: .white.opacity(0.80))
                         .offset(y: -2)
                 }
@@ -437,7 +437,7 @@ public struct GateView: View {
         // manage mode, are pictures: a person listening gets the name and nothing else unless the
         // cell says which it is. The locked form is the one `strings/` has words for.
         .says(
-            profile.hasPin
+            profile.hasPin_p
                 ? (seen.say("say.profile_locked")).fill("name", profile.name)
                 : profile.name
         )
@@ -524,10 +524,10 @@ public struct GateView: View {
 
     private func loadGateData() async {
         if let helloText = await shell.read("/v1/hello") {
-            hello = try? JSONDecoder().decode(Hello.self, from: Data(helloText.utf8))
+            hello = try? Hello(serializedBytes: helloText)
         }
         if let gateText = await shell.read("/v1/profiles/gate") {
-            gate = try? JSONDecoder().decode(ProfileGate.self, from: Data(gateText.utf8))
+            gate = try? ProfileGate(serializedBytes: gateText)
             if let firstTitle = gate?.titles.first {
                 await updateTint(for: firstTitle)
             }
@@ -599,7 +599,7 @@ public struct GateView: View {
 let tintBox = CGSize(width: 320, height: 320)
 
 private func gateArtUrl(_ tile: Tile) -> String? {
-    if let artUrl = tile.images?.first(where: { $0.role == .art })?.url {
+    if let artUrl = tile.images.first(where: { $0.role == .art })?.url {
         return artUrl
     }
     return tall(tile.images) ?? wide(tile.images)
@@ -613,17 +613,17 @@ private func gateLogoUrl(_ tile: Tile) -> String? {
 private func makeLineText(_ line: GateLine, _ seen: Seen) -> String? {
     switch line.kind {
     case .coming:
-        guard let day = line.date?.rawValue else { return nil }
+        guard let day = (line.hasDate ? line.date : nil)?.rawValue else { return nil }
         let dateText = formatGateDate(day, Speaking.code)
         let pattern = seen.say("gate.coming")
         return pattern.isEmpty ? "Coming on \(dateText)" : pattern.fill("date", dateText)
     case .seasonsComing:
-        guard let day = line.date?.rawValue else { return nil }
+        guard let day = (line.hasDate ? line.date : nil)?.rawValue else { return nil }
         let dateText = formatGateDate(day, Speaking.code)
         let pattern = seen.say("gate.seasons_coming")
         return pattern.isEmpty ? "Seasons coming on \(dateText)" : pattern.fill("date", dateText)
     case .ranked:
-        guard let rank = line.rank else { return nil }
+        guard let rank = line.hasRank ? line.rank : nil else { return nil }
         let rankStr = number(rank)
         let isTV = line.media == .tv
         let key = isTV ? "gate.ranked.series" : "gate.ranked.films"

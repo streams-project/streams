@@ -75,18 +75,18 @@ private func aTab(_ name: String, _ screen: ScreenName) -> NavItem {
 
 /// A page of rows as the server sends one, with one row on it so the page is not the empty one.
 private func aPage() throws -> Contract.Screen {
-    Contract.Screen(
-        name: .home,
-        sections: [
-            Section(
-                id: "r1",
-                kind: .row,
-                tiles: [Tile(name: "Dune", title: try TitleKey("movie:1"))],
-                title: "Trending Now"
-            )
-        ],
-        ttlS: 60
-    )
+    Contract.Screen.with {
+        $0.name = .home
+        $0.ttlS = 60
+        $0.sections = [
+            Contract.Section.with {
+                $0.id = "r1"
+                $0.kind = .row
+                $0.tiles = [Tile.with { $0.name = "Dune"; $0.title = try! TitleKey("movie:1") }]
+                $0.title = "Trending Now"
+            }
+        ]
+    }
 }
 
 @MainActor
@@ -268,7 +268,7 @@ final class BellTests: XCTestCase {
         let shell = TellingShell(seen: seen)
         try pressing(Browse(shell: shell, seen: seen), [.up, .right, .right, .left, .ok])
         XCTAssertEqual(
-            shell.went, [Address.of(ScreenName.series.rawValue)],
+            shell.went, [Address.of(ScreenName.series.word)],
             "Left from the bell did not come back to the last tab"
         )
     }
@@ -280,7 +280,7 @@ final class BellTests: XCTestCase {
         let shell = TellingShell(seen: seen)
         try pressing(Browse(shell: shell, seen: seen), [.up, .right, .right, .back, .ok])
         XCTAssertEqual(
-            shell.went, [Address.of(ScreenName.home.rawValue)],
+            shell.went, [Address.of(ScreenName.home.word)],
             "Back from the bell did not come home to this page's tab"
         )
     }

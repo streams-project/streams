@@ -125,6 +125,10 @@ pub fn generate(fixtures: &[String]) -> BTreeMap<String, String> {
         "types/ContractMetadata.swift".into(),
         swift::write_metadata(),
     );
+    files.insert(
+        "types/ContractWords.swift".into(),
+        swift::write_words(&items),
+    );
     files.insert("types/Contract.hpp".into(), cpp::write(&items));
     files
 }

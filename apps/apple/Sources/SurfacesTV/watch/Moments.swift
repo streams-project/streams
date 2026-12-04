@@ -6,7 +6,7 @@ extension Seen {
     /// The window the picture is inside now, of one of these kinds.
     @MainActor
     func windowNow(_ kinds: Set<WindowKind>) -> TimeWindow? {
-        play?.windows?.first { kinds.contains($0.kind) && positionMs >= Int64($0.startMs) && positionMs < Int64($0.endMs) }
+        play?.windows.first { kinds.contains($0.kind) && positionMs >= Int64($0.startMs) && positionMs < Int64($0.endMs) }
     }
 }
 

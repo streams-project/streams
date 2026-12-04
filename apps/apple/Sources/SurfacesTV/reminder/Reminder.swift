@@ -35,10 +35,10 @@ struct Coming: Equatable {
 
     /// Nothing for a title that is already here, or that has no name to ask about.
     init?(_ detail: TitleDetail) {
-        guard let day = detail.availableFrom?.rawValue, !day.isEmpty, !detail.name.isEmpty else {
+        guard detail.hasAvailableFrom, case let day = detail.availableFrom.rawValue, !day.isEmpty, !detail.name.isEmpty else {
             return nil
         }
-        self.init(key: detail.title, name: detail.name, day: day, reminded: detail.reminderSet == true)
+        self.init(key: detail.title, name: detail.name, day: day, reminded: detail.reminderSet)
     }
 
     /// The words on the line that turns the reminder: what pressing Ok there would leave behind.

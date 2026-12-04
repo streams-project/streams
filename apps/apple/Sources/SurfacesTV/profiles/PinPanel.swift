@@ -51,7 +51,7 @@ struct PinPanel: View {
             busy = true
             let pin = digits.map(String.init).joined()
             Task {
-                let body = String(data: try! JSONEncoder().encode(ProfileEnter(pin: pin)), encoding: .utf8)!
+                let body = try! ProfileEnter.with { $0.pin = pin }.serializedData()
                 let answer = await shell.write("POST", "/v1/profiles/\(person.id)/enter", body)
                 busy = false
                 if answer == nil { refused = true } else { unlocked(pin) }
