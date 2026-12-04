@@ -4,6 +4,7 @@ plugins {
     id("org.jetbrains.kotlin.jvm") version "2.3.21" apply false
     id("org.jetbrains.kotlin.plugin.compose") version "2.3.21" apply false
     id("org.jetbrains.kotlin.plugin.serialization") version "2.3.21" apply false
+    id("com.google.protobuf") version "0.9.5" apply false
 }
 
 // Every unit test here reads repository files at run time rather than taking them as test

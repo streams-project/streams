@@ -28,6 +28,9 @@ kotlin {
 }
 
 dependencies {
+    // The wire types generated from the schema (decision 82). Every module that sees the ports sees
+    // them, the way it sees the JSON types beside them until D2b retires those.
+    api(project(":contract"))
     api("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
     api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
     testImplementation(kotlin("test"))

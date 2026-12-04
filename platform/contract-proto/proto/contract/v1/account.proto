@@ -4,6 +4,9 @@ syntax = "proto3";
 
 package contract.v1;
 
+// One class per message for the Java lite types the Android host reads (decision 82, D2).
+option java_multiple_files = true;
+
 import "contract/constraints/v1/constraints.proto";
 import "contract/v1/client.proto";
 import "contract/v1/common.proto";
