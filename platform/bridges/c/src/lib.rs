@@ -7,7 +7,7 @@ use std::{ptr, slice, str};
 #[cfg(not(feature = "layer"))]
 use core_rules::Core as Machine;
 #[cfg(feature = "proto")]
-use core_rules::proto::step_proto;
+use core_rules::proto::{read_in, write_out};
 use core_rules::{Step, step_json};
 #[cfg(feature = "layer")]
 use offline::Machine;
@@ -22,6 +22,16 @@ pub const BAD_MESSAGE: i32 = 1;
 pub const PANICKED: i32 = 2;
 /// A pointer was null where one is needed. Nothing changed.
 pub const BAD_CALL: i32 = 3;
+
+/// Why a step gave no message.
+enum Fail {
+    /// The in message did not read. The core never saw it.
+    Unread,
+    /// The step ran and its answer could not be written. The core has moved on, so the host is
+    /// told what a panic tells it: close this handle and open a new one.
+    #[cfg_attr(not(feature = "proto"), allow(dead_code))]
+    Lost,
+}
 
 /// The wire a handle speaks, chosen once by the function that opened it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,16 +68,23 @@ fn step_bytes<S: Step>(
     }
     let step = || match wire {
         Wire::Json => {
-            let text = str::from_utf8(input).map_err(|_| core_rules::BadMessage)?;
-            step_json(stepper, text).map(String::into_bytes)
+            let text = str::from_utf8(input).map_err(|_| Fail::Unread)?;
+            step_json(stepper, text)
+                .map(String::into_bytes)
+                .map_err(|_| Fail::Unread)
         }
+        // Read, step and write apart: an answer that cannot be written comes after the step ran,
+        // so it is not "nothing changed".
         #[cfg(feature = "proto")]
-        Wire::Proto => step_proto(stepper, input),
+        Wire::Proto => {
+            let read = read_in(input).map_err(|_| Fail::Unread)?;
+            write_out(&stepper.step(read)).map_err(|_| Fail::Lost)
+        }
     };
     match catch_unwind(AssertUnwindSafe(step)) {
         Ok(Ok(output)) => Ok(output.into_boxed_slice()),
-        Ok(Err(_)) => Err(BAD_MESSAGE),
-        Err(_) => {
+        Ok(Err(Fail::Unread)) => Err(BAD_MESSAGE),
+        Ok(Err(Fail::Lost)) | Err(_) => {
             *broken = true;
             Err(PANICKED)
         }
@@ -230,6 +247,41 @@ mod tests {
             step_bytes(&mut Bomb, Wire::Json, &mut broken, IN).err(),
             Some(PANICKED)
         );
+    }
+
+    /// Answers with an effect no wire has a number for.
+    #[cfg(feature = "proto")]
+    struct Unwritable;
+
+    #[cfg(feature = "proto")]
+    impl Step for Unwritable {
+        fn step(&mut self, input: CoreIn) -> CoreOut {
+            let mut out: CoreOut =
+                serde_json::from_str(r#"{"contract":"2026-11-05","type":"core_out","effects":[]}"#)
+                    .unwrap();
+            out.contract = input.contract;
+            out.effects.push(contract::core_msg::Effect {
+                id: "e1".to_string(),
+                body: contract::core_msg::EffectBody::Unknown,
+            });
+            out
+        }
+    }
+
+    #[cfg(feature = "proto")]
+    #[test]
+    fn an_answer_that_cannot_be_written_after_the_step_breaks_the_handle() {
+        use contract_proto::convert::ProtoWire as _;
+        let input: CoreIn = serde_json::from_slice(IN).unwrap();
+        let bytes = input.encode_proto().unwrap();
+        let mut broken = false;
+        let lost = step_bytes(&mut Unwritable, Wire::Proto, &mut broken, &bytes).err();
+        assert_eq!(lost, Some(PANICKED));
+        assert!(broken);
+        let mut broken = false;
+        let unread = step_bytes(&mut Unwritable, Wire::Proto, &mut broken, b"junk").err();
+        assert_eq!(unread, Some(BAD_MESSAGE));
+        assert!(!broken);
     }
 
     #[test]

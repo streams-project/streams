@@ -69,10 +69,11 @@ part_rust() {
     # tests took 187 s here and 460 s under nextest plus `--doc`. Nextest starts one process per
     # test, and `tests/wired` then cannot share its one Postgres cluster.
     run env WIRED_BINARIES_READY=1 cargo test --workspace --locked --no-fail-fast
-    # Named, not left to feature unification: the core's protobuf step boundary has tests behind
-    # its `proto` feature, and until 2026-12-04 nothing turned the feature on for a test run, so
-    # they never ran. bridge-c turns it on today; this line keeps them running if that changes.
+    # Named, because nothing in the workspace turns the `proto` features on: the core's and the C
+    # bridge's protobuf paths have tests behind them, and until 2026-12-04 those of the core never
+    # ran.
     run cargo test --locked -p core --features proto --test proto --test proto_fixtures
+    run cargo test --locked -p bridge-c --features proto
 }
 
 part_wasm() {

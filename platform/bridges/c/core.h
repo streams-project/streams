@@ -1,7 +1,7 @@
 /* The functions of the core. They carry bytes and hold no rules. A handle from core_open carries
  * UTF-8 JSON; a handle from core_open_proto carries contract.v1 protobuf (CoreConfig to open,
- * CoreIn in, CoreOut out). core_open_proto is only in builds with the proto feature: on in the
- * C bridge, off in the wasm bridge.
+ * CoreIn in, CoreOut out). core_open_proto is only in builds with the proto feature, off by
+ * default in both bridges until a host switches.
  */
 #ifndef CORE_H
 #define CORE_H

@@ -22,9 +22,10 @@ learns the layer exists.
 `core_open_proto` takes the same config as `contract.v1.CoreConfig` bytes, and every step of that
 handle takes `contract.v1.CoreIn` bytes and gives `contract.v1.CoreOut` bytes. The handle keeps the
 wire it was opened with: JSON sent to a protobuf handle, or the other way, is status 1. The feature
-is on in the C bridge and off in the wasm bridge, where both codecs together measured 828,848 bytes
-raw and 224,650 gzip against 707,890 and 193,748 for JSON alone (2026-12-04, `--profile wasm`), over
-the module's ceilings. The JSON functions stay until every bridged host has moved.
+is off in both bridges until a host switches. Measured 2026-12-04: in the wasm module both codecs
+are 828,848 bytes raw and 224,650 gzip against 707,890 and 193,748 for JSON alone (`--profile wasm`),
+over the module's ceilings; linked natively into a stripped binary they add 1,144,384 bytes
+(x86_64 macOS, `--profile native`). The JSON functions stay until every bridged host has moved.
 
 Statuses: 0 ok, 1 the message does not read, 2 the core panicked, 3 a pointer was null.
 

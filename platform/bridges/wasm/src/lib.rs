@@ -20,7 +20,9 @@ pub mod exports {
     #[cfg(not(feature = "layer"))]
     use core_rules::Core as Machine;
     #[cfg(feature = "proto")]
-    use core_rules::proto::step_proto;
+    use core_rules::Step as _;
+    #[cfg(feature = "proto")]
+    use core_rules::proto::{read_in, write_out};
     use core_rules::step_json;
     #[cfg(feature = "layer")]
     use offline::Machine;
@@ -180,8 +182,16 @@ pub mod exports {
                 }
                 Err(_) => return BAD_MESSAGE,
             },
+            // Read, step and write apart. An answer that cannot be written comes after the step
+            // ran, so it traps as a panic does: the host loads the module again.
             #[cfg(feature = "proto")]
-            Wire::Proto => step_proto(&mut open.machine, input),
+            Wire::Proto => match read_in(input) {
+                Ok(read) => match write_out(&open.machine.step(read)) {
+                    Ok(bytes) => Ok(bytes),
+                    Err(_) => unreachable(),
+                },
+                Err(_) => return BAD_MESSAGE,
+            },
         };
         let Ok(output) = stepped else {
             return BAD_MESSAGE;

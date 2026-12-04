@@ -36,8 +36,24 @@ use crate::{BadMessage, Core, Step};
 /// Bytes that are not a valid `contract.v1.CoreIn` (state unchanged), or an out
 /// message carrying a word the schema has no number for (the step has run).
 pub fn step_proto<S: Step>(stepper: &mut S, input: &[u8]) -> Result<Vec<u8>, BadMessage> {
-    let read = CoreIn::decode_proto(input).map_err(|_| BadMessage)?;
-    stepper.step(read).encode_proto().map_err(|_| BadMessage)
+    write_out(&stepper.step(read_in(input)?))
+}
+
+/// Read a `contract.v1.CoreIn`. A bridge reads, steps and writes apart, so it can tell a message
+/// that did not read (nothing changed) from an answer that could not be written (the step ran).
+///
+/// # Errors
+/// Bytes that are not a valid `contract.v1.CoreIn`.
+pub fn read_in(input: &[u8]) -> Result<CoreIn, BadMessage> {
+    CoreIn::decode_proto(input).map_err(|_| BadMessage)
+}
+
+/// Write a `contract.v1.CoreOut`.
+///
+/// # Errors
+/// An out message carrying a word the schema has no number for.
+pub fn write_out(out: &CoreOut) -> Result<Vec<u8>, BadMessage> {
+    out.encode_proto().map_err(|_| BadMessage)
 }
 
 impl Core {
@@ -76,7 +92,7 @@ pub fn check_in(input: &[u8]) -> Result<(), BadMessage> {
 /// # Errors
 /// An out message carrying a word the schema has no number for.
 pub fn out_to_bytes(out: CoreOut) -> Result<Vec<u8>, BadMessage> {
-    out.encode_proto().map_err(|_| BadMessage)
+    write_out(&out)
 }
 
 /// Read back a `contract.v1.CoreOut`, for a test or a host that holds both paths.
