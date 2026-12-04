@@ -1,5 +1,7 @@
 //! The six functions as raw WebAssembly exports, plus the allocator and panic handler a module
-//! with no std needs. They carry bytes and hold no rules.
+//! with no std needs. They carry bytes and hold no rules. With the `proto` feature a seventh,
+//! `core_open_proto`, opens handles that carry `contract.v1` protobuf; it is off by default so the
+//! served module stays under its size ceiling until a wasm host switches.
 
 #![cfg_attr(target_arch = "wasm32", no_std)]
 
@@ -17,6 +19,8 @@ pub mod exports {
 
     #[cfg(not(feature = "layer"))]
     use core_rules::Core as Machine;
+    #[cfg(feature = "proto")]
+    use core_rules::proto::step_proto;
     use core_rules::step_json;
     #[cfg(feature = "layer")]
     use offline::Machine;
@@ -34,9 +38,18 @@ pub mod exports {
     /// A pointer was null where one is needed. Nothing changed.
     pub const BAD_CALL: i32 = 3;
 
+    /// The wire a handle speaks, chosen once by the function that opened it.
+    #[derive(Clone, Copy)]
+    enum Wire {
+        Json,
+        #[cfg(feature = "proto")]
+        Proto,
+    }
+
     /// One running core. Opaque to a host.
     pub struct CoreHandle {
         machine: Machine,
+        wire: Wire,
     }
 
     struct Memory;
@@ -104,7 +117,33 @@ pub mod exports {
         let bytes = unsafe { bytes_at(cfg_ptr, cfg_len) };
         let text = bytes.and_then(|bytes| str::from_utf8(bytes).ok());
         match text.map(Machine::open_json) {
-            Some(Ok(machine)) => Box::into_raw(Box::new(CoreHandle { machine })),
+            Some(Ok(machine)) => Box::into_raw(Box::new(CoreHandle {
+                machine,
+                wire: Wire::Json,
+            })),
+            _ => ptr::null_mut(),
+        }
+    }
+
+    /// Open a core from `contract.v1.CoreConfig` bytes, or 0 when they do not read. The handle's
+    /// steps then carry `contract.v1.CoreIn` and `contract.v1.CoreOut` bytes.
+    ///
+    /// # Safety
+    /// `cfg_ptr` holds `cfg_len` readable bytes.
+    #[cfg(feature = "proto")]
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn core_open_proto(
+        cfg_ptr: *const u8,
+        cfg_len: usize,
+    ) -> *mut CoreHandle {
+        // SAFETY: passed on from this function's own promise.
+        let bytes = unsafe { bytes_at(cfg_ptr, cfg_len) };
+        let read = bytes.map(|bytes| core_rules::proto::read_config(bytes).and_then(Machine::open));
+        match read {
+            Some(Ok(machine)) => Box::into_raw(Box::new(CoreHandle {
+                machine,
+                wire: Wire::Proto,
+            })),
             _ => ptr::null_mut(),
         }
     }
@@ -134,13 +173,20 @@ pub mod exports {
         let Some(input) = input else {
             return BAD_CALL;
         };
-        let Ok(text) = str::from_utf8(input) else {
+        let stepped = match open.wire {
+            Wire::Json => match str::from_utf8(input) {
+                Ok(text) => {
+                    step_json(&mut open.machine, text).map(alloc::string::String::into_bytes)
+                }
+                Err(_) => return BAD_MESSAGE,
+            },
+            #[cfg(feature = "proto")]
+            Wire::Proto => step_proto(&mut open.machine, input),
+        };
+        let Ok(output) = stepped else {
             return BAD_MESSAGE;
         };
-        let Ok(output) = step_json(&mut open.machine, text) else {
-            return BAD_MESSAGE;
-        };
-        let output = output.into_bytes().into_boxed_slice();
+        let output = output.into_boxed_slice();
         let len = output.len();
         // SAFETY: both out addresses were checked above.
         unsafe {

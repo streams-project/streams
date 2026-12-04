@@ -3373,6 +3373,33 @@ struct CoreMode {
     }
 };
 
+/// Asks `core_open` for the offline layer, as `CoreConfig.layer`.
+struct LayerConfig {
+    /// Names this boot. It changes when monotonic time restarts.
+    std::string boot_id;
+    /// The byte cap from the capability card. 0 means nothing is kept across a restart.
+    std::int64_t storage_bytes = 0;
+
+    static LayerConfig read(const Json::Value& document) {
+        const Json::Value& fields = Json::object(document);
+        const Json::Value* raw0 = Json::need(fields, "boot_id", "LayerConfig");
+        const Json::Value* raw1 = Json::need(fields, "storage_bytes", "LayerConfig");
+        return LayerConfig{
+                Json::as_text(*raw0),
+                Json::as_long(*raw1)};
+    }
+
+    void write(std::string& out) const {
+        out += '{';
+        int count = 0;
+        count = Json::key(out, count, "boot_id");
+        Json::text(out, this->boot_id);
+        count = Json::key(out, count, "storage_bytes");
+        out += std::to_string(this->storage_bytes);
+        out += '}';
+    }
+};
+
 /// A wire date, YYYY-MM-DD.
 struct WireDate {
     std::string value;
@@ -3406,6 +3433,8 @@ struct CoreConfig {
     DeviceClass class_;
     WireDate contract;
     Form form;
+    /// Asks for the offline layer. Absent, the core runs alone. The core itself never reads it; the bridge's machine does.
+    std::optional<LayerConfig> layer;
     CoreMode mode;
     std::string os;
     /// Hex digits, at least 32.
@@ -3420,22 +3449,24 @@ struct CoreConfig {
         const Json::Value* raw2 = Json::need(fields, "class", "CoreConfig");
         const Json::Value* raw3 = Json::need(fields, "contract", "CoreConfig");
         const Json::Value* raw4 = Json::need(fields, "form", "CoreConfig");
-        const Json::Value* raw5 = Json::need(fields, "mode", "CoreConfig");
-        const Json::Value* raw6 = Json::need(fields, "os", "CoreConfig");
-        const Json::Value* raw7 = Json::need(fields, "seed", "CoreConfig");
-        const Json::Value* raw8 = Json::need(fields, "type", "CoreConfig");
-        const Json::Value* raw9 = Json::need(fields, "version", "CoreConfig");
+        const Json::Value* raw5 = Json::at(fields, "layer");
+        const Json::Value* raw6 = Json::need(fields, "mode", "CoreConfig");
+        const Json::Value* raw7 = Json::need(fields, "os", "CoreConfig");
+        const Json::Value* raw8 = Json::need(fields, "seed", "CoreConfig");
+        const Json::Value* raw9 = Json::need(fields, "type", "CoreConfig");
+        const Json::Value* raw10 = Json::need(fields, "version", "CoreConfig");
         return CoreConfig{
                 Json::as_text(*raw0),
                 raw1 == nullptr ? std::optional<CapabilityCard>() : std::optional<CapabilityCard>(CapabilityCard::read(*raw1)),
                 DeviceClass::read(*raw2),
                 WireDate::read(*raw3),
                 Form::read(*raw4),
-                CoreMode::read(*raw5),
-                Json::as_text(*raw6),
+                raw5 == nullptr ? std::optional<LayerConfig>() : std::optional<LayerConfig>(LayerConfig::read(*raw5)),
+                CoreMode::read(*raw6),
                 Json::as_text(*raw7),
-                CoreConfigTag::read(*raw8),
-                Json::as_text(*raw9)};
+                Json::as_text(*raw8),
+                CoreConfigTag::read(*raw9),
+                Json::as_text(*raw10)};
     }
 
     void write(std::string& out) const {
@@ -3453,6 +3484,10 @@ struct CoreConfig {
         this->contract.write(out);
         count = Json::key(out, count, "form");
         this->form.write(out);
+        if (this->layer.has_value()) {
+            count = Json::key(out, count, "layer");
+            (*this->layer).write(out);
+        }
         count = Json::key(out, count, "mode");
         this->mode.write(out);
         count = Json::key(out, count, "os");
@@ -7505,33 +7540,6 @@ struct LanguageList {
             this->languages[index0].write(out);
         }
         out += ']';
-        out += '}';
-    }
-};
-
-/// Asks `core_open` for the offline layer. A host sets it as the `layer` key of the text it gives `core_open`, next to the `CoreConfig` keys. With no `layer` key the core runs alone, and the core itself never reads this key.
-struct LayerConfig {
-    /// Names this boot. It changes when monotonic time restarts.
-    std::string boot_id;
-    /// The byte cap from the capability card. 0 means nothing is kept across a restart.
-    std::int64_t storage_bytes = 0;
-
-    static LayerConfig read(const Json::Value& document) {
-        const Json::Value& fields = Json::object(document);
-        const Json::Value* raw0 = Json::need(fields, "boot_id", "LayerConfig");
-        const Json::Value* raw1 = Json::need(fields, "storage_bytes", "LayerConfig");
-        return LayerConfig{
-                Json::as_text(*raw0),
-                Json::as_long(*raw1)};
-    }
-
-    void write(std::string& out) const {
-        out += '{';
-        int count = 0;
-        count = Json::key(out, count, "boot_id");
-        Json::text(out, this->boot_id);
-        count = Json::key(out, count, "storage_bytes");
-        out += std::to_string(this->storage_bytes);
         out += '}';
     }
 };

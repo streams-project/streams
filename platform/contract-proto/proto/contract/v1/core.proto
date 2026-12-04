@@ -37,6 +37,10 @@ message CoreConfig {
   optional string seed = 8 [(contract.constraints.v1.field) = {required: true}];
   // What this device can do. The core sends its hash after sign in.
   optional CapabilityCard card = 9;
+  // Asks for the offline layer. Absent, the core runs alone. The core itself never
+  // reads it; the bridge's machine does. In JSON it was always the `layer` key
+  // beside these; since 2026-12-04 it is a declared field, so protobuf can carry it.
+  optional LayerConfig layer = 10;
 }
 
 // Asks `core_open` for the offline layer.

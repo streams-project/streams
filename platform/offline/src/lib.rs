@@ -20,8 +20,8 @@ use alloc::vec::Vec;
 use cache::{Cache, INDEX_KEY, Index, Waiter, key_of};
 use contract::command::{Changes, CommandAnswer, CommandBatch};
 use contract::core_msg::{
-    Action, BodyTarget, CoreIn, CoreInTag, CoreOut, CoreOutTag, Effect, EffectBody, Event,
-    EventBody, HttpClass, HttpMethod, NoAnswerReason, ScreenBody, SessionState, SessionView,
+    Action, BodyTarget, CoreConfig, CoreIn, CoreInTag, CoreOut, CoreOutTag, Effect, EffectBody,
+    Event, EventBody, HttpClass, HttpMethod, NoAnswerReason, ScreenBody, SessionState, SessionView,
     StoreOp, View,
 };
 use contract::error::ErrorBody;
@@ -898,13 +898,6 @@ fn without_body(event: Event) -> Event {
     Event { id, body }
 }
 
-/// What `core_open` reads beyond the core's own config.
-#[derive(Deserialize)]
-struct Open {
-    #[serde(default)]
-    layer: Option<Config>,
-}
-
 /// One running core, alone or inside the layer. Bridges hold this, so the choice lives here and
 /// the core never learns of it.
 pub enum Machine {
@@ -913,17 +906,25 @@ pub enum Machine {
 }
 
 impl Machine {
-    /// Start from the text a host gives `core_open`. A `layer` key turns the layer on.
+    /// Start from a config. Its `layer` turns the layer on.
+    ///
+    /// # Errors
+    /// A bad seed.
+    pub fn open(start: CoreConfig) -> Result<Self, BadMessage> {
+        let layer = start.layer.clone();
+        let core = Box::new(Core::open(start)?);
+        Ok(match layer {
+            Some(config) => Self::Layered(Box::new(Layer::new(*core, config))),
+            None => Self::Alone(core),
+        })
+    }
+
+    /// Start from the JSON text a host gives `core_open`.
     ///
     /// # Errors
     /// A config that does not read, or a bad seed.
     pub fn open_json(start: &str) -> Result<Self, BadMessage> {
-        let core = Box::new(Core::open_json(start)?);
-        let open: Open = serde_json::from_str(start).map_err(|_| BadMessage)?;
-        Ok(match open.layer {
-            Some(config) => Self::Layered(Box::new(Layer::new(*core, config))),
-            None => Self::Alone(core),
-        })
+        Self::open(serde_json::from_str(start).map_err(|_| BadMessage)?)
     }
 }
 

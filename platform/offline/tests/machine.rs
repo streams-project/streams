@@ -85,3 +85,18 @@ fn a_config_the_core_refuses_is_refused_here() {
     ));
     assert!(matches!(Machine::open_json("not json"), Err(BadMessage)));
 }
+
+/// A typed config opens the same machine as its JSON text, which is what `core_open_proto` relies
+/// on after reading the bytes.
+#[test]
+fn a_typed_config_opens_what_its_json_opens() {
+    let mut start = config();
+    let read: contract::core_msg::CoreConfig = serde_json::from_value(start.clone()).unwrap();
+    assert!(matches!(Machine::open(read).unwrap(), Machine::Alone(_)));
+    start["layer"] = json!({"boot_id": "boot-1", "storage_bytes": 1_000});
+    let read: contract::core_msg::CoreConfig = serde_json::from_value(start.clone()).unwrap();
+    let mut typed = Machine::open(read).unwrap();
+    let mut by_json = Machine::open_json(&start.to_string()).unwrap();
+    assert!(matches!(typed, Machine::Layered(_)));
+    assert_eq!(first_step(&mut typed), first_step(&mut by_json));
+}

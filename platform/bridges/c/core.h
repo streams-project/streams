@@ -1,4 +1,7 @@
-/* The six functions of the core. They carry UTF-8 JSON bytes and hold no rules.
+/* The functions of the core. They carry bytes and hold no rules. A handle from core_open carries
+ * UTF-8 JSON; a handle from core_open_proto carries contract.v1 protobuf (CoreConfig to open,
+ * CoreIn in, CoreOut out). core_open_proto is only in builds with the proto feature: on in the
+ * C bridge, off in the wasm bridge.
  */
 #ifndef CORE_H
 #define CORE_H
@@ -23,6 +26,7 @@ uint32_t core_abi(void);
 uint8_t *core_alloc(size_t len);
 void core_free(uint8_t *ptr, size_t len);
 CoreHandle *core_open(const uint8_t *cfg_ptr, size_t cfg_len);
+CoreHandle *core_open_proto(const uint8_t *cfg_ptr, size_t cfg_len);
 int32_t core_step(CoreHandle *handle, const uint8_t *in_ptr, size_t in_len, uint8_t **out_ptr_out, size_t *out_len_out);
 void core_close(CoreHandle *handle);
 

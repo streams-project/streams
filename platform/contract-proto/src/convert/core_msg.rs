@@ -42,6 +42,7 @@ impl ProtoWire for CoreConfig {
             os: Some(self.os.clone()),
             seed: Some(self.seed.clone()),
             card: map_opt_ref(self.card.as_ref(), CapabilityCard::to_proto)?,
+            layer: map_opt_ref(self.layer.as_ref(), LayerConfig::to_proto)?,
         })
     }
 
@@ -58,6 +59,7 @@ impl ProtoWire for CoreConfig {
             os: req(wire.os, "CoreConfig.os")?,
             seed: req(wire.seed, "CoreConfig.seed")?,
             card: map_opt(wire.card, CapabilityCard::from_proto)?,
+            layer: map_opt(wire.layer, LayerConfig::from_proto)?,
         })
     }
 }

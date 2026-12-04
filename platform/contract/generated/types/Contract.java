@@ -4402,18 +4402,20 @@ public final class Contract {
         private final DeviceClass class_;
         private final WireDate contract;
         private final Form form;
+        private final LayerConfig layer;
         private final CoreMode mode;
         private final String os;
         private final String seed;
         private final CoreConfigTag type;
         private final String version;
 
-        public CoreConfig(String app, CapabilityCard card, DeviceClass class_, WireDate contract, Form form, CoreMode mode, String os, String seed, CoreConfigTag type, String version) {
+        public CoreConfig(String app, CapabilityCard card, DeviceClass class_, WireDate contract, Form form, LayerConfig layer, CoreMode mode, String os, String seed, CoreConfigTag type, String version) {
             this.app = app;
             this.card = card;
             this.class_ = class_;
             this.contract = contract;
             this.form = form;
+            this.layer = layer;
             this.mode = mode;
             this.os = os;
             this.seed = seed;
@@ -4446,6 +4448,15 @@ public final class Contract {
             return form;
         }
 
+        /** Asks for the offline layer. Absent, the core runs alone. The core itself never reads it; the bridge's machine does. */
+        public boolean hasLayer() {
+            return layer != null;
+        }
+
+        public LayerConfig getLayer() {
+            return layer == null ? null : layer;
+        }
+
         public CoreMode getMode() {
             return mode;
         }
@@ -4474,22 +4485,24 @@ public final class Contract {
             Object $raw2 = Json.need($fields, "class", "CoreConfig");
             Object $raw3 = Json.need($fields, "contract", "CoreConfig");
             Object $raw4 = Json.need($fields, "form", "CoreConfig");
-            Object $raw5 = Json.need($fields, "mode", "CoreConfig");
-            Object $raw6 = Json.need($fields, "os", "CoreConfig");
-            Object $raw7 = Json.need($fields, "seed", "CoreConfig");
-            Object $raw8 = Json.need($fields, "type", "CoreConfig");
-            Object $raw9 = Json.need($fields, "version", "CoreConfig");
+            Object $raw5 = Json.at($fields, "layer");
+            Object $raw6 = Json.need($fields, "mode", "CoreConfig");
+            Object $raw7 = Json.need($fields, "os", "CoreConfig");
+            Object $raw8 = Json.need($fields, "seed", "CoreConfig");
+            Object $raw9 = Json.need($fields, "type", "CoreConfig");
+            Object $raw10 = Json.need($fields, "version", "CoreConfig");
             return new CoreConfig(
                     Json.asText($raw0),
                     $raw1 == null ? null : CapabilityCard.read($raw1),
                     DeviceClass.read($raw2),
                     WireDate.read($raw3),
                     Form.read($raw4),
-                    CoreMode.read($raw5),
-                    Json.asText($raw6),
+                    $raw5 == null ? null : LayerConfig.read($raw5),
+                    CoreMode.read($raw6),
                     Json.asText($raw7),
-                    CoreConfigTag.read($raw8),
-                    Json.asText($raw9));
+                    Json.asText($raw8),
+                    CoreConfigTag.read($raw9),
+                    Json.asText($raw10));
         }
 
         @Override
@@ -4508,6 +4521,10 @@ public final class Contract {
             contract.write($out);
             $count = Json.key($out, $count, "form");
             form.write($out);
+            if (layer != null) {
+                $count = Json.key($out, $count, "layer");
+                layer.write($out);
+            }
             $count = Json.key($out, $count, "mode");
             mode.write($out);
             $count = Json.key($out, $count, "os");
@@ -10645,7 +10662,7 @@ public final class Contract {
         }
     }
 
-    /** Asks `core_open` for the offline layer. A host sets it as the `layer` key of the text it gives `core_open`, next to the `CoreConfig` keys. With no `layer` key the core runs alone, and the core itself never reads this key. */
+    /** Asks `core_open` for the offline layer, as `CoreConfig.layer`. */
     public static final class LayerConfig implements Wire {
         private final String bootId;
         private final long storageBytes;

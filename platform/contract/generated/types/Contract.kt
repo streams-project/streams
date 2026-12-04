@@ -703,6 +703,8 @@ data class CoreConfig(
     @SerialName("class") val `class`: DeviceClass,
     @SerialName("contract") val contract: WireDate,
     @SerialName("form") val form: Form,
+    /** Asks for the offline layer. Absent, the core runs alone. The core itself never reads it; the bridge's machine does. */
+    @SerialName("layer") val layer: LayerConfig? = null,
     @SerialName("mode") val mode: CoreMode,
     @SerialName("os") val os: String,
     /** Hex digits, at least 32. */
@@ -1679,7 +1681,7 @@ data class LanguageList(
     @SerialName("languages") val languages: List<Language>,
 )
 
-/** Asks `core_open` for the offline layer. A host sets it as the `layer` key of the text it gives `core_open`, next to the `CoreConfig` keys. With no `layer` key the core runs alone, and the core itself never reads this key. */
+/** Asks `core_open` for the offline layer, as `CoreConfig.layer`. */
 @Serializable
 data class LayerConfig(
     /** Names this boot. It changes when monotonic time restarts. */

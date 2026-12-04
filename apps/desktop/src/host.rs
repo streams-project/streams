@@ -542,8 +542,8 @@ fn hex(bytes: usize) -> String {
     digits
 }
 
-/// The text `core_open` reads: the core's config, and a `layer` key beside it that turns the
-/// offline layer on. The core never reads that key, so it never learns the layer is there.
+/// The text `core_open` reads: the core's config, with a `layer` that turns the offline layer on.
+/// The core never reads that field, so it never learns the layer is there.
 ///
 /// No capability card is sent. A card has to state the screen in pixels and what the player opens,
 /// and this host has neither a window nor a player; a card full of zeros would make the server
@@ -560,18 +560,12 @@ fn open_text(settings: &Settings) -> Result<String, Opening> {
         os: std::env::consts::OS.to_owned(),
         seed: hex(16),
         card: None,
+        layer: Some(LayerConfig {
+            boot_id: hex(8),
+            storage_bytes: settings.storage_bytes,
+        }),
     };
-    let layer = LayerConfig {
-        boot_id: hex(8),
-        storage_bytes: settings.storage_bytes,
-    };
-    let mut open = serde_json::to_value(&config).map_err(|_| Opening::Config)?;
-    let keys = open.as_object_mut().ok_or(Opening::Config)?;
-    keys.insert(
-        "layer".to_owned(),
-        serde_json::to_value(&layer).map_err(|_| Opening::Config)?,
-    );
-    Ok(open.to_string())
+    serde_json::to_string(&config).map_err(|_| Opening::Config)
 }
 
 #[cfg(test)]

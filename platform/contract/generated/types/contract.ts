@@ -477,6 +477,8 @@ export interface CoreConfig {
   class: DeviceClass;
   contract: WireDate;
   form: Form;
+  /** Asks for the offline layer. Absent, the core runs alone. The core itself never reads it; the bridge's machine does. */
+  layer?: LayerConfig;
   mode: CoreMode;
   os: string;
   /** Hex digits, at least 32. */
@@ -1114,7 +1116,7 @@ export interface LanguageList {
   languages: Language[];
 }
 
-/** Asks `core_open` for the offline layer. A host sets it as the `layer` key of the text it gives `core_open`, next to the `CoreConfig` keys. With no `layer` key the core runs alone, and the core itself never reads this key. */
+/** Asks `core_open` for the offline layer, as `CoreConfig.layer`. */
 export interface LayerConfig {
   /** Names this boot. It changes when monotonic time restarts. */
   boot_id: string;

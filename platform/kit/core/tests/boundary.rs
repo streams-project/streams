@@ -368,9 +368,21 @@ fn h111_no_binding_generator_reaches_a_bridge() {
         "unicode-ident",
         "zmij",
     ];
+    // The bridges' `proto` feature (`core_open_proto`) brings the core's own: prost and the crates
+    // that build its derive macro, the list `tests/pure.rs` holds for the core. None of them
+    // generates bindings.
+    let with_proto = [
+        "anyhow",
+        "bytes",
+        "contract-proto",
+        "either",
+        "itertools",
+        "prost",
+        "prost-derive",
+    ];
     let extra: Vec<&&str> = names
         .iter()
-        .filter(|name| !allowed.contains(*name))
+        .filter(|name| !allowed.contains(*name) && !with_proto.contains(*name))
         .collect();
     assert!(extra.is_empty(), "{extra:?}");
     assert!(names.contains("bridge-wasm"));

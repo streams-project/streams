@@ -1486,6 +1486,10 @@
           "form": {
             "$ref": "#/components/schemas/Form"
           },
+          "layer": {
+            "$ref": "#/components/schemas/LayerConfig",
+            "description": "Asks for the offline layer. Absent, the core runs alone. The core itself never reads\nit; the bridge's machine does."
+          },
           "mode": {
             "$ref": "#/components/schemas/CoreMode"
           },
@@ -3587,7 +3591,7 @@
         "type": "object"
       },
       "LayerConfig": {
-        "description": "Asks `core_open` for the offline layer. A host sets it as the `layer` key of the text it\ngives `core_open`, next to the `CoreConfig` keys. With no `layer` key the core runs alone,\nand the core itself never reads this key.",
+        "description": "Asks `core_open` for the offline layer, as `CoreConfig.layer`.",
         "properties": {
           "boot_id": {
             "description": "Names this boot. It changes when monotonic time restarts.",

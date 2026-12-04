@@ -214,11 +214,13 @@ wire! {
         /// What this device can do. The core sends its hash after sign in.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub card: Option<CapabilityCard>,
+        /// Asks for the offline layer. Absent, the core runs alone. The core itself never reads
+        /// it; the bridge's machine does.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub layer: Option<LayerConfig>,
     }
 
-    /// Asks `core_open` for the offline layer. A host sets it as the `layer` key of the text it
-    /// gives `core_open`, next to the `CoreConfig` keys. With no `layer` key the core runs alone,
-    /// and the core itself never reads this key.
+    /// Asks `core_open` for the offline layer, as `CoreConfig.layer`.
     pub struct LayerConfig {
         /// Names this boot. It changes when monotonic time restarts.
         pub boot_id: String,

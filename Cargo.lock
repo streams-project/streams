@@ -309,8 +309,10 @@ name = "bridge-c"
 version = "0.0.0"
 dependencies = [
  "contract",
+ "contract-proto",
  "core",
  "offline",
+ "serde_json",
 ]
 
 [[package]]

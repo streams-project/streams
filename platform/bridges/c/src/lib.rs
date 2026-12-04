@@ -1,10 +1,13 @@
-//! The six C functions. They carry bytes between the core and a host and hold no rules.
+//! The C functions: six that carry JSON, and `core_open_proto`, which opens a handle that carries
+//! `contract.v1` protobuf instead (Step 5 P2a). They carry bytes and hold no rules.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::{ptr, slice, str};
 
 #[cfg(not(feature = "layer"))]
 use core_rules::Core as Machine;
+#[cfg(feature = "proto")]
+use core_rules::proto::step_proto;
 use core_rules::{Step, step_json};
 #[cfg(feature = "layer")]
 use offline::Machine;
@@ -20,9 +23,18 @@ pub const PANICKED: i32 = 2;
 /// A pointer was null where one is needed. Nothing changed.
 pub const BAD_CALL: i32 = 3;
 
+/// The wire a handle speaks, chosen once by the function that opened it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Wire {
+    Json,
+    #[cfg(feature = "proto")]
+    Proto,
+}
+
 /// One running core. Opaque to a host.
 pub struct CoreHandle {
     machine: Machine,
+    wire: Wire,
     broken: bool,
 }
 
@@ -35,13 +47,25 @@ unsafe fn bytes_at<'a>(at: *const u8, len: usize) -> Option<&'a [u8]> {
     (!at.is_null()).then(|| unsafe { slice::from_raw_parts(at, len) })
 }
 
-fn step_bytes<S: Step>(stepper: &mut S, broken: &mut bool, input: &[u8]) -> Result<Box<[u8]>, i32> {
+fn step_bytes<S: Step>(
+    stepper: &mut S,
+    wire: Wire,
+    broken: &mut bool,
+    input: &[u8],
+) -> Result<Box<[u8]>, i32> {
     if *broken {
         return Err(PANICKED);
     }
-    let text = str::from_utf8(input).map_err(|_| BAD_MESSAGE)?;
-    match catch_unwind(AssertUnwindSafe(|| step_json(stepper, text))) {
-        Ok(Ok(output)) => Ok(output.into_bytes().into_boxed_slice()),
+    let step = || match wire {
+        Wire::Json => {
+            let text = str::from_utf8(input).map_err(|_| core_rules::BadMessage)?;
+            step_json(stepper, text).map(String::into_bytes)
+        }
+        #[cfg(feature = "proto")]
+        Wire::Proto => step_proto(stepper, input),
+    };
+    match catch_unwind(AssertUnwindSafe(step)) {
+        Ok(Ok(output)) => Ok(output.into_boxed_slice()),
         Ok(Err(_)) => Err(BAD_MESSAGE),
         Err(_) => {
             *broken = true;
@@ -92,13 +116,38 @@ pub unsafe extern "C" fn core_open(cfg_ptr: *const u8, cfg_len: usize) -> *mut C
     let Ok(text) = str::from_utf8(bytes) else {
         return ptr::null_mut();
     };
-    match catch_unwind(|| Machine::open_json(text)) {
+    handle_of(catch_unwind(|| Machine::open_json(text)), Wire::Json)
+}
+
+fn handle_of(
+    opened: std::thread::Result<Result<Machine, core_rules::BadMessage>>,
+    wire: Wire,
+) -> *mut CoreHandle {
+    match opened {
         Ok(Ok(machine)) => Box::into_raw(Box::new(CoreHandle {
             machine,
+            wire,
             broken: false,
         })),
         _ => ptr::null_mut(),
     }
+}
+
+/// Open a core from `contract.v1.CoreConfig` bytes, or null when they do not read. The handle's
+/// steps then carry `contract.v1.CoreIn` and `contract.v1.CoreOut` bytes. Only in builds with the
+/// `proto` feature.
+///
+/// # Safety
+/// `cfg_ptr` holds `cfg_len` readable bytes.
+#[cfg(feature = "proto")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn core_open_proto(cfg_ptr: *const u8, cfg_len: usize) -> *mut CoreHandle {
+    // SAFETY: passed on from this function's own promise.
+    let Some(bytes) = (unsafe { bytes_at(cfg_ptr, cfg_len) }) else {
+        return ptr::null_mut();
+    };
+    let opened = catch_unwind(|| core_rules::proto::read_config(bytes).and_then(Machine::open));
+    handle_of(opened, Wire::Proto)
 }
 
 /// One step. On `OK` the out pointers hold a message for `core_free`, otherwise null and 0.
@@ -126,7 +175,7 @@ pub unsafe extern "C" fn core_step(
     let Some(input) = input else {
         return BAD_CALL;
     };
-    match step_bytes(&mut open.machine, &mut open.broken, input) {
+    match step_bytes(&mut open.machine, open.wire, &mut open.broken, input) {
         Ok(output) => {
             let len = output.len();
             // SAFETY: both out pointers were checked above.
@@ -172,15 +221,21 @@ mod tests {
     #[test]
     fn h112_a_panic_comes_back_as_a_status_and_the_handle_stays_refused() {
         let mut broken = false;
-        assert_eq!(step_bytes(&mut Bomb, &mut broken, IN).err(), Some(PANICKED));
+        assert_eq!(
+            step_bytes(&mut Bomb, Wire::Json, &mut broken, IN).err(),
+            Some(PANICKED)
+        );
         assert!(broken);
-        assert_eq!(step_bytes(&mut Bomb, &mut broken, IN).err(), Some(PANICKED));
+        assert_eq!(
+            step_bytes(&mut Bomb, Wire::Json, &mut broken, IN).err(),
+            Some(PANICKED)
+        );
     }
 
     #[test]
     fn a_message_that_does_not_read_never_reaches_the_core() {
         let mut broken = false;
-        let bad = step_bytes(&mut Bomb, &mut broken, b"{").err();
+        let bad = step_bytes(&mut Bomb, Wire::Json, &mut broken, b"{").err();
         assert_eq!(bad, Some(BAD_MESSAGE));
         assert!(!broken);
     }

@@ -1490,6 +1490,8 @@ public struct CoreConfig: Codable, Equatable, Sendable {
     public var `class`: DeviceClass
     public var contract: WireDate
     public var form: Form
+    /// Asks for the offline layer. Absent, the core runs alone. The core itself never reads it; the bridge's machine does.
+    public var layer: LayerConfig?
     public var mode: CoreMode
     public var os: String
     /// Hex digits, at least 32.
@@ -1503,6 +1505,7 @@ public struct CoreConfig: Codable, Equatable, Sendable {
         case `class` = "class"
         case contract = "contract"
         case form = "form"
+        case layer = "layer"
         case mode = "mode"
         case os = "os"
         case seed = "seed"
@@ -1510,12 +1513,13 @@ public struct CoreConfig: Codable, Equatable, Sendable {
         case version = "version"
     }
 
-    public init(app: String, card: CapabilityCard? = nil, `class`: DeviceClass, contract: WireDate, form: Form, mode: CoreMode, os: String, seed: String, type: CoreConfigTag, version: String) {
+    public init(app: String, card: CapabilityCard? = nil, `class`: DeviceClass, contract: WireDate, form: Form, layer: LayerConfig? = nil, mode: CoreMode, os: String, seed: String, type: CoreConfigTag, version: String) {
         self.app = app
         self.card = card
         self.`class` = `class`
         self.contract = contract
         self.form = form
+        self.layer = layer
         self.mode = mode
         self.os = os
         self.seed = seed
@@ -3460,7 +3464,7 @@ public struct LanguageList: Codable, Equatable, Sendable {
     }
 }
 
-/// Asks `core_open` for the offline layer. A host sets it as the `layer` key of the text it gives `core_open`, next to the `CoreConfig` keys. With no `layer` key the core runs alone, and the core itself never reads this key.
+/// Asks `core_open` for the offline layer, as `CoreConfig.layer`.
 public struct LayerConfig: Codable, Equatable, Sendable {
     /// Names this boot. It changes when monotonic time restarts.
     public var bootId: String

@@ -3604,6 +3604,11 @@ pub struct CoreConfig {
     /// What this device can do. The core sends its hash after sign in.
     #[prost(message, optional, tag = "9")]
     pub card: ::core::option::Option<CapabilityCard>,
+    /// Asks for the offline layer. Absent, the core runs alone. The core itself never
+    /// reads it; the bridge's machine does. In JSON it was always the `layer` key
+    /// beside these; since 2026-12-04 it is a declared field, so protobuf can carry it.
+    #[prost(message, optional, tag = "10")]
+    pub layer: ::core::option::Option<LayerConfig>,
 }
 /// Asks `core_open` for the offline layer.
 #[derive(Clone, PartialEq, ::prost::Message)]

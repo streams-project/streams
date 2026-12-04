@@ -10,9 +10,12 @@ path = "src/lib.rs"
 crate-type = ["rlib", "staticlib"]
 
 [features]
-default = ["layer"]
+default = ["layer", "proto"]
 # Leave this out on a device with no storage. The core works alone.
 layer = ["dep:offline"]
+# `core_open_proto`: handles that carry contract.v1 protobuf (Step 5 P2a). On here, where size has
+# no ceiling; bridge-wasm keeps it off until a wasm host switches.
+proto = ["core-rules/proto"]
 
 [dependencies]
 core-rules = { path = "../../core", package = "core" }
@@ -20,3 +23,5 @@ offline = { path = "../../offline", optional = true }
 
 [dev-dependencies]
 contract = { path = "../../contract" }
+contract-proto = { path = "../../contract-proto", features = ["convert"] }
+serde_json.workspace = true

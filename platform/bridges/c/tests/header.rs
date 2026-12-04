@@ -5,11 +5,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const NAMES: [&str; 6] = [
+const NAMES: [&str; 7] = [
     "core_abi",
     "core_alloc",
     "core_free",
     "core_open",
+    "core_open_proto",
     "core_step",
     "core_close",
 ];
@@ -175,7 +176,7 @@ fn differences(header: &str, bridge: &str) -> Result<(), String> {
 }
 
 #[test]
-fn h110_the_header_names_exactly_the_six_functions() {
+fn h110_the_header_names_exactly_the_seven_functions() {
     let found: Vec<String> = header_signatures(&header())
         .into_iter()
         .map(|signature| signature.name)

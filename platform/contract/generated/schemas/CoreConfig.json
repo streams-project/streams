@@ -214,6 +214,26 @@
       ],
       "type": "string"
     },
+    "LayerConfig": {
+      "description": "Asks `core_open` for the offline layer, as `CoreConfig.layer`.",
+      "properties": {
+        "boot_id": {
+          "description": "Names this boot. It changes when monotonic time restarts.",
+          "type": "string"
+        },
+        "storage_bytes": {
+          "description": "The byte cap from the capability card. 0 means nothing is kept across a restart.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "boot_id",
+        "storage_bytes"
+      ],
+      "type": "object"
+    },
     "SectionKind": {
       "description": "Section kinds. A kind this build does not draw falls back to a plain row.",
       "enum": [
@@ -250,6 +270,10 @@
     },
     "form": {
       "$ref": "#/$defs/Form"
+    },
+    "layer": {
+      "$ref": "#/$defs/LayerConfig",
+      "description": "Asks for the offline layer. Absent, the core runs alone. The core itself never reads\nit; the bridge's machine does."
     },
     "mode": {
       "$ref": "#/$defs/CoreMode"
