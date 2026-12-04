@@ -15,12 +15,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
-import contract.Cue
-import contract.SubtitleBody
-import contract.SubtitleLanguage
-import contract.SubtitleList
-import contract.Track
-import contract.contractJson
+import contract.v1.Cue
+import contract.v1.SubtitleBody
+import contract.v1.SubtitleLanguage
+import contract.v1.SubtitleList
+import contract.v1.Track
 import kotlinx.coroutines.delay
 import streams.ports.Shell
 import streams.shared.ref
@@ -49,11 +48,14 @@ class SideWords {
 
     /** The server's languages, as tracks beside the stream's own. */
     val tracks: List<Track>
-        get() = languages.map { Track(id = FILE_MARK + it.lang, label = it.label, lang = it.lang, selected = it.lang == chosen) }
+        get() = languages.map {
+            Track.newBuilder().setId(FILE_MARK + it.lang).setLabel(it.label)
+                .setLang(it.lang).setSelected(it.lang == chosen).build()
+        }
 
     suspend fun load(shell: Shell, title: String, episode: String?) {
         val ask = "/v1/subtitles?title=$title" + episode?.let { "&episode=$it" }.orEmpty()
-        languages = shell.read(ask)?.let { contractJson.decodeFromString(SubtitleList.serializer(), it).languages }.orEmpty()
+        languages = shell.read(ask, SubtitleList::parseFrom)?.languagesList.orEmpty()
     }
 
     fun has(language: String) = languages.any { it.lang == language }
@@ -65,14 +67,13 @@ class SideWords {
 
     /** The first file of the language that fits the film. */
     suspend fun pick(shell: Shell, language: String, lengthMs: Long) {
-        val files = languages.firstOrNull { it.lang == language }?.files.orEmpty()
+        val files = languages.firstOrNull { it.lang == language }?.filesList.orEmpty()
         for (file in files) {
-            val body = shell.read("/v1/subtitles/${file.id}")
-                ?.let { contractJson.decodeFromString(SubtitleBody.serializer(), it) } ?: continue
+            val body = shell.read("/v1/subtitles/${file.id}", SubtitleBody::parseFrom) ?: continue
             val share = if (lengthMs > 0) body.lastEndMs.toDouble() / lengthMs else 1.0
             if (share in SHORTEST_SHARE..LONGEST_SHARE) {
                 chosen = language
-                cues = body.cues
+                cues = body.cuesList
                 return
             }
         }

@@ -16,25 +16,10 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
-import contract.DriverCommand
-import contract.DriverCommandClose
-import contract.DriverCommandOpen
-import contract.DriverCommandPause
-import contract.DriverCommandPlay
-import contract.DriverCommandRate
-import contract.DriverCommandSeek
-import contract.DriverCommandSelectAudio
-import contract.DriverCommandSelectText
-import contract.DriverCommandVolume
-import contract.DriverEvent
-import contract.DriverEventEnded
-import contract.DriverEventError
-import contract.DriverEventFirstFrame
-import contract.DriverEventPosition
-import contract.DriverEventStalled
-import contract.DriverEventTracks
-import contract.ErrorClass
-import contract.Track
+import contract.v1.DriverCommand
+import contract.v1.DriverEvent
+import contract.v1.ErrorClass
+import contract.v1.Track
 import streams.ports.Player
 
 private const val LIFT_MS = 240L
@@ -61,7 +46,7 @@ class Media3Player(context: Context) : Player {
         override fun run() {
             if (engine.isPlaying) {
                 val length = engine.duration.takeIf { it > 0 }
-                report(generation, DriverEventPosition(timeMs = engine.currentPosition, durationMs = length))
+                report(generation, position(engine.currentPosition, length))
             }
             main.postDelayed(this, 1000)
         }
@@ -72,35 +57,38 @@ class Media3Player(context: Context) : Player {
             override fun onRenderedFirstFrame() {
                 if (firstFrame) return
                 firstFrame = true
-                report(generation, DriverEventFirstFrame)
+                report(generation, DriverEvent.newBuilder().setFirstFrame(DriverEvent.FirstFrame.getDefaultInstance()).build())
             }
 
             override fun onTracksChanged(tracks: Tracks) {
-                report(generation, DriverEventTracks(audio = listed(tracks, C.TRACK_TYPE_AUDIO), text = listed(tracks, C.TRACK_TYPE_TEXT)))
+                val listing = DriverEvent.Tracks.newBuilder()
+                    .addAllAudio(listed(tracks, C.TRACK_TYPE_AUDIO))
+                    .addAllText(listed(tracks, C.TRACK_TYPE_TEXT))
+                report(generation, DriverEvent.newBuilder().setTracks(listing).build())
             }
 
             // A paused picture reports no time, so a finished seek says where it landed.
             override fun onPositionDiscontinuity(old: Media.PositionInfo, new: Media.PositionInfo, reason: Int) {
                 if (reason == Media.DISCONTINUITY_REASON_SEEK) {
-                    report(generation, DriverEventPosition(timeMs = engine.currentPosition, durationMs = engine.duration.takeIf { it > 0 }))
+                    report(generation, position(engine.currentPosition, engine.duration.takeIf { it > 0 }))
                 }
             }
 
             override fun onPlaybackStateChanged(state: Int) {
                 when (state) {
-                    Media.STATE_BUFFERING -> report(generation, DriverEventStalled)
-                    Media.STATE_ENDED -> report(generation, DriverEventEnded)
+                    Media.STATE_BUFFERING -> report(generation, DriverEvent.newBuilder().setStalled(DriverEvent.Stalled.getDefaultInstance()).build())
+                    Media.STATE_ENDED -> report(generation, DriverEvent.newBuilder().setEnded(DriverEvent.Ended.getDefaultInstance()).build())
                     else -> Unit
                 }
             }
 
             override fun onPlayerError(error: PlaybackException) {
                 val kind = when (error.errorCode) {
-                    PlaybackException.ERROR_CODE_DECODING_FAILED -> ErrorClass.DECODE
-                    PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED -> ErrorClass.MANIFEST
-                    else -> ErrorClass.NETWORK
+                    PlaybackException.ERROR_CODE_DECODING_FAILED -> ErrorClass.ERROR_CLASS_DECODE
+                    PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED -> ErrorClass.ERROR_CLASS_MANIFEST
+                    else -> ErrorClass.ERROR_CLASS_NETWORK
                 }
-                report(generation, DriverEventError(`class` = kind))
+                report(generation, DriverEvent.newBuilder().setError(DriverEvent.ErrorEvent.newBuilder().setClass_(kind)).build())
             }
         })
         main.post(tick)
@@ -150,16 +138,17 @@ class Media3Player(context: Context) : Player {
 
     override fun command(given: DriverCommand) {
         main.post {
-            when (given) {
-                is DriverCommandOpen -> open(given)
-                DriverCommandPlay -> engine.play()
-                DriverCommandPause -> engine.pause()
-                is DriverCommandSeek -> engine.seekTo(given.toMs)
-                is DriverCommandVolume -> engine.volume = given.percent / 100f
-                is DriverCommandRate -> engine.setPlaybackSpeed(given.percent / 100f)
-                is DriverCommandSelectAudio -> choose(C.TRACK_TYPE_AUDIO, given.track)
-                is DriverCommandSelectText -> choose(C.TRACK_TYPE_TEXT, given.track)
-                DriverCommandClose -> engine.stop()
+            when (given.opCase) {
+                DriverCommand.OpCase.OPEN -> open(given.open)
+                DriverCommand.OpCase.PLAY -> engine.play()
+                DriverCommand.OpCase.PAUSE -> engine.pause()
+                DriverCommand.OpCase.SEEK -> engine.seekTo(given.seek.toMs)
+                DriverCommand.OpCase.VOLUME -> engine.volume = given.volume.percent / 100f
+                DriverCommand.OpCase.RATE -> engine.setPlaybackSpeed(given.rate.percent / 100f)
+                DriverCommand.OpCase.SELECT_AUDIO -> choose(C.TRACK_TYPE_AUDIO, given.selectAudio.track)
+                DriverCommand.OpCase.SELECT_TEXT ->
+                    choose(C.TRACK_TYPE_TEXT, given.selectText.takeIf { it.hasTrack() }?.track)
+                DriverCommand.OpCase.CLOSE -> engine.stop()
                 else -> Unit
             }
         }
@@ -171,7 +160,12 @@ class Media3Player(context: Context) : Player {
             if (found.type != type) return@flatMapIndexed emptyList()
             (0 until found.length).filter(found::isTrackSupported).map { index ->
                 val format = found.getTrackFormat(index)
-                Track(id = "$group:$index", label = format.label, lang = format.language, selected = found.isTrackSelected(index))
+                Track.newBuilder()
+                    .setId("$group:$index")
+                    .apply { format.label?.let(::setLabel) }
+                    .apply { format.language?.let(::setLang) }
+                    .setSelected(found.isTrackSelected(index))
+                    .build()
             }
         }
 
@@ -186,10 +180,15 @@ class Media3Player(context: Context) : Player {
         engine.trackSelectionParameters = change.build()
     }
 
-    private fun open(given: DriverCommandOpen) {
-        generation = given.generation
+    private fun position(timeMs: Long, durationMs: Long?): DriverEvent {
+        val at = DriverEvent.Position.newBuilder().setTimeMs(timeMs).apply { durationMs?.let(::setDurationMs) }
+        return DriverEvent.newBuilder().setPosition(at).build()
+    }
+
+    private fun open(given: DriverCommand.Open) {
+        generation = given.generation.toLong()
         firstFrame = false
-        http.setDefaultRequestProperties(given.headers)
+        http.setDefaultRequestProperties(given.headers.valuesMap)
         engine.setMediaItem(MediaItem.fromUri(given.url), given.startAtMs)
         engine.prepare()
         engine.play()

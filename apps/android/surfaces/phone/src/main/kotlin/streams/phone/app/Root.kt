@@ -13,8 +13,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import contract.ActionStop
-import contract.Target
+import streams.ports.ActionStop
+import contract.v1.ScreenName
+import contract.v1.Target
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -61,22 +62,22 @@ fun Root(shell: Shell, tv: Boolean) {
                     .then(if (run.over) Modifier else Modifier.clearAndSetSemantics {}),
             ) {
             when {
-                target == null || target == Target.WAIT -> if (run.over) Waiting(seen.words)
-                target == Target.START -> Door(shell, seen)
-                target == Target.SIGN_IN -> if (tv) Code(shell, seen) else SignIn(shell, seen)
-                target == Target.PROFILES -> Gate(shell, seen)
-                target == Target.TITLE -> Title(shell, seen, tv = false)
-                target == Target.WATCH -> Watch(shell, seen, tv)
-                target == Target.SCREEN && seen.route?.screen?.value == "notifications" ->
+                target == null || target == Target.TARGET_WAIT -> if (run.over) Waiting(seen.words)
+                target == Target.TARGET_START -> Door(shell, seen)
+                target == Target.TARGET_SIGN_IN -> if (tv) Code(shell, seen) else SignIn(shell, seen)
+                target == Target.TARGET_PROFILES -> Gate(shell, seen)
+                target == Target.TARGET_TITLE -> Title(shell, seen, tv = false)
+                target == Target.TARGET_WATCH -> Watch(shell, seen, tv)
+                target == Target.TARGET_SCREEN && seen.route?.screen == ScreenName.SCREEN_NAME_NOTIFICATIONS ->
                     NotificationsScreen(shell, seen)
-                target == Target.SCREEN && seen.route?.screen?.value == "search" ->
+                target == Target.TARGET_SCREEN && seen.route?.screen == ScreenName.SCREEN_NAME_SEARCH ->
                     SearchScreen(shell, seen, search)
-                target == Target.HOME || target == Target.KIDS_HOME || target == Target.SCREEN ->
+                target == Target.TARGET_HOME || target == Target.TARGET_KIDS_HOME || target == Target.TARGET_SCREEN ->
                     Home(shell, seen)
                 else -> Text(seen.words["error.not_found"].orEmpty(), Modifier.align(Alignment.Center))
             }
-            if (target == Target.TITLE) BackHandler { shell.back() }
-            if (target == Target.WATCH) {
+            if (target == Target.TARGET_TITLE) BackHandler { shell.back() }
+            if (target == Target.TARGET_WATCH) {
                 BackHandler {
                     shell.act(ActionStop)
                     shell.back()

@@ -11,7 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
-import contract.Rating
+import contract.v1.Rating
 import streams.shared.Back
 import streams.shared.R
 import streams.shared.ref
@@ -20,9 +20,9 @@ import streams.shared.ref
 private class Face(val rating: Rating, val plain: Int, val filled: Int, val word: String)
 
 private val Faces = listOf(
-    Face(Rating.DOWN, R.drawable.icon_thumb_down, R.drawable.icon_thumb_down_filled, "player.down"),
-    Face(Rating.UP, R.drawable.icon_thumb_up, R.drawable.icon_thumb_up_filled, "player.up"),
-    Face(Rating.LOVE, R.drawable.icon_love, R.drawable.icon_love_filled, "player.love"),
+    Face(Rating.RATING_DOWN, R.drawable.icon_thumb_down, R.drawable.icon_thumb_down_filled, "player.down"),
+    Face(Rating.RATING_UP, R.drawable.icon_thumb_up, R.drawable.icon_thumb_up_filled, "player.up"),
+    Face(Rating.RATING_LOVE, R.drawable.icon_love, R.drawable.icon_love_filled, "player.love"),
 )
 
 /** How many ratings the row offers. */

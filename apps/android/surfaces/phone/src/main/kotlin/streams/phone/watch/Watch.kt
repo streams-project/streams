@@ -1,5 +1,6 @@
 package streams.phone
 
+import streams.ports.text
 import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -63,17 +64,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import contract.ActionPause
-import contract.ActionSeek
-import contract.ActionSelectAudio
-import contract.ActionSelectText
-import contract.ActionStop
-import contract.ActionUnpause
+import streams.ports.ActionPause
+import streams.ports.ActionSeek
+import streams.ports.ActionSelectAudio
+import streams.ports.ActionSelectText
+import streams.ports.ActionStop
+import streams.ports.ActionUnpause
 import contract.Address
-import contract.PlayState
-import contract.TimeWindow
-import contract.Track
-import contract.WindowKind
+import contract.v1.PlayState
+import contract.v1.TimeWindow
+import contract.v1.Track
+import contract.v1.WindowKind
 import java.util.Locale
 import kotlin.math.roundToLong
 import kotlinx.coroutines.delay
@@ -110,9 +111,9 @@ private fun clock(ms: Long): String {
 }
 
 internal fun windowNow(seen: Seen, kinds: Set<WindowKind>): TimeWindow? =
-    seen.play?.windows?.firstOrNull { it.kind in kinds && seen.positionMs in it.startMs until it.endMs }
+    seen.play?.windowsList?.firstOrNull { it.kind in kinds && seen.positionMs in it.startMs until it.endMs }
 
-internal fun skipTargetMs(window: TimeWindow): Long = window.seekToMs ?: window.endMs
+internal fun skipTargetMs(window: TimeWindow): Long = if (window.hasSeekToMs()) window.seekToMs else window.endMs
 
 internal fun seekTargetMs(positionMs: Long, lengthMs: Long, deltaMs: Long): Long {
     val next = positionMs + deltaMs
@@ -120,11 +121,11 @@ internal fun seekTargetMs(positionMs: Long, lengthMs: Long, deltaMs: Long): Long
 }
 
 internal fun distinctTracks(tracks: List<Track>): List<Track> =
-    tracks.groupBy { it.lang ?: it.id }.values.map { same -> same.firstOrNull { it.selected == true } ?: same.first() }
+    tracks.groupBy { if (it.hasLang()) it.lang else it.id }.values.map { same -> same.firstOrNull { it.selected == true } ?: same.first() }
 
 internal fun trackName(track: Track, language: String): String {
     val locale = Locale.forLanguageTag(language.ifEmpty { "en" })
-    val word = track.lang?.let { Locale.forLanguageTag(it).getDisplayLanguage(locale) }
+    val word = track.takeIf { it.hasLang() }?.lang?.let { Locale.forLanguageTag(it).getDisplayLanguage(locale) }
     return word?.takeIf { it.isNotBlank() } ?: track.label?.takeIf { it.isNotBlank() } ?: track.id
 }
 
@@ -142,13 +143,13 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
     var pendingSeekMs by remember { mutableStateOf<Long?>(null) }
     val focus = remember { FocusRequester() }
 
-    val playing = play?.state == PlayState.PLAYING
-    val failed = play?.state == PlayState.FAILED
+    val playing = play?.state == PlayState.PLAY_STATE_PLAYING
+    val failed = play?.state == PlayState.PLAY_STATE_FAILED
     val buffering = play?.state in setOf(
-        PlayState.RESOLVING,
-        PlayState.STARTING,
-        PlayState.STALLED,
-        PlayState.SWITCHING,
+        PlayState.PLAY_STATE_RESOLVING,
+        PlayState.PLAY_STATE_STARTING,
+        PlayState.PLAY_STATE_STALLED,
+        PlayState.PLAY_STATE_SWITCHING,
     )
 
     val activeMs = when {
@@ -179,8 +180,8 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
     }
 
     fun goNext() {
-        val episode = play?.nextEpisode ?: return
-        val path = play.title.value.replace(':', '/')
+        val episode = play?.takeIf { it.hasNextEpisode() }?.nextEpisode ?: return
+        val path = play.title.text.replace(':', '/')
         shell.swap("${Address.WATCH}$path/${episode.season}/${episode.episode}")
     }
 
@@ -213,10 +214,10 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
         }
     }
 
-    val part = if (!failed) windowNow(seen, setOf(WindowKind.INTRO, WindowKind.RECAP)) else null
-    val closing = if (!failed && play?.nextEpisode != null) windowNow(seen, setOf(WindowKind.CREDITS)) else null
+    val part = if (!failed) windowNow(seen, setOf(WindowKind.WINDOW_KIND_INTRO, WindowKind.WINDOW_KIND_RECAP)) else null
+    val closing = if (!failed && play?.hasNextEpisode() == true) windowNow(seen, setOf(WindowKind.WINDOW_KIND_CREDITS)) else null
     val skipWord = when {
-        part?.kind == WindowKind.INTRO -> words["player.skip_intro"]
+        part?.kind == WindowKind.WINDOW_KIND_INTRO -> words["player.skip_intro"]
         part != null -> words["player.skip_recap"]
         closing != null -> words["player.next"]
         else -> null
@@ -318,7 +319,7 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    play?.episode?.let { ep ->
+                    play?.takeIf { it.hasEpisode() }?.episode?.let { ep ->
                         Text(
                             "S${ep.season}: E${ep.episode}",
                             color = Color.White.copy(alpha = 0.75f),

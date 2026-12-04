@@ -62,19 +62,19 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import contract.AvatarSets
-import contract.Confirm
-import contract.Hello
-import contract.Language
-import contract.LanguageList
-import contract.PinSet
-import contract.Profile
-import contract.ProfileList
-import contract.ProfileUpdate
-import contract.contractJson
+import contract.v1.AvatarSets
+import contract.v1.Confirm
+import contract.v1.Hello
+import contract.v1.Language
+import contract.v1.LanguageList
+import contract.v1.PinSet
+import contract.v1.Profile
+import contract.v1.ProfileList
+import contract.v1.ProfileUpdate
 import kotlinx.coroutines.launch
 import streams.ports.Seen
 import streams.ports.Shell
+import streams.ports.readOrNull
 import streams.shared.Accent
 import streams.shared.Art
 import streams.shared.Back
@@ -112,9 +112,9 @@ fun EditProfile(
 ) {
     var person by remember { mutableStateOf(start) }
     var name by remember { mutableStateOf(start.name) }
-    var avatar by remember { mutableStateOf(start.avatar) }
+    var avatar by remember { mutableStateOf(start.takeIf { it.hasAvatar() }?.avatar) }
     var kids by remember { mutableStateOf(start.kids) }
-    var language by remember { mutableStateOf(start.language ?: seen.language) }
+    var language by remember { mutableStateOf(start.takeIf { it.hasLanguage() }?.language ?: seen.language) }
     var hasPin by remember { mutableStateOf(start.hasPin) }
 
     var showAvatarPicker by remember { mutableStateOf(false) }
@@ -128,19 +128,19 @@ fun EditProfile(
     val words = seen.words
 
     val hello by produceState<Hello?>(null) {
-        value = shell.read("/v1/hello")?.let { contractJson.decodeFromString(Hello.serializer(), it) }
+        value = shell.read("/v1/hello", Hello::parseFrom)
     }
-    val nameMax = hello?.limits?.profileNameMax?.toInt() ?: DEFAULT_NAME_MAX
-    val pinDigits = hello?.limits?.pinDigits?.toInt() ?: DEFAULT_PIN_DIGITS
+    val nameMax = hello?.takeIf { it.hasLimits() }?.limits
+        ?.takeIf { it.hasProfileNameMax() }?.profileNameMax ?: DEFAULT_NAME_MAX
+    val pinDigits = hello?.takeIf { it.hasLimits() }?.limits
+        ?.takeIf { it.hasPinDigits() }?.pinDigits ?: DEFAULT_PIN_DIGITS
 
     val sets by produceState<AvatarSets?>(null, person.id) {
-        value = shell.read("/v1/profiles/${person.id}/avatars")
-            ?.let { contractJson.decodeFromString(AvatarSets.serializer(), it) }
+        value = shell.read("/v1/profiles/${person.id}/avatars", AvatarSets::parseFrom)
     }
 
     val languages by produceState<List<Language>>(emptyList()) {
-        value = shell.read("/v1/languages")
-            ?.let { contractJson.decodeFromString(LanguageList.serializer(), it).languages }
+        value = shell.read("/v1/languages", LanguageList::parseFrom)?.languagesList
             .orEmpty()
     }
 
@@ -163,21 +163,18 @@ fun EditProfile(
         if (saving) return
         saving = true
         scope.launch {
-            val change = ProfileUpdate(
-                name = trimmed,
-                avatar = avatar,
-                kids = kids,
-                language = language,
-            )
-            val body = contractJson.encodeToString(ProfileUpdate.serializer(), change)
+            val change = ProfileUpdate.newBuilder()
+                .setName(trimmed)
+                .apply { avatar?.let(::setAvatar) }
+                .setKids(kids)
+                .setLanguage(language)
+                .build()
+            val body = change.toByteArray()
             val answer = shell.write("PATCH", "/v1/profiles/${person.id}", body)
-            if (answer != null) {
-                val updated = contractJson.decodeFromString(Profile.serializer(), answer)
+            val updated = answer?.let { readOrNull { Profile.parseFrom(it) } }
+            if (updated != null) {
                 shell.keep(updated)
-                shell.read("/v1/profiles")?.let { listJson ->
-                    val list = contractJson.decodeFromString(ProfileList.serializer(), listJson).profiles
-                    shell.keepAll(list)
-                }
+                shell.read("/v1/profiles", ProfileList::parseFrom)?.let { shell.keepAll(it.profilesList) }
                 leave()
             } else {
                 saving = false
@@ -188,9 +185,8 @@ fun EditProfile(
 
     fun deleteProfile() {
         scope.launch {
-            if (shell.write("DELETE", "/v1/profiles/${person.id}", "") != null) {
-                val updated = shell.read("/v1/profiles")
-                    ?.let { contractJson.decodeFromString(ProfileList.serializer(), it).profiles }
+            if (shell.write("DELETE", "/v1/profiles/${person.id}") != null) {
+                val updated = shell.read("/v1/profiles", ProfileList::parseFrom)?.profilesList
                     ?: seen.profiles.filter { it.id != person.id }
                 shell.keepAll(updated)
                 leave()
@@ -264,7 +260,7 @@ fun EditProfile(
                     // A face with a pencil over it and no words anywhere near it.
                     .says(words["say.avatar_pick"].orEmpty()),
             ) {
-                val previewProfile = person.copy(avatar = avatar, kids = kids, name = name)
+                val previewProfile = person.toBuilder().apply { avatar?.let(::setAvatar) }.setKids(kids).setName(name).build()
                 Face(
                     person = previewProfile,
                     server = seen.server,
@@ -654,7 +650,7 @@ private fun AvatarPickerSheet(
                 }
 
                 // Theme sets
-                val allSets = sets?.sets.orEmpty()
+                val allSets = sets?.setsList.orEmpty()
                 items(allSets, key = { it.name }) { set ->
                     Column(Modifier.fillMaxWidth()) {
                         Text(
@@ -668,7 +664,7 @@ private fun AvatarPickerSheet(
                             contentPadding = PaddingValues(horizontal = 24.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            itemsIndexed(set.pictures, key = { _, picture -> picture.path }) { index, picture ->
+                            itemsIndexed(set.picturesList, key = { _, picture -> picture.path }) { index, picture ->
                                 val isSelected = picture.path == currentAvatar
                                 val shape = RoundedCornerShape(Corner.CARD.dp)
                                 Box(
@@ -836,16 +832,13 @@ private fun LockFlowSheet(
         if (busy) return
         busy = true
         scope.launch {
-            val body = contractJson.encodeToString(PinSet.serializer(), PinSet(pin = pinToSet))
+            val body = PinSet.newBuilder().apply { pinToSet?.let(::setPin) }.build().toByteArray()
             val answer = shell.write("PUT", "/v1/profiles/${person.id}/pin", body)
             busy = false
             if (answer == null) {
                 errorMessage = words["error.try_again"]
             } else {
-                shell.read("/v1/profiles")?.let { listJson ->
-                    val list = contractJson.decodeFromString(ProfileList.serializer(), listJson).profiles
-                    shell.keepAll(list)
-                }
+                shell.read("/v1/profiles", ProfileList::parseFrom)?.let { shell.keepAll(it.profilesList) }
                 onComplete(pinToSet != null)
             }
         }
@@ -856,7 +849,7 @@ private fun LockFlowSheet(
         busy = true
         errorMessage = null
         scope.launch {
-            val body = contractJson.encodeToString(Confirm.serializer(), Confirm(password = password))
+            val body = Confirm.newBuilder().setPassword(password).build().toByteArray()
             val answer = shell.write("POST", "/v1/auth/confirm", body)
             busy = false
             password = ""

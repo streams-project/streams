@@ -324,19 +324,28 @@ fn kept_session() -> KeptSession {
 }
 
 /// A protobuf handle's first steps, with its own kept session absent and the JSON one as given.
-fn moved(earlier: Option<Body>) -> CoreOut {
+fn moved(earlier: Option<Body>) -> (Core, CoreOut) {
     let mut core = Core::open_with(config(), Wire::Proto).unwrap();
     let first = core.step(input(0, Vec::new()));
     let own = secret_id(&first, SecretOp::Get, "session.pb");
     let asked = core.step(input(1, vec![secret_done(own, None)]));
     let earlier_id = secret_id(&asked, SecretOp::Get, "session");
-    core.step(input(2, vec![secret_done(earlier_id, earlier)]))
+    let out = core.step(input(2, vec![secret_done(earlier_id, earlier)]));
+    (core, out)
+}
+
+fn deletes_legacy_session(out: &CoreOut) -> bool {
+    out.effects.iter().any(|effect| {
+        matches!(&effect.body,
+            EffectBody::Secret { op: SecretOp::Delete, name, .. } if name == "session"
+        )
+    })
 }
 
 #[test]
 fn a_session_kept_as_json_is_kept_again_as_protobuf_and_the_json_goes() {
     let json = Wire::Json.write(&kept_session()).unwrap();
-    let out = moved(Some(json));
+    let (mut core, out) = moved(Some(json));
     let session = out.view.as_ref().and_then(|view| view.session.as_ref());
     assert_eq!(
         session.and_then(|session| session.profile.as_deref()),
@@ -358,12 +367,27 @@ fn a_session_kept_as_json_is_kept_again_as_protobuf_and_the_json_goes() {
     let again: KeptSession = Wire::Proto.read(put.as_bytes()).expect("as protobuf");
     assert_eq!(again.refresh_token, "rt");
     assert_eq!(again.profile.as_deref(), Some("p1"));
-    secret_id(&out, SecretOp::Delete, "session");
+    assert!(!deletes_legacy_session(&out));
+    let put_id = secret_id(&out, SecretOp::Put, "session.pb");
+    let ack = core.step(input(3, vec![secret_done(put_id, None)]));
+    assert!(deletes_legacy_session(&ack));
+}
+
+#[test]
+fn a_failed_session_migration_leaves_the_json_session() {
+    for body in [EventBody::Unsupported, EventBody::Cancelled] {
+        let json = Wire::Json.write(&kept_session()).unwrap();
+        let (mut core, out) = moved(Some(json));
+        let id = secret_id(&out, SecretOp::Put, "session.pb");
+        let failed = core.step(input(3, vec![Event { id: Some(id), body }]));
+        assert!(!deletes_legacy_session(&out));
+        assert!(!deletes_legacy_session(&failed));
+    }
 }
 
 #[test]
 fn with_no_session_kept_on_either_wire_a_protobuf_handle_keeps_nothing_and_deletes_nothing() {
-    let out = moved(None);
+    let (_, out) = moved(None);
     assert!(
         out.effects
             .iter()
@@ -388,4 +412,25 @@ fn a_protobuf_handle_reads_its_own_kept_session_and_never_asks_for_the_json_one(
         &effect.body,
         EffectBody::Secret { name, .. } if name == "session"
     )));
+}
+
+#[test]
+fn ending_a_protobuf_session_also_removes_any_leftover_json_copy() {
+    let mut core = Core::open_with(config(), Wire::Proto).unwrap();
+    let first = core.step(input(0, Vec::new()));
+    let own = secret_id(&first, SecretOp::Get, "session.pb");
+    let kept = Wire::Proto.write(&kept_session()).unwrap();
+    core.step(input(1, vec![secret_done(own, Some(kept))]));
+
+    let out = core.step(input(
+        2,
+        vec![Event {
+            id: None,
+            body: EventBody::Action {
+                action: Action::SignOut { everywhere: false },
+            },
+        }],
+    ));
+    assert!(deletes_legacy_session(&out));
+    secret_id(&out, SecretOp::Delete, "session.pb");
 }

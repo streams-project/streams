@@ -2,7 +2,7 @@ package streams.tv
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import contract.Profile
+import contract.v1.Profile
 import streams.shared.Face as SharedFace
 import streams.shared.refType
 

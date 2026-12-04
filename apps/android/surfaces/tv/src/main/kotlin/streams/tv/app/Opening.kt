@@ -17,7 +17,7 @@ import streams.shared.smooth
 import streams.shared.span
 import streams.ports.Shell
 import streams.ports.Seen
-import contract.Target
+import contract.v1.Target
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
@@ -144,8 +144,8 @@ fun OpeningLayer(shell: Shell, seen: Seen, state: OpeningState) {
     }
     if (state.opened) return
     val target = seen.route?.target
-    val landing = target == Target.START
-    val ready = seen.words.isNotEmpty() && target != null && target != Target.WAIT && (!landing || state.landingReady)
+    val landing = target == Target.TARGET_START
+    val ready = seen.words.isNotEmpty() && target != null && target != Target.TARGET_WAIT && (!landing || state.landingReady)
     Opening(ready, if (landing) FILM_LEAD else 0f) { moment ->
         when (moment) {
             Moment.NOTES -> state.notes = true

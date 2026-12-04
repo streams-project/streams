@@ -21,8 +21,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import contract.TimeWindow
-import contract.WindowKind
+import contract.v1.TimeWindow
+import contract.v1.WindowKind
 import streams.ports.Seen
 import streams.shared.Accent
 import streams.shared.Back
@@ -31,7 +31,7 @@ import streams.shared.refType
 
 /** The window the picture is inside now, of one of these kinds. */
 fun Seen.windowNow(kinds: Set<WindowKind>): TimeWindow? =
-    play?.windows?.firstOrNull { it.kind in kinds && positionMs in it.startMs until it.endMs }
+    play?.windowsList?.firstOrNull { it.kind in kinds && positionMs in it.startMs until it.endMs }
 
 /** The pill offered at a moment of the film: skip this part, or go on to the next episode. */
 @Composable

@@ -6,24 +6,20 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
-import contract.ActionCommand
+import streams.ports.ActionCommand
 import contract.Address
-import contract.CalendarDay
-import contract.CommandRemind
-import contract.NavItem
-import contract.RouteTarget
-import contract.Screen
-import contract.ScreenName
-import contract.Section
-import contract.SectionKind
-import contract.Target
-import contract.Tile
-import contract.TitleDetail
-import contract.TitleKey
+import contract.v1.CalendarDay
+import streams.ports.CommandRemind
+import contract.v1.NoticeItem
+import contract.v1.NoticeKind
+import contract.v1.NotificationRead
+import contract.v1.Notifications
+import contract.v1.Screen
+import contract.v1.ScreenName
+import contract.v1.SectionKind
+import contract.v1.Target
+import contract.v1.TitleDetail
 import java.io.File
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -74,8 +70,7 @@ class ReachTest {
 
     /** The real words, so a line is read as a viewer hears it and not as a literal written here. */
     private val book: Map<String, String> by lazy {
-        Json.parseToJsonElement(File(repoRoot(), "strings/en.json").readText()).jsonObject
-            .mapValues { (_, word) -> word.jsonPrimitive.content }
+        readWords(File(repoRoot(), "strings/en.json"))
     }
 
     /** One key, dispatched at the window, which is where a remote's keys arrive on a device. */
@@ -125,7 +120,7 @@ class ReachTest {
      */
     @Test
     fun `the route to the feed draws the feed`() {
-        val shell = Watching(signedIn(ScreenName.NOTIFICATIONS))
+        val shell = Watching(signedIn(ScreenName.SCREEN_NAME_NOTIFICATIONS))
         compose.setContent { Television(shell) }
         compose.waitForIdle()
         assertTrue(
@@ -140,7 +135,7 @@ class ReachTest {
      */
     @Test
     fun `another route does not read the feed`() {
-        val shell = Watching(signedIn(ScreenName.HELP))
+        val shell = Watching(signedIn(ScreenName.SCREEN_NAME_HELP))
         compose.setContent { Television(shell) }
         compose.waitForIdle()
         assertFalse(
@@ -189,7 +184,7 @@ class ReachTest {
         ok()
         assertEquals(
             "the panel did not tell the server to set the reminder",
-            listOf(ActionCommand(CommandRemind(on = true, title = TitleKey("movie:1")))),
+            listOf(ActionCommand(CommandRemind(on = true, title = keyOf("movie:1")))),
             shell.acted,
         )
 
@@ -384,16 +379,16 @@ class ReachTest {
         ok()
         assertEquals(
             "OK on a notice did not open its title",
-            listOf(titleAddress(TitleKey("movie:1"))),
+            listOf(titleAddress(keyOf("movie:1"))),
             shell.inner.went,
         )
         assertEquals(
             "the server was not told which notice was read",
-            listOf("POST /v1/notifications/read {\"up_to\":\"n1\"}"),
+            listOf(Triple("POST", "/v1/notifications/read", NotificationRead.newBuilder().setUpTo("n1").build())),
             shell.sent,
         )
         assertEquals("the count was asked for before the server had answered", 0, shell.refreshed)
-        compose.runOnIdle { shell.replies.single()(200, "") }
+        compose.runOnIdle { shell.replies.single()(200, byteArrayOf()) }
         assertEquals("the count was not asked for again once the notice was read", 1, shell.refreshed)
     }
 
@@ -460,7 +455,7 @@ class ReachTest {
         up()
         ok()
         assertEquals(
-            listOf(ActionCommand(CommandRemind(on = false, title = TitleKey("movie:1")))),
+            listOf(ActionCommand(CommandRemind(on = false, title = keyOf("movie:1")))),
             shell.acted,
         )
     }
@@ -483,8 +478,8 @@ class ReachTest {
         ok()
         assertEquals(
             listOf(
-                ActionCommand(CommandRemind(on = true, title = TitleKey("movie:1"))),
-                ActionCommand(CommandRemind(on = false, title = TitleKey("movie:1"))),
+                ActionCommand(CommandRemind(on = true, title = keyOf("movie:1"))),
+                ActionCommand(CommandRemind(on = false, title = keyOf("movie:1"))),
             ),
             shell.acted,
         )
@@ -497,27 +492,26 @@ class ReachTest {
         words = book,
         server = "http://box",
         active = "p1",
-        route = RouteTarget(target = Target.SCREEN, screen = screen),
+        route = route(target = Target.TARGET_SCREEN, screen = screen),
     )
 
-    private fun coming(day: String?, reminded: Boolean? = null) = TitleDetail(
-        name = "Dune",
-        title = TitleKey("movie:1"),
-        availableFrom = day?.let { CalendarDay(it) },
-        reminderSet = reminded,
-    )
+    private fun coming(day: String?, reminded: Boolean? = null) =
+        TitleDetail.newBuilder().setName("Dune").setTitle(keyOf("movie:1")).apply {
+            day?.let { setAvailableFrom(CalendarDay.newBuilder().setYmd(it.replace("-", "").toLong())) }
+            reminded?.let(::setReminderSet)
+        }.build()
 
     /**
      * What a shell can be asked and cannot answer in a screen reading test: `send`. Everything else
      * is [Watching]'s, so the feed's two reads are recorded where every other test looks for them.
      */
     private class Telling(val inner: Watching) : Shell by inner {
-        val sent = mutableListOf<String>()
-        val replies = mutableListOf<(Int, String) -> Unit>()
+        val sent = mutableListOf<Triple<String, String, NotificationRead>>()
+        val replies = mutableListOf<(Int, ByteArray) -> Unit>()
         var refreshed = 0
 
-        override fun send(method: String, path: String, body: String, reply: (Int, String) -> Unit) {
-            sent += "$method $path $body"
+        override fun send(method: String, path: String, body: ByteArray, reply: (Int, ByteArray) -> Unit) {
+            sent += Triple(method, path, NotificationRead.parseFrom(body))
             replies += reply
         }
 
@@ -526,25 +520,26 @@ class ReachTest {
         }
     }
 
-    /** Twelve notices, the first unread, and a cursor for the rest: the feed as the server sends it. */
-    private val firstPage: String by lazy {
-        "{\"cursor\":\"c2\",\"has_more\":true,\"items\":[" + (1..12).joinToString(",") { n ->
-            "{\"id\":\"n$n\",\"unread\":${n == 1},\"date\":\"2026-12-01\",\"kind\":\"coming\"," +
-                "\"tile\":{\"title\":\"movie:$n\",\"name\":\"Title $n\"}}"
-        } + "]}"
-    }
+    /** Twelve notices, the first unread, and a cursor for the rest. */
+    private val firstPage = notices(1..12, 20261201, "c2")
 
-    /** The rest of it, with no cursor, which is how the server says there is no more. */
-    private val secondPage: String by lazy {
-        "{\"cursor\":\"\",\"has_more\":false,\"items\":[" + (13..14).joinToString(",") { n ->
-            "{\"id\":\"n$n\",\"unread\":false,\"date\":\"2026-11-01\",\"kind\":\"coming\"," +
-                "\"tile\":{\"title\":\"movie:$n\",\"name\":\"Title $n\"}}"
-        } + "]}"
-    }
+    /** The next page has no cursor. */
+    private val secondPage = notices(13..14, 20261101)
+
+    private fun notices(numbers: IntRange, date: Long, cursor: String? = null): ByteArray =
+        Notifications.newBuilder().setHasMore(cursor != null).apply {
+            cursor?.let(::setCursor)
+            addAllItems(numbers.map { n ->
+                NoticeItem.newBuilder().setId("n$n").setUnread(n == 1)
+                    .setDate(CalendarDay.newBuilder().setYmd(date))
+                    .setKind(NoticeKind.NOTICE_KIND_COMING)
+                    .setTile(tile("Title $n", keyOf("movie:$n"))).build()
+            })
+        }.build().toByteArray()
 
     /** The feed as it ships, with its first page answered. */
     private fun feedPage(): Telling {
-        val watching = Watching(signedIn(ScreenName.NOTIFICATIONS))
+        val watching = Watching(signedIn(ScreenName.SCREEN_NAME_NOTIFICATIONS))
         val shell = Telling(watching)
         compose.setContent { NoticesPage(shell, watching.seen.value) }
         compose.waitForIdle()
@@ -572,10 +567,10 @@ class ReachTest {
             server = "http://box",
             active = "p1",
             nav = listOf(
-                NavItem(id = "home", label = "Home", screen = ScreenName.HOME),
-                NavItem(id = "series", label = "Series", screen = ScreenName.SERIES),
+                tab(id = "home", label = "Home", screen = ScreenName.SCREEN_NAME_HOME),
+                tab(id = "series", label = "Series", screen = ScreenName.SCREEN_NAME_SERIES),
             ),
-            route = RouteTarget(target = Target.HOME, screen = ScreenName.HOME),
+            route = route(target = Target.TARGET_HOME, screen = ScreenName.SCREEN_NAME_HOME),
             unreadNotifications = unread,
         )
         compose.setContent { Waiting(Watching(), seen) }
@@ -601,22 +596,17 @@ class ReachTest {
             server = "http://box",
             active = "p1",
             nav = listOf(
-                NavItem(id = "home", label = "Home", screen = ScreenName.HOME),
-                NavItem(id = "series", label = "Series", screen = ScreenName.SERIES),
+                tab(id = "home", label = "Home", screen = ScreenName.SCREEN_NAME_HOME),
+                tab(id = "series", label = "Series", screen = ScreenName.SCREEN_NAME_SERIES),
             ),
-            screen = Screen(
-                name = ScreenName.HOME,
-                sections = listOf(
-                    Section(
-                        id = "r1",
-                        kind = SectionKind.ROW,
-                        tiles = listOf(Tile(name = "Dune", title = TitleKey("movie:1"))),
-                        title = "Trending Now",
-                    ),
-                ),
-                ttlS = 60,
-            ),
-            route = RouteTarget(target = Target.HOME, screen = ScreenName.HOME),
+            screen = Screen.newBuilder().setName(ScreenName.SCREEN_NAME_HOME).setTtlS(60)
+                .addSections(section(
+                    id = "r1",
+                    kind = SectionKind.SECTION_KIND_ROW,
+                    tiles = listOf(tile(name = "Dune", title = keyOf("movie:1"))),
+                    title = "Trending Now",
+                )).build(),
+            route = route(target = Target.TARGET_HOME, screen = ScreenName.SCREEN_NAME_HOME),
             unreadNotifications = unread,
         )
         compose.setContent { Browse(shell, seen) }
@@ -644,7 +634,7 @@ class ReachTest {
             server = "http://box",
             active = "p1",
             detail = data,
-            route = RouteTarget(target = Target.TITLE, title = data.title),
+            route = route(target = Target.TARGET_TITLE, title = data.title),
         )
         compose.setContent { TitlePage(shell, seen) }
         compose.waitForIdle()

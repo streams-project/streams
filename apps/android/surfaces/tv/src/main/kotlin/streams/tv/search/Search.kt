@@ -34,15 +34,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import contract.Address
-import contract.Screen
-import contract.Suggestions
-import contract.Tile
-import contract.contractJson
+import contract.v1.Screen
+import contract.v1.Suggestions
+import contract.v1.Tile
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import streams.ports.Seen
 import streams.ports.Shell
+import streams.ports.text
 import streams.shared.Back
 import streams.shared.number
 import streams.shared.ref
@@ -112,16 +112,16 @@ class SearchState {
     }
 }
 
-private fun tilesOf(text: String, limit: Int): List<Tile> =
+private fun tilesOf(text: ByteArray, limit: Int): List<Tile> =
     runCatching {
-        contractJson.decodeFromString(Screen.serializer(), text).sections
-            .flatMap { it.tiles.orEmpty() }
+        Screen.parseFrom(text).sectionsList
+            .flatMap { it.tilesList }
             .distinctBy { it.title }
             .take(limit)
     }.getOrDefault(emptyList())
 
-internal fun suggestionsOf(text: String): List<String> =
-    runCatching { contractJson.decodeFromString(Suggestions.serializer(), text).items }
+internal fun suggestionsOf(text: ByteArray): List<String> =
+    runCatching { Suggestions.parseFrom(text).itemsList }
         .getOrDefault(emptyList())
 
 internal fun encodeQuery(raw: String): String =
@@ -156,7 +156,7 @@ private suspend fun fetchSuggestions(shell: Shell, state: SearchState, encodedQu
 @Composable
 fun Search(shell: Shell, seen: Seen, state: SearchState) {
     val tabs = tabsOf(seen.nav)
-    val genres = seen.nav.filter { it.screen.value == "genre" }.take(GENRES)
+    val genres = seen.nav.filter { it.screen.text == "genre" }.take(GENRES)
     val person = seen.profiles.firstOrNull { it.id == seen.active } ?: seen.profiles.firstOrNull()
     // The profile language's letters (search.letters), when it has its own; the globe switches to English.
     val own = seen.words["search.letters"]?.filter { !it.isWhitespace() && it != '\u200F' }.orEmpty()
@@ -256,7 +256,7 @@ fun Search(shell: Shell, seen: Seen, state: SearchState) {
                 Word.LEFT -> if (state.tab == 0) state.tab = SEARCH_TAB else if (state.tab > 0) state.tab -= 1
                 Word.RIGHT -> if (state.tab == SEARCH_TAB) state.tab = 0 else if (state.tab < tabs.lastIndex) state.tab += 1
                 Word.DOWN -> state.zone = Zone.LETTERS
-                Word.OK -> tabs.getOrNull(state.tab)?.let { shell.go(Address.of(it.screen.value)) }
+                Word.OK -> tabs.getOrNull(state.tab)?.let { shell.go(Address.of(it.screen.text)) }
                 // From the bar Back returns to the letters first; from the letters it leaves.
                 Word.BACK -> {
                     state.tab = SEARCH_TAB

@@ -1,5 +1,6 @@
 package streams.phone
 
+import streams.ports.text
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -55,13 +56,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import contract.ActionCommand
+import streams.ports.ActionCommand
 import contract.Address
-import contract.CommandHide
-import contract.CommandList
-import contract.SectionKind
-import contract.Target
-import contract.Tile
+import streams.ports.CommandHide
+import streams.ports.CommandList
+import contract.v1.SectionKind
+import contract.v1.Target
+import contract.v1.Tile
 import java.text.Collator
 import java.util.Locale
 import streams.ports.Seen
@@ -93,10 +94,10 @@ private val ChipScreens = listOf("series", "films", "games", "new")
 @Composable
 fun Home(shell: Shell, seen: Seen) {
     val words = seen.words
-    val here = seen.route?.screen?.value ?: "home"
+    val here = seen.route?.takeIf { it.hasScreen() }?.screen?.text ?: "home"
     val onHome = here == "home" || here == "kids"
     val pickedGenre = if (here == "genre") {
-        seen.nav.firstOrNull { it.screen.value == "genre" && it.genre == seen.route?.genre }
+        seen.nav.firstOrNull { it.screen.text == "genre" && it.genre == seen.route?.genre }
     } else null
     // Ends on the brand, as the Apple surface does (`SurfacesPhone/browse/Home.swift:55`). Before
     // 2026-11-12 this ended on `words["app.title"].orEmpty()`, so a page the menu has no label for
@@ -104,7 +105,7 @@ fun Home(shell: Shell, seen: Seen) {
     // in `strings/` and is still listed as a deliberate gap by `WordsTest.kt`; the brand is the
     // answer either way, and it is what a person would call this app out loud.
     val title = pickedGenre?.label
-        ?: seen.nav.firstOrNull { it.screen.value == here }?.label
+        ?: seen.nav.firstOrNull { it.screen.text == here }?.label
         ?: words["app.title"]?.takeIf { it.isNotEmpty() }
         ?: seen.brand
 
@@ -120,18 +121,18 @@ fun Home(shell: Shell, seen: Seen) {
     val stamp = pageStamp(screenKey, seen.screen)
     val sections = rememberPage(shell, seen.screen, stamp, list)
     val depth = rememberDepth(shell, stamp)
-    val lead = sections.firstOrNull { it.kind == SectionKind.HERO }?.tiles?.firstOrNull()
+    val lead = sections.firstOrNull { it.kind == SectionKind.SECTION_KIND_HERO }?.tilesList?.firstOrNull()
     val rows = sections.filter { it.kind in RowKinds }
 
     // Whether what is on screen is this route's page. Until it is, the page draws the placeholder
     // rows the reference draws, and goes on drawing them: the reference puts nothing else in an
     // empty body, however long it stays empty (`netflix-reference/00-gaps.md:128-132`).
     val wanted = when (seen.route?.target) {
-        Target.HOME -> "home"
-        Target.KIDS_HOME -> "kids"
-        else -> seen.route?.screen?.value
+        Target.TARGET_HOME -> "home"
+        Target.TARGET_KIDS_HOME -> "kids"
+        else -> seen.route?.takeIf { it.hasScreen() }?.screen?.text
     }
-    val hasScreen = seen.screen != null && (wanted == null || seen.screen?.name?.value == wanted)
+    val hasScreen = seen.screen != null && (wanted == null || seen.screen?.name?.text == wanted)
 
     var tint by remember { mutableStateOf(FirstTint) }
     val shownTint by animateColorAsState(tint, tween(600), label = "tint")
@@ -171,7 +172,7 @@ fun Home(shell: Shell, seen: Seen) {
         Collator.getInstance(Locale.forLanguageTag(seen.language.ifEmpty { "en" }))
     }
     val genres = remember(seen.nav, collator) {
-        seen.nav.filter { it.screen.value == "genre" }
+        seen.nav.filter { it.screen.text == "genre" }
             .sortedWith { a, b -> collator.compare(a.label, b.label) }
     }
 
@@ -213,7 +214,7 @@ fun Home(shell: Shell, seen: Seen) {
             itemsIndexed(
                 rows,
                 key = { _, section -> section.id },
-                contentType = { _, section -> section.kind.value },
+                contentType = { _, section -> section.kind },
             ) { _, section ->
                 SectionRow(
                     section = section,
@@ -367,7 +368,7 @@ private fun chips(
 ): List<Chip> {
     if (onHome) {
         val pages = ChipScreens.mapNotNull { screen ->
-            seen.nav.firstOrNull { it.screen.value == screen }?.let { item ->
+            seen.nav.firstOrNull { it.screen.text == screen }?.let { item ->
                 Chip(item.label, chosen = false) { go(screen) }
             }
         }
@@ -379,11 +380,11 @@ private fun chips(
 
 /** The bar: Home, Clips when the server offers it, Search and the personal tab with the profile's face. */
 private fun bar(shell: Shell, seen: Seen, onHome: Boolean): List<BarItem> = buildList {
-    add(BarItem(R.drawable.icon_home, seen.nav.firstOrNull { it.screen.value == "home" }?.label.orEmpty(), onHome) { shell.go(Address.HOME) })
-    seen.nav.firstOrNull { it.screen.value == "clips" }?.let { add(BarItem(R.drawable.icon_clips, it.label, false) { shell.go(Address.CLIPS) }) }
+    add(BarItem(R.drawable.icon_home, seen.nav.firstOrNull { it.screen.text == "home" }?.label.orEmpty(), onHome) { shell.go(Address.HOME) })
+    seen.nav.firstOrNull { it.screen.text == "clips" }?.let { add(BarItem(R.drawable.icon_clips, it.label, false) { shell.go(Address.CLIPS) }) }
     add(BarItem(R.drawable.icon_search, seen.words["nav.search"].orEmpty(), false) { shell.go(Address.SEARCH) })
     val person = seen.profiles.firstOrNull { it.id == seen.active } ?: seen.profiles.firstOrNull()
-    seen.nav.firstOrNull { it.screen.value == "mine" }?.let {
+    seen.nav.firstOrNull { it.screen.text == "mine" }?.let {
         add(BarItem(R.drawable.icon_user, it.label, false, face = person, server = seen.server) { shell.go(Address.MINE) })
     }
 }

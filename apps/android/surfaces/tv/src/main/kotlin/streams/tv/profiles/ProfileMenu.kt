@@ -27,9 +27,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import contract.ActionEnterProfile
+import streams.ports.ActionEnterProfile
 import contract.Address
-import contract.Profile
+import contract.v1.Profile
 import streams.ports.Seen
 import streams.ports.Shell
 import streams.shared.Back

@@ -22,10 +22,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import contract.Address
-import contract.Target
+import contract.v1.Target
 import kotlinx.coroutines.delay
 import streams.ports.Seen
 import streams.ports.Shell
+import streams.ports.text
 import streams.shared.Muted
 import streams.shared.ref
 import streams.shared.refType
@@ -91,7 +92,7 @@ private fun ProblemView(
     }
 }
 
-/** Shown when the viewer navigates to an unknown route (`Target.NOT_FOUND`). */
+/** Shown when the viewer navigates to an unknown route (`Target.TARGET_NOT_FOUND`). */
 @Composable
 fun NotFoundProblem(shell: Shell, seen: Seen) {
     ProblemView(
@@ -103,7 +104,7 @@ fun NotFoundProblem(shell: Shell, seen: Seen) {
     )
 }
 
-/** Shown when the server requires a newer client version (`Target.UPGRADE`). */
+/** Shown when the server requires a newer client version (`Target.TARGET_UPGRADE`). */
 @Composable
 fun UpgradeProblem(seen: Seen) {
     ProblemView(
@@ -118,11 +119,11 @@ fun BrowseOrProblem(shell: Shell, seen: Seen) {
     keptWords = seen.words
     val target = seen.route?.target
     val wanted = when (target) {
-        Target.HOME -> "home"
-        Target.KIDS_HOME -> "kids"
-        else -> seen.route?.screen?.value
+        Target.TARGET_HOME -> "home"
+        Target.TARGET_KIDS_HOME -> "kids"
+        else -> seen.route?.takeIf { it.hasScreen() }?.screen?.text
     }
-    val hasScreen = seen.screen != null && (wanted == null || seen.screen?.name?.value == wanted)
+    val hasScreen = seen.screen != null && (wanted == null || seen.screen?.name?.text == wanted)
     var attempts by remember { mutableIntStateOf(0) }
     var timedOut by remember(seen.route, hasScreen, attempts) { mutableStateOf(false) }
 

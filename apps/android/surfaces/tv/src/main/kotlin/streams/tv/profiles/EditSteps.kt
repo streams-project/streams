@@ -23,8 +23,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import contract.Language
-import contract.Profile
+import contract.v1.Language
+import contract.v1.Profile
 import streams.shared.Back
 import streams.shared.R
 import streams.shared.ref

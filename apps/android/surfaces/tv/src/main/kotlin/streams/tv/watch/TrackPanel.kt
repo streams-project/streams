@@ -15,8 +15,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import contract.ActionSelectAudio
-import contract.Track
+import streams.ports.ActionSelectAudio
+import contract.v1.Track
 import streams.ports.Seen
 import streams.ports.Shell
 import streams.shared.ref

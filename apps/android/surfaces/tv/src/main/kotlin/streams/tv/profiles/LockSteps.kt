@@ -25,11 +25,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import contract.Confirm
-import contract.PinSet
-import contract.Profile
-import contract.ProfileList
-import contract.contractJson
+import contract.v1.Confirm
+import contract.v1.PinSet
+import contract.v1.Profile
+import contract.v1.ProfileList
 import kotlinx.coroutines.launch
 import streams.ports.Seen
 import streams.ports.Shell
@@ -61,18 +60,17 @@ fun EditLock(
         if (busy) return
         busy = true
         scope.launch {
-            val body = contractJson.encodeToString(PinSet.serializer(), PinSet(pin = pin))
+            val body = PinSet.newBuilder().apply { pin?.let(::setPin) }.build().toByteArray()
             val saved = shell.write("PUT", "/v1/profiles/${person.id}/pin", body)
             if (saved == null) {
                 refused = true
                 busy = false
             } else {
                 val hasPin = pin != null
-                val updated = shell.read("/v1/profiles")
-                    ?.let { contractJson.decodeFromString(ProfileList.serializer(), it).profiles }
-                    ?: seen.profiles.map { if (it.id == person.id) it.copy(hasPin = hasPin) else it }
+                val updated = shell.read("/v1/profiles", ProfileList::parseFrom)?.profilesList
+                    ?: seen.profiles.map { if (it.id == person.id) it.toBuilder().setHasPin(hasPin).build() else it }
                 shell.keepAll(updated)
-                finish(updated.firstOrNull { it.id == person.id } ?: person.copy(hasPin = hasPin))
+                finish(updated.firstOrNull { it.id == person.id } ?: person.toBuilder().setHasPin(hasPin).build())
             }
         }
     }
@@ -81,7 +79,7 @@ fun EditLock(
         if (busy) return
         busy = true
         scope.launch {
-            val body = contractJson.encodeToString(Confirm.serializer(), Confirm(password = password))
+            val body = Confirm.newBuilder().setPassword(password).build().toByteArray()
             val answer = shell.write("POST", "/v1/auth/confirm", body)
             // The password is done with, whatever the answer was.
             keys.text = ""

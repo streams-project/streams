@@ -292,9 +292,10 @@ mod tests {
         assert!(!is_now(NoticeKind::NewEpisode));
         let phone = source(PHONE);
         assert!(
-            phone.contains(
-                "item.kind == NoticeKind.REMINDER_LIVE || item.kind == NoticeKind.NEW_ARRIVAL"
-            ),
+            phone.contains(concat!(
+                "item.kind == NoticeKind.NOTICE_KIND_REMINDER_LIVE",
+                " || item.kind == NoticeKind.NOTICE_KIND_NEW_ARRIVAL",
+            )),
             "the phone no longer accents those two kinds"
         );
     }

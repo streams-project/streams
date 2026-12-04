@@ -13,7 +13,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
-import contract.Profile
+import contract.v1.Profile
 
 /**
  * A profile's picture, or its first letter on Accent (Join for Kids) when it has none.

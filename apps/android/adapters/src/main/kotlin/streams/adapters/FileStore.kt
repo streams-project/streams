@@ -2,6 +2,7 @@ package streams.adapters
 
 import android.content.Context
 import java.io.File
+import java.io.IOException
 import java.security.MessageDigest
 import streams.ports.Store
 
@@ -30,13 +31,18 @@ class FileStore(context: Context) : Store {
     /** Written whole and then moved into place, so a killed app leaves the old value or the new. */
     override fun put(key: String, value: ByteArray) {
         val file = fileOf(key)
-        val part = File(folder, file.name + PART)
-        part.writeBytes("$key\n".toByteArray() + value)
-        part.renameTo(file)
+        val part = File.createTempFile(file.name, PART, folder)
+        try {
+            part.writeBytes("$key\n".toByteArray() + value)
+            if (!part.renameTo(file)) throw IOException("Could not replace a stored value")
+        } finally {
+            part.delete()
+        }
     }
 
     override fun delete(key: String) {
-        fileOf(key).delete()
+        val file = fileOf(key)
+        if (!file.delete() && file.exists()) throw IOException("Could not delete a stored value")
     }
 
     override fun keys(prefix: String): List<String> =

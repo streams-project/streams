@@ -30,11 +30,10 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import contract.HelpArticle
-import contract.HelpHome
-import contract.HelpPolicy
-import contract.HelpSection
-import contract.contractJson
+import contract.v1.HelpArticle
+import contract.v1.HelpHome
+import contract.v1.HelpPolicy
+import contract.v1.HelpSection
 import streams.ports.Seen
 import streams.ports.Shell
 import streams.shared.Back
@@ -93,31 +92,29 @@ private fun Reading(title: String, sections: List<HelpSection>, leave: () -> Uni
 @Composable
 private fun ArticlePage(shell: Shell, seen: Seen, slug: String, leave: () -> Unit) {
     val page by produceState<HelpArticle?>(null, slug, seen.language) {
-        value = shell.read("/v1/help/articles/$slug${seen.query()}")
-            ?.let { contractJson.decodeFromString(HelpArticle.serializer(), it) }
+        value = shell.read("/v1/help/articles/$slug${seen.query()}", HelpArticle::parseFrom)
     }
-    page?.let { Reading(it.title, it.sections, leave) }
+    page?.let { Reading(it.title, it.sectionsList, leave) }
 }
 
 @Composable
 private fun PolicyPage(shell: Shell, seen: Seen, id: String, leave: () -> Unit) {
     val page by produceState<HelpPolicy?>(null, id, seen.language) {
-        value = shell.read("/v1/help/policies/$id${seen.query()}")
-            ?.let { contractJson.decodeFromString(HelpPolicy.serializer(), it) }
+        value = shell.read("/v1/help/policies/$id${seen.query()}", HelpPolicy::parseFrom)
     }
-    page?.let { Reading(it.title, it.sections, leave) }
+    page?.let { Reading(it.title, it.sectionsList, leave) }
 }
 
 /** One line of the right column: an article or policy, or a heading that takes no focus. */
 private data class Entry(val word: String, val open: Open?)
 
 private fun entries(home: HelpHome, topic: Int, policiesWord: String): List<Entry> {
-    val topics = home.topics
+    val topics = home.topicsList
     if (topic == topics.size) {
-        return listOf(Entry(policiesWord, null)) + home.policies.map { Entry(it.title, Policy(it.id)) }
+        return listOf(Entry(policiesWord, null)) + home.policiesList.map { Entry(it.title, Policy(it.id)) }
     }
-    return topics.getOrNull(topic)?.groups.orEmpty().flatMap { group ->
-        listOf(Entry(group.title, null)) + group.articles.map { Entry(it.title, Article(it.slug)) }
+    return topics.getOrNull(topic)?.groupsList.orEmpty().flatMap { group ->
+        listOf(Entry(group.title, null)) + group.articlesList.map { Entry(it.title, Article(it.slug)) }
     }
 }
 
@@ -126,8 +123,7 @@ private fun entries(home: HelpHome, topic: Int, policiesWord: String): List<Entr
 fun HelpCentre(shell: Shell, seen: Seen, leave: () -> Unit) {
     val words = seen.words
     val home by produceState<HelpHome?>(null, seen.language) {
-        value = shell.read("/v1/help${seen.query()}")
-            ?.let { contractJson.decodeFromString(HelpHome.serializer(), it) }
+        value = shell.read("/v1/help${seen.query()}", HelpHome::parseFrom)
     }
     var open by remember { mutableStateOf<Open?>(null) }
     var topic by remember { mutableIntStateOf(0) }
@@ -147,7 +143,7 @@ fun HelpCentre(shell: Shell, seen: Seen, leave: () -> Unit) {
     val policies = words["help.policies"].orEmpty()
     val list = home?.let { entries(it, topic, policies) }.orEmpty()
     val focusable = list.indices.filter { list[it].open != null }
-    val topics = home?.topics.orEmpty().map { MenuLine(it.title) } + MenuLine(policies)
+    val topics = home?.topicsList.orEmpty().map { MenuLine(it.title) } + MenuLine(policies)
     val at = focusable.getOrNull(line) ?: -1
     val scrolled by animateFloatAsState(maxOf(0, at - 7).toFloat(), tween(MOVE_MS, easing = Glide), label = "list")
     val step = with(LocalDensity.current) { LINE.ref.toPx() }

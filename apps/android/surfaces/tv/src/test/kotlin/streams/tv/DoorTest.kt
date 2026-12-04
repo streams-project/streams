@@ -9,14 +9,9 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyPress
 import contract.Address
-import contract.PublicTitles
-import contract.TitleDetail
-import contract.TitleKey
-import contract.contractJson
+import contract.v1.PublicTitles
+import contract.v1.TitleDetail
 import java.io.File
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -36,8 +31,7 @@ class DoorTest {
     @get:Rule val compose = createComposeRule()
 
     private val book: Map<String, String> by lazy {
-        Json.parseToJsonElement(File(repoRoot(), "strings/en.json").readText()).jsonObject
-            .mapValues { (_, word) -> word.jsonPrimitive.content }
+        readWords(File(repoRoot(), "strings/en.json"))
     }
 
     private val stubReel = object : Reel {
@@ -138,10 +132,10 @@ class DoorTest {
         compose.setContent { Door(shell, seen, opening) }
         compose.waitForIdle()
 
-        val titles = PublicTitles(
-            titles = listOf(TitleDetail(title = TitleKey("movie:1"), name = "Lantern Hill")),
-        )
-        shell.answer(200, contractJson.encodeToString(PublicTitles.serializer(), titles))
+        val titles = PublicTitles.newBuilder().addTitles(
+            TitleDetail.newBuilder().setTitle(keyOf("movie:1")).setName("Lantern Hill"),
+        ).build()
+        shell.answer(200, titles.toByteArray())
         compose.waitForIdle()
 
         right() // JOIN -> LOOK_ROUND

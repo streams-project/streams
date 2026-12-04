@@ -27,11 +27,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import contract.Account
-import contract.ActionSignOut
+import contract.v1.Account
+import streams.ports.ActionSignOut
 import contract.Address
-import contract.Hello
-import contract.contractJson
+import contract.v1.Hello
 import java.util.Locale
 import kotlinx.coroutines.launch
 import streams.ports.Seen
@@ -92,11 +91,11 @@ fun GetHelp(shell: Shell, seen: Seen) {
     var checked by remember { mutableStateOf<String?>(null) }
     val account by produceState<Account?>(null, signedIn) {
         if (signedIn) {
-            value = shell.read("/v1/account")?.let { contractJson.decodeFromString(Account.serializer(), it) }
+            value = shell.read("/v1/account", Account::parseFrom)
         }
     }
     val hello by produceState<Hello?>(null) {
-        value = shell.read("/v1/hello")?.let { contractJson.decodeFromString(Hello.serializer(), it) }
+        value = shell.read("/v1/hello", Hello::parseFrom)
     }
     if (centre) {
         HelpCentre(shell, seen) { centre = false }

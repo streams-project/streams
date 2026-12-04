@@ -57,6 +57,7 @@ dependencies {
     // kotlin-test picks its framework from a rule the Kotlin plugin would have installed. Asking
     // for JUnit 4 directly is one dependency that needs no rule to work.
     testImplementation("junit:junit:4.13.2")
+    testImplementation(localGroovy())
     // PROBE 2026-11-13: can a composed semantics tree be read in a unit test here?
     testImplementation("org.robolectric:robolectric:4.17")
     testImplementation(bom)

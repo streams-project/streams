@@ -3,7 +3,7 @@ package streams.adapters
 import android.app.UiModeManager
 import android.content.Context
 import android.content.res.Configuration
-import contract.DeviceClass
+import contract.v1.DeviceClass
 
 /**
  * What this device is. One place reads it, because three core policies key on exactly this field:
@@ -19,15 +19,15 @@ object ThisDevice {
     fun deviceClass(context: Context): DeviceClass {
         val modes = context.getSystemService(UiModeManager::class.java)
         return when (modes?.currentModeType) {
-            Configuration.UI_MODE_TYPE_TELEVISION -> DeviceClass.TV
-            Configuration.UI_MODE_TYPE_CAR -> DeviceClass.CAR
+            Configuration.UI_MODE_TYPE_TELEVISION -> DeviceClass.DEVICE_CLASS_TV
+            Configuration.UI_MODE_TYPE_CAR -> DeviceClass.DEVICE_CLASS_CAR
             // Everything held in a hand is told apart by the screen it has, which is the only thing
             // Android offers: there is no flag for a tablet.
             else ->
                 if (context.resources.configuration.smallestScreenWidthDp >= TABLET_WIDTH_DP) {
-                    DeviceClass.TABLET
+                    DeviceClass.DEVICE_CLASS_TABLET
                 } else {
-                    DeviceClass.PHONE
+                    DeviceClass.DEVICE_CLASS_PHONE
                 }
         }
     }

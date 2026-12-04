@@ -51,10 +51,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.unit.dp
 import contract.Address
 import streams.shared.Raised
-import contract.contractJson
-import contract.TitleDetail
-import contract.PublicTitles
-import contract.ImageRole
+import contract.v1.TitleDetail
+import contract.v1.PublicTitles
+import contract.v1.ImageRole
 import coil3.request.ImageRequest
 import coil3.compose.AsyncImage
 import coil3.SingletonImageLoader
@@ -139,7 +138,7 @@ private val TitleFoot = Brush.verticalGradient(0.45f to Color.Transparent, 1f to
 
 /** The pictures of a title card in turn: its backdrop, then its episodes. */
 private fun slidesOf(title: TitleDetail): List<String> =
-    listOfNotNull(wide(title.images)) + title.images.orEmpty().filter { it.role == ImageRole.STILL }.map { it.url }
+    listOfNotNull(wide(title.imagesList)) + title.imagesList.filter { it.role == ImageRole.IMAGE_ROLE_STILL }.map { it.url }
 
 /** One title's pictures in turn while its card is the one in view, each fading into the next. */
 @Composable
@@ -164,7 +163,7 @@ private fun TitleCard(title: TitleDetail, words: Map<String, String>, current: B
         Slideshow(slidesOf(title), current)
         Box(Modifier.fillMaxSize().background(fromStart(*TitleSide)))
         Box(Modifier.fillMaxSize().background(TitleFoot))
-        val logo = title.images?.firstOrNull { it.role == ImageRole.LOGO }?.url
+        val logo = title.imagesList.firstOrNull { it.role == ImageRole.IMAGE_ROLE_LOGO }?.url
         Box(Modifier.offset(INSET.ref, 424.ref).size(520.ref, 180.ref), contentAlignment = Alignment.BottomStart) {
             if (logo != null) {
                 AsyncImage(
@@ -270,13 +269,13 @@ private fun Landing(shell: Shell, seen: Seen, opening: Boolean, roll: Boolean, r
     // card is there as soon as the landing shows. The opening waits for the showreel and the next card.
     LaunchedEffect(Unit) {
         val list = shell.read("/v1/public/trending")
-            ?.let { runCatching { contractJson.decodeFromString(PublicTitles.serializer(), it).titles }.getOrNull() }
+            ?.let { runCatching { PublicTitles.parseFrom(it).titlesList }.getOrNull() }
             .orEmpty()
         list.forEachIndexed { index, title ->
             slidesOf(title).forEachIndexed { which, url ->
                 fetchAhead(context, url) { if (index == 0 && which == 0) peekReady = true }
             }
-            title.images?.firstOrNull { it.role == ImageRole.LOGO }?.let { fetchAhead(context, it.url) }
+            title.imagesList.firstOrNull { it.role == ImageRole.IMAGE_ROLE_LOGO }?.let { fetchAhead(context, it.url) }
         }
         if (list.firstOrNull()?.let(::slidesOf).isNullOrEmpty()) peekReady = true
         cards = list

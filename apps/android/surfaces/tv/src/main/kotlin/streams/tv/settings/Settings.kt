@@ -29,18 +29,17 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
-import contract.Account
-import contract.ActionCommand
-import contract.ActionSignOut
-import contract.CommandClearHistory
-import contract.CommandSetting
-import contract.DeviceList
-import contract.DeviceSession
-import contract.Language
-import contract.LanguageList
-import contract.ProfileSettings
-import contract.SettingKey
-import contract.contractJson
+import contract.v1.Account
+import streams.ports.ActionCommand
+import streams.ports.ActionSignOut
+import streams.ports.CommandClearHistory
+import streams.ports.CommandSetting
+import contract.v1.DeviceList
+import contract.v1.DeviceSession
+import contract.v1.Language
+import contract.v1.LanguageList
+import contract.v1.ProfileSettings
+import contract.v1.SettingKey
 import kotlinx.coroutines.launch
 import streams.ports.Seen
 import streams.ports.Shell
@@ -72,30 +71,26 @@ fun Settings(shell: Shell, seen: Seen) {
     var account by remember { mutableStateOf<Account?>(null) }
 
     val languages by produceState<List<Language>>(emptyList()) {
-        value = shell.read("/v1/languages")
-            ?.let { contractJson.decodeFromString(LanguageList.serializer(), it).languages }
+        value = shell.read("/v1/languages", LanguageList::parseFrom)?.languagesList
             .orEmpty()
     }
 
     LaunchedEffect(seen.active) {
-        shell.read("/v1/profiles/me/settings")?.let { text ->
-            val loaded = contractJson.decodeFromString(ProfileSettings.serializer(), text)
-            autoplayNext = loaded.autoplayNext
-            autoplayPreviews = loaded.autoplayPreviews
-            audioLanguage = loaded.audioLanguage
-            subtitleLanguage = loaded.subtitleLanguage
-            loaded.subtitleStyle?.let { style ->
+        shell.read("/v1/profiles/me/settings", ProfileSettings::parseFrom)?.let { loaded ->
+            if (loaded.hasAutoplayNext()) autoplayNext = loaded.autoplayNext
+            if (loaded.hasAutoplayPreviews()) autoplayPreviews = loaded.autoplayPreviews
+            audioLanguage = loaded.audioLanguage.takeIf { loaded.hasAudioLanguage() }
+            subtitleLanguage = loaded.subtitleLanguage.takeIf { loaded.hasSubtitleLanguage() }
+            loaded.subtitleStyleMap.takeIf { it.isNotEmpty() }?.let { style ->
                 subSize = style["size"] ?: "1"
                 subColor = style["color"] ?: "#ffffff"
                 subBg = style["background"] ?: "none"
             }
         }
-        shell.read("/v1/devices")?.let { text ->
-            devices = contractJson.decodeFromString(DeviceList.serializer(), text).devices
+        shell.read("/v1/devices", DeviceList::parseFrom)?.let { loaded ->
+            devices = loaded.devicesList
         }
-        shell.read("/v1/account")?.let { text ->
-            account = contractJson.decodeFromString(Account.serializer(), text)
-        }
+        account = shell.read("/v1/account", Account::parseFrom)
     }
 
     var sectionIndex by remember { mutableIntStateOf(0) }
@@ -111,20 +106,20 @@ fun Settings(shell: Shell, seen: Seen) {
 
     fun sendSubtitleStyle(size: String, color: String, bg: String) {
         val json = """{"size":"$size","color":"$color","background":"$bg"}"""
-        sendSetting(SettingKey.SUBTITLE_STYLE, json)
+        sendSetting(SettingKey.SETTING_KEY_SUBTITLE_STYLE, json)
     }
 
     fun refreshDevices() {
         scope.launch {
-            shell.read("/v1/devices")?.let { text ->
-                devices = contractJson.decodeFromString(DeviceList.serializer(), text).devices
+            shell.read("/v1/devices", DeviceList::parseFrom)?.let { loaded ->
+                devices = loaded.devicesList
             }
         }
     }
 
     langPicker?.let { target ->
         val list = if (target == LanguageTarget.SUBTITLE) {
-            listOf(Language(code = "", name = words["settings.off"].orEmpty())) + languages
+            listOf(Language.newBuilder().setCode("").setName(words["settings.off"].orEmpty()).build()) + languages
         } else {
             languages
         }
@@ -138,10 +133,10 @@ fun Settings(shell: Shell, seen: Seen) {
             if (chosen != null) {
                 if (target == LanguageTarget.AUDIO) {
                     audioLanguage = chosen
-                    sendSetting(SettingKey.AUDIO_LANGUAGE, chosen)
+                    sendSetting(SettingKey.SETTING_KEY_AUDIO_LANGUAGE, chosen)
                 } else {
                     subtitleLanguage = chosen.ifEmpty { null }
-                    sendSetting(SettingKey.SUBTITLE_LANGUAGE, chosen)
+                    sendSetting(SettingKey.SETTING_KEY_SUBTITLE_LANGUAGE, chosen)
                 }
             }
         }
@@ -180,13 +175,13 @@ fun Settings(shell: Shell, seen: Seen) {
             }
             is AskRemoveDevice -> {
                 scope.launch {
-                    shell.write("DELETE", "/v1/devices?id=${action.id}", "")
+                    shell.write("DELETE", "/v1/devices?id=${action.id}", byteArrayOf())
                     refreshDevices()
                 }
             }
             AskRemoveOtherDevices -> {
                 scope.launch {
-                    shell.write("DELETE", "/v1/devices", "")
+                    shell.write("DELETE", "/v1/devices", byteArrayOf())
                     refreshDevices()
                 }
             }
@@ -202,11 +197,11 @@ fun Settings(shell: Shell, seen: Seen) {
             null -> Unit
             FlipAutoplayNext -> {
                 autoplayNext = !autoplayNext
-                sendSetting(SettingKey.AUTOPLAY_NEXT, autoplayNext.toString())
+                sendSetting(SettingKey.SETTING_KEY_AUTOPLAY_NEXT, autoplayNext.toString())
             }
             FlipAutoplayPreviews -> {
                 autoplayPreviews = !autoplayPreviews
-                sendSetting(SettingKey.AUTOPLAY_PREVIEWS, autoplayPreviews.toString())
+                sendSetting(SettingKey.SETTING_KEY_AUTOPLAY_PREVIEWS, autoplayPreviews.toString())
             }
             PickAudioLanguage -> langPicker = LanguageTarget.AUDIO
             PickSubtitleLanguage -> langPicker = LanguageTarget.SUBTITLE

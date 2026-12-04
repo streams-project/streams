@@ -7,7 +7,9 @@ object NativeCore {
     }
 
     @JvmStatic external fun abi(): Int
-    @JvmStatic external fun open(config: ByteArray): Long
+
+    /** A handle on contract.v1 protobuf: the config, every step and every body (decision 82). */
+    @JvmStatic external fun openProto(config: ByteArray): Long
     @JvmStatic external fun step(handle: Long, input: ByteArray): ByteArray
     @JvmStatic external fun close(handle: Long)
 }

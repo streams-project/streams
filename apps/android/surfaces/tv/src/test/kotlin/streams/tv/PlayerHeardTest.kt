@@ -2,13 +2,9 @@ package streams.tv
 
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
-import contract.PlayState
-import contract.PlayView
-import contract.TitleKey
+import contract.v1.PlayState
+import contract.v1.PlayView
 import java.io.File
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -55,8 +51,7 @@ class PlayerHeardTest {
     @Before fun latinDigits() { Speaking.digits = "latn" }
 
     private val book: Map<String, String> by lazy {
-        Json.parseToJsonElement(File(repoRoot(), "strings/en.json").readText()).jsonObject
-            .mapValues { (_, word) -> word.jsonPrimitive.content }
+        readWords(File(repoRoot(), "strings/en.json"))
     }
 
     private fun word(key: String) = requireNotNull(book[key]) { "strings/en.json has no $key" }
@@ -66,7 +61,7 @@ class PlayerHeardTest {
         language = "en",
         brand = "Bramble",
         server = "https://bramble.example",
-        play = PlayView(state = state, title = TitleKey("movie:12")),
+        play = PlayView.newBuilder().setState(state).setTitle(keyOf("movie:12")).build(),
         positionMs = 41_000,
         lengthMs = 634_000,
     )
@@ -85,7 +80,7 @@ class PlayerHeardTest {
     @Test
     fun `the node the remote is on has a name`() {
         // The measured defect in one line: focus lands, and what it lands on is nameless.
-        val heard = heardOn(playing(PlayState.PLAYING))
+        val heard = heardOn(playing(PlayState.PLAY_STATE_PLAYING))
         val stops = heard.filter { it.focusable }
         assertTrue("the player has to be reachable by a remote at all, and heard: $heard", stops.isNotEmpty())
         assertEquals(
@@ -97,7 +92,7 @@ class PlayerHeardTest {
 
     @Test
     fun `a playing film says the key would pause it`() {
-        val heard = heardOn(playing(PlayState.PLAYING))
+        val heard = heardOn(playing(PlayState.PLAY_STATE_PLAYING))
         // The control, by role. The screen's own box says the same word as a live region, so a
         // test that asked only whether the word is anywhere on the screen would pass with the
         // control's own label taken off -- measured, by taking it off.
@@ -109,7 +104,7 @@ class PlayerHeardTest {
 
     @Test
     fun `a paused film says the key would play it`() {
-        val heard = heardOn(playing(PlayState.PAUSED))
+        val heard = heardOn(playing(PlayState.PLAY_STATE_PAUSED))
         assertTrue(
             "nothing in a paused player says it is paused, and heard: $heard",
             heard.any { it.label == word("common.play") && it.role == Role.Button },
@@ -125,7 +120,7 @@ class PlayerHeardTest {
         // The transport is where the remote starts (`zone = Reach.BAR`), so it is the control that
         // must say it is the chosen one -- on this surface `selected` is the only thing that tells
         // a reader where it is, because the focus is painted rather than held by the toolkit.
-        val heard = heardOn(playing(PlayState.PLAYING))
+        val heard = heardOn(playing(PlayState.PLAY_STATE_PLAYING))
         // By role, because the screen's own box says the same word: it is a live region carrying
         // what the remote is on, and the control it names says it too. Two nodes with one word is
         // the shape this surface has on purpose (`app/Spoken.kt`), not a duplicate to remove.
@@ -137,7 +132,7 @@ class PlayerHeardTest {
     fun `the glyphs over the picture are named, not just drawn`() {
         // Back and Start Over are glyphs with no word beside them unless the remote is on them, so
         // before this they were shapes a reader could not find at all.
-        val heard = heardOn(playing(PlayState.PLAYING))
+        val heard = heardOn(playing(PlayState.PLAY_STATE_PLAYING))
         val said = heard.map { it.label }
         for (key in listOf("player.back", "player.restart")) {
             assertTrue("$key is drawn and not said, and heard: $heard", word(key) in said)
@@ -148,7 +143,7 @@ class PlayerHeardTest {
     fun `the reaction pills a paused film offers are named`() {
         // They are drawn only while the film is paused, which is also the only time the remote can
         // reach them (`Reach.RATE` is reachable from the transport only when paused).
-        val heard = heardOn(playing(PlayState.PAUSED))
+        val heard = heardOn(playing(PlayState.PLAY_STATE_PAUSED))
         for (key in listOf("player.up", "player.down", "player.love")) {
             // By role and not by the word alone. The word is drawn inside the pill, so a reader
             // sweeping the screen finds it either way; what it could not find before is a *stop*
@@ -165,7 +160,7 @@ class PlayerHeardTest {
     fun `the position is said and not only drawn as two clocks`() {
         // `say.position` is "{at} of {length}". The bar between the clocks is a shape with no words
         // in it; the clocks either side are drawn text that reads as two loose numbers.
-        val heard = heardOn(playing(PlayState.PLAYING))
+        val heard = heardOn(playing(PlayState.PLAY_STATE_PLAYING))
         // Built with `fill`, not spelled out: it wraps each value in bidi isolates so a clock keeps
         // its order inside a right to left sentence, and a test that wrote the plain string would
         // be asserting that it does not.

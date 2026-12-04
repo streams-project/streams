@@ -1,7 +1,7 @@
 package streams.tv
 
 import streams.shared.fill
-import contract.Track
+import contract.v1.Track
 import java.util.Locale
 import streams.ports.Seen
 
@@ -13,19 +13,19 @@ val Track.playing: Boolean get() = selected == true
 
 /** What a viewer reads for a track: its language, as sources often label tracks for machines. */
 fun nameOf(track: Track, language: String): String {
-    val word = track.lang?.let { Locale.forLanguageTag(it).getDisplayLanguage(Locale.forLanguageTag(language)) }
-    return word?.takeIf { it.isNotBlank() } ?: track.label?.takeIf { it.isNotBlank() } ?: track.id
+    val word = track.lang.takeIf { track.hasLang() }?.let { Locale.forLanguageTag(it).getDisplayLanguage(Locale.forLanguageTag(language)) }
+    return word?.takeIf { it.isNotBlank() } ?: track.label.takeIf { it.isNotBlank() } ?: track.id
 }
 
 /** One line per language, keeping the track in play when several share a language. */
 fun oneOfEach(tracks: List<Track>): List<Track> =
-    tracks.groupBy { it.lang ?: it.id }.values.map { same -> same.firstOrNull { it.playing } ?: same.first() }
+    tracks.groupBy { if (it.hasLang()) it.lang else it.id }.values.map { same -> same.firstOrNull { it.playing } ?: same.first() }
 
 /** The stream's own subtitles, then the server's files for languages the stream lacks. */
 fun linesOf(seen: Seen, files: List<Track>): List<Track> {
     val own = oneOfEach(seen.text)
     val chosen = files.any { it.playing }
-    val kept = if (chosen) own.map { it.copy(selected = false) } else own
+    val kept = if (chosen) own.map { it.toBuilder().setSelected(false).build() } else own
     return kept + files.filter { file -> own.none { it.lang == file.lang } }
 }
 

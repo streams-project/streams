@@ -92,6 +92,8 @@ enum SecretWait {
     /// The session as an earlier wire kept it, read once when this wire keeps none.
     #[cfg(feature = "proto")]
     EarlierSession(Wire),
+    #[cfg(feature = "proto")]
+    MigratedSession(Wire),
     Device,
     Write,
 }
@@ -584,6 +586,16 @@ impl Core {
         self.net.forget_session();
         self.gate.clear();
         self.nav_loaded = false;
+        #[cfg(feature = "proto")]
+        if let Some(earlier) = self.wire.earlier() {
+            self.secret(
+                SecretOp::Delete,
+                earlier.session_secret(),
+                None,
+                SecretWait::Write,
+                out,
+            );
+        }
         let name = self.wire.session_secret();
         self.secret(SecretOp::Delete, name, None, SecretWait::Write, out);
         out.view.session = Some(self.session.view());
@@ -762,6 +774,17 @@ impl Core {
             EventBody::Cancelled => self.cancelled(now, id.as_deref(), out),
             EventBody::SecretDone { value } => {
                 if let Some(wait) = id.as_deref().and_then(|id| self.secrets.remove(id)) {
+                    #[cfg(feature = "proto")]
+                    if let SecretWait::MigratedSession(earlier) = wait {
+                        self.secret(
+                            SecretOp::Delete,
+                            earlier.session_secret(),
+                            None,
+                            SecretWait::Write,
+                            out,
+                        );
+                        return;
+                    }
                     self.secret_done(now, wait, value, out);
                 }
             }
@@ -894,9 +917,16 @@ impl Core {
                 match value.and_then(|kept| earlier.read::<Kept>(kept.as_bytes())) {
                     Some(kept) => {
                         self.restore_session(now, kept, out);
-                        self.keep_session(out);
-                        let name = earlier.session_secret();
-                        self.secret(SecretOp::Delete, name, None, SecretWait::Write, out);
+                        let kept = self.session.kept(self.gate.last_seen());
+                        if let Some(body) = kept.and_then(|kept| self.wire.write(&kept)) {
+                            self.secret(
+                                SecretOp::Put,
+                                self.wire.session_secret(),
+                                Some(body),
+                                SecretWait::MigratedSession(earlier),
+                                out,
+                            );
+                        }
                     }
                     None => {
                         self.session.none_kept();
@@ -922,6 +952,8 @@ impl Core {
                 }
             },
             SecretWait::Write => {}
+            #[cfg(feature = "proto")]
+            SecretWait::MigratedSession(_) => {}
         }
     }
 

@@ -1,8 +1,6 @@
 package streams.phone
 
 import java.io.File
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -40,7 +38,7 @@ class WordsTest {
     @Test
     fun `every word the phone asks for is in the strings file`() {
         val root = repoRoot()
-        val book = Json.parseToJsonElement(File(root, "strings/en.json").readText()).jsonObject
+        val book = readWords("en")
         val missing = sortedSetOf<String>()
         File(root, "apps/android/surfaces/phone/src/main/kotlin").walkTopDown()
             .filter { it.isFile && it.extension == "kt" }
@@ -53,13 +51,6 @@ class WordsTest {
                 }
             }
         assertEquals(gaps, missing.toSet())
-    }
-
-    /** Where the strings live, found by walking up: a test's working folder is not promised. */
-    private fun repoRoot(): File {
-        var here: File? = File("").absoluteFile
-        while (here != null && !File(here, "strings/en.json").isFile) here = here.parentFile
-        return requireNotNull(here) { "no strings/en.json above ${File("").absolutePath}" }
     }
 
     private companion object {

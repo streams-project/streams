@@ -1,5 +1,6 @@
 package streams.phone.search
 
+import streams.ports.text
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
@@ -65,10 +66,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import contract.Screen
-import contract.Suggestions
-import contract.Tile
-import contract.contractJson
+import contract.v1.Screen
+import contract.v1.Suggestions
+import contract.v1.Tile
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -146,16 +146,16 @@ class SearchState {
     }
 }
 
-internal fun tilesOf(text: String, limit: Int): List<Tile> =
+internal fun tilesOf(body: ByteArray, limit: Int): List<Tile> =
     runCatching {
-        contractJson.decodeFromString(Screen.serializer(), text).sections
-            .flatMap { it.tiles.orEmpty() }
+        Screen.parseFrom(body).sectionsList
+            .flatMap { it.tilesList.orEmpty() }
             .distinctBy { it.title }
             .take(limit)
     }.getOrDefault(emptyList())
 
-internal fun suggestionsOf(text: String): List<String> =
-    runCatching { contractJson.decodeFromString(Suggestions.serializer(), text).items }
+internal fun suggestionsOf(body: ByteArray): List<String> =
+    runCatching { Suggestions.parseFrom(body).itemsList }
         .getOrDefault(emptyList())
 
 internal fun encodeQuery(raw: String): String =
@@ -510,7 +510,7 @@ fun SearchScreen(
                     verticalArrangement = Arrangement.spacedBy(TileGap),
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    items(shown, key = { it.title.value }) { tile ->
+                    items(shown, key = { it.title.text }) { tile ->
                         Box(
                             Modifier
                                 .fillMaxWidth()
@@ -520,7 +520,7 @@ fun SearchScreen(
                                 .clickable { shell.go(titleAddress(tile.title)) }
                                 .says(tile.name),
                         ) {
-                            Art(tall(tile.images), Modifier.fillMaxSize(), TileWide, TileHigh)
+                            Art(tall(tile.imagesList), Modifier.fillMaxSize(), TileWide, TileHigh)
                         }
                     }
                 }

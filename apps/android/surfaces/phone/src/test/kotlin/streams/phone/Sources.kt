@@ -1,5 +1,6 @@
 package streams.phone
 
+import groovy.json.JsonSlurper
 import java.io.File
 
 /**
@@ -174,4 +175,10 @@ private fun past(text: String, open: Int): Int {
         i++
     }
     return text.length
+}
+
+/** Read a translation table from the repository. */
+internal fun readWords(language: String): Map<String, String> {
+    val words = JsonSlurper().parse(File(repoRoot(), "strings/$language.json")) as Map<*, *>
+    return words.entries.associate { (key, value) -> key as String to value as String }
 }

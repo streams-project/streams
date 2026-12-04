@@ -477,22 +477,22 @@ export const RATE_TOP: number = 8;
 export const RATE_PAD_SIDE: number = 8;
 export const RATE_PAD_HIGH: number = 4;
 
-/** The season chip, 12 clear above and below. `title/Episodes.kt:102,132`. */
+/** The season chip, 12 clear above and below. `title/Episodes.kt:96,126`. */
 export const SEASON_CHIP_TOP: number = 12;
 
-/** One episode: its length 2 under its name, its description 8 under that, 4 deep in all. `title/Episodes.kt:229,297,312`. */
+/** One episode: its length 2 under its name, its description 8 under that, 4 deep in all. `title/Episodes.kt:223,291,306`. */
 export const EPISODE_LENGTH_TOP: number = 2;
 export const EPISODE_TEXT_TOP: number = 8;
 export const EPISODE_PAD_HIGH: number = 4;
 
-/** The season sheet's close, off the foot. `title/Episodes.kt:194`. */
+/** The season sheet's close, off the foot. `title/Episodes.kt:188`. */
 export const SEASON_CLOSE_LIFT: number = 20;
 
 // ---------------------------------------------------------------------------------------------
 // NOT MEASURED. Three numbers this surface chose, and the only three in this file.
 //
 // Each one is a substitution rather than a port: the Android surface draws its close as two lines
-// on a `Canvas` (`browse/Home.kt:340-341`, `title/Title.kt:179-180`, `title/Episodes.kt:202`), and
+// on a `Canvas` (`browse/Home.kt:340-341`, `title/Title.kt:179-180`, `title/Episodes.kt:198-199`), and
 // this surface draws the multiplication sign at a size that fills the same box, because ArkUI's
 // canvas text was already the one `ASSUMED` call in `Tiles.ets` and a glyph needs none of it. The
 // Kotlin's own numbers are the canvas box -- 20, 20 and 16 -- and a type size is not a box size,
@@ -506,7 +506,7 @@ export const SEASON_CLOSE_LIFT: number = 20;
 export const CLOSE_GLYPH_TYPE: number = 28;
 /** The title page's close glyph, in a 48 box. `title/Title.kt:179` draws a 16 canvas instead. */
 export const TITLE_CLOSE_GLYPH_TYPE: number = 20;
-/** The season sheet's close glyph, in a 64 box. `title/Episodes.kt:202` draws a 20 canvas instead. */
+/** The season sheet's close glyph, in a 64 box. `title/Episodes.kt:189,196` draws a 20 canvas instead. */
 export const SEASON_CLOSE_GLYPH_TYPE: number = 30;
 
 /** The rule under the title page's actions, 16 down from them. `title/Title.kt:606`. */

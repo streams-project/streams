@@ -18,7 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import contract.TitleDetail
+import contract.v1.TitleDetail
 import streams.ports.Seen
 import streams.ports.Shell
 import streams.shared.ref
@@ -27,7 +27,7 @@ import streams.shared.refType
 /** Titles like this one, as portrait posters to the right of its name. */
 @Composable
 fun MoreLike(shell: Shell, seen: Seen, data: TitleDetail, leave: () -> Unit) {
-    val tiles = data.moreLikeThis.orEmpty()
+    val tiles = data.moreLikeThisList
     var at by remember { mutableIntStateOf(0) }
     Box(
         Modifier.fillMaxSize().background(Color.Black).remote { word ->

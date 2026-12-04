@@ -1075,10 +1075,12 @@ mod tests {
             .expect("the set closes")
             .0;
         for kind in ROW_KINDS {
-            // The word is the one the kind goes over the wire as, which is the one the generated
-            // Kotlin names its own case by.
+            // The phone reads the schema's Java lite enum, whose cases include the enum prefix.
             let word = serde_json::to_string(&kind).expect("a kind is one word");
-            let there = format!("SectionKind.{}", word.trim_matches('"').to_uppercase());
+            let there = format!(
+                "SectionKind.SECTION_KIND_{}",
+                word.trim_matches('"').to_uppercase()
+            );
             assert!(named.contains(&there), "the phone does not draw {there}");
         }
         assert_eq!(

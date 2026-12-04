@@ -14,7 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import contract.TitleDetail
+import contract.v1.TitleDetail
 import streams.shared.Muted
 import streams.shared.ref
 import streams.shared.refType
@@ -35,15 +35,15 @@ private fun formatLength(words: Map<String, String>, minutes: Long): String {
 }
 
 internal fun facts(detail: TitleDetail, words: Map<String, String>): List<String> = buildList {
-    detail.genres?.firstOrNull()?.let(::add)
-    detail.year?.let { add(number(it)) }
-    val seasons = detail.seasons?.size ?: 0
-    val minutes = detail.runtimeMin
+    detail.genresList.firstOrNull()?.let(::add)
+    if (detail.hasYear()) add(number(detail.year.toLong()))
+    val seasons = detail.seasonsCount
+    val minutes = detail.runtimeMin.toLong()
     when {
         seasons > 0 -> add(words.counted("title.season", seasons))
-        minutes != null && minutes > 0 -> add(formatLength(words, minutes))
+        detail.hasRuntimeMin() && minutes > 0 -> add(formatLength(words, minutes))
     }
-    detail.age?.let {
+    detail.takeIf { it.hasAge() }?.age?.let {
         val translated = words["age.${it.label}"] ?: number(it.label)
         add(translated)
     }

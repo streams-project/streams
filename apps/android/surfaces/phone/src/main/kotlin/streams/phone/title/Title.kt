@@ -1,5 +1,6 @@
 package streams.phone
 
+import streams.ports.text
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -46,19 +47,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import coil3.compose.AsyncImage
-import contract.ActionCommand
+import streams.ports.ActionCommand
 import contract.Address
-import contract.CommandList
-import contract.CommandRate
-import contract.CommandRemind
-import contract.ImageRole
-import contract.Rating
-import contract.Season
-import contract.TitleDetail
-import contract.contractJson
+import streams.ports.CommandList
+import streams.ports.CommandRate
+import streams.ports.CommandRemind
+import contract.v1.ImageRole
+import contract.v1.Rating
+import contract.v1.Season
+import contract.v1.TitleDetail
 import streams.phone.reminder.ReminderScheduler
 import streams.ports.Seen
 import streams.ports.Shell
+import streams.ports.readOrNull
 import streams.shared.Accent
 import streams.shared.Art
 import streams.shared.decoration
@@ -81,21 +82,21 @@ private enum class TitleTab {
 }
 
 private fun playTitle(shell: Shell, data: TitleDetail) {
-    val isSeries = data.title.value.startsWith("tv:")
-    val path = data.title.value.replace(':', '/')
+    val isSeries = data.title.text.startsWith("tv:")
+    val path = data.title.text.replace(':', '/')
     if (!isSeries) {
         shell.go(Address.WATCH + path)
         return
     }
-    val next = data.resume?.episode
+    val next = data.takeIf { it.hasResume() }?.resume?.takeIf { it.hasEpisode() }?.episode
     if (next != null) {
         shell.go("${Address.WATCH}$path/${next.season}/${next.episode}")
         return
     }
-    val number = data.seasons?.firstOrNull()?.number ?: 1
+    val number = data.seasonsList?.firstOrNull()?.number ?: 1
     shell.ask("/v1/titles/$path/seasons/$number") { status, text ->
         val first = if (status in 200..299) {
-            contractJson.decodeFromString(Season.serializer(), text).episodes.firstOrNull()?.number ?: 1
+            readOrNull { Season.parseFrom(text) }?.episodesList?.firstOrNull()?.number ?: 1
         } else {
             1
         }
@@ -110,9 +111,10 @@ private fun playTitle(shell: Shell, data: TitleDetail) {
  */
 @Composable
 fun Title(shell: Shell, seen: Seen, tv: Boolean = false) {
-    val data = seen.detail?.takeIf { it.title == seen.route?.title } ?: return
+    val route = seen.route?.takeIf { it.hasTitle() } ?: return
+    val data = seen.detail?.takeIf { it.hasTitle() && it.title == route.title } ?: return
     val words = seen.words
-    val isSeries = data.title.value.startsWith("tv:")
+    val isSeries = data.title.text.startsWith("tv:")
 
     val context = LocalContext.current
     var selectedTab by remember(data.title) {
@@ -120,7 +122,8 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false) {
     }
     var saved by remember(data.title, data.inList) { mutableStateOf(data.inList == true) }
     var reminded by remember(data.title, data.reminderSet) { mutableStateOf(data.reminderSet == true) }
-    var rating by remember(data.title, data.rating) { mutableStateOf(data.rating) }
+    val currentRating = data.takeIf { it.hasRating() }?.rating
+    var rating by remember(data.title, currentRating) { mutableStateOf(currentRating) }
     var rateMenuOpen by remember { mutableStateOf(false) }
     var synopsisExpanded by remember { mutableStateOf(false) }
     var castExpanded by remember { mutableStateOf(false) }
@@ -198,7 +201,7 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false) {
                     .aspectRatio(16f / 9f)
                     .background(Plate),
             ) {
-                Art(wide(data.images), Modifier.fillMaxSize())
+                Art(wide(data.imagesList), Modifier.fillMaxSize())
             }
 
             // Body content with 10 dp margins
@@ -208,7 +211,7 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false) {
                     .padding(horizontal = 10.dp, vertical = 10.dp),
             ) {
                 // Title / logo
-                val logoUrl = data.images?.firstOrNull { it.role == ImageRole.LOGO }?.url
+                val logoUrl = data.imagesList?.firstOrNull { it.role == ImageRole.IMAGE_ROLE_LOGO }?.url
                 if (logoUrl != null) {
                     AsyncImage(
                         model = logoUrl,
@@ -241,7 +244,7 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    data.year?.let { y ->
+                    data.takeIf { it.hasYear() }?.year?.let { y ->
                         Text(
                             text = number(y),
                             color = Muted,
@@ -249,7 +252,7 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false) {
                         )
                     }
 
-                    data.age?.label?.let { age ->
+                    data.takeIf { it.hasAge() }?.age?.label?.let { age ->
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(Corner.FIELD.dp))
@@ -265,8 +268,8 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false) {
                         }
                     }
 
-                    val seasonsCount = data.seasons?.size ?: 0
-                    val minutes = data.runtimeMin
+                    val seasonsCount = data.seasonsList?.size ?: 0
+                    val minutes = data.takeIf { it.hasRuntimeMin() }?.runtimeMin
                     val lengthStr = when {
                         seasonsCount > 0 -> words.counted("title.season", seasonsCount)
                         minutes != null && minutes >= 60 ->
@@ -297,9 +300,9 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false) {
                     }
                 }
 
-                val availableFrom = data.availableFrom
+                val availableFrom = data.takeIf { it.hasAvailableFrom() }?.availableFrom
                 if (availableFrom != null) {
-                    val availableDate = availableFrom.value
+                    val availableDate = availableFrom.text
                     val comingLabel = words["gate.coming"]?.replace("{date}", availableDate)
                         ?: "Coming on $availableDate"
                     Text(
@@ -413,7 +416,7 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false) {
                 }
 
                 // Cast / director line: muted color with "more" expandable
-                val genres = data.genres.orEmpty()
+                val genres = data.genresList.orEmpty()
                 if (genres.isNotEmpty()) {
                     val displayGenres = if (castExpanded) genres else genres.take(3)
                     Row(
@@ -499,9 +502,9 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false) {
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             val rateIcon = when (rating) {
-                                Rating.DOWN -> R.drawable.icon_thumb_down_filled
-                                Rating.UP -> R.drawable.icon_thumb_up_filled
-                                Rating.LOVE -> R.drawable.icon_love_filled
+                                Rating.RATING_DOWN -> R.drawable.icon_thumb_down_filled
+                                Rating.RATING_UP -> R.drawable.icon_thumb_up_filled
+                                Rating.RATING_LOVE -> R.drawable.icon_love_filled
                                 else -> R.drawable.icon_thumb_up
                             }
                             Icon(
@@ -534,37 +537,37 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false) {
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     IconButton(onClick = {
-                                        val next = if (rating == Rating.DOWN) null else Rating.DOWN
+                                        val next = if (rating == Rating.RATING_DOWN) null else Rating.RATING_DOWN
                                         rating = next
                                         shell.act(ActionCommand(CommandRate(rating = next, title = data.title)))
                                         rateMenuOpen = false
                                     }) {
                                         Icon(
-                                            painterResource(if (rating == Rating.DOWN) R.drawable.icon_thumb_down_filled else R.drawable.icon_thumb_down),
+                                            painterResource(if (rating == Rating.RATING_DOWN) R.drawable.icon_thumb_down_filled else R.drawable.icon_thumb_down),
                                             words["player.down"].orEmpty().ifEmpty { null },
                                             tint = Color.White,
                                         )
                                     }
                                     IconButton(onClick = {
-                                        val next = if (rating == Rating.UP) null else Rating.UP
+                                        val next = if (rating == Rating.RATING_UP) null else Rating.RATING_UP
                                         rating = next
                                         shell.act(ActionCommand(CommandRate(rating = next, title = data.title)))
                                         rateMenuOpen = false
                                     }) {
                                         Icon(
-                                            painterResource(if (rating == Rating.UP) R.drawable.icon_thumb_up_filled else R.drawable.icon_thumb_up),
+                                            painterResource(if (rating == Rating.RATING_UP) R.drawable.icon_thumb_up_filled else R.drawable.icon_thumb_up),
                                             words["player.up"].orEmpty().ifEmpty { null },
                                             tint = Color.White,
                                         )
                                     }
                                     IconButton(onClick = {
-                                        val next = if (rating == Rating.LOVE) null else Rating.LOVE
+                                        val next = if (rating == Rating.RATING_LOVE) null else Rating.RATING_LOVE
                                         rating = next
                                         shell.act(ActionCommand(CommandRate(rating = next, title = data.title)))
                                         rateMenuOpen = false
                                     }) {
                                         Icon(
-                                            painterResource(if (rating == Rating.LOVE) R.drawable.icon_love_filled else R.drawable.icon_love),
+                                            painterResource(if (rating == Rating.RATING_LOVE) R.drawable.icon_love_filled else R.drawable.icon_love),
                                             words["player.love"].orEmpty().ifEmpty { null },
                                             tint = Color.White,
                                         )

@@ -28,7 +28,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import contract.Profile
+import contract.v1.Profile
 import streams.ports.Seen
 import streams.shared.Corner
 import streams.shared.Face

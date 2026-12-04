@@ -3,7 +3,6 @@ import org.gradle.api.tasks.Exec
 
 plugins {
     id("com.android.library")
-    id("org.jetbrains.kotlin.plugin.serialization")
 }
 
 val repoRoot: File = rootDir.resolve("../..").canonicalFile
@@ -44,7 +43,11 @@ val buildCores = cores.values.map { target ->
     tasks.register<Exec>("buildCore-$target") {
         workingDir = repoRoot
         environment("CARGO_TARGET_DIR", coreFolder.path)
-        commandLine("cargo", "build", "--locked", "--profile", "native", "-p", "bridge-c", "--target", target)
+        // `proto`: the host opens a protobuf handle (`core_open_proto`, decision 82).
+        commandLine(
+            "cargo", "build", "--locked", "--profile", "native", "-p", "bridge-c", "--features", "proto",
+            "--target", target,
+        )
         outputs.file(coreFolder.resolve("$target/native/libbridge_c.a"))
         // Cargo knows what the core is made of, so it decides whether anything changed.
         outputs.upToDateWhen { false }

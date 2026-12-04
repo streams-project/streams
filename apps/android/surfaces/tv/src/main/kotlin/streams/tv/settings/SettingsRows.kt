@@ -18,9 +18,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import contract.Account
-import contract.DeviceSession
-import contract.Language
+import contract.v1.Account
+import contract.v1.DeviceSession
+import contract.v1.Language
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -147,7 +147,7 @@ fun buildSettingsRows(
         SettingsSection.DEVICES -> {
             val deviceRows = devices.map { device ->
                 val tag = if (device.current) " · ${words.say("settings.device_current")}" else ""
-                val label = "${device.name} (${device.`class`.value})$tag"
+                val label = "${device.name} (${device.class_.name.removePrefix("DEVICE_CLASS_").lowercase(java.util.Locale.ROOT)})$tag"
                 val seenText = formatSeenMs(device.lastSeenMs)
                 val act = if (device.current) null else AskRemoveDevice(device.id, device.name)
                 SettingsRow(label, seenText, act)

@@ -109,9 +109,9 @@ class HomeReachTest {
     @Test
     fun `a reader reaches a row's name and its tiles`() {
         val reading = readingOnHome()
-        val row = homeScreen.sections[1]
+        val row = homeScreen.sectionsList[1]
         val rowName = reading.firstWith(row.title.orEmpty())
-        val tile = reading.firstWith(row.tiles.orEmpty().first().name)
+        val tile = reading.firstWith(row.tilesList.first().name)
         assertTrue("the row header is never reached: ${reading.words()}", rowName >= 0)
         assertTrue("the first tile of the first row is never reached: ${reading.words()}", tile >= 0)
     }

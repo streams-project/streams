@@ -8,7 +8,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import contract.Form
+import contract.v1.Form
 import streams.adapters.FileStore
 import streams.adapters.HttpNetwork
 import streams.adapters.CoilPictures
@@ -36,7 +36,7 @@ class Main : ComponentActivity() {
             reel = Media3Reel(),
             pictures = CoilPictures(this),
             deviceClass = ThisDevice.deviceClass(this),
-            form = if (tv) Form.TV else Form.PHONE,
+            form = if (tv) Form.FORM_TV else Form.FORM_PHONE,
             version = "0.1.0",
             server = BuildConfig.SERVER,
         )

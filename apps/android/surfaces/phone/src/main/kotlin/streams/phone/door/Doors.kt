@@ -35,10 +35,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import contract.ActionDeviceSignIn
-import contract.ActionSignIn
+import streams.ports.ActionDeviceSignIn
+import streams.ports.ActionSignIn
 import contract.Address
-import contract.DeviceSignInState
+import contract.v1.DeviceSignInState
 import streams.ports.Seen
 import streams.ports.Shell
 import streams.shared.Join
@@ -142,10 +142,10 @@ fun Code(shell: Shell, seen: Seen) {
         Spacer(Modifier.height(24.dp))
         val device = seen.device
         when {
-            device?.state == DeviceSignInState.OFF -> {
+            device?.state == DeviceSignInState.DEVICE_SIGN_IN_STATE_OFF -> {
                 Text(words["signin.off"].orEmpty(), color = Muted, fontSize = 24.sp)
             }
-            device?.userCode == null -> {
+            device == null || !device.hasUserCode() -> {
                 Text(words["signin.getting"].orEmpty(), color = Muted, fontSize = 24.sp)
             }
             else -> {

@@ -1,5 +1,7 @@
 package streams.phone.profiles
 
+import contract.v1.TitleKind
+import streams.ports.text
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -26,12 +28,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
-import contract.GateLine
-import contract.GateLineKind
-import contract.GateTitle
-import contract.Image
-import contract.ImageRole
-import contract.Tile
+import contract.v1.GateLine
+import contract.v1.GateLineKind
+import contract.v1.GateTitle
+import contract.v1.ImageRole
+import contract.v1.Tile
 import streams.ports.Seen
 import streams.shared.fill
 import streams.shared.number
@@ -43,13 +44,13 @@ import java.util.Locale
 
 fun gateArtUrl(tile: Tile?): String? {
     if (tile == null) return null
-    return tile.images?.firstOrNull { it.role == ImageRole.ART }?.url
-        ?: tall(tile.images)
-        ?: wide(tile.images)
+    return tile.imagesList?.firstOrNull { it.role == ImageRole.IMAGE_ROLE_ART }?.url
+        ?: tall(tile.imagesList)
+        ?: wide(tile.imagesList)
 }
 
 fun gateLogoUrl(tile: Tile?): String? {
-    return tile?.images?.firstOrNull { it.role == ImageRole.LOGO }?.url
+    return tile?.imagesList?.firstOrNull { it.role == ImageRole.IMAGE_ROLE_LOGO }?.url
 }
 
 fun formatGateDate(dateStr: String?, lang: String): String {
@@ -67,22 +68,23 @@ fun makeGateLine(line: GateLine?, seen: Seen): String? {
     if (line == null) return null
     val words = seen.words
     return when (line.kind) {
-        GateLineKind.COMING -> {
-            val day = line.date?.value ?: return null
+        GateLineKind.GATE_LINE_KIND_COMING -> {
+            val day = line.takeIf { it.hasDate() }?.date?.text ?: return null
             val dateText = formatGateDate(day, seen.language.ifEmpty { "en" })
             val pattern = words["gate.coming"] ?: "Coming on {date}"
             pattern.fill("date", dateText)
         }
-        GateLineKind.SEASONS_COMING -> {
-            val day = line.date?.value ?: return null
+        GateLineKind.GATE_LINE_KIND_SEASONS_COMING -> {
+            val day = line.takeIf { it.hasDate() }?.date?.text ?: return null
             val dateText = formatGateDate(day, seen.language.ifEmpty { "en" })
             val pattern = words["gate.seasons_coming"] ?: "Seasons coming on {date}"
             pattern.fill("date", dateText)
         }
-        GateLineKind.RANKED -> {
-            val rank = line.rank ?: return null
+        GateLineKind.GATE_LINE_KIND_RANKED -> {
+            if (!line.hasRank()) return null
+            val rank = line.rank
             val rankStr = number(rank)
-            val isTV = line.media?.value == "tv"
+            val isTV = line.media == TitleKind.TITLE_KIND_TV
             val key = if (isTV) "gate.ranked.series" else "gate.ranked.films"
             val defaultText = if (isTV) "No. {rank} in Series Today" else "No. {rank} in Films Today"
             val pattern = words[key] ?: defaultText

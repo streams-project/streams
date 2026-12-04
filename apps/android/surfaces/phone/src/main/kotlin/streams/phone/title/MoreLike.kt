@@ -16,7 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
-import contract.TitleDetail
+import contract.v1.TitleDetail
 import streams.ports.Seen
 import streams.ports.Shell
 import streams.shared.Art
@@ -31,7 +31,7 @@ import streams.shared.titleAddress
  */
 @Composable
 fun MoreLike(shell: Shell, seen: Seen, data: TitleDetail) {
-    val tiles = data.moreLikeThis.orEmpty()
+    val tiles = data.moreLikeThisList.orEmpty()
     val chunked = tiles.chunked(3)
 
     Column(
@@ -58,7 +58,7 @@ fun MoreLike(shell: Shell, seen: Seen, data: TitleDetail) {
                             // A poster and nothing else, as in a row: the title's name is the tile.
                             .says(tile.name),
                     ) {
-                        Art(tall(tile.images), Modifier.fillMaxSize())
+                        Art(tall(tile.imagesList), Modifier.fillMaxSize())
                     }
                 }
                 repeat(3 - rowTiles.size) {

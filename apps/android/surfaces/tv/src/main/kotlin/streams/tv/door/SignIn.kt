@@ -30,9 +30,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
-import contract.ActionDeviceSignIn
-import contract.ActionSignIn
-import contract.DeviceSignInState
+import streams.ports.ActionDeviceSignIn
+import streams.ports.ActionSignIn
+import contract.v1.DeviceSignInState
 import streams.ports.Seen
 import streams.ports.Shell
 import streams.shared.Accent
@@ -95,7 +95,7 @@ private fun UsePhone(seen: Seen) {
         fontSize = 32.refType,
         lineHeight = 42.refType,
     )
-    device?.verificationUriComplete?.let { QrCode(it, Modifier.offset(240.ref, 410.ref).size(440.ref)) }
+    device?.takeIf { it.hasVerificationUriComplete() }?.verificationUriComplete?.let { QrCode(it, Modifier.offset(240.ref, 410.ref).size(440.ref)) }
     Step(2, 1030)
     Text(
         words.say("signin.step2"),
@@ -105,14 +105,14 @@ private fun UsePhone(seen: Seen) {
     )
     Text(
         when {
-            device?.state == DeviceSignInState.OFF -> words.say("signin.off")
-            device?.userCode != null -> device.userCode.orEmpty()
+            device?.state == DeviceSignInState.DEVICE_SIGN_IN_STATE_OFF -> words.say("signin.off")
+            device?.hasUserCode() == true -> device.userCode.orEmpty()
             else -> words.say("signin.getting")
         },
         Modifier.offset(1100.ref, 410.ref).width(760.ref),
-        fontSize = if (device?.userCode != null) 88.refType else 36.refType,
+        fontSize = if (device?.hasUserCode() == true) 88.refType else 36.refType,
         fontWeight = FontWeight.ExtraBold,
-        letterSpacing = if (device?.userCode != null) 3.sp else 0.sp,
+        letterSpacing = if (device?.hasUserCode() == true) 3.sp else 0.sp,
     )
 }
 

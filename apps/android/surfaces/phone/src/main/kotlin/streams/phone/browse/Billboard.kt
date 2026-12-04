@@ -42,8 +42,8 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import coil3.toBitmap
-import contract.ImageRole
-import contract.Tile
+import contract.v1.ImageRole
+import contract.v1.Tile
 import streams.shared.Corner
 import streams.shared.R
 import streams.shared.says
@@ -123,7 +123,7 @@ fun Billboard(
                 // two buttons inside it are reached separately with their own words.
                 .says(tile.name),
         ) {
-            val picture = tall(tile.images)
+            val picture = tall(tile.imagesList)
             if (picture != null) {
                 AsyncImage(
                     ImageRequest.Builder(context).data(picture).allowHardware(false).build(),
@@ -141,7 +141,7 @@ fun Billboard(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                val logo = tile.images?.firstOrNull { it.role == ImageRole.LOGO }?.url
+                val logo = tile.imagesList?.firstOrNull { it.role == ImageRole.IMAGE_ROLE_LOGO }?.url
                 if (logo != null) {
                     AsyncImage(
                         logo,
@@ -185,7 +185,7 @@ private fun Tags(tile: Tile, words: Map<String, String>) {
     Text(
         buildAnnotatedString {
             withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = Color.White)) { append(kind) }
-            tile.tags.orEmpty().take(4).forEach { append("  •  "); append(it) }
+            tile.tagsList.orEmpty().take(4).forEach { append("  •  "); append(it) }
         },
         modifier = Modifier.padding(horizontal = 8.dp),
         color = TagInk,

@@ -12,27 +12,28 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import contract.Badge
-import contract.BadgeKind
-import contract.Tile
+import contract.v1.Badge
+import contract.v1.BadgeKind
+import contract.v1.Tile
 import streams.shared.ref
 import streams.shared.refType
 
 internal var keptWords: Map<String, String> = emptyMap()
 
 internal fun badgeLabel(badge: Badge, words: Map<String, String>): String = when (badge.kind) {
-    BadgeKind.NEW -> words["badge.new"].orEmpty()
-    BadgeKind.RANKED -> {
-        val rank = badge.rank ?: return ""
+    BadgeKind.BADGE_KIND_NEW -> words["badge.new"].orEmpty()
+    BadgeKind.BADGE_KIND_RANKED -> {
+        if (!badge.hasRank()) return ""
+        val rank = badge.rank
         words["badge.ranked"].orEmpty().fill("rank", rank)
     }
     else -> ""
 }
 
-/** Draws `Tile.badges` (`BadgeKind.NEW`, `BadgeKind.RANKED`) as small pills inside the tile at bottom left. */
+/** Draws `Tile.badgesList` (`BadgeKind.BADGE_KIND_NEW`, `BadgeKind.BADGE_KIND_RANKED`) as small pills inside the tile at bottom left. */
 @Composable
 fun TileBadges(tile: Tile, modifier: Modifier = Modifier, words: Map<String, String> = keptWords) {
-    val badges = tile.badges.orEmpty()
+    val badges = tile.badgesList
     if (badges.isEmpty()) return
     val shape = shapeOf(Round.chip)
     Row(

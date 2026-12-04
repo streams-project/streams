@@ -19,7 +19,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
-import contract.Tile
+import contract.v1.Tile
 import streams.shared.Raised
 import streams.shared.ref
 
@@ -60,7 +60,7 @@ fun PosterGrid(tiles: List<Tile>, focus: Int, left: Int, top: Int) {
                         .background(Raised)
                         .says(tile.name, index == focus),
                 ) {
-                    Art(tall(tile.images), Modifier.fillMaxSize())
+                    Art(tall(tile.imagesList), Modifier.fillMaxSize())
                     TileBadges(tile, Modifier.align(Alignment.BottomStart).padding(12.ref))
                     if (index == focus) Box(Modifier.fillMaxSize().border(4.ref, Color.White, shape))
                 }

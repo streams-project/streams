@@ -1,25 +1,11 @@
 package streams.tv.reminder;
 
-import contract.Contract;
-import java.util.List;
+import com.google.protobuf.InvalidProtocolBufferException;
+import contract.v1.TitleDetail;
+import streams.ports.WireKt;
+import streams.shared.ArtKt;
 
-/**
- * One title that has not arrived yet, and whether this viewer asked to be told when it does.
- *
- * <p>Read straight out of {@code GET /v1/titles/{key}}'s {@code TitleDetail} by {@link
- * #read(String)}. Java can name the contract since note 240, so this screen has no Kotlin seam
- * either; what it still asks a host for is the shell, because {@code Shell.act} takes
- * {@code contract.Action} -- the <em>Kotlin</em> arm of the generated types, a different class from
- * {@code contract.Contract.Action} and with no cast between them. That one call is the seam, and it
- * is {@code ReminderView.Asked}.
- *
- * <h2>Why a reminder is a screen here and a button on the phone</h2>
- * The phone puts Remind Me on the title page ({@code phone/title/Title.kt:312-349}). The television
- * cannot: the title page is Compose and belongs to another hand this week, and a remote has no
- * thumb to reach a button with. A screen of its own is also the television's own grammar for a
- * question with two answers -- {@code settings/Settings.kt:245-248} is the same two line panel --
- * and it is reachable by an address, so the title page gains it with one line when it is ready.
- */
+/** The title and its release date as displayed by the reminder screen. */
 public final class Coming {
     /** Nothing known yet: what the screen draws before its answer. */
     public static final Coming NOTHING = new Coming("", "", "", "", false);
@@ -71,53 +57,29 @@ public final class Coming {
      * gives: this screen is already the one that says it knows nothing, and a parse failure that
      * threw would leave a television with a dead screen and no way back.
      */
-    public static Coming read(String body) {
-        if (body == null || body.isEmpty()) {
+    public static Coming read(byte[] body) {
+        if (body == null || body.length == 0) {
             return NOTHING;
         }
-        Contract.TitleDetail detail;
+        TitleDetail detail;
         try {
-            detail = Contract.TitleDetail.read(Contract.Json.parse(body));
-        } catch (RuntimeException broken) {
+            detail = TitleDetail.parseFrom(body);
+        } catch (InvalidProtocolBufferException broken) {
+            return NOTHING;
+        }
+        return from(detail, detail.getReminderSet());
+    }
+
+    /** The reminder for a title the caller already loaded. */
+    public static Coming from(TitleDetail detail, boolean set) {
+        if (!detail.hasTitle() || !detail.hasName()) {
             return NOTHING;
         }
         return new Coming(
-                detail.getTitle().value(),
+                WireKt.getText(detail.getTitle()),
                 detail.getName(),
-                poster(detail.getImagesList()),
-                detail.hasAvailableFrom() ? detail.getAvailableFrom().value() : "",
-                detail.hasReminderSet() && detail.getReminderSet());
-    }
-
-    /**
-     * The picture for a tall place: {@code shared/Art.kt:22}'s {@code tall}, poster first and the
-     * wide pictures behind it.
-     *
-     * Written out rather than called for the reason {@code Notices.still} gives: {@code tall} takes
-     * the Kotlin arm's {@code List<contract.Image>} and this is the Java arm's. The order is held
-     * against the Kotlin by {@code ComingTest}.
-     */
-    static String poster(List<Contract.Image> images) {
-        String found = roled(images, Contract.ImageRole.POSTER);
-        if (found.isEmpty()) {
-            found = roled(images, Contract.ImageRole.BACKDROP);
-        }
-        if (found.isEmpty()) {
-            found = roled(images, Contract.ImageRole.STILL);
-        }
-        return found;
-    }
-
-    private static String roled(List<Contract.Image> images, Contract.ImageRole role) {
-        if (images == null) {
-            return "";
-        }
-        for (int at = 0; at < images.size(); at++) {
-            Contract.Image image = images.get(at);
-            if (role.equals(image.getRole())) {
-                return image.getUrl() == null ? "" : image.getUrl();
-            }
-        }
-        return "";
+                ArtKt.tall(detail.getImagesList()),
+                detail.hasAvailableFrom() ? WireKt.getText(detail.getAvailableFrom()) : "",
+                set);
     }
 }

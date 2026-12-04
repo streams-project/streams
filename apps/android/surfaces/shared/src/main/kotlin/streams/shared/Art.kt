@@ -8,18 +8,18 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import coil3.compose.AsyncImage
-import contract.Image
-import contract.ImageRole
+import contract.v1.Image
+import contract.v1.ImageRole
 
 private fun find(images: List<Image>?, role: ImageRole): String? =
     images?.firstOrNull { it.role == role }?.url
 
 /** The picture for a wide place. */
 fun wide(images: List<Image>?): String? =
-    find(images, ImageRole.BACKDROP) ?: find(images, ImageRole.STILL) ?: find(images, ImageRole.POSTER)
+    find(images, ImageRole.IMAGE_ROLE_BACKDROP) ?: find(images, ImageRole.IMAGE_ROLE_STILL) ?: find(images, ImageRole.IMAGE_ROLE_POSTER)
 
 /** The picture for a tall place. */
-fun tall(images: List<Image>?): String? = find(images, ImageRole.POSTER) ?: wide(images)
+fun tall(images: List<Image>?): String? = find(images, ImageRole.IMAGE_ROLE_POSTER) ?: wide(images)
 
 /**
  * A picture filling its box.

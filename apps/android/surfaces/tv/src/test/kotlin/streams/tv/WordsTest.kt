@@ -1,8 +1,6 @@
 package streams.tv
 
 import java.io.File
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -41,7 +39,7 @@ class WordsTest {
     @Test
     fun `every word the television asks for is in the strings file`() {
         val root = repoRoot()
-        val book = Json.parseToJsonElement(File(root, "strings/en.json").readText()).jsonObject
+        val book = readWords(File(root, "strings/en.json"))
         val asked = sortedSetOf<String>()
         val missing = sortedSetOf<String>()
         File(root, MAIN).walkTopDown()
@@ -77,7 +75,7 @@ class WordsTest {
         val books = File(root, "strings").listFiles()
             .orEmpty()
             .filter { it.extension == "json" }
-            .associate { it.nameWithoutExtension to Json.parseToJsonElement(it.readText()).jsonObject }
+            .associate { it.nameWithoutExtension to readWords(it) }
         assertTrue("there have to be eighteen language files, found ${books.size}", books.size == 18)
         val english = books.getValue("en")
         val asked = sortedSetOf<String>()

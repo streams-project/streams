@@ -1,5 +1,6 @@
 package streams.phone
 
+import streams.ports.text
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,12 +40,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import contract.Address
-import contract.Image
-import contract.ImageRole
-import contract.Section
-import contract.SectionKind
-import contract.Tile
-import contract.TitleKey
+import contract.v1.Image
+import contract.v1.ImageRole
+import contract.v1.Section
+import contract.v1.SectionKind
+import contract.v1.Tile
+import contract.v1.TitleKey
 import streams.ports.Seen
 import streams.ports.Shell
 import streams.shared.Back
@@ -57,18 +58,18 @@ fun Modifier.focusRing(changed: (Boolean) -> Unit): Modifier = onFocusChanged { 
 
 fun picture(images: List<Image>?): String? {
     val list = images.orEmpty()
-    return listOf(ImageRole.BACKDROP, ImageRole.STILL, ImageRole.POSTER)
+    return listOf(ImageRole.IMAGE_ROLE_BACKDROP, ImageRole.IMAGE_ROLE_STILL, ImageRole.IMAGE_ROLE_POSTER)
         .firstNotNullOfOrNull { role -> list.firstOrNull { it.role == role } }?.url
 }
 
-fun titleAddress(key: TitleKey): String = Address.TITLE + key.value.replace(':', '-')
+fun titleAddress(key: TitleKey): String = Address.TITLE + key.text.replace(':', '-')
 
 @Composable
 fun Browse(shell: Shell, seen: Seen, tv: Boolean) {
-    val sections = seen.screen?.sections.orEmpty()
-    val lead = sections.firstOrNull { it.kind == SectionKind.HERO }?.tiles?.firstOrNull()
-        ?: sections.firstOrNull { !it.tiles.isNullOrEmpty() }?.tiles?.firstOrNull()
-    val rows = sections.filter { it.kind != SectionKind.HERO && !it.tiles.isNullOrEmpty() }
+    val sections = seen.screen?.sectionsList.orEmpty()
+    val lead = sections.firstOrNull { it.kind == SectionKind.SECTION_KIND_HERO }?.tilesList?.firstOrNull()
+        ?: sections.firstOrNull { !it.tilesList.isNullOrEmpty() }?.tilesList?.firstOrNull()
+    val rows = sections.filter { it.kind != SectionKind.SECTION_KIND_HERO && !it.tilesList.isNullOrEmpty() }
     var focused by remember { mutableStateOf<Tile?>(null) }
     val shown = focused ?: lead
     LazyColumn(Modifier.fillMaxSize()) {
@@ -85,7 +86,7 @@ private fun Hero(shell: Shell, tile: Tile?, tv: Boolean) {
     Box(Modifier.fillMaxWidth().height(if (tv) 340.dp else 420.dp)) {
         // The name and the tags are drawn over this picture as words, so it is decoration.
         AsyncImage(
-            model = picture(tile.images),
+            model = picture(tile.imagesList),
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
@@ -94,7 +95,7 @@ private fun Hero(shell: Shell, tile: Tile?, tv: Boolean) {
         Column(Modifier.align(Alignment.BottomStart).padding(if (tv) 48.dp else 20.dp)) {
             Text(tile.name, fontSize = if (tv) 44.sp else 32.sp, fontWeight = FontWeight.Black)
             Spacer(Modifier.height(4.dp))
-            Text(tile.tags.orEmpty().joinToString(" · "), color = Muted)
+            Text(tile.tagsList.orEmpty().joinToString(" · "), color = Muted)
             Spacer(Modifier.height(12.dp))
             Button({ shell.go(titleAddress(tile.title)) }, Modifier.focusRequester(first)) { Text("More info") }
         }
@@ -116,7 +117,7 @@ private fun RowOf(shell: Shell, section: Section, tv: Boolean, onFocus: (Tile) -
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = if (tv) 48.dp else 20.dp),
         ) {
-            items(section.tiles.orEmpty(), key = { it.title.value }) { tile ->
+            items(section.tilesList.orEmpty(), key = { it.title.text }) { tile ->
                 Card(tile, if (tv) 220 else 150, { onFocus(tile) }) { shell.go(titleAddress(tile.title)) }
             }
         }
@@ -126,7 +127,7 @@ private fun RowOf(shell: Shell, section: Section, tv: Boolean, onFocus: (Tile) -
 @Composable
 private fun Card(tile: Tile, width: Int, focused: () -> Unit, open: () -> Unit) {
     var on by remember { mutableStateOf(false) }
-    val url = picture(tile.images)
+    val url = picture(tile.imagesList)
     Box(
         Modifier
             .width(width.dp)

@@ -25,9 +25,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import contract.ActionStop
-import contract.Target
+import streams.ports.ActionStop
+import contract.v1.Target
 import streams.ports.Shell
+import streams.ports.text
 import streams.shared.Brand
 import streams.shared.BrandFont
 
@@ -63,8 +64,8 @@ fun Television(shell: Shell) {
                         TextStyle(textDirection = if (seen.rtl) TextDirection.Rtl else TextDirection.Ltr),
                     ),
                 ) {
-                if (target != null && target != Target.WAIT && target != Target.PROFILES && target != Target.START &&
-                    target != Target.SIGN_IN
+                if (target != null && target != Target.TARGET_WAIT && target != Target.TARGET_PROFILES && target != Target.TARGET_START &&
+                    target != Target.TARGET_SIGN_IN
                 ) {
                     inside = true
                 }
@@ -75,30 +76,30 @@ fun Television(shell: Shell) {
                     // is what it used to do never: on 2026-11-13 a signed-in television whose
                     // server had gone drew 9 nodes, 0 focusable and 0 words, for as long as anyone
                     // looked at it (notes/239). `Reaching` is `Waiting` plus an end to the wait.
-                    target == null || target == Target.WAIT -> Reaching(shell, seen)
-                    target == Target.START -> Door(shell, seen, opening)
-                    target == Target.SIGN_IN -> SignIn(shell, seen)
-                    target == Target.PROFILES -> Profiles(shell, seen, inside)
-                    target == Target.TITLE -> TitlePage(shell, seen)
-                    target == Target.WATCH -> Watch(shell, seen)
-                    target == Target.NOT_FOUND -> NotFoundProblem(shell, seen)
-                    target == Target.UPGRADE -> UpgradeProblem(seen)
-                    target == Target.SCREEN && seen.route?.screen?.value == "search" -> Search(shell, seen, search)
-                    target == Target.SCREEN && seen.route?.screen?.value == "help" -> GetHelp(shell, seen)
-                    target == Target.SCREEN && seen.route?.screen?.value == "settings" -> Settings(shell, seen)
+                    target == null || target == Target.TARGET_WAIT -> Reaching(shell, seen)
+                    target == Target.TARGET_START -> Door(shell, seen, opening)
+                    target == Target.TARGET_SIGN_IN -> SignIn(shell, seen)
+                    target == Target.TARGET_PROFILES -> Profiles(shell, seen, inside)
+                    target == Target.TARGET_TITLE -> TitlePage(shell, seen)
+                    target == Target.TARGET_WATCH -> Watch(shell, seen)
+                    target == Target.TARGET_NOT_FOUND -> NotFoundProblem(shell, seen)
+                    target == Target.TARGET_UPGRADE -> UpgradeProblem(seen)
+                    target == Target.TARGET_SCREEN && seen.route?.screen?.text == "search" -> Search(shell, seen, search)
+                    target == Target.TARGET_SCREEN && seen.route?.screen?.text == "help" -> GetHelp(shell, seen)
+                    target == Target.TARGET_SCREEN && seen.route?.screen?.text == "settings" -> Settings(shell, seen)
                     // The notifications feed. Reached from the bell at the end of the bar
                     // (`browse/BarView.java`), and nowhere else on this surface. Before the
-                    // `Target.SCREEN` branch below, which would draw it as a page of rows: the
+                    // `Target.TARGET_SCREEN` branch below, which would draw it as a page of rows: the
                     // server sends no rows for this screen, so what the viewer would get is the
                     // empty-page word with a bar over it and no feed at all.
-                    target == Target.SCREEN && seen.route?.screen?.value == "notifications" ->
+                    target == Target.TARGET_SCREEN && seen.route?.screen?.text == "notifications" ->
                         NoticesPage(shell, seen)
-                    target == Target.HOME || target == Target.KIDS_HOME || target == Target.SCREEN ->
+                    target == Target.TARGET_HOME || target == Target.TARGET_KIDS_HOME || target == Target.TARGET_SCREEN ->
                         BrowseOrProblem(shell, seen)
                     else -> Text("", Modifier.align(Alignment.Center))
                 }
-                if (target == Target.TITLE) BackHandler { shell.back() }
-                if (target == Target.WATCH) {
+                if (target == Target.TARGET_TITLE) BackHandler { shell.back() }
+                if (target == Target.TARGET_WATCH) {
                     BackHandler {
                         shell.act(ActionStop)
                         shell.back()

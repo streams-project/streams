@@ -29,18 +29,18 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import coil3.compose.AsyncImage
-import contract.ActionCommand
+import streams.ports.ActionCommand
 import contract.Address
-import contract.CommandList
-import contract.CommandRate
-import contract.ImageRole
-import contract.Rating
-import contract.Season
-import contract.TitleDetail
-import contract.contractJson
+import streams.ports.CommandList
+import streams.ports.CommandRate
+import contract.v1.ImageRole
+import contract.v1.Rating
+import contract.v1.Season
+import contract.v1.TitleDetail
 import kotlinx.coroutines.launch
 import streams.ports.Seen
 import streams.ports.Shell
+import streams.ports.text
 import streams.shared.Back
 import streams.shared.R
 import streams.shared.ref
@@ -53,9 +53,9 @@ private enum class Part { REACTIONS, MENU }
 private enum class Page { TITLE, EPISODES, MORE, REMIND }
 private enum class Row { PLAY, EPISODES, MORE, LIST, REMIND }
 
-private fun TitleDetail.isSeries() = title.value.startsWith("tv:")
+private fun TitleDetail.isSeries() = title.text.startsWith("tv:")
 
-private fun TitleDetail.path() = title.value.replace(':', '/')
+private fun TitleDetail.path() = title.text.replace(':', '/')
 
 /**
  * The artwork and its shades, behind a title's pages. Decoration: the title is named, described and
@@ -63,7 +63,7 @@ private fun TitleDetail.path() = title.value.replace(':', '/')
  */
 @Composable
 fun TitleBackdrop(data: TitleDetail) {
-    Art(wide(data.images), Modifier.fillMaxSize().decoration())
+    Art(wide(data.imagesList), Modifier.fillMaxSize().decoration())
     Box(Modifier.fillMaxSize().background(fromStart(*Side)).decoration())
     Box(Modifier.fillMaxSize().background(Foot).decoration())
 }
@@ -71,8 +71,8 @@ fun TitleBackdrop(data: TitleDetail) {
 /** One title: its facts, three ratings, and a menu of what to do next. */
 /** The first line of the page says what pressing it will do. */
 private fun playWord(data: TitleDetail, words: Map<String, String>): String {
-    val resume = data.resume
-    val episode = resume?.episode
+    val resume = data.resume.takeIf { data.hasResume() }
+    val episode = resume?.takeIf { it.hasEpisode() }?.episode
     val word = when {
         !data.isSeries() && resume != null -> words["title.resume"]
         !data.isSeries() -> words["common.play"]
@@ -113,15 +113,15 @@ private fun Summary(
     val words = seen.words
     val rows = buildList {
         add(Row.PLAY)
-        if (!data.seasons.isNullOrEmpty()) add(Row.EPISODES)
-        if (!data.moreLikeThis.isNullOrEmpty()) add(Row.MORE)
+        if (!data.seasonsList.isNullOrEmpty()) add(Row.EPISODES)
+        if (!data.moreLikeThisList.isNullOrEmpty()) add(Row.MORE)
         add(Row.LIST)
         // A title that has not arrived yet can be asked about. `available_from` is the server's own
         // answer to "is it here", and it is the condition the phone's button hangs on
         // (`phone/title/Title.kt:300-301`) and the one `reminder/Coming.known()` states. Last in
         // the menu because Play is first on every title page and this line is about a day that has
         // not come.
-        if (data.availableFrom != null) add(Row.REMIND)
+        if (data.hasAvailableFrom()) add(Row.REMIND)
     }
     var part by remember { mutableStateOf(Part.MENU) }
     // The line the remote is on, kept across a fresh answer for the same title and read inside the
@@ -130,14 +130,15 @@ private fun Summary(
     // No reachable state needs this today, and it is here as a bound and not as a fix. A shorter
     // menu for the title already showing would do it -- the server dropping `more_like_this` while
     // the viewer sits on My List -- but nothing delivers one: `seen.detail` is written only by
-    // `keep()`, for an answer marked `BodyTarget.SCREEN`, which for a title comes only from `go()`
+    // `keep()`, for an answer marked `BodyTarget.BODY_TARGET_SCREEN`, which for a title comes only from `go()`
     // on `Target::Title`, which returns early when the route has not changed; and the one
     // `shell.go` to a title while this page is composed is `MoreLike.kt`, whose grid never holds
     // the title it is drawn on. The line is not moved by the clamp, only read through it, for the
     // reason `RowMemory.columnOf` gives: a bounds answer is not a focus answer.
     val row = line.intValue.coerceIn(0, rows.lastIndex)
     var reaction by remember { mutableIntStateOf(1) }
-    var rating by remember(data.title, data.rating) { mutableStateOf(data.rating) }
+    val givenRating = data.rating.takeIf { data.hasRating() }
+    var rating by remember(data.title, givenRating) { mutableStateOf(givenRating) }
     var saved by remember(data.title, data.inList) { mutableStateOf(data.inList == true) }
     val scope = rememberCoroutineScope()
 
@@ -146,16 +147,15 @@ private fun Summary(
             shell.go(Address.WATCH + data.path())
             return
         }
-        val next = data.resume?.episode
+        val next = data.takeIf { it.hasResume() }?.resume?.takeIf { it.hasEpisode() }?.episode
         if (next != null) {
             shell.go("${Address.WATCH}${data.path()}/${next.season}/${next.episode}")
             return
         }
-        val number = data.seasons?.firstOrNull()?.number ?: 1
+        val number = data.seasonsList.firstOrNull()?.number ?: 1
         scope.launch {
-            val season = shell.read("/v1/titles/${data.path()}/seasons/$number")
-                ?.let { contractJson.decodeFromString(Season.serializer(), it) }
-            shell.go("${Address.WATCH}${data.path()}/$number/${season?.episodes?.firstOrNull()?.number ?: 1}")
+            val season = shell.read("/v1/titles/${data.path()}/seasons/$number", Season::parseFrom)
+            shell.go("${Address.WATCH}${data.path()}/$number/${season?.episodesList?.firstOrNull()?.number ?: 1}")
         }
     }
 
@@ -226,7 +226,7 @@ private fun Summary(
     }
     Box(Modifier.fillMaxSize().remote(here, @DontMemoize { press(it) })) {
         TitleBackdrop(data)
-        val logo = data.images?.firstOrNull { it.role == ImageRole.LOGO }?.url
+        val logo = data.imagesList.firstOrNull { it.role == ImageRole.IMAGE_ROLE_LOGO }?.url
         Box(Modifier.offset(PAGE_EDGE.ref, 26.ref).size(900.ref, 200.ref), contentAlignment = Alignment.BottomStart) {
             if (logo != null) {
                 AsyncImage(

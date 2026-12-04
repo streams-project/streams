@@ -28,13 +28,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import contract.Profile
-import contract.ProfileCreate
-import contract.ProfileList
-import contract.contractJson
+import contract.v1.Profile
+import contract.v1.ProfileCreate
+import contract.v1.ProfileList
 import kotlinx.coroutines.launch
 import streams.ports.Seen
 import streams.ports.Shell
+import streams.ports.readOrNull
 import streams.shared.R
 import streams.shared.Raised
 import streams.shared.ref
@@ -88,33 +88,29 @@ fun AddProfile(shell: Shell, seen: Seen, nameMax: Int, finish: (String?) -> Unit
         keys.text = keys.text.take(nameMax)
     }
 
-    val preview = Profile(
-        hasPin = false,
-        id = "",
-        kids = step == AddStep.KIDS && kidsAt == 1,
-        main = false,
-        name = keys.text.ifBlank { "+" },
-    )
+    val preview = Profile.newBuilder()
+        .setHasPin(false)
+        .setId("")
+        .setKids(step == AddStep.KIDS && kidsAt == 1)
+        .setMain(false)
+        .setName(keys.text.ifBlank { "+" })
+        .build()
 
     fun create(kids: Boolean) {
         if (busy) return
         busy = true
         scope.launch {
             val trimmed = keys.text.trim().take(nameMax)
-            val body = contractJson.encodeToString(
-                ProfileCreate.serializer(),
-                ProfileCreate(kids = kids, name = trimmed),
-            )
-            val answer = shell.write("POST", "/v1/profiles", body)
-            if (answer == null) {
+            val body = ProfileCreate.newBuilder().setKids(kids).setName(trimmed).build().toByteArray()
+            val created = shell.write("POST", "/v1/profiles", body)
+                ?.let { readOrNull { Profile.parseFrom(it) } }
+                ?.takeIf { it.hasId() }
+            if (created == null) {
                 refused = true
                 busy = false
                 step = AddStep.NAME
             } else {
-                val created = contractJson.decodeFromString(Profile.serializer(), answer)
-                val listText = shell.read("/v1/profiles")
-                val updated = listText
-                    ?.let { contractJson.decodeFromString(ProfileList.serializer(), it).profiles }
+                val updated = shell.read("/v1/profiles", ProfileList::parseFrom)?.profilesList
                     ?: (seen.profiles + created)
                 shell.keepAll(updated)
                 finish(created.id)

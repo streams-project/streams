@@ -10,19 +10,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyPress
-import contract.NavItem
-import contract.Screen
-import contract.ScreenName
-import contract.Section
-import contract.SectionKind
-import contract.Suggestions
-import contract.Tile
-import contract.TitleKey
-import contract.contractJson
+import contract.v1.Screen
+import contract.v1.ScreenName
+import contract.v1.SectionKind
+import contract.v1.Suggestions
 import java.io.File
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -41,36 +33,26 @@ class SearchTest {
     @get:Rule val compose = createComposeRule()
 
     private val book: Map<String, String> by lazy {
-        Json.parseToJsonElement(File(repoRoot(), "strings/en.json").readText()).jsonObject
-            .mapValues { (_, word) -> word.jsonPrimitive.content }
+        readWords(File(repoRoot(), "strings/en.json"))
     }
 
     private fun baseSeen() = Seen(
         words = book,
         language = "en",
         server = "https://example.test",
-        nav = listOf(NavItem(id = "n-home", label = book.getValue("nav.home"), screen = ScreenName.HOME)),
+        nav = listOf(tab(id = "n-home", label = book.getValue("nav.home"), screen = ScreenName.SCREEN_NAME_HOME)),
     )
 
-    private fun suggestJson(vararg items: String): String =
-        contractJson.encodeToString(Suggestions.serializer(), Suggestions(items = items.toList()))
+    private fun suggestionsBody(vararg items: String): ByteArray =
+        Suggestions.newBuilder().addAllItems(items.toList()).build().toByteArray()
 
-    private fun screenJson(vararg names: String): String = contractJson.encodeToString(
-        Screen.serializer(),
-        Screen(
-            name = ScreenName.SEARCH,
-            ttlS = 60,
-            sections = listOf(
-                Section(
-                    id = "results",
-                    kind = SectionKind.GRID,
-                    tiles = names.mapIndexed { index, name ->
-                        Tile(name = name, title = TitleKey("movie:${index + 1}"))
-                    },
-                ),
-            ),
-        ),
-    )
+    private fun screenBody(vararg names: String): ByteArray =
+        Screen.newBuilder().setName(ScreenName.SCREEN_NAME_SEARCH).setTtlS(60)
+            .addSections(section(
+                id = "results",
+                kind = SectionKind.SECTION_KIND_GRID,
+                tiles = names.mapIndexed { index, name -> tile(name, keyOf("movie:${index + 1}")) },
+            )).build().toByteArray()
 
     private fun press(code: Int) {
         compose.onRoot().performKeyPress(KeyEvent(NativeKeyEvent(android.view.KeyEvent.ACTION_DOWN, code)))
@@ -83,8 +65,8 @@ class SearchTest {
     }
 
     private fun answerBlankSetup(shell: Watching, vararg recommended: String) {
-        shell.answerWhere(200, screenJson("Home Offer")) { it == "/v1/screens/home" }
-        shell.answerWhere(200, suggestJson(*recommended)) { it == "/v1/search/suggest?q=" }
+        shell.answerWhere(200, screenBody("Home Offer")) { it == "/v1/screens/home" }
+        shell.answerWhere(200, suggestionsBody(*recommended)) { it == "/v1/search/suggest?q=" }
     }
 
     @Test
@@ -161,13 +143,13 @@ class SearchTest {
         assertTrue("/v1/search/suggest?q=tw" in shell.asks)
 
         // Newer "tw" answers first
-        shell.answerLatestWhere(200, suggestJson("Twin Film")) { it == "/v1/search/suggest?q=tw" }
+        shell.answerLatestWhere(200, suggestionsBody("Twin Film")) { it == "/v1/search/suggest?q=tw" }
         compose.waitForIdle()
         assertEquals(listOf("Twin Film"), state.suggestions)
         assertTrue(state.suggestionsOpen)
 
         // Older "t" arrives late and must be dropped
-        shell.answerWhere(200, suggestJson("Toy Story", "Titanic")) { it == "/v1/search/suggest?q=t" }
+        shell.answerWhere(200, suggestionsBody("Toy Story", "Titanic")) { it == "/v1/search/suggest?q=t" }
         compose.waitForIdle()
         assertEquals(listOf("Twin Film"), state.suggestions)
 
@@ -182,7 +164,7 @@ class SearchTest {
         press(android.view.KeyEvent.KEYCODE_BACK)
         assertFalse(state.suggestionsOpen)
 
-        shell.answerLatestWhere(200, suggestJson("Twilight")) { it == "/v1/search/suggest?q=twi" }
+        shell.answerLatestWhere(200, suggestionsBody("Twilight")) { it == "/v1/search/suggest?q=twi" }
         compose.waitForIdle()
         assertFalse(
             "dismissed suggestions must stay closed when stale response lands",
@@ -205,8 +187,8 @@ class SearchTest {
         setQuery(state, "tw")
         compose.mainClock.advanceTimeBy(360)
         compose.waitForIdle()
-        shell.answerLatestWhere(200, suggestJson("Twin Film")) { it == "/v1/search/suggest?q=tw" }
-        shell.answerLatestWhere(200, screenJson("Twin Film")) { it == "/v1/search?q=tw" }
+        shell.answerLatestWhere(200, suggestionsBody("Twin Film")) { it == "/v1/search/suggest?q=tw" }
+        shell.answerLatestWhere(200, screenBody("Twin Film")) { it == "/v1/search?q=tw" }
         compose.waitForIdle()
         assertEquals(1, state.results.size)
 
@@ -220,7 +202,7 @@ class SearchTest {
         compose.mainClock.advanceTimeBy(60)
         compose.waitForIdle()
         assertEquals(listOf("/v1/search/suggest?q="), shell.asks)
-        shell.answerWhere(200, suggestJson("Recommended Mix")) { it == "/v1/search/suggest?q=" }
+        shell.answerWhere(200, suggestionsBody("Recommended Mix")) { it == "/v1/search/suggest?q=" }
         compose.waitForIdle()
         assertEquals(listOf("Recommended Mix"), state.suggestions)
     }
@@ -239,7 +221,7 @@ class SearchTest {
         setQuery(state, "tw")
         compose.mainClock.advanceTimeBy(360)
         compose.waitForIdle()
-        shell.answerLatestWhere(200, suggestJson("Twin Film", "Twin Peaks")) { it == "/v1/search/suggest?q=tw" }
+        shell.answerLatestWhere(200, suggestionsBody("Twin Film", "Twin Peaks")) { it == "/v1/search/suggest?q=tw" }
         compose.waitForIdle()
 
         // Click suggestion directly
@@ -262,7 +244,7 @@ class SearchTest {
             shell.asks.none { it.startsWith("/v1/search/suggest") },
         )
 
-        shell.answerLatestWhere(200, screenJson("Twin Film Result")) { it == "/v1/search?q=Twin%20Film" }
+        shell.answerLatestWhere(200, screenBody("Twin Film Result")) { it == "/v1/search?q=Twin%20Film" }
         compose.waitForIdle()
         assertEquals(listOf("Twin Film Result"), state.results.map { it.name })
         assertTrue(compose.onAllNodesWithText("Twin Film").fetchSemanticsNodes().isNotEmpty())
@@ -295,7 +277,7 @@ class SearchTest {
         assertFalse(state.suggestionsOpen)
         assertEquals("Second Pick", state.text)
         assertTrue("/v1/search?q=Second%20Pick" in shell.asks)
-        shell.answerLatestWhere(200, screenJson("Second Pick Movie")) { it == "/v1/search?q=Second%20Pick" }
+        shell.answerLatestWhere(200, screenBody("Second Pick Movie")) { it == "/v1/search?q=Second%20Pick" }
         compose.mainClock.advanceTimeByFrame()
         assertEquals(Zone.RESULTS, state.zone)
         assertEquals(listOf("Second Pick Movie"), state.results.map { it.name })

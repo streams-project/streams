@@ -39,11 +39,10 @@ import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.toBitmap
-import contract.ActionEnterProfile
-import contract.Hello
-import contract.Profile
-import contract.ProfileGate
-import contract.contractJson
+import streams.ports.ActionEnterProfile
+import contract.v1.Hello
+import contract.v1.Profile
+import contract.v1.ProfileGate
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import streams.ports.Seen
@@ -68,13 +67,14 @@ fun Gate(shell: Shell, seen: Seen) {
     var pickingProfile by remember { mutableStateOf<Profile?>(null) }
 
     val hello by produceState<Hello?>(null) {
-        value = shell.read("/v1/hello")?.let { contractJson.decodeFromString(Hello.serializer(), it) }
+        value = shell.read("/v1/hello", Hello::parseFrom)
     }
     val gate by produceState<ProfileGate?>(null) {
-        value = shell.read("/v1/profiles/gate")?.let { contractJson.decodeFromString(ProfileGate.serializer(), it) }
+        value = shell.read("/v1/profiles/gate")?.let { ProfileGate.parseFrom(it) }
     }
 
-    val profilesMax = hello?.limits?.profilesMax?.toInt() ?: DEFAULT_PROFILES_MAX
+    val profilesMax = hello?.takeIf { it.hasLimits() }?.limits
+        ?.takeIf { it.hasProfilesMax() }?.profilesMax ?: DEFAULT_PROFILES_MAX
     val words = seen.words
 
     // Carousel state
@@ -83,8 +83,8 @@ fun Gate(shell: Shell, seen: Seen) {
     var tintState by remember { mutableStateOf(GateTint.Neutral) }
     val context = LocalContext.current
 
-    val titlesCount = gate?.titles?.size ?: 0
-    val activeTitle = if (titlesCount > 0) gate?.titles?.getOrNull(currentIndex % titlesCount) else null
+    val titlesCount = gate?.titlesList?.size ?: 0
+    val activeTitle = if (titlesCount > 0) gate?.titlesList?.getOrNull(currentIndex % titlesCount) else null
     val artUrl = remember(activeTitle) { gateArtUrl(activeTitle?.tile) }
 
     // Ken Burns zoom and Carousel timer
@@ -230,7 +230,7 @@ fun Gate(shell: Shell, seen: Seen) {
                         onPickPin = { person -> pinProfile = person },
                         onEnterProfile = { person ->
                             pickingProfile = person
-                            shell.speak(person.language)
+                            shell.speak(person.takeIf { it.hasLanguage() }?.language)
                             shell.act(ActionEnterProfile(profile = person.id))
                         },
                         editTileColor = tintState.editTileColor,

@@ -5,7 +5,7 @@ import static org.junit.Assert.assertTrue;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo;
-import contract.Contract;
+import groovy.json.JsonSlurper;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -207,7 +207,7 @@ public final class Reading {
 
     /** The same, as the map a surface is handed in {@code Seen.words}. */
     public static Map<String, String> said() {
-        Object parsed = Contract.Json.parse(text("strings/en.json"));
+        Object parsed = new JsonSlurper().parseText(text("strings/en.json"));
         Map<String, String> said = new HashMap<String, String>();
         for (Map.Entry<?, ?> entry : ((Map<?, ?>) parsed).entrySet()) {
             if (entry.getValue() instanceof String) {

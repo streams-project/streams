@@ -40,28 +40,28 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.viewinterop.AndroidView
-import contract.ActionCommand
-import contract.ActionPause
-import contract.ActionSeek
-import contract.ActionSelectAudio
-import contract.ActionSelectText
-import contract.ActionStop
-import contract.ActionUnpause
+import streams.ports.ActionCommand
+import streams.ports.ActionPause
+import streams.ports.ActionSeek
+import streams.ports.ActionSelectAudio
+import streams.ports.ActionSelectText
+import streams.ports.ActionStop
+import streams.ports.ActionUnpause
 import contract.Address
-import contract.CommandRate
-import contract.CommandSetting
-import contract.PlayState
-import contract.ProfileSettings
-import contract.Rating
-import contract.SettingKey
-import contract.TitleDetail
-import contract.Track
-import contract.WindowKind
-import contract.contractJson
+import streams.ports.CommandRate
+import streams.ports.CommandSetting
+import contract.v1.PlayState
+import contract.v1.ProfileSettings
+import contract.v1.Rating
+import contract.v1.SettingKey
+import contract.v1.TitleDetail
+import contract.v1.Track
+import contract.v1.WindowKind
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import streams.ports.Seen
 import streams.ports.Shell
+import streams.ports.text
 import streams.shared.Accent
 import streams.shared.Back
 import streams.shared.fill
@@ -118,9 +118,9 @@ private val Shade = Brush.verticalGradient(
 private class RateChoice(val rating: Rating, val word: String, val icon: Int)
 
 private val Rates = listOf(
-    RateChoice(Rating.DOWN, "player.down", R.drawable.icon_thumb_down),
-    RateChoice(Rating.UP, "player.up", R.drawable.icon_thumb_up),
-    RateChoice(Rating.LOVE, "player.love", R.drawable.icon_love),
+    RateChoice(Rating.RATING_DOWN, "player.down", R.drawable.icon_thumb_down),
+    RateChoice(Rating.RATING_UP, "player.up", R.drawable.icon_thumb_up),
+    RateChoice(Rating.RATING_LOVE, "player.love", R.drawable.icon_love),
 )
 
 private fun clock(ms: Long): String {
@@ -230,9 +230,9 @@ private fun Bar(seen: Seen, at: Long, playing: Boolean, on: Boolean, words: Map<
 fun Watch(shell: Shell, seen: Seen) {
     val play = seen.play
     val words = seen.words
-    val paused = play?.state == PlayState.PAUSED
-    val playing = play?.state == PlayState.PLAYING
-    val failed = play?.state == PlayState.FAILED
+    val paused = play?.state == PlayState.PLAY_STATE_PAUSED
+    val playing = play?.state == PlayState.PLAY_STATE_PLAYING
+    val failed = play?.state == PlayState.PLAY_STATE_FAILED
     var awake by remember { mutableIntStateOf(1) }
     var shown by remember { mutableStateOf(true) }
     var zone by remember { mutableStateOf(Reach.BAR) }
@@ -241,23 +241,24 @@ fun Watch(shell: Shell, seen: Seen) {
     val detail by produceState(seen.detail?.takeIf { it.title == play?.title }, play?.title) {
         val key = play?.title ?: return@produceState
         if (value == null) {
-            value = shell.read("/v1/titles/" + key.value.replace(':', '/'))
-                ?.let { contractJson.decodeFromString(TitleDetail.serializer(), it) }
+            value = shell.read("/v1/titles/" + key.text.replace(':', '/'), TitleDetail::parseFrom)
         }
     }
-    var rated by remember(detail?.rating) { mutableStateOf(detail?.rating) }
+    val givenRating = detail?.takeIf { it.hasRating() }?.rating
+    var rated by remember(givenRating) { mutableStateOf(givenRating) }
     val asking = play?.stillAsking == true
     var stay by remember { mutableIntStateOf(0) }
     var track by remember { mutableIntStateOf(0) }
     var aim by remember { mutableStateOf<Long?>(null) }
     val scope = rememberCoroutineScope()
     val panel = remember { TrackPanelState() }
-    val side = remember(play?.title, play?.episode) { SideWords() }
+    val episode = play?.takeIf { it.hasEpisode() }?.episode
+    val side = remember(play?.title, episode) { SideWords() }
     val choices = choicesOf(seen, side.tracks)
-    val part = seen.windowNow(setOf(WindowKind.INTRO, WindowKind.RECAP))
-    val closing = seen.windowNow(setOf(WindowKind.CREDITS))?.takeIf { play?.nextEpisode != null }
-    val age = seen.windowNow(setOf(WindowKind.AGE_CARD))?.text
-    val next = play?.nextEpisode
+    val part = seen.windowNow(setOf(WindowKind.WINDOW_KIND_INTRO, WindowKind.WINDOW_KIND_RECAP))
+    val next = play?.takeIf { it.hasNextEpisode() }?.nextEpisode
+    val closing = seen.windowNow(setOf(WindowKind.WINDOW_KIND_CREDITS))?.takeIf { next != null }
+    val age = seen.windowNow(setOf(WindowKind.WINDOW_KIND_AGE_CARD))?.takeIf { it.hasText() }?.text
     val controls = buildList {
         add(Control.BACK)
         add(Control.RESTART)
@@ -273,11 +274,10 @@ fun Watch(shell: Shell, seen: Seen) {
     }
     LaunchedEffect(shown) { shell.player.lift(if (shown) WORDS_HIGH else WORDS_LOW) }
     val kept by produceState<ProfileSettings?>(null) {
-        value = shell.read("/v1/profiles/me/settings")
-            ?.let { contractJson.decodeFromString(ProfileSettings.serializer(), it) }
+        value = shell.read("/v1/profiles/me/settings", ProfileSettings::parseFrom)
     }
     LaunchedEffect(kept) {
-        val look = kept?.subtitleStyle.orEmpty()
+        val look = kept?.subtitleStyleMap.orEmpty()
         shell.player.wordsLook(
             look["size"]?.toIntOrNull() ?: 1,
             look["color"] ?: "#ffffff",
@@ -285,11 +285,11 @@ fun Watch(shell: Shell, seen: Seen) {
         )
     }
     // A language the stream lacks may be a file on the server.
-    LaunchedEffect(play?.title, play?.episode, seen.lengthMs > 0, kept) {
+    LaunchedEffect(play?.title, episode, seen.lengthMs > 0, kept) {
         val key = play?.title ?: return@LaunchedEffect
-        val episode = play.episode?.let { "${it.season}:${it.episode}" }
-        if (side.tracks.isEmpty()) side.load(shell, key.value, episode)
-        val wanted = kept?.subtitleLanguage ?: return@LaunchedEffect
+        val episodePath = episode?.let { "${it.season}:${it.episode}" }
+        if (side.tracks.isEmpty()) side.load(shell, key.text, episodePath)
+        val wanted = kept?.takeIf { it.hasSubtitleLanguage() }?.subtitleLanguage ?: return@LaunchedEffect
         val inStream = seen.text.any { it.lang == wanted }
         if (!inStream && side.chosen == null && side.has(wanted) && seen.lengthMs > 0) {
             side.pick(shell, wanted, seen.lengthMs)
@@ -297,7 +297,7 @@ fun Watch(shell: Shell, seen: Seen) {
     }
     // When the next episode is starting, the state moves on and this never reaches the back.
     LaunchedEffect(play?.state, asking) {
-        if (play?.state == PlayState.ENDED && !asking) {
+        if (play?.state == PlayState.PLAY_STATE_ENDED && !asking) {
             delay(ENDED_WAIT_MS)
             shell.back()
         }
@@ -321,7 +321,7 @@ fun Watch(shell: Shell, seen: Seen) {
 
     fun goNext() {
         val episode = next ?: return
-        shell.swap(Address.WATCH + play.title.value.replace(':', '/') + "/${episode.season}/${episode.episode}")
+        shell.swap(Address.WATCH + play.title.text.replace(':', '/') + "/${episode.season}/${episode.episode}")
     }
 
     fun chooseLine(line: Track?) {
@@ -331,8 +331,8 @@ fun Watch(shell: Shell, seen: Seen) {
             return
         }
         shell.act(ActionSelectText(track = null))
-        val language = line.lang ?: return
-        shell.act(ActionCommand(CommandSetting(key = SettingKey.SUBTITLE_LANGUAGE, value = language)))
+        val language = line.lang.takeIf { line.hasLang() } ?: return
+        shell.act(ActionCommand(CommandSetting(key = SettingKey.SETTING_KEY_SUBTITLE_LANGUAGE, value = language)))
         scope.launch { side.pick(shell, language, seen.lengthMs) }
     }
 
@@ -371,7 +371,7 @@ fun Watch(shell: Shell, seen: Seen) {
         if (failed) return true
         if (word == Word.OK && zone == Reach.BAR && wasHidden) {
             when {
-                part != null -> shell.act(ActionSeek(toMs = part.seekToMs ?: part.endMs))
+                part != null -> shell.act(ActionSeek(toMs = if (part.hasSeekToMs()) part.seekToMs else part.endMs))
                 closing != null -> goNext()
                 else -> toggle()
             }
@@ -458,7 +458,7 @@ fun Watch(shell: Shell, seen: Seen) {
     ) {
         AndroidView({ shell.player.picture(it) as View }, Modifier.fillMaxSize())
         when (play?.state) {
-            null, PlayState.RESOLVING, PlayState.STARTING, PlayState.STALLED, PlayState.SWITCHING ->
+            null, PlayState.PLAY_STATE_RESOLVING, PlayState.PLAY_STATE_STARTING, PlayState.PLAY_STATE_STALLED, PlayState.PLAY_STATE_SWITCHING ->
                 CircularProgressIndicator(Modifier.align(Alignment.Center).size(96.ref), color = Color.White)
             else -> Unit
         }
@@ -475,7 +475,7 @@ fun Watch(shell: Shell, seen: Seen) {
             TopIcons(controls, if (zone == Reach.TOP) top else -1, words)
             Column(Modifier.align(Alignment.TopEnd).padding(top = 96.ref, end = 124.ref), horizontalAlignment = Alignment.End) {
                 Text(detail?.name.orEmpty(), fontSize = 34.refType, fontWeight = FontWeight.Bold)
-                play?.episode?.let {
+                episode?.let {
                     Text("S${it.season}: E${it.episode}", fontSize = 30.refType, color = Color.White.copy(alpha = 0.75f))
                 }
             }
@@ -486,7 +486,7 @@ fun Watch(shell: Shell, seen: Seen) {
         if (!failed) {
             age?.let { AgeNote(it) }
             val moment = when {
-                part?.kind == WindowKind.INTRO -> words["player.skip_intro"]
+                part?.kind == WindowKind.WINDOW_KIND_INTRO -> words["player.skip_intro"]
                 part != null -> words["player.skip_recap"]
                 closing != null -> words["player.next"]
                 else -> null

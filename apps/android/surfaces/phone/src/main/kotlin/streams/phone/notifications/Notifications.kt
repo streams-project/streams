@@ -1,5 +1,8 @@
 package streams.phone.notifications
 
+import contract.v1.NotificationRead
+import streams.ports.readOrNull
+import streams.ports.text
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -47,11 +50,10 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
-import contract.ImageRole
-import contract.NoticeItem
-import contract.NoticeKind
-import contract.Notifications
-import contract.contractJson
+import contract.v1.ImageRole
+import contract.v1.NoticeItem
+import contract.v1.NoticeKind
+import contract.v1.Notifications
 import streams.ports.Seen
 import streams.ports.Shell
 import streams.shared.Accent
@@ -80,10 +82,10 @@ fun NotificationsScreen(shell: Shell, seen: Seen) {
             loading = false
             loadingMore = false
             if (status in 200..299) {
-                val parsed = contractJson.decodeFromString(Notifications.serializer(), text)
-                cursor = parsed.cursor
+                val parsed = readOrNull { Notifications.parseFrom(text) } ?: return@ask
+                cursor = parsed.takeIf { it.hasCursor() }?.cursor
                 hasMore = parsed.hasMore
-                items = if (append) items + parsed.items else parsed.items
+                items = if (append) items + parsed.itemsList else parsed.itemsList
             }
         }
     }
@@ -192,12 +194,12 @@ fun NotificationsScreen(shell: Shell, seen: Seen) {
                                 shell.send(
                                     "POST",
                                     "/v1/notifications/read",
-                                    """{"up_to":"${item.id}"}""",
+                                    NotificationRead.newBuilder().setUpTo(item.id).build().toByteArray(),
                                 ) { _, _ ->
                                     shell.refreshNotifications()
                                 }
                                 items = items.map {
-                                    if (it.id == item.id) it.copy(unread = false) else it
+                                    if (it.id == item.id) it.toBuilder().setUnread(false).build() else it
                                 }
                             }
                             shell.go(titleAddress(item.tile.title))
@@ -227,13 +229,13 @@ private fun NotificationRow(
     words: Map<String, String>,
     onClick: () -> Unit,
 ) {
-    val poster = item.tile.images?.firstOrNull { it.role == ImageRole.POSTER }
+    val poster = item.tile.imagesList?.firstOrNull { it.role == ImageRole.IMAGE_ROLE_POSTER }
     val kindLabel = when (item.kind) {
-        NoticeKind.COMING -> words["notification.coming"] ?: "Coming Soon"
-        NoticeKind.REMINDER_LIVE -> words["notification.reminder_live"] ?: "Now Available"
-        NoticeKind.NEW_ARRIVAL -> words["notification.new_arrival"] ?: "New Arrival"
-        NoticeKind.NEW_SEASON -> words["notification.new_season"] ?: "New Season"
-        NoticeKind.NEW_EPISODE -> words["notification.new_episode"] ?: "New Episode"
+        NoticeKind.NOTICE_KIND_COMING -> words["notification.coming"] ?: "Coming Soon"
+        NoticeKind.NOTICE_KIND_REMINDER_LIVE -> words["notification.reminder_live"] ?: "Now Available"
+        NoticeKind.NOTICE_KIND_NEW_ARRIVAL -> words["notification.new_arrival"] ?: "New Arrival"
+        NoticeKind.NOTICE_KIND_NEW_SEASON -> words["notification.new_season"] ?: "New Season"
+        NoticeKind.NOTICE_KIND_NEW_EPISODE -> words["notification.new_episode"] ?: "New Episode"
         else -> ""
     }
 
@@ -272,7 +274,7 @@ private fun NotificationRow(
             verticalArrangement = Arrangement.Center,
         ) {
             if (kindLabel.isNotEmpty()) {
-                val isAccentKind = item.kind == NoticeKind.REMINDER_LIVE || item.kind == NoticeKind.NEW_ARRIVAL
+                val isAccentKind = item.kind == NoticeKind.NOTICE_KIND_REMINDER_LIVE || item.kind == NoticeKind.NOTICE_KIND_NEW_ARRIVAL
                 Box(
                     Modifier
                         .background(
@@ -303,7 +305,7 @@ private fun NotificationRow(
             Spacer(Modifier.height(4.dp))
 
             Text(
-                item.date.value,
+                item.date.text,
                 color = Muted,
                 fontSize = 13.sp,
             )

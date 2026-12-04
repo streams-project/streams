@@ -14,17 +14,7 @@ import streams.tv.views.Round;
  * The badges on a tile, as small pills at its bottom left. The Views twin of
  * {@code parts/Badge.kt:32-60}.
  *
- * <h2>It is handed words and never a badge</h2>
- * {@code Badge.kt:23-30} turns a {@code contract.Badge} into one of two words: the one for
- * {@code BadgeKind.NEW}, or the ranked one with {@code rank} filled into it. That is contract
- * reading, and it stays out of this package for a reason measured today rather than recalled:
- * {@code javap} over {@code apps/android/ports/build/classes/kotlin/main/contract/Badge.class} on
- * 2026-11-13 gives {@code public final java.lang.String getKind-vVTnwK0()}, and a hyphen is not a
- * legal character in a Java identifier. Note 240 closed half of that gate -- {@code Contract.java}
- * now compiles, so {@code contract.Contract$Badge} exists with a plain {@code getKind()} -- but it
- * is a different class from the {@code contract.Badge} that {@code ports.Seen} carries, and nothing
- * converts one into the other. So the words arrive already chosen, exactly as
- * {@code browse/Feed.java} takes them.
+ * The caller supplies the localized labels from the badge kind and rank.
  *
  * <h2>Nothing here is said</h2>
  * No reading is put on this row or on the labels inside it, which is what the Compose path does

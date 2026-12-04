@@ -13,12 +13,12 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import contract.Address
-import contract.More
-import contract.Section
-import contract.Tile
-import contract.contractJson
+import contract.v1.More
+import contract.v1.Section
+import contract.v1.Tile
 import streams.ports.Seen
 import streams.ports.Shell
+import streams.ports.text
 import streams.shared.rememberDetails
 import streams.shared.tabAddress
 import streams.shared.titleAddress
@@ -78,7 +78,7 @@ private class PageGrowth {
 fun Browse(shell: Shell, seen: Seen) {
     // No answer in hand yet: the page waits with its destination lit, rather than drawing nothing.
     val data = seen.screen ?: return Waiting(shell, seen)
-    val current = seen.route?.screen?.value ?: "home"
+    val current = seen.route?.takeIf { it.hasScreen() }?.screen?.text ?: "home"
     // A page is drawn from what was kept and then from the fresh answer. The focus belongs to the page.
     // Each page keeps where the viewer was for the run of the app, so coming back from a title lands
     // on the tile that opened it, and keeps the rows it has already read past the first twelve.
@@ -89,12 +89,12 @@ fun Browse(shell: Shell, seen: Seen) {
     // rows yet, and the kept page behind it belongs to the tab before. Both answers are in Page.kt,
     // apart from the drawing, because `src/test/kotlin/streams/tv/PageTest.kt` checks them, and both
     // read `SectionKind`, which is one of the 184 getters Java cannot call.
-    val asked = seen.route?.screen?.value
-    val mine = answerIsThisPage(current, asked, data.name.value)
-    val rows = rowsOn(current, asked, data.name.value, data.sections, growth.extra)
-    val lead = heroOn(current, data.sections)
+    val asked = seen.route?.takeIf { it.hasScreen() }?.screen?.text
+    val mine = answerIsThisPage(current, asked, data.name.text)
+    val rows = rowsOn(current, asked, data.name.text, data.sectionsList, growth.extra)
+    val lead = heroOn(current, data.sectionsList)
     val tabs = tabsOf(seen.nav)
-    val active = tabs.indexOfFirst { it.screen.value == current }.coerceAtLeast(0)
+    val active = tabs.indexOfFirst { it.screen.text == current }.coerceAtLeast(0)
     val person = seen.profiles.firstOrNull { it.id == seen.active } ?: seen.profiles.firstOrNull()
     val store = rememberDetails()
     var menu by remember { mutableStateOf(false) }
@@ -134,7 +134,7 @@ fun Browse(shell: Shell, seen: Seen) {
     // note 210 names as the largest source of new defects, in the one place it can still happen.
     val onTile = remember(moved, place, rows, lead) {
         if (place.where() == Place.Where.ROW) {
-            rows.getOrNull(place.row())?.tiles.orEmpty().getOrNull(place.columnOf(place.row()))
+            rows.getOrNull(place.row())?.tilesList.orEmpty().getOrNull(place.columnOf(place.row()))
         } else {
             lead
         }
@@ -143,11 +143,12 @@ fun Browse(shell: Shell, seen: Seen) {
     val screen = remember { mutableStateOf<BrowseView?>(null) }
 
     // A fresh answer is a fresh page: what was read past its first rows belongs to the answer it came from.
-    LaunchedEffect(data.cursor, mine) {
+    val cursor = data.cursor.takeIf { data.hasCursor() }
+    LaunchedEffect(cursor, mine) {
         if (!mine) return@LaunchedEffect
-        if (growth.from != data.cursor) {
-            growth.from = data.cursor
-            growth.next = data.cursor
+        if (growth.from != cursor) {
+            growth.from = cursor
+            growth.next = cursor
             growth.extra = emptyList()
             growth.busy = false
         }
@@ -164,11 +165,11 @@ fun Browse(shell: Shell, seen: Seen) {
         growth.busy = true
         try {
             val body = shell.read("/v1/more/$cursor") ?: return@LaunchedEffect
-            val more = runCatching { contractJson.decodeFromString(More.serializer(), body) }.getOrNull()
+            val more = runCatching { More.parseFrom(body) }.getOrNull()
                 ?: return@LaunchedEffect
             // An answer with no rows left is the end, whatever cursor came with it.
-            growth.next = if (more.sections.isNullOrEmpty()) null else more.cursor
-            growth.extra = growth.extra + more.sections.orEmpty().filter { !it.tiles.isNullOrEmpty() }
+            growth.next = more.cursor.takeIf { more.hasCursor() && more.sectionsCount > 0 }
+            growth.extra = growth.extra + more.sectionsList.filter { !it.tilesList.isNullOrEmpty() }
         } finally {
             growth.busy = false
         }
@@ -238,7 +239,7 @@ private fun asking(
         // nothing here is claimed about Back on Netflix's own Home. The way out is the Exit line at the
         // foot of the profile menu behind the face.
         // OWNER: 00-gaps.md gap 7 keeps "whether Back on Home should exit" as his decision, and this
-        // branch also swallows Back on the kids home (Target.KIDS_HOME leaves route.screen null, so
+        // branch also swallows Back on the kids home (Target.TARGET_KIDS_HOME leaves route.screen null, so
         // `current` falls back to "home"), which no capture covers. Left as it stands for him.
         if (current != "home") shell.go(Address.HOME)
     }
@@ -250,7 +251,7 @@ private fun asking(
 private fun tileOf(rows: List<Section>, lead: Tile?, card: Feed.Card?): Tile? {
     val key = card?.key ?: return null
     rows.forEach { section ->
-        section.tiles.orEmpty().forEach { if (it.title.value == key) return it }
+        section.tilesList.forEach { if (it.title.text == key) return it }
     }
-    return lead?.takeIf { it.title.value == key }
+    return lead?.takeIf { it.title.text == key }
 }

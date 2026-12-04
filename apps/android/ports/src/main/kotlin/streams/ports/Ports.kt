@@ -2,18 +2,18 @@
 // device goes through one of these. They name the same ports as every other family.
 package streams.ports
 
-import contract.Action
-import contract.DeviceSignInView
-import contract.DriverCommand
-import contract.DriverEvent
-import contract.Hello
-import contract.NavItem
-import contract.PlayView
-import contract.Profile
-import contract.RouteTarget
-import contract.Screen
-import contract.TitleDetail
-import contract.Track
+import contract.v1.Action
+import contract.v1.DeviceSignInView
+import contract.v1.DriverCommand
+import contract.v1.DriverEvent
+import contract.v1.Hello
+import contract.v1.NavItem
+import contract.v1.PlayView
+import contract.v1.Profile
+import contract.v1.RouteTarget
+import contract.v1.Screen
+import contract.v1.TitleDetail
+import contract.v1.Track
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -30,10 +30,8 @@ class Call(
 
 sealed interface Answer
 
-/** An answer, whatever its status. `text` is the body read as UTF-8, for a JSON answer. */
-class Reply(val status: Int, val body: ByteArray, val etag: String?) : Answer {
-    val text: String get() = body.decodeToString()
-}
+/** An answer, whatever its status. */
+class Reply(val status: Int, val body: ByteArray, val etag: String?) : Answer
 data class NoReply(val reason: String) : Answer
 
 interface Network {
@@ -223,8 +221,11 @@ data class Seen(
  * about it, and the contract's answer to that is that accounts are required, so it is `true` and
  * not whatever an earlier hello left: a visitor is let in only by a server that says so.
  */
-fun accountsRequiredAfter(hello: Hello?, before: Boolean): Boolean =
-    if (hello == null) before else hello.features.accountsRequired ?: true
+fun accountsRequiredAfter(hello: Hello?, before: Boolean): Boolean = when {
+    hello == null -> before
+    hello.features.hasAccountsRequired() -> hello.features.accountsRequired
+    else -> true
+}
 
 interface Shell {
     val seen: StateFlow<Seen>
@@ -248,9 +249,10 @@ interface Shell {
     fun swap(address: String)
     fun back()
     fun act(action: Action)
-    fun ask(path: String, reply: (status: Int, text: String) -> Unit)
-    /** A change the viewer made. The core adds what the route needs. */
-    fun send(method: String, path: String, body: String, reply: (status: Int, text: String) -> Unit)
+    /** A read. The answer is on the core's wire (protobuf, decision 82): read it with `parseFrom`. */
+    fun ask(path: String, reply: (status: Int, body: ByteArray) -> Unit)
+    /** A change the viewer made. The core adds what the route needs. `body` is a message's bytes. */
+    fun send(method: String, path: String, body: ByteArray, reply: (status: Int, body: ByteArray) -> Unit)
     /** A saved profile, so every screen shows the change. */
     fun keep(profile: Profile)
     /** Replace the kept profile list after adding or deleting a profile. */
