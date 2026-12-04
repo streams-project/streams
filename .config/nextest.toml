@@ -1,0 +1,13 @@
+# Configuration for `cargo nextest` (used by `./check rust` when installed).
+#
+# Nextest runs every test in its own process. `tests/wired` tests spawn real
+# Postgres clusters and therefore cannot share `tests/wired/tests/database/mod.rs`'s
+# in-process `static CLUSTER`, so cap their concurrency to avoid thrashing CPU/RAM
+# while the rest of the workspace runs at full parallelism.
+
+[test-groups.wired-postgres]
+max-threads = 4
+
+[[profile.default.overrides]]
+filter = 'package(wired)'
+test-group = 'wired-postgres'

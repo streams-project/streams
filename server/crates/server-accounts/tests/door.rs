@@ -2,11 +2,11 @@
 
 use std::sync::Arc;
 
-use server_accounts::{Door, Member, MemoryStore, StepUpMethod};
+use server_accounts::{Door, Member, MemoryStore, StepUpMethod, new_account_id, new_session_id};
 use server_domain::limits::DEFAULT_LIMITS;
 use server_domain::{
     AccountId, Consent, DoorError, IssuedTokens, ManualClock, NewAccount, ProfileId, ProfileKind,
-    ProfileLimitsRow, ProfilePatch, SessionId,
+    ProfileLimitsRow, ProfilePatch,
 };
 
 struct Bench {
@@ -21,7 +21,7 @@ async fn bench() -> Bench {
     let clock = Arc::new(ManualClock::new(1_000_000));
     let door = Door::new(store.clone(), clock.clone(), DEFAULT_LIMITS);
     let account = NewAccount {
-        id: AccountId::new(),
+        id: new_account_id(),
         email: "ada@example.test".into(),
         first_name: "Ada".into(),
         last_name: "L".into(),
@@ -80,7 +80,7 @@ async fn h31_a_profile_of_another_account_is_not_found() {
     let first = bench().await;
     let (member, _) = first.sign_in().await;
     let other = NewAccount {
-        id: AccountId::new(),
+        id: new_account_id(),
         email: "b@example.test".into(),
         first_name: "B".into(),
         last_name: "C".into(),
@@ -464,7 +464,7 @@ async fn tmt12_signing_a_device_out_needs_a_recent_password_or_code() {
         Err(DoorError::StepUpRequired)
     );
     assert_eq!(
-        bench.door.remove_device(&proved, SessionId::new()).await,
+        bench.door.remove_device(&proved, new_session_id()).await,
         Err(DoorError::NotFound),
         "a device this account does not hold is simply not there"
     );

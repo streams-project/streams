@@ -1,4 +1,4 @@
-use server_domain::ProfileScope;
+use server_accounts::ProfileScope;
 
 fn main() {
     let _ = ProfileScope::default();

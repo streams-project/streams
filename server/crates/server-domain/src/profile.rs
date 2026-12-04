@@ -15,12 +15,6 @@ macro_rules! id_type {
         pub struct $name(pub Uuid);
 
         impl $name {
-            /// A new random id.
-            #[must_use]
-            pub fn new() -> Self {
-                Self(Uuid::new_v4())
-            }
-
             /// Wrap an existing UUID.
             #[must_use]
             pub const fn from_uuid(id: Uuid) -> Self {
@@ -35,12 +29,6 @@ macro_rules! id_type {
                 Uuid::try_parse(text)
                     .map(Self)
                     .map_err(|_| DoorError::NotFound)
-            }
-        }
-
-        impl Default for $name {
-            fn default() -> Self {
-                Self::new()
             }
         }
 

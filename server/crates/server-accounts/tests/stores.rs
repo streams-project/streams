@@ -6,14 +6,14 @@ mod conformance;
 use std::sync::Arc;
 
 use conformance::{Both, make_account};
-use server_accounts::MemoryStore;
+use server_accounts::{MemoryStore, new_account_id};
 use server_domain::{AccountId, AccountStore};
 
 /// A memory store with two accounts, as every body here needs.
 async fn both() -> (Arc<dyn AccountStore>, AccountId, AccountId) {
     let store: Arc<dyn AccountStore> = Arc::new(MemoryStore::new());
-    let one = make_account(&store, AccountId::new(), "one@example.test").await;
-    let two = make_account(&store, AccountId::new(), "two@example.test").await;
+    let one = make_account(&store, new_account_id(), "one@example.test").await;
+    let two = make_account(&store, new_account_id(), "two@example.test").await;
     (store, one, two)
 }
 

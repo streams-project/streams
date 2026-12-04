@@ -1,6 +1,27 @@
-//! Random opaque token generation. Hashing and derivation live in `server-domain`.
+//! Random opaque token and ID generation. Hashing, derivation, and ID value types live in
+//! `server-domain`.
 
 use rand::RngCore;
+use server_domain::{AccountId, ProfileId, SessionId};
+use uuid::Uuid;
+
+/// A new random account id.
+#[must_use]
+pub fn new_account_id() -> AccountId {
+    AccountId::from_uuid(Uuid::new_v4())
+}
+
+/// A new random profile id.
+#[must_use]
+pub fn new_profile_id() -> ProfileId {
+    ProfileId::from_uuid(Uuid::new_v4())
+}
+
+/// A new random device session id.
+#[must_use]
+pub fn new_session_id() -> SessionId {
+    SessionId::from_uuid(Uuid::new_v4())
+}
 
 fn hex(bytes: &[u8]) -> String {
     use std::fmt::Write;

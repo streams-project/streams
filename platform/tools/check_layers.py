@@ -7,9 +7,9 @@ Three assertions run on every invocation:
              `PURE_CRATES`, and no non-dev transitive dependency path from any pure crate
              may reach a crate in `BANNED_DEPS`.
   purity     non-test Rust source in `STRICT_PURE_CRATES` must not name ambient clock,
-             filesystem, network, process, env, thread, or banned crate tokens.
-  door-mint  `mint_for_door` may appear only inside `server/crates/server-domain/src/`
-             and `server/crates/server-accounts/src/door.rs`.
+             filesystem, network, process, env, thread, OS randomness, or banned crate tokens.
+  door-mint  `mint_for_door` is forbidden anywhere under `server/crates/` or `tests/`
+             (`ProfileScope` is compiler-sealed inside `server-accounts/src/door.rs`).
 """
 
 from __future__ import annotations
@@ -76,15 +76,13 @@ BANNED_SOURCE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("rusqlite::", re.compile(r"\brusqlite\s*::")),
     ("rand::", re.compile(r"\brand\s*::")),
     ("bcrypt::", re.compile(r"\bbcrypt\s*::")),
+    ("new_v4", re.compile(r"\bnew_v4\b")),
+    ("getrandom", re.compile(r"\bgetrandom\b")),
 )
 
 CFG_TEST_RE = re.compile(r"#\[\s*cfg\s*\(\s*test\s*\)\s*\]")
 DOOR_MINT_PATTERN = re.compile(r"\bmint_for_door\b")
 DOOR_MINT_SCAN_ROOTS: tuple[str, ...] = ("server/crates", "tests")
-DOOR_MINT_ALLOWED_PREFIX = "server/crates/server-domain/src/"
-DOOR_MINT_ALLOWED_FILES: frozenset[str] = frozenset(
-    {"server/crates/server-accounts/src/door.rs"}
-)
 SKIP_DIRS: frozenset[str] = frozenset({"target", ".git"})
 
 
@@ -346,14 +344,6 @@ def check_source_purity(
     return findings, scanned
 
 
-def is_door_mint_allowed(rel_posix: str) -> bool:
-    """Return True when `rel_posix` is permitted to mention `mint_for_door`."""
-    return (
-        rel_posix.startswith(DOOR_MINT_ALLOWED_PREFIX)
-        or rel_posix in DOOR_MINT_ALLOWED_FILES
-    )
-
-
 def check_door_mint(root: Path = ROOT) -> tuple[list[str], int]:
     """Scan all `.rs` files under `server/crates/` and `tests/` for `mint_for_door`."""
     findings: list[str] = []
@@ -372,14 +362,12 @@ def check_door_mint(root: Path = ROOT) -> tuple[list[str], int]:
         for path in rs_files:
             scanned += 1
             rel_posix = path.relative_to(root).as_posix()
-            if is_door_mint_allowed(rel_posix):
-                continue
             cleaned = strip_rust_comments(path.read_text("utf-8"), blank_strings=False)
             for match in DOOR_MINT_PATTERN.finditer(cleaned):
                 line = cleaned[: match.start()].count("\n") + 1
                 findings.append(
-                    f"door-mint: {rel_posix}:{line}: `mint_for_door` is only allowed in "
-                    f"`{DOOR_MINT_ALLOWED_PREFIX}` and `server/crates/server-accounts/src/door.rs`"
+                    f"door-mint: {rel_posix}:{line}: `mint_for_door` is forbidden; "
+                    "`ProfileScope` must remain compiler-sealed in `server-accounts/src/door.rs`"
                 )
     return findings, scanned
 

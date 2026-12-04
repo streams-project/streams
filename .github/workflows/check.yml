@@ -15,6 +15,7 @@ jobs:
         with:
           targets: wasm32v1-none,wasm32-unknown-unknown
           components: rustfmt,clippy
+      - uses: taiki-e/install-action@nextest
       - uses: astral-sh/setup-uv@v6
       # One of the three generated client languages must really compile here: without a compiler
       # check_types.py proves nothing about them, and a step that proves nothing now exits 1.

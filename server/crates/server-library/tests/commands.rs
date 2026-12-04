@@ -6,9 +6,9 @@ use contract::command::{
     Change, Command, CommandBatch, CommandOp, FeedbackEvent, Outcome, SettingKey,
 };
 use contract::{EpisodeRef, Rating, TitleKey, TitleKind};
-use server_accounts::{Door, MemoryStore, StepUpMethod};
+use server_accounts::{Door, MemoryStore, ProfileScope, StepUpMethod, new_account_id};
 use server_domain::limits::DEFAULT_LIMITS;
-use server_domain::{AccountId, AccountStore, Consent, ManualClock, NewAccount, ProfileScope};
+use server_domain::{AccountStore, Consent, ManualClock, NewAccount};
 use server_library::{Library, LibraryStore, MemoryLibrary, TitleFacts};
 
 struct Facts;
@@ -33,7 +33,7 @@ async fn world(consent: bool) -> World {
     let store: Arc<dyn AccountStore> = Arc::new(MemoryStore::default());
     let door = Door::new(store, clock.clone(), DEFAULT_LIMITS);
     let account = NewAccount {
-        id: AccountId::new(),
+        id: new_account_id(),
         email: "a@b.test".into(),
         first_name: "Ada".into(),
         last_name: "L".into(),

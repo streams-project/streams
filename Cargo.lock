@@ -3352,6 +3352,7 @@ dependencies = [
  "time",
  "tokio",
  "tracing",
+ "trybuild",
  "uuid",
 ]
 
@@ -3459,6 +3460,7 @@ dependencies = [
  "rustc-hash",
  "serde",
  "serde_json",
+ "server-accounts",
  "server-catalog",
  "server-domain",
  "server-library",

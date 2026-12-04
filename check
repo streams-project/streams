@@ -56,10 +56,23 @@ part_guards() {
 part_rust() {
     run python3 platform/tools/check_layers.py
     run cargo fmt --all -- --check
+    # Single-package check avoids workspace feature unification so `uuid/v4` stays a compiler
+    # error in `server-domain`, not only a `check_layers.py` finding.
+    run cargo check --locked -p server-domain
     # --keep-going, so a crate that does not compile does not hide the others that do not either.
     run cargo clippy --workspace --all-targets --locked --keep-going -- -D warnings
-    # --no-fail-fast, so one failing test program does not hide the ones after it.
-    run cargo test --workspace --locked --no-fail-fast
+    # Build the two binaries `tests/wired/tests/core_meets_server.rs` spawns once up front so the
+    # tests do not invoke nested `cargo build` or contend on the target lock under nextest.
+    run cargo build --locked -p server -p finder-open-films
+    # --no-fail-fast, so one failing test does not hide the ones after it. Nextest runs each test
+    # in its own process in parallel across crates, and `--doc` keeps rustdoc coverage.
+    if command -v cargo-nextest >/dev/null 2>&1; then
+        run env WIRED_BINARIES_READY=1 cargo nextest run --workspace --locked --no-fail-fast
+        run cargo test --workspace --locked --doc
+    else
+        echo "check: cargo-nextest not found; falling back to cargo test"
+        run env WIRED_BINARIES_READY=1 cargo test --workspace --locked --no-fail-fast
+    fi
 }
 
 part_wasm() {

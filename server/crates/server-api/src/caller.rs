@@ -4,9 +4,8 @@ use axum::extract::FromRequestParts;
 use axum::http::HeaderMap;
 use axum::http::request::Parts;
 use contract::client::DeviceClass;
-use server_accounts::{Door, Member};
-use server_domain::ProfileScope;
-use server_rules::Viewer;
+use server_accounts::{Door, Member, ProfileScope};
+use server_rules::{RuleError, Viewer};
 
 use crate::deadline;
 use crate::error::{ApiError, ApiResult};
@@ -132,6 +131,19 @@ impl FromRequestParts<Shared> for Watching {
     }
 }
 
+/// Build a [`Viewer`] from a verified [`ProfileScope`].
+///
+/// # Errors
+/// The profile's age limit cannot be read.
+pub(crate) fn viewer_of(scope: &ProfileScope) -> Result<Viewer, RuleError> {
+    Viewer::of_parts(
+        scope.age_limit(),
+        scope.maturity(),
+        scope.kind(),
+        scope.blocked_names(),
+    )
+}
+
 /// Whoever may read a title: a watching member, or a visitor where the deployer allows visitors.
 #[derive(Clone, Debug)]
 pub struct Reader {
@@ -155,7 +167,7 @@ impl FromRequestParts<Shared> for Reader {
         }
         let watching = Watching::from_request_parts(parts, state).await?;
         Ok(Self {
-            viewer: Viewer::of(&watching.scope)?,
+            viewer: viewer_of(&watching.scope)?,
             watching: Some(watching),
         })
     }

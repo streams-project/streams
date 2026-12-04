@@ -8,7 +8,8 @@ use contract::command::{
 };
 use contract::screen::Cursor;
 use contract::{EpisodeRef, Rating, TitleKey, TitleKind, is_completed, watch_percent};
-use server_domain::{Clock, ProfileId, ProfileScope};
+use server_accounts::ProfileScope;
+use server_domain::{Clock, ProfileId};
 
 use crate::model::{
     Continue, EpisodeProgress, FeedRow, HiddenTitle, Limits, Reached, TitleReminder, TitleState,

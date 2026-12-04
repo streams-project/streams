@@ -1,0 +1,21 @@
+error[E0451]: fields `account`, `session`, `profile`, `kind`, `age_limit`, `maturity`, `blocked_names` and `consent` of struct `ProfileScope` are private
+  --> tests/compile_fail/scope_struct_literal.rs:7:9
+   |
+ 6 |     let _ = ProfileScope {
+   |             ------------ in this type
+ 7 |         account: AccountId::from_uuid(Uuid::from_u128(1)),
+   |         ^^^^^^^ private field
+ 8 |         session: SessionId::from_uuid(Uuid::from_u128(2)),
+   |         ^^^^^^^ private field
+ 9 |         profile: ProfileId::from_uuid(Uuid::from_u128(3)),
+   |         ^^^^^^^ private field
+10 |         kind: ProfileKind::Adult,
+   |         ^^^^ private field
+11 |         age_limit: String::from("18"),
+   |         ^^^^^^^^^ private field
+12 |         maturity: String::from("adult"),
+   |         ^^^^^^^^ private field
+13 |         blocked_names: Vec::new(),
+   |         ^^^^^^^^^^^^^ private field
+14 |         consent: Consent { personal: false },
+   |         ^^^^^^^ private field

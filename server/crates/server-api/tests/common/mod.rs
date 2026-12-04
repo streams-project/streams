@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use axum::body::{Body, to_bytes};
 use axum::http::{Method, Request, Response, StatusCode};
 use contract::version::{API_VERSION_HEADER, WIRE_VERSION};
-use server_accounts::{AuthService, Door, MemoryAuth, MemoryStore, StepUpMethod};
+use server_accounts::{AuthService, Door, MemoryAuth, MemoryStore, StepUpMethod, new_account_id};
 use server_api::{AppState, Config, Shared};
 use server_catalog::DataSlot;
 use server_catalog::sample::{sample_trust, write_composed_sample, write_sample};
@@ -284,8 +284,8 @@ impl Call {
 /// A signed in account on this door, with the access token.
 pub async fn member(door: &Door) -> (AccountId, String) {
     let account = NewAccount {
-        id: AccountId::new(),
-        email: format!("{}@example.test", AccountId::new()),
+        id: new_account_id(),
+        email: format!("{}@example.test", new_account_id()),
         first_name: "Test".into(),
         last_name: "Person".into(),
     };

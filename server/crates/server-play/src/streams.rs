@@ -330,23 +330,24 @@ impl StreamStore for PgStreamStore {
 #[cfg(test)]
 mod tests {
     use super::{Claim, MemoryStreamStore, STREAM_STALE_S, StreamKey, StreamStore};
-    use server_domain::{AccountId, ProfileId, SessionId};
+    use server_accounts::{new_account_id, new_profile_id, new_session_id};
+    use server_domain::{AccountId, SessionId};
 
     fn key(account: AccountId, session: SessionId) -> StreamKey {
         StreamKey {
             account,
             session,
-            profile: ProfileId::new(),
+            profile: new_profile_id(),
         }
     }
 
     #[tokio::test]
     async fn a_third_stream_is_refused_where_two_are_allowed() {
         let store = MemoryStreamStore::new();
-        let account = AccountId::new();
-        let one = key(account, SessionId::new());
-        let two = key(account, SessionId::new());
-        let three = key(account, SessionId::new());
+        let account = new_account_id();
+        let one = key(account, new_session_id());
+        let two = key(account, new_session_id());
+        let three = key(account, new_session_id());
         assert_eq!(store.claim(one, "p1", 2).await, Claim::Taken);
         assert_eq!(store.claim(two, "p2", 2).await, Claim::Taken);
         assert_eq!(store.claim(three, "p3", 2).await, Claim::Full { live: 2 });
@@ -356,14 +357,14 @@ mod tests {
     #[tokio::test]
     async fn another_account_is_counted_apart() {
         let store = MemoryStreamStore::new();
-        let mine = AccountId::new();
-        let theirs = AccountId::new();
+        let mine = new_account_id();
+        let theirs = new_account_id();
         assert_eq!(
-            store.claim(key(mine, SessionId::new()), "p1", 1).await,
+            store.claim(key(mine, new_session_id()), "p1", 1).await,
             Claim::Taken
         );
         assert_eq!(
-            store.claim(key(theirs, SessionId::new()), "p2", 1).await,
+            store.claim(key(theirs, new_session_id()), "p2", 1).await,
             Claim::Taken
         );
         assert_eq!(store.live(mine).await, 1);
@@ -373,8 +374,8 @@ mod tests {
     #[tokio::test]
     async fn one_device_playing_a_second_title_is_still_one_stream() {
         let store = MemoryStreamStore::new();
-        let account = AccountId::new();
-        let device = key(account, SessionId::new());
+        let account = new_account_id();
+        let device = key(account, new_session_id());
         assert_eq!(store.claim(device, "p1", 1).await, Claim::Taken);
         assert_eq!(store.claim(device, "p2", 1).await, Claim::Taken);
         assert_eq!(store.live(account).await, 1);
@@ -383,9 +384,9 @@ mod tests {
     #[tokio::test]
     async fn a_stream_that_stops_beating_stops_counting() {
         let store = MemoryStreamStore::new();
-        let account = AccountId::new();
-        let one = key(account, SessionId::new());
-        let two = key(account, SessionId::new());
+        let account = new_account_id();
+        let one = key(account, new_session_id());
+        let two = key(account, new_session_id());
         assert_eq!(store.claim(one, "p1", 2).await, Claim::Taken);
         assert_eq!(store.claim(two, "p2", 2).await, Claim::Taken);
         // One keeps beating; two is a device that lost power.
@@ -396,7 +397,7 @@ mod tests {
         }
         assert_eq!(store.live(account).await, 1);
         assert_eq!(
-            store.claim(key(account, SessionId::new()), "p3", 2).await,
+            store.claim(key(account, new_session_id()), "p3", 2).await,
             Claim::Taken
         );
     }
@@ -404,8 +405,8 @@ mod tests {
     #[tokio::test]
     async fn a_beat_for_an_old_play_does_not_hold_the_slot() {
         let store = MemoryStreamStore::new();
-        let account = AccountId::new();
-        let device = key(account, SessionId::new());
+        let account = new_account_id();
+        let device = key(account, new_session_id());
         assert_eq!(store.claim(device, "p1", 2).await, Claim::Taken);
         let stale_ms = u64::from(STREAM_STALE_S) * 1000;
         store.advance_ms(stale_ms / 2);
@@ -417,17 +418,17 @@ mod tests {
     #[tokio::test]
     async fn a_released_stream_frees_its_slot_at_once() {
         let store = MemoryStreamStore::new();
-        let account = AccountId::new();
-        let device = key(account, SessionId::new());
+        let account = new_account_id();
+        let device = key(account, new_session_id());
         assert_eq!(store.claim(device, "p1", 1).await, Claim::Taken);
         assert_eq!(
-            store.claim(key(account, SessionId::new()), "p2", 1).await,
+            store.claim(key(account, new_session_id()), "p2", 1).await,
             Claim::Full { live: 1 }
         );
         store.release(device, "p1").await;
         assert_eq!(store.live(account).await, 0);
         assert_eq!(
-            store.claim(key(account, SessionId::new()), "p3", 1).await,
+            store.claim(key(account, new_session_id()), "p3", 1).await,
             Claim::Taken
         );
     }

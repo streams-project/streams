@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use contract::core_msg::{CoreOut, Effect, EffectBody};
@@ -28,23 +29,32 @@ fn free_port() -> u16 {
 }
 
 fn built(name: &str) -> PathBuf {
-    let status = Command::new(env!("CARGO"))
-        .args([
-            "build",
-            "--quiet",
-            "-p",
-            "server",
-            "-p",
-            "finder-open-films",
-        ])
-        .status()
-        .expect("cargo runs");
-    assert!(status.success(), "the binaries build");
+    static BUILT: OnceLock<()> = OnceLock::new();
     let test = std::env::current_exe().expect("this test");
-    test.parent()
+    let binary = test
+        .parent()
         .and_then(Path::parent)
         .expect("the profile folder")
-        .join(name)
+        .join(name);
+    if std::env::var_os("WIRED_BINARIES_READY").is_some() && binary.is_file() {
+        return binary;
+    }
+    BUILT.get_or_init(|| {
+        let status = Command::new(env!("CARGO"))
+            .args([
+                "build",
+                "--quiet",
+                "--locked",
+                "-p",
+                "server",
+                "-p",
+                "finder-open-films",
+            ])
+            .status()
+            .expect("cargo runs");
+        assert!(status.success(), "the binaries build");
+    });
+    binary
 }
 
 fn start(binary: &Path, pairs: &[(&str, String)]) -> Running {
@@ -463,6 +473,9 @@ async fn a_visitor_opens_the_app_sees_home_and_a_title_starts_playing() {
         .unwrap_or_else(|| panic!("no continue row in {sections:?}"));
     assert_eq!(resumed["tiles"][0]["title"], title, "{resumed}");
 
+    drop(_server);
+    drop(_finder);
+    drop(database);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -589,5 +602,7 @@ async fn a_tv_shows_a_code_a_phone_denies_then_approves_and_the_core_reaches_the
     assert!(tv.secrets.contains_key("session"));
     assert!(!tv.view.to_string().contains(device_code));
 
+    drop(_server);
+    drop(database);
     let _ = std::fs::remove_dir_all(&dir);
 }

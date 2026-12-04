@@ -160,7 +160,7 @@ impl AuthService for MemoryAuth {
             return Err(AuthError::Taken);
         }
         let identity = Identity {
-            account: AccountId::new(),
+            account: crate::token::new_account_id(),
             email: email.to_owned(),
             phone: None,
         };
