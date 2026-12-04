@@ -10,7 +10,7 @@ use contract::core_msg::{
 use contract::screen::ScreenName;
 use contract::version::WIRE_VERSION;
 use core_rules::{Core, Step};
-use js_sys::{Date, Math};
+use js_sys::Date;
 use leptos::prelude::*;
 use serde_json::json;
 use wasm_bindgen::JsCast;
@@ -60,13 +60,23 @@ fn mono_ms() -> u64 {
     window().performance().map_or(0, |clock| clock.now() as u64)
 }
 
+fn hex_bytes(bytes: &[u8]) -> String {
+    let mut digits = String::with_capacity(bytes.len() * 2);
+    for &byte in bytes {
+        digits.push(char::from_digit(u32::from(byte >> 4), 16).unwrap_or('0'));
+        digits.push(char::from_digit(u32::from(byte & 0x0f), 16).unwrap_or('0'));
+    }
+    digits
+}
+
 fn seed() -> String {
-    (0..32)
-        .map(|_| {
-            let digit = (Math::random() * 16.0) as u32;
-            char::from_digit(digit.min(15), 16).unwrap_or('0')
-        })
-        .collect()
+    let mut bytes = [0u8; 16];
+    window()
+        .crypto()
+        .expect("browser provides Web Crypto API")
+        .get_random_values_with_u8_array(&mut bytes)
+        .expect("crypto.getRandomValues fills 16 bytes");
+    hex_bytes(&bytes)
 }
 
 /// The form this browser draws in. The contract says a browser on a phone is class web, form
@@ -538,7 +548,7 @@ pub fn keep_page(path: &str, text: &str) {
 mod tests {
     use contract::core_msg::{SessionState, SessionView};
 
-    use super::{form_of, should_count_notices};
+    use super::{form_of, hex_bytes, should_count_notices};
 
     fn session(state: SessionState) -> SessionView {
         SessionView {
@@ -576,5 +586,17 @@ mod tests {
         assert!(should_count_notices(false, Some(&signed_in)));
         assert!(!should_count_notices(true, Some(&signed_in)));
         assert!(!should_count_notices(true, Some(&signed_out)));
+    }
+
+    #[test]
+    fn seed_hex_encodes_16_random_bytes_as_32_lowercase_hex_digits() {
+        let bytes = [
+            0x00, 0x0f, 0x10, 0xab, 0xcd, 0xef, 0x01, 0x23, 0x45, 0x67, 0x89, 0x9a, 0xbc, 0xde,
+            0xf0, 0xff,
+        ];
+        let encoded = hex_bytes(&bytes);
+        assert_eq!(encoded, "000f10abcdef01234567899abcdef0ff");
+        assert_eq!(encoded.len(), 32);
+        assert!(encoded.bytes().all(|b| b.is_ascii_hexdigit()));
     }
 }
