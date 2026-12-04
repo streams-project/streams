@@ -8,7 +8,7 @@ use contract::account::{
 };
 use server_accounts::{AccountView, Door};
 
-use crate::answer::{Body, Keep, send};
+use crate::answer::{Body, Keep, send, send_json, wants_protobuf};
 use crate::caller::Caller;
 use crate::deadline;
 use crate::error::{ApiError, ApiResult};
@@ -120,6 +120,9 @@ pub async fn export(
             rows
         },
     };
+    if wants_protobuf(&headers) {
+        return send(&headers, &known, Keep::Never);
+    }
     let serde_json::Value::Object(known) =
         serde_json::to_value(&known).map_err(|_| body_failed())?
     else {
@@ -156,7 +159,7 @@ pub async fn export(
         missing.is_empty(),
         "the export names {missing:?} in holdings::HELD and carries no section for them"
     );
-    send(&headers, &serde_json::Value::Object(shape), Keep::Never)
+    send_json(&headers, &serde_json::Value::Object(shape), Keep::Never)
 }
 
 /// A body that cannot be built is a failure of this server, not of the request. Nothing in the

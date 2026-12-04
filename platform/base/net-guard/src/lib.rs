@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use reqwest::Url;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
-use reqwest::header::{ACCEPT_ENCODING, CONTENT_ENCODING, CONTENT_TYPE, LOCATION};
+use reqwest::header::{ACCEPT, ACCEPT_ENCODING, CONTENT_ENCODING, CONTENT_TYPE, LOCATION};
 use thiserror::Error;
 
 /// How long a connection may take to open, whatever the whole call's deadline is.
@@ -267,6 +267,8 @@ impl Limits {
 pub struct Ask {
     url: String,
     body: Option<Vec<u8>>,
+    content_type: Option<String>,
+    accept: Option<String>,
     bearer: Option<String>,
     query: Vec<(String, String)>,
 }
@@ -278,6 +280,8 @@ impl Ask {
         Self {
             url: url.into(),
             body: None,
+            content_type: None,
+            accept: None,
             bearer: None,
             query: Vec::new(),
         }
@@ -290,8 +294,26 @@ impl Ask {
     pub fn post_json(url: impl Into<String>, body: Vec<u8>) -> Self {
         Self {
             body: Some(body),
+            content_type: Some(String::from("application/json")),
             ..Self::get(url)
         }
+    }
+
+    /// Post binary protobuf bytes (`application/x-protobuf`). Redirects are refused like `post_json`.
+    #[must_use]
+    pub fn post_protobuf(url: impl Into<String>, body: Vec<u8>) -> Self {
+        Self {
+            body: Some(body),
+            content_type: Some(String::from("application/x-protobuf")),
+            ..Self::get(url)
+        }
+    }
+
+    /// Set the `Accept` request header.
+    #[must_use]
+    pub fn accept(mut self, media: &str) -> Self {
+        self.accept = Some(media.to_owned());
+        self
     }
 
     /// Carry a service token.
@@ -314,6 +336,7 @@ impl Ask {
 pub struct Fetched {
     pub status: u16,
     pub bytes: Vec<u8>,
+    pub content_type: Option<String>,
 }
 
 impl Fetched {
@@ -453,8 +476,17 @@ impl Guard {
                 .and_then(|value| value.to_str().ok())
                 .map(str::to_owned);
             let Some(next) = moved.then_some(next).flatten() else {
+                let content_type = answer
+                    .headers()
+                    .get(CONTENT_TYPE)
+                    .and_then(|value| value.to_str().ok())
+                    .map(str::to_owned);
                 let bytes = self.read(answer, limits).await?;
-                return Ok(Fetched { status, bytes });
+                return Ok(Fetched {
+                    status,
+                    bytes,
+                    content_type,
+                });
             };
             if ask.body.is_some() {
                 return Err(Refusal::Hops);
@@ -495,12 +527,18 @@ impl Guard {
             _ => &self.public_client,
         };
         let mut call = match &ask.body {
-            Some(body) => client
-                .post(url.clone())
-                .header(CONTENT_TYPE, "application/json")
-                .body(body.clone()),
+            Some(body) => {
+                let media = ask.content_type.as_deref().unwrap_or("application/json");
+                client
+                    .post(url.clone())
+                    .header(CONTENT_TYPE, media)
+                    .body(body.clone())
+            }
             None => client.get(url.clone()),
         };
+        if let Some(accept) = &ask.accept {
+            call = call.header(ACCEPT, accept);
+        }
         if !ask.query.is_empty() {
             call = call.query(&ask.query);
         }

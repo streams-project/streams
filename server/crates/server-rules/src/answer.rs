@@ -21,7 +21,13 @@ mod sealed {
 }
 
 /// A value that passed the rules and may leave the server.
-pub trait Cleared: Serialize + sealed::Sealed {}
+pub trait Cleared: Serialize + sealed::Sealed {
+    /// Underlying contract wire type that may be encoded as JSON or protobuf.
+    type Wire;
+
+    /// Read-only access to the cleared wire value.
+    fn cleared_wire(&self) -> &Self::Wire;
+}
 
 macro_rules! cleared {
     ($($(#[$meta:meta])* $name:ident($inner:ty);)*) => {
@@ -32,7 +38,13 @@ macro_rules! cleared {
             pub struct $name($inner);
 
             impl sealed::Sealed for $name {}
-            impl Cleared for $name {}
+            impl Cleared for $name {
+                type Wire = $inner;
+
+                fn cleared_wire(&self) -> &Self::Wire {
+                    &self.0
+                }
+            }
 
             impl $name {
                 /// The wire value, read only.

@@ -14,7 +14,7 @@ use contract::error::ErrorCode;
 use contract::hello::ServiceState;
 use serde::Serialize;
 
-use crate::answer::{Keep, send};
+use crate::answer::{Keep, send_json};
 use crate::error::{ApiError, ApiResult};
 use crate::guard::wire_range;
 use crate::routes::start::ready_value;
@@ -306,5 +306,5 @@ pub async fn health(State(state): State<Shared>, headers: HeaderMap) -> ApiResul
         features_off,
     };
 
-    send(&headers, &snapshot, Keep::Never)
+    send_json(&headers, &snapshot, Keep::Never)
 }

@@ -564,10 +564,13 @@ dependencies = [
 name = "contract-proto"
 version = "0.0.0"
 dependencies = [
+ "contract",
  "prost",
  "prost-build",
  "prost-reflect",
  "protox",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -1077,6 +1080,7 @@ dependencies = [
  "async-trait",
  "axum",
  "contract",
+ "contract-proto",
  "http-body-util",
  "net-guard",
  "rand 0.9.5",
@@ -3363,6 +3367,7 @@ dependencies = [
  "async-trait",
  "axum",
  "contract",
+ "contract-proto",
  "http-body-util",
  "serde",
  "serde_json",
@@ -3477,6 +3482,7 @@ version = "0.0.0"
 dependencies = [
  "async-trait",
  "contract",
+ "contract-proto",
  "encoding_rs",
  "moka",
  "net-guard",

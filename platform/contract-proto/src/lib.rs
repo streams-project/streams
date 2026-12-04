@@ -29,6 +29,9 @@ pub mod contract {
 
 pub mod rules;
 
+#[cfg(feature = "convert")]
+pub mod convert;
+
 // Generated code is not hand tidied, and these two lints are the whole reason this
 // attribute exists. `single_match` fires on the five `match &m.field { None =>
 // return Err(..), Some(_) => {} }` bodies and `collapsible_if` on the bounded

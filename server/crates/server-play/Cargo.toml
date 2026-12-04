@@ -11,6 +11,7 @@ workspace = true
 [dependencies]
 async-trait.workspace = true
 contract.workspace = true
+contract-proto = { workspace = true, features = ["convert"] }
 encoding_rs.workspace = true
 moka.workspace = true
 # The one network exit for this crate, and the only HTTP client it has: with no `reqwest` here, a

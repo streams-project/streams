@@ -6,9 +6,29 @@ use std::time::Duration;
 use async_trait::async_trait;
 use contract::finder::{FindAnswer, FindOutcome, FindRequest, FinderHealth, FoundSource};
 use contract::hello::ServiceState;
+use contract_proto::convert::{PROTOBUF_MEDIA_TYPE, ProtoWire};
 use moka::sync::Cache;
-use net_guard::{Ask, Guard, Limits};
+use net_guard::{Ask, Fetched, Guard, Limits};
 use thiserror::Error;
+
+const FINDER_ACCEPT: &str = "application/x-protobuf, application/json;q=0.9";
+
+fn is_protobuf_response(fetched: &Fetched) -> bool {
+    fetched
+        .content_type
+        .as_deref()
+        .and_then(|v| v.split(';').next())
+        .map(str::trim)
+        .is_some_and(|media| media.eq_ignore_ascii_case(PROTOBUF_MEDIA_TYPE))
+}
+
+fn decode_wire<T: serde::de::DeserializeOwned + ProtoWire>(fetched: &Fetched) -> Option<T> {
+    if is_protobuf_response(fetched) {
+        T::decode_proto(&fetched.bytes).ok()
+    } else {
+        serde_json::from_slice(&fetched.bytes).ok()
+    }
+}
 
 /// Why a finder gave no answer.
 #[derive(Clone, Copy, Debug, Error, PartialEq, Eq)]
@@ -236,7 +256,7 @@ impl HttpFinder {
             // nothing. A two hundred that says not found did say something, and merges in below.
             if let Ok((address, Ok(found))) = done
                 && found.ok()
-                && let Ok(answer) = serde_json::from_slice::<FindAnswer>(&found.bytes)
+                && let Some(answer) = decode_wire::<FindAnswer>(&found)
             {
                 // Who issued the handle is known here and nowhere later: the merged answer holds
                 // one job string and cannot say whose it was.
@@ -294,13 +314,16 @@ fn merge(answers: Vec<FindAnswer>) -> Option<FindAnswer> {
 impl Finder for HttpFinder {
     async fn find(&self, request: &FindRequest) -> Result<FindAnswer, FinderError> {
         let budget = Duration::from_millis(u64::from(request.budget_ms));
-        let body = serde_json::to_vec(request).map_err(|_| FinderError::Unavailable)?;
+        let body = request
+            .encode_proto()
+            .map_err(|_| FinderError::Unavailable)?;
         let asks = self
             .asking(None)
             .into_iter()
             .map(|address| {
-                let ask =
-                    Ask::post_json(format!("{address}/v1/find"), body.clone()).bearer(&self.token);
+                let ask = Ask::post_protobuf(format!("{address}/v1/find"), body.clone())
+                    .accept(FINDER_ACCEPT)
+                    .bearer(&self.token);
                 (address, ask)
             })
             .collect();
@@ -315,7 +338,9 @@ impl Finder for HttpFinder {
             .asking(Some(job))
             .into_iter()
             .map(|address| {
-                let ask = Ask::get(format!("{address}/v1/find/{job}")).bearer(&self.token);
+                let ask = Ask::get(format!("{address}/v1/find/{job}"))
+                    .accept(FINDER_ACCEPT)
+                    .bearer(&self.token);
                 (address, ask)
             })
             .collect();
@@ -328,23 +353,21 @@ impl Finder for HttpFinder {
             let address = address.clone();
             let guard = self.guard.clone();
             calling.spawn(async move {
-                let ask = Ask::get(format!("{address}/v1/health"));
+                let ask = Ask::get(format!("{address}/v1/health")).accept(FINDER_ACCEPT);
                 let limits = Limits::provider(ANSWER_BYTES).within(HEALTH_BUDGET);
                 match guard.fetch_with(&ask, limits).await {
-                    Ok(fetched) if fetched.ok() => {
-                        match serde_json::from_slice::<FinderHealth>(&fetched.bytes) {
-                            Ok(parsed) => FinderStatus {
-                                address,
-                                build: Some(parsed.build),
-                                state: parsed.state,
-                            },
-                            Err(_) => FinderStatus {
-                                address,
-                                build: None,
-                                state: ServiceState::Degraded,
-                            },
-                        }
-                    }
+                    Ok(fetched) if fetched.ok() => match decode_wire::<FinderHealth>(&fetched) {
+                        Some(parsed) => FinderStatus {
+                            address,
+                            build: Some(parsed.build),
+                            state: parsed.state,
+                        },
+                        None => FinderStatus {
+                            address,
+                            build: None,
+                            state: ServiceState::Degraded,
+                        },
+                    },
                     _ => FinderStatus {
                         address,
                         build: None,
@@ -602,5 +625,70 @@ mod tests {
         assert_eq!(by_addr[dark.as_str()].build.as_deref(), Some("b-dark"));
         assert_eq!(by_addr[dead.as_str()].state, ServiceState::Down);
         assert_eq!(by_addr[dead.as_str()].build, None);
+    }
+
+    #[tokio::test]
+    async fn http_finder_speaks_protobuf_end_to_end() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("port");
+        let address = format!("http://{}", listener.local_addr().expect("addr"));
+        tokio::spawn(async move {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            while let Ok((mut stream, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 4096];
+                    let n = stream.read(&mut buf).await.unwrap_or(0);
+                    let raw = &buf[..n];
+                    let header_end = raw
+                        .windows(4)
+                        .position(|w| w == b"\r\n\r\n")
+                        .map_or(n, |p| p + 4);
+                    let head = String::from_utf8_lossy(&raw[..header_end]);
+                    let body = &raw[header_end..];
+                    let payload = if head.starts_with("GET /v1/health") {
+                        assert!(
+                            head.to_ascii_lowercase().contains(PROTOBUF_MEDIA_TYPE),
+                            "health probe should advertise protobuf in Accept: {head}"
+                        );
+                        FinderHealth {
+                            build: String::from("proto-finder"),
+                            state: ServiceState::Ready,
+                        }
+                        .encode_proto()
+                        .expect("encode health")
+                    } else {
+                        assert!(
+                            head.to_ascii_lowercase().contains(PROTOBUF_MEDIA_TYPE),
+                            "find call should send protobuf Content-Type: {head}"
+                        );
+                        let req = FindRequest::decode_proto(body).expect("decode FindRequest");
+                        assert_eq!(req.name, "A Film");
+                        let answer: FindAnswer =
+                            serde_json::from_str(&holding("https://proto.example/stream.m3u8"))
+                                .expect("answer");
+                        answer.encode_proto().expect("encode FindAnswer")
+                    };
+                    let head_out = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: {PROTOBUF_MEDIA_TYPE}\r\n\
+                         Content-Length: {}\r\nConnection: close\r\n\r\n",
+                        payload.len()
+                    );
+                    let _ = stream.write_all(head_out.as_bytes()).await;
+                    let _ = stream.write_all(&payload).await;
+                    let _ = stream.flush().await;
+                });
+            }
+        });
+
+        let finder = HttpFinder::new(std::slice::from_ref(&address), "token").expect("finder");
+        let found = finder.find(&ask(1_000)).await.expect("protobuf FindAnswer");
+        assert_eq!(found.outcome, FindOutcome::Found);
+        assert_eq!(found.sources[0].url, "https://proto.example/stream.m3u8");
+
+        let statuses = finder.health().await;
+        assert_eq!(statuses.len(), 1);
+        assert_eq!(statuses[0].build.as_deref(), Some("proto-finder"));
+        assert_eq!(statuses[0].state, ServiceState::Ready);
     }
 }

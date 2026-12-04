@@ -15,6 +15,7 @@ sample = ["server-catalog/sample"]
 [dependencies]
 axum.workspace = true
 contract.workspace = true
+contract-proto = { workspace = true, features = ["convert"] }
 serde.workspace = true
 serde_json.workspace = true
 server-accounts.workspace = true

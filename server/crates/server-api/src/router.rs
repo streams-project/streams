@@ -24,6 +24,7 @@ use crate::state::Shared;
 /// safe. Preflight is answered before routing.
 fn cors() -> CorsLayer {
     let headers = [
+        "accept",
         "authorization",
         "content-type",
         "if-none-match",

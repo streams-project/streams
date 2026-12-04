@@ -81,6 +81,7 @@ part_wasm() {
     # the crate is `#![no_std]` with `alloc`, which is the shape the core is in, and this is what
     # notices the day a std dependency arrives in it.
     run cargo build --locked -p core -p contract -p offline -p contract-proto --target wasm32v1-none
+    run cargo build --locked -p contract-proto --features convert --target wasm32v1-none
     run cargo clippy --locked -p bridge-wasm --target wasm32v1-none -- -D warnings
     run cargo test --locked -p bridge-c --no-default-features
 }

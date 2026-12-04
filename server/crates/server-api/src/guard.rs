@@ -134,19 +134,20 @@ fn enter(state: &Shared, request: &Request) -> ApiResult<()> {
 /// The layer around every route.
 pub async fn guard(State(state): State<Shared>, request: Request, next: Next) -> Response {
     let build = state.config.build.clone();
+    let protobuf = crate::answer::wants_protobuf(request.headers());
     let Ok(_slot) = state.in_flight.clone().try_acquire_owned() else {
         let shed = ApiError::busy(ErrorCode::Overloaded, "overloaded", 2);
-        return finish_failure(shed.into_response(), &build);
+        return finish_failure(shed.into_response(), &build, protobuf);
     };
     if let Err(error) = enter(&state, &request) {
-        return finish_failure(error.into_response(), &build);
+        return finish_failure(error.into_response(), &build, protobuf);
     }
     let deadline = Duration::from_millis(state.deadline_ms);
     let response = match tokio::time::timeout(deadline, next.run(request)).await {
         Ok(response) => response,
         Err(_) => ApiError::busy(ErrorCode::DeadlineExceeded, "deadline", 2).into_response(),
     };
-    finish_failure(response, &build)
+    finish_failure(response, &build, protobuf)
 }
 
 #[cfg(test)]

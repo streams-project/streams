@@ -1,8 +1,11 @@
-//! How a good answer leaves: cache headers per route kind, and an ETag where a client may hold it.
+//! How a good answer leaves: content negotiation (JSON + protobuf), cache headers per route kind,
+//! `Vary: Accept`, and an ETag per encoded representation where a client may hold it.
 
-use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, ETAG, IF_NONE_MATCH};
+use axum::body::Bytes;
+use axum::http::header::{ACCEPT, CACHE_CONTROL, CONTENT_TYPE, ETAG, IF_NONE_MATCH, VARY};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
+use contract_proto::convert::{PROTOBUF_MEDIA_TYPE, ProtoWire};
 use serde::Serialize;
 use server_rules::answer::Cleared;
 use sha2::{Digest, Sha256};
@@ -20,20 +23,60 @@ pub enum Keep {
     Never,
 }
 
-fn write<T: Serialize>(request: &HeaderMap, value: &T, keep: Keep) -> ApiResult<Response> {
-    let body = serde_json::to_vec(value).map_err(|_| ApiError::bad("unwritable"))?;
+/// True when the request's `Accept` header asks for `application/x-protobuf` (not rejected with `q=0`).
+#[must_use]
+pub(crate) fn wants_protobuf(headers: &HeaderMap) -> bool {
+    headers
+        .get_all(ACCEPT)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+        .any(|item| {
+            let mut parts = item.split(';');
+            let media = parts.next().map(str::trim).unwrap_or("");
+            if !media.eq_ignore_ascii_case(PROTOBUF_MEDIA_TYPE) {
+                return false;
+            }
+            !parts.any(|param| {
+                let mut kv = param.splitn(2, '=');
+                let k = kv.next().map(str::trim).unwrap_or("");
+                let v = kv.next().map(str::trim).unwrap_or("");
+                k.eq_ignore_ascii_case("q") && v.parse::<f32>().is_ok_and(|q| q <= 0.0)
+            })
+        })
+}
+
+fn is_protobuf_content_type(headers: &HeaderMap) -> bool {
+    headers
+        .get(CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(';').next())
+        .map(str::trim)
+        .is_some_and(|media| media.eq_ignore_ascii_case(PROTOBUF_MEDIA_TYPE))
+}
+
+fn finish_response(
+    request: &HeaderMap,
+    body: Vec<u8>,
+    content_type: &'static str,
+    keep: Keep,
+    vary_accept: bool,
+) -> Response {
     let policy = match keep {
         Keep::Public(seconds) => format!("public, max-age={seconds}"),
         Keep::Private => String::from("private, no-cache"),
         Keep::Never => String::from("no-store"),
     };
     let mut headers = HeaderMap::new();
-    headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    headers.insert(CONTENT_TYPE, HeaderValue::from_static(content_type));
+    if vary_accept {
+        headers.insert(VARY, HeaderValue::from_static("Accept"));
+    }
     if let Ok(value) = HeaderValue::from_str(&policy) {
         headers.insert(CACHE_CONTROL, value);
     }
     if keep == Keep::Never {
-        return Ok((StatusCode::OK, headers, body).into_response());
+        return (StatusCode::OK, headers, body).into_response();
     }
     let tag: String = Sha256::digest(&body)
         .iter()
@@ -49,17 +92,41 @@ fn write<T: Serialize>(request: &HeaderMap, value: &T, keep: Keep) -> ApiResult<
         .and_then(|value| value.to_str().ok())
         .is_some_and(|value| value.split(',').any(|one| one.trim() == tag));
     if held {
-        return Ok((StatusCode::NOT_MODIFIED, headers).into_response());
+        return (StatusCode::NOT_MODIFIED, headers).into_response();
     }
-    Ok((StatusCode::OK, headers, body).into_response())
+    (StatusCode::OK, headers, body).into_response()
 }
 
-/// Send a value that holds no title.
+/// Send a contract wire value that holds no title, speaking protobuf or JSON per `Accept`.
 ///
 /// # Errors
 /// The value could not be written.
-pub fn send<T: Serialize>(request: &HeaderMap, value: &T, keep: Keep) -> ApiResult<Response> {
-    write(request, value, keep)
+pub fn send<T: Serialize + ProtoWire>(
+    request: &HeaderMap,
+    value: &T,
+    keep: Keep,
+) -> ApiResult<Response> {
+    if wants_protobuf(request) {
+        let body = value
+            .encode_proto()
+            .map_err(|_| ApiError::bad("unwritable"))?;
+        Ok(finish_response(
+            request,
+            body,
+            PROTOBUF_MEDIA_TYPE,
+            keep,
+            true,
+        ))
+    } else {
+        let body = serde_json::to_vec(value).map_err(|_| ApiError::bad("unwritable"))?;
+        Ok(finish_response(
+            request,
+            body,
+            "application/json",
+            keep,
+            true,
+        ))
+    }
 }
 
 /// Send a value that passed the rules. Every answer holding a title or an image comes through
@@ -67,22 +134,69 @@ pub fn send<T: Serialize>(request: &HeaderMap, value: &T, keep: Keep) -> ApiResu
 ///
 /// # Errors
 /// The value could not be written.
-pub fn send_cleared<T: Cleared>(request: &HeaderMap, value: &T, keep: Keep) -> ApiResult<Response> {
-    write(request, value, keep)
+pub fn send_cleared<T: Cleared>(request: &HeaderMap, value: &T, keep: Keep) -> ApiResult<Response>
+where
+    T::Wire: ProtoWire,
+{
+    if wants_protobuf(request) {
+        let body = value
+            .cleared_wire()
+            .encode_proto()
+            .map_err(|_| ApiError::bad("unwritable"))?;
+        Ok(finish_response(
+            request,
+            body,
+            PROTOBUF_MEDIA_TYPE,
+            keep,
+            true,
+        ))
+    } else {
+        let body = serde_json::to_vec(value).map_err(|_| ApiError::bad("unwritable"))?;
+        Ok(finish_response(
+            request,
+            body,
+            "application/json",
+            keep,
+            true,
+        ))
+    }
 }
 
-/// A JSON request body. A body that does not read is a bad request in the one error shape.
+/// Send a JSON-only payload (internal operator snapshots or extended GDPR JSON export).
+///
+/// # Errors
+/// The value could not be written.
+pub fn send_json<T: Serialize>(request: &HeaderMap, value: &T, keep: Keep) -> ApiResult<Response> {
+    let body = serde_json::to_vec(value).map_err(|_| ApiError::bad("unwritable"))?;
+    Ok(finish_response(
+        request,
+        body,
+        "application/json",
+        keep,
+        true,
+    ))
+}
+
+/// A contract request body (JSON or `application/x-protobuf`). A body that does not decode or
+/// fails schema validation is a bad request in the one error shape.
 #[derive(Clone, Copy, Debug)]
 pub struct Body<T>(pub T);
 
 impl<S, T> axum::extract::FromRequest<S> for Body<T>
 where
     S: Send + Sync,
-    T: serde::de::DeserializeOwned,
+    T: serde::de::DeserializeOwned + ProtoWire,
 {
     type Rejection = ApiError;
 
     async fn from_request(request: axum::extract::Request, state: &S) -> ApiResult<Self> {
+        if is_protobuf_content_type(request.headers()) {
+            let bytes = Bytes::from_request(request, state)
+                .await
+                .map_err(|_| ApiError::bad("body"))?;
+            let value = T::decode_proto(&bytes).map_err(|_| ApiError::bad("body"))?;
+            return Ok(Self(value));
+        }
         let axum::Json(value) = axum::Json::<T>::from_request(request, state)
             .await
             .map_err(|_| ApiError::bad("body"))?;
