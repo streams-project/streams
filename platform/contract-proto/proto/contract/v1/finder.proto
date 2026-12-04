@@ -30,6 +30,11 @@ message FoundSource {
   repeated string audio = 8;
   // Key system a protected source requires. Absent for clear sources.
   optional KeySystem key_system = 9;
+  // How many seconds this source link remains valid (e.g. 86400 for 24h+ links).
+  // Absent means do not cache past the play session.
+  optional uint32 ttl_s = 10;
+  // Whether a cached source may be reused across users. Absent defaults to PRIVATE.
+  optional CacheScope cache_scope = 11;
 }
 
 // Answer, possibly partial when the budget ran out.

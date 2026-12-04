@@ -480,6 +480,14 @@ enum FindOutcome {
   FIND_OUTCOME_PENDING = 4;
 }
 
+// Whether a resolved source link may be reused across viewers on the server.
+// Absent defaults to PRIVATE (never shared across users). platform/contract/src/finder.rs.
+enum CacheScope {
+  CACHE_SCOPE_UNSPECIFIED = 0;
+  CACHE_SCOPE_PRIVATE = 1;
+  CACHE_SCOPE_SHARED = 2;
+}
+
 // What a block of an article is. platform/contract/src/help.rs.
 enum HelpBlockKind {
   HELP_BLOCK_KIND_UNSPECIFIED = 0;
@@ -544,7 +552,10 @@ message TitleKey {
   // TypeScript a `bigint` and protoc-gen-kotlin a `Long` where uint32 gave `number`
   // and `Int`. If that is unwelcome, `[jstype = JS_STRING]` is the standard
   // mitigation; it is left off until note 204's P5 says which it wants.
-  uint64 id = 2 [(contract.constraints.v1.field) = {min: 1, max: 2147483647}];
+  uint64 id = 2 [
+    jstype = JS_STRING,
+    (contract.constraints.v1.field) = {min: 1, max: 2147483647}
+  ];
 }
 
 // One episode of a series. A film has none.
@@ -577,10 +588,13 @@ message CalendarDay {
   // uint64 for the reason given on TitleKey.id: a uint32 would truncate an
   // over-range varint into a plausible day instead of refusing it. The predicate
   // bounds the year at 9999, so no separate ceiling is needed.
-  optional uint64 ymd = 1 [(contract.constraints.v1.field) = {
-    required: true,
-    value: VALUE_RULE_CALENDAR_DAY
-  }];
+  optional uint64 ymd = 1 [
+    jstype = JS_STRING,
+    (contract.constraints.v1.field) = {
+      required: true,
+      value: VALUE_RULE_CALENDAR_DAY
+    }
+  ];
 }
 
 // The wire version axis, same packing, a separate message so the generated type
@@ -602,10 +616,13 @@ message ContractDate {
   // "123456789" is refused for having nine, and without this ceiling a nine digit
   // packed date would be accepted - a refusal lost by the reshape. uint64 for the
   // truncation reason given on TitleKey.id.
-  optional uint64 ymd = 1 [(contract.constraints.v1.field) = {
-    required: true,
-    max: 99999999
-  }];
+  optional uint64 ymd = 1 [
+    jstype = JS_STRING,
+    (contract.constraints.v1.field) = {
+      required: true,
+      max: 99999999
+    }
+  ];
 }
 
 // The wire dates a server answers. Never compared for equality.

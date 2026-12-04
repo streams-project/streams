@@ -10,6 +10,21 @@
       ],
       "type": "string"
     },
+    "CacheScope": {
+      "description": "Whether a resolved source link may be reused across viewers on the server.\nAbsent defaults to `Private` (fail-closed: never shared across users).",
+      "oneOf": [
+        {
+          "const": "private",
+          "description": "Tied to one user or session; never shared across viewers.",
+          "type": "string"
+        },
+        {
+          "const": "shared",
+          "description": "Public / long-lived link safe to reuse across viewers until `ttl_s` expires.",
+          "type": "string"
+        }
+      ]
+    },
     "FindOutcome": {
       "description": "How a search for sources ended.",
       "enum": [
@@ -28,6 +43,10 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "cache_scope": {
+          "$ref": "#/$defs/CacheScope",
+          "description": "Whether a cached link may be reused across viewers. Absent defaults to `Private`."
         },
         "container": {
           "type": "string"
@@ -52,6 +71,12 @@
         },
         "kind": {
           "$ref": "#/$defs/AttemptKind"
+        },
+        "ttl_s": {
+          "description": "How many seconds this link remains valid (e.g. 86400 for 24h+ links).\nAbsent means do not cache past the play session.",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
         },
         "url": {
           "type": "string"

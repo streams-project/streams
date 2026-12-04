@@ -201,6 +201,9 @@ export interface BrandValues {
   support_email: string;
 }
 
+/** Whether a resolved source link may be reused across viewers on the server. Absent defaults to `Private` (fail-closed: never shared across users). */
+export type CacheScope = "private" | "shared" | (string & {});
+
 /** A day of the calendar, YYYY-MM-DD. The app writes it out in the viewer's own words. */
 export type CalendarDay = `${number}-${number}-${number}`;
 
@@ -920,6 +923,8 @@ export type Form = "phone" | "tablet" | "desktop" | "tv" | (string & {});
 /** One source as facts. The server turns these into ranked attempts. */
 export interface FoundSource {
   audio?: string[];
+  /** Whether a cached link may be reused across viewers. Absent defaults to `Private`. */
+  cache_scope?: CacheScope;
   container?: string;
   group: string;
   headers: Record<string, string>;
@@ -927,6 +932,8 @@ export interface FoundSource {
   /** Key system a protected source requires. The server holds every licence address. */
   key_system?: KeySystem;
   kind: AttemptKind;
+  /** How many seconds this link remains valid (e.g. 86400 for 24h+ links). Absent means do not cache past the play session. */
+  ttl_s?: number;
   url: string;
   verified: boolean;
 }

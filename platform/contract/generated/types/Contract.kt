@@ -330,6 +330,16 @@ data class BrandValues(
     @SerialName("support_email") val supportEmail: String,
 )
 
+/** Whether a resolved source link may be reused across viewers on the server. Absent defaults to `Private` (fail-closed: never shared across users). */
+@Serializable
+@JvmInline
+value class CacheScope(val value: String) {
+    companion object {
+        val PRIVATE = CacheScope("private")
+        val SHARED = CacheScope("shared")
+    }
+}
+
 /** A day of the calendar, YYYY-MM-DD. The app writes it out in the viewer's own words. */
 @Serializable
 @JvmInline
@@ -1388,6 +1398,8 @@ value class Form(val value: String) {
 @Serializable
 data class FoundSource(
     @SerialName("audio") val audio: List<String>? = null,
+    /** Whether a cached link may be reused across viewers. Absent defaults to `Private`. */
+    @SerialName("cache_scope") val cacheScope: CacheScope? = null,
     @SerialName("container") val container: String? = null,
     @SerialName("group") val group: String,
     @SerialName("headers") val headers: Map<String, String>,
@@ -1395,6 +1407,8 @@ data class FoundSource(
     /** Key system a protected source requires. The server holds every licence address. */
     @SerialName("key_system") val keySystem: KeySystem? = null,
     @SerialName("kind") val kind: AttemptKind,
+    /** How many seconds this link remains valid (e.g. 86400 for 24h+ links). Absent means do not cache past the play session. */
+    @SerialName("ttl_s") val ttlS: Long? = null,
     @SerialName("url") val url: String,
     @SerialName("verified") val verified: Boolean,
 )

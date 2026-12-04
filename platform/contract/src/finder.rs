@@ -19,6 +19,17 @@ words! {
     }
 }
 
+words! {
+    /// Whether a resolved source link may be reused across viewers on the server.
+    /// Absent defaults to `Private` (fail-closed: never shared across users).
+    pub enum CacheScope {
+        /// Tied to one user or session; never shared across viewers.
+        Private,
+        /// Public / long-lived link safe to reuse across viewers until `ttl_s` expires.
+        Shared,
+    }
+}
+
 wire! {
     /// Title facts come from the server, so a finder never looks them up.
     pub struct FindRequest {
@@ -48,6 +59,13 @@ wire! {
         /// Key system a protected source requires. The server holds every licence address.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub key_system: Option<KeySystem>,
+        /// How many seconds this link remains valid (e.g. 86400 for 24h+ links).
+        /// Absent means do not cache past the play session.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub ttl_s: Option<u32>,
+        /// Whether a cached link may be reused across viewers. Absent defaults to `Private`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cache_scope: Option<CacheScope>,
     }
 
     /// Answer, possibly partial when the budget ran out.

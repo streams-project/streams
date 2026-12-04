@@ -2096,6 +2096,22 @@ struct BrandValues {
     }
 };
 
+/// Whether a resolved source link may be reused across viewers on the server. Absent defaults to `Private` (fail-closed: never shared across users).
+struct CacheScope {
+    std::string value;
+
+    static constexpr std::string_view private_ = "private";
+    static constexpr std::string_view shared = "shared";
+
+    static CacheScope read(const Json::Value& document) {
+        return CacheScope{Json::as_text(document)};
+    }
+
+    void write(std::string& out) const {
+        Json::text(out, this->value);
+    }
+};
+
 /// A day of the calendar, YYYY-MM-DD. The app writes it out in the viewer's own words.
 struct CalendarDay {
     std::string value;
@@ -6520,6 +6536,8 @@ struct FindOutcome {
 /// One source as facts. The server turns these into ranked attempts.
 struct FoundSource {
     std::optional<std::vector<std::string>> audio;
+    /// Whether a cached link may be reused across viewers. Absent defaults to `Private`.
+    std::optional<CacheScope> cache_scope;
     std::optional<std::string> container;
     std::string group;
     std::map<std::string, std::string> headers;
@@ -6527,30 +6545,36 @@ struct FoundSource {
     /// Key system a protected source requires. The server holds every licence address.
     std::optional<KeySystem> key_system;
     AttemptKind kind;
+    /// How many seconds this link remains valid (e.g. 86400 for 24h+ links). Absent means do not cache past the play session.
+    std::optional<std::int64_t> ttl_s;
     std::string url;
     bool verified = false;
 
     static FoundSource read(const Json::Value& document) {
         const Json::Value& fields = Json::object(document);
         const Json::Value* raw0 = Json::at(fields, "audio");
-        const Json::Value* raw1 = Json::at(fields, "container");
-        const Json::Value* raw2 = Json::need(fields, "group", "FoundSource");
-        const Json::Value* raw3 = Json::need(fields, "headers", "FoundSource");
-        const Json::Value* raw4 = Json::at(fields, "height");
-        const Json::Value* raw5 = Json::at(fields, "key_system");
-        const Json::Value* raw6 = Json::need(fields, "kind", "FoundSource");
-        const Json::Value* raw7 = Json::need(fields, "url", "FoundSource");
-        const Json::Value* raw8 = Json::need(fields, "verified", "FoundSource");
+        const Json::Value* raw1 = Json::at(fields, "cache_scope");
+        const Json::Value* raw2 = Json::at(fields, "container");
+        const Json::Value* raw3 = Json::need(fields, "group", "FoundSource");
+        const Json::Value* raw4 = Json::need(fields, "headers", "FoundSource");
+        const Json::Value* raw5 = Json::at(fields, "height");
+        const Json::Value* raw6 = Json::at(fields, "key_system");
+        const Json::Value* raw7 = Json::need(fields, "kind", "FoundSource");
+        const Json::Value* raw8 = Json::at(fields, "ttl_s");
+        const Json::Value* raw9 = Json::need(fields, "url", "FoundSource");
+        const Json::Value* raw10 = Json::need(fields, "verified", "FoundSource");
         return FoundSource{
                 raw0 == nullptr ? std::optional<std::vector<std::string>>() : std::optional<std::vector<std::string>>(Json::list<std::string>(*raw0, [](const Json::Value& x0) { return Json::as_text(x0); })),
-                raw1 == nullptr ? std::optional<std::string>() : std::optional<std::string>(Json::as_text(*raw1)),
-                Json::as_text(*raw2),
-                Json::map<std::string>(*raw3, [](const Json::Value& x0) { return Json::as_text(x0); }),
-                raw4 == nullptr ? std::optional<std::int64_t>() : std::optional<std::int64_t>(Json::as_long(*raw4)),
-                raw5 == nullptr ? std::optional<KeySystem>() : std::optional<KeySystem>(KeySystem::read(*raw5)),
-                AttemptKind::read(*raw6),
-                Json::as_text(*raw7),
-                Json::as_bool(*raw8)};
+                raw1 == nullptr ? std::optional<CacheScope>() : std::optional<CacheScope>(CacheScope::read(*raw1)),
+                raw2 == nullptr ? std::optional<std::string>() : std::optional<std::string>(Json::as_text(*raw2)),
+                Json::as_text(*raw3),
+                Json::map<std::string>(*raw4, [](const Json::Value& x0) { return Json::as_text(x0); }),
+                raw5 == nullptr ? std::optional<std::int64_t>() : std::optional<std::int64_t>(Json::as_long(*raw5)),
+                raw6 == nullptr ? std::optional<KeySystem>() : std::optional<KeySystem>(KeySystem::read(*raw6)),
+                AttemptKind::read(*raw7),
+                raw8 == nullptr ? std::optional<std::int64_t>() : std::optional<std::int64_t>(Json::as_long(*raw8)),
+                Json::as_text(*raw9),
+                Json::as_bool(*raw10)};
     }
 
     void write(std::string& out) const {
@@ -6566,6 +6590,10 @@ struct FoundSource {
                 Json::text(out, (*this->audio)[index0]);
             }
             out += ']';
+        }
+        if (this->cache_scope.has_value()) {
+            count = Json::key(out, count, "cache_scope");
+            (*this->cache_scope).write(out);
         }
         if (this->container.has_value()) {
             count = Json::key(out, count, "container");
@@ -6591,6 +6619,10 @@ struct FoundSource {
         }
         count = Json::key(out, count, "kind");
         this->kind.write(out);
+        if (this->ttl_s.has_value()) {
+            count = Json::key(out, count, "ttl_s");
+            out += std::to_string((*this->ttl_s));
+        }
         count = Json::key(out, count, "url");
         Json::text(out, this->url);
         count = Json::key(out, count, "verified");

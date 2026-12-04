@@ -214,6 +214,8 @@ mod tests {
             height,
             audio: audio.iter().map(ToString::to_string).collect(),
             key_system: None,
+            ttl_s: None,
+            cache_scope: None,
         }
     }
 

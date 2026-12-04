@@ -1991,6 +1991,46 @@ public final class Contract {
         }
     }
 
+    /** Whether a resolved source link may be reused across viewers on the server. Absent defaults to `Private` (fail-closed: never shared across users). */
+    public static final class CacheScope implements Wire {
+        public static final CacheScope PRIVATE = new CacheScope("private");
+        public static final CacheScope SHARED = new CacheScope("shared");
+
+        private final String value;
+
+        public CacheScope(String value) {
+            this.value = value;
+        }
+
+        public String value() {
+            return value;
+        }
+
+        public static CacheScope read(Object $json) {
+            return new CacheScope(Json.asText($json));
+        }
+
+        @Override
+        public void write(StringBuilder $out) {
+            Json.text($out, value);
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof CacheScope && (((CacheScope) other).value).equals(value);
+        }
+
+        @Override
+        public int hashCode() {
+            return value.hashCode();
+        }
+
+        @Override
+        public String toString() {
+            return value;
+        }
+    }
+
     /** A day of the calendar, YYYY-MM-DD. The app writes it out in the viewer's own words. */
     public static final class CalendarDay implements Wire {
         private static final Pattern SHAPE = Pattern.compile("^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$");
@@ -8697,23 +8737,27 @@ public final class Contract {
     /** One source as facts. The server turns these into ranked attempts. */
     public static final class FoundSource implements Wire {
         private final List<String> audio;
+        private final CacheScope cacheScope;
         private final String container;
         private final String group;
         private final Map<String, String> headers;
         private final Long height;
         private final KeySystem keySystem;
         private final AttemptKind kind;
+        private final Long ttlS;
         private final String url;
         private final boolean verified;
 
-        public FoundSource(List<String> audio, String container, String group, Map<String, String> headers, Long height, KeySystem keySystem, AttemptKind kind, String url, boolean verified) {
+        public FoundSource(List<String> audio, CacheScope cacheScope, String container, String group, Map<String, String> headers, Long height, KeySystem keySystem, AttemptKind kind, Long ttlS, String url, boolean verified) {
             this.audio = audio;
+            this.cacheScope = cacheScope;
             this.container = container;
             this.group = group;
             this.headers = headers;
             this.height = height;
             this.keySystem = keySystem;
             this.kind = kind;
+            this.ttlS = ttlS;
             this.url = url;
             this.verified = verified;
         }
@@ -8728,6 +8772,15 @@ public final class Contract {
 
         public String getAudio(int $index) {
             return audio.get($index);
+        }
+
+        /** Whether a cached link may be reused across viewers. Absent defaults to `Private`. */
+        public boolean hasCacheScope() {
+            return cacheScope != null;
+        }
+
+        public CacheScope getCacheScope() {
+            return cacheScope == null ? null : cacheScope;
         }
 
         public boolean hasContainer() {
@@ -8771,6 +8824,15 @@ public final class Contract {
             return kind;
         }
 
+        /** How many seconds this link remains valid (e.g. 86400 for 24h+ links). Absent means do not cache past the play session. */
+        public boolean hasTtlS() {
+            return ttlS != null;
+        }
+
+        public long getTtlS() {
+            return ttlS == null ? 0L : ttlS;
+        }
+
         public String getUrl() {
             return url;
         }
@@ -8782,24 +8844,28 @@ public final class Contract {
         public static FoundSource read(Object $json) {
             Map<String, Object> $fields = Json.object($json);
             Object $raw0 = Json.at($fields, "audio");
-            Object $raw1 = Json.at($fields, "container");
-            Object $raw2 = Json.need($fields, "group", "FoundSource");
-            Object $raw3 = Json.need($fields, "headers", "FoundSource");
-            Object $raw4 = Json.at($fields, "height");
-            Object $raw5 = Json.at($fields, "key_system");
-            Object $raw6 = Json.need($fields, "kind", "FoundSource");
-            Object $raw7 = Json.need($fields, "url", "FoundSource");
-            Object $raw8 = Json.need($fields, "verified", "FoundSource");
+            Object $raw1 = Json.at($fields, "cache_scope");
+            Object $raw2 = Json.at($fields, "container");
+            Object $raw3 = Json.need($fields, "group", "FoundSource");
+            Object $raw4 = Json.need($fields, "headers", "FoundSource");
+            Object $raw5 = Json.at($fields, "height");
+            Object $raw6 = Json.at($fields, "key_system");
+            Object $raw7 = Json.need($fields, "kind", "FoundSource");
+            Object $raw8 = Json.at($fields, "ttl_s");
+            Object $raw9 = Json.need($fields, "url", "FoundSource");
+            Object $raw10 = Json.need($fields, "verified", "FoundSource");
             return new FoundSource(
                     $raw0 == null ? null : Json.list($raw0, $x0 -> Json.asText($x0)),
-                    $raw1 == null ? null : Json.asText($raw1),
-                    Json.asText($raw2),
-                    Json.map($raw3, $x0 -> Json.asText($x0)),
-                    $raw4 == null ? null : Long.valueOf(Json.asLong($raw4)),
-                    $raw5 == null ? null : KeySystem.read($raw5),
-                    AttemptKind.read($raw6),
-                    Json.asText($raw7),
-                    Json.asBool($raw8));
+                    $raw1 == null ? null : CacheScope.read($raw1),
+                    $raw2 == null ? null : Json.asText($raw2),
+                    Json.asText($raw3),
+                    Json.map($raw4, $x0 -> Json.asText($x0)),
+                    $raw5 == null ? null : Long.valueOf(Json.asLong($raw5)),
+                    $raw6 == null ? null : KeySystem.read($raw6),
+                    AttemptKind.read($raw7),
+                    $raw8 == null ? null : Long.valueOf(Json.asLong($raw8)),
+                    Json.asText($raw9),
+                    Json.asBool($raw10));
         }
 
         @Override
@@ -8816,6 +8882,10 @@ public final class Contract {
                     Json.text($out, audio.get($i0));
                 }
                 $out.append(']');
+            }
+            if (cacheScope != null) {
+                $count = Json.key($out, $count, "cache_scope");
+                cacheScope.write($out);
             }
             if (container != null) {
                 $count = Json.key($out, $count, "container");
@@ -8841,6 +8911,10 @@ public final class Contract {
             }
             $count = Json.key($out, $count, "kind");
             kind.write($out);
+            if (ttlS != null) {
+                $count = Json.key($out, $count, "ttl_s");
+                $out.append(ttlS);
+            }
             $count = Json.key($out, $count, "url");
             Json.text($out, url);
             $count = Json.key($out, $count, "verified");

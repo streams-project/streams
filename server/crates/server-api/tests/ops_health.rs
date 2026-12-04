@@ -39,6 +39,8 @@ fn source(url: &str) -> FoundSource {
         height: None,
         audio: Vec::new(),
         key_system: None,
+        ttl_s: None,
+        cache_scope: None,
     }
 }
 

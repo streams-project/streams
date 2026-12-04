@@ -122,6 +122,8 @@ impl Provider for OpenFilms {
                 audio: film.audio.clone(),
                 // Open films are not protected.
                 key_system: None,
+                ttl_s: None,
+                cache_scope: None,
             })
             .collect())
     }

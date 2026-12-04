@@ -444,6 +444,8 @@ mod tests {
                 height: None,
                 audio: Vec::new(),
                 key_system: None,
+                ttl_s: None,
+                cache_scope: None,
             }],
             job: None,
         }
@@ -637,6 +639,8 @@ mod tests {
             height: Some(1080),
             audio: Vec::new(),
             key_system: Some(KeySystem::Widevine),
+            ttl_s: None,
+            cache_scope: None,
         };
         found.push(FindAnswer {
             outcome: FindOutcome::Found,

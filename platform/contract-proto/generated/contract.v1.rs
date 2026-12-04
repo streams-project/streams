@@ -1682,6 +1682,37 @@ impl FindOutcome {
         }
     }
 }
+/// Whether a resolved source link may be reused across viewers on the server.
+/// Absent defaults to PRIVATE (never shared across users). platform/contract/src/finder.rs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum CacheScope {
+    Unspecified = 0,
+    Private = 1,
+    Shared = 2,
+}
+impl CacheScope {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "CACHE_SCOPE_UNSPECIFIED",
+            Self::Private => "CACHE_SCOPE_PRIVATE",
+            Self::Shared => "CACHE_SCOPE_SHARED",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "CACHE_SCOPE_UNSPECIFIED" => Some(Self::Unspecified),
+            "CACHE_SCOPE_PRIVATE" => Some(Self::Private),
+            "CACHE_SCOPE_SHARED" => Some(Self::Shared),
+            _ => None,
+        }
+    }
+}
 /// What a block of an article is. platform/contract/src/help.rs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
@@ -3486,6 +3517,13 @@ pub struct FoundSource {
     /// Key system a protected source requires. Absent for clear sources.
     #[prost(enumeration = "KeySystem", optional, tag = "9")]
     pub key_system: ::core::option::Option<i32>,
+    /// How many seconds this source link remains valid (e.g. 86400 for 24h+ links).
+    /// Absent means do not cache past the play session.
+    #[prost(uint32, optional, tag = "10")]
+    pub ttl_s: ::core::option::Option<u32>,
+    /// Whether a cached source may be reused across users. Absent defaults to PRIVATE.
+    #[prost(enumeration = "CacheScope", optional, tag = "11")]
+    pub cache_scope: ::core::option::Option<i32>,
 }
 /// Answer, possibly partial when the budget ran out.
 #[derive(Clone, PartialEq, ::prost::Message)]

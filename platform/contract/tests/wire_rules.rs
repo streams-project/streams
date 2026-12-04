@@ -535,3 +535,32 @@ fn found_source_key_system_is_optional_and_unknown_reads_safely() {
     let unknown: FoundSource = serde_json::from_value(future).unwrap();
     assert_eq!(unknown.key_system, Some(KeySystem::Unknown));
 }
+
+#[test]
+fn found_source_cache_metadata_is_optional_and_unknown_reads_safely() {
+    use contract::finder::CacheScope;
+
+    let base = json!({
+        "url": "https://media.example/stream.m3u8",
+        "kind": "hls",
+        "group": "g1",
+        "headers": {},
+        "verified": true
+    });
+    let plain: FoundSource = serde_json::from_value(base.clone()).unwrap();
+    assert_eq!(plain.ttl_s, None);
+    assert_eq!(plain.cache_scope, None);
+
+    let mut shared = base.clone();
+    shared["ttl_s"] = json!(86_400);
+    shared["cache_scope"] = json!("shared");
+    let parsed: FoundSource = serde_json::from_value(shared.clone()).unwrap();
+    assert_eq!(parsed.ttl_s, Some(86_400));
+    assert_eq!(parsed.cache_scope, Some(CacheScope::Shared));
+    assert_eq!(serde_json::to_value(&parsed).unwrap(), shared);
+
+    let mut future = base;
+    future["cache_scope"] = json!("future_scope");
+    let unknown: FoundSource = serde_json::from_value(future).unwrap();
+    assert_eq!(unknown.cache_scope, Some(CacheScope::Unknown));
+}

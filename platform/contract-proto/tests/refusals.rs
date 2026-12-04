@@ -681,3 +681,48 @@ fn a_bad_key_inside_a_command_batch_is_refused() {
         "contract.v1.TitleKey.kind",
     );
 }
+
+#[test]
+fn the_three_uint64_bounded_fields_use_js_string_and_found_source_carries_cache_metadata() {
+    use prost::Message as _;
+    use prost_reflect::prost_types::field_options::JsType;
+
+    let pool = DescriptorPool::decode(DESCRIPTOR).expect("the checked in descriptor loads");
+    for (message, field) in [
+        ("contract.v1.TitleKey", "id"),
+        ("contract.v1.CalendarDay", "ymd"),
+        ("contract.v1.ContractDate", "ymd"),
+    ] {
+        let fd = pool
+            .get_message_by_name(message)
+            .unwrap_or_else(|| panic!("{message} is in the schema"))
+            .get_field_by_name(field)
+            .unwrap_or_else(|| panic!("{message}.{field} is in the schema"));
+        assert_eq!(
+            fd.field_descriptor_proto()
+                .options
+                .as_ref()
+                .map(|o| o.jstype()),
+            Some(JsType::JsString),
+            "{message}.{field} must declare [jstype = JS_STRING]"
+        );
+    }
+
+    let source = c::FoundSource {
+        url: Some("https://media.example/stream.m3u8".into()),
+        kind: Some(c::AttemptKind::Hls as i32),
+        group: Some("g1".into()),
+        headers: Some(c::Headers::default()),
+        verified: Some(true),
+        container: None,
+        height: Some(1080),
+        audio: vec![],
+        key_system: None,
+        ttl_s: Some(86_400),
+        cache_scope: Some(c::CacheScope::Shared as i32),
+    };
+    assert_eq!(v::found_source(&source), Ok(()));
+    let mut bytes = Vec::new();
+    source.encode(&mut bytes).expect("encode succeeds");
+    assert_eq!(c::FoundSource::decode(bytes.as_slice()), Ok(source));
+}
