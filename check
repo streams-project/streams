@@ -62,17 +62,13 @@ part_rust() {
     # --keep-going, so a crate that does not compile does not hide the others that do not either.
     run cargo clippy --workspace --all-targets --locked --keep-going -- -D warnings
     # Build the two binaries `tests/wired/tests/core_meets_server.rs` spawns once up front so the
-    # tests do not invoke nested `cargo build` or contend on the target lock under nextest.
+    # tests do not invoke nested `cargo build` or contend on the target lock.
     run cargo build --locked -p server -p finder-open-films
-    # --no-fail-fast, so one failing test does not hide the ones after it. Nextest runs each test
-    # in its own process in parallel across crates, and `--doc` keeps rustdoc coverage.
-    if command -v cargo-nextest >/dev/null 2>&1; then
-        run env WIRED_BINARIES_READY=1 cargo nextest run --workspace --locked --no-fail-fast
-        run cargo test --workspace --locked --doc
-    else
-        echo "check: cargo-nextest not found; falling back to cargo test"
-        run env WIRED_BINARIES_READY=1 cargo test --workspace --locked --no-fail-fast
-    fi
+    # --no-fail-fast, so one failing test does not hide the ones after it. Plain `cargo test`, not
+    # nextest: measured warm on one tree on 2026-12-04 (x86_64 Mac, 12 threads), the same 1234
+    # tests took 187 s here and 460 s under nextest plus `--doc`. Nextest starts one process per
+    # test, and `tests/wired` then cannot share its one Postgres cluster.
+    run env WIRED_BINARIES_READY=1 cargo test --workspace --locked --no-fail-fast
 }
 
 part_wasm() {
