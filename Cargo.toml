@@ -99,6 +99,29 @@ unsafe_code = "forbid"
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 
+# The games' interpreter, built as release builds it, in debug and test builds too. Unoptimised,
+# wasmi made games/host/tests/host.rs the slowest test program in ./check: 38.6 s, against 0.23 s
+# with these lines (2026-12-04, this Mac). Our own code keeps opt-level 0 and its debug assertions;
+# only stepping through wasmi in a debugger is lost. Debug assertions and overflow checks go too:
+# with them on at opt-level 3, `br` in a wasm loop grew the native stack until it overflowed
+# (games/host/tests/loop.wat, even with a 64 MB stack), while release and plain debug both pass.
+[profile.dev.package.wasmi]
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
+[profile.dev.package.wasmi_core]
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
+[profile.dev.package.wasmi_ir]
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
+[profile.dev.package.wasmi_collections]
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
+
 [profile.release]
 opt-level = 3
 lto = "thin"
