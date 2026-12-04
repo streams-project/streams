@@ -164,6 +164,28 @@ def surfaces() -> list[tuple[str, Path, str]]:
     return found
 
 
+def untested() -> list[tuple[str, Path, str]]:
+    """Every module with no unit tests, and the task that compiles it.
+
+    Without this a module with no `src/test` was never built here at all: `:core` holds the host
+    that steps the core and `:app` plugs every adapter in, and a compile error in either passed
+    this check green (found 2026-12-04, while the host moved to bytes). Compiling them costs
+    seconds; the Rust core is built by `:core`'s native tasks, which compiling sources does not
+    reach.
+    """
+    found = []
+    for path in sorted(set(A_MODULE.findall(SETTINGS.read_text()))):
+        folder = ANDROID / path.strip(":").replace(":", "/")
+        if (folder / "src" / "test").is_dir():
+            continue
+        build = folder / "build.gradle.kts"
+        if not build.is_file():
+            continue
+        android = ANDROID_PLUGIN.search(build.read_text())
+        found.append((path, folder, "compileDebugSources" if android else "classes"))
+    return found
+
+
 def results(folder: Path, task: str) -> tuple[int, list[str]]:
     """How many test cases that module's last run wrote, and the names that did not pass."""
     return read_reports(folder / "build" / "test-results" / task)
@@ -190,7 +212,7 @@ def read_reports(folder: Path) -> tuple[int, list[str]]:
     return cases, bad
 
 
-def gradle(home: str, sdk: str, modules: list[str]) -> int:
+def gradle(home: str, sdk: str, modules: list[tuple[str, Path, str]]) -> int:
     """Run the unit tests of every surface module, and let each one report.
 
     `--continue` because the point of this step is the list of what is broken: without it the first
@@ -203,7 +225,8 @@ def gradle(home: str, sdk: str, modules: list[str]) -> int:
         print(f"android: {wrapper} is not there to run")
         return 1
     environment = dict(os.environ, JAVA_HOME=home, ANDROID_HOME=sdk)
-    command = ["./gradlew", "--continue"] + [f"{path}:{task}" for path, _, task in modules]
+    tasks = [f"{path}:{task}" for path, _, task in modules + untested()]
+    command = ["./gradlew", "--continue"] + tasks
     done = subprocess.run(command, cwd=ANDROID, env=environment)
     return done.returncode
 

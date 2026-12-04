@@ -35,15 +35,15 @@ class HttpNetwork(private val context: Context) : Network {
         link.connectTimeout = call.deadlineMs.toInt()
         link.readTimeout = call.deadlineMs.toInt()
         call.headers.forEach { (name, value) -> link.setRequestProperty(name, value) }
+        // The media type is the core's, in `call.headers`: a protobuf handle sends protobuf.
         call.body?.let { body ->
             link.doOutput = true
-            link.setRequestProperty("content-type", "application/json")
-            link.outputStream.use { it.write(body.toByteArray()) }
+            link.outputStream.use { it.write(body) }
         }
         val status = link.responseCode
         val stream = if (status < 400) link.inputStream else link.errorStream
-        val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-        Reply(status, text, link.getHeaderField("etag"))
+        val body = stream?.use { it.readBytes() } ?: ByteArray(0)
+        Reply(status, body, link.getHeaderField("etag"))
     } catch (_: SocketTimeoutException) {
         NoReply("timeout")
     } catch (_: IOException) {

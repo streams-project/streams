@@ -192,6 +192,15 @@ class Reports(unittest.TestCase):
 
 
 class Modules(unittest.TestCase):
+    def test_every_module_with_no_tests_is_still_compiled(self):
+        tested = {path for path, _, _ in android.surfaces()}
+        compiled = {path for path, _, _ in android.untested()}
+        self.assertFalse(tested & compiled)
+        named = set(android.A_MODULE.findall(android.SETTINGS.read_text()))
+        self.assertEqual(tested | compiled, named)
+        self.assertIn(":core", compiled)
+        self.assertIn(":app", compiled)
+
     def test_every_module_it_will_test_is_a_folder_that_is_there(self):
         modules = android.surfaces()
         self.assertTrue(modules)

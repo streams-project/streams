@@ -349,9 +349,9 @@ class Host(
     private fun kept(effect: EffectStore): Event {
         val key = effect.key.orEmpty()
         return when (effect.op) {
-            StoreOp.GET -> EventStoreDone(id = effect.id, value = store.get(key))
+            StoreOp.GET -> EventStoreDone(id = effect.id, value = store.get(key)?.decodeToString())
             StoreOp.PUT -> {
-                store.put(key, effect.value.orEmpty())
+                store.put(key, effect.value.orEmpty().toByteArray())
                 EventStoreDone(id = effect.id)
             }
             StoreOp.DELETE -> {
@@ -366,11 +366,11 @@ class Host(
     private fun secret(effect: EffectSecret): Event {
         val name = "core:${effect.name}"
         return when (effect.op) {
-            SecretOp.GET -> EventSecretDone(id = effect.id, value = secrets.get(name))
+            SecretOp.GET -> EventSecretDone(id = effect.id, value = secrets.get(name)?.decodeToString())
             SecretOp.PUT -> {
                 // A refused write is not a write. Saying it was done would sign the viewer out at
                 // the next launch with no signal, where the core keeps the tokens in memory instead.
-                if (secrets.put(name, effect.value.orEmpty())) {
+                if (secrets.put(name, effect.value.orEmpty().toByteArray())) {
                     EventSecretDone(id = effect.id)
                 } else {
                     EventUnsupported(id = effect.id)
@@ -384,7 +384,8 @@ class Host(
     }
 
     private fun http(effect: EffectHttp) {
-        val call = Call(effect.method.value, base + effect.path, effect.headers.orEmpty(), effect.body, effect.deadlineMs)
+        val body = effect.body?.toByteArray()
+        val call = Call(effect.method.value, base + effect.path, effect.headers.orEmpty(), body, effect.deadlineMs)
         network.send(call) { answer ->
             when (answer) {
                 is NoReply -> {

@@ -19,16 +19,19 @@ class FileStore(context: Context) : Store {
         return File(folder, hash.joinToString("") { "%02x".format(it) })
     }
 
-    override fun get(key: String): String? {
+    /** The bytes after the key's line. A value a JSON build wrote reads back as its UTF-8 bytes. */
+    override fun get(key: String): ByteArray? {
         val file = fileOf(key).takeIf(File::exists) ?: return null
-        return file.readText().substringAfter('\n')
+        val all = file.readBytes()
+        val start = all.indexOf('\n'.code.toByte()) + 1
+        return all.copyOfRange(start, all.size)
     }
 
     /** Written whole and then moved into place, so a killed app leaves the old value or the new. */
-    override fun put(key: String, value: String) {
+    override fun put(key: String, value: ByteArray) {
         val file = fileOf(key)
         val part = File(folder, file.name + PART)
-        part.writeText("$key\n$value")
+        part.writeBytes("$key\n".toByteArray() + value)
         part.renameTo(file)
     }
 

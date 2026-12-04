@@ -16,17 +16,24 @@ import contract.TitleDetail
 import contract.Track
 import kotlinx.coroutines.flow.StateFlow
 
-/** One request. `done` gets a [Reply] or a [NoReply], from any thread. */
-data class Call(
+/**
+ * One request. `done` gets a [Reply] or a [NoReply], from any thread. The body is bytes, and its
+ * media type is in `headers`, as the core named it: JSON or protobuf, whichever the handle speaks.
+ */
+class Call(
     val method: String,
     val url: String,
     val headers: Map<String, String>,
-    val body: String?,
+    val body: ByteArray?,
     val deadlineMs: Long,
 )
 
 sealed interface Answer
-data class Reply(val status: Int, val text: String, val etag: String?) : Answer
+
+/** An answer, whatever its status. `text` is the body read as UTF-8, for a JSON answer. */
+class Reply(val status: Int, val body: ByteArray, val etag: String?) : Answer {
+    val text: String get() = body.decodeToString()
+}
 data class NoReply(val reason: String) : Answer
 
 interface Network {
@@ -38,21 +45,21 @@ interface Network {
 
 /** What the core keeps between runs. */
 interface Secrets {
-    fun get(name: String): String?
+    fun get(name: String): ByteArray?
 
     /**
      * False when the store refused the write. The caller must say so rather than pretend: a session
      * token that was never written signs the viewer out at the next launch with no signal.
      */
-    fun put(name: String, value: String): Boolean
+    fun put(name: String, value: ByteArray): Boolean
 
     fun drop(name: String)
 }
 
 /** What the core's offline layer keeps between runs: waiting commands and kept pages. */
 interface Store {
-    fun get(key: String): String?
-    fun put(key: String, value: String)
+    fun get(key: String): ByteArray?
+    fun put(key: String, value: ByteArray)
     fun delete(key: String)
     fun keys(prefix: String): List<String>
 }

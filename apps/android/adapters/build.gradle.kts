@@ -29,4 +29,7 @@ dependencies {
     implementation("io.coil-kt.coil3:coil:3.3.0")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.3.0")
     implementation("io.coil-kt.coil3:coil-svg:3.3.0")
+
+    // How a secret's bytes sit in preferences (`SecretText`), on this machine's JVM.
+    testImplementation("junit:junit:4.13.2")
 }

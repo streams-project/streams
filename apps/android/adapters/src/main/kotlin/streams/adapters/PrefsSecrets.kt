@@ -7,11 +7,12 @@ import streams.ports.Secrets
 class PrefsSecrets(context: Context) : Secrets {
     private val prefs = context.getSharedPreferences("secrets", Context.MODE_PRIVATE)
 
-    override fun get(name: String): String? = prefs.getString(name, null)
+    override fun get(name: String): ByteArray? = prefs.getString(name, null)?.let(SecretText::read)
 
     // Written before this returns, and the disk's answer is passed on. A session token lost to a
     // killed app ends the session, so a write that did not land must be reported, not assumed.
-    override fun put(name: String, value: String): Boolean = prefs.edit().putString(name, value).commit()
+    override fun put(name: String, value: ByteArray): Boolean =
+        prefs.edit().putString(name, SecretText.write(value)).commit()
 
     override fun drop(name: String) {
         prefs.edit().remove(name).commit()
