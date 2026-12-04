@@ -304,11 +304,8 @@ fn wrapper(out: &mut String, item: &Item, common: &[Field]) {
     out.push_str("        try body.encode(to: encoder)\n    }\n}\n");
 }
 
-/// The whole file.
-#[must_use]
-pub fn write(items: &[Item]) -> String {
-    let mut out = String::from("// Generated from the contract. Do not edit.\n\n");
-    out.push_str("import Foundation\n\n");
+/// The versions and every address the apps open: what a client needs that is not a wire type.
+fn metadata(out: &mut String) {
     let _ = writeln!(out, "public let wireVersion = \"{WIRE_VERSION}\"");
     let _ = writeln!(out, "public let abiVersion = {ABI_VERSION}");
     let _ = writeln!(
@@ -331,6 +328,22 @@ pub fn write(items: &[Item]) -> String {
         let _ = writeln!(out, "        case \"{name}\": return \"{value}\"");
     }
     let _ = writeln!(out, "        default: return home\n        }}\n    }}\n}}");
+}
+
+/// The metadata alone, for a client whose wire types come from the protobuf schema (decision 82).
+#[must_use]
+pub fn write_metadata() -> String {
+    let mut out = String::from("// Generated from the contract. Do not edit.\n\n");
+    metadata(&mut out);
+    out
+}
+
+/// The whole file.
+#[must_use]
+pub fn write(items: &[Item]) -> String {
+    let mut out = String::from("// Generated from the contract. Do not edit.\n\n");
+    out.push_str("import Foundation\n\n");
+    metadata(&mut out);
     out.push_str("\n/// A value the contract refuses, named by its type.\n");
     out.push_str("public enum ContractError: Error { case refused(String) }\n");
     for item in items {

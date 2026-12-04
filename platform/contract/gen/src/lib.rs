@@ -119,7 +119,12 @@ pub fn generate(fixtures: &[String]) -> BTreeMap<String, String> {
     files.insert("types/contract.ts".into(), typescript::write(&items));
     files.insert("types/Contract.java".into(), java::write(&items));
     files.insert("types/Contract.kt".into(), kotlin::write(&items));
+    files.insert("types/ContractMetadata.kt".into(), kotlin::write_metadata());
     files.insert("types/Contract.swift".into(), swift::write(&items));
+    files.insert(
+        "types/ContractMetadata.swift".into(),
+        swift::write_metadata(),
+    );
     files.insert("types/Contract.hpp".into(), cpp::write(&items));
     files
 }

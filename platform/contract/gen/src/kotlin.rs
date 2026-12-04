@@ -205,19 +205,8 @@ fn union(
     }
 }
 
-/// The whole file.
-#[must_use]
-pub fn write(items: &[Item]) -> String {
-    let mut out = String::from("// Generated from the contract. Do not edit.\n\n");
-    out.push_str("@file:OptIn(ExperimentalSerializationApi::class)\n\n");
-    out.push_str("package contract\n\n");
-    out.push_str("import kotlinx.serialization.ExperimentalSerializationApi\n");
-    out.push_str("import kotlinx.serialization.SerialName\n");
-    out.push_str("import kotlinx.serialization.Serializable\n");
-    out.push_str("import kotlinx.serialization.json.Json\n");
-    out.push_str("import kotlinx.serialization.json.JsonClassDiscriminator\n");
-    out.push_str("import kotlinx.serialization.modules.SerializersModule\n");
-    out.push_str("import kotlinx.serialization.modules.polymorphic\n\n");
+/// The versions and every address the apps open: what a client needs that is not a wire type.
+fn metadata(out: &mut String) {
     let _ = writeln!(out, "const val WIRE_VERSION = \"{WIRE_VERSION}\"");
     let _ = writeln!(out, "const val ABI_VERSION = {ABI_VERSION}\n");
     let _ = writeln!(
@@ -233,6 +222,31 @@ pub fn write(items: &[Item]) -> String {
         let _ = writeln!(out, "        \"{name}\" -> \"{value}\"");
     }
     let _ = writeln!(out, "        else -> HOME\n    }}\n}}\n");
+}
+
+/// The metadata alone, for a client whose wire types come from the protobuf schema (decision 82).
+#[must_use]
+pub fn write_metadata() -> String {
+    let mut out =
+        String::from("// Generated from the contract. Do not edit.\n\npackage contract\n\n");
+    metadata(&mut out);
+    out
+}
+
+/// The whole file.
+#[must_use]
+pub fn write(items: &[Item]) -> String {
+    let mut out = String::from("// Generated from the contract. Do not edit.\n\n");
+    out.push_str("@file:OptIn(ExperimentalSerializationApi::class)\n\n");
+    out.push_str("package contract\n\n");
+    out.push_str("import kotlinx.serialization.ExperimentalSerializationApi\n");
+    out.push_str("import kotlinx.serialization.SerialName\n");
+    out.push_str("import kotlinx.serialization.Serializable\n");
+    out.push_str("import kotlinx.serialization.json.Json\n");
+    out.push_str("import kotlinx.serialization.json.JsonClassDiscriminator\n");
+    out.push_str("import kotlinx.serialization.modules.SerializersModule\n");
+    out.push_str("import kotlinx.serialization.modules.polymorphic\n\n");
+    metadata(&mut out);
     out.push_str(
         "/** Ignores unknown fields and reads an unknown tag as the Unknown variant. */\n",
     );
