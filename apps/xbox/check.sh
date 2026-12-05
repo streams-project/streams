@@ -1,8 +1,9 @@
 #!/bin/sh
 # Builds and runs everything in this folder that can run without an Xbox.
 #
-# Fourteen tests. The core boundary (`host/`) needs the C bridge built as a static library for whatever
-# machine this is; the other thirteen (`surfaces/remote/`) need nothing but a C++ compiler. All fourteen are
+# Fifteen tests. The core boundary (`host/`) needs the C bridge built as a static library for whatever
+# machine this is; the other fourteen (`surfaces/remote/` and the protobuf reader in `wire/`) need nothing but a C++
+# compiler. All fifteen are
 # plain programs that print a line per check and return non-zero on a failure, and four of them are
 # held against a file nobody here owns: the drawing numbers read `brand.json` and
 # `reference/netflix-on-the-tv.md`, the player reads `strings/en.json`, and the contract reading
@@ -134,6 +135,12 @@ $cxx $flags -I "$contract" apps/xbox/surfaces/remote/remote.cpp \
 "$out/reading" "$fixtures"
 
 echo
+echo "== the protobuf reader, held against the .pb fixtures Rust writes"
+$cxx $flags -I "$contract" -I apps/xbox/wire apps/xbox/wire/proto_reader.cpp \
+    apps/xbox/wire/proto_reader_test.cpp -o "$out/proto"
+"$out/proto" platform/contract-proto/fixtures/2026-12-05 "$fixtures"
+
+echo
 echo "== the core boundary, against a real static library built for $host"
 CARGO_INCREMENTAL=0 cargo build --locked --profile native -p bridge-c --features proto --target "$host"
 $cxx $flags -I platform/bridges/c apps/xbox/host/core_host.cpp apps/xbox/host/smoke_test.cpp \
@@ -141,4 +148,4 @@ $cxx $flags -I platform/bridges/c apps/xbox/host/core_host.cpp apps/xbox/host/sm
 "$out/smoke" platform/contract-proto/fixtures/2026-12-05
 
 echo
-echo "all fourteen held. No test here touches an Xbox, WinRT, a screen or a controller."
+echo "all fifteen held. No test here touches an Xbox, WinRT, a screen or a controller."

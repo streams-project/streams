@@ -149,6 +149,7 @@ part_tools() {
     run python3 tools/test_check_apple.py
     run python3 tools/test_check_roku.py
     run python3 tools/test_roku_wire.py
+    run python3 tools/test_xbox_wire.py
     run python3 tools/test_check_bound_server.py
     run python3 tools/test_check_layers.py
     run python3 tools/test_check_parts.py
@@ -180,6 +181,10 @@ part_surfaces() {
     # folder and compared with apps/roku/wire. Needs node, npm, protoc and the network; without them it
     # says so and still scans the vendored runtime for the generators Hermes does not run.
     run python3 -I platform/tools/roku_wire.py check
+
+    # The Xbox client's protobuf tables (decision 88, D6c): regenerated from the descriptor, rules.json
+    # and ContractWords.ts and compared with apps/xbox/wire/proto_tables.hpp. Needs nothing but python.
+    run python3 -I platform/tools/xbox_wire.py check
 
     # The HarmonyOS touch surface, read against what it was written from: every number against the
     # Android phone Kotlin that measured it, every colour and corner against brand.json, every word key
