@@ -1,4 +1,4 @@
-/* The core's four functions, as ArkTS sees them. Bytes go in and bytes come out, and no rules live
+/* The core's functions, as ArkTS sees them (four for a JSON core, two more for a protobuf one). Bytes go in and bytes come out, and no rules live
  * here. The same job as apps/android/core/src/main/cpp/bridge.c, through Node-API instead of JNI.
  *
  * Text, not byte arrays: a Kotlin String is UTF-16, so the Android side passes ByteArray to avoid
@@ -10,6 +10,7 @@
  */
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 #include "napi/native_api.h"
 
@@ -131,6 +132,72 @@ static napi_value step(napi_env env, napi_callback_info info) {
     return answer;
 }
 
+/* The bytes of one ArrayBuffer argument, where they already are. Protobuf is not UTF-8, so the
+ * string calls above would corrupt it; an ArrayBuffer is carried as it is. The pointer is valid for
+ * the length of this call only, which is all the core needs: it copies what it keeps. */
+static int bytes_in(napi_env env, napi_value given, const uint8_t **data, size_t *len) {
+    void *at = NULL;
+    size_t size = 0;
+    if (napi_get_arraybuffer_info(env, given, &at, &size) != napi_ok) {
+        return 0;
+    }
+    *data = (const uint8_t *)at;
+    *len = size;
+    return 1;
+}
+
+/* open_proto and step_proto are open and step for a core that speaks contract.v1 protobuf
+ * (core_open_proto): a CoreConfig in, then a CoreIn in and a CoreOut out, each an ArrayBuffer. */
+static napi_value open_proto(napi_env env, napi_callback_info info) {
+    size_t count = 1;
+    napi_value args[1];
+    if (napi_get_cb_info(env, info, &count, args, NULL, NULL) != napi_ok || count < 1) {
+        napi_throw_error(env, NULL, "open_proto takes one config");
+        return nothing(env);
+    }
+    const uint8_t *config = NULL;
+    size_t len = 0;
+    if (!bytes_in(env, args[0], &config, &len)) {
+        napi_throw_error(env, NULL, "the config is not an ArrayBuffer");
+        return nothing(env);
+    }
+    return handle_of(env, core_open_proto(config, len));
+}
+
+static napi_value step_proto(napi_env env, napi_callback_info info) {
+    size_t count = 2;
+    napi_value args[2];
+    if (napi_get_cb_info(env, info, &count, args, NULL, NULL) != napi_ok || count < 2) {
+        napi_throw_error(env, NULL, "step_proto takes a handle and a message");
+        return nothing(env);
+    }
+    const uint8_t *input = NULL;
+    size_t len = 0;
+    if (!bytes_in(env, args[1], &input, &len)) {
+        napi_throw_error(env, NULL, "the message is not an ArrayBuffer");
+        return nothing(env);
+    }
+    uint8_t *out = NULL;
+    size_t out_len = 0;
+    int32_t status = core_step(handle_in(env, args[0]), input, len, &out, &out_len);
+    if (status != CORE_OK) {
+        napi_throw_error(env, NULL, "the core refused a step");
+        return nothing(env);
+    }
+    void *copy = NULL;
+    napi_value answer;
+    napi_status made = napi_create_arraybuffer(env, out_len, &copy, &answer);
+    if (made == napi_ok && out_len > 0) {
+        memcpy(copy, out, out_len);
+    }
+    core_free(out, out_len);
+    if (made != napi_ok) {
+        napi_throw_error(env, NULL, "the answer did not fit");
+        return nothing(env);
+    }
+    return answer;
+}
+
 static napi_value close_core(napi_env env, napi_callback_info info) {
     size_t count = 1;
     napi_value args[1];
@@ -143,13 +210,15 @@ static napi_value close_core(napi_env env, napi_callback_info info) {
 }
 
 static napi_value start(napi_env env, napi_value exports) {
-    napi_property_descriptor four[] = {
+    napi_property_descriptor six[] = {
         {"abi", NULL, abi, NULL, NULL, NULL, napi_default, NULL},
         {"open", NULL, open_core, NULL, NULL, NULL, napi_default, NULL},
         {"step", NULL, step, NULL, NULL, NULL, napi_default, NULL},
         {"close", NULL, close_core, NULL, NULL, NULL, napi_default, NULL},
+        {"open_proto", NULL, open_proto, NULL, NULL, NULL, napi_default, NULL},
+        {"step_proto", NULL, step_proto, NULL, NULL, NULL, napi_default, NULL},
     };
-    napi_define_properties(env, exports, sizeof(four) / sizeof(four[0]), four);
+    napi_define_properties(env, exports, sizeof(six) / sizeof(six[0]), six);
     return exports;
 }
 

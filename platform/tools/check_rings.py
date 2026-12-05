@@ -204,6 +204,7 @@ FAMILIES = {
             "tier.ts",
             "title.ts",
             "type.ts",
+            "utf8.ts",
             "words.ts",
         ),
         "skip": set(),

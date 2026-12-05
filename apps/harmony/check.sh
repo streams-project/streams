@@ -52,10 +52,10 @@ $cc $flags $include "$glue/napi_bridge.c" "$glue/test/napi_stub.c" "$glue/test/f
 
 echo
 echo "== the bridge against a real static library built for $host"
-CARGO_INCREMENTAL=0 cargo build --locked --profile native -p bridge-c --target "$host"
+CARGO_INCREMENTAL=0 cargo build --locked --profile native -p bridge-c --features proto --target "$host"
 $cc $flags $include "$glue/napi_bridge.c" "$glue/test/napi_stub.c" "$glue/test/bridge_smoke.c" \
     "target/$host/native/libbridge_c.a" -o "$out/smoke"
-"$out/smoke"
+"$out/smoke" platform/contract-proto/fixtures/2026-12-05
 
 echo
 echo "== the touch surface read against what it was written from"

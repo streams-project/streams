@@ -64,10 +64,11 @@ int main(void) {
 
     begin();
     ok(stub_started(), "registering hands the exports object back, which is what a module must do");
-    ok(stub_methods() == 4, "and defines four functions on it");
+    ok(stub_methods() == 6, "and defines six functions on it");
     ok(stub_method("abi") != NULL && stub_method("open") != NULL && stub_method("step") != NULL &&
-               stub_method("close") != NULL,
-       "named abi, open, step and close, and nothing else is on the boundary");
+               stub_method("close") != NULL && stub_method("open_proto") != NULL &&
+               stub_method("step_proto") != NULL,
+       "named abi, open, step, close, open_proto and step_proto, and nothing else is on the boundary");
 
     /* --------------------------------------------------------------------------------- abi */
     {
@@ -285,6 +286,82 @@ int main(void) {
         stub_call(stub_method("close"), args, 1);
         ok(fake_core()->closes == 1 && fake_core()->closed == NULL,
            "and a handle of 0 reaches the core as a null pointer, which it is built to take");
+    }
+
+    /* ---------------------------------------------------------------- the protobuf pair */
+    {
+        /* Bytes that are not UTF-8, and one that is zero: a string call would corrupt or cut them. */
+        static const uint8_t config[] = {0x0a, 0xff, 0x00, 0xfe, 0x80, 0x01};
+        begin();
+        napi_value args[1];
+        args[0] = stub_buffer(config, sizeof(config));
+        napi_value handle = stub_call(stub_method("open_proto"), args, 1);
+        const struct FakeCore *core = fake_core();
+        ok(stub_is_number(handle) && stub_number_of(handle) != 0 && core->proto_opens == 1,
+           "open_proto reaches core_open_proto and answers a handle");
+        ok(core->config_len == sizeof(config) && memcmp(core->config, config, sizeof(config)) == 0,
+           "with every byte of the config, the zero and the ones that are not UTF-8 included");
+        ok(settled() && stub_throws() == 0, "and takes nothing from the core's allocator");
+    }
+    {
+        begin();
+        napi_value args[1];
+        args[0] = stub_say("a string is not a buffer");
+        stub_call(stub_method("open_proto"), args, 1);
+        ok(stub_throws() == 1 && fake_core()->opens == 0,
+           "open_proto refuses a string, and never reaches the core");
+    }
+    {
+        begin();
+        napi_value answer = stub_call(stub_method("open_proto"), NULL, 0);
+        ok(stub_throws() == 1 && !stub_is_number(answer), "open_proto with no argument throws");
+    }
+    {
+        static const uint8_t in[] = {0x12, 0x00, 0xc3, 0x28, 0xff};
+        static const uint8_t out[] = {0xff, 0x00, 0x7f, 0x80, 0xfe, 0x00};
+        begin();
+        fake_core_answers((const char *)out, sizeof(out));
+        napi_value args[2];
+        args[0] = stub_number(77);
+        args[1] = stub_buffer(in, sizeof(in));
+        napi_value answer = stub_call(stub_method("step_proto"), args, 2);
+        const struct FakeCore *core = fake_core();
+        ok(core->steps == 1 && core->given_len == sizeof(in) &&
+                   memcmp(core->given, in, sizeof(in)) == 0,
+           "step_proto hands the core the message's own bytes, all of them");
+        ok(stub_is_buffer(answer) && stub_buffer_len(answer) == sizeof(out) &&
+                   memcmp(stub_buffer_bytes(answer), out, sizeof(out)) == 0,
+           "and answers the core's bytes as an ArrayBuffer, byte for byte");
+        ok(settled(), "and gives the core's block back by its own size");
+    }
+    {
+        begin();
+        fake_core_answers("", 0);
+        napi_value args[2];
+        args[0] = stub_number(77);
+        args[1] = stub_buffer((const uint8_t *)"", 0);
+        napi_value answer = stub_call(stub_method("step_proto"), args, 2);
+        ok(stub_is_buffer(answer) && stub_buffer_len(answer) == 0 && settled(),
+           "an empty message and an empty answer cross as empty buffers");
+    }
+    {
+        begin();
+        fake_core()->status = CORE_BAD_MESSAGE;
+        napi_value args[2];
+        args[0] = stub_number(77);
+        args[1] = stub_buffer((const uint8_t *)"x", 1);
+        napi_value answer = stub_call(stub_method("step_proto"), args, 2);
+        ok(stub_throws() == 1 && !stub_is_buffer(answer) && settled(),
+           "a step the core refuses is thrown, not answered");
+    }
+    {
+        begin();
+        napi_value args[2];
+        args[0] = stub_number(77);
+        args[1] = stub_say("{}");
+        stub_call(stub_method("step_proto"), args, 2);
+        ok(stub_throws() == 1 && fake_core()->steps == 0,
+           "step_proto refuses a string and never reaches the core");
     }
 
     if (failures > 0) {

@@ -17,6 +17,7 @@
  *         -o smoke && ./smoke
  */
 #include <stdint.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -56,10 +57,22 @@ static napi_value call(const char *name, napi_value *args, size_t count) {
     return stub_call(method, args, count);
 }
 
-int main(void) {
+/* A file's bytes as an ArrayBuffer, or NULL. */
+static napi_value file_buffer(const char *path) {
+    FILE *file = fopen(path, "rb");
+    if (file == NULL) {
+        return NULL;
+    }
+    static uint8_t bytes[1 << 16];
+    size_t len = fread(bytes, 1, sizeof(bytes), file);
+    fclose(file);
+    return len == 0 ? NULL : stub_buffer(bytes, len);
+}
+
+int main(int count, char **argv) {
     stub_reset();
     stub_start();
-    ok(stub_started() && stub_methods() == 4, "the module registers its four functions");
+    ok(stub_started() && stub_methods() == 6, "the module registers its six functions");
 
     {
         napi_value answer = call("abi", NULL, 0);
@@ -120,6 +133,50 @@ int main(void) {
         args[0] = handle;
         napi_value answer = call("close", args, 1);
         ok(stub_is_undefined(answer), "closing answers nothing");
+    }
+
+    /* The protobuf pair, against the real core, with the bytes Rust wrote for the same messages. */
+    if (count < 2) {
+        printf("usage: smoke <contract-proto fixtures folder>\n");
+        return 2;
+    }
+    {
+        char path[512];
+        snprintf(path, sizeof(path), "%s/CoreConfig.hosted_tv.pb", argv[1]);
+        napi_value config = file_buffer(path);
+        snprintf(path, sizeof(path), "%s/CoreIn.heartbeat_timer.pb", argv[1]);
+        napi_value beat = file_buffer(path);
+        ok(config != NULL && beat != NULL, "the protobuf fixtures read");
+
+        napi_value args[2];
+        args[0] = stub_say("not protobuf");
+        int before = stub_throws();
+        call("open_proto", args, 1);
+        ok(stub_throws() == before + 1, "a string is refused where a buffer is wanted");
+
+        args[0] = stub_buffer((const uint8_t *)"\xff\xff", 2);
+        napi_value none = call("open_proto", args, 1);
+        ok(stub_is_number(none) && stub_number_of(none) == 0,
+           "a config that is not protobuf gives no handle, and the host sees 0");
+
+        args[0] = config;
+        napi_value proto = call("open_proto", args, 1);
+        ok(stub_is_number(proto) && stub_number_of(proto) != 0, "a CoreConfig opens a protobuf core");
+
+        args[0] = proto;
+        args[1] = beat;
+        napi_value answer = call("step_proto", args, 2);
+        ok(stub_is_buffer(answer) && stub_buffer_len(answer) > 0 &&
+                   stub_buffer_bytes(answer)[0] != '{',
+           "a CoreIn runs and the CoreOut is a protobuf buffer, not JSON");
+
+        before = stub_throws();
+        args[1] = stub_buffer((const uint8_t *)"{", 1);
+        call("step_proto", args, 2);
+        ok(stub_throws() == before + 1, "JSON is refused on a protobuf handle");
+
+        args[0] = proto;
+        call("close", args, 1);
     }
 
     if (failures > 0) {

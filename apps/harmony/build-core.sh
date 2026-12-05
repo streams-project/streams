@@ -27,7 +27,7 @@ fi
 
 for target in $TARGETS; do
     ( cd "$ROOT" && CARGO_TARGET_DIR="$OUT" nice -n 15 \
-        cargo build --locked --profile native -p bridge-c --target "$target" )
+        cargo build --locked --profile native -p bridge-c --features proto --target "$target" )
     ls -l "$OUT/$target/native/libbridge_c.a"
 done
 
