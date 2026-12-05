@@ -8,6 +8,8 @@
 //     c++ -std=c++17 -I platform/bridges/c apps/xbox/host/core_host.cpp \
 //         apps/xbox/host/smoke_test.cpp target/<target>/native/libbridge_c.a -o smoke && ./smoke
 #include <cstdio>
+#include <fstream>
+#include <sstream>
 #include <string>
 
 #include "core_host.h"
@@ -43,9 +45,16 @@ void ok(bool held, const char *what) {
     }
 }
 
+std::string slurp(const std::string &path) {
+    std::ifstream file(path, std::ios::binary);
+    std::ostringstream all;
+    all << file.rdbuf();
+    return all.str();
+}
+
 } // namespace
 
-int main() {
+int main(int count, char **args) {
     ok(streams::Core::abi() == CORE_ABI, "the linked core carries the ABI this host was built for");
 
     streams::Core core;
@@ -69,6 +78,26 @@ int main() {
 
     core.close();
     ok(!core.isOpen(), "a closed core holds no handle");
+
+    // The protobuf handle, driven by the bytes Rust wrote for the same messages. No encoder lives
+    // here: an Ok status and a CoreOut that is not empty show the bytes cross the boundary.
+    if (count < 2) {
+        std::printf("usage: smoke <contract-proto fixtures folder>\n");
+        return 2;
+    }
+    const std::string folder = std::string(args[1]) + "/";
+    const std::string config = slurp(folder + "CoreConfig.hosted_tv.pb");
+    const std::string beat = slurp(folder + "CoreIn.heartbeat_timer.pb");
+    ok(!config.empty() && !beat.empty(), "the protobuf fixtures read");
+
+    streams::Core proto;
+    ok(!proto.openProto("not protobuf \xff\xff"), "a protobuf config that does not read gives no handle");
+    ok(proto.openProto(config), "a CoreConfig opens a protobuf core");
+    const streams::Stepped made = proto.step(beat);
+    ok(made.status == streams::Status::Ok, "a CoreIn runs on it");
+    ok(!made.out.empty() && made.out.rfind("{", 0) != 0, "and the CoreOut is protobuf, not JSON");
+    ok(proto.step("{").status == streams::Status::BadMessage, "JSON is refused on a protobuf handle");
+    proto.close();
 
     // Counted rather than written out, so adding a check cannot leave a wrong total behind.
     if (failures > 0) {

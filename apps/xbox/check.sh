@@ -135,10 +135,10 @@ $cxx $flags -I "$contract" apps/xbox/surfaces/remote/remote.cpp \
 
 echo
 echo "== the core boundary, against a real static library built for $host"
-CARGO_INCREMENTAL=0 cargo build --locked --profile native -p bridge-c --target "$host"
+CARGO_INCREMENTAL=0 cargo build --locked --profile native -p bridge-c --features proto --target "$host"
 $cxx $flags -I platform/bridges/c apps/xbox/host/core_host.cpp apps/xbox/host/smoke_test.cpp \
     "target/$host/native/libbridge_c.a" -o "$out/smoke"
-"$out/smoke"
+"$out/smoke" platform/contract-proto/fixtures/2026-12-05
 
 echo
 echo "all fourteen held. No test here touches an Xbox, WinRT, a screen or a controller."
