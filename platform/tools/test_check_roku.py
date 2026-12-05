@@ -108,7 +108,7 @@ exit 0
 STUB_NODE = """
 for one in "$@"; do
   case "$one" in
-    --version) echo "${STUB_NODE_VERSION:-v22.11.0}"; exit 0 ;;
+    --version) echo "${STUB_NODE_VERSION:-v22.12.0}"; exit 0 ;;
     --test-reporter-destination=*)
       printf '%s' "$STUB_NODE_RESULTS" > "${one#--test-reporter-destination=}" ;;
   esac
@@ -200,11 +200,11 @@ class NoToolchain(unittest.TestCase):
             self.assertIn(name, output)
 
     def test_a_node_too_old_for_the_junit_reporter_is_a_skip_and_not_a_run(self):
-        """node below 20.12 has no `--test-reporter=junit`. Running anyway would produce no results
+        """node below 22.12 has no `--test-reporter=junit`. Running anyway would produce no results
         file, which this step would then have to read as "proved nothing"."""
         code, output = with_tools(STUB_NODE_VERSION="v18.20.4")
         self.assertEqual(code, 0, output)
-        self.assertIn("older than 20.12", output)
+        self.assertIn("older than 22.12", output)
         self.assertIn("NOT RUN", output)
 
 
@@ -342,6 +342,9 @@ class Config(unittest.TestCase):
         checked = roku.covered()
         for path in sorted(roku.ROKU.rglob("*.ts")) + sorted(roku.ROKU.rglob("*.tsx")):
             name = str(path.relative_to(roku.ROOT))
+            # The vendored protobuf runtime is typed through its own `.d.ts` and is not ours to check.
+            if "wire/runtime/" in name:
+                continue
             self.assertTrue(path in checked or name in held, name)
 
     def test_the_sdk_list_is_not_empty_and_is_not_everything(self):

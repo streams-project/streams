@@ -11,6 +11,7 @@ import { For, Show } from "@roku-sdk/solid";
 import { ROUTE, watchAddress } from "../api";
 import { logo, wide } from "../art";
 import type { Season, TitleDetail } from "../contract";
+import { decodeSeason } from "../decode";
 import {
   COLOUR,
   PAGE_EDGE,
@@ -85,11 +86,17 @@ export function TitlePage(props: { shell: Shell }) {
     }
     const number = held.seasons?.[0]?.number ?? 1;
     const [kind, id] = held.title.split(":");
-    props.shell.ask(ROUTE.season(kind!, id!, number), (status, text) => {
+    props.shell.ask(ROUTE.season(kind!, id!, number), (status, body) => {
       let first = 1;
       if (status >= 200 && status <= 299) {
-        const season = JSON.parse(text) as Season;
-        first = season.episodes?.[0]?.number ?? 1;
+        // A season that cannot be read starts the first episode, as one that did not arrive does:
+        // the viewer asked to play, and a refused answer must not be the reason nothing happens.
+        try {
+          const season: Season = decodeSeason(body);
+          first = season.episodes?.[0]?.number ?? 1;
+        } catch {
+          first = 1;
+        }
       }
       props.shell.go(`${watchAddress(held.title)}/${number}/${first}`);
     });

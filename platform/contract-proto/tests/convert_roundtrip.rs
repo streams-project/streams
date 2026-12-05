@@ -75,7 +75,7 @@ fn type_of(path: &Path) -> String {
         .to_owned()
 }
 
-fn roundtrip_type<T>(value: &Value) -> Result<Value, String>
+fn roundtrip_type<T>(value: &Value) -> Result<(Vec<u8>, Value), String>
 where
     T: DeserializeOwned + Serialize + ProtoWire + PartialEq + std::fmt::Debug,
 {
@@ -85,10 +85,16 @@ where
         .map_err(|e| format!("proto encode: {e}"))?;
     let decoded = T::decode_proto(&bytes).map_err(|e| format!("proto decode: {e}"))?;
     assert_eq!(decoded, domain, "domain mismatch after protobuf round-trip");
-    serde_json::to_value(&decoded).map_err(|e| format!("json out: {e}"))
+    let json = serde_json::to_value(&decoded).map_err(|e| format!("json out: {e}"))?;
+    Ok((bytes, json))
 }
 
 fn roundtrip_by_name(type_name: &str, value: &Value) -> Option<Result<Value, String>> {
+    encode_by_name(type_name, value).map(|done| done.map(|(_, json)| json))
+}
+
+/// The protobuf bytes of a fixture and the JSON they decode back to, by the fixture's type name.
+fn encode_by_name(type_name: &str, value: &Value) -> Option<Result<(Vec<u8>, Value), String>> {
     macro_rules! dispatch {
         ($($name:ident),+ $(,)?) => {
             match type_name {
@@ -629,4 +635,64 @@ fn kept_values_round_trip_and_keep_their_json() {
     );
     // A kept value missing what it must hold is refused, not read as empty.
     assert!(KeptSession::decode_proto(&[]).is_err());
+}
+
+/// Where the protobuf form of every valid fixture is kept, for the clients that must decode it
+/// without Rust (the Roku client's `decode.ts` is held to these bytes). A dated folder of its own:
+/// the JSON fixtures stay where they are and are never deleted. Not under `contract/fixtures`,
+/// whose folders `contract-gen` reads by name.
+fn proto_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/2026-12-05")
+}
+
+/// `WRITE_WIRE_FIXTURES=1 cargo test -p contract-proto --features convert --test convert_roundtrip`
+/// rewrites the folder; without it the test fails when a file differs, is missing or is extra.
+#[test]
+fn the_protobuf_fixtures_are_what_the_encoder_writes() {
+    let write = std::env::var_os("WRITE_WIRE_FIXTURES").is_some();
+    let dir = proto_dir();
+    let mut expected: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    for path in fixture_files("valid") {
+        let json: Value =
+            serde_json::from_str(&fs::read_to_string(&path).expect("read")).expect("json");
+        if let Some(done) = encode_by_name(&type_of(&path), &json) {
+            let (bytes, _) = done.unwrap_or_else(|err| panic!("{path:?}: {err}"));
+            let name = path
+                .file_stem()
+                .expect("stem")
+                .to_string_lossy()
+                .into_owned();
+            expected.insert(format!("{name}.pb"), bytes);
+        }
+    }
+    if write {
+        fs::create_dir_all(&dir).expect("create folder");
+        for (name, bytes) in &expected {
+            fs::write(dir.join(name), bytes).expect("write");
+        }
+        return;
+    }
+    let mut found: Vec<String> = fs::read_dir(&dir)
+        .unwrap_or_else(|_| panic!("{dir:?} is missing; run with WRITE_WIRE_FIXTURES=1"))
+        .map(|entry| {
+            entry
+                .expect("entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    found.sort();
+    let wanted: Vec<String> = expected.keys().cloned().collect();
+    assert_eq!(
+        found, wanted,
+        "the set of protobuf fixtures drifted; rerun with WRITE_WIRE_FIXTURES=1"
+    );
+    for (name, bytes) in &expected {
+        assert_eq!(
+            &fs::read(dir.join(name)).expect("read"),
+            bytes,
+            "{name} drifted; rerun with WRITE_WIRE_FIXTURES=1"
+        );
+    }
 }

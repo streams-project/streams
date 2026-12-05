@@ -9,19 +9,26 @@
 //   3. what happens when the server cannot be reached;
 //   4. what this host refuses to do, named rather than silent.
 //
-// Every answer the fakes hand back is a file from `platform/contract/fixtures/2026-11-05/`, read
-// as the same bytes `platform/contract/tests/fixtures.rs` round-trips through the Rust types. An
-// invented answer would prove that this host parses what this suite writes.
+// Every answer the fakes hand back is a file from `platform/contract/fixtures/2026-11-05/`, the
+// same JSON `platform/contract/tests/fixtures.rs` round-trips through the Rust types, said as
+// protobuf by `src/encode.ts` (which `encode.test.ts` holds to the bytes Rust writes). An invented
+// answer would prove that this host parses what this suite writes.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { NoPlayer } from "../adapters";
-import { ADDRESS, type Hello, type Profile, type ProfileLimits } from "../contract";
+import { ADDRESS, WIRE_VERSION, type Hello, type Profile, type ProfileLimits } from "../contract";
 import { SERVER_KEY, SERVER_PARAMETER } from "../door";
 import { Host, LANGUAGE_PARAMETER } from "../host";
 import { LOST_MS } from "../numbers";
+import { encode } from "../encode";
 import type { Answer, Call, Clock, Launch, Network, Seen, Stop, Store } from "../ports";
+import { type DescMessage, fromBinary } from "../../wire/runtime/index.js";
+import { ProfileLimitsSchema } from "../../wire/contract/v1/account_pb";
+import { CommandBatchSchema } from "../../wire/contract/v1/command_pb";
+import { HelloSchema, StringsSchema } from "../../wire/contract/v1/hello_pb";
+import { MoreSchema, NavSchema, ScreenSchema, SeasonSchema, TitleDetailSchema } from "../../wire/contract/v1/screen_pb";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const CORPUS = join(ROOT, "platform", "contract", "fixtures", "2026-11-05");
@@ -40,6 +47,36 @@ const FILM = fixture("TitleDetail.film.json");
 const SERIES = fixture("TitleDetail.series.json");
 const ARABIC = fixture("Strings.ar.json");
 const ENGLISH = fixture("Strings.en.json");
+
+/** Which message answers which route. The first entry whose text is in the address wins. */
+const ANSWERS: [string, DescMessage][] = [
+  ["/v1/hello", HelloSchema],
+  ["/v1/nav", NavSchema],
+  ["/v1/screens/", ScreenSchema],
+  ["/seasons/", SeasonSchema],
+  ["/v1/titles/", TitleDetailSchema],
+  ["/v1/strings/", StringsSchema],
+  ["/limits", ProfileLimitsSchema],
+  ["/v1/more/", MoreSchema],
+];
+
+/**
+ * An answer's body: the JSON text said as protobuf for the route's message. An empty text is an
+ * empty body (an error status has nothing the host reads). A text that is not JSON is sent as the
+ * bytes it is: the corrupt answer, which no protobuf reader should take for a page.
+ */
+function bodyOf(address: string, text: string): Uint8Array {
+  if (text === "") return new Uint8Array(0);
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    return Uint8Array.from(Array.from(text, (one) => one.charCodeAt(0)));
+  }
+  const route = ANSWERS.find(([part]) => address.indexOf(part) >= 0);
+  if (route === undefined) throw new Error(`no message is known for ${address}`);
+  return encode(route[1], json);
+}
 
 /** One call the host made, and the way to answer it. */
 interface Asked {
@@ -62,7 +99,7 @@ class FakeNetwork implements Network {
     for (const one of this.asked) {
       if (one.call.url.endsWith(ending) && !answered.has(one)) {
         answered.add(one);
-        one.done({ kind: "reply", status, text });
+        one.done({ kind: "reply", status, body: bodyOf(one.call.url, text) });
         return true;
       }
     }
@@ -591,6 +628,20 @@ describe("where the viewer has been", () => {
   });
 });
 
+describe("every call the host makes", () => {
+  it("asks for protobuf and says which wire version and which kind of client it is", () => {
+    const all = running();
+    const first = all.network.asked[0];
+    expect(first?.call.method).toBe("GET");
+    expect(first?.call.headers["accept"]).toBe("application/x-protobuf");
+    expect(first?.call.headers["api-version"]).toBe(WIRE_VERSION);
+    expect(first?.call.headers["client-class"]).toBe("tv");
+    expect(first?.call.body).toBe(null);
+    // A read has no body and so no content type: it would say something that is not there.
+    expect(first?.call.headers["content-type"]).toBe(undefined);
+  });
+});
+
 describe("a change the viewer made", () => {
   it("is posted as a batch of one, because there is no core here to queue it", () => {
     const all = running();
@@ -598,9 +649,17 @@ describe("a change the viewer made", () => {
     const sent = all.network.asked[all.network.asked.length - 1];
     expect(sent?.call.method).toBe("POST");
     expect(sent?.call.url).toBe("https://streams.example/v1/commands");
-    expect(JSON.parse(sent?.call.body ?? "null")).toEqual({
-      ops: [{ command: "list", in_list: true, title: "movie:1001" }],
-    });
+    const batch = fromBinary(CommandBatchSchema, sent?.call.body ?? new Uint8Array(0));
+    expect(batch.ops).toHaveLength(1);
+    const op = batch.ops[0];
+    expect(op?.command?.command.case).toBe("list");
+    // The server holds a command by its id and refuses one with none.
+    expect((op?.opId ?? "").length > 0 && (op?.opId ?? "").length <= 64).toBe(true);
+    expect(sent?.call.headers["content-type"]).toBe("application/x-protobuf");
+    expect(sent?.call.headers["accept"]).toBe("application/x-protobuf");
+    // Without these the server refuses the call. A real server said so on 2026-12-05.
+    expect(sent?.call.headers["api-version"]).toBe(WIRE_VERSION);
+    expect(sent?.call.headers["client-class"]).toBe("tv");
   });
 
   it("names an action this host cannot carry out rather than dropping it", () => {

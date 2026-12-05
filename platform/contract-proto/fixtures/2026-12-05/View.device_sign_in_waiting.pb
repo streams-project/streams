@@ -1,0 +1,1 @@
+OBCDFGHJKhttps://sign.example/tv"%https://sign.example/tv?code=BCDFGHJK(„

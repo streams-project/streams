@@ -148,6 +148,7 @@ part_tools() {
     run python3 tools/test_check_android.py
     run python3 tools/test_check_apple.py
     run python3 tools/test_check_roku.py
+    run python3 tools/test_roku_wire.py
     run python3 tools/test_check_bound_server.py
     run python3 tools/test_check_layers.py
     run python3 tools/test_check_parts.py
@@ -171,6 +172,14 @@ part_surfaces() {
     # machine this project has today. With node and tsc it is two tsc passes and a node run, and that
     # has never been measured anywhere, because nothing here has ever had a node to measure it with.
     run python3 platform/tools/check_roku.py
+    # Again with the protobuf runtime's `BigInt` switched off: a Roku may not have one, and then every
+    # 64-bit field arrives as a decimal string (`decode.ts` takes both). Only this run holds that path.
+    run env BUF_BIGINT_DISABLE=1 python3 platform/tools/check_roku.py
+
+    # The Roku client's protobuf code (decision 82, D5): regenerated from the schema into a temporary
+    # folder and compared with apps/roku/wire. Needs node, npm, protoc and the network; without them it
+    # says so and still scans the vendored runtime for the generators Hermes does not run.
+    run python3 -I platform/tools/roku_wire.py check
 
     # The HarmonyOS touch surface, read against what it was written from: every number against the
     # Android phone Kotlin that measured it, every colour and corner against brand.json, every word key

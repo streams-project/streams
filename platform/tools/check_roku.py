@@ -71,11 +71,13 @@ SUITES = ROKU / "src" / "tests"
 # The patterns `tsconfig.check.json` type-checks, repeated here so this file can say which source
 # files fall outside them. test_check_roku.py fails if the two ever disagree, and fails again if a
 # file that does not import the Roku SDK is outside both.
-INCLUDE = ("types/*.d.ts", "src/*.ts", "src/tests/*.ts", "roku-config.ts")
+INCLUDE = ("types/*.d.ts", "src/*.ts", "src/tests/*.ts", "roku-config.ts", "wire/contract/**/*.ts")
 
 # `--test-reporter=junit` arrived in node 20.12. Below that the run would be unreadable rather than
-# absent, which is the worse failure: it would pass.
-LEAST = (20, 12)
+# absent, which is the worse failure: it would pass. 22.12 because the emitted CommonJS `require`s the
+# vendored protobuf runtime, which is ESM (`apps/roku/wire/runtime`, decision 82 D5); node loads that
+# without a flag from 22.12.
+LEAST = (22, 12)
 
 SDK = re.compile(r'from "@roku-sdk/')
 A_TEST = re.compile(r"^\s*it\(", re.MULTILINE)
@@ -347,6 +349,19 @@ def overlay(real: Path, built: Path) -> None:
             overlay(entry, target)
 
 
+def vendor_runtime(out: Path) -> None:
+    """Put the vendored protobuf runtime into the emitted tree as the ESM it is.
+
+    `tsc` types the generated code against the runtime's `.d.ts` and so does not compile the `.js`
+    beside it. The emitted CommonJS `require`s that folder, so it is copied as it is and marked
+    `"type": "module"`; node loads an ESM graph from `require` since 22.12. No `node_modules` is
+    involved anywhere on the way.
+    """
+    target = out / "apps" / "roku" / "wire" / "runtime"
+    shutil.copytree(ROKU / "wire" / "runtime", target, dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.d.ts"))
+    (target / "package.json").write_text('{"type": "module"}\n')
+
+
 def wrappers(out: Path, files: list[Path]) -> list[Path]:
     """One runnable file per suite, each loading the harness before the suite it runs.
 
@@ -507,6 +522,9 @@ def run(
         return 1
 
     runners = wrappers(out, files)
+    # Before `overlay`: that links the real `wire/runtime` in if the built tree has none, and this
+    # copy must never write through such a link into the repository.
+    vendor_runtime(out)
     overlay(ROOT, out)
     results = work / "results.xml"
     before = time.monotonic()

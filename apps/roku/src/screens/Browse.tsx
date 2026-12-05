@@ -18,6 +18,7 @@ import { Show, createMemo, createSignal } from "@roku-sdk/solid";
 
 import { ROUTE, tabAddress, titleAddress, watchAddress } from "../api";
 import { ADDRESS } from "../contract";
+import { decodeMore, decodeTitle } from "../decode";
 import type { More, Section, Tile, TitleDetail } from "../contract";
 import { PageFocus, SEARCH_TAB, WHO_TAB } from "../focus";
 import { PageGrowth } from "../growth";
@@ -87,14 +88,14 @@ export function Browse(props: { shell: Shell }) {
     if (growth.answered(screen.cursor)) setExtra([]);
     const cursor = growth.reads(focus.wantsMore());
     if (cursor === null) return;
-    props.shell.ask(ROUTE.more(cursor), (status, text) => {
+    props.shell.ask(ROUTE.more(cursor), (status, body) => {
       if (status < 200 || status > 299) {
         growth.failed();
         return;
       }
       let more: More;
       try {
-        more = JSON.parse(text) as More;
+        more = decodeMore(body);
       } catch {
         growth.failed();
         return;
@@ -123,9 +124,14 @@ export function Browse(props: { shell: Shell }) {
     }
     const [kind, id] = tile.title.split(":");
     setDetail(null);
-    props.shell.ask(ROUTE.title(kind!, id!), (status, text) => {
+    props.shell.ask(ROUTE.title(kind!, id!), (status, body) => {
       if (status < 200 || status > 299) return;
-      const got = JSON.parse(text) as TitleDetail;
+      let got: TitleDetail;
+      try {
+        got = decodeTitle(body);
+      } catch {
+        return;
+      }
       if (got.title === tile.title) setDetail(got);
     });
   }

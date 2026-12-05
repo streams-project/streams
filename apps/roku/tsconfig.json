@@ -36,6 +36,7 @@
     "src/**/*.ts",
     "src/**/*.tsx",
     "roku-config.ts",
+    "wire/contract/**/*.ts",
     "../../platform/contract/generated/types/contract.ts"
   ]
 }

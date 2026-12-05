@@ -108,8 +108,15 @@ export const NOTHING_SEEN: Seen = {
   text: [],
 };
 
-/** How an answer comes back: the http status, and the body as text. A status of 0 is no answer. */
-export type Reply = (status: number, text: string) => void;
+/**
+ * The one content type this app speaks, in both directions (decision 82, D5). Every request says it
+ * in `accept`, and a body says it in `content-type`; without `accept` the server answers JSON, which
+ * `src/decode.ts` would take for corrupt protobuf.
+ */
+export const WIRE_TYPE = "application/x-protobuf";
+
+/** How an answer comes back: the http status, and the body as bytes. A status of 0 is no answer. */
+export type Reply = (status: number, body: Uint8Array) => void;
 
 /**
  * One request. A port of `Ports.kt:19-25`, with one field dropped: the Android `Call` carries a
@@ -120,13 +127,13 @@ export interface Call {
   method: string;
   url: string;
   headers: Record<string, string>;
-  body: string | null;
+  body: Uint8Array | null;
   deadlineMs: number;
 }
 
 /** An answer, or the reason there was none. (`Ports.kt:27-29`) */
 export type Answer =
-  | { kind: "reply"; status: number; text: string }
+  | { kind: "reply"; status: number; body: Uint8Array }
   | { kind: "none"; reason: string };
 
 /**
@@ -225,7 +232,7 @@ export interface Shell {
   ask(path: string, reply: Reply): void;
 
   /** A change the viewer made. */
-  send(method: string, path: string, body: string, reply: Reply): void;
+  send(method: string, path: string, body: Uint8Array, reply: Reply): void;
 
   /** Read the words of this language, or the default when there is none. */
   speak(language: string | null): void;
