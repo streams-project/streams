@@ -80,3 +80,9 @@ Source: https://developer.huawei.com/consumer/en/doc/harmonyos-guides/ide-emulat
 - GPU (registry and `vulkaninfo`): Radeon Pro 5500M, 8.0 GB VRAM, driver release 21.30.45.22-250611a-418524C, Vulkan 1.2.196, the only display adapter. Screen reports 1536x960 (scaled). Verified.
 - https://www.bootcampdrivers.com/ offers unofficial modified AMD drivers; latest for Navi is Adrenalin 24.10.1 (driver 23.20.11.04, page last updated 2025-03-23); its compatibility list (updated 2024-11-25) includes MacBook Pro Radeon Pro 5500M. Verified by reading the site; the drivers themselves are untested. Third party, not AMD or Apple. The assistant will not download or run them; owner's choice.
 - DevEco 6.1.1.280 zip downloaded (2,905 MB). SHA-256 962287FA51161828E3C707BAB6AD22A4AF61CF7CAFBA92315EC866C8F0351551 matches the value on Huawei's download page (`Get-FileHash`). Verified.
+
+## 2026-12-06: owner's scope decision for HarmonyOS
+
+- Owner: the project covers all platforms and all device types on each, so HarmonyOS is to support phone, tablet, desktop (2in1) and TV.
+- State: `apps/harmony` has only the touch surface (phone, tablet). Pointer (desktop) and remote (TV) surfaces are not written. Open.
+- Proposed order (assistant, not yet confirmed): compile and run touch first, then pointer, then remote. Device types are added in `module.json5` as each surface lands.
