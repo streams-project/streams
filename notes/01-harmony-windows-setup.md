@@ -91,3 +91,14 @@ Source: https://developer.huawei.com/consumer/en/doc/harmonyos-guides/ide-emulat
 
 - Owner owns the domain streams.watch (stated by owner).
 - Suggested bundle name: `watch.streams.app` (assistant's suggestion; used in the DevEco scaffold if the owner enters it). `brand.json` `domain` is still empty and Android's applicationId is `streams.app`. Open: owner decides whether to set both.
+
+## 2026-12-06: DevEco installed, scaffold project, SDK checks
+
+Scaffold: `C:\Users\ibrahim\DevEcoStudioProjects\Streams` (Native C++, SDK 6.1.1(24), nativeCompiler BiSheng). Verified by reading the files.
+
+- bundleName `watch.streams.app`; deviceTypes phone, tablet, 2in1, car, tv; abiFilters arm64-v8a and x86_64 already set; signingConfigs empty.
+- SDK at `C:\Program Files\Huawei\DevEco Studio\sdk\default\openharmony\native`.
+- `OHOS_ARCH` is the variable `ohos.toolchain.cmake` sets (line 61 on; values arm64-v8a, armeabi-v7a, x86_64). Q1's open half is answered. Verified.
+- `napi/native_api.h` declares `napi_create_arraybuffer`, `napi_get_arraybuffer_info`, `napi_module_register` with the upstream shapes (read, not yet compiled). Verified by reading.
+- No HAP built yet. No emulator image downloaded (`%LOCALAPPDATA%\Huawei\Emulator\deployed` holds only versionInfo.txt). C: 45 GB free.
+- Open: whether a phone emulator image can be downloaded with this account.
