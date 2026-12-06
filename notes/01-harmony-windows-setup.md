@@ -108,3 +108,8 @@ Scaffold: `C:\Users\ibrahim\DevEcoStudioProjects\Streams` (Native C++, SDK 6.1.1
 - DevEco 6.1.1 Device Manager > New Emulator lists only Wearable images; no phone or tablet (owner's screenshots and report). Verified on this machine.
 - The Huawei ID sign-in URL carried regionCode=gb. A region restriction is assumed, not verified: `apps/harmony/OPEN-QUESTIONS.md` (read 2026-11-12) says images are "currently available only in the Chinese mainland". Huawei's Supported Devices page returned HTTP 503 on 2026-12-06.
 - Open: what unblocks a phone image. Candidates: read the Supported Devices page when it loads; ask Huawei support; a real HarmonyOS device; Command Line Tools build without any emulator.
+
+## 2026-12-06: emulator region limit confirmed; Oniro as an alternative
+
+- https://developer.huawei.com/consumer/en/doc/harmonyos-guides/ide-emulator-devicetype ("Supported Devices", updated 2026-12-01): emulating phone, tablet, 2-in-1, TV and car on Windows (x86) or macOS (ARM) "is only available in the Chinese mainland". Wearables have no such remark. Status: verified by reading the page. Supersedes "region restriction assumed". The page does not say how mainland is determined (account or IP).
+- Eclipse Oniro emulator (docs.oniroproject.org/device-development/developer-boards/emulator/, read by a fetch agent): QEMU-based, runs on Windows x86_64, OpenHarmony 7.0 (API 26), prebuilt images from GitHub releases of eclipse-oniro4openharmony. Needs QEMU and "Windows Hypervisor Platform". It targets `runtimeOS: OpenHarmony`, not HarmonyOS; whether our app runs there is untested. Not installed. Open: owner decision.
