@@ -179,7 +179,7 @@ export struct SearchScreen {
         .borderRadius(CORNER_FIELD)
         .placeholderColor(MUTED)
         .fontColor(INK)
-        .caretColor(INK)
+        .caretStyle({ color: INK })
         .onChange((value: string) => this.asked(value))
         .onSubmit((value: string) => this.asked(value))
 

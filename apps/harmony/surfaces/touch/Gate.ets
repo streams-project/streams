@@ -172,7 +172,9 @@ export struct Gate {
           pixels: true,
           pictures: this.pictures,
           tint: (picture: image.PixelMap) => {
-            this.tint = GateTint.of(mainColour(picture));
+            mainColour(picture).then((found: string | null) => {
+              this.tint = GateTint.of(found);
+            });
           },
         })
           .scale({ x: this.zoom, y: this.zoom })

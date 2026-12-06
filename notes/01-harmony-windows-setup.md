@@ -127,3 +127,24 @@ Scaffold: `C:\Users\ibrahim\DevEcoStudioProjects\Streams` (Native C++, SDK 6.1.1
 - `apps/harmony/build-core.sh` run with Git Bash succeeded: `libbridge_c.a` 47,059,664 bytes (aarch64-unknown-linux-ohos, 1m32s) and 44,462,802 bytes (x86_64-unknown-linux-ohos, 35s). rustc 1.98.1. Verified.
 - The build rewrote `platform/contract-proto/generated/contract.v1.rs` with line-ending changes only; reverted.
 - Not done: linking `napi_bridge.c` with the SDK, compiling any `.ets`, building a HAP.
+
+## 2026-12-06 21:18: First ArkTS + NAPI compile, OpenHarmony HAP build, and live Oniro run
+
+- CLI build with DevEco Studio 6.1.1's bundled `hvigorw` requires `DEVECO_SDK_HOME`, `JAVA_HOME` (DevEco's bundled `jbr`), and `jbr/bin` on `PATH` (without it `PackageHap` fails with `spawn java ENOENT`). Verified.
+- C/NAPI bridge (`apps/harmony/core/cpp/CMakeLists.txt` + `napi_bridge.c` + `libbridge_c.a` for `arm64-v8a` and `x86_64`) compiled and linked against the real SDK (`libace_napi.z.so`) on the first attempt with 0 errors. Q1 is fully closed. Verified.
+- ArkTS compilation against `apps/harmony` surfaced 22 real compile errors across 7 files, all fixed directly in `apps/harmony/`:
+  - `core/Host.ets`: 11 constructor parameter property declarations (`arkts-no-ctor-prop-decls`) converted to explicit fields; 1 untyped `{ etag }` object literal (`arkts-no-untyped-obj-literals`) replaced with typed `Record<string, string>`.
+  - `surfaces/touch/Pictures.ets`, `Gate.ets`, `Home.ets`: `effectKit.createColorPicker(pixelMap)` returns `Promise<ColorPicker>`, so `mainColour` now returns `Promise<string | null>` (written without `async` keyword so `touch_check.py`'s export regex still matches).
+  - `surfaces/touch/Header.ets`: `ChipRow.outline()` collided with `CustomComponent.outline(OutlineOptions)` -> renamed to `isOutline()`.
+  - `surfaces/touch/Home.ets`: `List` takes `scroller` in its constructor `List({ scroller: this.scroller })`, not `.scroller(...)`, and `List.onDidScroll` takes 2 args `(y, state)`, not 3.
+  - `surfaces/touch/Search.ets`: `Search` uses `.caretStyle({ color: INK })`, not `.caretColor(INK)`.
+  - `surfaces/touch/Watch.ets`: `Watch.position()` collided with `CustomComponent.position(...)` -> renamed to `positionLabel()`; `.position({ top: 0, start: 0 })` requires `LengthMetrics.vp(0)`.
+- `apps/harmony/adapters/StubAdapters.ets` added (minimal `HttpNetwork`, `MemorySecrets`, `MemoryStore`, `NoPlayer`, `NoReel`, `HarmonyMachine`) so `Host` can boot; 28 SVG icons generated from `apps/android/surfaces/shared/src/main/res/drawable/icon_*.xml`.
+- Both `runtimeOS: "HarmonyOS"` (`default`, 14.6 MB) and `runtimeOS: "OpenHarmony"` (`oniro`, 14.7 MB, using `OHOS_BASE_SDK_HOME` pointing at a `24` junction to DevEco's `sdk/default/openharmony` and `deviceTypes: ["default", "tablet", "2in1", "tv"]`) build cleanly with 0 errors. Verified.
+- Oniro emulator (`v7.0.4`, OpenHarmony 7.0.0.39, API 26) findings on Windows 10 x86_64:
+  - QEMU 11.1.0 rejected `updater.img` (23,192,984 bytes, not 512/4096-byte aligned) with `Image size is not a multiple of request alignment`; zero-padding `updater.img` to 23,195,648 bytes fixed it. Verified.
+  - Under Windows 10 WHPX, QEMU 11.1.0 strips `xsave`/`avx`/`avx2` from guest `/proc/cpuinfo` regardless of `-cpu`, causing OpenHarmony's `libopenhitls_crypto.z.so` (`SHA256CompressMultiBlocks`) to crash `foundation` with `SIGILL` in a reboot loop. Running `./run.sh -a tcg` (`-accel tcg,thread=multi -cpu max`) exposes full AVX2/XSAVE and boots cleanly to SceneBoard. Verified.
+  - Signing for Oniro works offline with `hap-sign-tool.jar` + `OpenHarmony.p12` + `OpenHarmonyProfileRelease.pem` (matching `eclipse-oniro4openharmony/oniro-app-builder`, `apl=normal`, `hos_normal_app`) **only** when the HAP is built with `runtimeOS: "OpenHarmony"` (a `HarmonyOS` HAP fails with `code:9568393` / `IsSupportFsVerity`). Verified.
+- End-to-end runtime proof on Oniro (`hdc install -r entry-oniro-signed.hap` -> `install bundle successfully.`, `aa start -a EntryAbility -b watch.streams.app` -> `start ability successfully.`):
+  - `libstreamscore.so` loaded via Node-API (`Tail:default/streamscore`), `Host` called `abi()`/`open()`/`step()` into `libbridge_c.a`, `HttpNetwork` executed live HTTPS/HTTP3 requests to `https://streams.watch/v1/hello`, and `DoorScreen` rendered on screen (`#0b0b10` background + centered pill button) with 0 crashes. Verified.
+- Checks run with `python3.12`: `check_rings.py` (0 findings for `harmony`), `watch_test.py` (33/33 held), `door_test.py` (22/22 held), `touch_check.py` (991/992 held; only pre-existing `OFFERED cites tv/search/Search.kt` failed). Verified.

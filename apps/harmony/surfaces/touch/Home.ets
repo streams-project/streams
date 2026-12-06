@@ -166,7 +166,7 @@ export struct Home {
         .padding({ top: TOP_BAR + CHIP_ROW, bottom: BAR_ROOM })
       }
 
-      List() {
+      List({ scroller: this.scroller }) {
         if (this.lead !== null) {
           ListItem() {
             Billboard({
@@ -180,10 +180,11 @@ export struct Home {
               list: () => this.listLead(),
               open: () => this.open(this.lead),
               tint: (picture: image.PixelMap) => {
-                const found = mainColour(picture);
-                if (found !== null) {
-                  this.tint = found;
-                }
+                mainColour(picture).then((found: string | null) => {
+                  if (found !== null) {
+                    this.tint = found;
+                  }
+                });
               },
             })
           }
@@ -213,12 +214,11 @@ export struct Home {
           Stack().height(BAR_ROOM)
         }
       }
-      .scroller(this.scroller)
       .width('100%')
       .height('100%')
       .scrollBar(BarState.Off)
       .contentStartOffset(TOP_BAR + CHIP_ROW)
-      .onDidScroll((x: number, y: number, state: ScrollState) => this.travelled(y))
+      .onDidScroll((y: number, _state: ScrollState) => this.travelled(y))
       .onScrollIndex((start: number, end: number) => {
         const page = this.page;
         if (page !== null) {
@@ -321,7 +321,7 @@ export struct Home {
   @Builder
   categoryPage() {
     Column() {
-      List() {
+      List({ scroller: this.scroller }) {
         Repeat<NavItem>(this.genres())
           .each((held: RepeatItem<NavItem>) => {
             ListItem() {
