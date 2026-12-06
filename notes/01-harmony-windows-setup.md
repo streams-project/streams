@@ -102,3 +102,9 @@ Scaffold: `C:\Users\ibrahim\DevEcoStudioProjects\Streams` (Native C++, SDK 6.1.1
 - `napi/native_api.h` declares `napi_create_arraybuffer`, `napi_get_arraybuffer_info`, `napi_module_register` with the upstream shapes (read, not yet compiled). Verified by reading.
 - No HAP built yet. No emulator image downloaded (`%LOCALAPPDATA%\Huawei\Emulator\deployed` holds only versionInfo.txt). C: 45 GB free.
 - Open: whether a phone emulator image can be downloaded with this account.
+
+## 2026-12-06: Device Manager offers only wearable emulators
+
+- DevEco 6.1.1 Device Manager > New Emulator lists only Wearable images; no phone or tablet (owner's screenshots and report). Verified on this machine.
+- The Huawei ID sign-in URL carried regionCode=gb. A region restriction is assumed, not verified: `apps/harmony/OPEN-QUESTIONS.md` (read 2026-11-12) says images are "currently available only in the Chinese mainland". Huawei's Supported Devices page returned HTTP 503 on 2026-12-06.
+- Open: what unblocks a phone image. Candidates: read the Supported Devices page when it loads; ask Huawei support; a real HarmonyOS device; Command Line Tools build without any emulator.
