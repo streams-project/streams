@@ -5,6 +5,8 @@ dist/
 .DS_Store
 *.env
 .env*
+# Keys and local settings the owner carries between machines by hand (never by git).
+/.config/
 
 # Source packs are separate programs in their own repositories.
 /packs/
