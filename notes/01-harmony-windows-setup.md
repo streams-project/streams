@@ -113,3 +113,10 @@ Scaffold: `C:\Users\ibrahim\DevEcoStudioProjects\Streams` (Native C++, SDK 6.1.1
 
 - https://developer.huawei.com/consumer/en/doc/harmonyos-guides/ide-emulator-devicetype ("Supported Devices", updated 2026-12-01): emulating phone, tablet, 2-in-1, TV and car on Windows (x86) or macOS (ARM) "is only available in the Chinese mainland". Wearables have no such remark. Status: verified by reading the page. Supersedes "region restriction assumed". The page does not say how mainland is determined (account or IP).
 - Eclipse Oniro emulator (docs.oniroproject.org/device-development/developer-boards/emulator/, read by a fetch agent): QEMU-based, runs on Windows x86_64, OpenHarmony 7.0 (API 26), prebuilt images from GitHub releases of eclipse-oniro4openharmony. Needs QEMU and "Windows Hypervisor Platform". It targets `runtimeOS: OpenHarmony`, not HarmonyOS; whether our app runs there is untested. Not installed. Open: owner decision.
+
+## 2026-12-06: Oniro prerequisites
+
+- QEMU 11.1.0 installed (winget, installer hash verified).
+- Windows feature `HypervisorPlatform` enabled with the owner's approval; state reads Enabled. A reboot is needed before it works (assumed, standard for this feature). To undo: `Disable-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform`, then reboot. Effect on DevEco's wearable emulator: untested.
+- First VS Build Tools attempt failed: winget msstore source error 0x80072efe. Rerun with `--source winget`.
+- Oniro emulator v7.0.4 x86_64 zip, 961,258,253 bytes, expected SHA-256 6acfd174428f39e87ee50ac2ff073c77821bf4106049c4eabbf9c0fbadac67e7 (GitHub release API). Check after download.
