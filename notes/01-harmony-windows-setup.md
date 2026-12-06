@@ -45,3 +45,9 @@ Later the same day:
 - Terminal: MSYS2 (fish 4.9.3, starship 1.27.0, fzf 0.75.0, zoxide 0.11.0, eza 0.23.5, bat 0.27.0, fd 10.5.2, ripgrep 16.0.0), Windows Terminal 1.25.3131.0, JetBrainsMono Nerd Font 3.3.0, all through winget or pacman. Config: `~/.config/fish/config.fish`, `~/.config/starship.toml`, Windows Terminal `settings.json` (default profile fish, Catppuccin Mocha). MSYS2 `db_home` set to `windows` so `~` is `C:\Users\ibrahim`.
 - Kitty has no native Windows build; it needs WSL2. WSL2 enables Hyper-V and may break the bare-metal-only HarmonyOS emulator (assumed). Not installed. Open: owner decision.
 - Starship's generated init quotes a Windows path fish cannot run; config rewrites it with `string replace` (verified: prompt renders).
+
+## 2026-12-06 (after reboot, boot time 19:06)
+
+- AMD driver 30.0.13045.22003 now reports `Status: OK` (verified, `Win32_VideoController`). Brightness control: not yet confirmed by the owner. Open.
+- Claude in Chrome connects through Helium (verified: one local browser connected, tab group created and closed, only running browser process is Helium's `chrome.exe`). Wrong belief corrected: it does not require Chrome or Edge, and no manual registry key for Helium was added by the assistant.
+- Hibernation turned off (`powercfg /h off`) and the AMD download folder deleted earlier the same day: C: free went from 50.1 GB to 63.5 GB (verified, `Get-PSDrive C`).
