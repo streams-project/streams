@@ -51,3 +51,9 @@ Later the same day:
 - AMD driver 30.0.13045.22003 now reports `Status: OK` (verified, `Win32_VideoController`). Brightness control: not yet confirmed by the owner. Open.
 - Claude in Chrome connects through Helium (verified: one local browser connected, tab group created and closed, only running browser process is Helium's `chrome.exe`). Wrong belief corrected: it does not require Chrome or Edge, and no manual registry key for Helium was added by the assistant.
 - Hibernation turned off (`powercfg /h off`) and the AMD download folder deleted earlier the same day: C: free went from 50.1 GB to 63.5 GB (verified, `Get-PSDrive C`).
+
+## 2026-12-06: DevEco system requirements (official page)
+
+- https://developer.huawei.com/consumer/en/deveco-studio/ lists for Windows: Windows 10/11 64-bit, memory 16 GB or above, hard disk 100 GB or above, 1280x800 or higher. Status: verified by reading the page.
+- This machine: 32 GB RAM; C: 61.3 GB free of 98.7 GB total (`Get-PSDrive C`). The 100 GB figure is not met. The earlier 30 to 60 GB estimate from third-party guides is superseded as a requirement; actual installed size is still unmeasured.
+- Download requires a Huawei ID sign-in (verified: the Download button redirects to the login page). Open: owner signs in.
