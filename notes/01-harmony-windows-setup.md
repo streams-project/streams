@@ -57,3 +57,14 @@ Later the same day:
 - https://developer.huawei.com/consumer/en/deveco-studio/ lists for Windows: Windows 10/11 64-bit, memory 16 GB or above, hard disk 100 GB or above, 1280x800 or higher. Status: verified by reading the page.
 - This machine: 32 GB RAM; C: 61.3 GB free of 98.7 GB total (`Get-PSDrive C`). The 100 GB figure is not met. The earlier 30 to 60 GB estimate from third-party guides is superseded as a requirement; actual installed size is still unmeasured.
 - Download requires a Huawei ID sign-in (verified: the Download button redirects to the login page). Open: owner signs in.
+
+## 2026-12-06: emulator requirements verified on Huawei's page
+
+Source: https://developer.huawei.com/consumer/en/doc/harmonyos-guides/ide-emulator-requirements ("Working Environment", last updated 2026-12-01). Status: verified by reading the page.
+
+- Windows minimum: Windows 10 Enterprise/Pro/Education build 10.0.18363+; VT-x, SLAT, AES; no virtual machine; no Windows on Arm; 16 GB RAM; 16 GB disk (32 GB recommended); OpenGL 4.1+; discrete GPU with 4 GB+ VRAM; for DevEco 6.0.0+ an AMD display driver 24.1.1 or later.
+- macOS: Apple Silicon only; Intel chips not supported; no virtual machine. The handoff note's claim about Intel Macs is correct.
+- The page also links Linux emulator instructions (not read).
+- This machine: i7-9750H, VT-x enabled in firmware, SLAT yes, no hypervisor running (verified, WMI). The AMD driver (Boot Camp 21.30.45.22) is assumed to be older than 24.1.1: open, main risk for the emulator.
+- Correction: the 100 GB figure is on the DevEco download landing page; the emulator page asks 16 GB minimum, 32 GB recommended.
+- Not verified: whether the app can be compiled with DevEco on the Intel Mac (a Mac x86 build of 6.1.1 is offered).
