@@ -38,8 +38,8 @@
 // TypeScript, `Extract` is exactly the right tool and the members keep the generator's own field
 // names.
 import {
-  Action, Command, CoreConfig, CoreIn, CoreOut, DeviceClass, DriverEvent, Effect, Event, Form,
-  Rating, TitleKey, WIRE_VERSION,
+  Action, Command, CoreConfig, CoreIn, CoreOut, DeviceClass, DriverCommand, DriverEvent, Effect,
+  ErrorClass, Event, Form, Rating, TitleKey, Track, WIRE_VERSION,
 } from './contract';
 
 /** The `http` member of `Effect`. */
@@ -199,6 +199,74 @@ export function stopAction(): Action {
 
 export function requestAction(method: string, path: string, body?: string): Action {
   return { action: 'request', method, path, body };
+}
+
+// --- player commands and driver events -----------------------------------------------------------
+
+export type DriverOpen = Extract<DriverCommand, { op: 'open' }>;
+export type DriverSeek = Extract<DriverCommand, { op: 'seek' }>;
+export type DriverRate = Extract<DriverCommand, { op: 'rate' }>;
+export type DriverVolume = Extract<DriverCommand, { op: 'volume' }>;
+export type DriverSelectAudio = Extract<DriverCommand, { op: 'select_audio' }>;
+export type DriverSelectText = Extract<DriverCommand, { op: 'select_text' }>;
+
+export function asDriverOpen(cmd: DriverCommand): DriverOpen {
+  return cmd as DriverOpen;
+}
+
+export function asDriverSeek(cmd: DriverCommand): DriverSeek {
+  return cmd as DriverSeek;
+}
+
+export function asDriverRate(cmd: DriverCommand): DriverRate {
+  return cmd as DriverRate;
+}
+
+export function asDriverVolume(cmd: DriverCommand): DriverVolume {
+  return cmd as DriverVolume;
+}
+
+export function asDriverSelectAudio(cmd: DriverCommand): DriverSelectAudio {
+  return cmd as DriverSelectAudio;
+}
+
+export function asDriverSelectText(cmd: DriverCommand): DriverSelectText {
+  return cmd as DriverSelectText;
+}
+
+export function firstFrameDriverEvent(): DriverEvent {
+  return { kind: 'first_frame' };
+}
+
+export function positionDriverEvent(
+  timeMs: number,
+  durationMs?: number,
+  hasPicture?: boolean,
+  videoWidth?: number,
+): DriverEvent {
+  return {
+    kind: 'position',
+    time_ms: timeMs,
+    duration_ms: durationMs,
+    has_picture: hasPicture,
+    video_width: videoWidth,
+  };
+}
+
+export function stalledDriverEvent(): DriverEvent {
+  return { kind: 'stalled' };
+}
+
+export function endedDriverEvent(): DriverEvent {
+  return { kind: 'ended' };
+}
+
+export function tracksDriverEvent(audio: Track[], text: Track[]): DriverEvent {
+  return { kind: 'tracks', audio, text };
+}
+
+export function errorDriverEvent(errorClass: ErrorClass): DriverEvent {
+  return { kind: 'error', class: errorClass };
 }
 
 // --- what crosses the ABI ------------------------------------------------------------------------

@@ -1,30 +1,29 @@
 import { Host } from '../core/Host';
-import { NoPictures } from '../ports/Ports';
 import { Root } from '../surfaces/touch/Root';
-import {
-  HarmonyMachine,
-  HttpNetwork,
-  MemorySecrets,
-  MemoryStore,
-  NoPlayer,
-  NoReel,
-} from '../adapters/StubAdapters';
+import { AssetSecrets } from '../adapters/AssetSecrets';
+import { AvPlayer } from '../adapters/AvPlayer';
+import { AvReel } from '../adapters/AvReel';
+import { FileStore } from '../adapters/FileStore';
+import { HarmonyMachine } from '../adapters/HarmonyMachine';
+import { HttpNetwork } from '../adapters/HttpNetwork';
+import { ImagePictures } from '../adapters/ImagePictures';
+import { SERVER_URL } from '../ServerConfig';
 
 @Entry
 @ComponentV2
 struct Index {
   private readonly host: Host = new Host(
     new HttpNetwork(),
-    new MemorySecrets(),
-    new MemoryStore(),
-    new NoPlayer(),
-    new NoReel(),
-    new NoPictures(),
+    new AssetSecrets(),
+    new FileStore(AppStorage.get<string>('filesDir') ?? '/data/storage/el2/base/haps/entry/files'),
+    new AvPlayer(),
+    new AvReel(),
+    new ImagePictures(),
     new HarmonyMachine(),
     'phone',
     'phone',
     '0.1.0',
-    'https://streams.watch',
+    SERVER_URL,
   );
 
   aboutToDisappear(): void {
