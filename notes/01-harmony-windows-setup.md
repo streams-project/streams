@@ -35,3 +35,13 @@ Later the same day:
 - Install a real Python (`uv python install`) and CMake. Unblocked by: nothing, owner's go-ahead.
 - Decide the DevEco source: winget package or the Huawei download page (needs a Huawei account). Unblocked by: owner's choice, and a check of which version the emulator needs.
 - Confirm the AMD driver release. Unblocked by: AMD driver page or the installer's own version display.
+
+## 2026-12-06 (later): AMD driver, build tools, terminal
+
+- AMD driver: installed AMD Boot Camp R6.4 (21.30.45.22, zip SHA-256 starts 81F03254) with `Setup.exe -INSTALL`; installer log ResultCode 0. Driver went from 26.20.13003.5002 (2019-11-13) to 30.0.13045.22003 (2025-11-06). GPU device showed `Status: Error` until restart (verified, `Win32_VideoController`). Restore point `before-amd-driver` exists. Still below Adrenalin 24.1.1 (31.0.x): assumed from AMD release notes. Open: reboot, then recheck status, brightness, and whether DevEco accepts the driver.
+- VS Build Tools 2022 install failed with exit 1618 (another install running, the AMD installer). Open: rerun after reboot; Rust MSVC needs `link.exe`.
+- Ninja 1.13.2 installed (verified).
+- Trackpad: the internal one is a precision touchpad on Apple's driver `Apple Multi-Touch` 6.1.7600.0 (verified). Only two-finger gestures work (user report). The 3- and 4-finger registry values written under `HKCU\...\PrecisionTouchPad` have no effect. Owner chose to skip the `mac-precision-touchpad` driver (2026-12-06). Status: abandoned, reason: owner decision.
+- Terminal: MSYS2 (fish 4.9.3, starship 1.27.0, fzf 0.75.0, zoxide 0.11.0, eza 0.23.5, bat 0.27.0, fd 10.5.2, ripgrep 16.0.0), Windows Terminal 1.25.3131.0, JetBrainsMono Nerd Font 3.3.0, all through winget or pacman. Config: `~/.config/fish/config.fish`, `~/.config/starship.toml`, Windows Terminal `settings.json` (default profile fish, Catppuccin Mocha). MSYS2 `db_home` set to `windows` so `~` is `C:\Users\ibrahim`.
+- Kitty has no native Windows build; it needs WSL2. WSL2 enables Hyper-V and may break the bare-metal-only HarmonyOS emulator (assumed). Not installed. Open: owner decision.
+- Starship's generated init quotes a Windows path fish cannot run; config rewrites it with `string replace` (verified: prompt renders).
