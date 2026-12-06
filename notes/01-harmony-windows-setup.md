@@ -68,3 +68,9 @@ Source: https://developer.huawei.com/consumer/en/doc/harmonyos-guides/ide-emulat
 - This machine: i7-9750H, VT-x enabled in firmware, SLAT yes, no hypervisor running (verified, WMI). The AMD driver (Boot Camp 21.30.45.22) is assumed to be older than 24.1.1: open, main risk for the emulator.
 - Correction: the 100 GB figure is on the DevEco download landing page; the emulator page asks 16 GB minimum, 32 GB recommended.
 - Not verified: whether the app can be compiled with DevEco on the Intel Mac (a Mac x86 build of 6.1.1 is offered).
+
+## 2026-12-06: AMD driver comparison settled
+
+- AMD's 24.1.1 release notes (https://www.amd.com/en/resources/support-articles/release-notes/RN-RAD-WIN-24-1-1.html): driver 23.40.02, Windows Driver Store Version 31.0.24002.92. Installed: 30.0.13045.22003. The installed driver is older. Status: verified.
+- Superseded: "24.1.1 is Adrenalin driver 23.19.10" (that was the Polaris/Vega page, a different GPU family) and "assumed older".
+- Open: what the emulator actually does with the older driver. Unblocked by: starting the emulator.
