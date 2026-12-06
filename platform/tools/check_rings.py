@@ -128,8 +128,9 @@ FAMILIES = {
         "ends": {".ets", ".ts", ".c", ".h"},
         "surfaces": ("surfaces",),
         "least": 20,
-        # The core in its NAPI shell with the C bridge under it, and the contract read into ArkTS.
-        "rest": ("core", "contract"),
+        # The DevEco app wrapper (`app`), the core in its NAPI shell with the C bridge under it,
+        # and the contract read into ArkTS.
+        "rest": ("app", "core", "contract"),
         "skip": set(),
         "builds": (),
         "banned_deps": {},
