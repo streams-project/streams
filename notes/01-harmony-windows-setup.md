@@ -120,3 +120,10 @@ Scaffold: `C:\Users\ibrahim\DevEcoStudioProjects\Streams` (Native C++, SDK 6.1.1
 - Windows feature `HypervisorPlatform` enabled with the owner's approval; state reads Enabled. A reboot is needed before it works (assumed, standard for this feature). To undo: `Disable-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform`, then reboot. Effect on DevEco's wearable emulator: untested.
 - First VS Build Tools attempt failed: winget msstore source error 0x80072efe. Rerun with `--source winget`.
 - Oniro emulator v7.0.4 x86_64 zip, 961,258,253 bytes, expected SHA-256 6acfd174428f39e87ee50ac2ff073c77821bf4106049c4eabbf9c0fbadac67e7 (GitHub release API). Check after download.
+
+## 2026-12-06 20:23: Rust core built for HarmonyOS on Windows
+
+- VS Build Tools 2022 17.14.45 installed (`--source winget`); installer asks for a restart.
+- `apps/harmony/build-core.sh` run with Git Bash succeeded: `libbridge_c.a` 47,059,664 bytes (aarch64-unknown-linux-ohos, 1m32s) and 44,462,802 bytes (x86_64-unknown-linux-ohos, 35s). rustc 1.98.1. Verified.
+- The build rewrote `platform/contract-proto/generated/contract.v1.rs` with line-ending changes only; reverted.
+- Not done: linking `napi_bridge.c` with the SDK, compiling any `.ets`, building a HAP.
