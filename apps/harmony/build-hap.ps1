@@ -2,6 +2,7 @@ param(
     [ValidateSet("default", "oniro")]
     [string]$Product = "oniro",
     [switch]$Sign,
+    [string]$Server = "",
     [string]$DevEcoHome = "C:\Program Files\Huawei\DevEco Studio"
 )
 
@@ -9,6 +10,13 @@ $ErrorActionPreference = "Stop"
 $harmonyDir = $PSScriptRoot
 $appDir = Join-Path $harmonyDir "app"
 $etsDir = Join-Path $appDir "entry\src\main\ets"
+
+if ($Server -ne "") {
+    $escaped = $Server.Trim().TrimEnd('/').Replace("'", "\'")
+    $cfg = "// Server address bound into the app at build time (`build-hap.ps1 -Server <url>`).`nexport const SERVER_URL: string = '$escaped';`n"
+    $utf8NoBom = New-Object System.Text.UTF8Encoding $false
+    [IO.File]::WriteAllText((Join-Path $etsDir "ServerConfig.ets"), $cfg, $utf8NoBom)
+}
 
 # Sync source rings into entry/src/main/ets (git-ignored) so ArkTS sees real in-module paths.
 foreach ($dir in @("contract", "core", "ports", "surfaces", "adapters")) {
