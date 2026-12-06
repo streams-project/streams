@@ -86,3 +86,8 @@ Source: https://developer.huawei.com/consumer/en/doc/harmonyos-guides/ide-emulat
 - Owner: the project covers all platforms and all device types on each, so HarmonyOS is to support phone, tablet, desktop (2in1) and TV.
 - State: `apps/harmony` has only the touch surface (phone, tablet). Pointer (desktop) and remote (TV) surfaces are not written. Open.
 - Proposed order (assistant, not yet confirmed): compile and run touch first, then pointer, then remote. Device types are added in `module.json5` as each surface lands.
+
+## 2026-12-06: domain and HarmonyOS bundle name
+
+- Owner owns the domain streams.watch (stated by owner).
+- Suggested bundle name: `watch.streams.app` (assistant's suggestion; used in the DevEco scaffold if the owner enters it). `brand.json` `domain` is still empty and Android's applicationId is `streams.app`. Open: owner decides whether to set both.
