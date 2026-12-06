@@ -145,13 +145,21 @@ export struct Art {
  * and the page behind it falls back to the brand's blue, which is what it wears before any picture
  * is read anyway (`browse/Home.kt:78-80`).
  */
-export function mainColour(picture: image.PixelMap): string | null {
+export function mainColour(picture: image.PixelMap): Promise<string | null> {
   try {
-    const picked = effectKit.createColorPicker(picture);
-    const found = picked.getMainColorSync();
-    return '#' + two(found.red) + two(found.green) + two(found.blue);
+    return effectKit.createColorPicker(picture).then(
+      (picked: effectKit.ColorPicker): string | null => {
+        try {
+          const found = picked.getMainColorSync();
+          return '#' + two(found.red) + two(found.green) + two(found.blue);
+        } catch (bad) {
+          return null;
+        }
+      },
+      (): string | null => null,
+    );
   } catch (bad) {
-    return null;
+    return Promise.resolve(null);
   }
 }
 

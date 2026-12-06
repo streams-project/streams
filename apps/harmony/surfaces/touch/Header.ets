@@ -221,12 +221,12 @@ export struct ChipRow {
   }
 
   /** A single chip that drops a menu is drawn as an outline, and shorter. `browse/Header.kt:151-152`. */
-  private outline(): boolean {
+  private isOutline(): boolean {
     return this.chips.length === 1 && this.chips[0].drops;
   }
 
   private high(): number {
-    return this.outline() ? OUTLINE_HIGH : CHIP_HIGH;
+    return this.isOutline() ? OUTLINE_HIGH : CHIP_HIGH;
   }
 
   /**
@@ -237,7 +237,7 @@ export struct ChipRow {
   private corners(index: number): LocalizedBorderRadiuses {
     const inner = LengthMetrics.vp(CORNER_CHIP);
     const outer = LengthMetrics.vp(round(CORNER_CHIP_END, this.high()));
-    if (this.outline()) {
+    if (this.isOutline()) {
       return { topStart: inner, topEnd: inner, bottomStart: inner, bottomEnd: inner };
     }
     const first = index === 0;
@@ -254,14 +254,14 @@ export struct ChipRow {
     if (chip.chosen) {
       return INK;
     }
-    return this.outline() ? argb(INK, 0) : argb(INK, 0.1);
+    return this.isOutline() ? argb(INK, 0) : argb(INK, 0.1);
   }
 
   private edgeOf(chip: Chip): string {
     if (chip.chosen) {
       return argb(INK, 0);
     }
-    return this.outline() ? argb(INK, 0.4) : argb(INK, 0.1);
+    return this.isOutline() ? argb(INK, 0.4) : argb(INK, 0.1);
   }
 
   private ink(chip: Chip): string {
