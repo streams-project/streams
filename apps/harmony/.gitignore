@@ -6,6 +6,8 @@ build/
 .hvigor/
 .cxx/
 .clangd/
+.idea/
+.preview/
 .DS_Store
 *.env
 .env*
@@ -13,5 +15,18 @@ build/
 *.keystore
 *.p12
 *.pem
+*.p7b
+*.cer
+*.hap
+*.app
+local.properties
+app/signing/
+app/entry/libs/
+# Synced from apps/harmony/{contract,core,ports,surfaces,adapters} by build-hap.ps1
+app/entry/src/main/ets/contract/
+app/entry/src/main/ets/core/
+app/entry/src/main/ets/ports/
+app/entry/src/main/ets/surfaces/
+app/entry/src/main/ets/adapters/
 # Copied from platform/contract by build-core.sh. Written in one place only.
 contract/contract.ts
