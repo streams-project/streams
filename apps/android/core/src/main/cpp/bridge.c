@@ -1,6 +1,5 @@
 /* The core's functions, as Java sees them. Bytes go in and bytes come out, and no rules live here.
- * `openProto` opens a handle that speaks contract.v1 protobuf everywhere (decision 82); the library
- * is built with the bridge's `proto` feature for it (core/build.gradle.kts). */
+ * ABI 2 `core_open` speaks contract.v1 protobuf everywhere (decision 82, D7). */
 #include <jni.h>
 #include <stdint.h>
 #include "core.h"
@@ -9,10 +8,10 @@ JNIEXPORT jint JNICALL Java_streams_core_NativeCore_abi(JNIEnv *env, jclass cls)
     return (jint)core_abi();
 }
 
-JNIEXPORT jlong JNICALL Java_streams_core_NativeCore_openProto(JNIEnv *env, jclass cls, jbyteArray config) {
+JNIEXPORT jlong JNICALL Java_streams_core_NativeCore_open(JNIEnv *env, jclass cls, jbyteArray config) {
     jsize len = (*env)->GetArrayLength(env, config);
     jbyte *bytes = (*env)->GetByteArrayElements(env, config, NULL);
-    CoreHandle *handle = core_open_proto((const uint8_t *)bytes, (size_t)len);
+    CoreHandle *handle = core_open((const uint8_t *)bytes, (size_t)len);
     (*env)->ReleaseByteArrayElements(env, config, bytes, JNI_ABORT);
     return (jlong)(intptr_t)handle;
 }

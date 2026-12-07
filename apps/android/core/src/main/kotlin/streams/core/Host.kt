@@ -147,7 +147,7 @@ class Host(
             .setVersion(version)
             .build()
         check(NativeCore.abi() == ABI_VERSION) { "this core has another ABI" }
-        handle = NativeCore.openProto(config.toByteArray())
+        handle = NativeCore.open(config.toByteArray())
         check(handle != 0L) { "the core did not open" }
         send(listOf(Events.address("/")))
     }

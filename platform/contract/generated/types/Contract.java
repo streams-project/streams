@@ -20,7 +20,7 @@ public final class Contract {
     }
 
     public static final String WIRE_VERSION = "2026-11-05";
-    public static final int ABI_VERSION = 1;
+    public static final int ABI_VERSION = 2;
 
     /** Every address the apps open. */
     public static final class Address {

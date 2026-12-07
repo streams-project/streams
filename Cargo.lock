@@ -865,6 +865,7 @@ dependencies = [
  "offline",
  "rand 0.9.5",
  "reqwest",
+ "serde",
  "serde_json",
  "tokio",
 ]
@@ -1758,6 +1759,7 @@ dependencies = [
  "bridge-c",
  "bridge-wasm",
  "contract",
+ "contract-proto",
  "core",
  "offline",
  "serde",
@@ -2297,8 +2299,8 @@ name = "offline"
 version = "0.0.0"
 dependencies = [
  "contract",
+ "contract-proto",
  "core",
- "serde",
  "serde_json",
 ]
 

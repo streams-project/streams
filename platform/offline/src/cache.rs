@@ -10,10 +10,10 @@ use contract::core_msg::BodyTarget;
 use core_rules::Wire;
 
 /// Key of the index in the store.
-pub const INDEX_KEY: &str = Wire::Json.index_key();
+pub const INDEX_KEY: &str = Wire::Proto.index_key();
 
 /// Prefix of kept bodies in the store.
-pub const BODY_PREFIX: &str = Wire::Json.body_prefix();
+pub const BODY_PREFIX: &str = Wire::Proto.body_prefix();
 
 /// One kept answer. The type is the contract's, so one schema keeps it on both wires.
 pub use contract::kept::KeptEntry as Entry;

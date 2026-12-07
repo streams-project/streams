@@ -1,7 +1,7 @@
 // Generated from the contract. Do not edit.
 
 export const WIRE_VERSION = "2026-11-05";
-export const ABI_VERSION = 1;
+export const ABI_VERSION = 2;
 /** Every address the apps open. */
 export const ADDRESS = {
   START: "/",

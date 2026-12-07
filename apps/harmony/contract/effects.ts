@@ -300,7 +300,7 @@ export function coreConfigBytes(
   return encode('contract.v1.CoreConfig', config);
 }
 
-/** One batch of events, encoded as protobuf bytes for `step_proto`. */
+/** One batch of events, encoded as protobuf bytes for `step`. */
 export function coreInBytes(events: Event[], monoMs: number, nowMs: number): ArrayBuffer {
   const input: CoreIn = {
     contract: WIRE_VERSION,

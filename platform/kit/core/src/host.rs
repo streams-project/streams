@@ -5,9 +5,25 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use contract::Body;
+use contract::account::{
+    DeviceCardAnswer, DeviceCardRequest, DeviceCode, DeviceCodeRequest, DeviceDecision,
+    DeviceTokenAnswer, DeviceTokenRequest, Done, PasswordSignIn, ProfileEnter, ProfileEntered,
+    ProfileList, RefreshRequest, SignOut, SignedIn,
+};
 use contract::api::{self, Auth};
-use contract::core_msg::{BodyTarget, CoreOut, Effect, EffectBody, HttpClass, HttpMethod, StoreOp};
-use contract::version::{API_VERSION_HEADER, WIRE_VERSION};
+use contract::command::{Changes, CommandAnswer, CommandBatch};
+use contract::core_msg::{
+    BodyTarget, CoreConfig, CoreIn, CoreInTag, CoreOut, Effect, EffectBody, Event, EventBody,
+    HttpClass, HttpMethod, StoreOp,
+};
+use contract::error::ErrorBody;
+use contract::hello::Hello;
+use contract::play::{Marks, MarksRequest, MoreAttempts, PlayAnswer, PlayEvents, PlayRequest};
+use contract::screen::{Nav, Screen};
+use contract::version::{API_VERSION_HEADER, WIRE_VERSION, WireDate};
+use contract_proto::contract as p;
+use contract_proto::convert::ProtoWire;
+use contract_proto::prost::Message as _;
 use core_rules::net::class_of;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -145,7 +161,7 @@ pub struct Sent {
 /// What one run left behind.
 #[derive(Debug, Default)]
 pub struct Report {
-    /// Every message, one per line: `open`, `in` and `out`. Every host must write these bytes.
+    /// Every message, one per line: `open`, `in` and `out` as lowercase hex protobuf.
     pub transcript: String,
     /// What a host in another language needs to run this session. See `kit/core/README.md`.
     pub tape: String,
@@ -155,13 +171,109 @@ pub struct Report {
     pub steps: usize,
 }
 
-/// Open the real boundary for this run, with the text a host would give `core_open`.
+fn to_hex(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
+}
+
+fn wire_ymd(version: &str) -> u64 {
+    let digits: String = version.chars().filter(char::is_ascii_digit).collect();
+    digits.parse::<u64>().unwrap_or(20_261_105)
+}
+
+fn encode_as<T: ProtoWire + serde::de::DeserializeOwned>(value: &Value) -> Result<Body, String> {
+    let typed: T = serde_json::from_value(value.clone())
+        .map_err(|error| format!("bad fixture JSON for {}: {error}", std::any::type_name::<T>()))?;
+    typed
+        .encode_proto()
+        .map(Body)
+        .map_err(|error| format!("cannot encode {}: {error:?}", std::any::type_name::<T>()))
+}
+
+fn decode_as<T: ProtoWire + serde::Serialize>(bytes: &[u8]) -> Result<Value, String> {
+    let typed = T::decode_proto(bytes)
+        .map_err(|error| format!("cannot decode {}: {error:?}", std::any::type_name::<T>()))?;
+    serde_json::to_value(typed).map_err(|error| error.to_string())
+}
+
+fn encode_response(type_name: &str, status: u32, value: &Value) -> Result<Body, String> {
+    if value == &json!({"bad": true}) {
+        return Ok(Body(vec![0xff, 0xff, 0xff, 0xff]));
+    }
+    if !(200..300).contains(&status) {
+        return encode_as::<ErrorBody>(value);
+    }
+    match type_name {
+        "Hello" => encode_as::<Hello>(value),
+        "SignedIn" => encode_as::<SignedIn>(value),
+        "Done" => encode_as::<Done>(value),
+        "ProfileList" => encode_as::<ProfileList>(value),
+        "ProfileEntered" => encode_as::<ProfileEntered>(value),
+        "Nav" => encode_as::<Nav>(value),
+        "Screen" => encode_as::<Screen>(value),
+        "Changes" => encode_as::<Changes>(value),
+        "PlayAnswer" => encode_as::<PlayAnswer>(value),
+        "MoreAttempts" => encode_as::<MoreAttempts>(value),
+        "Marks" => encode_as::<Marks>(value),
+        "DeviceCode" => encode_as::<DeviceCode>(value),
+        "DeviceTokenAnswer" => encode_as::<DeviceTokenAnswer>(value),
+        "DeviceCardAnswer" => encode_as::<DeviceCardAnswer>(value),
+        "CommandAnswer" => encode_as::<CommandAnswer>(value),
+        other => Err(format!("unmapped response type {other}")),
+    }
+}
+
+fn decode_request(type_name: &str, bytes: &[u8]) -> Result<Value, String> {
+    match type_name {
+        "PasswordSignIn" => decode_as::<PasswordSignIn>(bytes),
+        "RefreshRequest" => decode_as::<RefreshRequest>(bytes),
+        "SignOut" => decode_as::<SignOut>(bytes),
+        "ProfileEnter" => decode_as::<ProfileEnter>(bytes),
+        "DeviceCodeRequest" => decode_as::<DeviceCodeRequest>(bytes),
+        "DeviceTokenRequest" => decode_as::<DeviceTokenRequest>(bytes),
+        "DeviceDecision" => decode_as::<DeviceDecision>(bytes),
+        "DeviceCardRequest" => decode_as::<DeviceCardRequest>(bytes),
+        "CommandBatch" => decode_as::<CommandBatch>(bytes),
+        "PlayRequest" => decode_as::<PlayRequest>(bytes),
+        "MarksRequest" => decode_as::<MarksRequest>(bytes),
+        "PlayEvents" => decode_as::<PlayEvents>(bytes),
+        other => Err(format!("unmapped request type {other}")),
+    }
+}
+
+fn decode_kept_page(bytes: &[u8]) -> Result<Value, String> {
+    if let Ok(screen) = decode_as::<Screen>(bytes) {
+        return Ok(screen);
+    }
+    decode_as::<Nav>(bytes)
+}
+
+/// Encode a `Vec<Event>` as the concatenated field-4 (`events`) bytes of a `CoreIn`.
+fn encode_events_field(events: &[Event]) -> Result<Vec<u8>, String> {
+    if events.is_empty() {
+        return Ok(Vec::new());
+    }
+    let proto_events: Result<Vec<p::Event>, _> = events.iter().map(ProtoWire::to_proto).collect();
+    let proto_events = proto_events.map_err(|error| format!("bad event: {error:?}"))?;
+    let wrapper = p::CoreIn {
+        contract: None,
+        now_ms: None,
+        mono_ms: None,
+        events: proto_events,
+    };
+    Ok(wrapper.encode_to_vec())
+}
+
+/// Open the real boundary for this run, with the protobuf bytes a host gives `core_open`.
 fn open_machine(
     script: &Script,
     config: &Value,
     mode: Mode,
     boot: u64,
-) -> Result<(Boundary, String), String> {
+) -> Result<(Boundary, Vec<u8>), String> {
     let mut start = config.clone();
     if mode == Mode::LayerOn {
         start["layer"] = json!({
@@ -169,8 +281,12 @@ fn open_machine(
             "storage_bytes": script.device.storage_bytes,
         });
     }
-    let text = start.to_string();
-    Ok((Boundary::open(&text)?, text))
+    let typed: CoreConfig = serde_json::from_value(start)
+        .map_err(|error| format!("bad core_config JSON: {error}"))?;
+    let bytes = typed
+        .encode_proto()
+        .map_err(|error| format!("cannot encode core_config: {error:?}"))?;
+    Ok((Boundary::open(&bytes)?, bytes))
 }
 
 /// `want` must be inside `have`. An object key may be null to mean absent.
@@ -225,8 +341,8 @@ struct Host<'a> {
     mono_base_ms: u64,
     net_up: bool,
     wake: Option<u64>,
-    secrets: BTreeMap<String, String>,
-    store: BTreeMap<String, String>,
+    secrets: BTreeMap<String, Vec<u8>>,
+    store: BTreeMap<String, Vec<u8>>,
     view: Value,
     since: Since,
     tokens: Vec<String>,
@@ -276,23 +392,30 @@ impl Host<'_> {
             .saturating_add_signed(self.script.wall_skew_ms)
     }
 
-    fn step(&mut self, mut events: Vec<Value>) -> Result<(), String> {
+    fn step(&mut self, mut events: Vec<Event>) -> Result<(), String> {
         for round in 0.. {
             if round > 64 {
                 return Err(format!("no end at {} ms", self.clock_ms));
             }
-            let input = json!({
-                "contract": WIRE_VERSION,
-                "type": "core_in",
-                "now_ms": self.wall(),
-                "mono_ms": self.mono(),
-                "events": events,
-            })
-            .to_string();
-            let output = self.machine.step(&input)?;
-            let parsed: CoreOut = serde_json::from_str(&output)
-                .map_err(|error| format!("bad out message: {error}: {output}"))?;
-            let _ = writeln!(self.report.transcript, "in {input}\nout {output}");
+            let input = CoreIn {
+                contract: WireDate::current(),
+                tag: CoreInTag::default(),
+                now_ms: self.wall(),
+                mono_ms: self.mono(),
+                events,
+            };
+            let in_bytes = input
+                .encode_proto()
+                .map_err(|error| format!("bad in message: {error:?}"))?;
+            let out_bytes = self.machine.step(&in_bytes)?;
+            let parsed = CoreOut::decode_proto(&out_bytes)
+                .map_err(|error| format!("bad out message: {error:?}"))?;
+            let _ = writeln!(
+                self.report.transcript,
+                "in {}\nout {}",
+                to_hex(&in_bytes),
+                to_hex(&out_bytes)
+            );
             self.report.steps += 1;
             if let Some(view) = &parsed.view {
                 self.fold_view(view)?;
@@ -335,7 +458,7 @@ impl Host<'_> {
         Ok(())
     }
 
-    fn perform(&mut self, effect: Effect, results: &mut Vec<Value>) -> Result<(), String> {
+    fn perform(&mut self, effect: Effect, results: &mut Vec<Event>) -> Result<(), String> {
         let Effect { id, body } = effect;
         match body {
             EffectBody::Http {
@@ -346,40 +469,45 @@ impl Host<'_> {
                 class,
                 to,
                 ..
-            } => {
-                let body = body.and_then(Body::into_text);
-                self.http(&id, method, &path, &headers, body, class, to, results)
-            }
+            } => self.http(&id, method, &path, &headers, body, class, to, results),
             EffectBody::Store { op, key, value } => {
-                let value = value.and_then(Body::into_text);
-                self.store_effect(&id, op, key, value, results)
+                self.store_effect(&id, op, key, value.map(|b| b.0), results)
             }
             EffectBody::Secret { op, name, value } => {
                 if !self.script.device.secret {
-                    results.push(json!({"id": id, "type": "unsupported"}));
+                    results.push(Event {
+                        id: Some(id),
+                        body: EventBody::Unsupported,
+                    });
                     return Ok(());
                 }
-                let mut answer = json!({"id": id, "type": "secret_done"});
+                let mut found = None;
                 match op {
                     contract::core_msg::SecretOp::Get => {
                         if let Some(held) = self.secrets.get(&name) {
-                            answer["value"] = json!(held);
+                            found = Some(Body(held.clone()));
                         }
                     }
                     contract::core_msg::SecretOp::Put => {
                         self.secrets
-                            .insert(name, value.and_then(Body::into_text).unwrap_or_default());
+                            .insert(name, value.map(|b| b.0).unwrap_or_default());
                     }
                     contract::core_msg::SecretOp::Delete => {
                         self.secrets.remove(&name);
                     }
                     other => return Err(format!("unknown secret op {other:?}")),
                 }
-                results.push(answer);
+                results.push(Event {
+                    id: Some(id),
+                    body: EventBody::SecretDone { value: found },
+                });
                 Ok(())
             }
             EffectBody::Timer { .. } => {
-                results.push(json!({"id": id, "type": "unsupported"}));
+                results.push(Event {
+                    id: Some(id),
+                    body: EventBody::Unsupported,
+                });
                 Ok(())
             }
             EffectBody::Player { command } => self.player(&command),
@@ -388,8 +516,7 @@ impl Host<'_> {
                     self.since.notices.push(notice.label);
                 }
                 if let Some(body) = body {
-                    let page: Value = serde_json::from_slice(body.body.as_bytes())
-                        .map_err(|error| format!("kept body is not JSON: {error}"))?;
+                    let page = decode_kept_page(body.body.as_bytes())?;
                     self.since
                         .pages
                         .push(json!({"page": page, "stale": body.stale}));
@@ -445,29 +572,34 @@ impl Host<'_> {
         id: &str,
         op: StoreOp,
         key: Option<String>,
-        value: Option<String>,
-        results: &mut Vec<Value>,
+        value: Option<Vec<u8>>,
+        results: &mut Vec<Event>,
     ) -> Result<(), String> {
         if !self.script.device.store {
-            results.push(json!({"id": id, "type": "unsupported"}));
+            results.push(Event {
+                id: Some(id.to_string()),
+                body: EventBody::Unsupported,
+            });
             return Ok(());
         }
         if self.mode == Mode::LayerOff {
             return Err("the core used the store".to_string());
         }
         let key = key.unwrap_or_default();
-        let mut answer = json!({"id": id, "type": "store_done"});
+        let mut found = None;
+        let mut keys = Vec::new();
         match op {
             StoreOp::Get => {
                 if let Some(held) = self.store.get(&key) {
-                    answer["value"] = json!(held);
+                    found = Some(Body(held.clone()));
                 }
             }
             StoreOp::Put => {
                 let value = value.unwrap_or_default();
                 for token in &self.tokens {
-                    if value.contains(token.as_str()) {
-                        return Err(format!("a token reached the store: {value}"));
+                    let needle = token.as_bytes();
+                    if !needle.is_empty() && value.windows(needle.len()).any(|w| w == needle) {
+                        return Err(format!("a token reached the store under {key}"));
                     }
                 }
                 self.store.insert(key, value);
@@ -476,16 +608,19 @@ impl Host<'_> {
                 self.store.remove(&key);
             }
             StoreOp::List => {
-                let keys: Vec<&String> = self
+                keys = self
                     .store
                     .keys()
                     .filter(|name| name.starts_with(&key))
+                    .cloned()
                     .collect();
-                answer["keys"] = json!(keys);
             }
             other => return Err(format!("unknown store op {other:?}")),
         }
-        results.push(answer);
+        results.push(Event {
+            id: Some(id.to_string()),
+            body: EventBody::StoreDone { value: found, keys },
+        });
         Ok(())
     }
 
@@ -496,10 +631,10 @@ impl Host<'_> {
         method: HttpMethod,
         path: &str,
         headers: &BTreeMap<String, String>,
-        body: Option<String>,
+        body: Option<Body>,
         class: HttpClass,
         to: BodyTarget,
-        results: &mut Vec<Value>,
+        results: &mut Vec<Event>,
     ) -> Result<(), String> {
         let word = method_word(method)?;
         let bare = path.split('?').next().unwrap_or(path);
@@ -537,8 +672,14 @@ impl Host<'_> {
         {
             self.since.bearers.push(bearer.to_string());
         }
-        if let Some(text) = &body {
-            let value = serde_json::from_str(text).map_err(|error| error.to_string())?;
+        if let Some(bytes) = &body {
+            let value = match route.request {
+                Some(req_type) => decode_request(req_type, bytes.as_bytes())
+                    .or_else(|_| {
+                        serde_json::from_slice(bytes.as_bytes()).map_err(|e| e.to_string())
+                    })?,
+                None => serde_json::from_slice(bytes.as_bytes()).map_err(|e| e.to_string())?,
+            };
             self.since
                 .bodies
                 .entry(path.to_string())
@@ -551,8 +692,13 @@ impl Host<'_> {
             at_ms: self.clock_ms,
         });
         if !self.net_up {
-            let answer = json!({"id": id, "type": "http_failed", "reason": "offline"});
-            self.answered(id, word, path, answer, results);
+            let answer = Event {
+                id: Some(id.to_string()),
+                body: EventBody::HttpFailed {
+                    reason: contract::core_msg::NoAnswerReason::Offline,
+                },
+            };
+            self.answered(id, word, path, answer, results)?;
             return Ok(());
         }
         let found = self.rules.iter().position(|rule| {
@@ -563,7 +709,7 @@ impl Host<'_> {
         });
         let Some(found) = found else {
             if word == "POST" && path == "/v1/commands" {
-                return self.commands(id, body.as_deref(), results);
+                return self.commands(id, body.as_ref(), results);
             }
             return Err(format!("no answer scripted for {word} {path}"));
         };
@@ -572,29 +718,47 @@ impl Host<'_> {
         }
         let rule = self.rules[found].clone();
         if word == "POST" && path == "/v1/commands" && (200..300).contains(&rule.status) {
-            return self.commands(id, body.as_deref(), results);
+            return self.commands(id, body.as_ref(), results);
         }
         if let Some(etag) = &rule.etag
             && headers.get("If-None-Match") == Some(etag)
         {
-            let answer = json!({"id": id, "type": "http_done", "status": 304});
-            self.answered(id, word, path, answer, results);
+            let answer = Event {
+                id: Some(id.to_string()),
+                body: EventBody::HttpDone {
+                    status: 304,
+                    headers: BTreeMap::new(),
+                    body: None,
+                },
+            };
+            self.answered(id, word, path, answer, results)?;
             return Ok(());
         }
         collect_tokens(&rule.body, &mut self.tokens);
-        let mut answer = json!({"id": id, "type": "http_done", "status": rule.status});
+        let mut resp_headers = BTreeMap::new();
         if let Some(etag) = rule.etag {
-            answer["headers"] = json!({"etag": etag});
+            resp_headers.insert("etag".to_string(), etag);
         }
         let good = (200..300).contains(&rule.status);
-        if to == BodyTarget::Screen && good {
+        let resp_body = if to == BodyTarget::Screen && good {
             self.since
                 .pages
                 .push(json!({"page": rule.body, "stale": false}));
+            None
         } else if !rule.body.is_null() {
-            answer["body"] = json!(rule.body.to_string());
-        }
-        self.answered(id, word, path, answer, results);
+            Some(encode_response(route.response, rule.status, &rule.body)?)
+        } else {
+            None
+        };
+        let answer = Event {
+            id: Some(id.to_string()),
+            body: EventBody::HttpDone {
+                status: rule.status,
+                headers: resp_headers,
+                body: resp_body,
+            },
+        };
+        self.answered(id, word, path, answer, results)?;
         Ok(())
     }
 
@@ -604,26 +768,32 @@ impl Host<'_> {
         id: &str,
         word: &str,
         path: &str,
-        answer: Value,
-        results: &mut Vec<Value>,
-    ) {
+        answer: Event,
+        results: &mut Vec<Event>,
+    ) -> Result<(), String> {
+        let encoded = answer
+            .encode_proto()
+            .map_err(|error| format!("cannot encode http answer event: {error:?}"))?;
         let _ = writeln!(
             self.report.tape,
-            "http\t{}\t{}\t{}\t{answer}",
+            "http\t{}\t{}\t{}\t{}",
             json!(id),
             json!(word),
-            json!(path)
+            json!(path),
+            to_hex(&encoded)
         );
         results.push(answer);
+        Ok(())
     }
 
     fn commands(
         &mut self,
         id: &str,
-        body: Option<&str>,
-        results: &mut Vec<Value>,
+        body: Option<&Body>,
+        results: &mut Vec<Event>,
     ) -> Result<(), String> {
-        let parsed: Value = serde_json::from_str(body.unwrap_or_default())
+        let bytes = body.map(Body::as_bytes).unwrap_or_default();
+        let parsed = decode_as::<CommandBatch>(bytes)
             .map_err(|error| format!("bad batch: {error}"))?;
         let mut answers = Vec::new();
         for op in parsed["ops"].as_array().ok_or("batch has no ops")? {
@@ -631,10 +801,16 @@ impl Host<'_> {
             self.since.ops.push(op.clone());
             self.report.ops.push(op.clone());
         }
-        let answer = json!({"answers": answers}).to_string();
-        let answer = json!({"id": id, "type": "http_done", "status": 200, "body": answer});
-        self.answered(id, "POST", "/v1/commands", answer, results);
-        Ok(())
+        let encoded_answer = encode_as::<CommandAnswer>(&json!({"answers": answers}))?;
+        let answer = Event {
+            id: Some(id.to_string()),
+            body: EventBody::HttpDone {
+                status: 200,
+                headers: BTreeMap::new(),
+                body: Some(encoded_answer),
+            },
+        };
+        self.answered(id, "POST", "/v1/commands", answer, results)
     }
 
     fn advance_to(&mut self, at_ms: u64) -> Result<(), String> {
@@ -659,9 +835,10 @@ impl Host<'_> {
         Ok(())
     }
 
-    fn opened(&mut self, new_boot: u8, start: &str) {
-        let _ = writeln!(self.report.tape, "open {new_boot} {start}");
-        let _ = writeln!(self.report.transcript, "open {start}");
+    fn opened(&mut self, new_boot: u8, start: &[u8]) {
+        let hex = to_hex(start);
+        let _ = writeln!(self.report.tape, "open {new_boot} {hex}");
+        let _ = writeln!(self.report.transcript, "open {hex}");
     }
 
     fn restart(&mut self, new_boot: bool) -> Result<(), String> {
@@ -751,7 +928,7 @@ impl Host<'_> {
             let held = self
                 .store
                 .keys()
-                .filter(|key| key.starts_with("q/"))
+                .filter(|key| key.starts_with("qp/"))
                 .count();
             if held != queued {
                 return Err(format!("{}: wanted {queued}, got {held}", name("queued")));
@@ -761,7 +938,7 @@ impl Host<'_> {
             let held = self
                 .store
                 .keys()
-                .filter(|key| key.starts_with("c/"))
+                .filter(|key| key.starts_with("cp/"))
                 .count();
             if held != pages {
                 return Err(format!(
@@ -808,12 +985,15 @@ impl Host<'_> {
             Some(other) => return Err(format!("unknown net state {other}")),
             None => {}
         }
-        let _ = writeln!(
-            self.report.tape,
-            "step {}",
-            Value::from(moment.events.clone())
-        );
-        self.step(moment.events.clone())?;
+        let events: Result<Vec<Event>, _> = moment
+            .events
+            .iter()
+            .map(|v| serde_json::from_value(v.clone()))
+            .collect();
+        let events = events.map_err(|error| format!("bad moment event JSON: {error}"))?;
+        let encoded_events = encode_events_field(&events)?;
+        let _ = writeln!(self.report.tape, "step {}", to_hex(&encoded_events));
+        self.step(events)?;
         self.check(&moment.want, moment.at_ms)?;
         let by_mode = match self.mode {
             Mode::LayerOff => &moment.want_off,
@@ -867,7 +1047,7 @@ pub fn run(script: &Script, common: &Common, mode: Mode) -> Result<Report, Strin
     };
     let wall = host.wall();
     let tape = &mut host.report.tape;
-    let _ = writeln!(tape, "contract {WIRE_VERSION}");
+    let _ = writeln!(tape, "contract {}", wire_ymd(WIRE_VERSION));
     let _ = writeln!(tape, "wall {wall}");
     let (store, secret) = (script.device.store, script.device.secret);
     let _ = writeln!(tape, "device {} {}", u8::from(store), u8::from(secret));

@@ -180,15 +180,11 @@ fn a_run_begins_with_the_layers_own_files_then_what_was_kept_then_hello() {
     let mut host = host(scripted(Vec::new(), &seen), &seen, true);
     host.step(Vec::new());
     assert_eq!(
-        seen.all()[..8],
+        seen.all()[..6],
         [
-            // The layer loads before the core runs at all: its waiting commands, then its index,
-            // under this host's protobuf names, then what a JSON build kept, which is read once
-            // (decision 82, D1b).
+            // The layer loads before the core runs at all: its waiting commands, then its index.
             "store list qp/",
             "store get index.pb",
-            "store list q/",
-            "store get index",
             // Then the core reads what it kept, and only then does it reach a server.
             "secret get device",
             "secret get session.pb",

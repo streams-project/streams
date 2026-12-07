@@ -37,14 +37,6 @@ public enum NativeCore {
         }
     }
 
-    /// A handle on contract.v1 protobuf: the config, every step and every body (decision 82).
-    public static func openProto(config: Data) -> OpaquePointer? {
-        config.withUnsafeBytes { buf in
-            guard let base = buf.bindMemory(to: UInt8.self).baseAddress else { return nil }
-            return core_open_proto(base, buf.count)
-        }
-    }
-
     public static func step(handle: OpaquePointer, input: Data) -> Data? {
         var outPtr: UnsafeMutablePointer<UInt8>? = nil
         var outLen: Int = 0
@@ -200,7 +192,7 @@ public final class Host: Shell, @unchecked Sendable {
             fatalError("this core has another ABI")
         }
         guard let cfgData = try? config.serializedData(),
-              let h = NativeCore.openProto(config: cfgData) else {
+              let h = NativeCore.open(config: cfgData) else {
             fatalError("the core did not open")
         }
         self.handle = h

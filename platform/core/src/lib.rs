@@ -9,7 +9,6 @@ pub mod gate;
 pub mod net;
 mod pairing;
 pub mod player;
-#[cfg(feature = "proto")]
 pub mod proto;
 pub mod routes;
 mod session;
@@ -64,15 +63,6 @@ pub trait Step {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BadMessage;
 
-/// Step with JSON in and JSON out.
-///
-/// # Errors
-/// An in message that does not read. State is unchanged.
-pub fn step_json<S: Step>(stepper: &mut S, input: &str) -> Result<String, BadMessage> {
-    let input: CoreIn = serde_json::from_str(input).map_err(|_| BadMessage)?;
-    serde_json::to_string(&stepper.step(input)).map_err(|_| BadMessage)
-}
-
 #[derive(Default)]
 struct Out {
     effects: Vec<Effect>,
@@ -89,11 +79,6 @@ impl Out {
 #[derive(Clone, Copy)]
 enum SecretWait {
     Session,
-    /// The session as an earlier wire kept it, read once when this wire keeps none.
-    #[cfg(feature = "proto")]
-    EarlierSession(Wire),
-    #[cfg(feature = "proto")]
-    MigratedSession(Wire),
     Device,
     Write,
 }
@@ -132,7 +117,7 @@ impl Core {
     /// # Errors
     /// A seed that is not at least 32 hex digits.
     pub fn open(start: CoreConfig) -> Result<Self, BadMessage> {
-        Self::open_with(start, Wire::Json)
+        Self::open_with(start, Wire::Proto)
     }
 
     /// Start from the config, with every body on `wire`. A JSON handle is what [`Self::open`]
@@ -170,14 +155,6 @@ impl Core {
             next_op: 0,
             wire,
         })
-    }
-
-    /// Start from a JSON config.
-    ///
-    /// # Errors
-    /// A config that does not read, or a bad seed.
-    pub fn open_json(start: &str) -> Result<Self, BadMessage> {
-        Self::open(serde_json::from_str(start).map_err(|_| BadMessage)?)
     }
 
     fn secret(
@@ -586,16 +563,6 @@ impl Core {
         self.net.forget_session();
         self.gate.clear();
         self.nav_loaded = false;
-        #[cfg(feature = "proto")]
-        if let Some(earlier) = self.wire.earlier() {
-            self.secret(
-                SecretOp::Delete,
-                earlier.session_secret(),
-                None,
-                SecretWait::Write,
-                out,
-            );
-        }
         let name = self.wire.session_secret();
         self.secret(SecretOp::Delete, name, None, SecretWait::Write, out);
         out.view.session = Some(self.session.view());
@@ -774,17 +741,6 @@ impl Core {
             EventBody::Cancelled => self.cancelled(now, id.as_deref(), out),
             EventBody::SecretDone { value } => {
                 if let Some(wait) = id.as_deref().and_then(|id| self.secrets.remove(id)) {
-                    #[cfg(feature = "proto")]
-                    if let SecretWait::MigratedSession(earlier) = wait {
-                        self.secret(
-                            SecretOp::Delete,
-                            earlier.session_secret(),
-                            None,
-                            SecretWait::Write,
-                            out,
-                        );
-                        return;
-                    }
                     self.secret_done(now, wait, value, out);
                 }
             }
@@ -897,38 +853,6 @@ impl Core {
                 match kept {
                     Some(kept) => self.restore_session(now, kept, out),
                     None => {
-                        #[cfg(feature = "proto")]
-                        if let Some(earlier) = self.wire.earlier() {
-                            let name = earlier.session_secret();
-                            let wait = SecretWait::EarlierSession(earlier);
-                            self.secret(SecretOp::Get, name, None, wait, out);
-                            return;
-                        }
-                        self.session.none_kept();
-                        out.view.session = Some(self.session.view());
-                    }
-                }
-                self.settle(now, out);
-            }
-            // Read once, kept again on this handle's wire, and the earlier copy deleted, so the
-            // viewer is not signed out by the move and no JSON is left behind.
-            #[cfg(feature = "proto")]
-            SecretWait::EarlierSession(earlier) => {
-                match value.and_then(|kept| earlier.read::<Kept>(kept.as_bytes())) {
-                    Some(kept) => {
-                        self.restore_session(now, kept, out);
-                        let kept = self.session.kept(self.gate.last_seen());
-                        if let Some(body) = kept.and_then(|kept| self.wire.write(&kept)) {
-                            self.secret(
-                                SecretOp::Put,
-                                self.wire.session_secret(),
-                                Some(body),
-                                SecretWait::MigratedSession(earlier),
-                                out,
-                            );
-                        }
-                    }
-                    None => {
                         self.session.none_kept();
                         out.view.session = Some(self.session.view());
                     }
@@ -952,8 +876,6 @@ impl Core {
                 }
             },
             SecretWait::Write => {}
-            #[cfg(feature = "proto")]
-            SecretWait::MigratedSession(_) => {}
         }
     }
 
@@ -1398,9 +1320,26 @@ impl Step for Core {
 }
 
 fn screen_word(name: ScreenName) -> Option<String> {
-    serde_json::to_value(name)
-        .ok()
-        .and_then(|value| value.as_str().map(ToString::to_string))
+    let word = match name {
+        ScreenName::Home => "home",
+        ScreenName::Films => "films",
+        ScreenName::Series => "series",
+        ScreenName::Genre => "genre",
+        ScreenName::New => "new",
+        ScreenName::MyList => "my-list",
+        ScreenName::Mine => "mine",
+        ScreenName::Kids => "kids",
+        ScreenName::Search => "search",
+        ScreenName::Notifications => "notifications",
+        ScreenName::Activity => "activity",
+        ScreenName::Games => "games",
+        ScreenName::Clips => "clips",
+        ScreenName::Language => "language",
+        ScreenName::Help => "help",
+        ScreenName::Settings => "settings",
+        _ => return None,
+    };
+    Some(word.to_string())
 }
 
 /// A small stable hash of the card, so a change can be noticed. It proves nothing.

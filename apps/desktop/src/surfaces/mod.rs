@@ -460,7 +460,7 @@ pub mod reading {
     use std::path::{Path, PathBuf};
 
     /// A value written as JSON in a test, as the bytes the host's wire carries it in.
-    pub fn on_the_wire<T: core_rules::wire::Wired>(json: &str) -> Vec<u8> {
+    pub fn on_the_wire<T: core_rules::wire::Wired + serde::de::DeserializeOwned>(json: &str) -> Vec<u8> {
         let value: T = serde_json::from_str(json).expect("the test's value reads");
         crate::host::WIRE.write(&value).expect("written").0
     }

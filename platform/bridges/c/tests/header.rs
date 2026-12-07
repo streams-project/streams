@@ -5,12 +5,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const NAMES: [&str; 7] = [
+const NAMES: [&str; 6] = [
     "core_abi",
     "core_alloc",
     "core_free",
     "core_open",
-    "core_open_proto",
     "core_step",
     "core_close",
 ];
@@ -176,7 +175,7 @@ fn differences(header: &str, bridge: &str) -> Result<(), String> {
 }
 
 #[test]
-fn h110_the_header_names_exactly_the_seven_functions() {
+fn h110_the_header_names_exactly_the_six_functions() {
     let found: Vec<String> = header_signatures(&header())
         .into_iter()
         .map(|signature| signature.name)
@@ -205,7 +204,7 @@ fn a_changed_signature_in_either_place_fails_the_compare() {
         ("int32_t core_step", "uint32_t core_step"),
         ("uint8_t **out_ptr_out", "uint8_t *out_ptr_out"),
         ("in_len", "len"),
-        ("#define CORE_ABI 1", "#define CORE_ABI 2"),
+        ("#define CORE_ABI 2", "#define CORE_ABI 3"),
         ("#define CORE_BAD_CALL 3", "#define CORE_BAD_CALL 4"),
     ] {
         assert!(header.contains(from), "{from}");

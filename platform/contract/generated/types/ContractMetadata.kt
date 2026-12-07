@@ -3,7 +3,7 @@
 package contract
 
 const val WIRE_VERSION = "2026-11-05"
-const val ABI_VERSION = 1
+const val ABI_VERSION = 2
 
 /** Every address the apps open. */
 object Address {

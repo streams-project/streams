@@ -1,4 +1,4 @@
-//! The six functions, called as a C host calls them. Covers H110 H112.
+//! The six ABI 2 functions, called as a C host calls them (protobuf only). Covers H110 H112.
 
 use std::ptr;
 
@@ -6,6 +6,8 @@ use bridge_c::{
     ABI, BAD_CALL, BAD_MESSAGE, CoreHandle, OK, core_abi, core_alloc, core_close, core_free,
     core_open, core_step,
 };
+use contract::core_msg::{CoreConfig, CoreIn, CoreOut, EffectBody};
+use contract_proto::convert::ProtoWire as _;
 
 const CONFIG: &str = r#"{"app":"sample-web","class":"web","contract":"2026-11-05","form":"desktop","mode":"local","os":"sample-os","seed":"00112233445566778899aabbccddeeff","type":"core_config","version":"1.0.0"}"#;
 const LAYERED: &str = r#"{"app":"sample-web","class":"web","contract":"2026-11-05","form":"desktop","layer":{"boot_id":"boot-0","storage_bytes":1000},"mode":"local","os":"sample-os","seed":"00112233445566778899aabbccddeeff","type":"core_config","version":"1.0.0"}"#;
@@ -14,12 +16,26 @@ const FIRST: &str =
 const SECOND: &str =
     r#"{"contract":"2026-11-05","events":[],"mono_ms":5,"now_ms":1005,"type":"core_in"}"#;
 
-fn open(text: &[u8]) -> *mut CoreHandle {
-    // SAFETY: the pointer and length come from one slice.
-    unsafe { core_open(text.as_ptr(), text.len()) }
+fn cfg_pb(text: &str) -> Vec<u8> {
+    serde_json::from_str::<CoreConfig>(text)
+        .unwrap()
+        .encode_proto()
+        .unwrap()
 }
 
-fn step(handle: *mut CoreHandle, input: &[u8]) -> (i32, String) {
+fn in_pb(text: &str) -> Vec<u8> {
+    serde_json::from_str::<CoreIn>(text)
+        .unwrap()
+        .encode_proto()
+        .unwrap()
+}
+
+fn open(bytes: &[u8]) -> *mut CoreHandle {
+    // SAFETY: the pointer and length come from one slice.
+    unsafe { core_open(bytes.as_ptr(), bytes.len()) }
+}
+
+fn step(handle: *mut CoreHandle, input: &[u8]) -> (i32, Vec<u8>) {
     let mut out: *mut u8 = ptr::null_mut();
     let mut len = 0;
     // SAFETY: the pointer and length come from one slice, and both out pointers are live.
@@ -33,13 +49,13 @@ fn step(handle: *mut CoreHandle, input: &[u8]) -> (i32, String) {
         )
     };
     if out.is_null() {
-        return (status, String::new());
+        return (status, Vec::new());
     }
     // SAFETY: the bridge wrote a live buffer of this length, and it goes back once.
     unsafe {
-        let text = String::from_utf8(std::slice::from_raw_parts(out, len).to_vec()).unwrap();
+        let bytes = std::slice::from_raw_parts(out, len).to_vec();
         core_free(out, len);
-        (status, text)
+        (status, bytes)
     }
 }
 
@@ -49,25 +65,23 @@ fn close(handle: *mut CoreHandle) {
 }
 
 #[test]
-fn h110_the_abi_number_is_one_and_a_step_gives_a_core_out_message() {
+fn h110_the_abi_number_is_two_and_a_step_gives_a_protobuf_core_out_message() {
     assert_eq!(core_abi(), ABI);
-    assert_eq!(ABI, 1);
-    let handle = open(CONFIG.as_bytes());
+    assert_eq!(ABI, 2);
+    let handle = open(&cfg_pb(CONFIG));
     assert!(!handle.is_null());
-    let (status, text) = step(handle, FIRST.as_bytes());
+    let (status, bytes) = step(handle, &in_pb(FIRST));
     assert_eq!(status, OK);
-    assert!(
-        text.starts_with(r#"{"contract":"2026-11-05","type":"core_out""#),
-        "{text}"
-    );
+    let out = CoreOut::decode_proto(&bytes).unwrap();
+    assert_eq!(out.contract.as_str(), "2026-11-05");
     close(handle);
 }
 
 #[test]
 fn a_config_that_does_not_read_gives_no_handle() {
-    assert!(open(b"not json").is_null());
+    assert!(open(b"not proto").is_null());
+    assert!(open(CONFIG.as_bytes()).is_null());
     assert!(open(&[0xff, 0xfe]).is_null());
-    assert!(open(br#"{"seed":"short"}"#).is_null());
     assert!(open(b"").is_null());
     // SAFETY: a null pointer with a length is refused before it is read.
     assert!(unsafe { core_open(ptr::null(), 4) }.is_null());
@@ -76,16 +90,15 @@ fn a_config_that_does_not_read_gives_no_handle() {
 #[test]
 fn a_message_that_does_not_read_changes_nothing() {
     let run = |garbage: bool| {
-        let handle = open(CONFIG.as_bytes());
-        let mut seen = vec![step(handle, FIRST.as_bytes())];
+        let handle = open(&cfg_pb(CONFIG));
+        let mut seen = vec![step(handle, &in_pb(FIRST))];
         if garbage {
             assert_eq!(step(handle, b"{").0, BAD_MESSAGE);
+            assert_eq!(step(handle, FIRST.as_bytes()).0, BAD_MESSAGE);
             assert_eq!(step(handle, &[0xff]).0, BAD_MESSAGE);
             assert_eq!(step(handle, b"").0, BAD_MESSAGE);
-            let deep = "[".repeat(4_000);
-            assert_eq!(step(handle, deep.as_bytes()).0, BAD_MESSAGE);
         }
-        seen.push(step(handle, SECOND.as_bytes()));
+        seen.push(step(handle, &in_pb(SECOND)));
         close(handle);
         seen
     };
@@ -96,8 +109,8 @@ fn a_message_that_does_not_read_changes_nothing() {
 fn h112_a_null_handle_or_out_pointer_is_a_bad_call_and_never_reads_them() {
     let mut out: *mut u8 = ptr::null_mut();
     let mut len = 0;
-    let input = FIRST.as_bytes();
-    let handle = open(CONFIG.as_bytes());
+    let input = in_pb(FIRST);
+    let handle = open(&cfg_pb(CONFIG));
     // SAFETY: each call hands a null that the bridge checks before any read.
     unsafe {
         assert_eq!(
@@ -165,10 +178,10 @@ fn the_allocator_gives_room_a_host_can_fill_and_refuses_a_size_it_cannot_give() 
 
 #[test]
 fn two_handles_run_apart() {
-    let one = open(CONFIG.as_bytes());
-    let two = open(CONFIG.as_bytes());
-    assert_eq!(step(one, FIRST.as_bytes()), step(two, FIRST.as_bytes()));
-    assert_eq!(step(one, SECOND.as_bytes()), step(two, SECOND.as_bytes()));
+    let one = open(&cfg_pb(CONFIG));
+    let two = open(&cfg_pb(CONFIG));
+    assert_eq!(step(one, &in_pb(FIRST)), step(two, &in_pb(FIRST)));
+    assert_eq!(step(one, &in_pb(SECOND)), step(two, &in_pb(SECOND)));
     close(one);
     close(two);
 }
@@ -176,19 +189,29 @@ fn two_handles_run_apart() {
 #[cfg(feature = "layer")]
 #[test]
 fn a_layer_key_turns_the_layer_on_and_the_first_effect_reads_the_store() {
-    let handle = open(LAYERED.as_bytes());
-    let (status, text) = step(handle, FIRST.as_bytes());
+    let handle = open(&cfg_pb(LAYERED));
+    let (status, bytes) = step(handle, &in_pb(FIRST));
     assert_eq!(status, OK);
-    assert!(text.contains(r#""kind":"store""#), "{text}");
+    let out = CoreOut::decode_proto(&bytes).unwrap();
+    assert!(
+        out.effects
+            .iter()
+            .any(|effect| matches!(effect.body, EffectBody::Store { .. }))
+    );
     close(handle);
 }
 
 #[cfg(not(feature = "layer"))]
 #[test]
 fn a_build_with_the_layer_left_out_runs_the_core_alone_with_a_layer_key() {
-    let handle = open(LAYERED.as_bytes());
-    let (status, text) = step(handle, FIRST.as_bytes());
+    let handle = open(&cfg_pb(LAYERED));
+    let (status, bytes) = step(handle, &in_pb(FIRST));
     assert_eq!(status, OK);
-    assert!(!text.contains(r#""kind":"store""#), "{text}");
+    let out = CoreOut::decode_proto(&bytes).unwrap();
+    assert!(
+        !out.effects
+            .iter()
+            .any(|effect| matches!(effect.body, EffectBody::Store { .. }))
+    );
     close(handle);
 }

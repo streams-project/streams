@@ -53,7 +53,7 @@
   {
    "body": {
     "build": "sample",
-    "code": "signed_out",
+    "code": "unauthorized",
     "label": "signed-out"
    },
    "method": "GET",
@@ -64,7 +64,7 @@
   {
    "body": {
     "build": "sample",
-    "code": "server_error",
+    "code": "internal",
     "label": "broke"
    },
    "method": "POST",

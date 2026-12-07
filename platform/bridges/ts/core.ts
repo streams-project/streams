@@ -1,8 +1,8 @@
-// Loads core.wasm with the plain WebAssembly API and carries text across the six exports. No
-// rules, no generated glue and no dependency. It takes bytes, so the host decides where they come
-// from. Pointers and lengths are i32, so this runs on engines with no i64 across the boundary.
+// Loads core.wasm with the plain WebAssembly API and carries `contract.v1` protobuf bytes across
+// the six ABI 2 exports. No rules, no generated glue and no dependency. Pointers and lengths are
+// i32, so this runs on engines with no i64 across the boundary.
 
-const ABI = 1;
+const ABI = 2;
 const OK = 0;
 const BAD_MESSAGE = 1;
 
@@ -28,9 +28,6 @@ export class CoreRefused extends Error {}
 /** The module trapped, so nothing in it can be trusted. Load it again and start from what was stored. */
 export class CoreTrapped extends Error {}
 
-const encoder = new TextEncoder();
-const decoder = new TextDecoder();
-
 /** One loaded module. It holds any number of cores, all used from one thread. */
 export class CoreModule {
   private trapped = false;
@@ -52,8 +49,8 @@ export class CoreModule {
     return this.exports.memory.buffer.byteLength;
   }
 
-  /** Open a core from a config, with a `layer` key when the host wants the offline layer. */
-  open(config: string): Core {
+  /** Open a core from `contract.v1.CoreConfig` protobuf bytes. */
+  open(config: Uint8Array): Core {
     const handle = this.guarded(() => {
       const [at, len] = this.place(config);
       const opened = this.exports.core_open(at, len);
@@ -84,7 +81,7 @@ export class CoreModule {
   }
 
   /** @internal One step, with `handle` from `open`. */
-  step(handle: number, input: string): string {
+  step(handle: number, input: Uint8Array): Uint8Array {
     return this.guarded(() => {
       const [at, len] = this.place(input);
       const slots = this.exports.core_alloc(8);
@@ -99,10 +96,10 @@ export class CoreModule {
         const why = status === BAD_MESSAGE ? "the message does not read" : `status ${status}`;
         throw new CoreRefused(why);
       }
-      const bytes = new Uint8Array(this.exports.memory.buffer, outAt, outLen);
-      const text = decoder.decode(bytes);
+      const copy = new Uint8Array(outLen);
+      copy.set(new Uint8Array(this.exports.memory.buffer, outAt, outLen));
       this.exports.core_free(outAt, outLen);
-      return text;
+      return copy;
     });
   }
 
@@ -111,8 +108,7 @@ export class CoreModule {
     this.guarded(() => this.exports.core_close(handle));
   }
 
-  private place(text: string): [number, number] {
-    const bytes = encoder.encode(text);
+  private place(bytes: Uint8Array): [number, number] {
     const at = this.exports.core_alloc(bytes.length);
     if (at === 0) {
       throw new CoreRefused("no memory left");
@@ -130,8 +126,8 @@ export class Core {
     private readonly handle: number,
   ) {}
 
-  /** One step of JSON text. */
-  step(input: string): string {
+  /** One step of `contract.v1.CoreIn` -> `contract.v1.CoreOut` protobuf bytes. */
+  step(input: Uint8Array): Uint8Array {
     return this.module.step(this.handle, input);
   }
 

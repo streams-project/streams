@@ -13,36 +13,26 @@ use kit_core::wasm::scan_file;
 
 const CRATES: &[&str] = &["core", "offline"];
 
-/// What a normal build may hold: the crates themselves, serde and serde_json with their parts.
+/// What a normal build may hold: the crates themselves, contract-proto/prost, and serde (from
+/// contract). `serde_json` is gone from the core and offline layer (decision 82, D7).
 const ALLOWED: &[&str] = &[
+    "anyhow",
+    "bytes",
     "contract",
+    "contract-proto",
     "core",
-    "itoa",
-    "memchr",
+    "either",
+    "itertools",
     "offline",
     "proc-macro2",
+    "prost",
+    "prost-derive",
     "quote",
     "serde",
     "serde_core",
     "serde_derive",
-    "serde_json",
     "syn",
     "unicode-ident",
-    "zmij",
-];
-
-/// What the core's `proto` feature may add on top: prost and the crates that build
-/// its derive macro. `anyhow`, `itertools` and `either` build the proc macro only,
-/// and `cargo tree --edges normal` lists them, which is what this reads. Note 204
-/// named these six before the feature existed; the tree names the same six.
-const ALLOWED_WITH_PROTO: &[&str] = &[
-    "anyhow",
-    "bytes",
-    "contract-proto",
-    "either",
-    "itertools",
-    "prost",
-    "prost-derive",
 ];
 
 /// Every feature a crate declares, `default` apart.
@@ -133,7 +123,7 @@ fn h1_h106_each_crate_root_is_no_std_and_forbids_unsafe_code() {
 }
 
 #[test]
-fn h106_h109_a_normal_build_holds_serde_serde_json_and_nothing_else() {
+fn h106_h109_a_normal_build_holds_prost_and_never_serde_json() {
     for krate in CRATES {
         for extra in [&[][..], &["--target", "wasm32v1-none"][..]] {
             let names = tree(krate, extra);
@@ -142,6 +132,10 @@ fn h106_h109_a_normal_build_holds_serde_serde_json_and_nothing_else() {
                 .filter(|name| !ALLOWED.contains(&name.as_str()))
                 .collect();
             assert!(bad.is_empty(), "{krate} {extra:?} holds {bad:?}");
+            assert!(
+                !names.iter().any(|name| name == "serde_json"),
+                "{krate} must not depend on serde_json: {names:?}"
+            );
         }
     }
 }
@@ -152,43 +146,14 @@ fn h106_the_core_never_knows_the_offline_layer_exists() {
     assert!(!names.iter().any(|name| name == "offline"), "{names:?}");
     let manifest = fs::read_to_string(root().join("core/Cargo.toml")).unwrap();
     assert!(!manifest.contains("offline"), "core names the layer");
+    assert!(!manifest.contains("[features]"), "core holds no features");
     let manifest = fs::read_to_string(root().join("offline/Cargo.toml")).unwrap();
     assert!(!manifest.contains("[features]"));
 }
 
-/// This line stood in the test above as "core/Cargo.toml holds no `[features]` at
-/// all", on the ground that a feature could bring std back. The core has one now -
-/// note 238's off-by-default `proto` - so the ban is replaced by the proof it was
-/// standing in for, and the replacement is the stronger of the two: every feature
-/// the core declares is built for the browser and television target, which has no
-/// std to find, and its dependency tree is read against the two lists above. A
-/// feature that brought std back fails this; the old line could only ever have
-/// failed on the word.
-#[test]
-fn h1_h106_h109_every_feature_the_core_declares_still_builds_for_wasm_and_adds_nothing_else() {
-    let allowed: BTreeSet<&str> = ALLOWED.iter().chain(ALLOWED_WITH_PROTO).copied().collect();
-    let found = features("core");
-    assert!(!found.is_empty(), "no feature to check");
-    for feature in &found {
-        let with = format!("core/{feature}");
-        let names = tree("core", &["--features", &with, "--target", "wasm32v1-none"]);
-        let bad: Vec<&String> = names
-            .iter()
-            .filter(|name| !allowed.contains(name.as_str()))
-            .collect();
-        assert!(bad.is_empty(), "core/{feature} holds {bad:?}");
-        let built = wasm_build(&target_folder("kit-feature"), &["--features", &with]);
-        assert!(
-            built.status.success(),
-            "core/{feature}: {}",
-            String::from_utf8_lossy(&built.stderr)
-        );
-    }
-}
-
 #[test]
 fn the_feature_reader_finds_what_a_manifest_declares() {
-    assert_eq!(features("core"), ["proto"]);
+    assert_eq!(features("core"), Vec::<String>::new());
     assert_eq!(features("offline"), Vec::<String>::new());
 }
 
@@ -255,9 +220,13 @@ fn compiled_core_and_layer_use_mutable_globals_only() {
             modules += scan_file(&fs::read(&path).unwrap(), &mut features).unwrap();
         }
     }
-    for wanted in ["libplatform_core", "liboffline", "libserde_json"] {
+    for wanted in ["libplatform_core", "liboffline", "libprost"] {
         assert!(seen.contains(wanted), "{wanted} not built: {seen:?}");
     }
+    assert!(
+        !seen.contains("libserde_json"),
+        "serde_json must not be built into wasm core: {seen:?}"
+    );
     assert!(modules > 10, "only {modules} objects read");
     let want: BTreeSet<String> = ["mutable-globals".to_string()].into();
     assert_eq!(features, want);

@@ -13,10 +13,6 @@ crate-type = ["rlib", "staticlib"]
 default = ["layer"]
 # Leave this out on a device with no storage. The core works alone.
 layer = ["dep:offline"]
-# `core_open_proto`: handles that carry contract.v1 protobuf (Step 5 P2a). Off until a native host
-# switches: linked into a stripped binary it added 1,144,384 bytes (3,460,256 against 2,315,872,
-# x86_64 macOS, `--profile native`, 2026-12-04) that no host calls yet.
-proto = ["core-rules/proto"]
 
 [dependencies]
 core-rules = { path = "../../core", package = "core" }

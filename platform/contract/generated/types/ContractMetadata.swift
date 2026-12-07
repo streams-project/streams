@@ -1,7 +1,7 @@
 // Generated from the contract. Do not edit.
 
 public let wireVersion = "2026-11-05"
-public let abiVersion = 1
+public let abiVersion = 2
 
 /// Every address the apps open.
 public enum Address {

@@ -1,21 +1,15 @@
-//! The step boundary on the binary wire, behind the off-by-default `proto` feature.
+//! The step boundary on the binary wire (decision 82, D7).
 //!
 //! `step_proto` reads a `contract.v1.CoreIn` and writes a `contract.v1.CoreOut`, and
 //! `Core::open_proto` reads a `contract.v1.CoreConfig`. The conversions are
 //! `contract-proto`'s (`convert`, Step 5 P1): every message read runs the generated
 //! validator, and every value with a fallible constructor (`TitleKey`, `WireDate`)
-//! is built through it, so the refusals here are the refusals of the JSON path.
-//! This file replaced 953 hand-written lines that duplicated those conversions.
+//! is built through it.
 //!
-//! What still differs from the JSON boundary, on purpose:
-//!
-//!   * A domain value holding a word with no wire number cannot be written. An out
-//!     message carrying one is refused (`BadMessage`) after the step has run, where
-//!     JSON writes the word `unknown`. `DeviceClass::Unknown` is the exception: it
-//!     is written as `UNSPECIFIED` (0). The only such values reach the core from a
-//!     server's `Hello`.
-//!   * A protobuf handle also asks for and sends protobuf bodies (decision 82, `crate::wire`).
-//!     Kept values are still JSON text until D1b (`.tmp/step5-protobuf-spec.md`).
+//! A domain value holding a word with no wire number cannot be written. An out
+//! message carrying one is refused (`BadMessage`) after the step has run.
+//! `DeviceClass::Unknown` is the exception: it is written as `UNSPECIFIED` (0).
+//! The only such values reach the core from a server's `Hello`.
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -28,9 +22,6 @@ use contract_proto::prost::Message as _;
 use crate::{BadMessage, Core, Step};
 
 /// Step with contract message bytes in and contract message bytes out.
-///
-/// The same decisions as [`crate::step_json`], over the schema in
-/// `platform/contract-proto` instead of over JSON.
 ///
 /// # Errors
 /// Bytes that are not a valid `contract.v1.CoreIn` (state unchanged), or an out

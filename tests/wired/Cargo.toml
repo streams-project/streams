@@ -12,10 +12,10 @@ path = "src/lib.rs"
 
 [dev-dependencies]
 contract = { workspace = true }
-# The protobuf handle, stepped through the machine `core_open_proto` holds (decision 82). This turns
+# The wired host drives the real ABI 2 C boundary over protobuf (decision 82, D7).
 # the core's `proto` feature on in workspace test builds; the wasm and size checks build apart.
 contract-proto = { path = "../../platform/contract-proto", features = ["convert"] }
-core-rules = { path = "../../platform/core", package = "core", features = ["proto"] }
+core-rules = { path = "../../platform/core", package = "core" }
 offline = { path = "../../platform/offline" }
 kit-core = { path = "../../platform/kit/core" }
 launcher = { path = "../../launcher" }

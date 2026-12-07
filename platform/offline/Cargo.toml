@@ -11,5 +11,7 @@ path = "src/lib.rs"
 [dependencies]
 contract = { path = "../contract" }
 core-rules = { path = "../core", package = "core" }
-serde.workspace = true
+
+[dev-dependencies]
+contract-proto = { path = "../contract-proto", features = ["convert"] }
 serde_json.workspace = true

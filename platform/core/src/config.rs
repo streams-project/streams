@@ -169,14 +169,20 @@ fn number(part: Option<&str>) -> u64 {
 /// The app, version, class and OS headers every request carries.
 pub(crate) fn client_headers(config: &Config) -> [(&'static str, String); 4] {
     use alloc::string::ToString;
-    let class = serde_json::to_value(config.class())
-        .ok()
-        .and_then(|value| value.as_str().map(ToString::to_string))
-        .unwrap_or_default();
+    let class = match config.class() {
+        DeviceClass::Web => "web",
+        DeviceClass::Phone => "phone",
+        DeviceClass::Tablet => "tablet",
+        DeviceClass::Desktop => "desktop",
+        DeviceClass::Tv => "tv",
+        DeviceClass::Box => "box",
+        DeviceClass::Car => "car",
+        _ => "unknown",
+    };
     [
         ("Client-App", config.app().to_string()),
         ("Client-Version", config.version().to_string()),
-        ("Client-Class", class),
+        ("Client-Class", class.to_string()),
         ("Client-Os", config.os().to_string()),
     ]
 }

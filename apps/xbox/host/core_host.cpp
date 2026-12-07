@@ -25,13 +25,6 @@ bool Core::open(const std::string &config) {
     return handle_ != nullptr;
 }
 
-bool Core::openProto(const std::string &config) {
-    close();
-    handle_ =
-        core_open_proto(reinterpret_cast<const std::uint8_t *>(config.data()), config.size());
-    return handle_ != nullptr;
-}
-
 Stepped Core::step(const std::string &input) {
     Stepped answer;
     if (handle_ == nullptr) {

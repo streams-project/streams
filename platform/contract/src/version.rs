@@ -10,8 +10,8 @@ pub const WIRE_VERSION: &str = "2026-11-05";
 /// Oldest wire date this build still reads.
 pub const WIRE_MIN: &str = "2026-11-05";
 
-/// Number of the six function C boundary. It stays frozen; changes live inside the messages.
-pub const ABI_VERSION: u32 = 1;
+/// Number of the six function C boundary. ABI 2 speaks `contract.v1` protobuf directly.
+pub const ABI_VERSION: u32 = 2;
 
 /// Version of this crate.
 pub const CRATE_VERSION: &str = env!("CARGO_PKG_VERSION");

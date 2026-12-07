@@ -6,6 +6,6 @@
 //
 // NOT COMPILED. The import name and what DevEco needs to resolve it are OPEN QUESTION Q1; the types
 // it reads are in core/cpp/types/libstreamscore/index.d.ts.
-import { abi, close, open_proto, step_proto } from 'libstreamscore.so';
+import { abi, close, open, step } from 'libstreamscore.so';
 
-export { abi, close, open_proto, step_proto };
+export { abi, close, open, step };

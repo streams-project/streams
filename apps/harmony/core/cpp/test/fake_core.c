@@ -88,11 +88,6 @@ CoreHandle *core_open(const uint8_t *cfg_ptr, size_t cfg_len) {
     return core.refuse_open ? NULL : fake_core_handle();
 }
 
-CoreHandle *core_open_proto(const uint8_t *cfg_ptr, size_t cfg_len) {
-    core.proto_opens += 1;
-    return core_open(cfg_ptr, cfg_len);
-}
-
 int32_t core_step(CoreHandle *handle, const uint8_t *in_ptr, size_t in_len, uint8_t **out_ptr_out,
                   size_t *out_len_out) {
     core.stepped = handle;

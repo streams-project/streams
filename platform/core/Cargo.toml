@@ -11,16 +11,10 @@ publish.workspace = true
 name = "platform_core"
 path = "src/lib.rs"
 
-[features]
-default = []
-# The step boundary on the binary wire, beside the JSON one and not instead of it.
-# Off by default: with the feature off this crate's dependency tree, its public
-# surface and every byte it compiles to are what they were. The conversions are
-# contract-proto's own (`convert`, Step 5 P1); this crate writes none.
-proto = ["dep:contract-proto", "contract-proto/convert"]
-
 [dependencies]
 contract = { path = "../contract" }
-contract-proto = { path = "../contract-proto", optional = true }
+contract-proto = { path = "../contract-proto", features = ["convert"] }
+
+[dev-dependencies]
 serde.workspace = true
 serde_json.workspace = true

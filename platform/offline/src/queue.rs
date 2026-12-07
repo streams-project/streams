@@ -23,7 +23,7 @@ pub const BATCH_MAX: usize = 400;
 pub const SESSION_MAX: usize = 64;
 
 /// Prefix of queue keys in the store.
-pub const KEY_PREFIX: &str = Wire::Json.queue_prefix();
+pub const KEY_PREFIX: &str = Wire::Proto.queue_prefix();
 
 /// One kept command. The type is the contract's, so one schema keeps it on both wires.
 pub use contract::kept::KeptCommand as Kept;
@@ -44,7 +44,7 @@ pub trait KeptExt {
 
 impl KeptExt for Kept {
     fn key(&self) -> String {
-        self.key_on(Wire::Json)
+        self.key_on(Wire::Proto)
     }
 
     fn key_on(&self, wire: Wire) -> String {

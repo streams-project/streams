@@ -72,7 +72,9 @@ use serde_json::{Value, json};
 /// key is named by the handle's wire. The protobuf-only part (reading what an earlier wire kept,
 /// once) is behind the `proto` feature or folds away in a JSON-only build; this is the rest. The
 /// compressed module stays under `GZIP_CEILING` unchanged (194_266 measured).
-const SIZE_CEILING: u64 = 713_128;
+/// 2026-12-07: down from 713_128 to 490_268 (-222_860 bytes / -31.3%) after decision 82 D7
+/// removed serde_json and the JSON boundary from core, offline, and bridge-wasm (ABI 2).
+const SIZE_CEILING: u64 = 490_268;
 
 /// What a television actually downloads, which nothing measured until 2026-11-14.
 ///
@@ -89,7 +91,9 @@ const SIZE_CEILING: u64 = 713_128;
 /// number that should carry it, and the raw one above stays only as a growth alarm.
 ///
 /// 2026-12-01: from 193_005, for the DRM wire types written above `SIZE_CEILING`.
-const GZIP_CEILING: u64 = 194_324;
+/// 2026-12-07: down from 194_324 to 145_607 (-48_717 bytes / -25.1%) after decision 82 D7
+/// removed serde_json and the JSON boundary from core, offline, and bridge-wasm (ABI 2).
+const GZIP_CEILING: u64 = 145_607;
 
 /// One run of one session: its name, its tape and the bytes the native run wrote.
 struct Run {
@@ -366,40 +370,32 @@ fn h111_no_binding_generator_reaches_a_bridge() {
         .filter_map(|line| line.split_whitespace().next())
         .collect();
     let allowed = [
+        "anyhow",
         "bridge-c",
         "bridge-wasm",
+        "bytes",
         "contract",
+        "contract-proto",
         "core",
-        "itoa",
-        "memchr",
+        "either",
+        "itertools",
         "offline",
         "proc-macro2",
+        "prost",
+        "prost-derive",
         "quote",
         "serde",
         "serde_core",
         "serde_derive",
-        "serde_json",
         "syn",
         "unicode-ident",
-        "zmij",
-    ];
-    // The bridges' `proto` feature (`core_open_proto`) brings the core's own: prost and the crates
-    // that build its derive macro, the list `tests/pure.rs` holds for the core. None of them
-    // generates bindings.
-    let with_proto = [
-        "anyhow",
-        "bytes",
-        "contract-proto",
-        "either",
-        "itertools",
-        "prost",
-        "prost-derive",
     ];
     let extra: Vec<&&str> = names
         .iter()
-        .filter(|name| !allowed.contains(*name) && !with_proto.contains(*name))
+        .filter(|name| !allowed.contains(*name))
         .collect();
     assert!(extra.is_empty(), "{extra:?}");
+    assert!(!names.contains("serde_json"), "serde_json reached a bridge");
     assert!(names.contains("bridge-wasm"));
     let loader = fs::read_to_string(root().join("bridges/ts/core.ts")).unwrap();
     assert!(!loader.lines().any(|line| line.starts_with("import")));
@@ -521,18 +517,23 @@ fn h115_every_session_gives_the_same_bytes_in_a_headless_browser_from_a_local_fi
     let tapes = serde_json::to_string(&tapes)
         .unwrap()
         .replace('<', "\\u003c");
-    let config = common().config.to_string();
-    let step = json!({
+    let config_typed: contract::core_msg::CoreConfig =
+        serde_json::from_value(common().config).unwrap();
+    let config_bytes = contract_proto::convert::ProtoWire::encode_proto(&config_typed).unwrap();
+    let config_hex: String = config_bytes.iter().map(|b| format!("{b:02x}")).collect();
+    let step_typed: contract::core_msg::CoreIn = serde_json::from_value(json!({
         "contract": "2026-11-05", "events": [], "mono_ms": 0, "now_ms": 1000, "type": "core_in",
-    })
-    .to_string();
+    }))
+    .unwrap();
+    let step_bytes = contract_proto::convert::ProtoWire::encode_proto(&step_typed).unwrap();
+    let step_hex: String = step_bytes.iter().map(|b| format!("{b:02x}")).collect();
     let template = fs::read_to_string(root().join("kit/core/browser/page.html")).unwrap();
     let page = template
         .replace("/*TAPES*/", &tapes)
         .replace("/*CORE*/", &core)
         .replace("/*PLAYER*/", &player)
-        .replace("/*CONFIG*/", &json!(config).to_string())
-        .replace("/*STEP*/", &json!(step).to_string())
+        .replace("/*CONFIG*/", &json!(config_hex).to_string())
+        .replace("/*STEP*/", &json!(step_hex).to_string())
         .replace("/*WASM*/", &base64(&wasm));
     let path = work.join("page.html");
     fs::write(&path, page).unwrap();

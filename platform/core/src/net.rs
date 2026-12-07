@@ -266,10 +266,7 @@ impl Net {
         for (name, value) in config::client_headers(config) {
             headers.insert(name.to_string(), value);
         }
-        // A JSON handle sends no `Accept`, as before: the server answers JSON by default.
-        if wire != Wire::Json {
-            headers.insert("Accept".to_string(), wire.media().to_string());
-        }
+        headers.insert("Accept".to_string(), wire.media().to_string());
         Self {
             headers,
             media: wire.media(),
