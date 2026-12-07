@@ -75,7 +75,10 @@ fn the_core_opens_the_same_with_the_layer_key_present() {
 fn a_bad_seed_or_corrupt_protobuf_refuses_the_open() {
     let mut start = config();
     start["seed"] = json!("short");
-    assert!(matches!(Machine::open(parse_config(start)), Err(BadMessage)));
+    assert!(matches!(
+        Machine::open(parse_config(start)),
+        Err(BadMessage)
+    ));
     assert!(matches!(read_config(b"not protobuf"), Err(BadMessage)));
 }
 

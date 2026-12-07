@@ -528,3 +528,103 @@ async fn concurrent_mixed_json_and_protobuf_stress_has_zero_cross_format_leaks()
         joined.expect("task did not panic");
     }
 }
+
+#[tokio::test]
+async fn production_mode_speaks_protobuf_only_on_v1_and_keeps_json_on_export_and_ops() {
+    // Default Config has DEV_JSON=false.
+    assert!(!server_api::Config::from_pairs(&[]).dev_json);
+
+    let server = harness_with_auth(&[
+        ("DEV_JSON", "false"),
+        ("ACCOUNTS_REQUIRED", "false"),
+        ("VISITOR_TIER", "15"),
+        ("OPERATOR_TOKEN", "ops-secret"),
+    ]);
+
+    // 1. /v1/hello and /v1/screens/home return protobuf even when Accept: application/json or a
+    //    spoofed internal dev header is sent.
+    for path in ["/v1/hello", "/v1/screens/home"] {
+        let res = get(path)
+            .header("accept", "application/json")
+            .header("x-streams-dev-json", "1")
+            .on(&server.state)
+            .await;
+        assert_eq!(res.status, StatusCode::OK, "{path}");
+        assert_eq!(content_type(&res.headers), PROTOBUF_MEDIA_TYPE, "{path}");
+    }
+    let hello_res = get("/v1/hello").no_version().on(&server.state).await;
+    assert_eq!(content_type(&hello_res.headers), PROTOBUF_MEDIA_TYPE);
+    Hello::decode_proto(&hello_res.bytes).expect("production Hello is protobuf");
+
+    // 2. Guard errors return protobuf ErrorBody even with no Accept header.
+    let no_ver = get("/v1/profiles").no_version().on(&server.state).await;
+    assert_eq!(no_ver.status, StatusCode::BAD_REQUEST);
+    assert_eq!(content_type(&no_ver.headers), PROTOBUF_MEDIA_TYPE);
+    assert_eq!(
+        ErrorBody::decode_proto(&no_ver.bytes)
+            .expect("production ErrorBody")
+            .code,
+        ErrorCode::BadRequest
+    );
+
+    // 3. JSON POST bodies on /v1/* are refused with 415 Unsupported Media Type + protobuf ErrorBody.
+    let json_post = call(Method::POST, "/v1/auth/password")
+        .json(serde_json::json!({"email": "a@b.test", "password": "secret-password"}))
+        .on(&server.state)
+        .await;
+    assert_eq!(json_post.status, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    assert_eq!(content_type(&json_post.headers), PROTOBUF_MEDIA_TYPE);
+    assert_eq!(
+        ErrorBody::decode_proto(&json_post.bytes)
+            .expect("415 ErrorBody")
+            .code,
+        ErrorCode::BadRequest
+    );
+
+    // 4. Protobuf sign-up + sign-in succeeds in production mode.
+    let signup = SignUp {
+        email: String::from("prod@example.test"),
+        password: String::from("a-very-strong-password"),
+        first_name: String::from("Ada"),
+        last_name: String::from("Prod"),
+    };
+    let signed_up = call(Method::POST, "/v1/auth/signup")
+        .header("content-type", PROTOBUF_MEDIA_TYPE)
+        .bytes(signup.encode_proto().expect("SignUp"))
+        .on(&server.state)
+        .await;
+    assert_eq!(signed_up.status, StatusCode::OK);
+    assert_eq!(content_type(&signed_up.headers), PROTOBUF_MEDIA_TYPE);
+
+    let signin = PasswordSignIn {
+        email: String::from("prod@example.test"),
+        password: String::from("a-very-strong-password"),
+    };
+    let signed_in = call(Method::POST, "/v1/auth/password")
+        .header("content-type", PROTOBUF_MEDIA_TYPE)
+        .bytes(signin.encode_proto().expect("PasswordSignIn"))
+        .on(&server.state)
+        .await;
+    assert_eq!(signed_in.status, StatusCode::OK);
+    let token = SignedIn::decode_proto(&signed_in.bytes)
+        .expect("SignedIn")
+        .access_token;
+
+    // 5. /v1/account/export keeps its full GDPR JSON export when Accept is not protobuf,
+    //    and /internal/health keeps its operator JSON snapshot.
+    let export_json = get("/v1/account/export")
+        .token(&token)
+        .on(&server.state)
+        .await;
+    assert_eq!(export_json.status, StatusCode::OK);
+    assert_eq!(content_type(&export_json.headers), "application/json");
+    assert_eq!(export_json.body["account"]["email"], "prod@example.test");
+
+    let ops = get("/internal/health")
+        .no_version()
+        .token("ops-secret")
+        .on(&server.state)
+        .await;
+    assert_eq!(ops.status, StatusCode::OK);
+    assert_eq!(content_type(&ops.headers), "application/json");
+}

@@ -8,8 +8,10 @@ use std::sync::Arc;
 
 use axum::http::{Method, StatusCode};
 use common::{Harness, call, get, harness, harness_no_data, harness_play_with};
-use contract::finder::{FindAnswer, FindOutcome, FoundSource};
+use contract::finder::{FindAnswer, FindOutcome, FinderHealth, FoundSource};
+use contract::hello::ServiceState;
 use contract::play::AttemptKind;
+use contract_proto::convert::{PROTOBUF_MEDIA_TYPE, ProtoWire};
 use serde_json::json;
 use server_play::{HttpFinder, MemoryFinder, MemoryPlayLog, Play};
 
@@ -57,7 +59,8 @@ async fn enter_profile(server: &Harness) -> String {
     token
 }
 
-async fn mock_finder_health(body: String) -> String {
+async fn mock_finder_health(health: FinderHealth) -> String {
+    let body = health.encode_proto().expect("encode FinderHealth");
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("bind port");
@@ -69,12 +72,13 @@ async fn mock_finder_health(body: String) -> String {
             tokio::spawn(async move {
                 let mut ignored = [0u8; 4096];
                 let _ = stream.read(&mut ignored).await;
-                let reply = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
-                     Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: {PROTOBUF_MEDIA_TYPE}\r\n\
+                     Content-Length: {}\r\nConnection: close\r\n\r\n",
                     body.len()
                 );
-                let _ = stream.write_all(reply.as_bytes()).await;
+                let _ = stream.write_all(head.as_bytes()).await;
+                let _ = stream.write_all(&body).await;
                 let _ = stream.flush().await;
             });
         }
@@ -273,8 +277,16 @@ async fn internal_health_reports_live_rollups_catalogue_index_finders_and_schema
 
 #[tokio::test]
 async fn internal_health_reports_dark_and_down_http_finders_and_missing_catalogue() {
-    let ready_addr = mock_finder_health(r#"{"build":"f-ok","state":"ready"}"#.to_owned()).await;
-    let dark_addr = mock_finder_health(r#"{"build":"f-dark","state":"degraded"}"#.to_owned()).await;
+    let ready_addr = mock_finder_health(FinderHealth {
+        build: String::from("f-ok"),
+        state: ServiceState::Ready,
+    })
+    .await;
+    let dark_addr = mock_finder_health(FinderHealth {
+        build: String::from("f-dark"),
+        state: ServiceState::Degraded,
+    })
+    .await;
     let dead_addr = String::from("http://127.0.0.1:1");
     let joined = format!("{ready_addr},{dark_addr},{dead_addr}");
     let mut server = harness_no_data(&[

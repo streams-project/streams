@@ -1,16 +1,27 @@
-//! How a good answer leaves: content negotiation (JSON + protobuf), cache headers per route kind,
-//! `Vary: Accept`, and an ETag per encoded representation where a client may hold it.
+//! How a good answer leaves: protobuf on `/v1/*` by default (decision 82, D7), with optional
+//! JSON inspection when `DEV_JSON=true`, cache headers per route kind, `Vary: Accept`, and an ETag
+//! per encoded representation where a client may hold it.
 
 use axum::body::Bytes;
 use axum::http::header::{ACCEPT, CACHE_CONTROL, CONTENT_TYPE, ETAG, IF_NONE_MATCH, VARY};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
+use contract::error::ErrorCode;
 use contract_proto::convert::{PROTOBUF_MEDIA_TYPE, ProtoWire};
 use serde::Serialize;
 use server_rules::answer::Cleared;
 use sha2::{Digest, Sha256};
 
 use crate::error::{ApiError, ApiResult};
+use crate::state::Shared;
+
+/// Internal header stamped exclusively by `guard` (after stripping any client-supplied value) when
+/// `DEV_JSON=true` and the caller did not ask for protobuf.
+pub(crate) const DEV_JSON_HEADER: &str = "x-streams-dev-json";
+
+fn use_dev_json(headers: &HeaderMap) -> bool {
+    headers.contains_key(DEV_JSON_HEADER)
+}
 
 /// Who may keep an answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -97,7 +108,8 @@ fn finish_response(
     (StatusCode::OK, headers, body).into_response()
 }
 
-/// Send a contract wire value that holds no title, speaking protobuf or JSON per `Accept`.
+/// Send a contract wire value that holds no title, speaking protobuf in production (and JSON only
+/// when `DEV_JSON=true` and the caller did not request protobuf).
 ///
 /// # Errors
 /// The value could not be written.
@@ -106,7 +118,16 @@ pub fn send<T: Serialize + ProtoWire>(
     value: &T,
     keep: Keep,
 ) -> ApiResult<Response> {
-    if wants_protobuf(request) {
+    if use_dev_json(request) {
+        let body = serde_json::to_vec(value).map_err(|_| ApiError::bad("unwritable"))?;
+        Ok(finish_response(
+            request,
+            body,
+            "application/json",
+            keep,
+            true,
+        ))
+    } else {
         let body = value
             .encode_proto()
             .map_err(|_| ApiError::bad("unwritable"))?;
@@ -114,15 +135,6 @@ pub fn send<T: Serialize + ProtoWire>(
             request,
             body,
             PROTOBUF_MEDIA_TYPE,
-            keep,
-            true,
-        ))
-    } else {
-        let body = serde_json::to_vec(value).map_err(|_| ApiError::bad("unwritable"))?;
-        Ok(finish_response(
-            request,
-            body,
-            "application/json",
             keep,
             true,
         ))
@@ -138,7 +150,16 @@ pub fn send_cleared<T: Cleared>(request: &HeaderMap, value: &T, keep: Keep) -> A
 where
     T::Wire: ProtoWire,
 {
-    if wants_protobuf(request) {
+    if use_dev_json(request) {
+        let body = serde_json::to_vec(value).map_err(|_| ApiError::bad("unwritable"))?;
+        Ok(finish_response(
+            request,
+            body,
+            "application/json",
+            keep,
+            true,
+        ))
+    } else {
         let body = value
             .cleared_wire()
             .encode_proto()
@@ -147,15 +168,6 @@ where
             request,
             body,
             PROTOBUF_MEDIA_TYPE,
-            keep,
-            true,
-        ))
-    } else {
-        let body = serde_json::to_vec(value).map_err(|_| ApiError::bad("unwritable"))?;
-        Ok(finish_response(
-            request,
-            body,
-            "application/json",
             keep,
             true,
         ))
@@ -177,25 +189,31 @@ pub fn send_json<T: Serialize>(request: &HeaderMap, value: &T, keep: Keep) -> Ap
     ))
 }
 
-/// A contract request body (JSON or `application/x-protobuf`). A body that does not decode or
-/// fails schema validation is a bad request in the one error shape.
+/// A contract request body (`application/x-protobuf` in production, or JSON when `DEV_JSON=true`).
+/// A body that does not decode or fails schema validation is a bad request in the one error shape.
 #[derive(Clone, Copy, Debug)]
 pub struct Body<T>(pub T);
 
-impl<S, T> axum::extract::FromRequest<S> for Body<T>
+impl<T> axum::extract::FromRequest<Shared> for Body<T>
 where
-    S: Send + Sync,
     T: serde::de::DeserializeOwned + ProtoWire,
 {
     type Rejection = ApiError;
 
-    async fn from_request(request: axum::extract::Request, state: &S) -> ApiResult<Self> {
+    async fn from_request(request: axum::extract::Request, state: &Shared) -> ApiResult<Self> {
         if is_protobuf_content_type(request.headers()) {
             let bytes = Bytes::from_request(request, state)
                 .await
                 .map_err(|_| ApiError::bad("body"))?;
             let value = T::decode_proto(&bytes).map_err(|_| ApiError::bad("body"))?;
             return Ok(Self(value));
+        }
+        if !state.config.dev_json {
+            return Err(ApiError::new(
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                ErrorCode::BadRequest,
+                "media_type",
+            ));
         }
         let axum::Json(value) = axum::Json::<T>::from_request(request, state)
             .await

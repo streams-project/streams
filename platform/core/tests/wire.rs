@@ -128,12 +128,7 @@ fn started() -> (Core, u64, CoreOut) {
 #[test]
 fn a_core_asks_for_protobuf_and_reads_a_protobuf_hello() {
     let (_, _, out) = started();
-    assert!(
-        out.view
-            .as_ref()
-            .and_then(|v| v.hello.as_ref())
-            .is_some()
-    );
+    assert!(out.view.as_ref().and_then(|v| v.hello.as_ref()).is_some());
 }
 
 #[test]
@@ -161,12 +156,7 @@ fn signs_in_keeps_session_pb_and_reads_profiles_as_protobuf() {
         t,
         vec![http_done(auth_id, 200, Wire::Proto.write(&tokens).unwrap())],
     ));
-    assert!(
-        out.view
-            .as_ref()
-            .and_then(|v| v.session.as_ref())
-            .is_some()
-    );
+    assert!(out.view.as_ref().and_then(|v| v.session.as_ref()).is_some());
     let kept: KeptSession = out
         .effects
         .iter()
@@ -226,10 +216,13 @@ fn protobuf_refusals_decode_and_produce_notices() {
             )],
         ));
         assert!(
-            out.effects
-                .iter()
-                .any(|e| matches!(e.body, EffectBody::View { notice: Some(_), .. }))
-                || out.view.is_some(),
+            out.effects.iter().any(|e| matches!(
+                e.body,
+                EffectBody::View {
+                    notice: Some(_),
+                    ..
+                }
+            )) || out.view.is_some(),
             "refusal {name} handled"
         );
     }

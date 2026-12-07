@@ -127,10 +127,9 @@ fn a_protobuf_machine_restores_pb_state_and_never_reads_retired_json_keys() {
     let touched = settle(&mut machine, &mut store, &mut secrets);
 
     assert!(
-        !touched.iter().any(|k| matches!(
-            k.as_str(),
-            "secret:session" | "store:q/" | "store:index"
-        )),
+        !touched
+            .iter()
+            .any(|k| matches!(k.as_str(), "secret:session" | "store:q/" | "store:index")),
         "retired JSON keys must not be touched after D7: {touched:?}"
     );
     assert!(secrets.contains_key("session.pb"));

@@ -107,7 +107,9 @@ fn open(generation: u32, start_at_ms: u64, url: &str) -> Value {
 }
 
 fn driver(generation: u32, event: &Value) -> Vec<Event> {
-    vec![ev(json!({"type": "driver", "generation": generation, "event": event}))]
+    vec![ev(
+        json!({"type": "driver", "generation": generation, "event": event}),
+    )]
 }
 
 /// A position report. `video_width` of 0 is the driver saying the picture is gone.
@@ -385,7 +387,11 @@ fn episode_plays(
         "more": false,
     }));
     step(core, mono_ms, http_done(&play, 200, Some(answer)));
-    step(core, mono_ms + 1, driver(generation, &json!({"kind": "first_frame"})))
+    step(
+        core,
+        mono_ms + 1,
+        driver(generation, &json!({"kind": "first_frame"})),
+    )
 }
 
 #[test]
@@ -407,10 +413,7 @@ fn the_third_episode_in_a_row_with_nobody_there_waits_to_be_asked() {
             clock + 2,
             driver(episode, &json!({"kind": "ended"})),
         );
-        assert!(
-            !play_view(&out).still_asking,
-            "episode {episode}"
-        );
+        assert!(!play_view(&out).still_asking, "episode {episode}");
         assert!(
             http_paths(&out).iter().any(|path| path == "/v1/play"),
             "episode {episode} moved on by itself: {out:?}"
@@ -515,9 +518,7 @@ fn request_body<T: platform_core::wire::Wired>(out: &CoreOut, path: &str) -> T {
             _ => None,
         })
         .unwrap_or_else(|| panic!("no request with body for {path} in {out:?}"));
-    Wire::Proto
-        .read(body.as_bytes())
-        .expect("a protobuf body")
+    Wire::Proto.read(body.as_bytes()).expect("a protobuf body")
 }
 
 /// Every event of a play report.
@@ -609,7 +610,9 @@ fn a_report_keeps_the_error_class_of_the_host_that_broke() {
     assert_eq!(failure.failure, Some(contract::driver::ErrorClass::Segment));
     assert_eq!(failure.host.as_deref(), Some("media1.example"));
     assert!(
-        !events.iter().any(|event| event.name == PlayEventName::FirstFrame),
+        !events
+            .iter()
+            .any(|event| event.name == PlayEventName::FirstFrame),
         "no frame ever came: {events:?}"
     );
     let ended = events

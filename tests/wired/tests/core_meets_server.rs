@@ -24,9 +24,9 @@ use contract::play::{Marks, MoreAttempts, PlayAnswer};
 use contract::screen::{Nav, Screen, TitleDetail};
 use contract::version::{WIRE_VERSION, WireDate};
 use contract_proto::convert::ProtoWire as _;
+use core_rules::Wire;
 use core_rules::net::route_of;
 use core_rules::wire::Wired;
-use core_rules::Wire;
 use kit_core::boundary::Boundary;
 use serde_json::{Value, json};
 
@@ -135,13 +135,7 @@ impl Host {
         Self::opened(base, "web", "desktop", seed, Some(layer))
     }
 
-    fn opened(
-        base: &str,
-        class: &str,
-        form: &str,
-        seed: &str,
-        layer: Option<Value>,
-    ) -> Self {
+    fn opened(base: &str, class: &str, form: &str, seed: &str, layer: Option<Value>) -> Self {
         let mut config = json!({
             "app": "wired", "class": class, "contract": WIRE_VERSION, "form": form, "mode": "local",
             "os": "test", "seed": seed, "type": "core_config", "version": "1.0.0",
@@ -564,12 +558,7 @@ async fn a_visitor_opens_the_app_sees_home_and_a_title_starts_playing() {
     );
     wait_for(&format!("{base}/v1/ready")).await;
 
-    let mut host = Host::open(
-        &base,
-        "web",
-        "desktop",
-        "00112233445566778899aabbccddeeff",
-    );
+    let mut host = Host::open(&base, "web", "desktop", "00112233445566778899aabbccddeeff");
 
     // The app opens, then the device asks for the address it was launched at.
     host.step(Vec::new()).await;
@@ -731,12 +720,7 @@ async fn a_tv_shows_a_code_a_phone_denies_then_approves_and_the_core_reaches_the
     );
     wait_for(&format!("{base}/v1/ready")).await;
 
-    let mut phone = Host::open(
-        &base,
-        "web",
-        "phone",
-        "00112233445566778899aabbccddeeff",
-    );
+    let mut phone = Host::open(&base, "web", "phone", "00112233445566778899aabbccddeeff");
     phone.step(Vec::new()).await;
     let (email, password) = ("viewer@example.test", "a-password-for-this-run");
     phone

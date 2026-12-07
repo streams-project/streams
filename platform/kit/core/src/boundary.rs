@@ -20,7 +20,10 @@ impl Boundary {
         // SAFETY: the pointer and length come from one slice.
         let handle = unsafe { core_open(config.as_ptr(), config.len()) };
         if handle.is_null() {
-            return Err(format!("the boundary refused the config ({} bytes)", config.len()));
+            return Err(format!(
+                "the boundary refused the config ({} bytes)",
+                config.len()
+            ));
         }
         Ok(Self { handle })
     }

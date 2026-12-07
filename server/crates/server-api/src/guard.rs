@@ -132,9 +132,18 @@ fn enter(state: &Shared, request: &Request) -> ApiResult<()> {
 }
 
 /// The layer around every route.
-pub async fn guard(State(state): State<Shared>, request: Request, next: Next) -> Response {
+pub async fn guard(State(state): State<Shared>, mut request: Request, next: Next) -> Response {
     let build = state.config.build.clone();
-    let protobuf = crate::answer::wants_protobuf(request.headers());
+    // Never trust a client-supplied internal marker header.
+    request.headers_mut().remove(crate::answer::DEV_JSON_HEADER);
+    let dev_json = state.config.dev_json && !crate::answer::wants_protobuf(request.headers());
+    if dev_json {
+        request.headers_mut().insert(
+            crate::answer::DEV_JSON_HEADER,
+            axum::http::HeaderValue::from_static("1"),
+        );
+    }
+    let protobuf = !dev_json;
     let Ok(_slot) = state.in_flight.clone().try_acquire_owned() else {
         let shed = ApiError::busy(ErrorCode::Overloaded, "overloaded", 2);
         return finish_failure(shed.into_response(), &build, protobuf);

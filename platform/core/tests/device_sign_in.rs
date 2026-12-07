@@ -155,7 +155,9 @@ fn failed(core: &mut Core, mono_ms: u64, id: &str, reason: &str) -> CoreOut {
     step(
         core,
         mono_ms,
-        vec![ev(json!({"id": id, "type": "http_failed", "reason": reason}))],
+        vec![ev(
+            json!({"id": id, "type": "http_failed", "reason": reason}),
+        )],
     )
 }
 
@@ -236,7 +238,10 @@ fn n9_the_core_asks_for_a_code_and_the_view_shows_what_a_viewer_reads() {
     let view = dsi(&out);
     assert_eq!(view.state, DeviceSignInState::Waiting);
     assert_eq!(view.user_code.as_deref(), Some("BCDFGHJK"));
-    assert_eq!(view.verification_uri.as_deref(), Some("https://sign.example/tv"));
+    assert_eq!(
+        view.verification_uri.as_deref(),
+        Some("https://sign.example/tv")
+    );
     assert_eq!(
         view.verification_uri_complete.as_deref(),
         Some("https://sign.example/tv?code=BCDFGHJK")
@@ -350,7 +355,10 @@ fn n9_tokens_feed_the_normal_sign_in_and_the_address_moves_to_the_picker() {
         vec![ev(json!({"type": "address", "address": "/login"}))],
     );
     assert_eq!(
-        out.view.as_ref().and_then(|v| v.route.as_ref()).map(|r| r.target),
+        out.view
+            .as_ref()
+            .and_then(|v| v.route.as_ref())
+            .map(|r| r.target),
         Some(Target::SignIn)
     );
     let id = id_of(&press(&mut core, 10), CODE);
@@ -364,7 +372,10 @@ fn n9_tokens_feed_the_normal_sign_in_and_the_address_moves_to_the_picker() {
     assert_eq!(session.state, SessionState::SignedIn);
     assert_eq!(session.user_id.as_deref(), Some("u1"));
     assert_eq!(dsi(&out).state, DeviceSignInState::Idle);
-    assert_eq!(view.route.as_ref().map(|r| r.target), Some(Target::Profiles));
+    assert_eq!(
+        view.route.as_ref().map(|r| r.target),
+        Some(Target::Profiles)
+    );
     assert_eq!(paths(&out), ["/v1/profiles"]);
     assert!(out.effects.iter().any(|e| matches!(
         &e.body,
@@ -394,10 +405,7 @@ fn n9_the_device_code_reaches_no_view_and_no_effect_but_its_poll() {
     let secret = SECRET_CODE.as_bytes();
     for out in &outs {
         let bytes = out.encode_proto().unwrap();
-        assert!(
-            !bytes.windows(secret.len()).any(|w| w == secret),
-            "{out:?}"
-        );
+        assert!(!bytes.windows(secret.len()).any(|w| w == secret), "{out:?}");
     }
     let poll_bytes = out.encode_proto().unwrap();
     assert!(
@@ -634,7 +642,10 @@ fn n9_a_poll_on_its_way_when_the_code_ends_still_counts() {
     assert!(out.effects.is_empty(), "nothing replaces a poll on its way");
     let out = done(&mut core, 7_010, &id, 200, tokens());
     assert_eq!(
-        out.view.as_ref().and_then(|v| v.session.as_ref()).map(|s| s.state),
+        out.view
+            .as_ref()
+            .and_then(|v| v.session.as_ref())
+            .map(|s| s.state),
         Some(SessionState::SignedIn)
     );
 }
@@ -643,7 +654,11 @@ fn n9_a_poll_on_its_way_when_the_code_ends_still_counts() {
 fn n9_a_cancelled_or_unsupported_request_counts_as_no_answer() {
     let mut core = showing();
     let id = poll(&mut core, 5_020);
-    let out = step(&mut core, 5_030, vec![ev(json!({"id": id, "type": "cancelled"}))]);
+    let out = step(
+        &mut core,
+        5_030,
+        vec![ev(json!({"id": id, "type": "cancelled"}))],
+    );
     assert_eq!(out.next_wake_ms, Some(10_030));
     let id = poll(&mut core, 10_030);
     let out = step(
@@ -655,7 +670,11 @@ fn n9_a_cancelled_or_unsupported_request_counts_as_no_answer() {
 
     let mut core = visitor();
     let id = id_of(&press(&mut core, 10), CODE);
-    let out = step(&mut core, 20, vec![ev(json!({"id": id, "type": "cancelled"}))]);
+    let out = step(
+        &mut core,
+        20,
+        vec![ev(json!({"id": id, "type": "cancelled"}))],
+    );
     assert_eq!(out.next_wake_ms, Some(2_020));
 }
 
@@ -717,7 +736,10 @@ fn n9_a_session_from_any_other_way_ends_a_running_sign_in() {
     );
     assert_eq!(dsi(&out).state, DeviceSignInState::Idle);
     assert_eq!(
-        out.view.as_ref().and_then(|v| v.session.as_ref()).map(|s| s.state),
+        out.view
+            .as_ref()
+            .and_then(|v| v.session.as_ref())
+            .map(|s| s.state),
         Some(SessionState::SignedIn)
     );
 
@@ -750,7 +772,10 @@ fn n9_an_upgrade_answer_stops_polling() {
     let id = poll(&mut core, 5_020);
     let out = done(&mut core, 5_030, &id, 426, error("upgrade_required", None));
     assert_eq!(
-        out.view.as_ref().and_then(|v| v.route.as_ref()).map(|r| r.target),
+        out.view
+            .as_ref()
+            .and_then(|v| v.route.as_ref())
+            .map(|r| r.target),
         Some(Target::Upgrade)
     );
     assert_eq!(dsi(&out).state, DeviceSignInState::Idle);

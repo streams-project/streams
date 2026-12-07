@@ -146,7 +146,11 @@ fn member(expires_in: u32) -> (Core, CoreOut) {
 #[test]
 fn a_seed_must_be_at_least_32_hex_digits() {
     for bad in ["", "00ff", "zz112233445566778899aabbccddeeff"] {
-        assert_eq!(Core::open(config_with_seed(bad)).err(), Some(BadMessage), "{bad}");
+        assert_eq!(
+            Core::open(config_with_seed(bad)).err(),
+            Some(BadMessage),
+            "{bad}"
+        );
     }
     assert_eq!(Core::open_proto(b"").err(), Some(BadMessage));
     assert_eq!(Core::open_proto(b"{}").err(), Some(BadMessage));
@@ -170,10 +174,7 @@ fn the_first_step_asks_for_the_kept_secrets_and_hello_and_shows_a_wait() {
     ));
     assert!(matches!(&out.effects[3].body, EffectBody::Open { .. }));
     let view = out.view.as_ref().expect("view");
-    assert_eq!(
-        view.route.as_ref().map(|r| r.target),
-        Some(Target::Wait)
-    );
+    assert_eq!(view.route.as_ref().map(|r| r.target), Some(Target::Wait));
     assert!(view.session.is_none());
 }
 
@@ -263,7 +264,11 @@ fn c5_a_cancelled_hello_or_secret_never_leaves_the_core_waiting() {
 fn a_timer_fired_is_a_plain_wake_and_the_core_arms_no_timer_of_its_own() {
     let mut core = core();
     step(&mut core, 0, Vec::new());
-    let out = step(&mut core, 1, vec![ev(json!({"id": "e99", "type": "timer_fired"}))]);
+    let out = step(
+        &mut core,
+        1,
+        vec![ev(json!({"id": "e99", "type": "timer_fired"}))],
+    );
     assert!(out.unsupported.is_empty());
     assert!(out.effects.is_empty());
 }
@@ -368,7 +373,11 @@ fn c5_c71_a_cancelled_refresh_is_answered_so_the_request_waiting_on_it_goes_out(
     let (mut core, out) = member(60);
     assert_eq!(http_paths(&out), ["/v1/auth/refresh"]);
     let refresh = effect_id(&out, "/v1/auth/refresh");
-    let out = step(&mut core, 4, vec![ev(json!({"id": refresh, "type": "cancelled"}))]);
+    let out = step(
+        &mut core,
+        4,
+        vec![ev(json!({"id": refresh, "type": "cancelled"}))],
+    );
     assert_eq!(
         http_paths(&out),
         ["/v1/profiles"],
@@ -449,17 +458,25 @@ fn the_sign_in_address_holds_when_hello_arrives_after_it() {
         vec![ev(json!({"type": "address", "address": "/login"}))],
     );
     assert_eq!(
-        out.view.as_ref().and_then(|v| v.route.as_ref()).map(|r| r.target),
+        out.view
+            .as_ref()
+            .and_then(|v| v.route.as_ref())
+            .map(|r| r.target),
         Some(Target::SignIn),
         "{out:?}"
     );
     let out = step(
         &mut core,
         3,
-        vec![ev(json!({"id": hello, "type": "http_failed", "reason": "offline"}))],
+        vec![ev(
+            json!({"id": hello, "type": "http_failed", "reason": "offline"}),
+        )],
     );
     assert_ne!(
-        out.view.as_ref().and_then(|v| v.route.as_ref()).map(|r| r.target),
+        out.view
+            .as_ref()
+            .and_then(|v| v.route.as_ref())
+            .map(|r| r.target),
         Some(Target::Start),
         "{out:?}"
     );
@@ -485,7 +502,10 @@ fn search_opens_with_no_page_to_read_so_it_never_lands_on_not_found() {
         vec![ev(json!({"type": "address", "address": "/search"}))],
     );
     assert_eq!(
-        out.view.as_ref().and_then(|v| v.route.as_ref()).and_then(|r| r.screen),
+        out.view
+            .as_ref()
+            .and_then(|v| v.route.as_ref())
+            .and_then(|r| r.screen),
         Some(ScreenName::Search),
         "{out:?}"
     );
@@ -501,13 +521,18 @@ fn search_opens_with_no_page_to_read_so_it_never_lands_on_not_found() {
 fn p35_a_title_waiting_in_the_address_survives_the_profile_pick() {
     let (mut core, out) = member(3_600);
     assert_eq!(
-        out.view.as_ref().and_then(|v| v.route.as_ref()).map(|r| r.target),
+        out.view
+            .as_ref()
+            .and_then(|v| v.route.as_ref())
+            .map(|r| r.target),
         Some(Target::Profiles)
     );
     step(
         &mut core,
         4,
-        vec![ev(json!({"type": "address", "address": "/browse?title=tv:9"}))],
+        vec![ev(
+            json!({"type": "address", "address": "/browse?title=tv:9"}),
+        )],
     );
     let out = step(
         &mut core,
@@ -568,7 +593,11 @@ fn h1_h106_c132_a_host_that_cannot_keep_a_secret_is_not_asked_again() {
         EffectBody::Secret { name, .. } if name == "device"
     ));
     let device = first.effects[0].id.clone();
-    let out = step(&mut core, 1, vec![ev(json!({"id": device, "type": "unsupported"}))]);
+    let out = step(
+        &mut core,
+        1,
+        vec![ev(json!({"id": device, "type": "unsupported"}))],
+    );
     assert!(
         secret_names(&out).is_empty(),
         "a host with no secret store is asked once, not for ever: {out:?}"
@@ -590,7 +619,10 @@ fn h1_h106_c132_a_host_that_cannot_keep_a_secret_is_not_asked_again() {
     );
     assert!(secret_names(&out).is_empty(), "{out:?}");
     assert_eq!(
-        out.view.as_ref().and_then(|v| v.session.as_ref()).map(|s| s.state),
+        out.view
+            .as_ref()
+            .and_then(|v| v.session.as_ref())
+            .map(|s| s.state),
         Some(SessionState::SignedIn)
     );
 }

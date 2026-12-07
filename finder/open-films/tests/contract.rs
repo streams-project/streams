@@ -5,8 +5,11 @@ use std::sync::Arc;
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
-use contract::finder::{FindAnswer, FindOutcome, FinderHealth};
+use contract::finder::{FindAnswer, FindOutcome, FindRequest, FinderHealth};
 use contract::hello::ServiceState;
+use contract_proto::contract as p;
+use contract_proto::convert::{PROTOBUF_MEDIA_TYPE, ProtoWire};
+use contract_proto::prost::Message as _;
 use finder_open_films::{ListError, OpenFilms, parse_films};
 use finder_service::{Finder, Provider, Settings, router};
 use http_body_util::BodyExt;
@@ -32,19 +35,24 @@ fn settings() -> Router {
     app(&["old", "new"], listed())
 }
 
-fn find(body: &str, token: Option<&str>) -> Request<Body> {
-    let mut request = Request::post("/v1/find").header(header::CONTENT_TYPE, "application/json");
+fn find_bytes(bytes: Vec<u8>, token: Option<&str>) -> Request<Body> {
+    let mut request = Request::post("/v1/find").header(header::CONTENT_TYPE, PROTOBUF_MEDIA_TYPE);
     if let Some(token) = token {
         request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
     }
-    request.body(Body::from(body.to_owned())).unwrap()
+    request.body(Body::from(bytes)).unwrap()
+}
+
+fn find(body: &str, token: Option<&str>) -> Request<Body> {
+    let parsed: FindRequest = serde_json::from_str(body).expect("valid find request json");
+    find_bytes(parsed.encode_proto().expect("encode FindRequest"), token)
 }
 
 async fn answer(app: Router, body: &str) -> FindAnswer {
     let response = app.oneshot(find(body, Some("new"))).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let bytes = response.into_body().collect().await.unwrap().to_bytes();
-    serde_json::from_slice(&bytes).unwrap()
+    FindAnswer::decode_proto(&bytes).unwrap()
 }
 
 const LISTED: &str = r#"{"title":"movie:7","name":"Open Film","budget_ms":1000}"#;
@@ -72,8 +80,17 @@ async fn h71_s171_unlisted_title_is_a_real_not_found() {
 async fn h57_kinds_stay_apart_and_a_bare_id_is_refused() {
     let tv = r#"{"title":"tv:7","name":"Open Film","budget_ms":1000}"#;
     assert_eq!(answer(settings(), tv).await.outcome, FindOutcome::NotFound);
-    let bare = r#"{"title":"7","name":"Open Film","budget_ms":1000}"#;
-    let response = settings().oneshot(find(bare, Some("new"))).await.unwrap();
+    let bare = p::FindRequest {
+        title: Some(p::TitleKey { kind: 0, id: 7 }),
+        name: Some("Open Film".to_owned()),
+        budget_ms: Some(1000),
+        ..Default::default()
+    }
+    .encode_to_vec();
+    let response = settings()
+        .oneshot(find_bytes(bare, Some("new")))
+        .await
+        .unwrap();
     assert!(response.status().is_client_error());
 }
 
@@ -123,7 +140,7 @@ async fn health_is_degraded_with_no_films_and_names_no_source() {
         .await
         .unwrap();
     let bytes = response.into_body().collect().await.unwrap().to_bytes();
-    let health: FinderHealth = serde_json::from_slice(&bytes).unwrap();
+    let health = FinderHealth::decode_proto(&bytes).unwrap();
     assert_eq!(health.state, ServiceState::Degraded);
 }
 

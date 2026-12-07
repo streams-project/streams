@@ -5,7 +5,8 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use serde_json::Value;
+use contract::hello::{Hello, Ready, ServiceState};
+use contract_proto::convert::{PROTOBUF_MEDIA_TYPE, ProtoWire};
 
 fn folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("server_binary_{name}_{}", std::process::id()));
@@ -40,12 +41,20 @@ fn serve(pairs: &[(&str, String)]) -> Running {
     Running(command.spawn().expect("the binary starts"))
 }
 
-async fn ready(port: u16) -> Value {
+async fn ready(port: u16) -> Ready {
     let started = Instant::now();
     loop {
         let address = format!("http://127.0.0.1:{port}/v1/ready");
         if let Ok(answer) = reqwest::get(&address).await {
-            return answer.json().await.expect("json");
+            assert_eq!(
+                answer
+                    .headers()
+                    .get(reqwest::header::CONTENT_TYPE)
+                    .and_then(|v| v.to_str().ok()),
+                Some(PROTOBUF_MEDIA_TYPE)
+            );
+            let bytes = answer.bytes().await.expect("bytes");
+            return Ready::decode_proto(&bytes).expect("protobuf Ready");
         }
         assert!(
             started.elapsed() < Duration::from_secs(20),
@@ -69,17 +78,22 @@ async fn h68_the_process_serves_ready_and_hello_on_the_sample_with_the_build_nam
         ("BRAND_NAME", String::from("Sample")),
     ]);
     let answer = ready(port).await;
-    assert_eq!(answer["build"], "process-test");
-    assert_eq!(answer["index"], "degraded");
-    assert!(!answer["data_hash"].as_str().unwrap().is_empty());
-    let hello: Value = reqwest::get(format!("http://127.0.0.1:{port}/v1/hello"))
-        .await
-        .unwrap()
-        .json()
+    assert_eq!(answer.build, "process-test");
+    assert_eq!(answer.index, ServiceState::Degraded);
+    assert!(!answer.data_hash.is_empty());
+    let hello_res = reqwest::get(format!("http://127.0.0.1:{port}/v1/hello"))
         .await
         .unwrap();
-    assert_eq!(hello["brand"]["name"], "Sample");
-    assert_eq!(hello["features"]["accounts_required"], true);
+    assert_eq!(
+        hello_res
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok()),
+        Some(PROTOBUF_MEDIA_TYPE)
+    );
+    let hello = Hello::decode_proto(&hello_res.bytes().await.unwrap()).expect("protobuf Hello");
+    assert_eq!(hello.brand.name, "Sample");
+    assert!(hello.features.accounts_required);
 }
 
 #[tokio::test]
@@ -106,8 +120,8 @@ async fn s151_a_set_refused_at_start_leaves_titles_off_and_the_server_up() {
         ("DATA_PUBLIC_KEYS", keys.to_string_lossy().into_owned()),
     ]);
     let answer = ready(port).await;
-    assert_eq!(answer["index"], "down");
-    assert_eq!(answer["data_hash"], "");
+    assert_eq!(answer.index, ServiceState::Down);
+    assert_eq!(answer.data_hash, "");
 }
 
 #[tokio::test]
@@ -122,9 +136,9 @@ async fn h63_h64_with_no_signing_key_the_set_is_not_served_and_the_server_stays_
         ("BUILD_ID", String::from("no-keys")),
     ]);
     let answer = ready(port).await;
-    assert_eq!(answer["build"], "no-keys", "the server answers");
-    assert_eq!(answer["index"], "down", "no set is in use");
-    assert_eq!(answer["data_hash"], "", "no set is in use");
+    assert_eq!(answer.build, "no-keys", "the server answers");
+    assert_eq!(answer.index, ServiceState::Down, "no set is in use");
+    assert_eq!(answer.data_hash, "", "no set is in use");
     let titles = reqwest::get(format!(
         "http://127.0.0.1:{port}/v1/public/titles/movie/{}",
         server_catalog::sample::special::SHARED_ID

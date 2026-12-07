@@ -42,12 +42,7 @@ fn pb<T: platform_core::wire::Wired + serde::de::DeserializeOwned>(value: Value)
 
 /// One step on each path, from two cores built from the same seed, and the two
 /// answers as the same bytes.
-fn both(
-    typed: &mut Core,
-    proto: &mut Core,
-    mono_ms: u64,
-    events: Vec<p::Event>,
-) -> Vec<u8> {
+fn both(typed: &mut Core, proto: &mut Core, mono_ms: u64, events: Vec<p::Event>) -> Vec<u8> {
     let bytes = in_to_bytes(WIRE_VERSION, now(mono_ms), mono_ms, events);
     let decoded = CoreIn::decode_proto(&bytes).unwrap();
     let from_typed = out_to_bytes(typed.step(decoded)).unwrap();
