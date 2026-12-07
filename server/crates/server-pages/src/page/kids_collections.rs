@@ -101,9 +101,7 @@ impl<'a> PageContext<'a> {
 
     /// The banners of a Kids page: two, a third now and then. A row is chosen to lead by its taste fit, a share of chance that changes every six hours, and a boost when it is a calendar row in season.
     pub(crate) fn build_kids_collection_rows(&self, taken: &HashSet<u32>, want: usize) -> Vec<Row> {
-        let slot = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs() / (6 * 3600)) as usize;
+        let slot = (self.now_ms / SLOT_MS) as usize;
         let seed = format!("{}|{}", self.session, slot);
         let count = (2 + (entry_noise(&seed, 99_991) > 0.6) as usize).min(want);
         let has_taste = self.taste.iter().any(|&x| x.abs() > 1e-6);

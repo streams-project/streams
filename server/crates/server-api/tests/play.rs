@@ -538,7 +538,8 @@ async fn c36_c104_a_play_report_reaches_the_table_and_reads_back_by_class_host_a
         "the class is the one the server read from the header: {rows:?}"
     );
 
-    let read = log.health_since(server_play::health::today()).await;
+    let day = server_play::health::day_of(server.state.clock.now_ms());
+    let read = log.health_since(day).await;
     let host = read
         .iter()
         .find(|day| day.host == "host.example")
@@ -577,18 +578,12 @@ async fn c36_c104_a_play_report_reaches_the_table_and_reads_back_by_class_host_a
         .expect("the host that broke");
     assert!(broke.contains("[segment 1]"), "{broke}");
 
-    let filtered = log
-        .health_for(
-            server_play::health::today(),
-            Some("tv"),
-            Some("host.example"),
-        )
-        .await;
+    let filtered = log.health_for(day, Some("tv"), Some("host.example")).await;
     assert_eq!(filtered.len(), 1);
     assert_eq!(filtered[0].first_frame_ms_sum(), 1_200);
     assert_eq!(filtered[0].ended_without_picture(), 0);
 
-    let summary = log.health_summary(server_play::health::today()).await;
+    let summary = log.health_summary(day).await;
     assert_eq!(summary.len(), 2);
 }
 
@@ -630,7 +625,8 @@ async fn c36_c104_playback_health_is_kept_whatever_the_consent_answer() {
         .on(&server.state)
         .await;
     assert_eq!(off.status, StatusCode::OK, "{}", off.body);
-    let after_off = log.health_since(server_play::health::today()).await;
+    let day = server_play::health::day_of(server.state.clock.now_ms());
+    let after_off = log.health_since(day).await;
     assert_eq!(after_off.len(), 1, "a host said nothing about a person");
     assert_eq!(after_off[0].starts, 1);
 
@@ -646,7 +642,7 @@ async fn c36_c104_playback_health_is_kept_whatever_the_consent_answer() {
         .on(&server.state)
         .await;
     assert_eq!(on.status, StatusCode::OK, "{}", on.body);
-    let after_on = log.health_since(server_play::health::today()).await;
+    let after_on = log.health_since(day).await;
     assert_eq!(
         after_on[0].starts, 2,
         "the same answer either way: the row has no person in it to consent to"

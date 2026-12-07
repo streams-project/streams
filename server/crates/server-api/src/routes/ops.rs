@@ -164,7 +164,7 @@ pub async fn health(State(state): State<Shared>, headers: HeaderMap) -> ApiResul
     let live = state.live.values();
     let wire = wire_range();
 
-    let day = server_play::health::today();
+    let day = server_play::health::day_of(state.clock.now_ms());
     let (available, hosts) = match state.log_of_no_one() {
         Some(log) => {
             let summaries = log.health_summary(day).await;

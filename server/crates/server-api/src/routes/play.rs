@@ -12,7 +12,7 @@ use contract::error::ErrorCode;
 use contract::play::{Marks, MarksRequest, PlayEvents, PlayRequest, Report};
 use contract::{EpisodeRef, TitleKey, TitleKind};
 use serde::Deserialize;
-use server_play::health::{fold, today};
+use server_play::health::{day_of, fold};
 use server_play::subtitles::detect::detect_marks_from_cues;
 use server_play::{
     Drm, DrmError, DrmReply, MAX_CHALLENGE_BYTES, Play, PlayAsk, SubtitleError, Subtitles,
@@ -252,7 +252,11 @@ pub async fn events(
     gate(&state)?.check(&id, &watching.scope)?;
     if let Some(log) = state.log_of_no_one() {
         let class = client_class(&headers);
-        let rows = fold(class_word(class), today(), &asked.events);
+        let rows = fold(
+            class_word(class),
+            day_of(state.clock.now_ms()),
+            &asked.events,
+        );
         if !rows.is_empty() {
             log.health(&rows).await;
         }
