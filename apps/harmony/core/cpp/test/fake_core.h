@@ -36,7 +36,6 @@ struct FakeCore {
 
     /* What the bridge asked for. */
     int opens;
-    int proto_opens;       /* core_open_proto calls, which are also counted in opens */
     int steps;
     int closes;
     char given[FakeRoom]; /* the bytes of the last core_step input */

@@ -21,7 +21,7 @@
 namespace contract {
 
 inline constexpr std::string_view wire_version = "2026-11-05";
-inline constexpr int abi_version = 1;
+inline constexpr int abi_version = 2;
 
 /// Every address the apps open.
 struct Address {

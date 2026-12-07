@@ -1,5 +1,5 @@
-// The core's C functions, as C++ sees them. Five of `core.h`'s seven are used: `core_abi`,
-// `core_open`, `core_open_proto`, `core_step`, `core_free` and `core_close`. `core_alloc` is not, and is not surfaced,
+// The core's C functions, as C++ sees them. Five of `core.h`'s six are used: `core_abi`,
+// `core_open`, `core_step`, `core_free` and `core_close`. `core_alloc` is not, and is not surfaced,
 // because every buffer handed in belongs to a `std::string` this host already owns. Bytes go in and
 // bytes come out, and no rules live here. This is the same boundary
 // `apps/android/core/src/main/cpp/bridge.c` crosses for Java and `apps/apple/Sources/CoreBridge`
@@ -44,12 +44,8 @@ public:
     // The ABI number the linked library carries. A host checks it against CORE_ABI before opening.
     static std::uint32_t abi();
 
-    // True when the config read and a handle exists. A config that does not read gives no handle,
-    // which is the one failure a host must report to a viewer rather than retry.
+    // True when the `contract.v1.CoreConfig` protobuf read and a handle exists.
     bool open(const std::string &config);
-    // The same, for a core that speaks contract.v1 protobuf: `config` is a CoreConfig, each step's
-    // input a CoreIn and its output a CoreOut. The handle keeps the codec it was opened with.
-    bool openProto(const std::string &config);
     bool isOpen() const { return handle_ != nullptr; }
 
     Stepped step(const std::string &input);

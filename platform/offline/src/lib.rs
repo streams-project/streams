@@ -156,7 +156,7 @@ impl<S: Step> Layer<S> {
             scope: None,
             pulling: false,
             inner_wake: None,
-            wire: Wire::Json,
+            wire: Wire::Proto,
         }
     }
 
@@ -952,7 +952,7 @@ impl Machine {
     /// # Errors
     /// A bad seed.
     pub fn open(start: CoreConfig) -> Result<Self, BadMessage> {
-        Self::open_with(start, Wire::Json)
+        Self::open_with(start, Wire::Proto)
     }
 
     /// Start from a config, with every body on `wire` (decision 82). Its `layer` turns the layer
@@ -967,14 +967,6 @@ impl Machine {
             Some(config) => Self::Layered(Box::new(Layer::new(*core, config).on(wire))),
             None => Self::Alone(core),
         })
-    }
-
-    /// Start from the JSON text a host gives `core_open`.
-    ///
-    /// # Errors
-    /// A config that does not read, or a bad seed.
-    pub fn open_json(start: &str) -> Result<Self, BadMessage> {
-        Self::open(serde_json::from_str(start).map_err(|_| BadMessage)?)
     }
 }
 

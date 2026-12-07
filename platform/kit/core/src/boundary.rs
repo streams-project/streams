@@ -12,24 +12,24 @@ pub struct Boundary {
 }
 
 impl Boundary {
-    /// Open from the text a host gives `core_open`.
+    /// Open from the protobuf `CoreConfig` bytes a host gives `core_open`.
     ///
     /// # Errors
     /// The boundary gave no handle.
-    pub fn open(config: &str) -> Result<Self, String> {
-        // SAFETY: the pointer and length come from one string.
+    pub fn open(config: &[u8]) -> Result<Self, String> {
+        // SAFETY: the pointer and length come from one slice.
         let handle = unsafe { core_open(config.as_ptr(), config.len()) };
         if handle.is_null() {
-            return Err(format!("the boundary refused the config: {config}"));
+            return Err(format!("the boundary refused the config ({} bytes)", config.len()));
         }
         Ok(Self { handle })
     }
 
-    /// One step of JSON text.
+    /// One step of protobuf `CoreIn` bytes, returning protobuf `CoreOut` bytes.
     ///
     /// # Errors
     /// Any status but ok.
-    pub fn step(&mut self, input: &str) -> Result<String, String> {
+    pub fn step(&mut self, input: &[u8]) -> Result<Vec<u8>, String> {
         let mut out: *mut u8 = ptr::null_mut();
         let mut len = 0;
         let placed = core_alloc(input.len());
@@ -42,7 +42,10 @@ impl Boundary {
             status
         };
         if status != OK {
-            return Err(format!("the boundary gave status {status} for {input}"));
+            return Err(format!(
+                "the boundary gave status {status} for {} bytes",
+                input.len()
+            ));
         }
         // SAFETY: on ok the bridge wrote a live buffer of this length, and it goes back once.
         let bytes = unsafe {
@@ -50,7 +53,7 @@ impl Boundary {
             core_free(out, len);
             bytes
         };
-        String::from_utf8(bytes).map_err(|error| error.to_string())
+        Ok(bytes)
     }
 }
 

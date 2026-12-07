@@ -94,7 +94,7 @@ for a in $RAW_ARCHS; do
     cd "$ROOT"
     # shellcheck disable=SC2086
     RUSTC_BOOTSTRAP=1 CARGO_TARGET_DIR="$OUT_DIR" CARGO_BUILD_JOBS=3 \
-        nice -n 10 cargo build --locked --profile native -p bridge-c --features proto \
+        nice -n 10 cargo build --locked --profile native -p bridge-c \
         --target "$T" $S
 done
 

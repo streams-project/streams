@@ -25,7 +25,7 @@ import {
   Form,
   Profile,
 } from '../contract/contract';
-import { abi, close, open_proto, step_proto } from './NativeCore';
+import { abi, close, open, step } from './NativeCore';
 import { Answer, Call, Network, Pictures, Player, Reel, Secrets, Seen, Shell, Store } from '../ports/Ports';
 // The seam. Everything ArkTS refuses about the generated contract lives there, in TypeScript.
 import {
@@ -269,7 +269,7 @@ export class Host implements Shell {
       this.machine.seedHex(),
       this.version,
     );
-    this.handle = open_proto(config);
+    this.handle = open(config);
     if (this.handle === 0) {
       throw new Error('the core did not open');
     }
@@ -395,7 +395,7 @@ export class Host implements Shell {
         const batch = this.queue;
         this.queue = [];
         const input: ArrayBuffer = coreInBytes(batch, this.machine.monoMs(), Date.now());
-        const out = readCoreOut(step_proto(this.handle, input));
+        const out = readCoreOut(step(this.handle, input));
         if (out === null) {
           // The core answered something that did not decode. There is nothing to perform and nothing
           // to say, and going round again would ask the same question of the same handle.

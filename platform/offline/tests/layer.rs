@@ -6,19 +6,25 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use contract::Body;
+use contract::command::{CommandBatch, CommandOp};
 use contract::core_msg::{
     Action, BodyTarget, CoreIn, CoreInTag, CoreOut, CoreOutTag, Effect, EffectBody, Event,
     EventBody, HttpClass, HttpMethod, SessionState, SessionView, StoreOp, View,
 };
+use contract::kept::KeptCommand;
 use contract::version::WireDate;
-use core_rules::Step;
+use core_rules::{Step, Wire};
 use offline::queue::SESSION_MAX;
 use offline::{Config, Layer};
 use serde_json::json;
 
 const BOOT: &str = "boot-1";
 const PAGE: &str = "/v1/screens/home";
-const BODY: &str = r#"{"ttl_s":60}"#;
+
+/// A minimal `contract.v1.Screen` carrying `ttl_s = 60` (field 3, varint 60).
+fn page_body() -> Body {
+    Body(vec![0x18, 60])
+}
 
 /// What the core was handed, and what it answers with on its next step.
 #[derive(Default)]
@@ -66,17 +72,17 @@ fn step(layer: &mut Layer<Fake>, mono_ms: u64, events: Vec<Event>) -> CoreOut {
     })
 }
 
-fn store_done(id: &str, value: Option<&str>, keys: &[&str]) -> Event {
+fn store_done(id: &str, value: Option<Body>, keys: &[&str]) -> Event {
     Event {
         id: Some(id.to_string()),
         body: EventBody::StoreDone {
-            value: value.map(Body::from),
+            value,
             keys: keys.iter().map(|key| (*key).to_string()).collect(),
         },
     }
 }
 
-fn http_done(id: &str, status: u32, headers: &[(&str, &str)], body: Option<&str>) -> Event {
+fn http_done(id: &str, status: u32, headers: &[(&str, &str)], body: Option<Body>) -> Event {
     Event {
         id: Some(id.to_string()),
         body: EventBody::HttpDone {
@@ -85,7 +91,7 @@ fn http_done(id: &str, status: u32, headers: &[(&str, &str)], body: Option<&str>
                 .iter()
                 .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
                 .collect(),
-            body: body.map(Body::from),
+            body,
         },
     }
 }
@@ -106,15 +112,20 @@ fn cacheable(id: &str, path: &str) -> Effect {
     }
 }
 
-/// One command batch the core hands down, as the text of its ops.
-fn command(id: &str, scope: &str, ops: &str) -> Effect {
+/// One command batch the core hands down, encoded on the protobuf wire.
+fn command(id: &str, scope: &str, ops: &[serde_json::Value]) -> Effect {
+    let ops: Vec<CommandOp> = ops
+        .iter()
+        .map(|v| serde_json::from_value(v.clone()).expect("op"))
+        .collect();
+    let batch = CommandBatch { ops };
     Effect {
         id: id.to_string(),
         body: EffectBody::Http {
             method: HttpMethod::Post,
             path: "/v1/commands".to_string(),
             headers: BTreeMap::new(),
-            body: Some(format!("{{\"ops\":[{ops}]}}").into()),
+            body: Wire::Proto.write(&batch),
             deadline_ms: 60_000,
             class: HttpClass::Command,
             to: BodyTarget::Core,
@@ -124,12 +135,12 @@ fn command(id: &str, scope: &str, ops: &str) -> Effect {
 }
 
 /// One position op of this run, as the core would write it in a batch.
-fn position_op(n: u64) -> String {
+fn position_op(n: u64) -> serde_json::Value {
     position_at(n, n, 30)
 }
 
 /// A position op of this run on a named title, at a named second.
-fn position_at(n: u64, title: u64, seconds: u32) -> String {
+fn position_at(n: u64, title: u64, seconds: u32) -> serde_json::Value {
     json!({
         "op_id": format!("op-{n}"),
         "age_ms": 0,
@@ -138,11 +149,10 @@ fn position_at(n: u64, title: u64, seconds: u32) -> String {
         "position_s": seconds,
         "duration_s": 600,
     })
-    .to_string()
 }
 
 /// One list op of this run. Nothing re-sends a list change: there is no heartbeat for it.
-fn list_op(n: u64) -> String {
+fn list_op(n: u64) -> serde_json::Value {
     json!({
         "op_id": format!("op-{n}"),
         "age_ms": 0,
@@ -150,17 +160,16 @@ fn list_op(n: u64) -> String {
         "title": format!("movie:{n}"),
         "in_list": true,
     })
-    .to_string()
 }
 
-/// The text of the queue item this step wrote to the store.
-fn queue_put(out: &CoreOut) -> Option<String> {
+/// The bytes of the queue item this step wrote to the store.
+fn queue_put(out: &CoreOut) -> Option<Vec<u8>> {
     out.effects.iter().find_map(|effect| match &effect.body {
         EffectBody::Store {
             op: StoreOp::Put,
             key: Some(key),
             value: Some(value),
-        } if key.starts_with("q/") => value.clone().into_text(),
+        } if key.starts_with("qp/") => Some(value.0.clone()),
         _ => None,
     })
 }
@@ -175,22 +184,24 @@ fn deleted(out: &CoreOut, key: &str) -> bool {
     })
 }
 
-/// The ops of the batch this layer sent, in order.
-fn sent_ops(tape: &Rc<RefCell<Tape>>) -> String {
+/// The op_ids of the batch this layer sent, in order.
+fn sent_op_ids(tape: &Rc<RefCell<Tape>>) -> Vec<String> {
     requests(tape)
         .iter()
         .find(|(method, path, _)| *method == HttpMethod::Post && path == "/v1/commands")
-        .map(|(_, _, body)| body.clone().unwrap_or_default())
+        .and_then(|(_, _, body)| body.as_ref())
+        .and_then(|body| Wire::Proto.read::<CommandBatch>(body.as_bytes()))
+        .map(|batch| batch.ops.into_iter().map(|op| op.op_id).collect())
         .unwrap_or_default()
 }
 
 /// Bytes one queue item takes in the store, measured from a layer with room to spare.
-fn item_bytes(ops: &str) -> u64 {
+fn item_bytes(op: &serde_json::Value) -> u64 {
     let (mut layer, tape) = with_cap(100_000);
-    tape.borrow_mut().effects = vec![command("m1", "u1/p1", ops)];
+    tape.borrow_mut().effects = vec![command("m1", "u1/p1", std::slice::from_ref(op))];
     let out = step(&mut layer, 2_000, Vec::new());
-    let text = queue_put(&out).expect("the op was written");
-    text.len() as u64
+    let bytes = queue_put(&out).expect("the op was written");
+    bytes.len() as u64
 }
 
 /// True when this step wrote a queue item to the store.
@@ -198,7 +209,7 @@ fn wrote_queue_item(out: &CoreOut) -> bool {
     out.effects.iter().any(|effect| {
         matches!(
             &effect.body,
-            EffectBody::Store { op: StoreOp::Put, key: Some(key), .. } if key.starts_with("q/")
+            EffectBody::Store { op: StoreOp::Put, key: Some(key), .. } if key.starts_with("qp/")
         )
     })
 }
@@ -254,34 +265,28 @@ fn header(out: &CoreOut, id: &str, name: &str) -> Option<String> {
 }
 
 /// Every prepared request the layer sent through the core.
-fn requests(tape: &Rc<RefCell<Tape>>) -> Vec<(HttpMethod, String, Option<String>)> {
+fn requests(tape: &Rc<RefCell<Tape>>) -> Vec<(HttpMethod, String, Option<Body>)> {
     tape.borrow()
         .seen
         .iter()
         .filter_map(|event| match &event.body {
             EventBody::Action {
                 action: Action::Request { method, path, body },
-            } => Some((
-                *method,
-                path.clone(),
-                body.clone().and_then(Body::into_text),
-            )),
+            } => Some((*method, path.clone(), body.clone())),
             _ => None,
         })
         .collect()
 }
 
 /// Every answer the layer handed back to the core.
-fn answers(tape: &Rc<RefCell<Tape>>) -> Vec<(String, u32, Option<String>)> {
+fn answers(tape: &Rc<RefCell<Tape>>) -> Vec<(String, u32, Option<Body>)> {
     tape.borrow()
         .seen
         .iter()
         .filter_map(|event| match &event.body {
-            EventBody::HttpDone { status, body, .. } => Some((
-                event.id.clone().unwrap_or_default(),
-                *status,
-                body.clone().and_then(Body::into_text),
-            )),
+            EventBody::HttpDone { status, body, .. } => {
+                Some((event.id.clone().unwrap_or_default(), *status, body.clone()))
+            }
             _ => None,
         })
         .collect()
@@ -303,8 +308,8 @@ fn signed_in(scope: &str) -> View {
 }
 
 /// One kept position command of this scope, as the store held it.
-fn kept(scope: &str) -> String {
-    json!({
+fn kept(scope: &str) -> Body {
+    let value: KeptCommand = serde_json::from_value(json!({
         "seq": 0,
         "scope": scope,
         "op": {
@@ -317,18 +322,19 @@ fn kept(scope: &str) -> String {
         },
         "mono_ms": 500,
         "boot": BOOT,
-    })
-    .to_string()
+    }))
+    .expect("kept");
+    Wire::Proto.write(&value).expect("encoded")
 }
 
 /// A layer that has read the store, with the kept queue and index it was given.
-fn loaded(queue: &[&str], items: &[&str]) -> (Layer<Fake>, Rc<RefCell<Tape>>) {
+fn loaded(queue: &[&str], items: &[Body]) -> (Layer<Fake>, Rc<RefCell<Tape>>) {
     let fake = Fake::default();
     let tape = fake.tape.clone();
     let mut layer = Layer::new(fake, config());
     let out = step(&mut layer, 1_000, Vec::new());
-    let list = store_effect(&out, "q/");
-    let index = store_effect(&out, "index");
+    let list = store_effect(&out, "qp/");
+    let index = store_effect(&out, "index.pb");
     let out = step(
         &mut layer,
         1_100,
@@ -337,7 +343,7 @@ fn loaded(queue: &[&str], items: &[&str]) -> (Layer<Fake>, Rc<RefCell<Tape>>) {
             store_done(&index, None, &[]),
         ],
     );
-    for (key, item) in queue.iter().copied().zip(items.iter().copied()) {
+    for (key, item) in queue.iter().copied().zip(items.iter().cloned()) {
         let id = store_effect(&out, key);
         step(&mut layer, 1_200, vec![store_done(&id, Some(item), &[])]);
     }
@@ -347,7 +353,7 @@ fn loaded(queue: &[&str], items: &[&str]) -> (Layer<Fake>, Rc<RefCell<Tape>>) {
 #[test]
 fn c2_c19_ops_kept_for_a_profile_go_out_as_soon_as_that_profile_is_in_use() {
     let item = kept("u1/p1");
-    let (mut layer, tape) = loaded(&["q/0000000000000000"], &[item.as_str()]);
+    let (mut layer, tape) = loaded(&["qp/0000000000000000"], &[item]);
     assert!(
         requests(&tape).is_empty(),
         "with no profile in use nothing can go out"
@@ -355,16 +361,10 @@ fn c2_c19_ops_kept_for_a_profile_go_out_as_soon_as_that_profile_is_in_use() {
     // the profile that owns the kept op comes into use
     tape.borrow_mut().view = Some(signed_in("u1/p1"));
     step(&mut layer, 2_000, Vec::new());
-    let sent = requests(&tape);
-    let batch = sent
-        .iter()
-        .find(|(method, path, _)| *method == HttpMethod::Post && path == "/v1/commands");
-    let Some((_, _, body)) = batch else {
-        panic!("the kept op never went out: {sent:?}")
-    };
+    let ids = sent_op_ids(&tape);
     assert!(
-        body.as_deref().unwrap_or_default().contains("run-1"),
-        "the batch holds the kept op: {body:?}"
+        ids.iter().any(|id| id == "run-1"),
+        "the batch holds the kept op: {ids:?}"
     );
 }
 
@@ -383,10 +383,10 @@ fn c100_c122_a_kept_page_past_its_ttl_is_read_again_with_its_etag() {
     let out = step(
         &mut layer,
         2_100,
-        vec![http_done("e9", 200, &[("ETag", "\"v1\"")], Some(BODY))],
+        vec![http_done("e9", 200, &[("ETag", "\"v1\"")], Some(page_body()))],
     );
     assert!(
-        !store_effect(&out, "index").is_empty(),
+        !store_effect(&out, "index.pb").is_empty(),
         "the index is written, so the etag survives a restart"
     );
     // past the ttl the same page is asked for again
@@ -399,12 +399,12 @@ fn c100_c122_a_kept_page_past_its_ttl_is_read_again_with_its_etag() {
     );
     // a 304 serves the kept body, which only works because the etag went out
     let out = step(&mut layer, 62_102, vec![http_done("e10", 304, &[], None)]);
-    let read = store_read(&out, "c/");
-    step(&mut layer, 62_103, vec![store_done(&read, Some(BODY), &[])]);
+    let read = store_read(&out, "cp/");
+    step(&mut layer, 62_103, vec![store_done(&read, Some(page_body()), &[])]);
     assert!(
         answers(&tape).iter().any(|(id, status, body)| id == "e10"
             && *status == 200
-            && body.as_deref() == Some(BODY)),
+            && body.as_ref() == Some(&page_body())),
         "the kept body answers the request: {:?}",
         answers(&tape)
     );
@@ -422,8 +422,8 @@ fn with_cap(bytes: u64) -> (Layer<Fake>, Rc<RefCell<Tape>>) {
         },
     );
     let out = step(&mut layer, 1_000, Vec::new());
-    let list = store_effect(&out, "q/");
-    let index = store_effect(&out, "index");
+    let list = store_effect(&out, "qp/");
+    let index = store_effect(&out, "index.pb");
     step(
         &mut layer,
         1_100,
@@ -434,11 +434,11 @@ fn with_cap(bytes: u64) -> (Layer<Fake>, Rc<RefCell<Tape>>) {
 
 #[test]
 fn c2_h20_an_op_with_no_room_in_the_store_is_refused_and_does_not_wait_in_the_queue() {
-    let (mut layer, tape) = with_cap(600);
+    let (mut layer, tape) = with_cap(200);
     let mut persisted: Vec<u64> = Vec::new();
     for n in 1..=8 {
         let id = format!("e{n}");
-        tape.borrow_mut().effects = vec![command(&id, "u1/p1", &position_op(n))];
+        tape.borrow_mut().effects = vec![command(&id, "u1/p1", &[position_op(n)])];
         let out = step(&mut layer, 2_000 + n, Vec::new());
         let written = wrote_queue_item(&out);
         let taken = answers(&tape)
@@ -463,34 +463,29 @@ fn c2_h20_an_op_with_no_room_in_the_store_is_refused_and_does_not_wait_in_the_qu
     // counting as nothing against the cap.
     tape.borrow_mut().view = Some(signed_in("u1/p1"));
     step(&mut layer, 9_000, Vec::new());
-    let sent = requests(&tape);
-    let (_, _, body) = sent
-        .iter()
-        .find(|(method, path, _)| *method == HttpMethod::Post && path == "/v1/commands")
-        .expect("the kept ops go out");
-    let batch = body.clone().unwrap_or_default();
+    let ids = sent_op_ids(&tape);
     for n in 1..=8 {
         assert_eq!(
-            batch.contains(&format!("\"op-{n}\"")),
+            ids.contains(&format!("op-{n}")),
             persisted.contains(&n),
-            "op-{n} goes out only if it was kept: {batch}"
+            "op-{n} goes out only if it was kept: {ids:?}"
         );
     }
 }
 
 #[test]
 fn c2_h20_a_refused_position_leaves_the_one_it_would_have_replaced_in_the_store() {
-    // The store holds exactly one op. A newer position of the same title is two bytes longer, so
+    // The store holds exactly one op. A newer position of the same title is longer, so
     // it is refused even after the older one's bytes are credited back. Nothing may be deleted:
     // the op that is still in the queue is the only copy of that position anywhere.
     let first = position_at(1, 7, 30);
     let (mut layer, tape) = with_cap(item_bytes(&first));
-    tape.borrow_mut().effects = vec![command("e1", "u1/p1", &first)];
+    tape.borrow_mut().effects = vec![command("e1", "u1/p1", &[first])];
     let out = step(&mut layer, 2_000, Vec::new());
-    let key = String::from("q/0000000000000000");
+    let key = String::from("qp/0000000000000000");
     assert!(queue_put(&out).is_some(), "the first position is written");
 
-    tape.borrow_mut().effects = vec![command("e2", "u1/p1", &position_at(2, 7, 3_000))];
+    tape.borrow_mut().effects = vec![command("e2", "u1/p1", &[position_at(2, 7, 3_000)])];
     let out = step(&mut layer, 2_100, Vec::new());
     assert!(
         queue_put(&out).is_none(),
@@ -508,14 +503,14 @@ fn c2_h20_a_refused_position_leaves_the_one_it_would_have_replaced_in_the_store(
 
     tape.borrow_mut().view = Some(signed_in("u1/p1"));
     step(&mut layer, 9_000, Vec::new());
-    let batch = sent_ops(&tape);
+    let ids = sent_op_ids(&tape);
     assert!(
-        batch.contains("\"op-1\""),
-        "the kept position goes out: {batch}"
+        ids.contains(&String::from("op-1")),
+        "the kept position goes out: {ids:?}"
     );
     assert!(
-        !batch.contains("\"op-2\""),
-        "the refused one does not: {batch}"
+        !ids.contains(&String::from("op-2")),
+        "the refused one does not: {ids:?}"
     );
 }
 
@@ -525,8 +520,7 @@ fn c2_h20_one_refused_op_fails_the_answer_for_the_whole_batch() {
     // The ops that did fit stay queued and go out, which is what this pins: the core logs every
     // op of this batch as dropped while the first is in fact kept and will be applied.
     let (mut layer, tape) = with_cap(item_bytes(&position_op(1)));
-    let two = format!("{},{}", position_op(1), position_op(2));
-    tape.borrow_mut().effects = vec![command("e1", "u1/p1", &two)];
+    tape.borrow_mut().effects = vec![command("e1", "u1/p1", &[position_op(1), position_op(2)])];
     let out = step(&mut layer, 2_000, Vec::new());
     assert!(queue_put(&out).is_some(), "the first op fits");
     assert!(
@@ -540,14 +534,14 @@ fn c2_h20_one_refused_op_fails_the_answer_for_the_whole_batch() {
 
     tape.borrow_mut().view = Some(signed_in("u1/p1"));
     step(&mut layer, 9_000, Vec::new());
-    let batch = sent_ops(&tape);
+    let ids = sent_op_ids(&tape);
     assert!(
-        batch.contains("\"op-1\""),
-        "the op that fit goes out: {batch}"
+        ids.contains(&String::from("op-1")),
+        "the op that fit goes out: {ids:?}"
     );
     assert!(
-        !batch.contains("\"op-2\""),
-        "the refused one does not: {batch}"
+        !ids.contains(&String::from("op-2")),
+        "the refused one does not: {ids:?}"
     );
 }
 
@@ -558,10 +552,10 @@ fn c2_h20_a_command_nothing_resends_is_held_for_the_session_when_the_store_is_fu
     // once and nothing re-sends it, so it is held for this session, written nowhere, counted
     // nowhere, and gone on the next start.
     let (mut layer, tape) = with_cap(item_bytes(&position_op(1)));
-    tape.borrow_mut().effects = vec![command("e1", "u1/p1", &position_op(1))];
+    tape.borrow_mut().effects = vec![command("e1", "u1/p1", &[position_op(1)])];
     step(&mut layer, 2_000, Vec::new());
 
-    tape.borrow_mut().effects = vec![command("e2", "u1/p1", &list_op(2))];
+    tape.borrow_mut().effects = vec![command("e2", "u1/p1", &[list_op(2)])];
     let out = step(&mut layer, 2_100, Vec::new());
     assert!(
         queue_put(&out).is_none(),
@@ -579,26 +573,26 @@ fn c2_h20_a_command_nothing_resends_is_held_for_the_session_when_the_store_is_fu
 
     tape.borrow_mut().view = Some(signed_in("u1/p1"));
     step(&mut layer, 9_000, Vec::new());
-    let batch = sent_ops(&tape);
+    let ids = sent_op_ids(&tape);
     assert!(
-        batch.contains("\"op-2\""),
-        "the list change goes out: {batch}"
+        ids.contains(&String::from("op-2")),
+        "the list change goes out: {ids:?}"
     );
 }
 
 #[test]
 fn c2_h20_ops_held_for_the_session_are_capped_so_a_full_store_is_not_unbounded_memory() {
     let (mut layer, tape) = with_cap(item_bytes(&position_op(1)));
-    tape.borrow_mut().effects = vec![command("e0", "u1/p1", &position_op(1))];
+    tape.borrow_mut().effects = vec![command("e0", "u1/p1", &[position_op(1)])];
     step(&mut layer, 2_000, Vec::new());
     for n in 1..=SESSION_MAX as u64 {
         let id = format!("e{n}");
-        tape.borrow_mut().effects = vec![command(&id, "u1/p1", &list_op(100 + n))];
+        tape.borrow_mut().effects = vec![command(&id, "u1/p1", &[list_op(100 + n)])];
         step(&mut layer, 3_000 + n, Vec::new());
         assert!(!no_answer(&tape).contains(&id), "op {n} is held");
     }
     let last = String::from("e-over");
-    tape.borrow_mut().effects = vec![command(&last, "u1/p1", &list_op(999))];
+    tape.borrow_mut().effects = vec![command(&last, "u1/p1", &[list_op(999)])];
     step(&mut layer, 4_000, Vec::new());
     assert!(
         no_answer(&tape).contains(&last),

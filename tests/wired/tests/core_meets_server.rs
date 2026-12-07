@@ -26,9 +26,8 @@ use contract::version::{WIRE_VERSION, WireDate};
 use contract_proto::convert::ProtoWire as _;
 use core_rules::net::route_of;
 use core_rules::wire::Wired;
-use core_rules::{Step as _, Wire};
+use core_rules::Wire;
 use kit_core::boundary::Boundary;
-use offline::Machine;
 use serde_json::{Value, json};
 
 const TOKEN: &str = "a-service-token-for-this-run-only";
@@ -99,18 +98,10 @@ async fn wait_for(url: &str) {
     }
 }
 
-/// What the host steps: the C boundary a device links, with JSON text, or the machine a protobuf
-/// handle holds (`core_open_proto` is `Machine::open_with(config, Wire::Proto)` behind the ABI).
-enum Driver {
-    Json(Boundary),
-    Proto(Box<Machine>),
-}
-
-/// A host in the plainest form: it performs every effect for real and writes down what it saw.
-/// It runs on either wire, and writes down every answer as the JSON value it decodes to, so one
-/// scenario proves both.
+/// A host in the plainest form: it drives the real ABI 2 C boundary over protobuf,
+/// performs every effect for real, and writes down what it saw.
 struct Host {
-    driver: Driver,
+    driver: Boundary,
     wire: Wire,
     base: String,
     client: reqwest::Client,
@@ -134,14 +125,14 @@ struct Host {
 }
 
 impl Host {
-    fn open(base: &str, class: &str, form: &str, seed: &str, wire: Wire) -> Self {
-        Self::opened(base, class, form, seed, wire, None)
+    fn open(base: &str, class: &str, form: &str, seed: &str) -> Self {
+        Self::opened(base, class, form, seed, None)
     }
 
     /// With the offline layer and a store of this many bytes.
-    fn layered(base: &str, seed: &str, wire: Wire, storage_bytes: u64) -> Self {
+    fn layered(base: &str, seed: &str, storage_bytes: u64) -> Self {
         let layer = json!({"boot_id": "boot-1", "storage_bytes": storage_bytes});
-        Self::opened(base, "web", "desktop", seed, wire, Some(layer))
+        Self::opened(base, "web", "desktop", seed, Some(layer))
     }
 
     fn opened(
@@ -149,7 +140,6 @@ impl Host {
         class: &str,
         form: &str,
         seed: &str,
-        wire: Wire,
         layer: Option<Value>,
     ) -> Self {
         let mut config = json!({
@@ -159,20 +149,12 @@ impl Host {
         if let Some(layer) = layer {
             config["layer"] = layer;
         }
-        let driver = match wire {
-            Wire::Json => {
-                Driver::Json(Boundary::open(&config.to_string()).expect("the core opens"))
-            }
-            Wire::Proto => {
-                let config: CoreConfig = serde_json::from_value(config).expect("a config");
-                Driver::Proto(Box::new(
-                    Machine::open_with(config, Wire::Proto).expect("the core opens"),
-                ))
-            }
-        };
+        let typed: CoreConfig = serde_json::from_value(config).expect("a config");
+        let bytes = typed.encode_proto().expect("encoded config");
+        let driver = Boundary::open(&bytes).expect("the core opens");
         Self {
             driver,
-            wire,
+            wire: Wire::Proto,
             base: base.to_owned(),
             client: reqwest::Client::new(),
             secrets: BTreeMap::new(),
@@ -247,14 +229,9 @@ impl Host {
     }
 
     fn core_step(&mut self, input: &CoreIn) -> CoreOut {
-        match &mut self.driver {
-            Driver::Json(boundary) => {
-                let text = serde_json::to_string(input).expect("an input");
-                let output = boundary.step(&text).expect("a step");
-                serde_json::from_str(&output).expect("the core's message")
-            }
-            Driver::Proto(machine) => machine.step(input.clone()),
-        }
+        let bytes = input.encode_proto().expect("an input");
+        let output = self.driver.step(&bytes).expect("a step");
+        CoreOut::decode_proto(&output).expect("the core's message")
     }
 
     async fn step(&mut self, events: Vec<Value>) {
@@ -295,23 +272,18 @@ impl Host {
         panic!("the core never settled");
     }
 
-    /// An answer as the JSON value it decodes to on this host's wire.
+    /// An answer as the JSON value it decodes to on the protobuf wire.
     fn read(&self, method: HttpMethod, path: &str, status: u16, bytes: &[u8]) -> Value {
         if bytes.is_empty() {
             return Value::Null;
         }
-        match self.wire {
-            Wire::Json => serde_json::from_slice(bytes).unwrap_or(Value::Null),
-            Wire::Proto => {
-                let response = route_of(method, path).map_or("", |route| route.response);
-                let name = if (200..300).contains(&status) {
-                    response
-                } else {
-                    "ErrorBody"
-                };
-                proto_value(name, bytes)
-            }
-        }
+        let response = route_of(method, path).map_or("", |route| route.response);
+        let name = if (200..300).contains(&status) {
+            response
+        } else {
+            "ErrorBody"
+        };
+        proto_value(name, bytes)
     }
 
     async fn perform(&mut self, effect: Effect, results: &mut Vec<Event>) {
@@ -544,18 +516,9 @@ fn first_title(page: &Value) -> Option<Value> {
 
 #[tokio::test]
 async fn a_visitor_opens_the_app_sees_home_and_a_title_starts_playing() {
-    visitor_plays(Wire::Json).await;
-}
-
-#[tokio::test]
-async fn a_visitor_on_a_protobuf_handle_sees_home_and_a_title_starts_playing() {
-    visitor_plays(Wire::Proto).await;
-}
-
-async fn visitor_plays(wire: Wire) {
     let server_binary = built("server");
     let finder_binary = built("finder-open-films");
-    let dir = std::env::temp_dir().join(format!("wired_{}_{wire:?}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("wired_{}_proto", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let manifest = server_catalog::sample::write_sample(&dir);
     let keys = server_catalog::sample::write_sample_key(&dir);
@@ -606,7 +569,6 @@ async fn visitor_plays(wire: Wire) {
         "web",
         "desktop",
         "00112233445566778899aabbccddeeff",
-        wire,
     );
 
     // The app opens, then the device asks for the address it was launched at.
@@ -747,17 +709,8 @@ async fn decide(phone: &mut Host, decision: &str, user_code: &Value) {
 
 #[tokio::test]
 async fn a_tv_shows_a_code_a_phone_denies_then_approves_and_the_core_reaches_the_picker() {
-    tv_signs_in(Wire::Json).await;
-}
-
-#[tokio::test]
-async fn a_tv_on_a_protobuf_handle_signs_in_through_a_phone() {
-    tv_signs_in(Wire::Proto).await;
-}
-
-async fn tv_signs_in(wire: Wire) {
     let server_binary = built("server");
-    let dir = std::env::temp_dir().join(format!("wired_tv_{}_{wire:?}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("wired_tv_{}_proto", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let manifest = server_catalog::sample::write_sample(&dir);
     let keys = server_catalog::sample::write_sample_key(&dir);
@@ -783,7 +736,6 @@ async fn tv_signs_in(wire: Wire) {
         "web",
         "phone",
         "00112233445566778899aabbccddeeff",
-        wire,
     );
     phone.step(Vec::new()).await;
     let (email, password) = ("viewer@example.test", "a-password-for-this-run");
@@ -802,7 +754,7 @@ async fn tv_signs_in(wire: Wire) {
         .await;
     assert_eq!(phone.view["session"]["state"], "signed_in");
 
-    let mut tv = Host::open(&base, "tv", "tv", "ffeeddccbbaa99887766554433221100", wire);
+    let mut tv = Host::open(&base, "tv", "tv", "ffeeddccbbaa99887766554433221100");
     let press = json!({"type": "action", "action": {
         "action": "device_sign_in", "device_name": "Wired TV",
     }});
@@ -858,7 +810,7 @@ async fn tv_signs_in(wire: Wire) {
         .as_array()
         .expect("profiles");
     assert!(!profiles.is_empty(), "{}", tv.view);
-    assert!(tv.secrets.contains_key(wire.session_secret()));
+    assert!(tv.secrets.contains_key(Wire::Proto.session_secret()));
     assert!(!tv.view.to_string().contains(device_code));
     tv.spoke_only_its_wire();
     phone.spoke_only_its_wire();
@@ -870,20 +822,9 @@ async fn tv_signs_in(wire: Wire) {
 
 #[tokio::test]
 async fn a_layered_core_keeps_home_for_its_ttl() {
-    keeps_home(Wire::Json).await;
-}
-
-#[tokio::test]
-async fn a_layered_core_on_a_protobuf_handle_keeps_home_for_its_ttl() {
-    keeps_home(Wire::Proto).await;
-}
-
-/// The offline layer keeps each page it may keep for the `ttl_s` the page carries. On protobuf it
-/// reads that number by field, not by name (`contract_proto::ttl`), so this is where a wrong
-/// number would show: the index would say the page is good for no time at all.
-async fn keeps_home(wire: Wire) {
+    let wire = Wire::Proto;
     let server_binary = built("server");
-    let dir = std::env::temp_dir().join(format!("wired_kept_{}_{wire:?}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("wired_kept_{}_proto", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let manifest = server_catalog::sample::write_sample(&dir);
     let keys = server_catalog::sample::write_sample_key(&dir);
@@ -904,7 +845,7 @@ async fn keeps_home(wire: Wire) {
     );
     wait_for(&format!("{base}/v1/ready")).await;
 
-    let mut host = Host::layered(&base, "00112233445566778899aabbccddeeff", wire, 4_000_000);
+    let mut host = Host::layered(&base, "00112233445566778899aabbccddeeff", 4_000_000);
     host.step(Vec::new()).await;
     host.step(vec![json!({"type": "address", "address": "/browse"})])
         .await;
@@ -932,13 +873,8 @@ async fn keeps_home(wire: Wire) {
         assert_eq!(entry.ttl_ms, ttl_s * 1_000, "{entry:?}");
         assert!(entry.store_key.starts_with(wire.body_prefix()), "{entry:?}");
         let body = host.store.get(&entry.store_key).expect("the kept body");
-        // Kept as it came: on protobuf the bytes are a Screen, not text.
-        match wire {
-            Wire::Json => assert!(body.as_text().is_some()),
-            Wire::Proto => {
-                Screen::decode_proto(body.as_bytes()).expect("a protobuf screen");
-            }
-        }
+        // Kept as it came: the bytes are a protobuf Screen.
+        Screen::decode_proto(body.as_bytes()).expect("a protobuf screen");
     }
     host.spoke_only_its_wire();
 

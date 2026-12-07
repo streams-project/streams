@@ -1,74 +1,118 @@
 //! The message boundary of the core.
 
-use contract::version::WIRE_VERSION;
-use platform_core::{BadMessage, Core, Step, step_json};
+use std::collections::BTreeMap;
+
+use contract::Body;
+use contract::account::{ProfileEntered, ProfileList, SignedIn};
+use contract::core_msg::{
+    CoreConfig, CoreIn, CoreInTag, CoreOut, EffectBody, Event, EventBody, HttpClass, SessionState,
+    Target,
+};
+use contract::hello::Hello;
+use contract::screen::ScreenName;
+use contract::version::WireDate;
+use contract_proto::contract as p;
+use contract_proto::convert::ProtoWire as _;
+use contract_proto::prost::Message as _;
+use platform_core::proto::{in_to_bytes, out_from_bytes, step_proto};
+use platform_core::{BadMessage, Core, Step as _, Wire};
 use serde_json::{Value, json};
 
 const CONFIG: &str = r#"{"app":"a","class":"web","contract":"2026-11-05","form":"desktop",
   "mode":"local","os":"o","seed":"00112233445566778899aabbccddeeff","type":"core_config",
   "version":"1.0.0"}"#;
 
-fn input(mono_ms: u64, events: &Value) -> String {
-    json!({
-        "contract": WIRE_VERSION,
-        "type": "core_in",
-        "now_ms": 1_793_836_800_000_u64 + mono_ms,
-        "mono_ms": mono_ms,
-        "events": events,
-    })
-    .to_string()
-}
-
-fn step(core: &mut Core, mono_ms: u64, events: &Value) -> Value {
-    let text = step_json(core, &input(mono_ms, events)).unwrap();
-    serde_json::from_str(&text).unwrap()
+fn config_with_seed(seed: &str) -> CoreConfig {
+    serde_json::from_str(&CONFIG.replace("00112233445566778899aabbccddeeff", seed)).unwrap()
 }
 
 fn core() -> Core {
-    Core::open_json(CONFIG).unwrap()
+    let config: CoreConfig = serde_json::from_str(CONFIG).unwrap();
+    let bytes = config.encode_proto().unwrap();
+    Core::open_proto(&bytes).unwrap()
 }
 
-fn http_paths(out: &Value) -> Vec<String> {
-    out["effects"]
-        .as_array()
-        .unwrap()
+fn pb<T: platform_core::wire::Wired + serde::de::DeserializeOwned>(value: Value) -> Body {
+    let typed: T = serde_json::from_value(value).unwrap();
+    Wire::Proto.write(&typed).unwrap()
+}
+
+fn make_in(mono_ms: u64, events: Vec<Event>) -> CoreIn {
+    CoreIn {
+        contract: WireDate::current(),
+        tag: CoreInTag::default(),
+        now_ms: 1_793_836_800_000_u64 + mono_ms,
+        mono_ms,
+        events,
+    }
+}
+
+fn step(core: &mut Core, mono_ms: u64, events: Vec<Event>) -> CoreOut {
+    let bytes = make_in(mono_ms, events).encode_proto().unwrap();
+    let out = step_proto(core, &bytes).unwrap();
+    CoreOut::decode_proto(&out).unwrap()
+}
+
+fn ev(value: Value) -> Event {
+    serde_json::from_value(value).unwrap()
+}
+
+fn http_done(id: &str, status: u32, body: Option<Body>) -> Event {
+    Event {
+        id: Some(id.to_string()),
+        body: EventBody::HttpDone {
+            status,
+            headers: BTreeMap::new(),
+            body,
+        },
+    }
+}
+
+fn secret_done(id: &str, value: Option<Body>) -> Event {
+    Event {
+        id: Some(id.to_string()),
+        body: EventBody::SecretDone { value },
+    }
+}
+
+fn http_paths(out: &CoreOut) -> Vec<String> {
+    out.effects
         .iter()
-        .filter(|effect| effect["kind"] == "http")
-        .map(|effect| effect["path"].as_str().unwrap().to_string())
+        .filter_map(|effect| match &effect.body {
+            EffectBody::Http { path, .. } => Some(path.clone()),
+            _ => None,
+        })
         .collect()
 }
 
-fn secret_names(out: &Value) -> Vec<String> {
-    out["effects"]
-        .as_array()
-        .unwrap()
+fn secret_names(out: &CoreOut) -> Vec<String> {
+    out.effects
         .iter()
-        .filter(|effect| effect["kind"] == "secret")
-        .map(|effect| effect["name"].as_str().unwrap().to_string())
+        .filter_map(|effect| match &effect.body {
+            EffectBody::Secret { name, .. } => Some(name.clone()),
+            _ => None,
+        })
         .collect()
 }
 
-fn effect_id(out: &Value, path: &str) -> String {
-    out["effects"]
-        .as_array()
-        .unwrap()
+fn effect_id(out: &CoreOut, path: &str) -> String {
+    out.effects
         .iter()
-        .find(|effect| effect["kind"] == "http" && effect["path"] == path)
-        .map_or_else(
-            || panic!("no request for {path} in {out}"),
-            |effect| effect["id"].as_str().unwrap().to_string(),
-        )
+        .find_map(|effect| match &effect.body {
+            EffectBody::Http { path: p, .. } if p == path => Some(effect.id.clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no request for {path} in {out:?}"))
 }
 
-fn tokens(expires_in: u32) -> String {
-    json!({
+fn tokens(expires_in: u32) -> Body {
+    pb::<SignedIn>(json!({
         "user_id": "u1",
         "email": "a@b.example",
         "access_token": "at",
         "refresh_token": "rt",
         "expires_in": expires_in,
-    })
-    .to_string()
+    }))
 }
 
 fn profile(id: &str) -> Value {
@@ -77,22 +121,24 @@ fn profile(id: &str) -> Value {
 
 /// A core that answered no kept session and then signed in, with a token of this life in
 /// seconds. The last step's output comes back with it.
-fn member(expires_in: u32) -> (Core, Value) {
+fn member(expires_in: u32) -> (Core, CoreOut) {
     let mut core = core();
-    let first = step(&mut core, 0, &json!([]));
-    let kept = first["effects"][1]["id"].clone();
-    step(&mut core, 1, &json!([{"id": kept, "type": "secret_done"}]));
+    let first = step(&mut core, 0, Vec::new());
+    let kept = first.effects[1].id.clone();
+    step(&mut core, 1, vec![secret_done(&kept, None)]);
     let out = step(
         &mut core,
         2,
-        &json!([{"id": "s1", "type": "action",
-                 "action": {"action": "sign_in", "email": "a@b.example", "password": "x"}}]),
+        vec![ev(json!({
+            "id": "s1", "type": "action",
+            "action": {"action": "sign_in", "email": "a@b.example", "password": "x"}
+        }))],
     );
     let sign_in = effect_id(&out, "/v1/auth/password");
     let out = step(
         &mut core,
         3,
-        &json!([{"id": sign_in, "type": "http_done", "status": 200, "body": tokens(expires_in)}]),
+        vec![http_done(&sign_in, 200, Some(tokens(expires_in)))],
     );
     (core, out)
 }
@@ -100,91 +146,126 @@ fn member(expires_in: u32) -> (Core, Value) {
 #[test]
 fn a_seed_must_be_at_least_32_hex_digits() {
     for bad in ["", "00ff", "zz112233445566778899aabbccddeeff"] {
-        let text = CONFIG.replace("00112233445566778899aabbccddeeff", bad);
-        assert_eq!(Core::open_json(&text).err(), Some(BadMessage), "{bad}");
+        assert_eq!(Core::open(config_with_seed(bad)).err(), Some(BadMessage), "{bad}");
     }
-    assert_eq!(Core::open_json("{}").err(), Some(BadMessage));
+    assert_eq!(Core::open_proto(b"").err(), Some(BadMessage));
+    assert_eq!(Core::open_proto(b"{}").err(), Some(BadMessage));
 }
 
 #[test]
 fn the_first_step_asks_for_the_kept_secrets_and_hello_and_shows_a_wait() {
-    let out = step(&mut core(), 0, &json!([]));
-    let kinds: Vec<&str> = out["effects"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|effect| effect["kind"].as_str().unwrap())
-        .collect();
-    assert_eq!(kinds, ["secret", "secret", "http", "open"]);
-    assert_eq!(out["effects"][0]["name"], "device");
-    assert_eq!(out["effects"][1]["name"], "session");
-    assert_eq!(out["effects"][2]["path"], "/v1/hello");
-    assert_eq!(out["effects"][2]["class"], "cacheable");
-    assert_eq!(out["view"]["route"]["target"], "wait");
-    assert_eq!(out["view"].get("session"), None);
+    let out = step(&mut core(), 0, Vec::new());
+    assert_eq!(out.effects.len(), 4);
+    assert!(matches!(
+        &out.effects[0].body,
+        EffectBody::Secret { name, .. } if name == "device"
+    ));
+    assert!(matches!(
+        &out.effects[1].body,
+        EffectBody::Secret { name, .. } if name == "session.pb"
+    ));
+    assert!(matches!(
+        &out.effects[2].body,
+        EffectBody::Http { path, class: HttpClass::Cacheable, .. } if path == "/v1/hello"
+    ));
+    assert!(matches!(&out.effects[3].body, EffectBody::Open { .. }));
+    let view = out.view.as_ref().expect("view");
+    assert_eq!(
+        view.route.as_ref().map(|r| r.target),
+        Some(Target::Wait)
+    );
+    assert!(view.session.is_none());
 }
 
 #[test]
 fn a_message_that_does_not_read_is_refused_and_changes_nothing() {
     let mut core = core();
-    assert_eq!(step_json(&mut core, "not json"), Err(BadMessage));
-    assert_eq!(step_json(&mut core, "{}"), Err(BadMessage));
-    let out = step(&mut core, 0, &json!([]));
-    assert_eq!(out["effects"].as_array().unwrap().len(), 4);
+    assert_eq!(step_proto(&mut core, b"not protobuf"), Err(BadMessage));
+    assert_eq!(step_proto(&mut core, b""), Err(BadMessage));
+    let out = step(&mut core, 0, Vec::new());
+    assert_eq!(out.effects.len(), 4);
 }
 
 #[test]
 fn an_unknown_event_is_answered_unsupported_and_an_unknown_action_too() {
     let mut core = core();
-    step(&mut core, 0, &json!([]));
-    let out = step(
-        &mut core,
+    step(&mut core, 0, Vec::new());
+    // Unknown event body (field 90) and unknown action arm (field 90 inside Action).
+    let mut unknown_event = p::Event {
+        id: Some("x1".to_string()),
+        body: None,
+    }
+    .encode_to_vec();
+    unknown_event.extend_from_slice(&[0xd0, 0x05, 0x01]);
+
+    let unknown_action = p::Event {
+        id: Some("x2".to_string()),
+        body: Some(p::event::Body::Action(p::event::ActionEvent {
+            action: Some(p::Action { action: None }),
+        })),
+    }
+    .encode_to_vec();
+
+    let mut message = in_to_bytes(
+        contract::version::WIRE_VERSION,
+        1_793_836_800_001,
         1,
-        &json!([
-            {"id": "x1", "type": "from_a_later_contract", "extra": 1},
-            {"id": "x2", "type": "action", "action": {"action": "from_a_later_contract"}},
-        ]),
+        Vec::new(),
     );
-    assert_eq!(out["unsupported"], json!(["x1", "x2"]));
+    for ev_bytes in [&unknown_event, &unknown_action] {
+        message.push(0x22);
+        message.push(u8::try_from(ev_bytes.len()).unwrap());
+        message.extend_from_slice(ev_bytes);
+    }
+    let out = out_from_bytes(&step_proto(&mut core, &message).unwrap()).unwrap();
+    assert_eq!(out.unsupported, ["x1", "x2"]);
 }
 
 #[test]
 fn an_action_with_no_rule_yet_says_so_and_is_never_swallowed() {
     let mut core = core();
-    step(&mut core, 0, &json!([]));
+    step(&mut core, 0, Vec::new());
     let out = step(
         &mut core,
         1,
-        &json!([{"id": "x1", "type": "action", "action": {"action": "next_subtitle_file"}}]),
+        vec![ev(json!({
+            "id": "x1", "type": "action", "action": {"action": "next_subtitle_file"}
+        }))],
     );
-    assert_eq!(out["unsupported"], json!(["x1"]));
+    assert_eq!(out.unsupported, ["x1"]);
 }
 
 #[test]
 fn c5_a_cancelled_hello_or_secret_never_leaves_the_core_waiting() {
     let mut core = core();
-    let first = step(&mut core, 0, &json!([]));
-    let session_id = first["effects"][1]["id"].clone();
-    let hello_id = first["effects"][2]["id"].clone();
+    let first = step(&mut core, 0, Vec::new());
+    let session_id = first.effects[1].id.clone();
+    let hello_id = first.effects[2].id.clone();
     let out = step(
         &mut core,
         1,
-        &json!([
-            {"id": session_id, "type": "cancelled"},
-            {"id": hello_id, "type": "cancelled"},
-        ]),
+        vec![
+            ev(json!({"id": session_id, "type": "cancelled"})),
+            ev(json!({"id": hello_id, "type": "cancelled"})),
+        ],
     );
-    assert_eq!(out["view"]["session"]["state"], "signed_out");
-    assert_eq!(out["next_wake_ms"], 2_001);
+    assert_eq!(
+        out.view
+            .as_ref()
+            .and_then(|v| v.session.as_ref())
+            .map(|s| s.state),
+        Some(SessionState::SignedOut)
+    );
+    assert_eq!(out.next_wake_ms, Some(2_001));
 }
 
 #[test]
 fn a_timer_fired_is_a_plain_wake_and_the_core_arms_no_timer_of_its_own() {
     let mut core = core();
-    step(&mut core, 0, &json!([]));
-    let out = step(&mut core, 1, &json!([{"id": "e99", "type": "timer_fired"}]));
-    assert_eq!(out.get("unsupported"), None);
-    assert_eq!(out["effects"], json!([]));
+    step(&mut core, 0, Vec::new());
+    let out = step(&mut core, 1, vec![ev(json!({"id": "e99", "type": "timer_fired"}))]);
+    assert!(out.unsupported.is_empty());
+    assert!(out.effects.is_empty());
 }
 
 #[test]
@@ -192,10 +273,13 @@ fn effect_ids_never_repeat_and_only_the_core_side_prefix_is_used() {
     let mut core = core();
     let mut ids = Vec::new();
     for mono_ms in 0..3 {
-        let events = json!([{"type": "address", "address": "/nowhere"}]);
-        let out = step(&mut core, mono_ms, &events);
-        for effect in out["effects"].as_array().unwrap() {
-            ids.push(effect["id"].as_str().unwrap().to_string());
+        let out = step(
+            &mut core,
+            mono_ms,
+            vec![ev(json!({"type": "address", "address": "/nowhere"}))],
+        );
+        for effect in &out.effects {
+            ids.push(effect.id.clone());
         }
     }
     let count = ids.len();
@@ -208,68 +292,72 @@ fn effect_ids_never_repeat_and_only_the_core_side_prefix_is_used() {
 #[test]
 fn step_takes_typed_messages_for_a_host_written_in_rust() {
     let mut core = core();
-    let typed = serde_json::from_str(&input(0, &json!([]))).unwrap();
-    let out = core.step(typed);
+    let out = core.step(make_in(0, Vec::new()));
     assert_eq!(out.effects.len(), 4);
 }
 
 #[test]
 fn c111_a_request_tells_the_host_a_60_s_deadline() {
-    let out = step(&mut core(), 0, &json!([]));
-    assert_eq!(out["effects"][2]["path"], "/v1/hello");
-    assert_eq!(out["effects"][2]["deadline_ms"], 60_000);
+    let out = step(&mut core(), 0, Vec::new());
+    assert!(matches!(
+        &out.effects[2].body,
+        EffectBody::Http { path, deadline_ms: 60_000, .. } if path == "/v1/hello"
+    ));
 }
 
 #[test]
 fn c42_a_prepared_request_may_name_only_the_servers_own_routes() {
     let mut core = core();
-    step(&mut core, 0, &json!([]));
+    step(&mut core, 0, Vec::new());
     let out = step(
         &mut core,
         1,
-        &json!([
-            {"id": "r1", "type": "action",
-             "action": {"action": "request", "method": "GET", "path": "/v2/changes"}},
-            {"id": "r2", "type": "action",
-             "action": {"action": "request", "method": "GET",
-                        "path": "http://host.example/v1/changes"}},
-        ]),
+        vec![
+            ev(json!({
+                "id": "r1", "type": "action",
+                "action": {"action": "request", "method": "GET", "path": "/v2/changes"}
+            })),
+            ev(json!({
+                "id": "r2", "type": "action",
+                "action": {"action": "request", "method": "GET", "path": "http://host.example/v1/changes"}
+            })),
+        ],
     );
     assert!(
         http_paths(&out).is_empty(),
-        "a path outside /v1/ never goes out: {out}"
+        "a path outside /v1/ never goes out: {out:?}"
     );
     let out = step(
         &mut core,
         2,
-        &json!([{"id": "r3", "type": "action",
-                 "action": {"action": "request", "method": "GET", "path": "/v1/changes"}}]),
+        vec![ev(json!({
+            "id": "r3", "type": "action",
+            "action": {"action": "request", "method": "GET", "path": "/v1/changes"}
+        }))],
     );
     assert_eq!(http_paths(&out), ["/v1/changes"]);
-    assert_eq!(out["effects"][0]["id"], "r3");
+    assert_eq!(out.effects[0].id, "r3");
 }
 
 /// A screen waits on the id it sent, so a 401 must not change it.
 #[test]
 fn c7_a_prepared_request_refused_with_401_goes_out_again_under_its_own_id() {
     let (mut core, _) = member(3_600);
-    let approve = json!([{"id": "ask-1", "type": "action", "action": {
-        "action": "request", "method": "POST", "path": "/v1/auth/device/approve",
-        "body": r#"{"user_code":"BCDFGHJK"}"#,
-    }}]);
-    let out = step(&mut core, 4, &approve);
+    let approve = ev(json!({
+        "id": "ask-1", "type": "action", "action": {
+            "action": "request", "method": "POST", "path": "/v1/auth/device/approve",
+            "body": r#"{"user_code":"BCDFGHJK"}"#,
+        }
+    }));
+    let out = step(&mut core, 4, vec![approve]);
     assert_eq!(effect_id(&out, "/v1/auth/device/approve"), "ask-1");
-    let out = step(
-        &mut core,
-        5,
-        &json!([{"id": "ask-1", "type": "http_done", "status": 401}]),
-    );
+    let out = step(&mut core, 5, vec![http_done("ask-1", 401, None)]);
     assert_eq!(http_paths(&out), ["/v1/auth/refresh"]);
     let refresh = effect_id(&out, "/v1/auth/refresh");
     let out = step(
         &mut core,
         6,
-        &json!([{"id": refresh, "type": "http_done", "status": 200, "body": tokens(3_600)}]),
+        vec![http_done(&refresh, 200, Some(tokens(3_600)))],
     );
     assert_eq!(effect_id(&out, "/v1/auth/device/approve"), "ask-1");
 }
@@ -280,11 +368,11 @@ fn c5_c71_a_cancelled_refresh_is_answered_so_the_request_waiting_on_it_goes_out(
     let (mut core, out) = member(60);
     assert_eq!(http_paths(&out), ["/v1/auth/refresh"]);
     let refresh = effect_id(&out, "/v1/auth/refresh");
-    let out = step(&mut core, 4, &json!([{"id": refresh, "type": "cancelled"}]));
+    let out = step(&mut core, 4, vec![ev(json!({"id": refresh, "type": "cancelled"}))]);
     assert_eq!(
         http_paths(&out),
         ["/v1/profiles"],
-        "a dropped refresh counts as no answer, so nothing waits for ever: {out}"
+        "a dropped refresh counts as no answer, so nothing waits for ever: {out:?}"
     );
 }
 
@@ -298,11 +386,11 @@ fn a_refresh_with_a_lost_answer_is_tried_again_inside_the_servers_reuse_window()
         let out = step(
             &mut core,
             clock,
-            &json!([{"id": refresh, "type": "cancelled"}]),
+            vec![ev(json!({"id": refresh, "type": "cancelled"}))],
         );
-        assert_eq!(out["next_wake_ms"], clock + wait, "{out}");
+        assert_eq!(out.next_wake_ms, Some(clock + wait), "{out:?}");
         clock += wait;
-        let out = step(&mut core, clock, &json!([]));
+        let out = step(&mut core, clock, Vec::new());
         refresh = effect_id(&out, "/v1/auth/refresh");
     }
     assert!(
@@ -315,59 +403,66 @@ fn a_refresh_with_a_lost_answer_is_tried_again_inside_the_servers_reuse_window()
 fn c9_c103_after_sign_out_no_one_is_asked_who_is_watching() {
     let (mut core, out) = member(3_600);
     let list = effect_id(&out, "/v1/profiles");
-    let profiles = json!({"profiles": [profile("p1"), profile("p2")]}).to_string();
-    step(
-        &mut core,
-        4,
-        &json!([{"id": list, "type": "http_done", "status": 200, "body": profiles}]),
-    );
+    let profiles = pb::<ProfileList>(json!({"profiles": [profile("p1"), profile("p2")]}));
+    step(&mut core, 4, vec![http_done(&list, 200, Some(profiles))]);
     let out = step(
         &mut core,
         5,
-        &json!([{"id": "a1", "type": "action",
-                 "action": {"action": "enter_profile", "profile": "p1"}}]),
+        vec![ev(json!({
+            "id": "a1", "type": "action",
+            "action": {"action": "enter_profile", "profile": "p1"}
+        }))],
     );
     let enter = effect_id(&out, "/v1/profiles/p1/enter");
-    let entered = json!({"profile": profile("p1"), "home": "home"}).to_string();
-    step(
-        &mut core,
-        6,
-        &json!([{"id": enter, "type": "http_done", "status": 200, "body": entered}]),
-    );
+    let entered = pb::<ProfileEntered>(json!({"profile": profile("p1"), "home": "home"}));
+    step(&mut core, 6, vec![http_done(&enter, 200, Some(entered))]);
     step(
         &mut core,
         7,
-        &json!([{"id": "a2", "type": "action",
-                 "action": {"action": "sign_out", "everywhere": false}}]),
+        vec![ev(json!({
+            "id": "a2", "type": "action",
+            "action": {"action": "sign_out", "everywhere": false}
+        }))],
     );
     // 41 minutes away is past a desktop's limit, but the account went with the session
-    let back = step(&mut core, 7 + 41 * 60_000, &json!([{"type": "activity"}]));
-    assert_eq!(
-        back["view"]["gate"],
-        Value::Null,
-        "signed out, there is no profile to ask about: {back}"
+    let back = step(
+        &mut core,
+        7 + 41 * 60_000,
+        vec![ev(json!({"type": "activity"}))],
+    );
+    assert!(
+        back.view.as_ref().and_then(|v| v.gate.as_ref()).is_none(),
+        "signed out, there is no profile to ask about: {back:?}"
     );
 }
 
 #[test]
 fn the_sign_in_address_holds_when_hello_arrives_after_it() {
     let mut core = core();
-    let first = step(&mut core, 0, &json!([]));
+    let first = step(&mut core, 0, Vec::new());
     let hello = effect_id(&first, "/v1/hello");
-    let kept = first["effects"][1]["id"].clone();
-    step(&mut core, 1, &json!([{"id": kept, "type": "secret_done"}]));
+    let kept = first.effects[1].id.clone();
+    step(&mut core, 1, vec![secret_done(&kept, None)]);
     let out = step(
         &mut core,
         2,
-        &json!([{"type": "address", "address": "/login"}]),
+        vec![ev(json!({"type": "address", "address": "/login"}))],
     );
-    assert_eq!(out["view"]["route"]["target"], "sign_in", "{out}");
+    assert_eq!(
+        out.view.as_ref().and_then(|v| v.route.as_ref()).map(|r| r.target),
+        Some(Target::SignIn),
+        "{out:?}"
+    );
     let out = step(
         &mut core,
         3,
-        &json!([{"id": hello, "type": "http_failed", "reason": "offline"}]),
+        vec![ev(json!({"id": hello, "type": "http_failed", "reason": "offline"}))],
     );
-    assert_ne!(out["view"]["route"]["target"], "start", "{out}");
+    assert_ne!(
+        out.view.as_ref().and_then(|v| v.route.as_ref()).map(|r| r.target),
+        Some(Target::Start),
+        "{out:?}"
+    );
 }
 
 #[test]
@@ -376,141 +471,158 @@ fn search_opens_with_no_page_to_read_so_it_never_lands_on_not_found() {
     let out = step(
         &mut core,
         4,
-        &json!([{"id": "a1", "type": "action",
-                 "action": {"action": "enter_profile", "profile": "p1"}}]),
+        vec![ev(json!({
+            "id": "a1", "type": "action",
+            "action": {"action": "enter_profile", "profile": "p1"}
+        }))],
     );
     let enter = effect_id(&out, "/v1/profiles/p1/enter");
-    let entered = json!({"profile": profile("p1"), "home": "home"}).to_string();
-    step(
-        &mut core,
-        5,
-        &json!([{"id": enter, "type": "http_done", "status": 200, "body": entered}]),
-    );
+    let entered = pb::<ProfileEntered>(json!({"profile": profile("p1"), "home": "home"}));
+    step(&mut core, 5, vec![http_done(&enter, 200, Some(entered))]);
     let out = step(
         &mut core,
         6,
-        &json!([{"type": "address", "address": "/search"}]),
+        vec![ev(json!({"type": "address", "address": "/search"}))],
     );
-    assert_eq!(out["view"]["route"]["screen"], "search", "{out}");
+    assert_eq!(
+        out.view.as_ref().and_then(|v| v.route.as_ref()).and_then(|r| r.screen),
+        Some(ScreenName::Search),
+        "{out:?}"
+    );
     assert!(
         !http_paths(&out)
             .iter()
             .any(|path| path.starts_with("/v1/screens/")),
-        "{out}"
+        "{out:?}"
     );
 }
 
 #[test]
 fn p35_a_title_waiting_in_the_address_survives_the_profile_pick() {
     let (mut core, out) = member(3_600);
-    assert_eq!(out["view"]["route"]["target"], "profiles");
+    assert_eq!(
+        out.view.as_ref().and_then(|v| v.route.as_ref()).map(|r| r.target),
+        Some(Target::Profiles)
+    );
     step(
         &mut core,
         4,
-        &json!([{"type": "address", "address": "/browse?title=tv:9"}]),
+        vec![ev(json!({"type": "address", "address": "/browse?title=tv:9"}))],
     );
     let out = step(
         &mut core,
         5,
-        &json!([{"id": "a1", "type": "action",
-                 "action": {"action": "enter_profile", "profile": "p1"}}]),
+        vec![ev(json!({
+            "id": "a1", "type": "action",
+            "action": {"action": "enter_profile", "profile": "p1"}
+        }))],
     );
     let enter = effect_id(&out, "/v1/profiles/p1/enter");
-    let entered = json!({"profile": profile("p1"), "home": "home"}).to_string();
-    let out = step(
-        &mut core,
-        6,
-        &json!([{"id": enter, "type": "http_done", "status": 200, "body": entered}]),
+    let entered = pb::<ProfileEntered>(json!({"profile": profile("p1"), "home": "home"}));
+    let out = step(&mut core, 6, vec![http_done(&enter, 200, Some(entered))]);
+    let route = out.view.as_ref().unwrap().route.as_ref().unwrap();
+    assert_eq!(route.target, Target::Home);
+    assert_eq!(
+        route.title.as_ref().map(ToString::to_string).as_deref(),
+        Some("tv:9"),
+        "{out:?}"
     );
-    assert_eq!(out["view"]["route"]["target"], "home");
-    assert_eq!(out["view"]["route"]["title"], "tv:9", "{out}");
 }
 
 #[test]
 fn c131_an_address_waits_while_the_kept_session_is_unknown_even_with_hello_in_hand() {
-    let hello = include_str!("../../contract/fixtures/2026-11-05/valid/Hello.basic.json");
+    let hello: Hello = serde_json::from_str(include_str!(
+        "../../contract/fixtures/2026-11-05/valid/Hello.basic.json"
+    ))
+    .unwrap();
+    let hello_body = Wire::Proto.write(&hello).unwrap();
     let mut core = core();
-    let first = step(&mut core, 0, &json!([]));
-    let hello_id = first["effects"][2]["id"].clone();
-    let session_id = first["effects"][1]["id"].clone();
+    let first = step(&mut core, 0, Vec::new());
+    let hello_id = first.effects[2].id.clone();
+    let session_id = first.effects[1].id.clone();
     // a host answers hello first and the secret later
     let out = step(
         &mut core,
         1,
-        &json!([
-            {"id": hello_id, "type": "http_done", "status": 200, "body": hello},
-            {"type": "address", "address": "/browse/my-list"},
-        ]),
+        vec![
+            http_done(&hello_id, 200, Some(hello_body)),
+            ev(json!({"type": "address", "address": "/browse/my-list"})),
+        ],
     );
-    assert_eq!(out["view"]["route"], Value::Null, "{out}");
-    let out = step(
-        &mut core,
-        2,
-        &json!([{"id": session_id, "type": "secret_done"}]),
+    assert!(
+        out.view.as_ref().and_then(|v| v.route.as_ref()).is_none(),
+        "{out:?}"
     );
-    assert_eq!(out["view"]["route"]["target"], "sign_in");
-    assert_eq!(out["view"]["route"]["next"], "/browse/my-list");
+    let out = step(&mut core, 2, vec![secret_done(&session_id, None)]);
+    let route = out.view.as_ref().unwrap().route.as_ref().unwrap();
+    assert_eq!(route.target, Target::SignIn);
+    assert_eq!(route.next.as_deref(), Some("/browse/my-list"));
 }
 
 #[test]
 fn h1_h106_c132_a_host_that_cannot_keep_a_secret_is_not_asked_again() {
     let mut core = core();
-    let first = step(&mut core, 0, &json!([]));
-    assert_eq!(first["effects"][0]["name"], "device");
-    let device = first["effects"][0]["id"].clone();
-    let out = step(
-        &mut core,
-        1,
-        &json!([{"id": device, "type": "unsupported"}]),
-    );
+    let first = step(&mut core, 0, Vec::new());
+    assert!(matches!(
+        &first.effects[0].body,
+        EffectBody::Secret { name, .. } if name == "device"
+    ));
+    let device = first.effects[0].id.clone();
+    let out = step(&mut core, 1, vec![ev(json!({"id": device, "type": "unsupported"}))]);
     assert!(
         secret_names(&out).is_empty(),
-        "a host with no secret store is asked once, not for ever: {out}"
+        "a host with no secret store is asked once, not for ever: {out:?}"
     );
     // the kept session answer cannot be written back either, and nothing waits on it
     let out = step(
         &mut core,
         2,
-        &json!([{"id": "s9", "type": "action",
-                 "action": {"action": "sign_in", "email": "a@b.example", "password": "x"}}]),
+        vec![ev(json!({
+            "id": "s9", "type": "action",
+            "action": {"action": "sign_in", "email": "a@b.example", "password": "x"}
+        }))],
     );
     let sign_in = effect_id(&out, "/v1/auth/password");
     let out = step(
         &mut core,
         3,
-        &json!([{"id": sign_in, "type": "http_done", "status": 200, "body": tokens(3_600)}]),
+        vec![http_done(&sign_in, 200, Some(tokens(3_600)))],
     );
-    assert!(secret_names(&out).is_empty(), "{out}");
-    assert_eq!(out["view"]["session"]["state"], "signed_in");
+    assert!(secret_names(&out).is_empty(), "{out:?}");
+    assert_eq!(
+        out.view.as_ref().and_then(|v| v.session.as_ref()).map(|s| s.state),
+        Some(SessionState::SignedIn)
+    );
 }
 
 #[test]
 fn c117_h53_a_command_needs_a_profile_in_use() {
-    let press = json!({"id": "c1", "type": "action",
-                       "action": {"action": "command",
-                                  "command": {"command": "list", "title": "movie:7",
-                                              "in_list": true}}});
+    let press = json!({
+        "id": "c1", "type": "action",
+        "action": {
+            "action": "command",
+            "command": {"command": "list", "title": "movie:7", "in_list": true}
+        }
+    });
     let (mut core, _) = member(3_600);
-    let out = step(&mut core, 4, &json!([press]));
+    let out = step(&mut core, 4, vec![ev(press.clone())]);
     assert!(
         http_paths(&out).is_empty(),
-        "an op belongs to a profile, and none is in use: {out}"
+        "an op belongs to a profile, and none is in use: {out:?}"
     );
     let out = step(
         &mut core,
         5,
-        &json!([{"id": "a1", "type": "action",
-                 "action": {"action": "enter_profile", "profile": "p1"}}]),
+        vec![ev(json!({
+            "id": "a1", "type": "action",
+            "action": {"action": "enter_profile", "profile": "p1"}
+        }))],
     );
     let enter = effect_id(&out, "/v1/profiles/p1/enter");
-    let entered = json!({"profile": profile("p1"), "home": "home"}).to_string();
-    step(
-        &mut core,
-        6,
-        &json!([{"id": enter, "type": "http_done", "status": 200, "body": entered}]),
-    );
+    let entered = pb::<ProfileEntered>(json!({"profile": profile("p1"), "home": "home"}));
+    step(&mut core, 6, vec![http_done(&enter, 200, Some(entered))]);
     // with a profile in use the same press goes out
-    let out = step(&mut core, 7, &json!([press]));
+    let out = step(&mut core, 7, vec![ev(press)]);
     assert_eq!(http_paths(&out), ["/v1/commands"]);
 }
 
@@ -518,34 +630,31 @@ fn c117_h53_a_command_needs_a_profile_in_use() {
 fn c74_c130_the_last_activity_is_written_at_most_every_30_s() {
     let (mut core, _) = member(3_600);
     // the first activity past 30 s writes the session, so time away survives a restart
-    let out = step(&mut core, 40_000, &json!([{"type": "activity"}]));
-    assert_eq!(secret_names(&out), ["session"], "{out}");
+    let out = step(&mut core, 40_000, vec![ev(json!({"type": "activity"}))]);
+    assert_eq!(secret_names(&out), ["session.pb"], "{out:?}");
     // 10 s later nothing is written
-    let out = step(&mut core, 50_000, &json!([{"type": "activity"}]));
+    let out = step(&mut core, 50_000, vec![ev(json!({"type": "activity"}))]);
     assert!(
         secret_names(&out).is_empty(),
-        "a write for every event would wear out the store: {out}"
+        "a write for every event would wear out the store: {out:?}"
     );
 }
 
 #[test]
 fn c108_c131_a_hello_with_no_ttl_is_not_read_again_at_once() {
     let text = include_str!("../../contract/fixtures/2026-11-05/valid/Hello.basic.json");
-    let mut hello: Value = serde_json::from_str(text).unwrap();
-    hello["ttl_s"] = json!(0);
+    let mut hello: Hello = serde_json::from_str(text).unwrap();
+    hello.ttl_s = 0;
+    let hello_body = Wire::Proto.write(&hello).unwrap();
     let mut core = core();
-    let first = step(&mut core, 0, &json!([]));
+    let first = step(&mut core, 0, Vec::new());
     let id = effect_id(&first, "/v1/hello");
-    let out = step(
-        &mut core,
-        1,
-        &json!([{"id": id, "type": "http_done", "status": 200, "body": hello.to_string()}]),
-    );
-    assert!(http_paths(&out).is_empty(), "{out}");
-    assert_eq!(out.get("next_wake_ms"), None, "nothing is armed: {out}");
-    let out = step(&mut core, 2, &json!([]));
+    let out = step(&mut core, 1, vec![http_done(&id, 200, Some(hello_body))]);
+    assert!(http_paths(&out).is_empty(), "{out:?}");
+    assert_eq!(out.next_wake_ms, None, "nothing is armed: {out:?}");
+    let out = step(&mut core, 2, Vec::new());
     assert!(
         http_paths(&out).is_empty(),
-        "a ttl of 0 is no reason to ask again at once: {out}"
+        "a ttl of 0 is no reason to ask again at once: {out:?}"
     );
 }

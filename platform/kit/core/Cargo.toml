@@ -11,6 +11,7 @@ path = "src/lib.rs"
 [dependencies]
 bridge-c = { path = "../../bridges/c" }
 contract = { path = "../../contract" }
+contract-proto = { path = "../../contract-proto", features = ["convert"] }
 core-rules = { path = "../../core", package = "core" }
 offline = { path = "../../offline" }
 serde.workspace = true

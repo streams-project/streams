@@ -12,7 +12,7 @@
    "want": {
     "secrets": [
      "device",
-     "session"
+     "session.pb"
     ],
     "view": {
      "route": {

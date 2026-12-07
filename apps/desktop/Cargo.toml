@@ -14,7 +14,7 @@ path = "src/lib.rs"
 [dependencies]
 contract.workspace = true
 # `proto`: this host speaks protobuf to its server through the core (decision 82, D4).
-core-rules = { path = "../../platform/core", package = "core", features = ["proto"] }
+core-rules = { path = "../../platform/core", package = "core" }
 offline = { path = "../../platform/offline" }
 rand.workspace = true
 # The workspace client and the workspace runtime, as `launcher`, `finder/service`, `net-guard` and
@@ -27,3 +27,6 @@ reqwest.workspace = true
 # repository spells it out for the same reason.
 serde_json = { version = "1", features = ["std"] }
 tokio.workspace = true
+
+[dev-dependencies]
+serde.workspace = true

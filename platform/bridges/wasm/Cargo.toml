@@ -13,9 +13,6 @@ crate-type = ["cdylib", "rlib"]
 default = ["layer"]
 # Leave this out on a device with no storage. The core works alone.
 layer = ["dep:offline"]
-# `core_open_proto`: handles that carry contract.v1 protobuf (Step 5 P2a). Off until a wasm host
-# switches: carrying both codecs would push the served module over its ceiling.
-proto = ["core-rules/proto"]
 
 [dependencies]
 core-rules = { path = "../../core", package = "core" }
