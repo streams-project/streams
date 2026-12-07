@@ -28,7 +28,7 @@ export interface Call {
   method: string;
   url: string;
   headers: Record<string, string>;
-  body?: string;
+  body?: ArrayBuffer;
   deadlineMs: number;
 }
 
@@ -40,7 +40,7 @@ export interface Call {
 export interface Reply {
   kind: 'reply';
   status: number;
-  text: string;
+  body: ArrayBuffer;
   etag?: string;
 }
 
@@ -66,21 +66,21 @@ export interface Network {
 
 /** What the core keeps between runs. */
 export interface Secrets {
-  get(name: string): string | null;
+  get(name: string): ArrayBuffer | null;
 
   /**
    * False when the store refused the write. The caller must say so rather than pretend: a session
    * token that was never written signs the viewer out at the next launch with no signal.
    */
-  put(name: string, value: string): boolean;
+  put(name: string, value: ArrayBuffer): boolean;
 
   drop(name: string): void;
 }
 
 /** What the core's offline layer keeps between runs: waiting commands and kept pages. */
 export interface Store {
-  get(key: string): string | null;
-  put(key: string, value: string): void;
+  get(key: string): ArrayBuffer | null;
+  put(key: string, value: ArrayBuffer): void;
   delete(key: string): void;
   keys(prefix: string): string[];
 }
@@ -354,9 +354,9 @@ export interface Shell {
   swap(address: string): void;
   back(): void;
   act(action: Action): void;
-  ask(path: string, reply: (status: number, text: string) => void): void;
+  ask(path: string, reply: (status: number, body: ArrayBuffer) => void): void;
   /** A change the viewer made. The core adds what the route needs. */
-  send(method: string, path: string, body: string, reply: (status: number, text: string) => void): void;
+  send(method: string, path: string, body: ArrayBuffer, reply: (status: number, body: ArrayBuffer) => void): void;
   /** A saved profile, so every screen shows the change. */
   keep(profile: Profile): void;
   /** Replace the kept profile list after adding or deleting a profile. */

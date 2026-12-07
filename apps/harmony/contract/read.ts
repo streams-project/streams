@@ -1,22 +1,17 @@
-// Reading a server's answer into the type it is.
+// Reading a server's protobuf answer into the type it is (and encoding screen request bodies).
 //
-// A `.ts` file for the reason `effects.ts` gives at length: ArkTS bans `any`
-// (`arkts-no-any-unknown`, 10605008) and `JSON.parse` is typed `any`, so the official ArkTS reading
-// is `let held: Record<string, Object> = JSON.parse(text)` followed by a cast per field -- which for
-// a nested `Screen` means walking the whole tree by hand. The rules are scoped to `.ets` files, so
-// the read happens here, once, in TypeScript, and the `.ets` side gets a typed object or null.
-//
-// Nothing here validates. The core has already decided whether a body is good; what this does is
-// refuse to throw on one that is not JSON, because a screen that threw on a malformed body would
-// take the app down over a proxy's error page.
+// A `.ts` file so ArkTS `.ets` files receive ordinary typed objects without touching raw bytes or
+// dynamic deserialization. Driven by `wire.ts` (generated tables from `contract.descriptor.binpb`).
+// Refuses malformed bodies by returning `null` rather than throwing into a screen.
 import {
   Hello, More, Nav, NotificationCount, Notifications, ProfileGate, Screen, Season, Strings,
   TitleDetail,
 } from './contract';
+import { decode, encode } from './wire';
 
-function read<T>(text: string): T | null {
+function read<T>(msgName: string, body: ArrayBuffer): T | null {
   try {
-    return JSON.parse(text) as T;
+    return decode<T>(msgName, body);
   } catch {
     return null;
   }
@@ -27,43 +22,48 @@ export function good(status: number): boolean {
   return status >= 200 && status <= 299;
 }
 
-export function readScreen(text: string): Screen | null {
-  return read<Screen>(text);
+export function readScreen(body: ArrayBuffer): Screen | null {
+  return read<Screen>('contract.v1.Screen', body);
 }
 
-export function readMore(text: string): More | null {
-  return read<More>(text);
+export function readMore(body: ArrayBuffer): More | null {
+  return read<More>('contract.v1.More', body);
 }
 
-export function readNav(text: string): Nav | null {
-  return read<Nav>(text);
+export function readNav(body: ArrayBuffer): Nav | null {
+  return read<Nav>('contract.v1.Nav', body);
 }
 
-export function readTitle(text: string): TitleDetail | null {
-  return read<TitleDetail>(text);
+export function readTitle(body: ArrayBuffer): TitleDetail | null {
+  return read<TitleDetail>('contract.v1.TitleDetail', body);
 }
 
-export function readSeason(text: string): Season | null {
-  return read<Season>(text);
+export function readSeason(body: ArrayBuffer): Season | null {
+  return read<Season>('contract.v1.Season', body);
 }
 
-export function readStrings(text: string): Strings | null {
-  return read<Strings>(text);
+export function readStrings(body: ArrayBuffer): Strings | null {
+  return read<Strings>('contract.v1.Strings', body);
 }
 
-export function readNotificationCount(text: string): NotificationCount | null {
-  return read<NotificationCount>(text);
+export function readNotificationCount(body: ArrayBuffer): NotificationCount | null {
+  return read<NotificationCount>('contract.v1.NotificationCount', body);
 }
 
 /** `GET /v1/notifications`, a page of the feed with its cursor. */
-export function readNotifications(text: string): Notifications | null {
-  return read<Notifications>(text);
+export function readNotifications(body: ArrayBuffer): Notifications | null {
+  return read<Notifications>('contract.v1.Notifications', body);
 }
 
-export function readHello(text: string): Hello | null {
-  return read<Hello>(text);
+export function readHello(body: ArrayBuffer): Hello | null {
+  return read<Hello>('contract.v1.Hello', body);
 }
 
-export function readProfileGate(text: string): ProfileGate | null {
-  return read<ProfileGate>(text);
+export function readProfileGate(body: ArrayBuffer): ProfileGate | null {
+  return read<ProfileGate>('contract.v1.ProfileGate', body);
+}
+
+/** `POST /v1/notifications/read` request body as protobuf bytes. */
+export function encodeNotificationRead(upTo: string): ArrayBuffer {
+  return encode('contract.v1.NotificationRead', { up_to: upTo });
 }

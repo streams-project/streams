@@ -42,11 +42,11 @@ export class DetailStore {
     }
     this.waiting = setTimeout(() => {
       this.waiting = 0;
-      this.shell.ask('/v1/titles/' + title.replace(':', '/'), (status: number, text: string): void => {
+      this.shell.ask('/v1/titles/' + title.replace(':', '/'), (status: number, body: ArrayBuffer): void => {
         if (!good(status)) {
           return;
         }
-        const read = readTitle(text);
+        const read = readTitle(body);
         if (read !== null) {
           this.kept.set(title, read);
           arrived(read);

@@ -69,6 +69,12 @@ echo
 echo "== the touch door, sign-in, and route switch"
 python3 apps/harmony/surfaces/touch/test/door_test.py
 
+if command -v node >/dev/null 2>&1; then
+    echo
+    echo "== the Harmony protobuf wire codec against all 229 fixtures"
+    node apps/harmony/contract/test/wire_test.mjs
+fi
+
 echo
 echo "all four held. Nothing here ran HarmonyOS, DevEco, a compiler for ArkTS or a Huawei device,"
 echo "and no line of ArkTS in this folder has been compiled. See apps/harmony/README.md."

@@ -60,19 +60,35 @@ export class FileStore implements Store {
     return `${this.dir}/${encodeKey(key)}`;
   }
 
-  get(key: string): string | null {
+  get(key: string): ArrayBuffer | null {
     const path = this.pathOf(key);
+    let file: fileIo.File | null = null;
     try {
       if (!fileIo.accessSync(path)) {
         return null;
       }
-      return fileIo.readTextSync(path);
+      const stat = fileIo.statSync(path);
+      const size = stat.size;
+      if (size <= 0) {
+        return new ArrayBuffer(0);
+      }
+      const buf = new ArrayBuffer(size);
+      file = fileIo.openSync(path, fileIo.OpenMode.READ_ONLY);
+      const read = fileIo.readSync(file.fd, buf);
+      return read === size ? buf : buf.slice(0, read);
     } catch (_err) {
       return null;
+    } finally {
+      if (file !== null) {
+        try {
+          fileIo.closeSync(file);
+        } catch (_ignored) {
+        }
+      }
     }
   }
 
-  put(key: string, value: string): void {
+  put(key: string, value: ArrayBuffer): void {
     this.ensureDir();
     const path = this.pathOf(key);
     let file: fileIo.File | null = null;

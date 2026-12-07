@@ -66,11 +66,11 @@ export struct SearchScreen {
   aboutToAppear(): void {
     // What is offered before anything is typed: the first titles of Home, as the television's
     // search offers (`tv/search/Search.kt:79-83`).
-    this.shell.ask('/v1/screens/home', (status: number, text: string): void => {
+    this.shell.ask('/v1/screens/home', (status: number, body: ArrayBuffer): void => {
       if (!good(status)) {
         return;
       }
-      const read = readScreen(text);
+      const read = readScreen(body);
       if (read !== null) {
         this.offered = this.tilesOf(read, OFFERED);
       }
@@ -114,7 +114,7 @@ export struct SearchScreen {
     this.settling = setTimeout(() => {
       this.settling = 0;
       const query = encodeURIComponent(text.trim());
-      this.shell.ask('/v1/search?q=' + query, (status: number, body: string): void => {
+      this.shell.ask('/v1/search?q=' + query, (status: number, body: ArrayBuffer): void => {
         if (!good(status)) {
           return;
         }
