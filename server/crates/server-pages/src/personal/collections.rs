@@ -16,9 +16,7 @@ impl<'a> PageContext<'a> {
     /// titles) or a mood ("For Every Feeling"); the pick rotates every six hours and differs between profiles, events in season are favoured, and a page shows one
     /// or two of them. Each row carries what a banner needs: label, description, accent hue, target page and the lead titles' pictures.
     pub(crate) fn build_collection_rows(&self, taken: &HashSet<u32>, want: usize) -> Vec<Row> {
-        let slot = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs() / (6 * 3600)) as usize;
+        let slot = (self.now_ms / SLOT_MS) as usize;
         let seed = format!("{}|{}", self.session, slot);
         // two banners, a third now and then and a fourth rarely; fewer where the page asks for fewer
         let count = (2

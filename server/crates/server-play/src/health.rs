@@ -18,16 +18,20 @@ use contract::driver::ErrorClass;
 use contract::play::{PlayEvent, PlayEventName};
 use time::{Date, OffsetDateTime};
 
-/// The server's day. A client never gets to say which day its counts land on.
+/// The server's UTC day for a clock reading in milliseconds since 1970. A client never gets to
+/// say which day its counts land on.
 #[must_use]
-pub fn today() -> Date {
-    OffsetDateTime::now_utc().date()
+pub fn day_of(now_ms: u64) -> Date {
+    let secs = i64::try_from(now_ms / 1_000).unwrap_or(0);
+    OffsetDateTime::from_unix_timestamp(secs)
+        .unwrap_or(OffsetDateTime::UNIX_EPOCH)
+        .date()
 }
 
-/// The day this many days before today, for a read that wants the last few.
+/// The UTC day this many days before `now_ms`, for a read that wants the last few.
 #[must_use]
-pub fn days_back(days: u16) -> Date {
-    today().saturating_sub(time::Duration::days(i64::from(days)))
+pub fn days_back(now_ms: u64, days: u16) -> Date {
+    day_of(now_ms).saturating_sub(time::Duration::days(i64::from(days)))
 }
 
 /// The longest host this keeps. Longer than any real one, and the same limit the table carries.
@@ -623,5 +627,24 @@ mod tests {
         assert_eq!(good.rebuffers, 4);
         assert_eq!(good.ended_without_picture, 0);
         assert!(good.failures.is_empty());
+    }
+
+    #[test]
+    fn day_of_and_days_back_derive_utc_date_from_injected_clock() {
+        // 2026-12-07T12:34:56Z in milliseconds
+        let ts_ms = OffsetDateTime::new_utc(
+            Date::from_calendar_date(2026, time::Month::December, 7).expect("date"),
+            time::Time::from_hms(12, 34, 56).expect("time"),
+        )
+        .unix_timestamp() as u64
+            * 1_000;
+        assert_eq!(
+            day_of(ts_ms),
+            Date::from_calendar_date(2026, time::Month::December, 7).expect("date")
+        );
+        assert_eq!(
+            days_back(ts_ms, 2),
+            Date::from_calendar_date(2026, time::Month::December, 5).expect("date")
+        );
     }
 }
