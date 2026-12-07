@@ -130,23 +130,46 @@ export class Host implements Shell {
   private lastTouch: number = 0;
   private stepping: boolean = false;
 
+  private readonly network: Network;
+  private readonly secrets: Secrets;
+  private readonly store: Store;
+  readonly player: Player;
+  readonly reel: Reel;
+  // Carried, never called from here. The host performs no drawing and reads no picture; it holds
+  // this only so that a screen reaches it through the one object it already has, which is what
+  // `Host.kt` does with its own `pictures`. There is no default: a family that forgets to plug an
+  // adapter in fails to compile, which is where that mistake belongs.
+  readonly pictures: Pictures;
+  private readonly machine: Machine;
+  private readonly deviceClass: DeviceClass;
+  private readonly form: Form;
+  private readonly version: string;
+  private readonly server: string;
+
   constructor(
-    private readonly network: Network,
-    private readonly secrets: Secrets,
-    private readonly store: Store,
-    readonly player: Player,
-    readonly reel: Reel,
-    // Carried, never called from here. The host performs no drawing and reads no picture; it holds
-    // this only so that a screen reaches it through the one object it already has, which is what
-    // `Host.kt` does with its own `pictures`. There is no default: a family that forgets to plug an
-    // adapter in fails to compile, which is where that mistake belongs.
-    readonly pictures: Pictures,
-    private readonly machine: Machine,
-    private readonly deviceClass: DeviceClass,
-    private readonly form: Form,
-    private readonly version: string,
-    private readonly server: string,
+    network: Network,
+    secrets: Secrets,
+    store: Store,
+    player: Player,
+    reel: Reel,
+    pictures: Pictures,
+    machine: Machine,
+    deviceClass: DeviceClass,
+    form: Form,
+    version: string,
+    server: string,
   ) {
+    this.network = network;
+    this.secrets = secrets;
+    this.store = store;
+    this.player = player;
+    this.reel = reel;
+    this.pictures = pictures;
+    this.machine = machine;
+    this.deviceClass = deviceClass;
+    this.form = form;
+    this.version = version;
+    this.server = server;
     this.network.watch((online: boolean) => this.step([networkEvent(online)]));
     this.player.listen((generation: number, event: DriverEvent) => {
       // The four driver sourced fields of [Seen], written where Host.kt's init block writes them: a
@@ -560,12 +583,17 @@ export class Host implements Shell {
         this.read(effect.path, answer.text);
       }
       reply?.(answer.status, answer.text);
+      let headers: Record<string, string> | undefined = undefined;
+      if (answer.etag !== undefined) {
+        headers = {};
+        headers['etag'] = answer.etag;
+      }
       this.step([
         httpDoneEvent(
           effect.id,
           answer.status,
           !toScreen && answer.text.length > 0 ? answer.text : undefined,
-          answer.etag !== undefined ? { etag: answer.etag } : undefined,
+          headers,
         ),
       ]);
     });
