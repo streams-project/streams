@@ -25,13 +25,13 @@ import {
   Form,
   Profile,
 } from '../contract/contract';
-import { abi, close, open, step } from './NativeCore';
+import { abi, close, open_proto, step_proto } from './NativeCore';
 import { Answer, Call, Network, Pictures, Player, Reel, Secrets, Seen, Shell, Store } from '../ports/Ports';
 // The seam. Everything ArkTS refuses about the generated contract lives there, in TypeScript.
 import {
   EffectHttp, EffectSecret, EffectStore,
   actionEvent, activityEvent, addressEvent, asHttp, asPlayer, asSecret, asStore, asView,
-  coreConfigText, coreInText, driverEvent, httpDoneEvent, httpFailedEvent, networkEvent,
+  coreConfigBytes, coreInBytes, driverEvent, httpDoneEvent, httpFailedEvent, networkEvent,
   pauseAction, readCoreOut, requestAction, secretDoneEvent, storeDoneEvent, unsupportedEvent,
   visibilityEvent,
 } from '../contract/effects';
@@ -123,7 +123,7 @@ export class Host implements Shell {
   private matched: string | null = null;
   private queue: Event[] = [];
   private asks: number = 0;
-  private readonly waiting: Map<string, (status: number, text: string) => void> = new Map();
+  private readonly waiting: Map<string, (status: number, body: ArrayBuffer) => void> = new Map();
   private readonly trail: string[] = [];
   private here: string = '/';
   private wake: number = 0;
@@ -241,13 +241,13 @@ export class Host implements Shell {
     }
     this.queue = [];
     this.stepping = false;
-    const pending: ((status: number, text: string) => void)[] = [];
-    this.waiting.forEach((reply: (status: number, text: string) => void) => {
+    const pending: ((status: number, body: ArrayBuffer) => void)[] = [];
+    this.waiting.forEach((reply: (status: number, body: ArrayBuffer) => void) => {
       pending.push(reply);
     });
     this.waiting.clear();
     for (const reply of pending) {
-      reply(0, '');
+      reply(0, new ArrayBuffer(0));
     }
     this.waiting.clear();
     this.seen.notice = null;
@@ -261,7 +261,7 @@ export class Host implements Shell {
     if (abi() !== ABI_VERSION) {
       throw new Error('this core has another ABI');
     }
-    const config: string = coreConfigText(
+    const config: ArrayBuffer = coreConfigBytes(
       'harmony',
       this.deviceClass,
       this.form,
@@ -269,7 +269,7 @@ export class Host implements Shell {
       this.machine.seedHex(),
       this.version,
     );
-    this.handle = open(config);
+    this.handle = open_proto(config);
     if (this.handle === 0) {
       throw new Error('the core did not open');
     }
@@ -324,18 +324,18 @@ export class Host implements Shell {
     this.step([actionEvent(action)]);
   }
 
-  ask(path: string, reply: (status: number, text: string) => void): void {
+  ask(path: string, reply: (status: number, body: ArrayBuffer) => void): void {
     const id = this.awaited(reply);
     this.step([actionEvent(requestAction('GET', path), id)]);
   }
 
-  send(method: string, path: string, body: string, reply: (status: number, text: string) => void): void {
+  send(method: string, path: string, body: ArrayBuffer, reply: (status: number, body: ArrayBuffer) => void): void {
     const id = this.awaited(reply);
     this.step([actionEvent(requestAction(method, path, body), id)]);
   }
 
   /** Names the answer a screen is waiting for. The http effect the core makes carries this id. */
-  private awaited(reply: (status: number, text: string) => void): string {
+  private awaited(reply: (status: number, body: ArrayBuffer) => void): string {
     this.asks += 1;
     const id = `ask-${this.asks}`;
     this.waiting.set(id, reply);
@@ -360,9 +360,9 @@ export class Host implements Shell {
     if (this.seen.active === null) {
       return;
     }
-    this.ask('/v1/notifications/count', (status: number, text: string) => {
+    this.ask('/v1/notifications/count', (status: number, body: ArrayBuffer) => {
       if (status >= 200 && status <= 299) {
-        const count = readNotificationCount(text);
+        const count = readNotificationCount(body);
         if (count !== null) {
           this.seen.unreadNotifications = count.unread;
           this.changed();
@@ -394,10 +394,10 @@ export class Host implements Shell {
       do {
         const batch = this.queue;
         this.queue = [];
-        const input: string = coreInText(batch, this.machine.monoMs(), Date.now());
-        const out = readCoreOut(step(this.handle, input));
+        const input: ArrayBuffer = coreInBytes(batch, this.machine.monoMs(), Date.now());
+        const out = readCoreOut(step_proto(this.handle, input));
         if (out === null) {
-          // The core answered something that is not JSON. There is nothing to perform and nothing
+          // The core answered something that did not decode. There is nothing to perform and nothing
           // to say, and going round again would ask the same question of the same handle.
           break;
         }
@@ -467,7 +467,7 @@ export class Host implements Shell {
 
   /** The words of the interface, with the brand's name in them. */
   private readWords(language: string, brand: string): void {
-    this.ask(`/v1/strings/${language}`, (status: number, text: string) => {
+    this.ask(`/v1/strings/${language}`, (status: number, body: ArrayBuffer) => {
       const good = status >= 200 && status <= 299;
       // A language this server does not have falls back to English, so a screen always has words.
       if (!good && language !== DEFAULT_LANGUAGE) {
@@ -475,7 +475,7 @@ export class Host implements Shell {
         return;
       }
       if (good) {
-        const read = readStrings(text);
+        const read = readStrings(body);
         if (read === null) {
           return;
         }
@@ -528,7 +528,7 @@ export class Host implements Shell {
       case 'get':
         return storeDoneEvent(effect.id, this.store.get(key) ?? undefined);
       case 'put':
-        this.store.put(key, effect.value ?? '');
+        this.store.put(key, effect.value ?? new ArrayBuffer(0));
         return storeDoneEvent(effect.id);
       case 'delete':
         this.store.delete(key);
@@ -548,7 +548,7 @@ export class Host implements Shell {
     if (effect.op === 'put') {
       // A refused write is not a write. Saying it was done would sign the viewer out at the next
       // launch with no signal, where the core keeps the tokens in memory instead.
-      if (this.secrets.put(name, effect.value ?? '')) {
+      if (this.secrets.put(name, effect.value ?? new ArrayBuffer(0))) {
         return secretDoneEvent(effect.id);
       }
       return unsupportedEvent(effect.id);
@@ -573,16 +573,16 @@ export class Host implements Shell {
       const reply = this.waiting.get(effect.id);
       this.waiting.delete(effect.id);
       if (answer.kind === 'no_reply') {
-        reply?.(0, '');
+        reply?.(0, new ArrayBuffer(0));
         this.step([httpFailedEvent(effect.id, answer.reason)]);
         return;
       }
       const good = answer.status >= 200 && answer.status <= 299;
       const toScreen = effect.to === 'screen' && good;
       if (toScreen) {
-        this.read(effect.path, answer.text);
+        this.read(effect.path, answer.body);
       }
-      reply?.(answer.status, answer.text);
+      reply?.(answer.status, answer.body);
       let headers: Record<string, string> | undefined = undefined;
       if (answer.etag !== undefined) {
         headers = {};
@@ -592,7 +592,7 @@ export class Host implements Shell {
         httpDoneEvent(
           effect.id,
           answer.status,
-          !toScreen && answer.text.length > 0 ? answer.text : undefined,
+          !toScreen && answer.body.byteLength > 0 ? answer.body : undefined,
           headers,
         ),
       ]);
@@ -600,24 +600,24 @@ export class Host implements Shell {
   }
 
   /** A body the core sent to the screen. The host keeps it; it reads nothing out of it. */
-  private read(path: string, text: string): void {
+  private read(path: string, body: ArrayBuffer): void {
     if (path.startsWith('/v1/nav')) {
-      const read = readNav(text);
+      const read = readNav(body);
       if (read !== null) {
         this.seen.nav = read.items;
       }
     } else if (path.startsWith('/v1/screens/')) {
-      const read = readScreen(text);
+      const read = readScreen(body);
       if (read !== null) {
         this.seen.screen = read;
       }
     } else if (path.startsWith('/v1/notifications/count')) {
-      const read = readNotificationCount(text);
+      const read = readNotificationCount(body);
       if (read !== null) {
         this.seen.unreadNotifications = read.unread;
       }
     } else if (path.includes('/titles/') && !path.includes('/seasons/')) {
-      const read = readTitle(text);
+      const read = readTitle(body);
       if (read !== null) {
         this.seen.detail = read;
       }

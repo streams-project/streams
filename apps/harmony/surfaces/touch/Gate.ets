@@ -82,20 +82,20 @@ export struct Gate {
   private turning: number = 0;
 
   aboutToAppear(): void {
-    this.shell.ask('/v1/hello', (status: number, text: string): void => {
+    this.shell.ask('/v1/hello', (status: number, body: ArrayBuffer): void => {
       if (!good(status)) {
         return;
       }
-      const read = readHello(text);
+      const read = readHello(body);
       if (read !== null && read.limits !== undefined) {
         this.profilesMax = read.limits.profiles_max;
       }
     });
-    this.shell.ask('/v1/profiles/gate', (status: number, text: string): void => {
+    this.shell.ask('/v1/profiles/gate', (status: number, body: ArrayBuffer): void => {
       if (!good(status)) {
         return;
       }
-      const read = readProfileGate(text);
+      const read = readProfileGate(body);
       if (read !== null) {
         this.titles = read.titles;
         this.turn();

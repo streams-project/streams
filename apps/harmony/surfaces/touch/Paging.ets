@@ -41,8 +41,8 @@ import { ROWS_AHEAD, TILES_AHEAD } from './Sizes';
  * reading of a nested answer is a hand walk of the whole tree. `effects.ts` says why that seam
  * exists and what it costs.
  */
-function part(status: number, text: string): More | null {
-  return good(status) ? readMore(text) : null;
+function part(status: number, body: ArrayBuffer): More | null {
+  return good(status) ? readMore(body) : null;
 }
 
 /**
@@ -139,8 +139,8 @@ export class Page {
       return;
     }
     this.reading = new Reading(next, true);
-    this.shell.ask('/v1/more/' + next, (status: number, text: string): void => {
-      const more = part(status, text);
+    this.shell.ask('/v1/more/' + next, (status: number, body: ArrayBuffer): void => {
+      const more = part(status, body);
       if (more !== null && more.sections !== undefined) {
         this.parts = this.parts.concat(more.sections);
         this.arrived(this.sections());
@@ -208,8 +208,8 @@ export class Depth {
       return;
     }
     this.reading.set(id, new Reading(next, true));
-    this.shell.ask('/v1/more/' + next, (status: number, text: string): void => {
-      const more = part(status, text);
+    this.shell.ask('/v1/more/' + next, (status: number, body: ArrayBuffer): void => {
+      const more = part(status, body);
       if (more !== null && more.tiles !== undefined) {
         this.parts.set(id, (this.parts.get(id) ?? []).concat(more.tiles));
         const told = this.listeners.get(id);

@@ -28,7 +28,7 @@
 // NOT COMPILED. See ../../OPEN-QUESTIONS.md.
 import { LengthMetrics } from '@kit.ArkUI';
 import { NoticeItem, Notifications } from '../../contract/contract';
-import { good, readNotifications } from '../../contract/read';
+import { encodeNotificationRead, good, readNotifications } from '../../contract/read';
 import { Pictures, Seen, Shell } from '../../ports/Ports';
 import { Art } from './Pictures';
 import { tall, titleAddress } from './Pick';
@@ -105,13 +105,13 @@ export struct NotificationsScreen {
     const path = cursor.length === 0
       ? '/v1/notifications'
       : '/v1/notifications?cursor=' + encodeURIComponent(cursor);
-    this.shell.ask(path, (status: number, text: string): void => {
+    this.shell.ask(path, (status: number, body: ArrayBuffer): void => {
       this.reading = false;
       this.answered = true;
       if (!good(status)) {
         return;
       }
-      const read: Notifications | null = readNotifications(text);
+      const read: Notifications | null = readNotifications(body);
       if (read === null) {
         return;
       }
@@ -144,8 +144,8 @@ export struct NotificationsScreen {
    */
   private opened(item: NoticeItem): void {
     if (item.unread) {
-      const body = '{"up_to":"' + item.id + '"}';
-      this.shell.send('POST', '/v1/notifications/read', body, (status: number, text: string): void => {
+      const body = encodeNotificationRead(item.id);
+      this.shell.send('POST', '/v1/notifications/read', body, (_status: number, _body: ArrayBuffer): void => {
         this.shell.refreshNotifications();
       });
       const held: NoticeItem[] = [];

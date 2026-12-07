@@ -401,10 +401,10 @@ export struct Title {
     }
     const seasons = data.seasons;
     const first = seasons !== undefined && seasons.length > 0 ? seasons[0].number : 1;
-    this.shell.ask('/v1/titles/' + path + '/seasons/' + first.toString(), (status: number, text: string): void => {
+    this.shell.ask('/v1/titles/' + path + '/seasons/' + first.toString(), (status: number, body: ArrayBuffer): void => {
       let episode = 1;
       if (good(status)) {
-        const read = readSeason(text);
+        const read = readSeason(body);
         if (read !== null && read.episodes.length > 0) {
           episode = read.episodes[0].number;
         }
@@ -883,11 +883,11 @@ export struct Title {
       return;
     }
     const path = data.title.replace(':', '/');
-    this.shell.ask('/v1/titles/' + path + '/seasons/' + which.toString(), (status: number, text: string): void => {
+    this.shell.ask('/v1/titles/' + path + '/seasons/' + which.toString(), (status: number, body: ArrayBuffer): void => {
       if (!good(status)) {
         return;
       }
-      const read = readSeason(text);
+      const read = readSeason(body);
       if (read !== null) {
         this.season = read;
       }

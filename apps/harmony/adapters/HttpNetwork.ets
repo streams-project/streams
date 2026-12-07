@@ -27,7 +27,7 @@ export class HttpNetwork implements Network {
       extraData: call.body,
       connectTimeout: timeout,
       readTimeout: timeout,
-      expectDataType: http.HttpDataType.STRING,
+      expectDataType: http.HttpDataType.ARRAY_BUFFER,
     };
     req.request(call.url, options, (err, data) => {
       try {
@@ -38,7 +38,7 @@ export class HttpNetwork implements Network {
         done({ kind: 'no_reply', reason: 'offline' });
         return;
       }
-      const text = typeof data.result === 'string' ? data.result : '';
+      const body = data.result instanceof ArrayBuffer ? data.result : new ArrayBuffer(0);
       let etag: string | undefined = undefined;
       if (data.header !== undefined && typeof data.header === 'object') {
         const headerObj = data.header as Record<string, Object>;
@@ -50,7 +50,7 @@ export class HttpNetwork implements Network {
       done({
         kind: 'reply',
         status: data.responseCode,
-        text: text,
+        body: body,
         etag: etag,
       });
     });
