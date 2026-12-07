@@ -121,7 +121,9 @@ fn make(
     }
     let data =
         manifest.map(|path| Arc::new(DataSlot::open(path, sample_trust()).expect("sample set")));
-    let mut settings: Vec<(&str, &str)> = vec![("BUILD_ID", "test-build")];
+    // Existing domain-rule tests inspect answers as JSON; tests of production protobuf-only mode
+    // (tests/protobuf.rs) override with `("DEV_JSON", "false")`.
+    let mut settings: Vec<(&str, &str)> = vec![("BUILD_ID", "test-build"), ("DEV_JSON", "true")];
     settings.extend_from_slice(pairs);
     let books: Arc<dyn LibraryStore> = Arc::new(Arc::new(MemoryLibrary::default()));
     let library = Library::new(books, clock.clone());

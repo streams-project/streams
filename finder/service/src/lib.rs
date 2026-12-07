@@ -181,27 +181,6 @@ fn refused(finder: &Finder, headers: &HeaderMap) -> Option<Response> {
     None
 }
 
-fn wants_protobuf(headers: &HeaderMap) -> bool {
-    headers
-        .get_all(header::ACCEPT)
-        .iter()
-        .filter_map(|v| v.to_str().ok())
-        .flat_map(|v| v.split(','))
-        .any(|item| {
-            let mut parts = item.split(';');
-            let media = parts.next().map(str::trim).unwrap_or("");
-            if !media.eq_ignore_ascii_case(PROTOBUF_MEDIA_TYPE) {
-                return false;
-            }
-            !parts.any(|param| {
-                let mut kv = param.splitn(2, '=');
-                let k = kv.next().map(str::trim).unwrap_or("");
-                let v = kv.next().map(str::trim).unwrap_or("");
-                k.eq_ignore_ascii_case("q") && v.parse::<f32>().is_ok_and(|q| q <= 0.0)
-            })
-        })
-}
-
 fn is_protobuf_content_type(headers: &HeaderMap) -> bool {
     headers
         .get(header::CONTENT_TYPE)
@@ -211,51 +190,34 @@ fn is_protobuf_content_type(headers: &HeaderMap) -> bool {
         .is_some_and(|media| media.eq_ignore_ascii_case(PROTOBUF_MEDIA_TYPE))
 }
 
-fn reply<T: serde::Serialize + ProtoWire>(headers: &HeaderMap, value: &T) -> Response {
+fn reply<T: ProtoWire>(value: &T) -> Response {
+    let Ok(bytes) = value.encode_proto() else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
     let mut out = HeaderMap::new();
-    out.insert(header::VARY, HeaderValue::from_static("Accept"));
-    if wants_protobuf(headers) {
-        let Ok(bytes) = value.encode_proto() else {
-            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-        };
-        out.insert(
-            header::CONTENT_TYPE,
-            HeaderValue::from_static(PROTOBUF_MEDIA_TYPE),
-        );
-        (StatusCode::OK, out, bytes).into_response()
-    } else {
-        let Ok(bytes) = serde_json::to_vec(value) else {
-            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-        };
-        out.insert(
-            header::CONTENT_TYPE,
-            HeaderValue::from_static("application/json"),
-        );
-        (StatusCode::OK, out, bytes).into_response()
-    }
+    out.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static(PROTOBUF_MEDIA_TYPE),
+    );
+    (StatusCode::OK, out, bytes).into_response()
 }
 
 async fn find(State(finder): State<Arc<Finder>>, headers: HeaderMap, body: Bytes) -> Response {
     if let Some(refusal) = refused(&finder, &headers) {
         return refusal;
     }
-    let request = if is_protobuf_content_type(&headers) {
-        match FindRequest::decode_proto(&body) {
-            Ok(req) => req,
-            Err(_) => return StatusCode::BAD_REQUEST.into_response(),
-        }
-    } else {
-        match serde_json::from_slice::<FindRequest>(&body) {
-            Ok(req) => req,
-            Err(_) => return StatusCode::BAD_REQUEST.into_response(),
-        }
+    if !is_protobuf_content_type(&headers) {
+        return StatusCode::UNSUPPORTED_MEDIA_TYPE.into_response();
+    }
+    let Ok(request) = FindRequest::decode_proto(&body) else {
+        return StatusCode::BAD_REQUEST.into_response();
     };
     // Only a new search. A job handle names a run that already asked, so its answer holds whatever
     // was found before the sources went down, and refusing it would throw that away.
     if let Some(why) = finder.dark() {
         return (StatusCode::SERVICE_UNAVAILABLE, why).into_response();
     }
-    reply(&headers, &finder.find(&request).await)
+    reply(&finder.find(&request).await)
 }
 
 async fn rest(
@@ -267,19 +229,16 @@ async fn rest(
         return refusal;
     }
     match finder.job(&job) {
-        Some(run) => reply(&headers, &run.answer()),
+        Some(run) => reply(&run.answer()),
         None => StatusCode::NOT_FOUND.into_response(),
     }
 }
 
-async fn health(State(finder): State<Arc<Finder>>, headers: HeaderMap) -> Response {
-    reply(
-        &headers,
-        &FinderHealth {
-            build: finder.settings.build.clone(),
-            state: finder.state(),
-        },
-    )
+async fn health(State(finder): State<Arc<Finder>>) -> Response {
+    reply(&FinderHealth {
+        build: finder.settings.build.clone(),
+        state: finder.state(),
+    })
 }
 
 /// The published routes.

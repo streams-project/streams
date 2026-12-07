@@ -185,8 +185,12 @@ fn wire_ymd(version: &str) -> u64 {
 }
 
 fn encode_as<T: ProtoWire + serde::de::DeserializeOwned>(value: &Value) -> Result<Body, String> {
-    let typed: T = serde_json::from_value(value.clone())
-        .map_err(|error| format!("bad fixture JSON for {}: {error}", std::any::type_name::<T>()))?;
+    let typed: T = serde_json::from_value(value.clone()).map_err(|error| {
+        format!(
+            "bad fixture JSON for {}: {error}",
+            std::any::type_name::<T>()
+        )
+    })?;
     typed
         .encode_proto()
         .map(Body)
@@ -281,8 +285,8 @@ fn open_machine(
             "storage_bytes": script.device.storage_bytes,
         });
     }
-    let typed: CoreConfig = serde_json::from_value(start)
-        .map_err(|error| format!("bad core_config JSON: {error}"))?;
+    let typed: CoreConfig =
+        serde_json::from_value(start).map_err(|error| format!("bad core_config JSON: {error}"))?;
     let bytes = typed
         .encode_proto()
         .map_err(|error| format!("cannot encode core_config: {error:?}"))?;
@@ -674,10 +678,9 @@ impl Host<'_> {
         }
         if let Some(bytes) = &body {
             let value = match route.request {
-                Some(req_type) => decode_request(req_type, bytes.as_bytes())
-                    .or_else(|_| {
-                        serde_json::from_slice(bytes.as_bytes()).map_err(|e| e.to_string())
-                    })?,
+                Some(req_type) => decode_request(req_type, bytes.as_bytes()).or_else(|_| {
+                    serde_json::from_slice(bytes.as_bytes()).map_err(|e| e.to_string())
+                })?,
                 None => serde_json::from_slice(bytes.as_bytes()).map_err(|e| e.to_string())?,
             };
             self.since
@@ -793,8 +796,8 @@ impl Host<'_> {
         results: &mut Vec<Event>,
     ) -> Result<(), String> {
         let bytes = body.map(Body::as_bytes).unwrap_or_default();
-        let parsed = decode_as::<CommandBatch>(bytes)
-            .map_err(|error| format!("bad batch: {error}"))?;
+        let parsed =
+            decode_as::<CommandBatch>(bytes).map_err(|error| format!("bad batch: {error}"))?;
         let mut answers = Vec::new();
         for op in parsed["ops"].as_array().ok_or("batch has no ops")? {
             answers.push(json!({"op_id": op["op_id"], "outcome": "applied"}));

@@ -192,9 +192,15 @@ mod tests {
     fn h112_a_panic_comes_back_as_a_status_and_the_handle_stays_refused() {
         let bytes = in_bytes();
         let mut broken = false;
-        assert_eq!(step_bytes(&mut Bomb, &mut broken, &bytes).err(), Some(PANICKED));
+        assert_eq!(
+            step_bytes(&mut Bomb, &mut broken, &bytes).err(),
+            Some(PANICKED)
+        );
         assert!(broken);
-        assert_eq!(step_bytes(&mut Bomb, &mut broken, &bytes).err(), Some(PANICKED));
+        assert_eq!(
+            step_bytes(&mut Bomb, &mut broken, &bytes).err(),
+            Some(PANICKED)
+        );
     }
 
     /// Answers with an effect no wire has a number for.

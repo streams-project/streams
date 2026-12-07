@@ -11,7 +11,7 @@ use moka::sync::Cache;
 use net_guard::{Ask, Fetched, Guard, Limits};
 use thiserror::Error;
 
-const FINDER_ACCEPT: &str = "application/x-protobuf, application/json;q=0.9";
+const FINDER_ACCEPT: &str = PROTOBUF_MEDIA_TYPE;
 
 fn is_protobuf_response(fetched: &Fetched) -> bool {
     fetched
@@ -22,11 +22,11 @@ fn is_protobuf_response(fetched: &Fetched) -> bool {
         .is_some_and(|media| media.eq_ignore_ascii_case(PROTOBUF_MEDIA_TYPE))
 }
 
-fn decode_wire<T: serde::de::DeserializeOwned + ProtoWire>(fetched: &Fetched) -> Option<T> {
+fn decode_wire<T: ProtoWire>(fetched: &Fetched) -> Option<T> {
     if is_protobuf_response(fetched) {
         T::decode_proto(&fetched.bytes).ok()
     } else {
-        serde_json::from_slice(&fetched.bytes).ok()
+        None
     }
 }
 
@@ -393,9 +393,9 @@ mod tests {
 
     use super::*;
 
-    /// A finder over HTTP that answers this body after this wait. Raw TCP, because what is proved
-    /// here is which addresses were asked and when, not what any library does with them.
-    async fn finder_at(body: String, after: Duration) -> String {
+    /// A finder over HTTP that answers this protobuf payload after this wait. Raw TCP, because what
+    /// is proved here is which addresses were asked and when, not what any library does with them.
+    async fn finder_at(body: Vec<u8>, after: Duration) -> String {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
             .expect("a port");
@@ -408,12 +408,13 @@ mod tests {
                     let mut ignored = [0u8; 4096];
                     let _ = stream.read(&mut ignored).await;
                     tokio::time::sleep(after).await;
-                    let reply = format!(
-                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
-                         Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    let head = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: {PROTOBUF_MEDIA_TYPE}\r\n\
+                         Content-Length: {}\r\nConnection: close\r\n\r\n",
                         body.len()
                     );
-                    let _ = stream.write_all(reply.as_bytes()).await;
+                    let _ = stream.write_all(head.as_bytes()).await;
+                    let _ = stream.write_all(&body).await;
                     let _ = stream.flush().await;
                 });
             }
@@ -421,9 +422,9 @@ mod tests {
         address
     }
 
-    /// A finder that answers this body and writes down the first line of every request it is
-    /// sent, so a test can prove which finders were asked and which were not.
-    async fn finder_noting(body: String) -> (String, std::sync::Arc<Mutex<Vec<String>>>) {
+    /// A finder that answers this protobuf payload and writes down the first line of every request
+    /// it is sent, so a test can prove which finders were asked and which were not.
+    async fn finder_noting(body: Vec<u8>) -> (String, std::sync::Arc<Mutex<Vec<String>>>) {
         let seen = std::sync::Arc::new(Mutex::new(Vec::new()));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
@@ -446,12 +447,13 @@ mod tests {
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .push(line);
-                    let reply = format!(
-                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
-                         Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    let reply_head = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: {PROTOBUF_MEDIA_TYPE}\r\n\
+                         Content-Length: {}\r\nConnection: close\r\n\r\n",
                         body.len()
                     );
-                    let _ = stream.write_all(reply.as_bytes()).await;
+                    let _ = stream.write_all(reply_head.as_bytes()).await;
+                    let _ = stream.write_all(&body).await;
                     let _ = stream.flush().await;
                 });
             }
@@ -465,15 +467,21 @@ mod tests {
             .clone()
     }
 
+    fn pb<T: ProtoWire + serde::de::DeserializeOwned>(json: &str) -> Vec<u8> {
+        let value: T = serde_json::from_str(json).expect("fixture json");
+        value.encode_proto().expect("encode proto")
+    }
+
     /// A handle names a job inside one pack, and the follow-up used to be sent to every pack
     /// configured: each one was handed another pack's handle with the service token, and the
     /// whole follow-up budget could be spent on packs that have no such job. One operator with
     /// one pack never saw it, which is why nothing caught it.
     #[tokio::test]
     async fn h78_a_job_handle_goes_only_to_the_finder_that_issued_it() {
-        let holder = r#"{"outcome":"partial","sources":[],"job":"job-of-the-first"}"#;
-        let (first, first_seen) = finder_noting(String::from(holder)).await;
-        let (second, second_seen) = finder_noting(nothing()).await;
+        let holder =
+            pb::<FindAnswer>(r#"{"outcome":"partial","sources":[],"job":"job-of-the-first"}"#);
+        let (first, first_seen) = finder_noting(holder).await;
+        let (second, second_seen) = finder_noting(pb::<FindAnswer>(&nothing())).await;
         let finder = HttpFinder::new(&[first.clone(), second.clone()], "token").expect("a finder");
 
         let found = finder.find(&ask(2000)).await.expect("an answer");
@@ -531,8 +539,12 @@ mod tests {
     #[tokio::test]
     async fn s167_a_finder_that_answers_not_found_does_not_hide_the_one_holding_the_title() {
         // The order the launcher writes: the open film pack first, which answers for everything.
-        let first = finder_at(nothing(), Duration::ZERO).await;
-        let second = finder_at(holding("https://real.example/master.m3u8"), Duration::ZERO).await;
+        let first = finder_at(pb::<FindAnswer>(&nothing()), Duration::ZERO).await;
+        let second = finder_at(
+            pb::<FindAnswer>(&holding("https://real.example/master.m3u8")),
+            Duration::ZERO,
+        )
+        .await;
         let finder = HttpFinder::new(&[first, second], "token").expect("a finder");
         let found = finder.find(&ask(2000)).await.expect("an answer");
         assert_eq!(found.outcome, FindOutcome::Found);
@@ -542,7 +554,7 @@ mod tests {
 
     #[tokio::test]
     async fn s167_the_same_link_from_two_finders_counts_once() {
-        let body = holding("https://same.example/a.m3u8");
+        let body = pb::<FindAnswer>(&holding("https://same.example/a.m3u8"));
         let first = finder_at(body.clone(), Duration::ZERO).await;
         let second = finder_at(body, Duration::ZERO).await;
         let finder = HttpFinder::new(&[first, second], "token").expect("a finder");
@@ -560,8 +572,8 @@ mod tests {
     #[tokio::test]
     async fn s167_h78_one_budget_covers_the_whole_fan_out() {
         let slow = Duration::from_millis(300);
-        let first = finder_at(holding("https://a.example/1.m3u8"), slow).await;
-        let second = finder_at(holding("https://b.example/2.m3u8"), slow).await;
+        let first = finder_at(pb::<FindAnswer>(&holding("https://a.example/1.m3u8")), slow).await;
+        let second = finder_at(pb::<FindAnswer>(&holding("https://b.example/2.m3u8")), slow).await;
         let finder = HttpFinder::new(&[first, second], "token").expect("a finder");
         let began = Instant::now();
         let found = finder.find(&ask(400)).await.expect("an answer");
@@ -601,12 +613,12 @@ mod tests {
     #[tokio::test]
     async fn health_probes_report_ready_degraded_and_down_finders() {
         let ready = finder_at(
-            r#"{"build":"b-ready","state":"ready"}"#.to_owned(),
+            pb::<FinderHealth>(r#"{"build":"b-ready","state":"ready"}"#),
             Duration::ZERO,
         )
         .await;
         let dark = finder_at(
-            r#"{"build":"b-dark","state":"degraded"}"#.to_owned(),
+            pb::<FinderHealth>(r#"{"build":"b-dark","state":"degraded"}"#),
             Duration::ZERO,
         )
         .await;

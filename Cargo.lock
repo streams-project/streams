@@ -1068,6 +1068,7 @@ dependencies = [
  "async-trait",
  "axum",
  "contract",
+ "contract-proto",
  "finder-service",
  "http-body-util",
  "serde",
@@ -3322,6 +3323,8 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "axum",
+ "contract",
+ "contract-proto",
  "regex",
  "reqwest",
  "serde_json",

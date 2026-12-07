@@ -90,7 +90,7 @@ async fn finder_service_dual_speaks_protobuf_and_json() {
     assert_eq!(answer.sources[0].ttl_s, Some(86_400));
     assert_eq!(answer.sources[0].cache_scope, Some(CacheScope::Shared));
 
-    // 2. JSON request + default Accept -> JSON FindAnswer matching protobuf identically.
+    // 2. JSON request is refused with 415 Unsupported Media Type (decision 82, D7).
     let json_req = Request::builder()
         .method(Method::POST)
         .uri("/v1/find")
@@ -99,16 +99,12 @@ async fn finder_service_dual_speaks_protobuf_and_json() {
         .body(Body::from(serde_json::to_vec(&req_val).unwrap()))
         .unwrap();
     let json_res = app().oneshot(json_req).await.unwrap();
-    assert_eq!(json_res.status(), StatusCode::OK);
-    let json_bytes = to_bytes(json_res.into_body(), usize::MAX).await.unwrap();
-    let json_answer: FindAnswer = serde_json::from_slice(&json_bytes).expect("json FindAnswer");
-    assert_eq!(json_answer, answer);
+    assert_eq!(json_res.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
 
-    // 3. /v1/health dual-speaks protobuf.
+    // 3. /v1/health always returns protobuf even without Accept.
     let health_req = Request::builder()
         .method(Method::GET)
         .uri("/v1/health")
-        .header(header::ACCEPT, PROTOBUF_MEDIA_TYPE)
         .body(Body::empty())
         .unwrap();
     let health_res = app().oneshot(health_req).await.unwrap();

@@ -383,7 +383,12 @@ fn c100_c122_a_kept_page_past_its_ttl_is_read_again_with_its_etag() {
     let out = step(
         &mut layer,
         2_100,
-        vec![http_done("e9", 200, &[("ETag", "\"v1\"")], Some(page_body()))],
+        vec![http_done(
+            "e9",
+            200,
+            &[("ETag", "\"v1\"")],
+            Some(page_body()),
+        )],
     );
     assert!(
         !store_effect(&out, "index.pb").is_empty(),
@@ -400,7 +405,11 @@ fn c100_c122_a_kept_page_past_its_ttl_is_read_again_with_its_etag() {
     // a 304 serves the kept body, which only works because the etag went out
     let out = step(&mut layer, 62_102, vec![http_done("e10", 304, &[], None)]);
     let read = store_read(&out, "cp/");
-    step(&mut layer, 62_103, vec![store_done(&read, Some(page_body()), &[])]);
+    step(
+        &mut layer,
+        62_103,
+        vec![store_done(&read, Some(page_body()), &[])],
+    );
     assert!(
         answers(&tape).iter().any(|(id, status, body)| id == "e10"
             && *status == 200

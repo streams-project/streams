@@ -25,6 +25,8 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
+contract.workspace = true
+contract-proto.workspace = true
 reqwest.workspace = true
 server-catalog = { workspace = true, features = ["sample"] }
 serde_json.workspace = true

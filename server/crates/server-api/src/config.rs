@@ -156,6 +156,10 @@ pub const SETTINGS: &[(&str, &str)] = &[
         "OPERATOR_TOKEN",
         "Bearer token for operator routes. Without it the operator page is off.",
     ),
+    (
+        "DEV_JSON",
+        "Set to true to allow JSON inspection on /v1/* routes. Without it /v1/* routes speak protobuf only.",
+    ),
 ];
 
 /// One feature the server could not turn on.
@@ -204,6 +208,8 @@ pub struct Config {
     pub address_header: Option<String>,
     pub build: String,
     pub operator_token: Option<String>,
+    /// Allow JSON inspection on `/v1/*` routes (off by default; decision 82, D7).
+    pub dev_json: bool,
     /// Features that are off, each with its reason.
     pub off: Vec<Off>,
 }
@@ -381,6 +387,7 @@ impl Config {
             address_header: value("CLIENT_ADDRESS_HEADER").map(|h| h.to_ascii_lowercase()),
             build: value("BUILD_ID").unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_owned()),
             operator_token: value("OPERATOR_TOKEN"),
+            dev_json: value("DEV_JSON").is_some_and(|v| v.eq_ignore_ascii_case("true")),
             off,
         }
     }
@@ -521,5 +528,14 @@ mod tests {
         assert!(config.data_manifest.is_none());
         assert!(config.finder_urls.is_empty());
         assert!(!config.playback_ready());
+    }
+
+    #[test]
+    fn dev_json_defaults_to_false_and_enables_only_on_true() {
+        assert!(!Config::from_pairs(&[]).dev_json);
+        assert!(!Config::from_pairs(&[("DEV_JSON", "false")]).dev_json);
+        assert!(!Config::from_pairs(&[("DEV_JSON", "1")]).dev_json);
+        assert!(Config::from_pairs(&[("DEV_JSON", "true")]).dev_json);
+        assert!(Config::from_pairs(&[("DEV_JSON", "TRUE")]).dev_json);
     }
 }
