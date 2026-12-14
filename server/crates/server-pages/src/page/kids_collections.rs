@@ -86,10 +86,10 @@ impl<'a> PageContext<'a> {
 
     /// Titles that fill a vocabulary row for this profile, nearest first: the entry's neighbours kept by the page's filters.
     fn kids_lead_titles(&self, idx: usize, taken: &HashSet<u32>) -> Vec<&CatalogItem> {
-        let e = &self.taxonomy.entries[idx];
-        self.retrieve_candidates(&e.embedding, ANN_ENTRY_K)
-            .into_iter()
-            .filter_map(|(id, _)| self.catalog.get(&id))
+        self.data
+            .taxonomy_candidates(self.taxonomy, idx, ANN_ENTRY_K)
+            .iter()
+            .filter_map(|id| self.catalog.get(id))
             .filter(|i| {
                 !taken.contains(&i.id)
                     && self.matches_filters(i)

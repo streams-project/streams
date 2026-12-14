@@ -422,3 +422,190 @@ fn scoped_neighbours_rank_only_eligible_vectors_by_final_score() {
             .is_empty()
     );
 }
+
+#[test]
+fn fixed_taxonomy_rows_reuse_index_results_and_rebuild_a_corrupt_sidecar() {
+    use server_catalog::TAXONOMY_PREFIX_DEPTH;
+    use server_catalog::taxonomy::{TaxonomyEntry, TaxonomyStore};
+
+    let dir = folder("fixed_rows");
+    let manifest = write_sample(&dir);
+    let index_path = dir.join("semantic.usearch");
+    let sidecar = dir.join("semantic.usearch.rows");
+    let load = |row: usize| {
+        let mut set = DataSet::load(&manifest, &sample_trust()).unwrap();
+        let make_entry = |row| TaxonomyEntry {
+            title: format!("Entry {row}"),
+            media_type: "both".into(),
+            kind: "theme".into(),
+            season: None,
+            keywords: Vec::new(),
+            lgbtq_central: false,
+            event: String::new(),
+            vibe_query: String::new(),
+            embedding: set.vectors.get_f32(row),
+            centered: Vec::new(),
+        };
+        let adult = TaxonomyStore::from_raw(vec![make_entry(row)]);
+        let kids = TaxonomyStore::from_raw(vec![make_entry(row + 1)]);
+        set.taxonomy = adult;
+        set.kids_taxonomy = kids;
+        set
+    };
+
+    let first = load(0);
+    let cold = first.taxonomy_candidates(&first.taxonomy, 0, TAXONOMY_PREFIX_DEPTH);
+    let next_cold = first.taxonomy_candidates(&first.taxonomy, 0, TAXONOMY_PREFIX_DEPTH);
+    assert!(!std::sync::Arc::ptr_eq(&cold, &next_cold));
+    first.build_index(&index_path).unwrap();
+    let assert_rows = |set: &DataSet| {
+        for taxonomy in [&set.taxonomy, &set.kids_taxonomy] {
+            let expected = set
+                .nearest(&taxonomy.entries[0].embedding, TAXONOMY_PREFIX_DEPTH)
+                .into_iter()
+                .map(|(id, _)| id)
+                .collect::<Vec<_>>();
+            let one = set.taxonomy_candidates(taxonomy, 0, TAXONOMY_PREFIX_DEPTH);
+            let two = set.taxonomy_candidates(taxonomy, 0, TAXONOMY_PREFIX_DEPTH);
+            assert!(!expected.is_empty());
+            assert_eq!(&*one, expected);
+            assert!(std::sync::Arc::ptr_eq(&one, &two));
+            let depth = 7;
+            let other: Vec<_> = set
+                .nearest(&taxonomy.entries[0].embedding, depth)
+                .into_iter()
+                .map(|(id, _)| id)
+                .collect();
+            assert_eq!(&*set.taxonomy_candidates(taxonomy, 0, depth), other);
+        }
+    };
+    assert_rows(&first);
+    let bytes = std::fs::read(&sidecar).unwrap();
+    // Give the artifact an unmistakably old timestamp so a rewrite cannot
+    // pass this check on a filesystem with coarse timestamp precision.
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&sidecar)
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000))
+        .unwrap();
+    let modified = std::fs::metadata(&sidecar).unwrap().modified().unwrap();
+    let reopened = load(0);
+    assert!(reopened.open_index(&index_path));
+    assert_rows(&reopened);
+    let still_modified = std::fs::metadata(&sidecar).unwrap().modified().unwrap();
+    assert_eq!(
+        still_modified, modified,
+        "the sidecar was reopened without rewriting"
+    );
+
+    let mut corrupt = bytes.clone();
+    *corrupt.last_mut().unwrap() ^= 1;
+    std::fs::write(&sidecar, corrupt).unwrap();
+    let repaired = load(0);
+    assert!(repaired.open_index(&index_path));
+    assert_rows(&repaired);
+    assert_eq!(std::fs::read(&sidecar).unwrap(), bytes);
+
+    // A new row vocabulary of the same shape cannot reuse a previous sidecar.
+    let changed = load(2);
+    assert!(changed.open_index(&index_path));
+    assert_rows(&changed);
+    assert_ne!(std::fs::read(&sidecar).unwrap()[8..40], bytes[8..40]);
+
+    let cached = changed.taxonomy_candidates(&changed.taxonomy, 0, TAXONOMY_PREFIX_DEPTH);
+    changed.index.store(None);
+    let fallback = changed.taxonomy_candidates(&changed.taxonomy, 0, TAXONOMY_PREFIX_DEPTH);
+    assert!(!std::sync::Arc::ptr_eq(&cached, &fallback));
+}
+
+#[test]
+#[ignore = "synthetic timing experiment"]
+fn replay_fixed_taxonomy_workload() {
+    use std::hint::black_box;
+    use std::time::Instant;
+
+    use server_catalog::TAXONOMY_PREFIX_DEPTH;
+    use server_catalog::taxonomy::{TaxonomyEntry, TaxonomyStore};
+
+    let dir = folder("fixed_row_replay");
+    let manifest = write_sample(&dir);
+    let index_path = dir.join("semantic.usearch");
+    let load = || {
+        let mut set = DataSet::load(&manifest, &sample_trust()).unwrap();
+        set.kids_taxonomy = TaxonomyStore::from_raw(
+            (0..64)
+                .map(|row| TaxonomyEntry {
+                    title: format!("Entry {row}"),
+                    media_type: "both".into(),
+                    kind: "theme".into(),
+                    season: None,
+                    keywords: Vec::new(),
+                    lgbtq_central: false,
+                    event: String::new(),
+                    vibe_query: String::new(),
+                    embedding: set.vectors.get_f32(row),
+                    centered: Vec::new(),
+                })
+                .collect(),
+        );
+        set
+    };
+    let initial = load();
+    let started = Instant::now();
+    initial.build_index(&index_path).unwrap();
+    let build_with_rows = started.elapsed();
+    let rows_bytes = std::fs::metadata(dir.join("semantic.usearch.rows"))
+        .unwrap()
+        .len();
+
+    let opened = load();
+    let started = Instant::now();
+    assert!(opened.open_index(&index_path));
+    let reopen_with_rows = started.elapsed();
+
+    let queries = 4096;
+    let mut baseline = Vec::new();
+    let mut compiled = Vec::new();
+    let live_filter = |key: u32, visit: u32| (key ^ visit).is_multiple_of(3);
+    for _ in 0..3 {
+        let started = Instant::now();
+        let mut expected = 0;
+        for n in 0..queries {
+            let row = n as usize % opened.kids_taxonomy.entries.len();
+            for (key, _) in opened.nearest(
+                &opened.kids_taxonomy.entries[row].embedding,
+                TAXONOMY_PREFIX_DEPTH,
+            ) {
+                if live_filter(key, n) {
+                    expected += u64::from(key);
+                }
+            }
+        }
+        baseline.push(started.elapsed());
+        let started = Instant::now();
+        let mut actual = 0;
+        for n in 0..queries {
+            let row = n as usize % opened.kids_taxonomy.entries.len();
+            for &key in opened
+                .taxonomy_candidates(&opened.kids_taxonomy, row, TAXONOMY_PREFIX_DEPTH)
+                .iter()
+            {
+                if live_filter(key, n) {
+                    actual += u64::from(key);
+                }
+            }
+        }
+        compiled.push(started.elapsed());
+        assert_eq!(black_box(actual), black_box(expected));
+    }
+    baseline.sort();
+    compiled.sort();
+    eprintln!(
+        "{} vectors, {} fixed queries, {queries} request queries per trial, {rows_bytes} sidecar bytes; build with rows {build_with_rows:?}, reopen {reopen_with_rows:?}, runtime medians {:?} vs {:?}",
+        opened.vectors.n_vecs,
+        opened.kids_taxonomy.entries.len(),
+        baseline[1],
+        compiled[1],
+    );
+}

@@ -89,7 +89,7 @@ pub(crate) const KEYWORD_EVENTS: &[&str] = &[
 pub(crate) const ANN_K: usize = 200;
 
 /// Deeper retrieval for entry rows: only about 5% of the catalog passes the quality gate
-pub(crate) const ANN_ENTRY_K: usize = 500;
+pub(crate) const ANN_ENTRY_K: usize = server_catalog::TAXONOMY_PREFIX_DEPTH;
 /// Depth of a row's search on a genre page.
 pub(crate) const ANN_GENRE_K: usize = 2500;
 

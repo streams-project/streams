@@ -18,10 +18,11 @@ use crate::det::HashMap;
 use crate::events::EventStore;
 use crate::fresh::FreshStore;
 use crate::groups::{self, GroupMap, GroupNames};
-use crate::index::{HnswIndex, read_stamp};
+use crate::index::{HnswIndex, IndexStamp, read_stamp};
 use crate::manifest::{DataFiles, DataTrust, DatasetManifest, ManifestError, role};
 use crate::people::PeopleIndex;
 use crate::profiles::ProfileStore;
+use crate::row_prefixes::{self, RowPrefixes, TAXONOMY_PREFIX_DEPTH};
 use crate::taxonomy::TaxonomyStore;
 use crate::topics::TopicStore;
 use crate::vectors::VectorStore;
@@ -55,6 +56,7 @@ pub struct DataSet {
     pub kids_taxonomy: Arc<TaxonomyStore>,
     /// Empty while the index builds. Pages then use the exact scan.
     pub index: ArcSwapOption<HnswIndex>,
+    row_prefixes: ArcSwapOption<RowPrefixes>,
     /// Optional files that failed their check.
     pub dropped: Vec<String>,
     /// Titles' names and stories in other languages, read from the catalog file when asked.
@@ -191,6 +193,7 @@ impl DataSet {
             taxonomy,
             kids_taxonomy,
             index: ArcSwapOption::empty(),
+            row_prefixes: ArcSwapOption::empty(),
             dropped,
             texts,
             index_errors: AtomicU64::new(0),
@@ -227,14 +230,14 @@ impl DataSet {
     /// Open the index file when its stamp matches this set exactly. The one sided size test and
     /// the trust switch are gone.
     pub fn open_index(&self, path: &Path) -> bool {
-        let good =
-            read_stamp(path).is_some_and(|stamp| stamp.matches(&self.data_hash, self.dims(), path));
-        if !good {
+        let Some(stamp) =
+            read_stamp(path).filter(|stamp| stamp.matches(&self.data_hash, self.dims(), path))
+        else {
             return false;
-        }
+        };
         match HnswIndex::load(path, self.dims()) {
             Ok(index) => {
-                self.index.store(Some(Arc::new(index)));
+                self.use_index(index, path, &stamp);
                 true
             }
             Err(error) => {
@@ -250,9 +253,55 @@ impl DataSet {
     /// The build or the save failed.
     pub fn build_index(&self, path: &Path) -> Result<()> {
         let index = HnswIndex::build_from_store(&self.vectors)?;
-        index.save(path, &self.data_hash, self.dims())?;
-        self.index.store(Some(Arc::new(index)));
+        let stamp = index.save(path, &self.data_hash, self.dims())?;
+        self.use_index(index, path, &stamp);
         Ok(())
+    }
+
+    fn use_index(&self, index: HnswIndex, path: &Path, stamp: &IndexStamp) {
+        let index = Arc::new(index);
+        self.index.store(Some(index.clone()));
+        match row_prefixes::prepare(self, index.clone(), path, stamp) {
+            Ok(prefixes)
+                if self
+                    .index
+                    .load()
+                    .as_ref()
+                    .is_some_and(|current| Arc::ptr_eq(current, &index)) =>
+            {
+                self.row_prefixes.store(prefixes.map(Arc::new));
+            }
+            Ok(_) => {}
+            Err(error) => {
+                warn!("Could not compile taxonomy rows; live retrieval remains available: {error}")
+            }
+        }
+    }
+
+    /// Ordered IDs for a fixed taxonomy row. Use the compiled result only at its
+    /// original ANN depth. Changing depth and truncating a cached rerank differ.
+    #[must_use]
+    pub fn taxonomy_candidates(
+        &self,
+        taxonomy: &TaxonomyStore,
+        row: usize,
+        depth: usize,
+    ) -> Arc<[u32]> {
+        let Some(entry) = taxonomy.entries.get(row) else {
+            return Arc::from([]);
+        };
+        if depth == TAXONOMY_PREFIX_DEPTH
+            && let Some(prefixes) = self.row_prefixes.load().as_ref()
+            && let Some(index) = self.index.load().as_deref()
+            && let Some(ids) = prefixes.get(index, taxonomy, row)
+        {
+            return ids;
+        }
+        self.nearest(&entry.embedding, depth)
+            .into_iter()
+            .map(|(key, _)| key)
+            .collect::<Vec<_>>()
+            .into()
     }
 
     /// Prepare exact retrieval over an eligible subset. A larger subset
@@ -304,14 +353,18 @@ impl DataSet {
                 }
             });
         let mut results = found.unwrap_or_else(|| self.vectors.brute_force_topk(query, k));
-        for (id, sim) in &mut results {
-            if let Some(item) = self.catalog.get(id) {
-                *sim = crate::quality::rerank_score(*sim, item.popularity);
-            }
-        }
-        results.sort_unstable_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        rank_neighbours(&self.catalog, &mut results);
         results
     }
+}
+
+pub(crate) fn rank_neighbours(catalog: &CatalogMap, results: &mut [(u32, f32)]) {
+    for (id, sim) in results.iter_mut() {
+        if let Some(item) = catalog.get(id) {
+            *sim = crate::quality::rerank_score(*sim, item.popularity);
+        }
+    }
+    results.sort_unstable_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
 }
 
 /// Reusable search domain for a set of queries sharing an eligibility rule.

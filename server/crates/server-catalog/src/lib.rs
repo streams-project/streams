@@ -17,6 +17,7 @@ pub mod manifest;
 pub mod people;
 pub mod profiles;
 pub mod quality;
+mod row_prefixes;
 #[cfg(feature = "sample")]
 pub mod sample;
 pub mod seasons;
@@ -31,4 +32,5 @@ pub use catalog::{CatalogMap, SharedCatalog, item_key};
 pub use dataset::{DataSet, DataSlot, SwapError};
 pub use index::{HnswIndex, IndexStamp};
 pub use manifest::{DataFiles, DataTrust, DatasetManifest, FileEntry, ManifestError, role};
+pub use row_prefixes::TAXONOMY_PREFIX_DEPTH;
 pub use vectors::VectorStore;

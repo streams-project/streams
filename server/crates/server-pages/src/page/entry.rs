@@ -149,9 +149,10 @@ impl<'a> PageContext<'a> {
                 let hits: Vec<u32> = if let Some(scope) = &exact {
                     scope.top(&e.embedding, POOL_PER_ROW)
                 } else {
-                    self.retrieve_candidates(&e.embedding, ann_k)
-                        .into_iter()
-                        .filter_map(|(id, _)| self.catalog.get(&id))
+                    self.data
+                        .taxonomy_candidates(self.taxonomy, idx, ann_k)
+                        .iter()
+                        .filter_map(|id| self.catalog.get(id))
                         .filter(|i| self.page_pool_member(i))
                         .take(POOL_PER_ROW)
                         .map(|i| i.id)
