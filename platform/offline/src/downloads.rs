@@ -8,7 +8,9 @@ use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 use contract::{EpisodeRef, TitleKey};
+use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
+use sha2::Sha256;
 
 /// Permissible media rights attached to a downloadable asset.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -119,12 +121,20 @@ pub enum DownloadError {
     Expired,
     InvalidTotalBytes,
     DuplicateJob,
-    BudgetExceeded { needed: u64, available: u64 },
+    BudgetExceeded {
+        needed: u64,
+        available: u64,
+    },
     NotFound,
-    InvalidTransition { from: DownloadState, action: &'static str },
+    InvalidTransition {
+        from: DownloadState,
+        action: &'static str,
+    },
     ChunkOverflow,
     InvalidSubtitleIndex,
     IncompleteTransfer,
+    IntegrityFailure,
+    InvalidChunkKey,
 }
 
 /// Input parameters to enqueue a new offline media download.
@@ -150,6 +160,9 @@ pub struct DownloadJob {
     pub state: DownloadState,
     pub total_bytes: u64,
     pub downloaded_bytes: u64,
+    /// Next authenticated chunk. Legacy progress is never treated as verified.
+    #[serde(default)]
+    pub next_chunk_index: u64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub subtitles: Vec<DownloadSubtitleTrack>,
     pub rights: RightsPolicy,
@@ -203,7 +216,10 @@ impl DownloadJob {
     #[must_use]
     pub fn all_bytes_transferred(&self) -> bool {
         self.downloaded_bytes == self.total_bytes
-            && self.subtitles.iter().all(DownloadSubtitleTrack::is_complete)
+            && self
+                .subtitles
+                .iter()
+                .all(DownloadSubtitleTrack::is_complete)
     }
 }
 
@@ -319,6 +335,7 @@ impl DownloadStore {
             state: DownloadState::Queued,
             total_bytes: req.total_bytes,
             downloaded_bytes: 0,
+            next_chunk_index: 0,
             subtitles: req.subtitles,
             rights: req.rights,
             created_at_ms: now_ms,
@@ -368,8 +385,21 @@ impl DownloadStore {
         bytes: u64,
         now_ms: u64,
     ) -> Result<&DownloadJob, DownloadError> {
+        self.record_media(id, bytes, now_ms, false)
+    }
+
+    fn record_media(
+        &mut self,
+        id: &str,
+        bytes: u64,
+        now_ms: u64,
+        verified: bool,
+    ) -> Result<&DownloadJob, DownloadError> {
         self.check_not_expired(id, now_ms)?;
         let job = self.jobs.get_mut(id).ok_or(DownloadError::NotFound)?;
+        if job.downloaded_bytes != 0 && verified != (job.next_chunk_index != 0) {
+            return Err(DownloadError::IntegrityFailure);
+        }
         if !matches!(
             job.state,
             DownloadState::Queued | DownloadState::Downloading
@@ -384,6 +414,12 @@ impl DownloadStore {
             .checked_add(bytes)
             .filter(|&v| v <= job.total_bytes)
             .ok_or(DownloadError::ChunkOverflow)?;
+        if verified {
+            job.next_chunk_index = job
+                .next_chunk_index
+                .checked_add(1)
+                .ok_or(DownloadError::ChunkOverflow)?;
+        }
         job.state = DownloadState::Downloading;
         job.downloaded_bytes = next;
         job.updated_at_ms = now_ms;
@@ -507,10 +543,8 @@ impl DownloadStore {
     pub fn purge_expired(&mut self, now_ms: u64) -> Vec<String> {
         let mut expired_ids = Vec::new();
         for job in self.jobs.values_mut() {
-            if !matches!(
-                job.state,
-                DownloadState::Cancelled | DownloadState::Expired
-            ) && job.is_expired(now_ms)
+            if !matches!(job.state, DownloadState::Cancelled | DownloadState::Expired)
+                && job.is_expired(now_ms)
             {
                 job.state = DownloadState::Expired;
                 job.updated_at_ms = now_ms;
@@ -540,4 +574,115 @@ impl DownloadStore {
         }
         Ok(())
     }
+
+    /// Verify `envelope` against `key` and `payload`, then advance media progress on `id`
+    /// only when rights are active and integrity checks pass.
+    pub fn verify_and_advance_chunk(
+        &mut self,
+        id: &str,
+        envelope: &ChunkEnvelope,
+        key: &[u8; 32],
+        payload: &[u8],
+        now_ms: u64,
+    ) -> Result<&DownloadJob, DownloadError> {
+        let job = self.jobs.get(id).ok_or(DownloadError::NotFound)?;
+        if envelope.job_id != id
+            || payload.is_empty()
+            || envelope.offset != job.downloaded_bytes
+            || envelope.chunk_index != job.next_chunk_index
+        {
+            return Err(DownloadError::IntegrityFailure);
+        }
+        verify_chunk_integrity(envelope, key, payload)?;
+        self.record_media(id, payload.len() as u64, now_ms, true)
+    }
+}
+
+/// Per-job chunk authentication key & base nonce metadata (`no_std`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChunkKeyMetadata {
+    pub key_id: String,
+    pub nonce_prefix: [u8; 16],
+}
+
+/// Authenticated offline media chunk envelope (`no_std`, HMAC-SHA256).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChunkEnvelope {
+    pub job_id: String,
+    pub chunk_index: u64,
+    pub offset: u64,
+    pub length: u32,
+    pub nonce: [u8; 16],
+    pub tag: [u8; 32],
+}
+
+impl ChunkEnvelope {
+    /// Seal a media chunk payload with an HMAC-SHA256 tag bound to `(job_id, chunk_index, offset, nonce, payload)`.
+    pub fn seal(
+        job_id: impl Into<String>,
+        key: &[u8; 32],
+        chunk_index: u64,
+        offset: u64,
+        nonce: [u8; 16],
+        payload: &[u8],
+    ) -> Result<Self, DownloadError> {
+        if key == &[0u8; 32] {
+            return Err(DownloadError::InvalidChunkKey);
+        }
+        let length = u32::try_from(payload.len()).map_err(|_| DownloadError::ChunkOverflow)?;
+        let job_id = job_id.into();
+        let mut envelope = Self {
+            job_id,
+            chunk_index,
+            offset,
+            length,
+            nonce,
+            tag: [0; 32],
+        };
+        envelope.tag = chunk_mac(key, &envelope, payload)?
+            .finalize()
+            .into_bytes()
+            .into();
+        Ok(envelope)
+    }
+}
+
+/// Verify an offline [`ChunkEnvelope`] against `key` and `payload` in constant time.
+pub fn verify_chunk_integrity(
+    envelope: &ChunkEnvelope,
+    key: &[u8; 32],
+    payload: &[u8],
+) -> Result<(), DownloadError> {
+    if key == &[0u8; 32] {
+        return Err(DownloadError::InvalidChunkKey);
+    }
+    let Ok(expected_len) = usize::try_from(envelope.length) else {
+        return Err(DownloadError::IntegrityFailure);
+    };
+    if payload.len() != expected_len {
+        return Err(DownloadError::IntegrityFailure);
+    }
+    chunk_mac(key, envelope, payload)?
+        .verify_slice(&envelope.tag)
+        .map_err(|_| DownloadError::IntegrityFailure)
+}
+
+// Stream the v1 envelope into the MAC without allocating or copying the payload.
+fn chunk_mac(
+    key: &[u8; 32],
+    envelope: &ChunkEnvelope,
+    payload: &[u8],
+) -> Result<Hmac<Sha256>, DownloadError> {
+    let mut mac =
+        Hmac::<Sha256>::new_from_slice(key).map_err(|_| DownloadError::InvalidChunkKey)?;
+    let job_len = u32::try_from(envelope.job_id.len()).map_err(|_| DownloadError::ChunkOverflow)?;
+    mac.update(b"streams-chunk-v1");
+    mac.update(&job_len.to_be_bytes());
+    mac.update(envelope.job_id.as_bytes());
+    mac.update(&envelope.chunk_index.to_be_bytes());
+    mac.update(&envelope.offset.to_be_bytes());
+    mac.update(&envelope.length.to_be_bytes());
+    mac.update(&envelope.nonce);
+    mac.update(payload);
+    Ok(mac)
 }

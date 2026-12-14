@@ -1,7 +1,7 @@
 use contract::{EpisodeRef, TitleKey, TitleKind};
 use offline::downloads::{
-    DownloadError, DownloadRequest, DownloadState, DownloadStore, DownloadSubtitleTrack,
-    RightsPolicy, SubtitleFormat,
+    ChunkEnvelope, ChunkKeyMetadata, DownloadError, DownloadRequest, DownloadState, DownloadStore,
+    DownloadSubtitleTrack, RightsPolicy, SubtitleFormat, verify_chunk_integrity,
 };
 
 fn movie(id: u32) -> TitleKey {
@@ -221,5 +221,108 @@ fn purge_expired_sweeps_expired_jobs_and_releases_budget() {
         SubtitleFormat::from_path("https://cdn.example.org/a.vtt?t=1"),
         Some(SubtitleFormat::Vtt)
     );
-    assert_eq!(SubtitleFormat::from_path("sub.SRT"), Some(SubtitleFormat::Srt));
+    assert_eq!(
+        SubtitleFormat::from_path("sub.SRT"),
+        Some(SubtitleFormat::Srt)
+    );
+}
+
+#[test]
+fn chunk_envelope_authenticates_chunks_and_detects_tampering() {
+    let meta = ChunkKeyMetadata {
+        key_id: "k-1".into(),
+        nonce_prefix: [0x11; 16],
+    };
+    assert_eq!(meta.key_id, "k-1");
+
+    let key = [0x42u8; 32];
+    let other_key = [0x43u8; 32];
+    let payload = b"0123456789abcdef-video-segment";
+    let mut env = ChunkEnvelope::seal("ep-1", &key, 0, 0, meta.nonce_prefix, payload).unwrap();
+
+    // Independent Python hmac.digest vector for the v1 framing.
+    assert_eq!(
+        env.tag,
+        [
+            228, 138, 32, 252, 25, 46, 189, 45, 179, 99, 238, 14, 141, 104, 131, 26, 244, 106, 111,
+            242, 247, 226, 168, 24, 203, 120, 154, 60, 136, 37, 116, 179
+        ]
+    );
+    verify_chunk_integrity(&env, &key, payload).expect("valid chunk verifies");
+    assert_eq!(
+        verify_chunk_integrity(&env, &other_key, payload),
+        Err(DownloadError::IntegrityFailure)
+    );
+    assert_eq!(
+        ChunkEnvelope::seal("ep-1", &[0u8; 32], 0, 0, meta.nonce_prefix, payload),
+        Err(DownloadError::InvalidChunkKey)
+    );
+
+    // Payload tampering, length mismatch, chunk swapping, and offset spoofing all fail.
+    let mut tampered = *payload;
+    tampered[5] ^= 0x01;
+    assert_eq!(
+        verify_chunk_integrity(&env, &key, &tampered),
+        Err(DownloadError::IntegrityFailure)
+    );
+    assert_eq!(
+        verify_chunk_integrity(&env, &key, &payload[..10]),
+        Err(DownloadError::IntegrityFailure)
+    );
+
+    env.chunk_index = 1;
+    assert_eq!(
+        verify_chunk_integrity(&env, &key, payload),
+        Err(DownloadError::IntegrityFailure)
+    );
+    env.chunk_index = 0;
+
+    // Integrate with DownloadStore: tampered or cross-job chunks never advance progress.
+    let mut store = DownloadStore::new(10_000);
+    let req = sample_req(
+        "ep-1",
+        2 * payload.len() as u64,
+        RightsPolicy {
+            downloadable: true,
+            expires_at_ms: Some(100_000),
+        },
+    );
+    store.enqueue(req, 1_000).unwrap();
+    store.start("ep-1", 1_100).unwrap();
+
+    assert_eq!(
+        store.verify_and_advance_chunk("ep-1", &env, &key, &tampered, 1_200),
+        Err(DownloadError::IntegrityFailure)
+    );
+    assert_eq!(store.get("ep-1").unwrap().downloaded_bytes, 0);
+
+    let wrong_job = ChunkEnvelope::seal("ep-2", &key, 0, 0, meta.nonce_prefix, payload).unwrap();
+    assert_eq!(
+        store.verify_and_advance_chunk("ep-1", &wrong_job, &key, payload, 1_210),
+        Err(DownloadError::IntegrityFailure)
+    );
+
+    let job = store
+        .verify_and_advance_chunk("ep-1", &env, &key, payload, 1_220)
+        .unwrap();
+    assert_eq!(job.downloaded_bytes, payload.len() as u64);
+    let offset = job.downloaded_bytes;
+    for (index, start) in [(0, 0), (1, 0), (2, offset), (1, offset + 1)] {
+        let invalid =
+            ChunkEnvelope::seal("ep-1", &key, index, start, meta.nonce_prefix, payload).unwrap();
+        assert_eq!(
+            store.verify_and_advance_chunk("ep-1", &invalid, &key, payload, 1_230),
+            Err(DownloadError::IntegrityFailure)
+        );
+    }
+    assert_eq!(
+        store.advance_chunk("ep-1", offset, 1_240),
+        Err(DownloadError::IntegrityFailure)
+    );
+    assert_eq!(store.get("ep-1").unwrap().downloaded_bytes, offset);
+    let next = ChunkEnvelope::seal("ep-1", &key, 1, offset, meta.nonce_prefix, payload).unwrap();
+    store
+        .verify_and_advance_chunk("ep-1", &next, &key, payload, 1_250)
+        .unwrap();
+    assert_eq!(store.get("ep-1").unwrap().downloaded_bytes, 2 * offset);
 }

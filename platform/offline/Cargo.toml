@@ -13,3 +13,5 @@ contract = { path = "../contract" }
 core-rules = { path = "../core", package = "core" }
 serde.workspace = true
 serde_json.workspace = true
+hmac = { version = "0.12", default-features = false }
+sha2 = { version = "0.10", default-features = false }

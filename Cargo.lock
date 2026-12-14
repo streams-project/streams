@@ -2293,8 +2293,10 @@ version = "0.0.0"
 dependencies = [
  "contract",
  "core",
+ "hmac",
  "serde",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]
