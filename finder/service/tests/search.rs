@@ -801,3 +801,117 @@ async fn different_metadata_for_same_title_does_not_collide_in_cache() {
         assert_eq!(prov.0.load(Ordering::SeqCst), (idx as u32) + 2);
     }
 }
+
+#[tokio::test]
+async fn post_invalidate_evicts_entries_tightens_adaptive_ttl_and_swr_refreshes_in_background() {
+    use finder_service::InvalidateReply;
+
+    struct Counting(AtomicU32);
+    #[async_trait]
+    impl Provider for Counting {
+        fn name(&self) -> &str {
+            "counting"
+        }
+        async fn find(&self, _: &FindRequest) -> Result<Vec<FoundSource>, Failed> {
+            let n = self.0.fetch_add(1, Ordering::SeqCst) + 1;
+            let mut src = source(&format!("https://cdn.example/stream_{n}.mp4?v={n}"));
+            src.group = "counting".to_owned();
+            Ok(vec![src])
+        }
+    }
+
+    let prov = Arc::new(Counting(AtomicU32::new(0)));
+    let mut cfg = settings();
+    cfg.cache_ttl = Duration::from_millis(60);
+    cfg.negative_cache_ttl = Duration::from_secs(30);
+    cfg.cache_swr = Duration::from_secs(5);
+    cfg.adaptive_cache.min_ttl = Duration::from_millis(10);
+
+    let f = Arc::new(Finder::new(cfg, vec![prov.clone()]));
+    let app = router(Arc::clone(&f));
+
+    // 1. Populate cache and verify SWR background refresh after primary TTL expires.
+    let first = f.find(&ask(300)).await;
+    assert_eq!(first.sources[0].url, "https://cdn.example/stream_1.mp4?v=1");
+    assert_eq!(prov.0.load(Ordering::SeqCst), 1);
+
+    tokio::time::sleep(Duration::from_millis(80)).await;
+
+    // Stale read returns cached v1 immediately and triggers a background refresh to v2.
+    let stale_hit = f.find(&ask(300)).await;
+    assert_eq!(
+        stale_hit.sources[0].url,
+        "https://cdn.example/stream_1.mp4?v=1"
+    );
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(prov.0.load(Ordering::SeqCst), 2);
+
+    let refreshed = f.find(&ask(300)).await;
+    assert_eq!(
+        refreshed.sources[0].url,
+        "https://cdn.example/stream_2.mp4?v=2"
+    );
+
+    // 2. Unauthorized POST /v1/invalidate is rejected; empty body returns 400.
+    let unauth = app
+        .clone()
+        .oneshot(
+            Request::post("/v1/invalidate")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(r#"{"title":"movie:7"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
+
+    let bad_req = app
+        .clone()
+        .oneshot(
+            Request::post("/v1/invalidate")
+                .header(header::AUTHORIZATION, "Bearer right")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from("{}"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad_req.status(), StatusCode::BAD_REQUEST);
+
+    // 3. Authorized POST /v1/invalidate evicts entry and tightens provider's adaptive TTL.
+    let ttl_before = f.effective_provider_ttl("counting");
+    let inv_resp = app
+        .clone()
+        .oneshot(
+            Request::post("/v1/invalidate")
+                .header(header::AUTHORIZATION, "Bearer right")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    r#"{"url":"https://cdn.example/stream_2.mp4?v=2&utm_source=test"}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(inv_resp.status(), StatusCode::OK);
+    let reply: InvalidateReply = body(inv_resp).await;
+    assert_eq!(reply.evicted, 1);
+    assert_eq!(reply.providers_penalized, vec!["counting".to_owned()]);
+
+    let ttl_after = f.effective_provider_ttl("counting");
+    assert!(ttl_after < ttl_before, "{ttl_after:?} vs {ttl_before:?}");
+    assert_eq!(
+        f.provider_stability("counting")
+            .unwrap()
+            .confirmed_stale_evictions,
+        1
+    );
+
+    // Next find re-queries the provider rather than returning the evicted URL.
+    let after_inv = f.find(&ask(300)).await;
+    assert_eq!(
+        after_inv.sources[0].url,
+        "https://cdn.example/stream_3.mp4?v=3"
+    );
+    assert_eq!(prov.0.load(Ordering::SeqCst), 3);
+}

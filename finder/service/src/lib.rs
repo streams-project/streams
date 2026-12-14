@@ -21,10 +21,14 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use contract::EpisodeRef;
+use contract::TitleKey;
 use contract::finder::{FindAnswer, FindRequest, FinderHealth, FoundSource, SlotHealth};
 use contract::hello::ServiceState;
+use serde::{Deserialize, Serialize};
 
-use crate::cache::SearchCache;
+use crate::cache::{AdaptiveCacheConfig, AdaptiveCachePolicy, CacheLookup, SearchCache};
+pub use crate::cache::{ProviderStability, has_short_lived_signed_url};
 use crate::search::{Run, RunKey, wait};
 use crate::slot::{DEFAULT_FAILURES_TO_REST, DEFAULT_REST, Slot};
 
@@ -87,8 +91,12 @@ pub struct Settings {
     pub cache_ttl: Duration,
     /// TTL for cached genuine `NotFound` searches. Zero disables negative caching.
     pub negative_cache_ttl: Duration,
+    /// Stale-while-revalidate window past `cache_ttl` (zero disables SWR background refresh).
+    pub cache_swr: Duration,
     /// Maximum cached search entries held in memory.
     pub cache_max_entries: usize,
+    /// Adaptive TTL bounds for observation-driven cache scaling.
+    pub adaptive_cache: AdaptiveCacheConfig,
 }
 
 impl Default for Settings {
@@ -105,7 +113,9 @@ impl Default for Settings {
             // `Settings::from_env()` enables production TTL caching by default.
             cache_ttl: Duration::ZERO,
             negative_cache_ttl: Duration::ZERO,
+            cache_swr: Duration::ZERO,
             cache_max_entries: 2048,
+            adaptive_cache: AdaptiveCacheConfig::default(),
         }
     }
 }
@@ -146,6 +156,7 @@ impl Settings {
                 0,
                 3_600,
             )),
+            cache_swr: Duration::from_secs(env_u64("FINDER_CACHE_SWR_S", 60, 0, 3_600)),
             cache_max_entries: usize::try_from(env_u64(
                 "FINDER_CACHE_MAX_ENTRIES",
                 2_048,
@@ -156,6 +167,27 @@ impl Settings {
             ..Self::default()
         }
     }
+}
+
+/// Request body accepted by `POST /v1/invalidate`.
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct InvalidateRequest {
+    #[serde(default)]
+    pub title: Option<TitleKey>,
+    #[serde(default)]
+    pub episode: Option<EpisodeRef>,
+    #[serde(default)]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub provider: Option<String>,
+}
+
+/// Summary returned by `POST /v1/invalidate`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+pub struct InvalidateReply {
+    pub evicted: usize,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub providers_penalized: Vec<String>,
 }
 
 /// A finder with its providers.
@@ -181,7 +213,9 @@ impl Finder {
         let cache = Arc::new(SearchCache::new(
             settings.cache_ttl,
             settings.negative_cache_ttl,
+            settings.cache_swr,
             settings.cache_max_entries,
+            AdaptiveCachePolicy::new(settings.adaptive_cache.clone()),
         ));
         Self {
             settings,
@@ -224,13 +258,52 @@ impl Finder {
     /// Answer one request, within its budget.
     pub async fn find(&self, request: &FindRequest) -> FindAnswer {
         let key = RunKey::of(request);
-        if let Some(cached) = self.cache.get(&key) {
-            return cached;
+        match self.cache.get(&key) {
+            CacheLookup::Fresh(cached) => return cached,
+            CacheLookup::Stale {
+                answer,
+                should_refresh,
+            } => {
+                if should_refresh {
+                    let _ = self.run_for(key, request);
+                }
+                return answer;
+            }
+            CacheLookup::Miss => {}
         }
         let run = self.run_for(key, request);
         let budget = Duration::from_millis(u64::from(request.budget_ms));
         wait(&run, budget, self.settings.grace).await;
         run.answer()
+    }
+
+    /// Evict confirmed-stale cached entries matching `(title, episode)` or `url` and tighten
+    /// adaptive cache TTLs for the owning providers.
+    pub fn invalidate(&self, request: &InvalidateRequest) -> InvalidateReply {
+        let (evicted, providers_penalized) = self.cache.invalidate(
+            request.title,
+            request.episode.as_ref(),
+            request.url.as_deref(),
+            request.provider.as_deref(),
+        );
+        InvalidateReply {
+            evicted,
+            providers_penalized,
+        }
+    }
+
+    /// Snapshot empirical stability metrics for `provider`, if any observations exist.
+    #[must_use]
+    pub fn provider_stability(&self, provider: &str) -> Option<ProviderStability> {
+        self.cache.policy().stability(provider)
+    }
+
+    /// Effective adaptive cache TTL for `provider` under this finder's `cache_ttl`.
+    #[must_use]
+    pub fn effective_provider_ttl(&self, provider: &str) -> Duration {
+        self.cache
+            .policy()
+            .ttl_for_provider(self.settings.cache_ttl, provider)
     }
 
     /// Why this finder cannot look at all right now, if it cannot.
@@ -334,11 +407,27 @@ async fn health(State(finder): State<Arc<Finder>>) -> Json<FinderHealth> {
     })
 }
 
+async fn invalidate_route(
+    State(finder): State<Arc<Finder>>,
+    headers: HeaderMap,
+    Json(request): Json<InvalidateRequest>,
+) -> Response {
+    if let Some(refusal) = refused_tokens(&finder.settings.tokens, &headers) {
+        return refusal;
+    }
+    let has_url = request.url.as_deref().is_some_and(|u| !u.trim().is_empty());
+    if request.title.is_none() && !has_url {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    Json(finder.invalidate(&request)).into_response()
+}
+
 /// The published routes.
 pub fn router(finder: Arc<Finder>) -> Router {
     Router::new()
         .route("/v1/find", post(find))
         .route("/v1/find/{job}", get(rest))
+        .route("/v1/invalidate", post(invalidate_route))
         .route("/v1/health", get(health))
         .with_state(finder)
 }

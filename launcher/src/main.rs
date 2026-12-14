@@ -1,6 +1,7 @@
 //! The one command. Its name comes from `brand.json`, so this file never states it.
 
 use std::collections::BTreeMap;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::time::Duration;
@@ -18,6 +19,7 @@ use launcher::site;
 use launcher::supervise::{Program, answers, keep, log_path};
 use rand::Rng;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 /// Everything found once at the start.
 ///
@@ -394,6 +396,8 @@ struct PackManifest {
     schema_version: u32,
     security_tier: String,
     net_guard: bool,
+    #[serde(default)]
+    binary_sha256: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -402,7 +406,29 @@ enum PackTrust {
     Unverified(String),
 }
 
-fn inspect_pack_manifest(pack_dir: &Path) -> PackTrust {
+fn sha256_file_hex(path: &Path) -> Result<String, std::io::Error> {
+    let file = std::fs::File::open(path)?;
+    let mut reader = std::io::BufReader::new(file);
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let read = reader.read(&mut buf)?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buf[..read]);
+    }
+    let digest = hasher.finalize();
+    Ok(digest.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// Inspect a pack's `pack.json` security manifest and, when `binary_sha256` is specified,
+/// verify the SHA-256 digest of the on-disk release binary.
+///
+/// Note: Static manifest and binary-digest attestation are necessary to detect unpinned or
+/// tampered pack binaries on disk, but are NOT sufficient on their own without OS-level code
+/// signing and process sandboxing (e.g., Landlock/seccomp namespaces or platform entitlements).
+fn inspect_pack_manifest(pack_dir: &Path, binary_path: &Path) -> PackTrust {
     let manifest_path = pack_dir.join(PACK_MANIFEST_FILE);
     let raw = match std::fs::read_to_string(&manifest_path) {
         Ok(text) => text,
@@ -436,6 +462,24 @@ fn inspect_pack_manifest(pack_dir: &Path) -> PackTrust {
             manifest.security_tier, manifest.net_guard
         ));
     }
+    if let Some(expected_raw) = manifest.binary_sha256.as_deref() {
+        let expected = expected_raw.trim().to_ascii_lowercase();
+        let valid_hex = expected.len() == 64 && expected.bytes().all(|b| b.is_ascii_hexdigit());
+        if !valid_hex {
+            return PackTrust::Unverified(format!("invalid binary_sha256 in {PACK_MANIFEST_FILE}"));
+        }
+        let actual = match sha256_file_hex(binary_path) {
+            Ok(hex) => hex,
+            Err(err) => {
+                return PackTrust::Unverified(format!("could not hash pack binary: {err}"));
+            }
+        };
+        if actual != expected {
+            return PackTrust::Unverified(format!(
+                "binary_sha256 mismatch (expected {expected}, got {actual})"
+            ));
+        }
+    }
     PackTrust::Guarded
 }
 
@@ -467,7 +511,7 @@ fn discover_packs_with_policy(
         if !program.exists() {
             continue;
         }
-        match inspect_pack_manifest(&pack_dir) {
+        match inspect_pack_manifest(&pack_dir, &program) {
             PackTrust::Guarded => {}
             PackTrust::Unverified(reason) => {
                 if !allow_unverified {
@@ -1702,6 +1746,70 @@ mod tests {
         assert!(!allow_unverified_packs_from_env(Some("false")));
         assert!(!allow_unverified_packs_from_env(Some("")));
         assert!(!allow_unverified_packs_from_env(None));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn discover_packs_verifies_binary_sha256_when_declared_in_manifest() {
+        let dir = std::env::temp_dir().join(format!("launcher-pack-sha256-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let good_bytes = b"verified-release-binary";
+        let good_hex: String = Sha256::digest(good_bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let bad_hex = "0".repeat(64);
+
+        let specs = [
+            (
+                "pinned-match",
+                good_bytes.as_slice(),
+                format!(
+                    r#"{{"schema_version":1,"security_tier":"guarded","net_guard":true,"binary_sha256":"{}"}}"#,
+                    good_hex.to_ascii_uppercase()
+                ),
+            ),
+            (
+                "pinned-mismatch",
+                b"tampered-binary".as_slice(),
+                format!(
+                    r#"{{"schema_version":1,"security_tier":"guarded","net_guard":true,"binary_sha256":"{bad_hex}"}}"#,
+                ),
+            ),
+            (
+                "pinned-malformed",
+                good_bytes.as_slice(),
+                r#"{"schema_version":1,"security_tier":"guarded","net_guard":true,"binary_sha256":"not-hex"}"#.to_owned(),
+            ),
+        ];
+
+        for (name, bin_bytes, manifest) in &specs {
+            let pack_dir = dir.join(name);
+            let bin_dir = pack_dir.join("target/release");
+            std::fs::create_dir_all(&bin_dir).unwrap();
+            std::fs::write(bin_dir.join(name), bin_bytes).unwrap();
+            std::fs::write(pack_dir.join(PACK_MANIFEST_FILE), manifest).unwrap();
+        }
+
+        let (video_default, _) = discover_packs_with_policy(&dir, false);
+        assert_eq!(
+            video_default
+                .iter()
+                .map(|(n, _)| n.as_str())
+                .collect::<Vec<_>>(),
+            vec!["pinned-match"]
+        );
+
+        let (video_override, _) = discover_packs_with_policy(&dir, true);
+        assert_eq!(
+            video_override
+                .iter()
+                .map(|(n, _)| n.as_str())
+                .collect::<Vec<_>>(),
+            vec!["pinned-malformed", "pinned-match", "pinned-mismatch"]
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }

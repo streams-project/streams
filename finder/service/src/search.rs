@@ -32,8 +32,8 @@ fn normalize_opt(value: Option<&str>, ascii_lower: bool) -> Option<String> {
 /// cached answers.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct RunKey {
-    title: TitleKey,
-    episode: Option<(u32, u32)>,
+    pub(crate) title: TitleKey,
+    pub(crate) episode: Option<(u32, u32)>,
     name: String,
     year: Option<u32>,
     imdb_id: Option<String>,
@@ -206,18 +206,32 @@ impl Run {
                 let (succeeded, sources) = match searching.await {
                     Ok(Ok(Ok(sources))) => {
                         slot.succeeded();
+                        if !sources.is_empty() {
+                            run.cache
+                                .policy()
+                                .record_validated_hit(slot.provider.name());
+                        }
                         (true, sources)
                     }
                     Ok(Ok(Err(failed))) => {
                         slot.failed(&failed);
+                        run.cache
+                            .policy()
+                            .record_upstream_error(slot.provider.name());
                         (false, Vec::new())
                     }
                     Ok(Err(_)) => {
                         slot.failed(&Failed(String::from("no answer by the deadline")));
+                        run.cache
+                            .policy()
+                            .record_upstream_error(slot.provider.name());
                         (false, Vec::new())
                     }
                     Err(_) => {
                         slot.failed(&Failed(String::from("it panicked")));
+                        run.cache
+                            .policy()
+                            .record_upstream_error(slot.provider.name());
                         (false, Vec::new())
                     }
                 };
