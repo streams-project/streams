@@ -9,7 +9,7 @@ use axum::response::{IntoResponse, Response};
 use contract::account::Done;
 use contract::client::{CapabilityCard, DeviceClass};
 use contract::error::ErrorCode;
-use contract::play::{Marks, MarksRequest, PlayEvents, PlayRequest, Report};
+use contract::play::{Marks, MarksRequest, PlayEventName, PlayEvents, PlayRequest, Report};
 use contract::{EpisodeRef, TitleKey, TitleKind};
 use serde::Deserialize;
 use server_play::health::{fold, today};
@@ -260,7 +260,15 @@ pub async fn events(
     headers: HeaderMap,
     Body(asked): Body<PlayEvents>,
 ) -> ApiResult<Response> {
-    gate(&state)?.check(&id, &watching.scope)?;
+    let play_gate = gate(&state)?;
+    play_gate.check(&id, &watching.scope)?;
+    for event in &asked.events {
+        if event.name == PlayEventName::Failure
+            && let Some(attempt_id) = event.attempt.as_deref()
+        {
+            play_gate.report_invalid_attempt_soon(&id, &watching.scope, attempt_id);
+        }
+    }
     if let Some(log) = state.log_of_no_one() {
         let class = client_class(&headers);
         let rows = fold(class_word(class), today(), &asked.events);

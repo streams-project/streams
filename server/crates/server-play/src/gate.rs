@@ -18,6 +18,7 @@ use server_domain::catalog::cert_label;
 use server_library::Library;
 use server_rules::Viewer;
 use server_rules::answer::{PlayExtras, SafePlayAnswer};
+use sha2::{Digest, Sha256};
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -70,6 +71,7 @@ struct PlaySession {
     viewing: Viewing,
     card: Option<CapabilityCard>,
     host_penalties: BTreeMap<String, u8>,
+    attempt_urls: BTreeMap<String, String>,
 }
 
 /// What a play request brings besides its title.
@@ -280,6 +282,10 @@ impl Play {
             let (season, episode) = next_episode(catalog, title.id(), now.season, now.episode)?;
             Some(EpisodeRef { season, episode })
         });
+        let attempt_urls: BTreeMap<String, String> = attempts
+            .iter()
+            .map(|a| (a.id.clone(), a.url.clone()))
+            .collect();
         self.sessions.insert(
             play_id.clone(),
             PlaySession {
@@ -290,6 +296,7 @@ impl Play {
                 viewing,
                 card: ask.card,
                 host_penalties: ask.host_penalties,
+                attempt_urls,
             },
         );
         let extras = PlayExtras {
@@ -351,9 +358,42 @@ impl Play {
         )
         .0;
         held.job = found.job;
+        for attempt in &attempts {
+            if held.attempt_urls.len() < ATTEMPTS_MAX * 2 {
+                held.attempt_urls
+                    .insert(attempt.id.clone(), attempt.url.clone());
+            }
+        }
         let more = held.job.is_some();
         self.sessions.insert(id.to_owned(), held);
         Ok(MoreAttempts { attempts, more })
+    }
+
+    /// Look up the stream URL behind `attempt_id` in this session's play and dispatch a validated
+    /// background staleness check to the finder (never blocks the caller).
+    pub fn report_invalid_attempt_soon(&self, id: &str, scope: &ProfileScope, attempt_id: &str) {
+        let Ok(held) = self.session(id, scope) else {
+            return;
+        };
+        let Some(url) = held.attempt_urls.get(attempt_id).cloned() else {
+            return;
+        };
+        let Ok(handle) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let session_hash: String = Sha256::digest(scope.session().to_string().as_bytes())
+            .iter()
+            .take(16)
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let finder = Arc::clone(&self.finder);
+        let title = held.title;
+        let episode = held.episode;
+        handle.spawn(async move {
+            finder
+                .report_invalid_attempt(&session_hash, title, episode.as_ref(), &url)
+                .await;
+        });
     }
 
     /// Check that a play belongs to this session and profile.

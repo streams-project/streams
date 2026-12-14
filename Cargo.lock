@@ -3337,6 +3337,7 @@ dependencies = [
 name = "server-accounts"
 version = "0.0.0"
 dependencies = [
+ "arc-swap",
  "async-trait",
  "axum",
  "base64 0.22.1",
@@ -3360,10 +3361,12 @@ dependencies = [
 name = "server-api"
 version = "0.0.0"
 dependencies = [
+ "arc-swap",
  "async-trait",
  "axum",
  "contract",
  "http-body-util",
+ "moka",
  "serde",
  "serde_json",
  "server-accounts",

@@ -1,13 +1,16 @@
 //! The finder, reached over a private route with a service token. Tests use a scripted one.
 
-use std::sync::Mutex;
-use std::time::Duration;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use contract::finder::{
     FindAnswer, FindOutcome, FindRequest, FinderHealth, FoundSource, SlotHealth,
 };
 use contract::hello::ServiceState;
+use contract::play::AttemptKind;
+use contract::{EpisodeRef, TitleKey};
 use moka::sync::Cache;
 use net_guard::{Ask, Guard, Limits};
 use thiserror::Error;
@@ -40,6 +43,15 @@ pub trait Finder: Send + Sync {
     /// Health of each configured finder endpoint.
     async fn health(&self) -> Vec<FinderStatus> {
         Vec::new()
+    }
+    /// Report a playback failure for validated staleness checking and pack cache invalidation.
+    async fn report_invalid_attempt(
+        &self,
+        _session_key: &str,
+        _title: TitleKey,
+        _episode: Option<&EpisodeRef>,
+        _url: &str,
+    ) {
     }
 }
 
@@ -169,6 +181,222 @@ const HEALTH_BUDGET: Duration = Duration::from_millis(1500);
 const JOBS_MAX: u64 = 100_000;
 const JOB_TTL: Duration = Duration::from_secs(6 * 3600);
 
+/// Candidate stale stream failure report submitted to [`ValidatedInvalidator`].
+#[derive(Clone, Debug)]
+pub struct InvalidCandidate {
+    pub session_key: String,
+    pub url: String,
+    pub title: Option<TitleKey>,
+    pub episode: Option<EpisodeRef>,
+    pub owner_pack: Option<String>,
+}
+
+/// Outcome of [`ValidatedInvalidator::record_failure_and_maybe_invalidate`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum InvalidationDecision {
+    /// Ignored because the URL is not a valid HTTPS public URL.
+    RejectedUrl,
+    /// Below the distinct-session threshold; no `HEAD` probe or pack invalidation was run.
+    BelowThreshold { distinct_sessions: usize },
+    /// Recently probed within the cooldown window; suppressed duplicate `HEAD` probe.
+    Cooldown,
+    /// Server-side `HEAD` probe did not confirm `404`/`410` staleness (e.g. `200`/`500`/network).
+    NotStale { status: Option<u16> },
+    /// Confirmed upstream `404`/`410` via `HEAD` and posted `/v1/invalidate` to owning pack(s).
+    Invalidated {
+        status: u16,
+        notified_packs: usize,
+    },
+}
+
+#[derive(Clone, Debug, Default)]
+struct FailureCluster {
+    sessions: HashSet<String>,
+    last_probed: Option<Instant>,
+}
+
+/// Validates client-reported playback failures before invalidating finder pack caches:
+/// requires failures from `>= threshold` distinct sessions (default `2`) and performs a bounded
+/// server-side `HEAD` check via `net_guard::Guard`, triggering `POST /v1/invalidate` ONLY on
+/// confirmed upstream `404` or `410`.
+#[derive(Clone, Debug)]
+pub struct ValidatedInvalidator {
+    threshold: usize,
+    cooldown: Duration,
+    guard: Guard,
+    pack_addresses: Vec<String>,
+    token: String,
+    allow_http_for_test: bool,
+    clusters: Cache<String, FailureCluster>,
+    source_owners: Cache<String, String>,
+}
+
+const INVALIDATOR_MAX_ENTRIES: u64 = 10_000;
+const INVALIDATOR_WINDOW: Duration = Duration::from_secs(15 * 60);
+const INVALIDATOR_COOLDOWN: Duration = Duration::from_secs(120);
+const INVALIDATOR_HEAD_BYTES: usize = 64 * 1024;
+const INVALIDATOR_HEAD_TIMEOUT: Duration = Duration::from_secs(5);
+const INVALIDATOR_MAX_SESSIONS_PER_URL: usize = 16;
+
+impl ValidatedInvalidator {
+    /// Construct a [`ValidatedInvalidator`] with its own `net_guard::Guard` permitting only
+    /// `pack_addresses` for internal `/v1/invalidate` calls and public HTTPS URLs for `HEAD`.
+    ///
+    /// # Errors
+    /// Returns [`FinderError::Unavailable`] if the outbound guard cannot be built.
+    pub fn new(pack_addresses: &[String], token: &str) -> Result<Self, FinderError> {
+        let addresses: Vec<String> = pack_addresses
+            .iter()
+            .map(|a| a.trim_end_matches('/').to_owned())
+            .filter(|a| !a.is_empty())
+            .collect();
+        let guard = Guard::new(
+            Limits::provider(INVALIDATOR_HEAD_BYTES).within(INVALIDATOR_HEAD_TIMEOUT),
+            &addresses,
+        )
+        .map_err(|_| FinderError::Unavailable)?;
+        Ok(Self::with_guard(guard, addresses, token))
+    }
+
+    /// Construct a [`ValidatedInvalidator`] using an explicit [`Guard`].
+    #[must_use]
+    pub fn with_guard(guard: Guard, pack_addresses: Vec<String>, token: &str) -> Self {
+        Self {
+            threshold: 2,
+            cooldown: INVALIDATOR_COOLDOWN,
+            guard,
+            pack_addresses,
+            token: token.to_owned(),
+            allow_http_for_test: false,
+            clusters: Cache::builder()
+                .max_capacity(INVALIDATOR_MAX_ENTRIES)
+                .time_to_live(INVALIDATOR_WINDOW)
+                .build(),
+            source_owners: Cache::builder()
+                .max_capacity(JOBS_MAX)
+                .time_to_live(JOB_TTL)
+                .build(),
+        }
+    }
+
+    /// Override the required distinct-session threshold (clamped to `>= 1`).
+    #[must_use]
+    pub fn with_threshold(mut self, threshold: usize) -> Self {
+        self.threshold = threshold.max(1);
+        self
+    }
+
+    #[cfg(test)]
+    fn with_allow_http_for_test(mut self) -> Self {
+        self.allow_http_for_test = true;
+        self
+    }
+
+    /// Remember which finder pack address returned `url` (keyed by canonical URL).
+    pub fn record_source_owner(&self, url: &str, pack_address: &str) {
+        let key = canonical_url_key(url);
+        let addr = pack_address.trim_end_matches('/').to_owned();
+        if !key.is_empty() && !addr.is_empty() {
+            self.source_owners.insert(key, addr);
+        }
+    }
+
+    fn allowed_probe_url(&self, url: &str) -> bool {
+        let trimmed = url.trim();
+        if trimmed.is_empty() {
+            return false;
+        }
+        if self.allow_http_for_test && trimmed.starts_with("http://") {
+            return true;
+        }
+        trimmed.starts_with("https://") && net_guard::public_address(trimmed)
+    }
+
+    /// Record one session failure for `candidate` and, if distinct-session threshold is met and
+    /// a server-side `HEAD` check confirms HTTP `404` or `410`, post `/v1/invalidate` to the
+    /// owning pack(s).
+    pub async fn record_failure_and_maybe_invalidate(
+        &self,
+        candidate: InvalidCandidate,
+    ) -> InvalidationDecision {
+        if !self.allowed_probe_url(&candidate.url) {
+            return InvalidationDecision::RejectedUrl;
+        }
+        let session = candidate.session_key.trim();
+        if session.is_empty() {
+            return InvalidationDecision::BelowThreshold {
+                distinct_sessions: 0,
+            };
+        }
+        let canon = canonical_url_key(&candidate.url);
+        let mut cluster = self.clusters.get(&canon).unwrap_or_default();
+        if cluster.sessions.len() < INVALIDATOR_MAX_SESSIONS_PER_URL {
+            cluster.sessions.insert(session.to_owned());
+        }
+        let distinct_sessions = cluster.sessions.len();
+        if distinct_sessions < self.threshold {
+            self.clusters.insert(canon, cluster);
+            return InvalidationDecision::BelowThreshold { distinct_sessions };
+        }
+        if cluster
+            .last_probed
+            .is_some_and(|at| at.elapsed() < self.cooldown)
+        {
+            self.clusters.insert(canon, cluster);
+            return InvalidationDecision::Cooldown;
+        }
+        cluster.last_probed = Some(Instant::now());
+        self.clusters.insert(canon.clone(), cluster);
+
+        let limits = Limits::provider(INVALIDATOR_HEAD_BYTES).within(INVALIDATOR_HEAD_TIMEOUT);
+        let fetched = match self.guard.fetch_with(&Ask::head(&candidate.url), limits).await {
+            Ok(res) => res,
+            Err(_) => return InvalidationDecision::NotStale { status: None },
+        };
+
+        if !matches!(fetched.status, 404 | 410) {
+            return InvalidationDecision::NotStale {
+                status: Some(fetched.status),
+            };
+        }
+
+        let targets: Vec<String> = candidate
+            .owner_pack
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| self.source_owners.get(&canon))
+            .map(|owner| vec![owner.trim_end_matches('/').to_owned()])
+            .unwrap_or_else(|| self.pack_addresses.clone());
+
+        let payload = serde_json::json!({
+            "url": candidate.url,
+            "title": candidate.title,
+            "episode": candidate.episode,
+        });
+        let Ok(body) = serde_json::to_vec(&payload) else {
+            return InvalidationDecision::Invalidated {
+                status: fetched.status,
+                notified_packs: 0,
+            };
+        };
+
+        let mut notified = 0usize;
+        for pack in targets {
+            let ask = Ask::post_json(format!("{pack}/v1/invalidate"), body.clone())
+                .bearer(&self.token);
+            if let Ok(resp) = self.guard.fetch_with(&ask, limits).await
+                && resp.ok()
+            {
+                notified += 1;
+            }
+        }
+
+        InvalidationDecision::Invalidated {
+            status: fetched.status,
+            notified_packs: notified,
+        }
+    }
+}
+
 /// Finders over HTTP. Every address is asked at once, and one budget covers the whole fan-out.
 ///
 /// Asking them in turn and taking the first that answered was a defect, not a shortcut: a finder
@@ -180,6 +408,7 @@ pub struct HttpFinder {
     addresses: Vec<String>,
     token: String,
     guard: Guard,
+    invalidator: Arc<ValidatedInvalidator>,
     /// Maps each issued job handle to the `(finder_address, remote_job)` pair(s) that still have
     /// work in flight. Single-finder handles stay unchanged; multi-finder partial/pending searches
     /// mint a composite handle (`c:<hex>`) so `POST /v1/play/{id}/more` fans out to every partial
@@ -202,15 +431,23 @@ impl HttpFinder {
         // loopback. Nothing a provider or a viewer names gets that.
         let guard = Guard::new(Limits::provider(ANSWER_BYTES).within(BACKSTOP), &addresses)
             .map_err(|_| FinderError::Unavailable)?;
+        let invalidator = Arc::new(ValidatedInvalidator::new(&addresses, token)?);
         Ok(Self {
             addresses,
             token: token.to_owned(),
             guard,
+            invalidator,
             issued: Cache::builder()
                 .max_capacity(JOBS_MAX)
                 .time_to_live(JOB_TTL)
                 .build(),
         })
+    }
+
+    /// Access the validated staleness invalidator paired with this finder client.
+    #[must_use]
+    pub fn invalidator(&self) -> &Arc<ValidatedInvalidator> {
+        &self.invalidator
     }
 
     /// Every call at once, and whatever came back inside the budget.
@@ -241,8 +478,13 @@ impl HttpFinder {
         answers
     }
 
-    /// Remember the finder target(s) behind a merged answer's job handle.
+    /// Remember the finder target(s) and source pack owners behind a merged answer.
     fn finish(&self, pairs: Vec<(String, FindAnswer)>) -> Option<FindAnswer> {
+        for (address, answer) in &pairs {
+            for source in &answer.sources {
+                self.invalidator.record_source_owner(&source.url, address);
+            }
+        }
         let (merged, targets) = merge_with_targets(pairs)?;
         if let Some(handle) = &merged.job
             && !targets.is_empty()
@@ -265,6 +507,115 @@ impl HttpFinder {
     }
 }
 
+fn is_tracking_param(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.starts_with("utm_")
+        || matches!(
+            lower.as_str(),
+            "fbclid" | "gclid" | "mc_cid" | "mc_eid" | "ref_src"
+        )
+}
+
+/// Canonical deduplication key for a source URL (scheme/host lowercased, default `:443`/`:80`
+/// ports and `#fragment` stripped, tracking query params removed, remaining query sorted).
+/// Never mutates the returned playback URL.
+#[must_use]
+pub fn canonical_url_key(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let without_frag = trimmed.split('#').next().unwrap_or(trimmed);
+    let (base, query) = match without_frag.split_once('?') {
+        Some((b, q)) => (b, Some(q)),
+        None => (without_frag, None),
+    };
+
+    let canonical_base = if let Some((scheme, rest)) = base.split_once("://") {
+        let scheme = scheme.to_ascii_lowercase();
+        let (authority, path) = match rest.find('/') {
+            Some(idx) => (&rest[..idx], &rest[idx..]),
+            None => (rest, ""),
+        };
+        let authority_lower = authority.to_ascii_lowercase();
+        let stripped_authority = if scheme == "https" {
+            authority_lower
+                .strip_suffix(":443")
+                .unwrap_or(&authority_lower)
+        } else if scheme == "http" {
+            authority_lower
+                .strip_suffix(":80")
+                .unwrap_or(&authority_lower)
+        } else {
+            &authority_lower
+        };
+        format!("{scheme}://{stripped_authority}{path}")
+    } else {
+        base.to_owned()
+    };
+
+    let Some(query) = query else {
+        return canonical_base;
+    };
+    let mut pairs: Vec<(&str, &str)> = query
+        .split('&')
+        .filter(|part| !part.is_empty())
+        .map(|part| part.split_once('=').unwrap_or((part, "")))
+        .filter(|(name, _)| !is_tracking_param(name))
+        .collect();
+    if pairs.is_empty() {
+        return canonical_base;
+    }
+    pairs.sort_unstable();
+    let joined: Vec<String> = pairs
+        .into_iter()
+        .map(|(k, v)| {
+            if v.is_empty() {
+                k.to_owned()
+            } else {
+                format!("{k}={v}")
+            }
+        })
+        .collect();
+    format!("{canonical_base}?{}", joined.join("&"))
+}
+
+fn source_quality_tier(source: &FoundSource) -> u8 {
+    match source.kind {
+        AttemptKind::Hls => 5,
+        AttemptKind::Dash => 4,
+        AttemptKind::File => {
+            let base = source
+                .url
+                .split(['?', '#'])
+                .next()
+                .unwrap_or(&source.url)
+                .to_ascii_lowercase();
+            let container = source.container.as_deref().map(str::to_ascii_lowercase);
+            match container.as_deref() {
+                Some("webm" | "ogg" | "ogv") => 1,
+                _ if base.ends_with(".webm") || base.ends_with(".ogv") || base.ends_with(".ogg") => 1,
+                _ => {
+                    if source.height.unwrap_or(0) >= 720 {
+                        3
+                    } else {
+                        2
+                    }
+                }
+            }
+        }
+        _ => 0,
+    }
+}
+
+fn source_richness(source: &FoundSource) -> (u8, u8, u32, u8, u8, u8) {
+    (
+        u8::from(source.verified),
+        source_quality_tier(source),
+        source.height.unwrap_or(0),
+        u8::from(!source.audio.is_empty()),
+        u8::from(source.container.is_some()),
+        u8::from(!source.headers.is_empty()),
+    )
+}
+
 /// Everything the finders said, as one answer plus all remaining `(address, remote_job)` targets,
 /// or `None` when not one of them answered.
 fn merge_with_targets(
@@ -274,10 +625,17 @@ fn merge_with_targets(
         return None;
     }
     let mut sources: Vec<FoundSource> = Vec::new();
+    let mut key_to_idx: HashMap<String, usize> = HashMap::new();
     let mut targets: Vec<(String, String)> = Vec::new();
     for (address, answer) in pairs {
         for source in answer.sources {
-            if !sources.iter().any(|seen| seen.url == source.url) {
+            let key = canonical_url_key(&source.url);
+            if let Some(&pos) = key_to_idx.get(&key) {
+                if source_richness(&source) > source_richness(&sources[pos]) {
+                    sources[pos] = source;
+                }
+            } else {
+                key_to_idx.insert(key, sources.len());
                 sources.push(source);
             }
         }
@@ -345,6 +703,25 @@ impl Finder for HttpFinder {
             .collect();
         self.finish(self.all(asks, REST_BUDGET).await)
             .ok_or(FinderError::Unavailable)
+    }
+
+    async fn report_invalid_attempt(
+        &self,
+        session_key: &str,
+        title: TitleKey,
+        episode: Option<&EpisodeRef>,
+        url: &str,
+    ) {
+        let _ = self
+            .invalidator
+            .record_failure_and_maybe_invalidate(InvalidCandidate {
+                session_key: session_key.to_owned(),
+                url: url.to_owned(),
+                title: Some(title),
+                episode: episode.cloned(),
+                owner_pack: None,
+            })
+            .await;
     }
 
     async fn health(&self) -> Vec<FinderStatus> {
@@ -732,5 +1109,247 @@ mod tests {
         );
         // The third finder finished on POST and must not be polled on GET /more.
         assert_eq!(asked(&third_seen).len(), 1);
+    }
+
+    #[test]
+    fn canonical_dedup_normalizes_ports_tracking_params_and_keeps_richer_source() {
+        let low = FoundSource {
+            url: String::from("https://CDN.EXAMPLE:443/v.mp4?utm_source=feed&a=1#frag"),
+            kind: AttemptKind::File,
+            group: String::from("pack-a"),
+            headers: std::collections::BTreeMap::new(),
+            verified: false,
+            container: Some(String::from("mp4")),
+            height: Some(480),
+            audio: Vec::new(),
+            key_system: None,
+        };
+        let high = FoundSource {
+            url: String::from("https://cdn.example/v.mp4?a=1&fbclid=xyz"),
+            kind: AttemptKind::File,
+            group: String::from("pack-b"),
+            headers: std::collections::BTreeMap::new(),
+            verified: true,
+            container: Some(String::from("mp4")),
+            height: Some(1080),
+            audio: vec![String::from("en")],
+            key_system: None,
+        };
+        let other = FoundSource {
+            url: String::from("https://other.example/stream.m3u8"),
+            kind: AttemptKind::Hls,
+            group: String::from("pack-b"),
+            headers: std::collections::BTreeMap::new(),
+            verified: true,
+            container: Some(String::from("hls")),
+            height: None,
+            audio: Vec::new(),
+            key_system: None,
+        };
+
+        let merged = merge(vec![
+            FindAnswer {
+                outcome: FindOutcome::Found,
+                sources: vec![low],
+                job: None,
+            },
+            FindAnswer {
+                outcome: FindOutcome::Found,
+                sources: vec![high, other],
+                job: None,
+            },
+        ])
+        .expect("merged");
+
+        assert_eq!(merged.sources.len(), 2);
+        assert_eq!(merged.sources[0].height, Some(1080));
+        assert!(merged.sources[0].verified);
+        assert_eq!(merged.sources[1].url, "https://other.example/stream.m3u8");
+    }
+
+    #[tokio::test]
+    async fn validated_invalidator_enforces_threshold_and_head_404_or_410_only() {
+        use std::sync::atomic::{AtomicU16, AtomicUsize, Ordering};
+
+        let head_status = Arc::new(AtomicU16::new(200));
+        let head_hits = Arc::new(AtomicUsize::new(0));
+        let inv_hits = Arc::new(AtomicUsize::new(0));
+        let last_inv_body = Arc::new(Mutex::new(String::new()));
+
+        let hs = Arc::clone(&head_status);
+        let hh = Arc::clone(&head_hits);
+        let ih = Arc::clone(&inv_hits);
+        let lib = Arc::clone(&last_inv_body);
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let addr = format!("http://{}", listener.local_addr().expect("addr"));
+        tokio::spawn(async move {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let hs = Arc::clone(&hs);
+                let hh = Arc::clone(&hh);
+                let ih = Arc::clone(&ih);
+                let lib = Arc::clone(&lib);
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 4096];
+                    let n = stream.read(&mut buf).await.unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]).into_owned();
+                    let first_line = req.lines().next().unwrap_or("");
+                    let reply = if first_line.starts_with("HEAD ") {
+                        hh.fetch_add(1, Ordering::SeqCst);
+                        let code = hs.load(Ordering::SeqCst);
+                        format!(
+                            "HTTP/1.1 {code} Status\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        )
+                    } else if first_line.starts_with("POST /v1/invalidate ") {
+                        ih.fetch_add(1, Ordering::SeqCst);
+                        if let Some((_, body)) = req.split_once("\r\n\r\n") {
+                            *lib.lock().unwrap() = body.to_owned();
+                        }
+                        "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}"
+                            .to_owned()
+                    } else {
+                        "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                            .to_owned()
+                    };
+                    let _ = stream.write_all(reply.as_bytes()).await;
+                });
+            }
+        });
+
+        let guard = Guard::new(
+            Limits::provider(64 * 1024).within(Duration::from_secs(5)),
+            std::slice::from_ref(&addr),
+        )
+        .expect("guard");
+
+        // Private IP / non-HTTPS must be rejected by default without allow_http_for_test.
+        let strict = ValidatedInvalidator::with_guard(guard.clone(), vec![addr.clone()], "tok");
+        assert_eq!(
+            strict
+                .record_failure_and_maybe_invalidate(InvalidCandidate {
+                    session_key: String::from("s1"),
+                    url: String::from("http://127.0.0.1/x.mp4"),
+                    title: None,
+                    episode: None,
+                    owner_pack: None,
+                })
+                .await,
+            InvalidationDecision::RejectedUrl
+        );
+
+        let inv = ValidatedInvalidator::with_guard(guard, vec![addr.clone()], "tok")
+            .with_allow_http_for_test()
+            .with_threshold(2);
+
+        let stream_500 = format!("{addr}/media/transient.mp4");
+        assert_eq!(
+            inv.record_failure_and_maybe_invalidate(InvalidCandidate {
+                session_key: String::from("sess-1"),
+                url: stream_500.clone(),
+                title: None,
+                episode: None,
+                owner_pack: None,
+            })
+            .await,
+            InvalidationDecision::BelowThreshold {
+                distinct_sessions: 1
+            }
+        );
+        // Same session repeated must NOT reach threshold=2.
+        assert_eq!(
+            inv.record_failure_and_maybe_invalidate(InvalidCandidate {
+                session_key: String::from("sess-1"),
+                url: stream_500.clone(),
+                title: None,
+                episode: None,
+                owner_pack: None,
+            })
+            .await,
+            InvalidationDecision::BelowThreshold {
+                distinct_sessions: 1
+            }
+        );
+        assert_eq!(head_hits.load(Ordering::SeqCst), 0);
+
+        // Second distinct session triggers HEAD, but 500 must NOT invalidate.
+        head_status.store(500, Ordering::SeqCst);
+        assert_eq!(
+            inv.record_failure_and_maybe_invalidate(InvalidCandidate {
+                session_key: String::from("sess-2"),
+                url: stream_500,
+                title: None,
+                episode: None,
+                owner_pack: None,
+            })
+            .await,
+            InvalidationDecision::NotStale { status: Some(500) }
+        );
+        assert_eq!(head_hits.load(Ordering::SeqCst), 1);
+        assert_eq!(inv_hits.load(Ordering::SeqCst), 0);
+
+        // Confirmed 404 from 2 distinct sessions triggers POST /v1/invalidate.
+        let stream_404 = format!("{addr}/media/gone.mp4");
+        inv.record_source_owner(&stream_404, &addr);
+        head_status.store(404, Ordering::SeqCst);
+        let _ = inv
+            .record_failure_and_maybe_invalidate(InvalidCandidate {
+                session_key: String::from("sess-1"),
+                url: stream_404.clone(),
+                title: None,
+                episode: None,
+                owner_pack: None,
+            })
+            .await;
+        let res = inv
+            .record_failure_and_maybe_invalidate(InvalidCandidate {
+                session_key: String::from("sess-2"),
+                url: stream_404.clone(),
+                title: None,
+                episode: None,
+                owner_pack: None,
+            })
+            .await;
+        assert_eq!(
+            res,
+            InvalidationDecision::Invalidated {
+                status: 404,
+                notified_packs: 1
+            }
+        );
+        assert_eq!(inv_hits.load(Ordering::SeqCst), 1);
+        assert!(last_inv_body.lock().unwrap().contains("gone.mp4"));
+
+        // Confirmed 410 also invalidates.
+        let stream_410 = format!("{addr}/media/removed.mp4");
+        head_status.store(410, Ordering::SeqCst);
+        let _ = inv
+            .record_failure_and_maybe_invalidate(InvalidCandidate {
+                session_key: String::from("s1"),
+                url: stream_410.clone(),
+                title: None,
+                episode: None,
+                owner_pack: None,
+            })
+            .await;
+        let res410 = inv
+            .record_failure_and_maybe_invalidate(InvalidCandidate {
+                session_key: String::from("s2"),
+                url: stream_410,
+                title: None,
+                episode: None,
+                owner_pack: None,
+            })
+            .await;
+        assert_eq!(
+            res410,
+            InvalidationDecision::Invalidated {
+                status: 410,
+                notified_packs: 1
+            }
+        );
+        assert_eq!(inv_hits.load(Ordering::SeqCst), 2);
     }
 }

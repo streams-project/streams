@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use server_rules::Tier;
 
@@ -29,6 +30,18 @@ pub const SETTINGS: &[(&str, &str)] = &[
     (
         "DATABASE_URL",
         "Postgres address. Without it accounts, library and play are off.",
+    ),
+    (
+        "DATABASE_MAX_CONNECTIONS",
+        "Maximum Postgres connections in the pool. Without it the default 32 applies.",
+    ),
+    (
+        "DATABASE_ACQUIRE_TIMEOUT_MS",
+        "Database pool acquire timeout in milliseconds. Without it the default 3000 applies.",
+    ),
+    (
+        "DATABASE_IDLE_TIMEOUT_S",
+        "Database pool idle connection timeout in seconds. Without it the default 300 applies.",
     ),
     (
         "IMAGE_BASE",
@@ -177,6 +190,9 @@ pub struct Config {
     pub data_keys: Vec<PathBuf>,
     pub index_path: Option<PathBuf>,
     pub database_url: Option<String>,
+    pub db_max_connections: Option<u32>,
+    pub db_acquire_timeout_ms: Option<u64>,
+    pub db_idle_timeout_s: Option<u64>,
     pub image_base: Option<String>,
     pub image_base_art: Option<String>,
     pub image_size_poster: Option<String>,
@@ -264,6 +280,10 @@ impl Config {
         if database_url.is_none() {
             note("accounts", "DATABASE_URL is not set");
         }
+        let db_max_connections = value("DATABASE_MAX_CONNECTIONS").and_then(|v| v.parse::<u32>().ok());
+        let db_acquire_timeout_ms =
+            value("DATABASE_ACQUIRE_TIMEOUT_MS").and_then(|v| v.parse::<u64>().ok());
+        let db_idle_timeout_s = value("DATABASE_IDLE_TIMEOUT_S").and_then(|v| v.parse::<u64>().ok());
         let image_base = value("IMAGE_BASE");
         if image_base.is_none() {
             note("images", "IMAGE_BASE is not set");
@@ -376,6 +396,9 @@ impl Config {
             data_keys,
             index_path,
             database_url,
+            db_max_connections,
+            db_acquire_timeout_ms,
+            db_idle_timeout_s,
             image_base,
             image_base_art,
             image_size_poster,
@@ -420,6 +443,24 @@ impl Config {
             .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
             .collect();
         Self::read(|name| map.get(name).cloned())
+    }
+
+    /// Maximum Postgres connections for the pool (default `32`, clamped `[1, 256]`).
+    #[must_use]
+    pub fn db_max_connections(&self) -> u32 {
+        self.db_max_connections.unwrap_or(32).clamp(1, 256)
+    }
+
+    /// Postgres pool acquire timeout (default `3000ms`, clamped `[100ms, 60s]`).
+    #[must_use]
+    pub fn db_acquire_timeout(&self) -> Duration {
+        Duration::from_millis(self.db_acquire_timeout_ms.unwrap_or(3_000).clamp(100, 60_000))
+    }
+
+    /// Postgres pool idle connection timeout (default `300s`, clamped `[10s, 3600s]`).
+    #[must_use]
+    pub fn db_idle_timeout(&self) -> Duration {
+        Duration::from_secs(self.db_idle_timeout_s.unwrap_or(300).clamp(10, 3_600))
     }
 
     /// True when playback has what it needs.

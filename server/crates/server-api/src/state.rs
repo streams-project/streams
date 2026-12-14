@@ -1,9 +1,14 @@
 //! What every request shares.
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use arc_swap::ArcSwapOption;
+use contract::client::DeviceClass;
+use contract::screen::ScreenName;
+use moka::sync::Cache;
 use server_accounts::mail::MailSender;
 use server_accounts::{Door, SystemClock};
 use server_catalog::DataSlot;
@@ -12,9 +17,11 @@ use server_help::Help;
 use server_library::Library;
 use server_pages::Pages;
 use server_play::{Drm, HttpDrm, HttpSubtitles, Play, PlayLog, Subtitles, host_penalties_from};
+use server_rules::Tier;
 use server_rules::answer::Images;
 use tokio::sync::Semaphore;
 
+use crate::answer::CachedSlice;
 use crate::config::Config;
 use crate::live::LiveFile;
 
@@ -24,8 +31,33 @@ const CALLS_PER_MINUTE: u32 = 600;
 const IN_FLIGHT_MAX: usize = 256;
 /// Longest time one request may take.
 pub const REQUEST_DEADLINE_MS: u64 = 15_000;
-/// How long cached host reachability penalties stay warm before re-querying the play log.
+/// How long cached host reachability penalties stay fresh before SWR refresh.
 const HOST_PENALTIES_TTL: Duration = Duration::from_secs(60);
+/// Maximum stale-while-revalidate serving window for host penalties.
+const HOST_PENALTIES_STALE_TTL: Duration = Duration::from_secs(300);
+/// Minimum interval between debounced SWR refreshes after `invalidate_host_penalties`.
+const HOST_PENALTIES_DEBOUNCE: Duration = Duration::from_secs(5);
+/// Maximum cached anonymous browse slices and their TTL.
+const BROWSE_CACHE_MAX: u64 = 512;
+const BROWSE_CACHE_TTL: Duration = Duration::from_secs(30);
+
+#[derive(Clone, Debug)]
+struct PenaltySnapshot {
+    fetched_at: Instant,
+    penalties: Arc<BTreeMap<String, u8>>,
+}
+
+/// Cache key for immutable anonymous/public browse page slices (never used for signed-in profiles).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct BrowseSliceKey {
+    pub screen: ScreenName,
+    pub genre: Option<String>,
+    pub tier: Tier,
+    pub class: DeviceClass,
+    pub language: String,
+    pub data_hash: String,
+    pub blocked_hash: u64,
+}
 
 /// The state behind the router.
 pub struct AppState {
@@ -46,8 +78,13 @@ pub struct AppState {
     /// [`AppState::log_of_no_one`], and nothing it reaches takes a profile, an account or a
     /// session. Set it with [`AppState::keep_play_log`].
     play_log: Option<Arc<dyn PlayLog>>,
-    /// Cached host penalties derived from today's anonymous reachability rollup.
-    host_penalties_cache: Mutex<Option<(Instant, BTreeMap<String, u8>)>>,
+    /// Cached host penalties derived from today's anonymous reachability rollup (wait-free reads).
+    host_penalties_cache: Arc<ArcSwapOption<PenaltySnapshot>>,
+    host_penalties_dirty: Arc<AtomicBool>,
+    host_penalties_refreshing: Arc<AtomicBool>,
+    host_penalties_last_inval_refresh: Arc<std::sync::Mutex<Option<Instant>>>,
+    /// Bounded `DataSlot`-versioned cache for immutable anonymous browse page slices.
+    pub(crate) browse_cache: Cache<BrowseSliceKey, CachedSlice>,
     /// Off with no subtitle source.
     pub subtitles: Option<Subtitles>,
     /// Off with no DRM licence server.
@@ -138,7 +175,14 @@ impl AppState {
                 .branded(&brand),
             play: None,
             play_log: None,
-            host_penalties_cache: Mutex::new(None),
+            host_penalties_cache: Arc::new(ArcSwapOption::from(None)),
+            host_penalties_dirty: Arc::new(AtomicBool::new(false)),
+            host_penalties_refreshing: Arc::new(AtomicBool::new(false)),
+            host_penalties_last_inval_refresh: Arc::new(std::sync::Mutex::new(None)),
+            browse_cache: Cache::builder()
+                .max_capacity(BROWSE_CACHE_MAX)
+                .time_to_live(BROWSE_CACHE_TTL)
+                .build(),
             subtitles,
             drm,
             mail: None,
@@ -159,31 +203,81 @@ impl AppState {
         self.invalidate_host_penalties();
     }
 
-    /// Drop the cached host penalties snapshot so the next play reads fresh reachability counts.
+    /// Mark the cached host penalties snapshot dirty for debounced SWR refresh without dropping
+    /// the current `ArcSwap` snapshot on the hot read path.
     pub fn invalidate_host_penalties(&self) {
-        if let Ok(mut guard) = self.host_penalties_cache.lock() {
-            *guard = None;
-        }
+        self.host_penalties_dirty.store(true, Ordering::Release);
     }
 
-    /// Soft host-failure penalties computed from today's anonymous reachability summary, cached
-    /// for 60 seconds so hot play requests do not hit the database on every start.
-    pub async fn host_penalties(&self) -> BTreeMap<String, u8> {
-        if let Ok(guard) = self.host_penalties_cache.lock()
-            && let Some((at, penalties)) = guard.as_ref()
-            && at.elapsed() < HOST_PENALTIES_TTL
-        {
-            return penalties.clone();
-        }
-        let Some(log) = self.log_of_no_one() else {
-            return BTreeMap::new();
-        };
+    async fn refresh_host_penalties_from(&self, log: &Arc<dyn PlayLog>) -> BTreeMap<String, u8> {
         let summaries = log.health_summary(server_play::health::today()).await;
         let penalties = host_penalties_from(&summaries);
-        if let Ok(mut guard) = self.host_penalties_cache.lock() {
-            *guard = Some((Instant::now(), penalties.clone()));
-        }
+        let snap = Arc::new(PenaltySnapshot {
+            fetched_at: Instant::now(),
+            penalties: Arc::new(penalties.clone()),
+        });
+        self.host_penalties_cache.store(Some(snap));
+        self.host_penalties_dirty.store(false, Ordering::Release);
         penalties
+    }
+
+    /// Lock-free host-failure penalties computed from today's anonymous reachability summary,
+    /// served via `ArcSwap` with debounced stale-while-revalidate refresh.
+    pub async fn host_penalties(&self) -> BTreeMap<String, u8> {
+        let current = self.host_penalties_cache.load();
+        if let Some(snap) = current.as_ref() {
+            let age = snap.fetched_at.elapsed();
+            let dirty = self.host_penalties_dirty.load(Ordering::Acquire);
+            if age < HOST_PENALTIES_TTL && !dirty {
+                return (*snap.penalties).clone();
+            }
+            if dirty {
+                let can_refresh_now = self
+                    .host_penalties_last_inval_refresh
+                    .lock()
+                    .ok()
+                    .is_some_and(|g| g.is_none_or(|at| at.elapsed() >= HOST_PENALTIES_DEBOUNCE));
+                if can_refresh_now && let Some(log) = self.log_of_no_one().cloned() {
+                    if let Ok(mut g) = self.host_penalties_last_inval_refresh.lock() {
+                        *g = Some(Instant::now());
+                    }
+                    return self.refresh_host_penalties_from(&log).await;
+                }
+                return (*snap.penalties).clone();
+            }
+            if age < HOST_PENALTIES_STALE_TTL {
+                if let Some(log) = self.log_of_no_one().cloned()
+                    && self
+                        .host_penalties_refreshing
+                        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+                        .is_ok()
+                {
+                    let cache = Arc::clone(&self.host_penalties_cache);
+                    let dirty_flag = Arc::clone(&self.host_penalties_dirty);
+                    let refreshing_flag = Arc::clone(&self.host_penalties_refreshing);
+                    if let Ok(handle) = tokio::runtime::Handle::try_current() {
+                        handle.spawn(async move {
+                            let summaries = log.health_summary(server_play::health::today()).await;
+                            let penalties = host_penalties_from(&summaries);
+                            cache.store(Some(Arc::new(PenaltySnapshot {
+                                fetched_at: Instant::now(),
+                                penalties: Arc::new(penalties),
+                            })));
+                            dirty_flag.store(false, Ordering::Release);
+                            refreshing_flag.store(false, Ordering::Release);
+                        });
+                    } else {
+                        self.host_penalties_refreshing
+                            .store(false, Ordering::Release);
+                    }
+                }
+                return (*snap.penalties).clone();
+            }
+        }
+        let Some(log) = self.log_of_no_one().cloned() else {
+            return BTreeMap::new();
+        };
+        self.refresh_host_penalties_from(&log).await
     }
 
     /// The log for what names no person: playback health by client class and host, a client's
@@ -211,4 +305,82 @@ fn subtitle_urls_and_token(config: &Config) -> Option<(&[String], &str)> {
         config.subtitle_urls.as_slice(),
         config.finder_token.as_deref()?,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use contract::driver::ErrorClass;
+    use contract::play::{PlayEvent, PlayEventName};
+    use server_play::MemoryPlayLog;
+    use server_play::health::{fold, today};
+
+    use super::*;
+
+    #[tokio::test]
+    async fn arcswap_penalty_cache_serves_swr_after_invalidation_and_benchmark_reads() {
+        let log = Arc::new(MemoryPlayLog::default());
+        let fail_events: Vec<PlayEvent> = (0..6)
+            .map(|_| PlayEvent {
+                name: PlayEventName::Failure,
+                at_ms: 0,
+                attempt: Some(String::from("a1")),
+                first_frame_ms: None,
+                failure: Some(ErrorClass::Segment),
+                host: Some(String::from("flaky.example")),
+                rung: None,
+            })
+            .collect();
+        for ev in fail_events {
+            log.health(&fold("web", today(), &[ev])).await;
+        }
+
+        let mut state = AppState::new(Config::default(), None, None, None);
+        state.keep_play_log(log);
+
+        // Cold load populates ArcSwap.
+        let p1 = state.host_penalties().await;
+        assert_eq!(p1.get("flaky.example"), Some(&1));
+
+        // First invalidation updates the ArcSwap snapshot; subsequent rapid invalidations within
+        // the debounce window keep serving the ArcSwap snapshot lock-free (SWR, no thrashing).
+        state.invalidate_host_penalties();
+        assert!(state.host_penalties_cache.load().is_some());
+        let p2 = state.host_penalties().await;
+        assert_eq!(p2.get("flaky.example"), Some(&1));
+
+        state.invalidate_host_penalties();
+        assert!(state.host_penalties_cache.load().is_some());
+        let p3 = state.host_penalties().await;
+        assert_eq!(p3.get("flaky.example"), Some(&1));
+
+        // Microbenchmark: measure lock-free ArcSwap load vs Mutex lock+clone over 20k reads.
+        let iters = 20_000usize;
+        let t_arc = Instant::now();
+        let mut sum_arc = 0usize;
+        for _ in 0..iters {
+            if let Some(snap) = state.host_penalties_cache.load().as_ref() {
+                sum_arc += snap.penalties.len();
+            }
+        }
+        let arc_ns = t_arc.elapsed().as_nanos() / iters as u128;
+
+        let mutex_cache = Mutex::new(Some((Instant::now(), p1)));
+        let t_mtx = Instant::now();
+        let mut sum_mtx = 0usize;
+        for _ in 0..iters {
+            if let Ok(guard) = mutex_cache.lock()
+                && let Some((_, map)) = guard.as_ref()
+            {
+                sum_mtx += map.len();
+            }
+        }
+        let mtx_ns = t_mtx.elapsed().as_nanos() / iters as u128;
+
+        assert_eq!(sum_arc, sum_mtx);
+        eprintln!(
+            "BENCH host_penalties_read iters={iters} arcswap_ns_per_op={arc_ns} mutex_ns_per_op={mtx_ns}"
+        );
+    }
 }

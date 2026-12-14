@@ -15,10 +15,13 @@ pub use drm::{
     Drm, DrmError, DrmReply, DrmSource, HttpDrm, MAX_CHALLENGE_BYTES, MAX_DRM_BYTES, MemoryDrm,
 };
 
-pub use finder::{Finder, FinderError, FinderStatus, HttpFinder, MemoryFinder};
+pub use finder::{
+    Finder, FinderError, FinderStatus, HttpFinder, InvalidCandidate, InvalidationDecision,
+    MemoryFinder, ValidatedInvalidator, canonical_url_key,
+};
 pub use gate::{Play, PlayAsk, PlayError};
 pub use health::{Health, HostSummary, Tally};
-pub use log::{MemoryPlayLog, PgPlayLog, PlayLog};
+pub use log::{BatchedPlayLog, MemoryPlayLog, PgPlayLog, PlayLog, fold_tallies};
 pub use marks::{marks_of, pick_marks, pick_reasons, windows_of};
 pub use rank::{
     Viewing, audio_score, host_of, host_penalties_from, keep_for, rank, rank_with_health,

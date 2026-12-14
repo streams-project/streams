@@ -1,6 +1,8 @@
 //! Pages: the menu, screens, more of a screen, and search. Page building is CPU work, so it runs
 //! on blocking threads behind one semaphore, and a request past its deadline is shed by the guard.
 
+use std::hash::{Hash, Hasher};
+
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
@@ -8,11 +10,11 @@ use contract::screen::ScreenName;
 use serde::Deserialize;
 use server_pages::{Personal, ScreenAsk, personal_of};
 
-use crate::answer::{Keep, send, send_cleared};
+use crate::answer::{Keep, encode_cleared, send, send_cached_slice, send_cleared};
 use crate::caller::{Reader, client_class};
 use crate::error::{ApiError, ApiResult};
 use crate::routes::titles::data;
-use crate::state::Shared;
+use crate::state::{BrowseSliceKey, Shared};
 
 /// The query of `/v1/screens/{name}`.
 #[derive(Debug, Deserialize)]
@@ -139,6 +141,14 @@ pub async fn nav(
     send(&headers, &menu, Keep::Private)
 }
 
+fn hash_blocked_rows(rows: &[String]) -> u64 {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    for row in rows {
+        row.hash(&mut hasher);
+    }
+    hasher.finish()
+}
+
 /// `GET /v1/screens/{name}`.
 pub async fn screen(
     State(state): State<Shared>,
@@ -149,9 +159,47 @@ pub async fn screen(
 ) -> ApiResult<Response> {
     let name = name_of(&name)?;
     let set = data(&state)?;
-    let ask = ask_of(&state, &reader, name, query.genre, &headers).await?;
-    let job = state.clone();
+    let is_anonymous = reader.watching.is_none();
+    let ask = ask_of(&state, &reader, name, query.genre.clone(), &headers).await?;
     let viewer = reader.viewer;
+
+    // Cache ONLY anonymous/public visitor browse slices keyed by `(screen, genre, tier, class,
+    // language, dataset_version, blocked_rows)`; signed-in profiles strictly bypass the cache.
+    if is_anonymous {
+        let key = BrowseSliceKey {
+            screen: name,
+            genre: query.genre,
+            tier: viewer.tier(),
+            class: ask.class,
+            language: ask.language.clone(),
+            data_hash: set.data_hash.clone(),
+            blocked_hash: hash_blocked_rows(&ask.blocked_rows),
+        };
+        if let Some(slice) = state.browse_cache.get(&key) {
+            return Ok(send_cached_slice(
+                &headers,
+                &slice,
+                Keep::PublicSwr {
+                    max_age: 30,
+                    swr: 60,
+                },
+            ));
+        }
+        let job = state.clone();
+        let page = work(&state, move || job.pages.screen(&set, &viewer, &ask)).await??;
+        let slice = encode_cleared(&page)?;
+        state.browse_cache.insert(key, slice.clone());
+        return Ok(send_cached_slice(
+            &headers,
+            &slice,
+            Keep::PublicSwr {
+                max_age: 30,
+                swr: 60,
+            },
+        ));
+    }
+
+    let job = state.clone();
     let page = work(&state, move || job.pages.screen(&set, &viewer, &ask)).await??;
     send_cleared(&headers, &page, Keep::Private)
 }

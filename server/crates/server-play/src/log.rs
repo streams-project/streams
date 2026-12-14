@@ -11,14 +11,42 @@
 //! `POST /v1/play/{id}/events`. The table and its thirty day prune stay, because dropping it
 //! would change published policy text, and that is the owner's call; nothing writes to it.
 
-use std::sync::Mutex;
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use contract::play::Report;
 use sqlx::PgPool;
 use time::{Date, OffsetDateTime};
+use tokio::sync::{mpsc, oneshot};
 
 use crate::health::{Health, HostSummary, Tally, group, summarize};
+
+/// Coalesce duplicate `(class, host, day, fault)` tallies into a single sorted batch so an `UNNEST`
+/// upsert never touches the same primary key twice within one SQL statement.
+#[must_use]
+pub fn fold_tallies(rows: &[Tally]) -> Vec<Tally> {
+    let mut folded: BTreeMap<(String, String, Date, String), Tally> = BTreeMap::new();
+    for row in rows {
+        if row.empty() {
+            continue;
+        }
+        let key = (
+            row.class.clone(),
+            row.host.clone(),
+            row.day,
+            row.fault.clone(),
+        );
+        match folded.get_mut(&key) {
+            Some(existing) => existing.add(row),
+            None => {
+                folded.insert(key, row.clone());
+            }
+        }
+    }
+    folded.into_values().collect()
+}
 
 /// Where reports go. A failed write loses a report and never a viewer's request.
 #[async_trait]
@@ -138,34 +166,61 @@ impl PgPlayLog {
 #[async_trait]
 impl PlayLog for PgPlayLog {
     async fn health(&self, rows: &[Tally]) {
-        for row in rows {
-            let _ = sqlx::query(
-                "insert into reachability \
-                 (class, host, day, fault, tries, starts, start_ms_total, rebuffers, failures, \
-                 gave_up) \
-                 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) \
-                 on conflict (class, host, day, fault) do update set \
-                 tries = reachability.tries + excluded.tries, \
-                 starts = reachability.starts + excluded.starts, \
-                 start_ms_total = reachability.start_ms_total + excluded.start_ms_total, \
-                 rebuffers = reachability.rebuffers + excluded.rebuffers, \
-                 failures = reachability.failures + excluded.failures, \
-                 gave_up = reachability.gave_up + excluded.gave_up, \
-                 updated_at = now()",
-            )
-            .bind(&row.class)
-            .bind(&row.host)
-            .bind(row.day)
-            .bind(&row.fault)
-            .bind(i32::try_from(row.tries).unwrap_or(i32::MAX))
-            .bind(i32::try_from(row.starts).unwrap_or(i32::MAX))
-            .bind(row.start_ms_total)
-            .bind(i32::try_from(row.rebuffers).unwrap_or(i32::MAX))
-            .bind(i32::try_from(row.failures).unwrap_or(i32::MAX))
-            .bind(i32::try_from(row.gave_up).unwrap_or(i32::MAX))
-            .execute(&self.pool)
-            .await;
+        let merged = fold_tallies(rows);
+        if merged.is_empty() {
+            return;
         }
+        let mut classes = Vec::with_capacity(merged.len());
+        let mut hosts = Vec::with_capacity(merged.len());
+        let mut days = Vec::with_capacity(merged.len());
+        let mut faults = Vec::with_capacity(merged.len());
+        let mut tries = Vec::with_capacity(merged.len());
+        let mut starts = Vec::with_capacity(merged.len());
+        let mut start_ms_totals = Vec::with_capacity(merged.len());
+        let mut rebuffers = Vec::with_capacity(merged.len());
+        let mut failures = Vec::with_capacity(merged.len());
+        let mut gave_ups = Vec::with_capacity(merged.len());
+
+        for row in merged {
+            classes.push(row.class);
+            hosts.push(row.host);
+            days.push(row.day);
+            faults.push(row.fault);
+            tries.push(i32::try_from(row.tries).unwrap_or(i32::MAX));
+            starts.push(i32::try_from(row.starts).unwrap_or(i32::MAX));
+            start_ms_totals.push(row.start_ms_total);
+            rebuffers.push(i32::try_from(row.rebuffers).unwrap_or(i32::MAX));
+            failures.push(i32::try_from(row.failures).unwrap_or(i32::MAX));
+            gave_ups.push(i32::try_from(row.gave_up).unwrap_or(i32::MAX));
+        }
+
+        let _ = sqlx::query(
+            "insert into reachability \
+             (class, host, day, fault, tries, starts, start_ms_total, rebuffers, failures, \
+             gave_up) \
+             select * from unnest($1::text[], $2::text[], $3::date[], $4::text[], \
+             $5::int4[], $6::int4[], $7::int8[], $8::int4[], $9::int4[], $10::int4[]) \
+             on conflict (class, host, day, fault) do update set \
+             tries = reachability.tries + excluded.tries, \
+             starts = reachability.starts + excluded.starts, \
+             start_ms_total = reachability.start_ms_total + excluded.start_ms_total, \
+             rebuffers = reachability.rebuffers + excluded.rebuffers, \
+             failures = reachability.failures + excluded.failures, \
+             gave_up = reachability.gave_up + excluded.gave_up, \
+             updated_at = now()",
+        )
+        .bind(&classes)
+        .bind(&hosts)
+        .bind(&days)
+        .bind(&faults)
+        .bind(&tries)
+        .bind(&starts)
+        .bind(&start_ms_totals)
+        .bind(&rebuffers)
+        .bind(&failures)
+        .bind(&gave_ups)
+        .execute(&self.pool)
+        .await;
     }
 
     async fn health_since(&self, day: Date) -> Vec<Health> {
@@ -234,6 +289,166 @@ impl PlayLog for PgPlayLog {
             }
         }
         gone
+    }
+}
+
+enum BatchCmd {
+    Rows(Vec<Tally>),
+    Flush(oneshot::Sender<()>),
+    Shutdown(oneshot::Sender<()>),
+}
+
+const DEFAULT_BATCH_QUEUE_CAP: usize = 1024;
+const DEFAULT_MAX_BATCH_ROWS: usize = 128;
+const DEFAULT_FLUSH_INTERVAL: Duration = Duration::from_millis(500);
+
+/// Non-blocking, bounded async batching wrapper around any [`PlayLog`].
+///
+/// Coalesces `(class, host, day, fault)` tallies in memory and flushes on batch-size threshold,
+/// periodic timer, explicit [`BatchedPlayLog::flush`], or [`BatchedPlayLog::shutdown`].
+#[derive(Clone)]
+pub struct BatchedPlayLog {
+    inner: Arc<dyn PlayLog>,
+    tx: mpsc::Sender<BatchCmd>,
+}
+
+impl std::fmt::Debug for BatchedPlayLog {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("BatchedPlayLog")
+    }
+}
+
+impl BatchedPlayLog {
+    /// Start a bounded batching flusher with production defaults (`1024` queue, `128` rows, `500ms`).
+    ///
+    /// Must be called inside a Tokio runtime.
+    #[must_use]
+    pub fn new(inner: Arc<dyn PlayLog>) -> Self {
+        Self::with_options(
+            inner,
+            DEFAULT_BATCH_QUEUE_CAP,
+            DEFAULT_MAX_BATCH_ROWS,
+            DEFAULT_FLUSH_INTERVAL,
+        )
+    }
+
+    /// Start a bounded batching flusher with explicit queue capacity, batch threshold, and interval.
+    #[must_use]
+    pub fn with_options(
+        inner: Arc<dyn PlayLog>,
+        queue_cap: usize,
+        max_batch_rows: usize,
+        flush_interval: Duration,
+    ) -> Self {
+        let (tx, mut rx) = mpsc::channel::<BatchCmd>(queue_cap.max(1));
+        let worker_inner = Arc::clone(&inner);
+        let max_rows = max_batch_rows.max(1);
+        let interval_dur = flush_interval.max(Duration::from_millis(10));
+
+        tokio::spawn(async move {
+            let mut buffer: Vec<Tally> = Vec::new();
+            let mut ticker = tokio::time::interval(interval_dur);
+            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            ticker.tick().await;
+
+            loop {
+                tokio::select! {
+                    maybe_cmd = rx.recv() => {
+                        match maybe_cmd {
+                            Some(BatchCmd::Rows(mut rows)) => {
+                                buffer.append(&mut rows);
+                                if buffer.len() >= max_rows {
+                                    flush_buffer(&worker_inner, &mut buffer).await;
+                                }
+                            }
+                            Some(BatchCmd::Flush(ack)) => {
+                                flush_buffer(&worker_inner, &mut buffer).await;
+                                let _ = ack.send(());
+                            }
+                            Some(BatchCmd::Shutdown(ack)) => {
+                                while let Ok(cmd) = rx.try_recv() {
+                                    if let BatchCmd::Rows(mut rows) = cmd {
+                                        buffer.append(&mut rows);
+                                    }
+                                }
+                                flush_buffer(&worker_inner, &mut buffer).await;
+                                let _ = ack.send(());
+                                break;
+                            }
+                            None => {
+                                flush_buffer(&worker_inner, &mut buffer).await;
+                                break;
+                            }
+                        }
+                    }
+                    _ = ticker.tick() => {
+                        if !buffer.is_empty() {
+                            flush_buffer(&worker_inner, &mut buffer).await;
+                        }
+                    }
+                }
+            }
+        });
+
+        Self { inner, tx }
+    }
+
+    /// Flush any currently queued health tallies through the underlying store.
+    pub async fn flush(&self) {
+        let (tx, rx) = oneshot::channel();
+        if self.tx.send(BatchCmd::Flush(tx)).await.is_ok() {
+            let _ = rx.await;
+        }
+    }
+
+    /// Drain all queued health tallies and stop the background flusher gracefully.
+    pub async fn shutdown(&self) {
+        let (tx, rx) = oneshot::channel();
+        if self.tx.send(BatchCmd::Shutdown(tx)).await.is_ok() {
+            let _ = rx.await;
+        }
+    }
+}
+
+async fn flush_buffer(inner: &Arc<dyn PlayLog>, buffer: &mut Vec<Tally>) {
+    if buffer.is_empty() {
+        return;
+    }
+    let drained = std::mem::take(buffer);
+    let merged = fold_tallies(&drained);
+    if !merged.is_empty() {
+        inner.health(&merged).await;
+    }
+}
+
+#[async_trait]
+impl PlayLog for BatchedPlayLog {
+    async fn health(&self, rows: &[Tally]) {
+        if rows.is_empty() {
+            return;
+        }
+        // Non-blocking send: if the bounded queue is full, drop rather than stalling viewer play.
+        let _ = self.tx.try_send(BatchCmd::Rows(rows.to_vec()));
+    }
+
+    async fn health_since(&self, day: Date) -> Vec<Health> {
+        self.inner.health_since(day).await
+    }
+
+    async fn health_for(&self, day: Date, class: Option<&str>, host: Option<&str>) -> Vec<Health> {
+        self.inner.health_for(day, class, host).await
+    }
+
+    async fn health_summary(&self, day: Date) -> Vec<HostSummary> {
+        self.inner.health_summary(day).await
+    }
+
+    async fn report(&self, report: &Report) {
+        self.inner.report(report).await;
+    }
+
+    async fn prune(&self, before_ms: u64) -> u64 {
+        self.inner.prune(before_ms).await
     }
 }
 
@@ -348,5 +563,44 @@ mod tests {
 
         let summary = store.health_summary(day(0)).await;
         assert_eq!(summary.len(), 3);
+    }
+
+    #[tokio::test]
+    async fn batched_play_log_coalesces_batches_and_drains_gracefully_on_shutdown() {
+        let mem = Arc::new(MemoryPlayLog::default());
+        let batched = BatchedPlayLog::with_options(
+            mem.clone(),
+            64,
+            4,
+            Duration::from_secs(60),
+        );
+
+        let mut started = event(PlayEventName::FirstFrame, "edge-batch.example");
+        started.first_frame_ms = Some(500);
+        let batch = fold(
+            "tv",
+            day(0),
+            &[
+                started.clone(),
+                event(PlayEventName::Rebuffer, "edge-batch.example"),
+            ],
+        );
+        for _ in 0..5 {
+            batched.health(&batch).await;
+        }
+        batched.flush().await;
+        let mid = mem.rows();
+        assert_eq!(mid.len(), 1, "coalesced into 1 unique key row");
+        assert_eq!(mid[0].tries, 5);
+        assert_eq!(mid[0].starts, 5);
+        assert_eq!(mid[0].rebuffers, 5);
+
+        // Queue one more below-threshold batch and ensure shutdown drains it cleanly.
+        batched.health(&batch).await;
+        batched.shutdown().await;
+        let final_rows = mem.rows();
+        assert_eq!(final_rows.len(), 1);
+        assert_eq!(final_rows[0].tries, 6);
+        assert_eq!(final_rows[0].rebuffers, 6);
     }
 }

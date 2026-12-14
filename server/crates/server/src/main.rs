@@ -14,7 +14,7 @@ use server_domain::AccountStore;
 use server_domain::limits::DEFAULT_LIMITS;
 use server_library::{Library, LibraryStore, PgLibrary};
 use server_pages::Pages;
-use server_play::{HttpFinder, Play};
+use server_play::{BatchedPlayLog, HttpFinder, PgPlayLog, Play};
 use server_rules::Tier;
 use server_rules::answer::Images;
 use tracing::{info, warn};
@@ -60,13 +60,21 @@ fn start_index(config: &Config, data: &Arc<DataSlot>) {
     });
 }
 
-async fn open_accounts(config: &Config) -> Result<Option<(Door, Library)>> {
+async fn connect_pool(url: &str, config: &Config) -> Result<sqlx::PgPool> {
+    sqlx::postgres::PgPoolOptions::new()
+        .max_connections(config.db_max_connections())
+        .acquire_timeout(config.db_acquire_timeout())
+        .idle_timeout(config.db_idle_timeout())
+        .connect(url)
+        .await
+        .context("the database did not answer")
+}
+
+async fn open_accounts(config: &Config) -> Result<Option<(Door, Library, sqlx::PgPool)>> {
     let Some(url) = &config.database_url else {
         return Ok(None);
     };
-    let pool = sqlx::PgPool::connect(url)
-        .await
-        .context("the database did not answer")?;
+    let pool = connect_pool(url, config).await?;
     let store: Arc<dyn AccountStore> = Arc::new(PgStore::new(pool.clone()));
     let books: Arc<dyn LibraryStore> = Arc::new(PgLibrary::new(pool.clone()));
     let clock = Arc::new(SystemClock);
@@ -79,8 +87,8 @@ async fn open_accounts(config: &Config) -> Result<Option<(Door, Library)>> {
         site_url: site,
     };
     let door = Door::new(store, clock.clone(), DEFAULT_LIMITS)
-        .with_auth(Arc::new(BuiltInAuth::new(pool, Arc::new(post))));
-    Ok(Some((door, Library::new(books, clock))))
+        .with_auth(Arc::new(BuiltInAuth::new(pool.clone(), Arc::new(post))));
+    Ok(Some((door, Library::new(books, clock), pool)))
 }
 
 fn open_play(config: &Config) -> Result<Option<Play>> {
@@ -108,6 +116,10 @@ fn open_mail(config: &Config) -> Result<Option<Arc<dyn MailSender>>> {
     Ok(Some(Arc::new(mail)))
 }
 
+async fn shutdown_signal() {
+    let _ = tokio::signal::ctrl_c().await;
+}
+
 async fn serve(config: Config) -> Result<()> {
     for off in &config.off {
         warn!("Off: {} ({})", off.feature, off.reason);
@@ -119,11 +131,19 @@ async fn serve(config: Config) -> Result<()> {
     if let Some(data) = &data {
         start_index(&config, data);
     }
-    let (door, library) = open_accounts(&config).await?.unzip();
+    let (door, library, pool) = match open_accounts(&config).await? {
+        Some((door, library, pool)) => (Some(door), Some(library), Some(pool)),
+        None => (None, None, None),
+    };
     let play = open_play(&config)?;
     let mail = open_mail(&config)?;
     let web_root = config.web_root.clone();
     let mut state = AppState::new(config, door, data, library);
+    let batched_log = pool.map(|p| {
+        let log = Arc::new(BatchedPlayLog::new(Arc::new(PgPlayLog::new(p))));
+        state.keep_play_log(log.clone());
+        log
+    });
     state.play = play;
     state.mail = mail;
     let state = Arc::new(state);
@@ -136,7 +156,12 @@ async fn serve(config: Config) -> Result<()> {
     let app = app.into_make_service_with_connect_info::<SocketAddr>();
     let listener = tokio::net::TcpListener::bind(&listen).await?;
     info!("Listening");
-    axum::serve(listener, app).await?;
+    axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown_signal())
+        .await?;
+    if let Some(log) = batched_log {
+        log.shutdown().await;
+    }
     Ok(())
 }
 
@@ -147,9 +172,7 @@ async fn migrate(config: &Config) -> Result<()> {
         .database_url
         .as_deref()
         .context("DATABASE_URL is not set")?;
-    let pool = sqlx::PgPool::connect(url)
-        .await
-        .context("the database did not answer")?;
+    let pool = connect_pool(url, config).await?;
     sqlx::migrate!("../../migrations").run(&pool).await?;
     info!("Migrated");
     Ok(())

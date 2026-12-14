@@ -758,3 +758,49 @@ async fn a_title_says_what_this_profile_rated_it() {
         .await;
     assert_eq!(after.body["rating"], "love", "{}", after.body);
 }
+
+#[tokio::test]
+async fn anonymous_browse_cache_returns_public_swr_etag_and_never_leaks_across_profiles() {
+    let server = harness(&[("ACCOUNTS_REQUIRED", "false"), ("VISITOR_TIER", "12")]);
+
+    // 1. Visitor request populates immutable anonymous browse slice cache with SWR headers + ETag.
+    let vis1 = get("/v1/screens/home").on(&server.state).await;
+    assert_eq!(vis1.status, StatusCode::OK, "{}", vis1.body);
+    assert_eq!(
+        vis1.headers["cache-control"],
+        "public, max-age=30, stale-while-revalidate=60"
+    );
+    let etag = vis1.headers["etag"].to_str().unwrap().to_owned();
+
+    // 2. Conditional visitor request returns 304 Not Modified directly from cached slice.
+    let vis_304 = get("/v1/screens/home")
+        .header("if-none-match", &etag)
+        .on(&server.state)
+        .await;
+    assert_eq!(vis_304.status, StatusCode::NOT_MODIFIED);
+
+    // 3. Signed-in profile MUST bypass anonymous cache (private, no-cache) and keep its own tier/list.
+    let (member_token, _) = enter(&server, false).await;
+    let member_page = get("/v1/screens/home")
+        .token(&member_token)
+        .on(&server.state)
+        .await;
+    assert_eq!(member_page.status, StatusCode::OK);
+    assert_eq!(member_page.headers["cache-control"], "private, no-cache");
+
+    // 4. Kids profile must also bypass cache and never see adult/visitor-12 mismatch.
+    let (kids_token, _) = enter(&server, true).await;
+    let kids_page = get("/v1/screens/home")
+        .token(&kids_token)
+        .on(&server.state)
+        .await;
+    assert_eq!(kids_page.status, StatusCode::OK);
+    assert_eq!(kids_page.headers["cache-control"], "private, no-cache");
+    let kids_screen: Screen = serde_json::from_value(kids_page.body).unwrap();
+    let vis_screen: Screen = serde_json::from_value(vis1.body).unwrap();
+    assert_ne!(
+        all_ids(&kids_screen),
+        all_ids(&vis_screen),
+        "kids profile must never inherit visitor-12 browse slice"
+    );
+}
