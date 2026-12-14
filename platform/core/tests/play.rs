@@ -729,3 +729,41 @@ fn a_key_error_fails_over_and_gives_up_honestly_when_exhausted() {
         "expected two key failures in {events:?}"
     );
 }
+
+#[test]
+fn an_expired_attempt_is_skipped_at_start_and_again_at_failover() {
+    let mut core = Core::open_json(CONFIG).unwrap();
+    step(&mut core, 0, &json!([]));
+    let out = step(
+        &mut core,
+        1,
+        &action("a1", json!({"action": "play", "title": "movie:7"})),
+    );
+    let play = effect_id(&out, "/v1/play");
+    let mut initially_expired = attempt("expired", "https://expired.example/a", "g0");
+    initially_expired["expires_at_ms"] = json!(1_793_836_800_002_u64);
+    let mut expires_during_play = attempt("soon", "https://soon.example/a", "g2");
+    expires_during_play["expires_at_ms"] = json!(1_793_836_800_003_u64);
+    let answer = json!({
+        "play_id": "p1",
+        "attempts": [
+            initially_expired, attempt("one", FIRST, "g1"), expires_during_play,
+            attempt("two", SECOND, "g3")
+        ],
+        "start_at_ms": 0, "dropped": 0, "more": false,
+    });
+    let out = step(
+        &mut core,
+        2,
+        &json!([
+            {"id": play, "type": "http_done", "status": 200, "body": answer.to_string()}
+        ]),
+    );
+    assert_eq!(player_ops(&out), [open(1, 0, FIRST)]);
+    let out = step(
+        &mut core,
+        3,
+        &driver(1, &json!({"kind": "error", "class": "network"})),
+    );
+    assert!(player_ops(&out).contains(&open(2, 0, SECOND)));
+}

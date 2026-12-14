@@ -15,6 +15,8 @@ use contract::play::{
 use contract::{EpisodeRef, TitleKey};
 use serde::{Deserialize, Serialize};
 
+use crate::Now;
+
 /// While playing, the position is sent this often.
 pub const HEARTBEAT_MS: u64 = 30_000;
 
@@ -97,6 +99,14 @@ fn first_tracks(play: &Play, audio: &[Track], text: &[Track], tick: &mut Tick) {
 /// same group when a stream failed. Embeds of that group stay eligible. No wrap around.
 #[must_use]
 pub fn next_attempt(attempts: &[Attempt], failed: usize) -> Option<usize> {
+    next_attempt_when(attempts, failed, None)
+}
+
+fn usable(attempt: &Attempt, wall_ms: u64) -> bool {
+    attempt.expires_at_ms.is_none_or(|end| wall_ms < end)
+}
+
+fn next_attempt_when(attempts: &[Attempt], failed: usize, wall_ms: Option<u64>) -> Option<usize> {
     let bad = attempts.get(failed)?;
     let bad_host = host_of(&bad.url);
     let bad_stream = bad.kind != AttemptKind::Embed;
@@ -104,7 +114,9 @@ pub fn next_attempt(attempts: &[Attempt], failed: usize) -> Option<usize> {
         let next = &attempts[index];
         let same_group_stream =
             bad_stream && next.kind != AttemptKind::Embed && next.group == bad.group;
-        host_of(&next.url) != bad_host && !same_group_stream
+        wall_ms.is_none_or(|now| usable(next, now))
+            && host_of(&next.url) != bad_host
+            && !same_group_stream
     })
 }
 
@@ -355,7 +367,7 @@ impl Player {
         &mut self,
         serial: u32,
         answer: PlayAnswer,
-        mono_ms: u64,
+        now: Now,
         deadline_ms: u32,
         tick: &mut Tick,
     ) {
@@ -371,10 +383,14 @@ impl Player {
         play.autoplay_next = answer.autoplay_next;
         play.audio_default = answer.audio_default;
         play.subtitle_default = answer.subtitle_default;
-        if play.attempts.is_empty() {
-            self.out_of_attempts(tick);
+        if let Some(index) = play
+            .attempts
+            .iter()
+            .position(|attempt| usable(attempt, now.wall_ms))
+        {
+            self.open_attempt(index, PlayState::Starting, now.mono_ms, deadline_ms, tick);
         } else {
-            self.open_attempt(0, PlayState::Starting, mono_ms, deadline_ms, tick);
+            self.out_of_attempts(tick);
         }
     }
 
@@ -383,23 +399,25 @@ impl Player {
         &mut self,
         serial: u32,
         answer: MoreAttempts,
-        mono_ms: u64,
+        now: Now,
         deadline_ms: u32,
         tick: &mut Tick,
     ) {
         let Some(play) = self.current(serial) else {
             return;
         };
-        let before = play.attempts.len();
         play.attempts.extend(answer.attempts);
         play.more = answer.more;
         let next = match play.active {
-            Some(active) => next_attempt(&play.attempts, active),
-            None => (before < play.attempts.len()).then_some(0),
+            Some(active) => next_attempt_when(&play.attempts, active, Some(now.wall_ms)),
+            None => play
+                .attempts
+                .iter()
+                .position(|attempt| usable(attempt, now.wall_ms)),
         };
         match next {
             Some(index) => {
-                self.open_attempt(index, PlayState::Switching, mono_ms, deadline_ms, tick)
+                self.open_attempt(index, PlayState::Switching, now.mono_ms, deadline_ms, tick)
             }
             None => self.out_of_attempts(tick),
         }
@@ -479,16 +497,16 @@ impl Player {
     }
 
     /// The source in use failed or ran out of time.
-    fn failover(&mut self, mono_ms: u64, deadline_ms: u32, tick: &mut Tick) {
+    fn failover(&mut self, now: Now, deadline_ms: u32, tick: &mut Tick) {
         let Some(play) = self.play.as_ref() else {
             return;
         };
         match play
             .active
-            .and_then(|active| next_attempt(&play.attempts, active))
+            .and_then(|active| next_attempt_when(&play.attempts, active, Some(now.wall_ms)))
         {
             Some(index) => {
-                self.open_attempt(index, PlayState::Switching, mono_ms, deadline_ms, tick)
+                self.open_attempt(index, PlayState::Switching, now.mono_ms, deadline_ms, tick)
             }
             None => self.out_of_attempts(tick),
         }
@@ -526,7 +544,7 @@ impl Player {
         &mut self,
         generation: u32,
         event: DriverEvent,
-        mono_ms: u64,
+        now: Now,
         deadline_ms: u32,
         tick: &mut Tick,
     ) {
@@ -537,7 +555,7 @@ impl Player {
             return;
         };
         match event {
-            DriverEvent::FirstFrame => play.first_frame(mono_ms, tick),
+            DriverEvent::FirstFrame => play.first_frame(now.mono_ms, tick),
             DriverEvent::Position {
                 time_ms,
                 duration_ms,
@@ -549,14 +567,20 @@ impl Player {
                     (None, Some(picture)) => Some(!picture),
                     (None, None) => None,
                 };
-                play.position(time_ms, duration_ms, mono_ms, tick);
-                if play.no_picture_run_out(time_ms, lost == Some(true), mono_ms) {
-                    let next = play
-                        .active
-                        .and_then(|active| next_attempt(&play.attempts, active));
+                play.position(time_ms, duration_ms, now.mono_ms, tick);
+                if play.no_picture_run_out(time_ms, lost == Some(true), now.mono_ms) {
+                    let next = play.active.and_then(|active| {
+                        next_attempt_when(&play.attempts, active, Some(now.wall_ms))
+                    });
                     // With nowhere to go, the sound keeps playing.
                     if let Some(index) = next {
-                        self.open_attempt(index, PlayState::Switching, mono_ms, deadline_ms, tick);
+                        self.open_attempt(
+                            index,
+                            PlayState::Switching,
+                            now.mono_ms,
+                            deadline_ms,
+                            tick,
+                        );
                     }
                 }
             }
@@ -570,7 +594,7 @@ impl Player {
                     }
                     play.state = PlayState::Stalled;
                     play.heartbeat_mono = None;
-                    play.deadline_mono = Some(mono_ms + u64::from(deadline_ms));
+                    play.deadline_mono = Some(now.mono_ms + u64::from(deadline_ms));
                     tick.view = true;
                 }
             }
@@ -605,24 +629,24 @@ impl Player {
                     moment.failure = Some(class);
                     moment.at_ms = at;
                 }
-                self.failover(mono_ms, deadline_ms, tick);
+                self.failover(now, deadline_ms, tick);
             }
             _ => {}
         }
     }
 
     /// Deadlines and the heartbeat.
-    pub(crate) fn tick(&mut self, mono_ms: u64, deadline_ms: u32, tick: &mut Tick) {
+    pub(crate) fn tick(&mut self, now: Now, deadline_ms: u32, tick: &mut Tick) {
         let Some(play) = self.play.as_mut() else {
             return;
         };
-        if play.heartbeat_mono.is_some_and(|at| mono_ms >= at) {
-            play.heartbeat_mono = Some(mono_ms + HEARTBEAT_MS);
+        if play.heartbeat_mono.is_some_and(|at| now.mono_ms >= at) {
+            play.heartbeat_mono = Some(now.mono_ms + HEARTBEAT_MS);
             save(play, tick);
         }
-        if play.deadline_mono.is_some_and(|at| mono_ms >= at) {
+        if play.deadline_mono.is_some_and(|at| now.mono_ms >= at) {
             play.deadline_mono = None;
-            self.failover(mono_ms, deadline_ms, tick);
+            self.failover(now, deadline_ms, tick);
         }
     }
 

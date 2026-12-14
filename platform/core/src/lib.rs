@@ -794,7 +794,7 @@ impl Core {
                 let deadline = self.config.start_deadline_ms();
                 let mut tick = Tick::default();
                 self.player
-                    .driver(generation, event, now.mono_ms, deadline, &mut tick);
+                    .driver(generation, event, now, deadline, &mut tick);
                 self.run_tick(now, tick, out);
                 if self.visible && self.player.watching() {
                     self.used(now, out);
@@ -1038,7 +1038,7 @@ impl Core {
                 match serde_json::from_str::<PlayAnswer>(&text) {
                     Ok(answer) => {
                         self.player
-                            .answer(serial, answer, now.mono_ms, deadline, &mut tick);
+                            .answer(serial, answer, now, deadline, &mut tick);
                     }
                     Err(_) => self.player.request_failed(serial, &mut tick),
                 }
@@ -1050,7 +1050,7 @@ impl Core {
                 match serde_json::from_str::<MoreAttempts>(&text) {
                     Ok(answer) => {
                         self.player
-                            .more(serial, answer, now.mono_ms, deadline, &mut tick);
+                            .more(serial, answer, now, deadline, &mut tick);
                     }
                     Err(_) => self.player.request_failed(serial, &mut tick),
                 }
@@ -1261,7 +1261,7 @@ impl Core {
         self.device_tick(now, out);
         let deadline = self.config.start_deadline_ms();
         let mut tick = Tick::default();
-        self.player.tick(now.mono_ms, deadline, &mut tick);
+        self.player.tick(now, deadline, &mut tick);
         self.run_tick(now, tick, out);
     }
 
