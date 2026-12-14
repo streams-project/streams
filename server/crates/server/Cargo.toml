@@ -11,6 +11,7 @@ workspace = true
 [dependencies]
 anyhow.workspace = true
 axum.workspace = true
+rayon.workspace = true
 server-accounts.workspace = true
 server-api.workspace = true
 server-catalog.workspace = true

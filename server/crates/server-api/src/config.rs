@@ -174,6 +174,14 @@ pub const SETTINGS: &[(&str, &str)] = &[
         "Bearer token for operator routes. Without it the operator page is off.",
     ),
     (
+        "STREAMS_RAYON_THREADS",
+        "Rayon workers for catalogue and page work (1 to 256). Without it Rayon selects its usual pool size.",
+    ),
+    (
+        "STREAMS_BCRYPT_CONCURRENCY",
+        "Parallel password and PIN operations (1 to 64). Without it four operations may run at once.",
+    ),
+    (
         "MAX_IN_FLIGHT_REQUESTS",
         "Maximum concurrent HTTP requests admitted by the backpressure limiter. Without it up to 256 concurrent requests are allowed.",
     ),
@@ -231,6 +239,9 @@ pub struct Config {
     pub build: String,
     pub operator_token: Option<String>,
     pub max_in_flight_requests: Option<usize>,
+    pub rayon_threads: Option<usize>,
+    pub bcrypt_concurrency: Option<usize>,
+    pub invalid_limits: Vec<&'static str>,
     /// Features that are off, each with its reason.
     pub off: Vec<Off>,
 }
@@ -291,9 +302,18 @@ impl Config {
             value("DATABASE_ACQUIRE_TIMEOUT_MS").and_then(|v| v.parse::<u64>().ok());
         let db_idle_timeout_s =
             value("DATABASE_IDLE_TIMEOUT_S").and_then(|v| v.parse::<u64>().ok());
-        let max_in_flight_requests = value("MAX_IN_FLIGHT_REQUESTS")
-            .and_then(|v| v.parse::<usize>().ok())
-            .filter(|&n| n > 0);
+        let mut invalid_limits = Vec::new();
+        let mut limit = |name: &'static str, max: usize| {
+            let raw = value(name)?;
+            let parsed = raw.parse::<usize>().ok().filter(|n| (1..=max).contains(n));
+            if parsed.is_none() {
+                invalid_limits.push(name);
+            }
+            parsed
+        };
+        let max_in_flight_requests = limit("MAX_IN_FLIGHT_REQUESTS", 65_536);
+        let rayon_threads = limit("STREAMS_RAYON_THREADS", 256);
+        let bcrypt_concurrency = limit("STREAMS_BCRYPT_CONCURRENCY", 64);
         let image_base = value("IMAGE_BASE");
         if image_base.is_none() {
             note("images", "IMAGE_BASE is not set");
@@ -436,6 +456,9 @@ impl Config {
             build: value("BUILD_ID").unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_owned()),
             operator_token: value("OPERATOR_TOKEN"),
             max_in_flight_requests,
+            rayon_threads,
+            bcrypt_concurrency,
+            invalid_limits,
             off,
         }
     }

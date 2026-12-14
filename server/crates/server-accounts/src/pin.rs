@@ -109,17 +109,18 @@ impl BcryptLimiter {
 
 static SHARED_BCRYPT: OnceLock<BcryptLimiter> = OnceLock::new();
 
-/// Process-wide shared [`BcryptLimiter`] configured from `STREAMS_BCRYPT_CONCURRENCY`
-/// (default [`DEFAULT_BCRYPT_PERMITS`] = 4).
+/// Set the shared budget before creating the authentication service.
+///
+/// # Errors
+/// Returns the requested limiter if another caller already initialized the budget.
+pub fn configure_bcrypt(permits: usize) -> Result<(), BcryptLimiter> {
+    SHARED_BCRYPT.set(BcryptLimiter::new(permits.clamp(1, 64)))
+}
+
+/// Process-wide password and PIN budget. Library users get the default unless configured.
 #[must_use]
 pub fn shared_bcrypt_limiter() -> &'static BcryptLimiter {
-    SHARED_BCRYPT.get_or_init(|| {
-        let permits = std::env::var("STREAMS_BCRYPT_CONCURRENCY")
-            .ok()
-            .and_then(|v| v.trim().parse::<usize>().ok())
-            .map_or(DEFAULT_BCRYPT_PERMITS, |n| n.clamp(1, 64));
-        BcryptLimiter::new(permits)
-    })
+    SHARED_BCRYPT.get_or_init(BcryptLimiter::default)
 }
 
 /// Hash a profile PIN via bounded `spawn_blocking`.

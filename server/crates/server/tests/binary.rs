@@ -185,3 +185,33 @@ fn s138_the_index_builds_from_the_command_and_the_page_check_prints() {
     assert!(text.contains("adult movie film.dramas"), "{text}");
     assert!(run(&["nonsense"]).stderr.len() > 10);
 }
+
+#[test]
+fn config_probe_checks_limits_without_connecting_or_echoing_values() {
+    let probe = |key: &str, value: &str| {
+        Command::new(env!("CARGO_BIN_EXE_server"))
+            .env_clear()
+            .arg("--check-config")
+            .env("SERVER_LISTEN", "127.0.0.1:0")
+            .env("DATABASE_URL", "no-connection-should-be-made")
+            .env(key, value)
+            .output()
+            .unwrap()
+    };
+    assert!(probe("STREAMS_RAYON_THREADS", "2").status.success());
+    for (key, value) in [
+        ("STREAMS_RAYON_THREADS", "0"),
+        ("STREAMS_BCRYPT_CONCURRENCY", "65"),
+        ("MAX_IN_FLIGHT_REQUESTS", "secret-placeholder"),
+        ("SERVER_LISTEN", "invalid listen address"),
+        ("FINDER_TOKEN", "secret-placeholder"),
+        ("DATA_MANIFEST", "missing-keys"),
+    ] {
+        let out = probe(key, value);
+        assert!(!out.status.success());
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(error.contains(key));
+        assert!(!error.contains("secret-placeholder"));
+        assert!(!String::from_utf8_lossy(&out.stdout).contains("secret-placeholder"));
+    }
+}

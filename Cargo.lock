@@ -3317,6 +3317,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "axum",
+ "rayon",
  "regex",
  "reqwest",
  "serde_json",

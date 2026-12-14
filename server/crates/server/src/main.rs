@@ -235,11 +235,54 @@ async fn main() -> Result<()> {
     let config = Config::from_env();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    if !config.invalid_limits.is_empty() {
+        bail!(
+            "invalid concurrency settings: {}",
+            config.invalid_limits.join(", ")
+        );
+    }
+    if matches!(words.as_slice(), ["--check-config"]) {
+        let listen = config
+            .listen
+            .as_deref()
+            .context("SERVER_LISTEN is required")?;
+        let valid_host = listen.rsplit_once(':').is_some_and(|(host, port)| {
+            !host.is_empty()
+                && host
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'))
+                && port.parse::<u16>().is_ok()
+        });
+        if listen.parse::<SocketAddr>().is_err() && !valid_host {
+            bail!("invalid SERVER_LISTEN");
+        }
+        if config.data_manifest.is_some() && config.data_keys.is_empty() {
+            bail!("DATA_MANIFEST needs DATA_PUBLIC_KEYS");
+        }
+        if config.finder_urls.is_empty() != config.finder_token.is_none() {
+            bail!("FINDER_URLS and FINDER_TOKEN must be configured together");
+        }
+        writeln!(
+            std::io::stdout().lock(),
+            "Static configuration checked. No connections or files opened for validation."
+        )?;
+        return Ok(());
+    }
+    if let Some(threads) = config.rayon_threads {
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(threads)
+            .build_global()
+            .context("could not initialize the Rayon pool")?;
+    }
+    if let Some(permits) = config.bcrypt_concurrency {
+        server_accounts::configure_bcrypt(permits)
+            .map_err(|_| anyhow!("bcrypt budget already initialized"))?;
+    }
     match words.as_slice() {
         [] | ["serve"] => serve(config).await,
         ["migrate"] => migrate(&config).await,
         ["index", "build"] => build_index(&config),
         ["check", "pages"] => check_pages(&config),
-        _ => bail!("use: server [serve | migrate | index build | check pages]"),
+        _ => bail!("use: server [serve | migrate | index build | check pages | --check-config]"),
     }
 }
