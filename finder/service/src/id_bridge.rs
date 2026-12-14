@@ -38,11 +38,13 @@ pub const TVMAZE_BASE: &str = "https://api.tvmaze.com";
 const MAX_ANIME_LIST_BYTES: u64 = 64 * 1024 * 1024;
 
 /// Maximum number of unique multilingual AKA titles collected from Wikidata labels/aliases.
-const MAX_WIKIDATA_AKAS: usize = 12;
+// Leave room for a distinct alternative even if every requested label exists.
+const MAX_WIKIDATA_AKAS: usize = WIKIDATA_LANGS.len() + 1;
 
 /// Multilingual language preference order for Wikidata labels and aliases.
 const WIKIDATA_LANGS: &[&str] = &[
-    "en", "de", "fr", "es", "it", "ja", "no", "sv", "ru", "ko", "zh",
+    "en", "de", "fr", "es", "it", "ja", "no", "sv", "ru", "ko", "zh", "pt", "nl", "pl", "uk", "tr",
+    "ar", "hi", "el", "he",
 ];
 
 const DEFAULT_BRIDGE_USER_AGENT: &str = "FinderIdBridge/1.0";
@@ -1710,7 +1712,16 @@ mod tests {
                 "sv": { "value": "Det sjunde inseglet" },
                 "ru": { "value": "Седьмая печать" },
                 "ko": { "value": "제7의 봉인" },
-                "zh": { "value": "第七封印" }
+                "zh": { "value": "第七封印" },
+                "pt": { "value": "O Sétimo Selo" },
+                "nl": { "value": "Het zevende zegel" },
+                "pl": { "value": "Siódma pieczęć" },
+                "uk": { "value": "Сьома печатка" },
+                "tr": { "value": "Yedinci Mühür" },
+                "ar": { "value": "الختم السابع" },
+                "hi": { "value": "द सेवेंथ सील" },
+                "el": { "value": "Η έβδομη σφραγίδα" },
+                "he": { "value": "החותם השביעי" }
             },
             "aliases": {
                 "en": [
@@ -1743,6 +1754,10 @@ mod tests {
                 .aka_titles
                 .contains(&"Det sjunde inseglet".to_owned())
         );
+        assert!(parsed.aka_titles.contains(&"Seventh Seal".to_owned()));
+        assert!(parsed.aka_titles.contains(&"O Sétimo Selo".to_owned()));
+        assert!(parsed.aka_titles.contains(&"الختم السابع".to_owned()));
+        assert!(parsed.aka_titles.contains(&"החותם השביעי".to_owned()));
         assert!(parsed.aka_titles.contains(&"第七封印".to_owned()));
         assert!(
             !parsed
