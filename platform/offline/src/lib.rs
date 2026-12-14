@@ -9,6 +9,7 @@
 extern crate alloc;
 
 pub mod cache;
+pub mod downloads;
 pub mod queue;
 
 use alloc::boxed::Box;

@@ -3,6 +3,7 @@
 //! and only carry out what comes from here.
 
 use alloc::string::String;
+use alloc::vec;
 use alloc::vec::Vec;
 use contract::command::{Command, FeedbackEvent, SettingKey};
 use contract::core_msg::{PlayState, PlayView};
@@ -12,6 +13,7 @@ use contract::play::{
     PlayEventName, PlayEvents, TimeWindow, WindowKind,
 };
 use contract::{EpisodeRef, TitleKey};
+use serde::{Deserialize, Serialize};
 
 /// While playing, the position is sent this often.
 pub const HEARTBEAT_MS: u64 = 30_000;
@@ -975,5 +977,297 @@ impl Play {
             self.no_picture_since = None;
         }
         run_out
+    }
+}
+
+/// Target device class for playback resource, bitrate, and buffer budgets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DevicePlaybackProfile {
+    ConstrainedTv,
+    Mobile,
+    Desktop,
+    Web,
+}
+
+/// Adaptive streaming vs direct file preference within the device's playback budget.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AdaptivePolicy {
+    PreferAdaptiveWithinBudget,
+    PreferDirectWithinBudget,
+    Unrestricted,
+}
+
+/// Resource, resolution, bitrate, and container budget derived from a [`DevicePlaybackProfile`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlaybackBudget {
+    pub profile: DevicePlaybackProfile,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_height: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_bitrate_kbps: Option<u32>,
+    pub target_forward_buffer_ms: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub preferred_containers: Vec<String>,
+    pub adaptive_policy: AdaptivePolicy,
+}
+
+impl DevicePlaybackProfile {
+    /// Derive a [`DevicePlaybackProfile`] from `CoreConfig` device `class` / `form` strings.
+    #[must_use]
+    pub fn from_device_hint(class: &str, form: &str) -> Self {
+        let c = class.trim().to_ascii_lowercase();
+        let f = form.trim().to_ascii_lowercase();
+        if c.contains("tv") || f == "tv" || f == "stb" {
+            Self::ConstrainedTv
+        } else if c == "android" || c == "ios" || f == "phone" || f == "tablet" || f == "mobile" {
+            Self::Mobile
+        } else if c == "web" || f == "browser" {
+            Self::Web
+        } else {
+            Self::Desktop
+        }
+    }
+
+    /// Return the default [`PlaybackBudget`] for this device profile.
+    #[must_use]
+    pub fn budget(self) -> PlaybackBudget {
+        match self {
+            Self::ConstrainedTv => PlaybackBudget {
+                profile: self,
+                max_height: Some(1080),
+                max_bitrate_kbps: Some(12_000),
+                target_forward_buffer_ms: 15_000,
+                preferred_containers: vec![
+                    String::from("mp4"),
+                    String::from("m4v"),
+                    String::from("ts"),
+                ],
+                adaptive_policy: AdaptivePolicy::PreferAdaptiveWithinBudget,
+            },
+            Self::Mobile => PlaybackBudget {
+                profile: self,
+                max_height: Some(1080),
+                max_bitrate_kbps: Some(15_000),
+                target_forward_buffer_ms: 25_000,
+                preferred_containers: vec![
+                    String::from("mp4"),
+                    String::from("m4v"),
+                    String::from("webm"),
+                ],
+                adaptive_policy: AdaptivePolicy::PreferAdaptiveWithinBudget,
+            },
+            Self::Desktop => PlaybackBudget {
+                profile: self,
+                max_height: None,
+                max_bitrate_kbps: None,
+                target_forward_buffer_ms: 60_000,
+                preferred_containers: vec![
+                    String::from("mkv"),
+                    String::from("mp4"),
+                    String::from("webm"),
+                    String::from("mov"),
+                ],
+                adaptive_policy: AdaptivePolicy::Unrestricted,
+            },
+            Self::Web => PlaybackBudget {
+                profile: self,
+                max_height: None,
+                max_bitrate_kbps: None,
+                target_forward_buffer_ms: 45_000,
+                preferred_containers: vec![String::from("mp4"), String::from("webm")],
+                adaptive_policy: AdaptivePolicy::Unrestricted,
+            },
+        }
+    }
+}
+
+impl PlaybackBudget {
+    /// True when `attempt` fits within this profile's resolution and bitrate caps.
+    #[must_use]
+    pub fn allows_attempt(&self, attempt: &Attempt) -> bool {
+        if let (Some(max_h), Some(h)) = (self.max_height, attempt.height)
+            && h > max_h
+        {
+            return false;
+        }
+        if let (Some(max_kbps), Some(bps)) = (self.max_bitrate_kbps, attempt.bitrate)
+            && u64::from(bps) > u64::from(max_kbps).saturating_mul(1_000)
+        {
+            return false;
+        }
+        true
+    }
+
+    /// Filter and stably rank `attempts` that satisfy this budget according to `adaptive_policy`
+    /// and `preferred_containers`.
+    #[must_use]
+    pub fn filter_attempts(&self, attempts: &[Attempt]) -> Vec<Attempt> {
+        let mut eligible: Vec<(usize, Attempt)> = attempts
+            .iter()
+            .enumerate()
+            .filter(|(_, a)| self.allows_attempt(a))
+            .map(|(idx, a)| (idx, a.clone()))
+            .collect();
+
+        eligible.sort_by_key(|(idx, attempt)| {
+            (
+                self.policy_rank(attempt),
+                self.container_rank(attempt.container.as_deref()),
+                *idx,
+            )
+        });
+        eligible.into_iter().map(|(_, a)| a).collect()
+    }
+
+    /// Select attempts within budget, or fall back to the lowest-cost attempt if every candidate
+    /// exceeds the budget so playback degrades gracefully rather than failing outright.
+    #[must_use]
+    pub fn select_attempts_with_fallback(&self, attempts: &[Attempt]) -> Vec<Attempt> {
+        let compliant = self.filter_attempts(attempts);
+        if !compliant.is_empty() {
+            return compliant;
+        }
+        attempts
+            .iter()
+            .min_by_key(|a| (a.height.unwrap_or(u32::MAX), a.bitrate.unwrap_or(u32::MAX)))
+            .cloned()
+            .into_iter()
+            .collect()
+    }
+
+    const fn policy_rank(&self, attempt: &Attempt) -> u8 {
+        match self.adaptive_policy {
+            AdaptivePolicy::PreferAdaptiveWithinBudget => match attempt.kind {
+                AttemptKind::Hls | AttemptKind::Dash => 0,
+                AttemptKind::File => 1,
+                AttemptKind::Embed | _ => 2,
+            },
+            AdaptivePolicy::PreferDirectWithinBudget => match attempt.kind {
+                AttemptKind::File => 0,
+                AttemptKind::Hls | AttemptKind::Dash => 1,
+                AttemptKind::Embed | _ => 2,
+            },
+            AdaptivePolicy::Unrestricted => 0,
+        }
+    }
+
+    fn container_rank(&self, container: Option<&str>) -> usize {
+        let Some(c) = container.map(str::trim).filter(|s| !s.is_empty()) else {
+            return self.preferred_containers.len();
+        };
+        self.preferred_containers
+            .iter()
+            .position(|pref| pref.eq_ignore_ascii_case(c))
+            .unwrap_or(self.preferred_containers.len())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::collections::BTreeMap;
+
+    use super::*;
+
+    fn attempt(
+        id: &str,
+        kind: AttemptKind,
+        height: Option<u32>,
+        bitrate: Option<u32>,
+        container: Option<&str>,
+    ) -> Attempt {
+        Attempt {
+            id: String::from(id),
+            url: format_url(id),
+            kind,
+            group: String::from("grp"),
+            headers: BTreeMap::new(),
+            verified: true,
+            container: container.map(String::from),
+            codecs: Vec::new(),
+            height,
+            bitrate,
+            audio: Vec::new(),
+            expires_at_ms: None,
+            key: None,
+        }
+    }
+
+    fn format_url(id: &str) -> String {
+        let mut s = String::from("https://cdn.example.org/");
+        s.push_str(id);
+        s
+    }
+
+    #[test]
+    fn device_profile_hints_and_budgets() {
+        assert_eq!(
+            DevicePlaybackProfile::from_device_hint("android", "tv"),
+            DevicePlaybackProfile::ConstrainedTv
+        );
+        assert_eq!(
+            DevicePlaybackProfile::from_device_hint("android", "phone"),
+            DevicePlaybackProfile::Mobile
+        );
+        assert_eq!(
+            DevicePlaybackProfile::from_device_hint("web", "browser"),
+            DevicePlaybackProfile::Web
+        );
+        assert_eq!(
+            DevicePlaybackProfile::from_device_hint("desktop", "desktop"),
+            DevicePlaybackProfile::Desktop
+        );
+
+        let tv = DevicePlaybackProfile::ConstrainedTv.budget();
+        assert_eq!(tv.max_height, Some(1080));
+        assert_eq!(tv.max_bitrate_kbps, Some(12_000));
+        assert_eq!(tv.target_forward_buffer_ms, 15_000);
+        assert_eq!(tv.adaptive_policy, AdaptivePolicy::PreferAdaptiveWithinBudget);
+
+        let desktop = DevicePlaybackProfile::Desktop.budget();
+        assert_eq!(desktop.max_height, None);
+        assert_eq!(desktop.max_bitrate_kbps, None);
+        assert_eq!(desktop.adaptive_policy, AdaptivePolicy::Unrestricted);
+    }
+
+    #[test]
+    fn constrained_tv_filters_4k_and_high_bitrate_and_prefers_adaptive() {
+        let tv = DevicePlaybackProfile::ConstrainedTv.budget();
+        let desktop = DevicePlaybackProfile::Desktop.budget();
+
+        let candidates = vec![
+            attempt("4k-file", AttemptKind::File, Some(2160), Some(25_000_000), Some("mkv")),
+            attempt("hd-mkv", AttemptKind::File, Some(1080), Some(8_000_000), Some("mkv")),
+            attempt("hd-mp4", AttemptKind::File, Some(1080), Some(8_000_000), Some("mp4")),
+            attempt("hd-hls", AttemptKind::Hls, Some(1080), Some(6_000_000), None),
+            attempt(
+                "over-bitrate-1080",
+                AttemptKind::File,
+                Some(1080),
+                Some(18_000_000),
+                Some("mp4"),
+            ),
+        ];
+
+        let tv_filtered = tv.filter_attempts(&candidates);
+        let tv_ids: Vec<&str> = tv_filtered.iter().map(|a| a.id.as_str()).collect();
+        // 4k-file and over-bitrate-1080 are filtered out; HLS comes first, then mp4 before mkv.
+        assert_eq!(tv_ids, vec!["hd-hls", "hd-mp4", "hd-mkv"]);
+
+        // Desktop keeps all 5 attempts unrestricted, preferring mkv before mp4.
+        let desk_filtered = desktop.filter_attempts(&candidates);
+        assert_eq!(desk_filtered.len(), 5);
+        assert_eq!(desk_filtered[0].id, "4k-file");
+
+        // Fallback when only 4K streams exist picks lowest resolution/bitrate rather than failing empty.
+        let only_4k = vec![
+            attempt("4k-high", AttemptKind::File, Some(2160), Some(40_000_000), Some("mkv")),
+            attempt("4k-low", AttemptKind::File, Some(2160), Some(20_000_000), Some("mp4")),
+        ];
+        assert!(tv.filter_attempts(&only_4k).is_empty());
+        let fallback = tv.select_attempts_with_fallback(&only_4k);
+        assert_eq!(fallback.len(), 1);
+        assert_eq!(fallback[0].id, "4k-low");
     }
 }

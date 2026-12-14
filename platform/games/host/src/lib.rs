@@ -1,6 +1,9 @@
 //! Sandboxed WebAssembly game host for version 1 of the game ABI.
 
+mod v2;
 mod wat;
+
+pub use v2::*;
 
 use sha2::{Digest, Sha256};
 use thiserror::Error;
@@ -55,6 +58,24 @@ pub enum GameError {
     ScreenOutOfBounds,
     #[error("game execution trapped or ran out of fuel")]
     ExecutionFailed,
+    #[error("save-state size {size} exceeds {max} byte limit")]
+    SaveStateTooLarge { size: usize, max: usize },
+    #[error("unsupported save-state schema version {0}")]
+    UnsupportedSaveSchema(u32),
+    #[error("save-state profile or game isolation mismatch")]
+    SaveStateIsolationMismatch,
+    #[error("save-state SHA-256 integrity check failed")]
+    CorruptedSaveState,
+    #[error("audio frame sample count {samples} exceeds {max} per-tick cap")]
+    AudioFrameTooLarge { samples: usize, max: usize },
+    #[error("invalid audio frame or specification")]
+    InvalidAudioFrame,
+    #[error("invalid controller player slot {0} (expected 0..4)")]
+    InvalidControllerSlot(u8),
+    #[error("invalid controller frame payload")]
+    InvalidControllerFrame,
+    #[error("stale controller sequence {seq} for player {player} (last {last_seq})")]
+    StaleControllerSequence { player: u8, seq: u64, last_seq: u64 },
 }
 
 pub struct Game {
@@ -214,6 +235,40 @@ impl Game {
         let remaining = self.store.get_fuel().unwrap_or(0);
         self.last_fuel = FUEL_PER_FRAME.saturating_sub(remaining);
         self.screen_at(ptr)
+    }
+
+    /// Export a bounded, SHA-256-verified save-state snapshot scoped to `(profile_id, game_id)`.
+    pub fn export_save_state(
+        &self,
+        profile_id: impl Into<String>,
+        game_id: impl Into<String>,
+    ) -> Result<SaveStateSnapshot, GameError> {
+        let data = self.memory.data(&self.store);
+        let used_len = data.iter().rposition(|&b| b != 0).map_or(0, |i| i + 1);
+        if used_len > MAX_SAVE_BYTES {
+            return Err(GameError::SaveStateTooLarge {
+                size: used_len,
+                max: MAX_SAVE_BYTES,
+            });
+        }
+        SaveStateSnapshot::new(profile_id, game_id, data[..used_len].to_vec())
+    }
+
+    /// Verify and restore a bounded save-state snapshot into linear memory.
+    pub fn import_save_state(
+        &mut self,
+        snapshot: &SaveStateSnapshot,
+        expected_profile_id: &str,
+        expected_game_id: &str,
+    ) -> Result<(), GameError> {
+        snapshot.verify(expected_profile_id, expected_game_id)?;
+        let mem = self.memory.data_mut(&mut self.store);
+        if snapshot.bytes.len() > mem.len() {
+            return Err(GameError::MemoryLimitExceeded);
+        }
+        mem[..snapshot.bytes.len()].copy_from_slice(&snapshot.bytes);
+        mem[snapshot.bytes.len()..].fill(0);
+        Ok(())
     }
 }
 

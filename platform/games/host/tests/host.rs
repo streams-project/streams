@@ -3,8 +3,11 @@
 use std::collections::HashSet;
 
 use game_host::{
-    BUTTON_DOWN, BUTTON_LEFT, BUTTON_OK, BUTTON_RIGHT, BUTTON_UP, FUEL_PER_FRAME, Game, GameError,
-    ReplayTape, SCREEN_BYTES, daily_seed, replay, screen_digest,
+    AUDIO_SAMPLE_RATE_HZ, AUDIO_SAMPLES_PER_CHANNEL_TICK, AudioChannels, AudioFrameSpec,
+    AudioRingBuffer, BUTTON_A, BUTTON_B, BUTTON_DOWN, BUTTON_L1, BUTTON_LEFT, BUTTON_OK, BUTTON_R1,
+    BUTTON_RIGHT, BUTTON_START, BUTTON_UP, CONTROLLER_FRAME_BYTES, ControllerFrame,
+    ControllerInput, ControllerTimeline, FUEL_PER_FRAME, Game, GameError, MAX_SAVE_BYTES,
+    ReplayTape, SCREEN_BYTES, SaveStateSnapshot, daily_seed, replay, screen_digest,
 };
 
 const PADDLE_WASM: &[u8] = include_bytes!("paddle.wasm");
@@ -246,4 +249,256 @@ fn daily_seed_diverges_and_replay_enforces_zero_imports() {
     let err = replay(wat_with_import, daily_seed(1), &[0])
         .expect_err("replay must refuse module with imports");
     assert!(matches!(err, GameError::ImportsForbidden));
+}
+
+fn stateful_wasm_module() -> Vec<u8> {
+    fn sec(id: u8, payload: &[u8], out: &mut Vec<u8>) {
+        out.push(id);
+        out.push(u8::try_from(payload.len()).unwrap());
+        out.extend_from_slice(payload);
+    }
+
+    let mut wasm = vec![0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00];
+    // Type section: 0=() -> i32, 1=(i64) -> (), 2=(i64, i32) -> ()
+    sec(
+        1,
+        &[
+            3, 0x60, 0, 1, 0x7F, 0x60, 1, 0x7E, 0, 0x60, 2, 0x7E, 0x7F, 0,
+        ],
+        &mut wasm,
+    );
+    // Function section: 4 funcs [0, 1, 2, 0]
+    sec(3, &[4, 0, 1, 2, 0], &mut wasm);
+    // Memory section: 1 memory, min=4 pages (256 KiB)
+    sec(5, &[1, 0x00, 4], &mut wasm);
+    // Export section
+    let mut exports = vec![5];
+    for (name, kind, idx) in [
+        ("memory", 0x02u8, 0u8),
+        ("game_abi", 0x00, 0),
+        ("game_init", 0x00, 1),
+        ("game_frame", 0x00, 2),
+        ("game_screen", 0x00, 3),
+    ] {
+        exports.push(u8::try_from(name.len()).unwrap());
+        exports.extend_from_slice(name.as_bytes());
+        exports.push(kind);
+        exports.push(idx);
+    }
+    sec(7, &exports, &mut wasm);
+
+    // Code section:
+    let f0: &[u8] = &[0, 0x41, 1, 0x0B];
+    let f1: &[u8] = &[0, 0x41, 0x80, 0x88, 0x0E, 0x20, 0, 0xA7, 0x36, 2, 0, 0x0B];
+    let f2: &[u8] = &[
+        0, 0x41, 0x80, 0x88, 0x0E, 0x41, 0x80, 0x88, 0x0E, 0x28, 2, 0, 0x20, 1, 0x6A, 0x41, 1,
+        0x6A, 0x36, 2, 0, 0x41, 0, 0x41, 0x80, 0x88, 0x0E, 0x28, 2, 0, 0x36, 2, 0, 0x0B,
+    ];
+    let f3: &[u8] = &[0, 0x41, 0, 0x0B];
+    let mut code = vec![4];
+    for f in [f0, f1, f2, f3] {
+        code.push(u8::try_from(f.len()).unwrap());
+        code.extend_from_slice(f);
+    }
+    sec(10, &code, &mut wasm);
+    wasm
+}
+
+#[test]
+fn save_state_round_trip_restores_exact_wasm_game_continuation() {
+    let wasm = stateful_wasm_module();
+    let seed = daily_seed(20_261_214);
+    let mut continuous = Game::load(&wasm, seed).expect("load stateful wasm");
+    let mut split = Game::load(&wasm, seed).expect("load stateful wasm");
+
+    for i in 0..120u64 {
+        let buttons = if i % 15 < 7 { BUTTON_RIGHT } else { BUTTON_OK };
+        continuous.frame((i + 1) * 16, buttons).expect("cont");
+        split.frame((i + 1) * 16, buttons).expect("split");
+    }
+
+    let snapshot = split
+        .export_save_state("profile-alpha", "stateful-wasm")
+        .expect("export save state");
+    assert!(snapshot.bytes.len() <= MAX_SAVE_BYTES);
+    assert_eq!(snapshot.profile_id, "profile-alpha");
+    assert_eq!(snapshot.game_id, "stateful-wasm");
+
+    let mut restored = Game::load(&wasm, 0).expect("fresh instance");
+    restored
+        .import_save_state(&snapshot, "profile-alpha", "stateful-wasm")
+        .expect("import save state");
+
+    for i in 120..180u64 {
+        let buttons = if i % 20 < 10 {
+            BUTTON_DOWN | BUTTON_LEFT
+        } else {
+            BUTTON_UP
+        };
+        let d_cont = screen_digest(continuous.frame((i + 1) * 16, buttons).expect("cont"));
+        let d_rest = screen_digest(restored.frame((i + 1) * 16, buttons).expect("restored"));
+        assert_eq!(
+            d_cont, d_rest,
+            "frame {i} diverged after save-state restore"
+        );
+    }
+
+    // Large-memory Rust Wasm sample (`flock.wasm` > 256 KiB active memory) fails closed.
+    let mut flock = Game::load(FLOCK_WASM, seed).expect("load flock");
+    flock.frame(16, BUTTON_RIGHT).expect("flock frame");
+    assert!(matches!(
+        flock.export_save_state("profile-alpha", "flock"),
+        Err(GameError::SaveStateTooLarge { .. })
+    ));
+}
+
+#[test]
+fn save_state_enforces_256kib_cap_sha256_integrity_and_isolation() {
+    // Reject > 256 KiB payload.
+    let oversized = vec![0xAAu8; MAX_SAVE_BYTES + 1];
+    let err = SaveStateSnapshot::new("p1", "paddle", oversized)
+        .expect_err("must reject > 256 KiB snapshot");
+    assert!(matches!(err, GameError::SaveStateTooLarge { .. }));
+
+    // Valid snapshot checks SHA-256, schema version, and profile/game isolation.
+    let mut snap = SaveStateSnapshot::new("p1", "paddle", vec![1, 2, 3, 4]).expect("valid save");
+    snap.verify("p1", "paddle").expect("verify passes");
+
+    assert!(matches!(
+        snap.verify("p2", "paddle"),
+        Err(GameError::SaveStateIsolationMismatch)
+    ));
+    assert!(matches!(
+        snap.verify("p1", "plasma"),
+        Err(GameError::SaveStateIsolationMismatch)
+    ));
+
+    snap.bytes[0] ^= 0xFF;
+    assert!(matches!(
+        snap.verify("p1", "paddle"),
+        Err(GameError::CorruptedSaveState)
+    ));
+    snap.bytes[0] ^= 0xFF;
+
+    snap.schema_version = 99;
+    assert!(matches!(
+        snap.verify("p1", "paddle"),
+        Err(GameError::UnsupportedSaveSchema(99))
+    ));
+}
+
+#[test]
+fn audio_ring_buffer_enforces_48khz_per_tick_cap_and_bounded_overrun() {
+    let stereo_spec = AudioFrameSpec::new(AudioChannels::Stereo);
+    assert_eq!(stereo_spec.sample_rate_hz, AUDIO_SAMPLE_RATE_HZ);
+    assert_eq!(
+        stereo_spec.max_samples_per_tick(),
+        AUDIO_SAMPLES_PER_CHANNEL_TICK * 2
+    );
+
+    let mut ring = AudioRingBuffer::new(stereo_spec, 2).expect("2-frame stereo ring");
+    assert_eq!(ring.capacity_samples(), AUDIO_SAMPLES_PER_CHANNEL_TICK * 4);
+
+    // Rejects > 1 frame/tick.
+    let too_many = vec![0i16; stereo_spec.max_samples_per_tick() + 2];
+    assert!(matches!(
+        ring.push_tick_frame(&too_many),
+        Err(GameError::AudioFrameTooLarge { .. })
+    ));
+
+    // Rejects misaligned odd stereo sample count.
+    assert!(matches!(
+        ring.push_tick_frame(&[1, 2, 3]),
+        Err(GameError::InvalidAudioFrame)
+    ));
+
+    // Push 3 full tick frames into a 2-frame capacity ring: oldest frame drops cleanly.
+    let f1 = vec![10i16; stereo_spec.max_samples_per_tick()];
+    let f2 = vec![20i16; stereo_spec.max_samples_per_tick()];
+    let f3 = vec![30i16; stereo_spec.max_samples_per_tick()];
+    ring.push_tick_frame(&f1).unwrap();
+    ring.push_tick_frame(&f2).unwrap();
+    ring.push_tick_frame(&f3).unwrap();
+
+    assert_eq!(ring.len_samples(), ring.capacity_samples());
+    assert_eq!(
+        ring.overrun_samples(),
+        stereo_spec.max_samples_per_tick() as u64
+    );
+
+    let mut out = vec![0i16; stereo_spec.max_samples_per_tick()];
+    assert_eq!(ring.pop_samples(&mut out), out.len());
+    assert!(out.iter().all(|&s| s == 20));
+    assert_eq!(ring.pop_samples(&mut out), out.len());
+    assert!(out.iter().all(|&s| s == 30));
+    assert!(ring.is_empty());
+}
+
+#[test]
+fn controller_frame_wire_round_trip_and_sequence_monotonicity() {
+    let input = ControllerInput {
+        buttons: BUTTON_UP | BUTTON_A | BUTTON_L1 | BUTTON_R1 | BUTTON_START,
+        left_x: -16_384,
+        left_y: 32_767,
+        right_x: 1_024,
+        right_y: -512,
+        left_trigger: 128,
+        right_trigger: 255,
+    };
+    assert_eq!(input.to_abi_v1_buttons(), BUTTON_UP | BUTTON_OK);
+
+    let input_b = ControllerInput {
+        buttons: BUTTON_B,
+        ..Default::default()
+    };
+    assert_eq!(input_b.to_abi_v1_buttons(), game_host::BUTTON_BACK);
+
+    let frame = ControllerFrame::new(2, 42, input).expect("valid player 2 frame");
+    let wire = frame.to_bytes();
+    assert_eq!(wire.len(), CONTROLLER_FRAME_BYTES);
+    let decoded = ControllerFrame::from_bytes(&wire).expect("decode wire frame");
+    assert_eq!(decoded, frame);
+
+    assert!(matches!(
+        ControllerFrame::new(4, 1, input),
+        Err(GameError::InvalidControllerSlot(4))
+    ));
+    assert!(matches!(
+        ControllerFrame::from_bytes(&wire[..10]),
+        Err(GameError::InvalidControllerFrame)
+    ));
+
+    let mut timeline = ControllerTimeline::new();
+    timeline
+        .accept(ControllerFrame::new(0, 1, input).unwrap())
+        .unwrap();
+    timeline
+        .accept(ControllerFrame::new(1, 1, input_b).unwrap())
+        .unwrap();
+    assert_eq!(timeline.last_seq_for(0), Some(1));
+    assert_eq!(timeline.last_seq_for(1), Some(1));
+
+    // Duplicate or out-of-order sequence numbers for the same player are rejected.
+    assert!(matches!(
+        timeline.accept(ControllerFrame::new(0, 1, input).unwrap()),
+        Err(GameError::StaleControllerSequence {
+            player: 0,
+            seq: 1,
+            last_seq: 1
+        })
+    ));
+    assert!(matches!(
+        timeline.accept(ControllerFrame::new(0, 0, input).unwrap()),
+        Err(GameError::StaleControllerSequence {
+            player: 0,
+            seq: 0,
+            last_seq: 1
+        })
+    ));
+
+    // Strictly advancing sequence succeeds.
+    timeline
+        .accept(ControllerFrame::new(0, 2, input_b).unwrap())
+        .unwrap();
+    assert_eq!(timeline.input_for(0), Some(input_b));
 }
