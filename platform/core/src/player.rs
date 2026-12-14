@@ -383,15 +383,7 @@ impl Player {
         play.autoplay_next = answer.autoplay_next;
         play.audio_default = answer.audio_default;
         play.subtitle_default = answer.subtitle_default;
-        if let Some(index) = play
-            .attempts
-            .iter()
-            .position(|attempt| usable(attempt, now.wall_ms))
-        {
-            self.open_attempt(index, PlayState::Starting, now.mono_ms, deadline_ms, tick);
-        } else {
-            self.out_of_attempts(tick);
-        }
+        self.start_or_switch(PlayState::Starting, now, deadline_ms, tick);
     }
 
     /// Late attempts. Walking goes on from the attempt that failed.
@@ -408,19 +400,7 @@ impl Player {
         };
         play.attempts.extend(answer.attempts);
         play.more = answer.more;
-        let next = match play.active {
-            Some(active) => next_attempt_when(&play.attempts, active, Some(now.wall_ms)),
-            None => play
-                .attempts
-                .iter()
-                .position(|attempt| usable(attempt, now.wall_ms)),
-        };
-        match next {
-            Some(index) => {
-                self.open_attempt(index, PlayState::Switching, now.mono_ms, deadline_ms, tick)
-            }
-            None => self.out_of_attempts(tick),
-        }
+        self.start_or_switch(PlayState::Switching, now, deadline_ms, tick);
     }
 
     /// The play request or a request for more failed.
@@ -496,18 +476,21 @@ impl Player {
         tick.view = true;
     }
 
-    /// The source in use failed or ran out of time.
-    fn failover(&mut self, now: Now, deadline_ms: u32, tick: &mut Tick) {
+    /// Open a candidate or continue the search with the server.
+    fn start_or_switch(&mut self, state: PlayState, now: Now, deadline_ms: u32, tick: &mut Tick) {
         let Some(play) = self.play.as_ref() else {
             return;
         };
-        match play
-            .active
-            .and_then(|active| next_attempt_when(&play.attempts, active, Some(now.wall_ms)))
-        {
-            Some(index) => {
-                self.open_attempt(index, PlayState::Switching, now.mono_ms, deadline_ms, tick)
-            }
+        let active = play.active.filter(|_| state == PlayState::Switching);
+        let next = match active {
+            Some(active) => next_attempt_when(&play.attempts, active, Some(now.wall_ms)),
+            None => play
+                .attempts
+                .iter()
+                .position(|attempt| usable(attempt, now.wall_ms)),
+        };
+        match next {
+            Some(index) => self.open_attempt(index, state, now.mono_ms, deadline_ms, tick),
             None => self.out_of_attempts(tick),
         }
     }
@@ -629,7 +612,7 @@ impl Player {
                     moment.failure = Some(class);
                     moment.at_ms = at;
                 }
-                self.failover(now, deadline_ms, tick);
+                self.start_or_switch(PlayState::Switching, now, deadline_ms, tick);
             }
             _ => {}
         }
@@ -646,7 +629,7 @@ impl Player {
         }
         if play.deadline_mono.is_some_and(|at| now.mono_ms >= at) {
             play.deadline_mono = None;
-            self.failover(now, deadline_ms, tick);
+            self.start_or_switch(PlayState::Switching, now, deadline_ms, tick);
         }
     }
 
