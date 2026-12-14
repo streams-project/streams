@@ -1,11 +1,15 @@
 //! One search across every provider, URL canonicalization/deduplication, and the wait for it.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
 use contract::TitleKey;
+use contract::driver::KeySystem;
 use contract::finder::{FindAnswer, FindOutcome, FindRequest, FoundSource};
+use contract::play::AttemptKind;
+use net_guard::MediaRequestKey;
 use rand::Rng;
 use tokio::sync::watch;
 
@@ -69,74 +73,6 @@ impl RunKey {
     }
 }
 
-/// Tracking query parameters stripped when deduplicating equivalent stream URLs.
-fn is_tracking_param(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    lower.starts_with("utm_")
-        || matches!(
-            lower.as_str(),
-            "fbclid" | "gclid" | "mc_cid" | "mc_eid" | "ref_src"
-        )
-}
-
-/// Canonical deduplication key for a source URL. Never mutates the returned playback URL.
-pub(crate) fn canonical_url_key(raw: &str) -> String {
-    let trimmed = raw.trim();
-    let without_frag = trimmed.split('#').next().unwrap_or(trimmed);
-    let (base, query) = match without_frag.split_once('?') {
-        Some((b, q)) => (b, Some(q)),
-        None => (without_frag, None),
-    };
-
-    let canonical_base = if let Some((scheme, rest)) = base.split_once("://") {
-        let scheme = scheme.to_ascii_lowercase();
-        let (authority, path) = match rest.find('/') {
-            Some(idx) => (&rest[..idx], &rest[idx..]),
-            None => (rest, ""),
-        };
-        let authority_lower = authority.to_ascii_lowercase();
-        let stripped_authority = if scheme == "https" {
-            authority_lower
-                .strip_suffix(":443")
-                .unwrap_or(&authority_lower)
-        } else if scheme == "http" {
-            authority_lower
-                .strip_suffix(":80")
-                .unwrap_or(&authority_lower)
-        } else {
-            &authority_lower
-        };
-        format!("{scheme}://{stripped_authority}{path}")
-    } else {
-        base.to_owned()
-    };
-
-    let Some(query) = query else {
-        return canonical_base;
-    };
-    let mut pairs: Vec<(&str, &str)> = query
-        .split('&')
-        .filter(|part| !part.is_empty())
-        .map(|part| part.split_once('=').unwrap_or((part, "")))
-        .filter(|(name, _)| !is_tracking_param(name))
-        .collect();
-    if pairs.is_empty() {
-        return canonical_base;
-    }
-    pairs.sort_unstable();
-    let joined: Vec<String> = pairs
-        .into_iter()
-        .map(|(k, v)| {
-            if v.is_empty() {
-                k.to_owned()
-            } else {
-                format!("{k}={v}")
-            }
-        })
-        .collect();
-    format!("{canonical_base}?{}", joined.join("&"))
-}
-
 fn richness(source: &FoundSource) -> (u8, u32, u8, u8, u8) {
     (
         u8::from(source.verified),
@@ -159,7 +95,7 @@ pub(crate) struct Run {
 #[derive(Default)]
 struct Found {
     sources: Vec<TimedSource>,
-    keys: Vec<String>,
+    keys: HashMap<(MediaRequestKey, AttemptKind, Option<KeySystem>), usize>,
     any_ok: bool,
     first_at: Option<Instant>,
     finished: bool,
@@ -273,13 +209,18 @@ impl Run {
                 {
                     found.first_at = Some(Instant::now());
                 }
-                let canon = canonical_url_key(&source.url);
-                if let Some(pos) = found.keys.iter().position(|seen| seen == &canon) {
+                let key = (
+                    MediaRequestKey::new(&source.url, &source.headers),
+                    source.kind,
+                    source.key_system,
+                );
+                if let Some(&pos) = found.keys.get(&key) {
                     if richness(&source) > richness(&found.sources[pos].source) {
                         found.sources[pos] = TimedSource { source, expires_at };
                     }
                 } else {
-                    found.keys.push(canon);
+                    let index = found.sources.len();
+                    found.keys.insert(key, index);
                     found.sources.push(TimedSource { source, expires_at });
                 }
             }
@@ -321,7 +262,10 @@ impl Run {
     }
 
     pub(crate) fn contains_url(&self, canonical: &str) -> bool {
-        self.lock().keys.iter().any(|key| key == canonical)
+        self.lock()
+            .keys
+            .keys()
+            .any(|(request, _, _)| request.url_key() == canonical)
     }
 
     pub(crate) fn finished(&self) -> bool {

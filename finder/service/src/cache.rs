@@ -10,7 +10,9 @@ use contract::EpisodeRef;
 use contract::TitleKey;
 use contract::finder::{FindAnswer, FindOutcome};
 
-use crate::search::{RunKey, canonical_url_key};
+use net_guard::canonical_url_key;
+
+use crate::search::RunKey;
 
 /// Default TTL cap applied when an answer contains short-lived signed/expiring stream URLs.
 const DEFAULT_SIGNED_URL_MAX_TTL: Duration = Duration::from_secs(30);

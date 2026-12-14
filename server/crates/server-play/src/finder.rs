@@ -12,7 +12,8 @@ use contract::hello::ServiceState;
 use contract::play::AttemptKind;
 use contract::{EpisodeRef, TitleKey};
 use moka::sync::Cache;
-use net_guard::{Ask, Guard, Limits};
+pub use net_guard::canonical_url_key;
+use net_guard::{Ask, Guard, Limits, MediaRequestKey};
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -507,76 +508,6 @@ impl HttpFinder {
     }
 }
 
-fn is_tracking_param(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    lower.starts_with("utm_")
-        || matches!(
-            lower.as_str(),
-            "fbclid" | "gclid" | "mc_cid" | "mc_eid" | "ref_src"
-        )
-}
-
-/// Canonical deduplication key for a source URL (scheme/host lowercased, default `:443`/`:80`
-/// ports and `#fragment` stripped, tracking query params removed, remaining query sorted).
-/// Never mutates the returned playback URL.
-#[must_use]
-pub fn canonical_url_key(raw: &str) -> String {
-    let trimmed = raw.trim();
-    let without_frag = trimmed.split('#').next().unwrap_or(trimmed);
-    let (base, query) = match without_frag.split_once('?') {
-        Some((b, q)) => (b, Some(q)),
-        None => (without_frag, None),
-    };
-
-    let canonical_base = if let Some((scheme, rest)) = base.split_once("://") {
-        let scheme = scheme.to_ascii_lowercase();
-        let (authority, path) = match rest.find('/') {
-            Some(idx) => (&rest[..idx], &rest[idx..]),
-            None => (rest, ""),
-        };
-        let authority_lower = authority.to_ascii_lowercase();
-        let stripped_authority = if scheme == "https" {
-            authority_lower
-                .strip_suffix(":443")
-                .unwrap_or(&authority_lower)
-        } else if scheme == "http" {
-            authority_lower
-                .strip_suffix(":80")
-                .unwrap_or(&authority_lower)
-        } else {
-            &authority_lower
-        };
-        format!("{scheme}://{stripped_authority}{path}")
-    } else {
-        base.to_owned()
-    };
-
-    let Some(query) = query else {
-        return canonical_base;
-    };
-    let mut pairs: Vec<(&str, &str)> = query
-        .split('&')
-        .filter(|part| !part.is_empty())
-        .map(|part| part.split_once('=').unwrap_or((part, "")))
-        .filter(|(name, _)| !is_tracking_param(name))
-        .collect();
-    if pairs.is_empty() {
-        return canonical_base;
-    }
-    pairs.sort_unstable();
-    let joined: Vec<String> = pairs
-        .into_iter()
-        .map(|(k, v)| {
-            if v.is_empty() {
-                k.to_owned()
-            } else {
-                format!("{k}={v}")
-            }
-        })
-        .collect();
-    format!("{canonical_base}?{}", joined.join("&"))
-}
-
 fn source_quality_tier(source: &FoundSource) -> u8 {
     match source.kind {
         AttemptKind::Hls => 5,
@@ -625,11 +556,15 @@ fn merge_with_targets(
         return None;
     }
     let mut sources: Vec<FoundSource> = Vec::new();
-    let mut key_to_idx: HashMap<String, usize> = HashMap::new();
+    let mut key_to_idx = HashMap::<_, usize>::new();
     let mut targets: Vec<(String, String)> = Vec::new();
     for (address, answer) in pairs {
         for source in answer.sources {
-            let key = canonical_url_key(&source.url);
+            let key = (
+                MediaRequestKey::new(&source.url, &source.headers),
+                source.kind,
+                source.key_system,
+            );
             if let Some(&pos) = key_to_idx.get(&key) {
                 if source_richness(&source) > source_richness(&sources[pos]) {
                     sources[pos] = source;
@@ -1112,9 +1047,46 @@ mod tests {
     }
 
     #[test]
+    fn pack_merge_keeps_distinct_headers_and_repeated_parameter_order() {
+        let samples = [
+            ("https://cdn.example/v?quality=high&quality=low", "online"),
+            ("https://cdn.example/v?quality=low&quality=high", "online"),
+            ("https://cdn.example/v?quality=high&quality=low", "other"),
+            (
+                "https://cdn.example/v?quality=high&quality=low&utm_medium=web",
+                "online",
+            ),
+        ];
+        let mut candidates = Vec::new();
+        for (url, context) in samples {
+            candidates.push(FoundSource {
+                url: url.to_owned(),
+                kind: AttemptKind::File,
+                group: "pack".to_owned(),
+                headers: std::collections::BTreeMap::from([(
+                    "X-Media-Context".to_owned(),
+                    context.to_owned(),
+                )]),
+                verified: true,
+                container: None,
+                height: None,
+                audio: Vec::new(),
+                key_system: None,
+            });
+        }
+        let merged = merge(vec![FindAnswer {
+            outcome: FindOutcome::Found,
+            sources: candidates,
+            job: None,
+        }])
+        .unwrap();
+        assert_eq!(merged.sources.len(), 3);
+    }
+
+    #[test]
     fn canonical_dedup_normalizes_ports_tracking_params_and_keeps_richer_source() {
         let low = FoundSource {
-            url: String::from("https://CDN.EXAMPLE:443/v.mp4?utm_source=feed&a=1#frag"),
+            url: String::from("https://CDN.EXAMPLE:443/v.mp4?utm_source=feed&a=1"),
             kind: AttemptKind::File,
             group: String::from("pack-a"),
             headers: std::collections::BTreeMap::new(),

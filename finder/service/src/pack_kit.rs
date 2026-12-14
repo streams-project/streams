@@ -15,7 +15,7 @@ use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
 use crate::Failed;
-use crate::search::canonical_url_key;
+use net_guard::MediaRequestKey;
 
 /// Default upper bound for parsed HTTP `Retry-After` cooldowns (1 hour).
 pub const DEFAULT_MAX_RETRY_AFTER: Duration = Duration::from_secs(3600);
@@ -664,17 +664,21 @@ fn source_richness(source: &FoundSource) -> (u8, u8, u32, u8, u8, u8) {
     )
 }
 
-/// Deduplicate `FoundSource` entries across providers by canonical URL and rank them by playable
+/// Deduplicate equivalent `FoundSource` entries and rank them by playable
 /// quality (`Hls`/`Dash` >= high-res `File` MP4 >= lower-res MP4 >= `WebM`/`Ogg`), while
 /// interleaving distinct provider groups within each quality tier so multi-source diversity is
 /// preserved near the top.
 #[must_use]
 pub fn dedupe_and_rank_sources(sources: Vec<FoundSource>) -> Vec<FoundSource> {
     let mut deduped: Vec<FoundSource> = Vec::with_capacity(sources.len());
-    let mut key_to_idx: HashMap<String, usize> = HashMap::with_capacity(sources.len());
+    let mut key_to_idx = HashMap::<_, usize>::with_capacity(sources.len());
 
     for src in sources {
-        let key = canonical_url_key(&src.url);
+        let key = (
+            MediaRequestKey::new(&src.url, &src.headers),
+            src.kind,
+            src.key_system,
+        );
         if let Some(&pos) = key_to_idx.get(&key) {
             if source_richness(&src) > source_richness(&deduped[pos]) {
                 deduped[pos] = src;

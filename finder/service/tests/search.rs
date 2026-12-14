@@ -552,11 +552,11 @@ async fn canonical_url_dedup_merges_tracking_variants_and_keeps_richer_source() 
         }
     }
 
-    let mut plain = source("https://CDN.Example:443/v/master.m3u8?b=2&utm_source=x&a=1#top");
+    let mut plain = source("https://CDN.Example:443/v/master.m3u8?b=2&utm_source=x&a=1");
     plain.verified = false;
     plain.height = Some(720);
 
-    let mut rich = source("https://cdn.example/v/master.m3u8?a=1&b=2");
+    let mut rich = source("https://cdn.example/v/master.m3u8?b=2&a=1");
     rich.verified = true;
     rich.height = Some(1080);
 
@@ -938,4 +938,33 @@ async fn expired_offers_neither_mask_valid_alternatives_nor_create_negative_cach
         assert_eq!(answer.sources[0].url, "https://live.test/f");
     }
     assert_eq!(fresh.calls.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn same_address_with_different_headers_keeps_both_playback_options() {
+    struct Contexts;
+    #[async_trait]
+    impl Provider for Contexts {
+        fn name(&self) -> &str {
+            "contexts"
+        }
+
+        async fn find(&self, _: &FindRequest) -> Result<Vec<FoundSource>, Failed> {
+            Ok(["offline", "online", "offline"]
+                .into_iter()
+                .map(|context| {
+                    let mut offer = source("https://same.test/clip");
+                    offer
+                        .headers
+                        .insert("X-Media-Context".into(), context.into());
+                    offer
+                })
+                .collect())
+        }
+    }
+
+    let answer = finder(vec![Arc::new(Contexts)]).find(&ask(300)).await;
+    assert_eq!(answer.sources.len(), 2);
+    assert_eq!(answer.sources[0].headers["X-Media-Context"], "offline");
+    assert_eq!(answer.sources[1].headers["X-Media-Context"], "online");
 }

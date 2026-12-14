@@ -313,7 +313,7 @@ impl Finder {
             .as_deref()
             .map(str::trim)
             .filter(|url| !url.is_empty())
-            .map(search::canonical_url_key);
+            .map(net_guard::canonical_url_key);
         if request.title.is_some() || url.is_some() {
             let episode = request.episode.as_ref().map(|ep| (ep.season, ep.episode));
             runs.by_title.retain(|key, run| {

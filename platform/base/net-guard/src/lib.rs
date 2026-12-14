@@ -7,8 +7,10 @@
 //! opened on an address this crate returned, and every redirect hop goes through it again.
 
 mod expiry;
+mod media_key;
 
 pub use expiry::{unix_timestamp, url_expiry_ms};
+pub use media_key::{MediaRequestKey, canonical_url_key};
 
 use std::collections::BTreeSet;
 use std::io::Read;
