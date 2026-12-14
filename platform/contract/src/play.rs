@@ -20,6 +20,14 @@ words! {
     }
 }
 
+impl AttemptKind {
+    /// A direct media file, independent of its container or network address.
+    #[must_use]
+    pub const fn is_direct_file(self) -> bool {
+        matches!(self, Self::File)
+    }
+}
+
 words! {
     /// Windows of time inside a video.
     pub enum WindowKind {
