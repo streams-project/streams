@@ -313,51 +313,233 @@ fn migration_trouble(stack: &Stack, url: &str) -> Vec<String> {
 }
 
 /// Source packs live in `packs/<name>/`, each its own program.
-/// The pack that answers for subtitles. Every other pack finds films.
+/// Packs named `subtitles` or `subtitles-*` answer for subtitles. Every other pack finds films.
 const SUBTITLE_PACK: &str = "subtitles";
+const SUBTITLE_PACK_PREFIX: &str = "subtitles-";
 
-/// The subtitle pack if this copy has one, and where it listens.
-fn subtitle_pack(
+/// Operational finder-runtime tuning variables safe to forward to packs.
+const FINDER_TUNING_VARS: &[&str] = &[
+    "FINDER_PROVIDER_DEADLINE_MS",
+    "FINDER_GRACE_MS",
+    "FINDER_JOB_KEEP_S",
+    "FINDER_FAILURES_TO_REST",
+    "FINDER_REST_S",
+    "FINDER_CACHE_TTL_S",
+    "FINDER_NEGATIVE_CACHE_TTL_S",
+    "FINDER_CACHE_MAX_ENTRIES",
+];
+
+fn is_subtitle_pack(name: &str) -> bool {
+    name == SUBTITLE_PACK || name.starts_with(SUBTITLE_PACK_PREFIX)
+}
+
+/// Environment variable prefix for pack-specific operator configuration (`PACK_<UPPER_SNAKE>_`).
+fn pack_env_prefix(name: &str) -> String {
+    let normalized: String = name
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() {
+                ch.to_ascii_uppercase()
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    format!("PACK_{normalized}_")
+}
+
+/// Build the clean environment for one pack process.
+///
+/// Children always start with `env_clear()`, so only the explicit base settings, `PACK_CONFIG_DIR`,
+/// `HOME` (if set), safe operational `FINDER_*` tuning knobs, and that pack's own `PACK_<NAME>_*`
+/// variables reach it. Server secrets (`DATABASE_URL`, `OPERATOR_TOKEN`, `DRM_*`, `MAIL_*`,
+/// `FINDER_TOKEN`, `FINDER_URLS`) and other packs' variables are never forwarded.
+fn pack_env(
+    name: &str,
+    home: &Path,
+    base: &[(&str, String)],
+    read_env: impl Fn(&str) -> Option<String>,
+    all_env: &[(String, String)],
+) -> BTreeMap<String, String> {
+    let mut env = base_env(base);
+    env.insert(
+        String::from("PACK_CONFIG_DIR"),
+        home.join("packs").join(name).to_string_lossy().into_owned(),
+    );
+    if let Some(user_home) = read_env("HOME").filter(|v| !v.trim().is_empty()) {
+        env.insert(String::from("HOME"), user_home);
+    }
+    for var in FINDER_TUNING_VARS {
+        if let Some(value) = read_env(var).filter(|v| !v.trim().is_empty()) {
+            env.insert((*var).to_owned(), value);
+        }
+    }
+    let prefix = pack_env_prefix(name);
+    for (key, value) in all_env {
+        if key.starts_with(&prefix) && !value.trim().is_empty() && !env.contains_key(key) {
+            env.insert(key.clone(), value.clone());
+        }
+    }
+    env
+}
+
+/// A discovered pack binary: `(pack_name, release_binary_path)`.
+type PackBinary = (String, PathBuf);
+
+const PACK_MANIFEST_FILE: &str = "pack.json";
+const ALLOW_UNVERIFIED_PACKS_ENV: &str = "STREAMS_ALLOW_UNVERIFIED_PACKS";
+
+#[derive(Debug, serde::Deserialize)]
+struct PackManifest {
+    schema_version: u32,
+    security_tier: String,
+    net_guard: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum PackTrust {
+    Guarded,
+    Unverified(String),
+}
+
+fn inspect_pack_manifest(pack_dir: &Path) -> PackTrust {
+    let manifest_path = pack_dir.join(PACK_MANIFEST_FILE);
+    let raw = match std::fs::read_to_string(&manifest_path) {
+        Ok(text) => text,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return PackTrust::Unverified(format!("missing {PACK_MANIFEST_FILE}"));
+        }
+        Err(err) => {
+            return PackTrust::Unverified(format!("unreadable {PACK_MANIFEST_FILE}: {err}"));
+        }
+    };
+    let manifest: PackManifest = match serde_json::from_str(&raw) {
+        Ok(parsed) => parsed,
+        Err(err) => {
+            return PackTrust::Unverified(format!("invalid {PACK_MANIFEST_FILE}: {err}"));
+        }
+    };
+    if manifest.schema_version != 1 {
+        return PackTrust::Unverified(format!(
+            "unsupported {PACK_MANIFEST_FILE} schema_version {}",
+            manifest.schema_version
+        ));
+    }
+    if !manifest
+        .security_tier
+        .trim()
+        .eq_ignore_ascii_case("guarded")
+        || !manifest.net_guard
+    {
+        return PackTrust::Unverified(format!(
+            "security_tier={:?}, net_guard={}",
+            manifest.security_tier, manifest.net_guard
+        ));
+    }
+    PackTrust::Guarded
+}
+
+fn allow_unverified_packs_from_env(value: Option<&str>) -> bool {
+    value.is_some_and(|raw| {
+        let trimmed = raw.trim();
+        trimmed == "1" || trimmed.eq_ignore_ascii_case("true")
+    })
+}
+
+/// Discover compiled release binaries under `packs/`, returning `(video_finders, subtitle_packs)`
+/// sorted deterministically by pack name.
+///
+/// Fails closed by default: only packs carrying a verified `pack.json` (`schema_version = 1`,
+/// `security_tier = "guarded"`, `net_guard = true`) are loaded unless `allow_unverified` is set.
+fn discover_packs_with_policy(
+    packs_dir: &Path,
+    allow_unverified: bool,
+) -> (Vec<PackBinary>, Vec<PackBinary>) {
+    let Ok(entries) = std::fs::read_dir(packs_dir) else {
+        return (Vec::new(), Vec::new());
+    };
+    let mut video = Vec::new();
+    let mut subtitles = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let pack_dir = entry.path();
+        let program = pack_dir.join("target/release").join(&name);
+        if !program.exists() {
+            continue;
+        }
+        match inspect_pack_manifest(&pack_dir) {
+            PackTrust::Guarded => {}
+            PackTrust::Unverified(reason) => {
+                if !allow_unverified {
+                    eprintln!(
+                        "warning: skipping unverified pack '{name}' ({reason}); \
+                         set {ALLOW_UNVERIFIED_PACKS_ENV}=1 to allow legacy/unverified packs"
+                    );
+                    continue;
+                }
+                eprintln!(
+                    "warning: loading unverified pack '{name}' ({reason}) because \
+                     {ALLOW_UNVERIFIED_PACKS_ENV} is enabled"
+                );
+            }
+        }
+        if is_subtitle_pack(&name) {
+            subtitles.push((name, program));
+        } else {
+            video.push((name, program));
+        }
+    }
+    video.sort_by(|a, b| a.0.cmp(&b.0));
+    subtitles.sort_by(|a, b| a.0.cmp(&b.0));
+    (video, subtitles)
+}
+
+/// Discover compiled release binaries under `packs/`, honouring `STREAMS_ALLOW_UNVERIFIED_PACKS`.
+fn discover_packs(packs_dir: &Path) -> (Vec<PackBinary>, Vec<PackBinary>) {
+    let allow_unverified =
+        allow_unverified_packs_from_env(std::env::var(ALLOW_UNVERIFIED_PACKS_ENV).ok().as_deref());
+    discover_packs_with_policy(packs_dir, allow_unverified)
+}
+
+/// Every subtitle pack this copy has, with the address each one listens on.
+fn subtitle_packs(
     stack: &Stack,
     token: &str,
     ports: &mut Ports,
-) -> Result<Option<(Program, String)>> {
-    let path = stack
-        .root
-        .join("packs")
-        .join(SUBTITLE_PACK)
-        .join("target/release")
-        .join(SUBTITLE_PACK);
-    if !path.exists() {
-        return Ok(None);
+) -> Result<(Vec<Program>, Vec<Listening>)> {
+    let (_, list) = discover_packs(&stack.root.join("packs"));
+    let all_env: Vec<(String, String)> = std::env::vars().collect();
+    let mut programs = Vec::new();
+    let mut listening = Vec::new();
+    for (name, path) in list {
+        let port = ports.take()?;
+        listening.push((name.clone(), format!("http://127.0.0.1:{port}")));
+        let env = pack_env(
+            &name,
+            &stack.home,
+            &[
+                ("FINDER_BIND", format!("127.0.0.1:{port}")),
+                ("FINDER_SERVICE_TOKEN", token.to_owned()),
+            ],
+            |key| std::env::var(key).ok(),
+            &all_env,
+        );
+        programs.push(Program {
+            log: log_path(&stack.home, &name),
+            name,
+            path,
+            env,
+        });
     }
-    let port = ports.take()?;
-    let program = Program {
-        log: log_path(&stack.home, SUBTITLE_PACK),
-        name: SUBTITLE_PACK.to_owned(),
-        path,
-        env: base_env(&[
-            ("FINDER_BIND", format!("127.0.0.1:{port}")),
-            ("FINDER_SERVICE_TOKEN", token.to_owned()),
-            // Programs start with a clean environment. This one keeps its key in the home folder.
-            ("HOME", std::env::var("HOME").unwrap_or_default()),
-        ]),
-    };
-    Ok(Some((program, format!("http://127.0.0.1:{port}"))))
+    Ok((programs, listening))
 }
 
-fn packs(stack: &Stack) -> Vec<(String, PathBuf)> {
-    let Ok(entries) = std::fs::read_dir(stack.root.join("packs")) else {
-        return Vec::new();
-    };
-    entries
-        .flatten()
-        .filter_map(|entry| {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let program = entry.path().join("target/release").join(&name);
-            (program.exists() && name != SUBTITLE_PACK).then_some((name, program))
-        })
-        .collect()
+fn packs(stack: &Stack) -> Vec<PackBinary> {
+    discover_packs(&stack.root.join("packs")).0
+}
+
+fn subtitle_pack_binaries(stack: &Stack) -> Vec<PackBinary> {
+    discover_packs(&stack.root.join("packs")).1
 }
 
 /// Every finder this copy has, with the address each one listens on.
@@ -375,20 +557,28 @@ fn finders(
     if !films.exists() {
         std::fs::write(films, "[]")?;
     }
+    let all_env: Vec<(String, String)> = std::env::vars().collect();
     let mut programs = Vec::new();
     let mut listening = Vec::new();
     for (name, path) in list {
         let port = ports.take()?;
         listening.push((name.clone(), format!("http://127.0.0.1:{port}")));
+        let env = pack_env(
+            &name,
+            &stack.home,
+            &[
+                ("FINDER_BIND", format!("127.0.0.1:{port}")),
+                ("FINDER_SERVICE_TOKEN", token.to_owned()),
+                ("FINDER_FILMS", films.to_string_lossy().into_owned()),
+            ],
+            |key| std::env::var(key).ok(),
+            &all_env,
+        );
         programs.push(Program {
             log: log_path(&stack.home, &name),
             name,
             path,
-            env: base_env(&[
-                ("FINDER_BIND", format!("127.0.0.1:{port}")),
-                ("FINDER_SERVICE_TOKEN", token.to_owned()),
-                ("FINDER_FILMS", films.to_string_lossy().into_owned()),
-            ]),
+            env,
         });
     }
     Ok((programs, listening))
@@ -453,13 +643,17 @@ async fn up(stack: &Stack, options: &UpOptions) -> Result<()> {
     let bin = postgres::install(&stack.home.join("postgres")).await?;
     let mut ports = Ports::default();
     let (mut programs, listening) = finders(stack, &token, &data.films, &mut ports)?;
-    let subtitle_url = match subtitle_pack(stack, &token, &mut ports)? {
-        Some((program, url)) => {
-            programs.push(program);
-            url
-        }
-        None => String::new(),
-    };
+    let (subtitle_programs, subtitle_listening) = subtitle_packs(stack, &token, &mut ports)?;
+    programs.extend(subtitle_programs);
+    let subtitle_urls = subtitle_listening
+        .iter()
+        .map(|(_, url)| url.as_str())
+        .collect::<Vec<&str>>()
+        .join(",");
+    let subtitle_url = subtitle_listening
+        .first()
+        .map(|(_, url)| url.clone())
+        .unwrap_or_default();
     // The database binds its port as it starts, so this one number is let go of here and not
     // at `release` below, where the children that start after this point take theirs.
     let database = Postgres::start(
@@ -507,6 +701,7 @@ async fn up(stack: &Stack, options: &UpOptions) -> Result<()> {
             ),
             ("FINDER_TOKEN", token.clone()),
             ("SUBTITLE_URL", subtitle_url),
+            ("SUBTITLE_URLS", subtitle_urls),
             ("WEB_ROOT", site.to_string_lossy().into_owned()),
             (
                 "STRINGS_DIR",
@@ -572,6 +767,16 @@ async fn up(stack: &Stack, options: &UpOptions) -> Result<()> {
     for (name, url) in listening {
         probing.spawn(async move {
             (
+                "finder",
+                name,
+                answers(&format!("{url}/v1/health"), FINDER_READY_WITHIN).await,
+            )
+        });
+    }
+    for (name, url) in subtitle_listening {
+        probing.spawn(async move {
+            (
+                "subtitle pack",
                 name,
                 answers(&format!("{url}/v1/health"), FINDER_READY_WITHIN).await,
             )
@@ -580,12 +785,12 @@ async fn up(stack: &Stack, options: &UpOptions) -> Result<()> {
     let server_ready = answers(&format!("{local}/v1/ready"), READY_WITHIN).await;
     while let Some(probed) = probing.join_next().await {
         match probed {
-            Ok((_, true)) => {}
-            Ok((name, false)) => eprintln!(
-                "PROBLEM the {name} finder is not answering, so its sources are missing. See {}",
+            Ok((_, _, true)) => {}
+            Ok((kind, name, false)) => eprintln!(
+                "PROBLEM the {name} {kind} is not answering, so its results are missing. See {}",
                 log_path(&stack.home, &name).display()
             ),
-            Err(_) => eprintln!("PROBLEM a finder could not be asked whether it came up"),
+            Err(_) => eprintln!("PROBLEM a pack could not be asked whether it came up"),
         }
     }
     if !server_ready {
@@ -833,6 +1038,8 @@ fn doctor(stack: &Stack) -> bool {
     );
     let packs = packs(stack);
     line(true, &format!("source packs: {}", packs.len()));
+    let subtitles = subtitle_pack_binaries(stack);
+    line(true, &format!("subtitle packs: {}", subtitles.len()));
     good & database(stack)
 }
 
@@ -1380,5 +1587,201 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn discover_packs_separates_video_finders_from_multiple_subtitle_packs() {
+        let dir = std::env::temp_dir().join(format!("launcher-packs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let guarded_manifest =
+            br#"{"schema_version":1,"security_tier":"guarded","net_guard":true}"#;
+        for name in ["beta", "alpha", "subtitles", "subtitles-extra", "unbuilt"] {
+            let pack_dir = dir.join(name);
+            let bin_dir = pack_dir.join("target/release");
+            std::fs::create_dir_all(&bin_dir).unwrap();
+            std::fs::write(pack_dir.join(PACK_MANIFEST_FILE), guarded_manifest).unwrap();
+            if name != "unbuilt" {
+                std::fs::write(bin_dir.join(name), b"bin").unwrap();
+            }
+        }
+        let (video, subtitles) = discover_packs_with_policy(&dir, false);
+        let video_names: Vec<&str> = video.iter().map(|(n, _)| n.as_str()).collect();
+        let subtitle_names: Vec<&str> = subtitles.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(video_names, vec!["alpha", "beta"]);
+        assert_eq!(subtitle_names, vec!["subtitles", "subtitles-extra"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn discover_packs_skips_unverified_and_legacy_packs_unless_opted_in() {
+        let dir = std::env::temp_dir().join(format!("launcher-pack-guard-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let cases: &[(&str, Option<&[u8]>)] = &[
+            (
+                "guarded-video",
+                Some(br#"{"schema_version":1,"security_tier":"guarded","net_guard":true}"#),
+            ),
+            (
+                "subtitles-guarded",
+                Some(br#"{"schema_version":1,"security_tier":"guarded","net_guard":true}"#),
+            ),
+            // Legacy unmanifested pack (e.g. packs/sources).
+            ("sources", None),
+            // Explicit non-guarded tier or net_guard=false.
+            (
+                "legacy-explicit",
+                Some(br#"{"schema_version":1,"security_tier":"legacy","net_guard":false}"#),
+            ),
+            (
+                "net-guard-false",
+                Some(br#"{"schema_version":1,"security_tier":"guarded","net_guard":false}"#),
+            ),
+            // Unsupported schema_version or corrupt JSON.
+            (
+                "wrong-schema",
+                Some(br#"{"schema_version":99,"security_tier":"guarded","net_guard":true}"#),
+            ),
+            ("corrupt-manifest", Some(b"{not-json")),
+        ];
+
+        for (name, manifest) in cases {
+            let pack_dir = dir.join(name);
+            let bin_dir = pack_dir.join("target/release");
+            std::fs::create_dir_all(&bin_dir).unwrap();
+            std::fs::write(bin_dir.join(name), b"bin").unwrap();
+            if let Some(bytes) = manifest {
+                std::fs::write(pack_dir.join(PACK_MANIFEST_FILE), bytes).unwrap();
+            }
+        }
+
+        // Fail-closed by default: only guarded packs load.
+        let (video_default, subs_default) = discover_packs_with_policy(&dir, false);
+        assert_eq!(
+            video_default
+                .iter()
+                .map(|(n, _)| n.as_str())
+                .collect::<Vec<_>>(),
+            vec!["guarded-video"]
+        );
+        assert_eq!(
+            subs_default
+                .iter()
+                .map(|(n, _)| n.as_str())
+                .collect::<Vec<_>>(),
+            vec!["subtitles-guarded"]
+        );
+
+        // Explicit opt-in loads legacy/unverified packs too.
+        let (video_override, subs_override) = discover_packs_with_policy(&dir, true);
+        assert_eq!(
+            video_override
+                .iter()
+                .map(|(n, _)| n.as_str())
+                .collect::<Vec<_>>(),
+            vec![
+                "corrupt-manifest",
+                "guarded-video",
+                "legacy-explicit",
+                "net-guard-false",
+                "sources",
+                "wrong-schema",
+            ]
+        );
+        assert_eq!(
+            subs_override
+                .iter()
+                .map(|(n, _)| n.as_str())
+                .collect::<Vec<_>>(),
+            vec!["subtitles-guarded"]
+        );
+
+        assert!(allow_unverified_packs_from_env(Some("1")));
+        assert!(allow_unverified_packs_from_env(Some(" true ")));
+        assert!(!allow_unverified_packs_from_env(Some("0")));
+        assert!(!allow_unverified_packs_from_env(Some("false")));
+        assert!(!allow_unverified_packs_from_env(Some("")));
+        assert!(!allow_unverified_packs_from_env(None));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pack_env_forwards_pack_prefix_and_tuning_while_excluding_server_secrets() {
+        let all = vec![
+            (
+                String::from("PACK_SAMPLE_PACK_ENDPOINT"),
+                String::from("https://media.example"),
+            ),
+            (String::from("PACK_SAMPLE_PACK_EMPTY"), String::from("   ")),
+            (
+                String::from("PACK_OTHER_PACK_SECRET"),
+                String::from("other-only"),
+            ),
+            (
+                String::from("DATABASE_URL"),
+                String::from("postgres://secret"),
+            ),
+            (
+                String::from("OPERATOR_TOKEN"),
+                String::from("operator-secret"),
+            ),
+            (String::from("DRM_TOKEN"), String::from("drm-secret")),
+            (String::from("MAIL_TOKEN"), String::from("mail-secret")),
+            (String::from("FINDER_TOKEN"), String::from("finder-secret")),
+            (
+                String::from("FINDER_URLS"),
+                String::from("http://127.0.0.1:9000"),
+            ),
+            (String::from("FINDER_CACHE_TTL_S"), String::from("120")),
+            (String::from("HOME"), String::from("/var/tmp/home")),
+        ];
+        let lookup = |key: &str| all.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone());
+        let env = pack_env(
+            "sample-pack",
+            Path::new("/var/tmp/stack-home"),
+            &[
+                ("FINDER_BIND", String::from("127.0.0.1:9100")),
+                ("FINDER_SERVICE_TOKEN", String::from("service-token")),
+            ],
+            lookup,
+            &all,
+        );
+        assert_eq!(
+            env.get("FINDER_BIND").map(String::as_str),
+            Some("127.0.0.1:9100")
+        );
+        assert_eq!(
+            env.get("FINDER_SERVICE_TOKEN").map(String::as_str),
+            Some("service-token")
+        );
+        assert_eq!(
+            env.get("PACK_CONFIG_DIR").map(String::as_str),
+            Some("/var/tmp/stack-home/packs/sample-pack")
+        );
+        assert_eq!(env.get("HOME").map(String::as_str), Some("/var/tmp/home"));
+        assert_eq!(
+            env.get("FINDER_CACHE_TTL_S").map(String::as_str),
+            Some("120")
+        );
+        assert_eq!(
+            env.get("PACK_SAMPLE_PACK_ENDPOINT").map(String::as_str),
+            Some("https://media.example")
+        );
+        for excluded in [
+            "PACK_SAMPLE_PACK_EMPTY",
+            "PACK_OTHER_PACK_SECRET",
+            "DATABASE_URL",
+            "OPERATOR_TOKEN",
+            "DRM_TOKEN",
+            "MAIL_TOKEN",
+            "FINDER_TOKEN",
+            "FINDER_URLS",
+        ] {
+            assert!(
+                !env.contains_key(excluded),
+                "{excluded} must never leak into a pack environment"
+            );
+        }
     }
 }
