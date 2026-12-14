@@ -13,7 +13,6 @@ use contract::play::{Marks, MarksRequest, PlayEventName, PlayEvents, PlayRequest
 use contract::{EpisodeRef, TitleKey, TitleKind};
 use serde::Deserialize;
 use server_play::health::{fold, today};
-use server_play::subtitles::detect::detect_marks_from_cues;
 use server_play::{
     Drm, DrmError, DrmReply, MAX_CHALLENGE_BYTES, Play, PlayAsk, SubtitleError, SubtitleMeta,
     Subtitles, marks_of, pick_marks, windows_of,
@@ -111,19 +110,23 @@ pub async fn marks(
         );
     }
     let set = data(&state)?;
-    let number = episode.map(|found| found.episode);
+    let number = episode.as_ref().map(|found| found.episode);
     let entry = set.play_facts.marks.get(&title.to_string());
     let prior = marks_of(&pick_marks(entry, number, false));
-    let cues = match (&state.subtitles, &asked.file) {
-        (Some(service), Some(file)) => service.detector_cues(file).await.ok(),
-        _ => None,
+    let found = match (&state.subtitles, &asked.file) {
+        (Some(service), Some(file)) => service
+            .detect_marks(
+                file,
+                title,
+                episode.as_ref(),
+                asked.duration_ms,
+                i64::from(asked.delay_ms),
+                &prior,
+            )
+            .await
+            .unwrap_or_else(|_| prior.clone()),
+        _ => prior.clone(),
     };
-    let duration = asked.duration_ms as f64 / 1000.0;
-    let delay = f64::from(asked.delay_ms) / 1000.0;
-    let found = cues.map_or_else(
-        || prior.clone(),
-        |cues| detect_marks_from_cues(&cues, duration, delay, true, Some(&prior)).marks,
-    );
     let answer = Marks {
         windows: windows_of(&found, asked.duration_ms),
     };

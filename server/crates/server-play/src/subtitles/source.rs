@@ -13,6 +13,7 @@ use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 use super::clean::{Cue, read_file, to_vtt};
+use super::detect::{SkipMarks, detect_marks_from_cues};
 use super::lang_tag;
 
 /// Files kept per language.
@@ -107,6 +108,7 @@ impl SubtitleSource for MemorySubtitles {
 #[derive(Clone, Debug)]
 struct Held {
     title: TitleKey,
+    episode: Option<EpisodeRef>,
     locator: String,
     lang: String,
 }
@@ -117,12 +119,26 @@ struct CachedList {
     expires_at: std::time::Instant,
 }
 
+// Keep only the last timing variant per parsed file. A delay change must never
+// invalidate the shared cues or trigger another download.
+#[derive(PartialEq)]
+struct Timing {
+    duration_ms: u64,
+    delay_ms: i64,
+    prior: SkipMarks,
+}
+
+struct Parsed {
+    cues: Arc<Vec<Cue>>,
+    marks: tokio::sync::Mutex<Option<(Timing, SkipMarks)>>,
+}
+
 /// The list and file service.
 pub struct Subtitles {
     source: Arc<dyn SubtitleSource>,
     lists: Cache<String, CachedList>,
     held: Cache<String, Held>,
-    read: Cache<String, Arc<Vec<Cue>>>,
+    read: moka::future::Cache<String, Arc<Parsed>>,
 }
 
 impl std::fmt::Debug for Subtitles {
@@ -138,8 +154,14 @@ fn weight_of(cues: &[Cue]) -> u32 {
 }
 
 /// An opaque file id. A locator holds an address and a key may hide in it, so it never leaves.
-fn file_id(locator: &str) -> String {
-    Sha256::digest(locator)
+fn file_id(scope: &str, language: &str, locator: &str) -> String {
+    Sha256::new()
+        .chain_update(scope)
+        .chain_update([0])
+        .chain_update(language)
+        .chain_update([0])
+        .chain_update(locator)
+        .finalize()
         .iter()
         .take(16)
         .map(|byte| format!("{byte:02x}"))
@@ -161,9 +183,11 @@ impl Subtitles {
                 .max_capacity(LISTS_MAX)
                 .time_to_live(keep)
                 .build(),
-            read: Cache::builder()
+            read: moka::future::Cache::builder()
                 .max_capacity(FILES_BYTES)
-                .weigher(|_: &String, cues: &Arc<Vec<Cue>>| weight_of(cues))
+                .weigher(|_: &String, file: &Arc<Parsed>| {
+                    weight_of(&file.cues).saturating_add(std::mem::size_of::<Parsed>() as u32)
+                })
                 .time_to_live(keep)
                 .build(),
         }
@@ -221,11 +245,12 @@ impl Subtitles {
             .collect();
         entries.sort_by_key(|entry| entry.2);
         for (tag, label, hearing, locator) in entries {
-            let id = file_id(&locator);
+            let id = file_id(&cache_key, &tag, &locator);
             self.held.insert(
                 id.clone(),
                 Held {
                     title,
+                    episode: episode.cloned(),
                     locator,
                     lang: tag.clone(),
                 },
@@ -273,16 +298,65 @@ impl Subtitles {
         self.held.get(id).map(|held| held.title)
     }
 
+    async fn parsed(&self, id: &str, held: Held) -> Result<Arc<Parsed>, SubtitleError> {
+        self.read
+            .try_get_with(id.to_owned(), async {
+                let bytes = self.source.fetch(&held.locator).await?;
+                let cues = read_file(&bytes, &held.lang).map_err(|_| SubtitleError::Unusable)?;
+                Ok(Arc::new(Parsed {
+                    cues: Arc::new(cues),
+                    marks: tokio::sync::Mutex::new(None),
+                }))
+            })
+            .await
+            .map_err(|error: Arc<SubtitleError>| *error)
+    }
+
     async fn cues(&self, id: &str) -> Result<Arc<Vec<Cue>>, SubtitleError> {
-        if let Some(cues) = self.read.get(id) {
-            return Ok(cues);
-        }
         let held = self.held.get(id).ok_or(SubtitleError::Unknown)?;
-        let bytes = self.source.fetch(&held.locator).await?;
-        let cues = read_file(&bytes, &held.lang).map_err(|_| SubtitleError::Unusable)?;
-        let cues = Arc::new(cues);
-        self.read.insert(id.to_owned(), cues.clone());
-        Ok(cues)
+        Ok(self.parsed(id, held).await?.cues.clone())
+    }
+
+    /// Reuse the same parsed track for series skip detection and subtitle playback.
+    ///
+    /// # Errors
+    /// An expired file or a track from another title or episode is unknown.
+    pub async fn detect_marks(
+        &self,
+        id: &str,
+        title: TitleKey,
+        episode: Option<&EpisodeRef>,
+        duration_ms: u64,
+        delay_ms: i64,
+        prior: &SkipMarks,
+    ) -> Result<SkipMarks, SubtitleError> {
+        let held = self
+            .held
+            .get(id)
+            .filter(|held| held.title == title && held.episode.as_ref() == episode)
+            .ok_or(SubtitleError::Unknown)?;
+        let file = self.parsed(id, held).await?;
+        let timing = Timing {
+            duration_ms,
+            delay_ms,
+            prior: prior.clone(),
+        };
+        let mut cached = file.marks.lock().await;
+        if let Some((key, marks)) = cached.as_ref()
+            && *key == timing
+        {
+            return Ok(marks.clone());
+        }
+        let marks = detect_marks_from_cues(
+            &file.cues,
+            duration_ms as f64 / 1000.0,
+            delay_ms as f64 / 1000.0,
+            true,
+            Some(prior),
+        )
+        .marks;
+        *cached = Some((timing, marks.clone()));
+        Ok(marks)
     }
 
     /// Clean cues of one file. A refused file answers `Unusable`, and the core moves on.

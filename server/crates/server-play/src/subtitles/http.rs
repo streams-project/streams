@@ -6,7 +6,6 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use contract::{EpisodeRef, TitleKey};
-use moka::sync::Cache;
 use net_guard::{Ask, Guard, Limits};
 use serde::Deserialize;
 
@@ -17,10 +16,6 @@ use super::source::{FoundFile, SubtitleError, SubtitleMeta, SubtitleSource};
 const LIST_BYTES: usize = 256 * 1024;
 /// Total budget for concurrent subtitle search fan-out across all configured packs.
 const SEARCH_BUDGET: Duration = Duration::from_secs(10);
-/// Remembered locator -> issuing subtitle pack mappings.
-const LOCATORS_MAX: u64 = 10_000;
-const LOCATOR_TTL_S: u64 = 6 * 3600;
-
 #[derive(Debug, Deserialize)]
 struct Offered {
     locator: String,
@@ -40,9 +35,6 @@ pub struct HttpSubtitles {
     addresses: Vec<String>,
     token: String,
     guard: Guard,
-    /// Maps each offered `locator` to the pack address that advertised it so `/v1/file` only hits
-    /// the issuing pack.
-    owners: Cache<String, String>,
 }
 
 impl HttpSubtitles {
@@ -75,10 +67,6 @@ impl HttpSubtitles {
             addresses,
             token: token.to_owned(),
             guard,
-            owners: Cache::builder()
-                .max_capacity(LOCATORS_MAX)
-                .time_to_live(Duration::from_secs(LOCATOR_TTL_S))
-                .build(),
         })
     }
 
@@ -143,41 +131,50 @@ impl SubtitleSource for HttpSubtitles {
         for (idx, address) in self.addresses.iter().enumerate() {
             let ask = self.build_search_ask(address, title, episode, meta);
             let guard = self.guard.clone();
-            let address = address.clone();
             calling.spawn(async move {
                 let res = guard
                     .fetch_with(&ask, Limits::fetch(LIST_BYTES).within(SEARCH_BUDGET))
                     .await;
-                (idx, address, res)
+                (idx, res)
             });
         }
 
         let until = tokio::time::Instant::now() + SEARCH_BUDGET;
-        let mut per_pack: Vec<(usize, String, Vec<Offered>)> = Vec::new();
+        let mut per_pack: Vec<(usize, Vec<Offered>)> = Vec::new();
         while !calling.is_empty() {
             let Ok(Some(done)) = tokio::time::timeout_at(until, calling.join_next()).await else {
                 break;
             };
-            if let Ok((idx, address, Ok(fetched))) = done
+            if let Ok((idx, Ok(fetched))) = done
                 && fetched.ok()
                 && let Ok(offers) = serde_json::from_slice::<Offers>(&fetched.bytes)
             {
-                per_pack.push((idx, address, offers.files));
+                per_pack.push((idx, offers.files));
             }
         }
         if per_pack.is_empty() {
             return Err(SubtitleError::Unavailable);
         }
-        per_pack.sort_by_key(|(idx, _, _)| *idx);
+        per_pack.sort_by_key(|(idx, _)| *idx);
 
         let mut seen = HashSet::new();
         let mut out = Vec::new();
-        for (_, address, files) in per_pack {
+        for (idx, files) in per_pack {
             for file in files {
-                if seen.insert(file.locator.clone()) {
-                    self.owners.insert(file.locator.clone(), address.clone());
+                // Locators are opaque and unique only within their issuing pack.
+                // Keep the owner attached for the full lifetime of a listed file.
+                let locator = if self.addresses.len() == 1 {
+                    file.locator
+                } else {
+                    format!("{idx}:{}", file.locator)
+                };
+                if seen.insert((
+                    locator.clone(),
+                    file.language.clone(),
+                    file.hearing_impaired,
+                )) {
                     out.push(FoundFile {
-                        locator: file.locator,
+                        locator,
                         language: file.language,
                         hearing_impaired: file.hearing_impaired,
                     });
@@ -188,21 +185,21 @@ impl SubtitleSource for HttpSubtitles {
     }
 
     async fn fetch(&self, locator: &str) -> Result<Vec<u8>, SubtitleError> {
-        let targets: Vec<String> = match self.owners.get(locator) {
-            Some(address) => vec![address],
-            None => self.addresses.clone(),
+        let (address, raw) = if let [address] = self.addresses.as_slice() {
+            (address, locator)
+        } else {
+            let (index, raw) = locator.split_once(':').ok_or(SubtitleError::Unknown)?;
+            let address = index
+                .parse::<usize>()
+                .ok()
+                .and_then(|i| self.addresses.get(i))
+                .ok_or(SubtitleError::Unknown)?;
+            (address, raw)
         };
-        for address in targets {
-            // The cap is the one the reader judges a file by, so a file above it stops arriving at
-            // that byte instead of being held whole and refused afterwards.
-            let ask = Ask::get(format!("{address}/v1/file"))
-                .bearer(&self.token)
-                .query("locator", locator);
-            if let Ok(bytes) = self.read(&ask, MAX_BYTES).await {
-                return Ok(bytes);
-            }
-        }
-        Err(SubtitleError::Unavailable)
+        let ask = Ask::get(format!("{address}/v1/file"))
+            .bearer(&self.token)
+            .query("locator", raw);
+        self.read(&ask, MAX_BYTES).await
     }
 }
 
@@ -359,7 +356,7 @@ mod tests {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clear();
-        let bytes = client.fetch("beta://ja").await.expect("beta bytes");
+        let bytes = client.fetch(&found[1].locator).await.expect("beta bytes");
         assert_eq!(bytes, b"BETA_BYTES");
         assert!(first_seen.lock().unwrap().is_empty());
         assert_eq!(second_seen.lock().unwrap().len(), 1);
@@ -375,6 +372,94 @@ mod tests {
             first_seen.lock().unwrap().len(),
             1,
             "second list served from cache"
+        );
+    }
+
+    #[tokio::test]
+    async fn identical_pack_locators_keep_their_owner_and_unknown_files_never_fan_out() {
+        let list = br#"{"files":[{"locator":"shared","language":"en"}]}"#.to_vec();
+        let (a, first) = pack_at(list.clone(), vec![1]).await;
+        let (b, second) = pack_at(list, vec![2]).await;
+        let client = HttpSubtitles::from_urls(&[a, b], "token").unwrap();
+        let files = client.search(title(), None).await.unwrap();
+        assert_eq!(files.len(), 2);
+        assert_ne!(files[0].locator, files[1].locator);
+        assert_eq!(client.fetch(&files[1].locator).await.unwrap(), vec![2]);
+        assert_eq!(client.fetch("shared").await, Err(SubtitleError::Unknown));
+        assert_eq!(first.lock().unwrap().len(), 1);
+        let requests = second.lock().unwrap();
+        assert_eq!(requests.len(), 2);
+        assert!(requests[1].contains("locator=shared"));
+    }
+
+    #[tokio::test]
+    async fn simultaneous_playback_and_marks_share_one_fetch_and_check_episode_scope() {
+        let mut body = String::new();
+        for n in 0..30 {
+            body.push_str(&format!(
+                "{}\n00:00:{n:02},000 --> 00:00:{n:02},900\nStay with me now, please\n\n",
+                n + 1
+            ));
+        }
+        let (addr, seen) = pack_at(a_list(1), body.into_bytes()).await;
+        let service = Arc::new(Subtitles::new(Arc::new(
+            HttpSubtitles::new(&addr, "token").unwrap(),
+        )));
+        let tv = TitleKey::parse("tv:603").unwrap();
+        let ep = EpisodeRef {
+            season: 1,
+            episode: 2,
+        };
+        let listed = service.list(tv, Some(&ep)).await.unwrap();
+        let id = &listed.languages[0].files[0].id;
+        let mut tasks = tokio::task::JoinSet::new();
+        for i in 0..128 {
+            let (service, id, ep) = (service.clone(), id.clone(), ep.clone());
+            tasks.spawn(async move {
+                match i % 3 {
+                    0 => {
+                        service.body(&id).await.unwrap();
+                    }
+                    1 => {
+                        service.vtt(&id, 0).await.unwrap();
+                    }
+                    _ => {
+                        service
+                            .detect_marks(&id, tv, Some(&ep), 900_000, 0, &Default::default())
+                            .await
+                            .unwrap();
+                    }
+                }
+            });
+        }
+        while let Some(result) = tasks.join_next().await {
+            result.unwrap();
+        }
+        assert_eq!(
+            service
+                .detect_marks(id, tv, None, 900_000, 0, &Default::default())
+                .await,
+            Err(SubtitleError::Unknown)
+        );
+        let prior = crate::subtitles::detect::SkipMarks {
+            intro: Some([0.1, 0.2]),
+            ..Default::default()
+        };
+        let marks = service
+            .detect_marks(id, tv, Some(&ep), 0, 100, &prior)
+            .await
+            .unwrap();
+        assert_eq!(marks, prior);
+        let other = service.list(title(), None).await.unwrap();
+        assert_ne!(&other.languages[0].files[0].id, id);
+        assert_eq!(service.title_of(id), Some(tv));
+        assert_eq!(
+            seen.lock()
+                .unwrap()
+                .iter()
+                .filter(|line| line.contains("/v1/file"))
+                .count(),
+            1
         );
     }
 }
