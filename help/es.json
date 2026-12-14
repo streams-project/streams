@@ -1212,6 +1212,8 @@
             "<b>Informes de problemas que envía tu aplicación:</b> 30 días. No llevan perfil ni cuenta, así que no hay nada dentro que borrar con tu cuenta.",
             "<b>Eventos de la cuenta:</b> 365 días.",
             "<b>Sesiones iniciadas:</b> hasta que cierres sesión, o 30 días sin uso, lo que llegue primero. Cambiar la contraseña cierra todas las demás sesiones de inmediato. En un televisor, cerrar la sesión de otros dispositivos pide antes tu contraseña o un código.",
+            "<b>Tus llaves de acceso:</b> la clave pública y los datos del autenticador se conservan mientras exista tu cuenta. Al borrarla se eliminan de inmediato.",
+            "<b>Registros de desafíos de llaves de acceso:</b> cada desafío puede usarse una vez, hasta que se use o caduque. Tras usarlo, el registro permanece hasta que caduque; la limpieza cada hora lo elimina entonces. Al borrar tu cuenta se eliminan de inmediato los registros vinculados.",
             "<b>Tu lista de dispositivos y la clave que nombra un dispositivo:</b> mientras la cuenta exista.",
             "<b>Los códigos:</b> un código de acceso y el que muestra un televisor mientras espera emparejarse, hasta que se use o caduque. Un código de acceso que nunca se usa conserva la dirección a la que fue, y eso sigue siendo cierto después de borrar la cuenta.",
             "<b>Tráileres que no se reprodujeron y la nota de qué cambios ya envió tu aplicación:</b> los 300 fallos más recientes por perfil, y las notas mientras el perfil exista.",

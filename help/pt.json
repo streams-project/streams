@@ -1212,6 +1212,8 @@
             "<b>Relatórios de problema enviados pelo seu aplicativo:</b> 30 dias. Não levam perfil nem conta, então não há nada dentro para apagar com sua conta.",
             "<b>Eventos da conta:</b> 365 dias.",
             "<b>Sessões conectadas:</b> até você sair, ou 30 dias sem uso, o que vier primeiro. Trocar a senha encerra todas as outras sessões na hora. Numa televisão, desconectar os outros aparelhos pede antes sua senha ou um código.",
+            "<b>Suas chaves de acesso:</b> a chave pública e os dados do autenticador ficam guardados enquanto sua conta existir. Apagar a conta os remove na hora.",
+            "<b>Registros de desafios de chave de acesso:</b> cada desafio pode ser usado uma vez, até ser usado ou vencer. Depois do uso, o registro fica até vencer; a limpeza feita a cada hora o remove então. Apagar sua conta remove na hora os registros ligados a ela.",
             "<b>Sua lista de aparelhos e a chave que nomeia um aparelho:</b> enquanto a conta existir.",
             "<b>Os códigos:</b> um código de entrada e o que uma televisão mostra enquanto espera o pareamento, até ser usado ou vencer. Um código de entrada nunca usado guarda o endereço para onde foi, e isso continua valendo depois de apagar a conta.",
             "<b>Trailers que não tocaram e a nota de quais mudanças seu aplicativo já enviou:</b> as 300 falhas mais recentes por perfil, e as notas enquanto o perfil existir.",

@@ -1213,6 +1213,8 @@
             "<b>Foutrapporten van je app:</b> 30 dagen. Die bevatten geen profiel en geen account, dus er zit niets in dat met je account verwijderd kan worden.",
             "<b>Accountgebeurtenissen:</b> 365 dagen.",
             "<b>Ingelogde sessies:</b> totdat je uitlogt, of 30 dagen zonder gebruik, wat eerst komt. Een nieuw wachtwoord beëindigt elke andere sessie meteen. Op een televisie vraagt het uitloggen van andere apparaten eerst je wachtwoord of een code.",
+            "<b>Uw passkeys:</b> de openbare sleutel en gegevens van de authenticator blijven bewaard zolang uw account bestaat. Bij verwijdering van uw account worden ze meteen verwijderd.",
+            "<b>Passkey-uitdagingsgegevens:</b> elke uitdaging kan één keer worden gebruikt, totdat deze wordt gebruikt of verloopt. Na gebruik blijft het gegeven bewaard tot de vervaldatum; de opruiming elk uur verwijdert het dan. Bij verwijdering van uw account worden gekoppelde gegevens meteen verwijderd.",
             "<b>Je apparatenlijst en de sleutel die een apparaat benoemt:</b> zolang het account bestaat.",
             "<b>De codes:</b> een inlogcode en de code die een televisie toont terwijl hij op koppelen wacht, totdat die gebruikt is of verloopt. Een nooit gebruikte inlogcode houdt het adres waar hij naartoe ging, ook na het verwijderen van het account.",
             "<b>Trailers die niet startten en de aantekening welke wijzigingen je app al stuurde:</b> de 300 recentste mislukkingen per profiel, en de aantekeningen zolang het profiel bestaat.",

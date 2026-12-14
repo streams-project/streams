@@ -1151,6 +1151,8 @@
             "<b>Problem reports your app sends:</b> 30 days. These carry no profile and no account, so there is nothing in them to delete with your account.",
             "<b>Account events:</b> 365 days.",
             "<b>Signed in sessions:</b> until you sign out, or 30 days without use, whichever comes first. Changing your password ends every other session at once. On a television, signing other devices out asks for your password or a code first.",
+            "<b>Passkey credential records:</b> the public key and authenticator details stay while the account exists. Deleting your account removes them at once.",
+            "<b>Passkey challenge records:</b> each challenge can be used once, until it is used or expires. After use, the record remains until expiry; the hourly cleanup then removes it. Deleting your account removes linked records at once.",
             "<b>Your device list and the key in it that names a device:</b> while the account exists.",
             "<b>Codes:</b> a sign in code, and the code a television shows while it waits to be paired, until it is used or lapses. A sign in code you never use keeps the address it was sent to, and that stays true after the account is deleted.",
             "<b>Trailers that would not play, and the note of which changes your app already sent:</b> the 300 most recent refusals per profile, and the notes while the profile exists.",
@@ -1192,6 +1194,12 @@
             ],
             [
               "device_sessions"
+            ],
+            [
+              "auth.webauthn_credentials"
+            ],
+            [
+              "auth.webauthn_challenges"
             ],
             [
               "account_devices"

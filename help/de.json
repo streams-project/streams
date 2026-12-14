@@ -1207,6 +1207,8 @@
             "<b>Fehlerberichte Ihrer App:</b> 30 Tage. Sie tragen kein Profil und kein Konto, also ist darin nichts, was mit Ihrem Konto gelöscht werden könnte.",
             "<b>Konto-Ereignisse:</b> 365 Tage.",
             "<b>Angemeldete Sitzungen:</b> bis Sie sich abmelden oder 30 Tage ohne Nutzung, was zuerst kommt. Ein Passwortwechsel beendet jede andere Sitzung sofort. Am Fernseher verlangt das Abmelden anderer Geräte zuerst Ihr Passwort oder einen Code.",
+            "<b>Ihre Passkeys:</b> Der öffentliche Schlüssel und die Angaben zum Authentifikator bleiben, solange Ihr Konto besteht. Beim Löschen des Kontos werden sie sofort entfernt.",
+            "<b>Passkey-Herausforderungsdatensätze:</b> Eine Herausforderung kann einmal verwendet werden, bis sie benutzt wird oder abläuft. Nach der Verwendung bleibt der Datensatz bis zum Ablauf bestehen; die stündliche Bereinigung entfernt ihn dann. Beim Löschen des Kontos werden verknüpfte Datensätze sofort entfernt.",
             "<b>Ihre Geräteliste und der Schlüssel darin, der ein Gerät benennt:</b> solange das Konto besteht.",
             "<b>Codes:</b> ein Anmeldecode und der Code, den ein Fernseher beim Koppeln zeigt, bis er benutzt ist oder abläuft. Ein nie benutzter Anmeldecode behält die Adresse, an die er ging, auch nach dem Löschen des Kontos.",
             "<b>Trailer, die nicht liefen, und der Vermerk, welche Änderungen Ihre App schon gesendet hat:</b> die 300 letzten Fehlversuche je Profil, die Vermerke solange das Profil besteht.",

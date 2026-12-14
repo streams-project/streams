@@ -1212,6 +1212,8 @@
             "<b>Resoconti di problemi mandati dalla tua app:</b> 30 giorni. Non portano profilo né account, quindi non c'è niente dentro da cancellare con il tuo account.",
             "<b>Eventi dell'account:</b> 365 giorni.",
             "<b>Sessioni attive:</b> fino a quando esci, o 30 giorni senza usarle, quello che viene prima. Cambiare password chiude subito ogni altra sessione. Su un televisore, disconnettere gli altri dispositivi chiede prima la password o un codice.",
+            "<b>Le tue passkey:</b> la chiave pubblica e i dettagli dell'autenticatore restano finché esiste il tuo account. Eliminando l'account vengono rimossi subito.",
+            "<b>Record delle sfide passkey:</b> ogni sfida può essere usata una volta, fino all'uso o alla scadenza. Dopo l'uso, il record resta fino alla scadenza; la pulizia oraria lo elimina allora. Eliminando l'account si rimuovono subito i record collegati.",
             "<b>L'elenco dei dispositivi e la chiave che nomina un dispositivo:</b> finché l'account esiste.",
             "<b>I codici:</b> un codice di accesso e quello che un televisore mostra mentre attende l'abbinamento, fino all'uso o alla scadenza. Un codice di accesso mai usato conserva l'indirizzo a cui è andato, anche dopo la cancellazione dell'account.",
             "<b>I trailer che non sono partiti e la nota di quali modifiche la tua app ha già mandato:</b> i 300 errori più recenti per profilo, e le note finché il profilo esiste.",

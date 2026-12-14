@@ -1212,6 +1212,8 @@
             "<b>Rapports de problème envoyés par votre application :</b> 30 jours. Ils ne portent ni profil ni compte, il n'y a donc rien dedans à supprimer avec votre compte.",
             "<b>Événements du compte :</b> 365 jours.",
             "<b>Sessions connectées :</b> jusqu'à votre déconnexion, ou 30 jours sans usage, selon ce qui arrive d'abord. Changer de mot de passe ferme aussitôt toutes les autres sessions. Sur un téléviseur, déconnecter les autres appareils demande d'abord votre mot de passe ou un code.",
+            "<b>Vos clés d'accès :</b> la clé publique et les détails de l'authentificateur sont conservés tant que votre compte existe. La suppression du compte les enlève aussitôt.",
+            "<b>Enregistrements des défis de clé d'accès :</b> un défi peut être utilisé une fois, jusqu'à son utilisation ou son expiration. Après son utilisation, l'enregistrement reste jusqu'à l'expiration ; le nettoyage horaire le supprime alors. Supprimer votre compte efface aussitôt les enregistrements liés.",
             "<b>Votre liste d'appareils et la clé qui nomme un appareil :</b> tant que le compte existe.",
             "<b>Les codes :</b> un code de connexion et celui qu'un téléviseur affiche en attendant d'être associé, jusqu'à son usage ou son expiration. Un code de connexion jamais utilisé garde l'adresse à laquelle il est parti, et cela reste vrai après la suppression du compte.",
             "<b>Les bandes-annonces qui n'ont pas démarré et la note des changements déjà envoyés par votre application :</b> les 300 derniers échecs par profil, et les notes tant que le profil existe.",

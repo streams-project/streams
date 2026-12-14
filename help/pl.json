@@ -1213,6 +1213,8 @@
             "<b>Raporty o problemach z Twojej aplikacji:</b> 30 dni. Nie niosą profilu ani konta, więc nie ma w nich czego usuwać razem z kontem.",
             "<b>Zdarzenia konta:</b> 365 dni.",
             "<b>Sesje zalogowane:</b> do wylogowania albo 30 dni bez użycia, co nastąpi pierwsze. Zmiana hasła kończy każdą inną sesję od razu. Na telewizorze wylogowanie innych urządzeń prosi najpierw o hasło albo o kod.",
+            "<b>Twoje klucze dostępu:</b> klucz publiczny i dane uwierzytelniacza są przechowywane, póki istnieje konto. Usunięcie konta usuwa je od razu.",
+            "<b>Rekordy wyzwań klucza dostępu:</b> każdego wyzwania można użyć raz, do chwili użycia albo wygaśnięcia. Po użyciu rekord pozostaje do wygaśnięcia; usuwa go wtedy porządkowanie co godzinę. Usunięcie konta od razu usuwa powiązane rekordy.",
             "<b>Twoja lista urządzeń i klucz nazywający urządzenie:</b> póki konto istnieje.",
             "<b>Kody:</b> kod do logowania i kod, który telewizor pokazuje, czekając na powiązanie — do użycia albo wygaśnięcia. Kod do logowania, którego nigdy nie użyjesz, zachowuje adres, na który poszedł, także po usunięciu konta.",
             "<b>Zwiastuny, które nie ruszyły, i notatka o tym, które zmiany aplikacja już wysłała:</b> 300 ostatnich nieudanych prób na profil, a notatki póki profil istnieje.",

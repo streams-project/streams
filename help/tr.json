@@ -1213,6 +1213,8 @@
             "<b>Uygulamanızın gönderdiği sorun raporları:</b> 30 gün. Profil ve hesap taşımazlar, yani hesabınızla silinecek bir şey içermezler.",
             "<b>Hesap olayları:</b> 365 gün.",
             "<b>Açık oturumlar:</b> çıkana kadar ya da 30 gün kullanılmazsa, hangisi önce gelirse. Şifre değiştirmek diğer tüm oturumları hemen kapatır. Televizyonda diğer cihazları çıkarmak önce şifrenizi ya da bir kodu ister.",
+            "<b>Geçiş anahtarlarınız:</b> açık anahtar ve kimlik doğrulayıcı bilgileri hesabınız durdukça saklanır. Hesabı silmek bunları hemen kaldırır.",
+            "<b>Geçiş anahtarı sınama kayıtları:</b> her sınama kullanılana ya da süresi dolana kadar bir kez kullanılabilir. Kullanımdan sonra kayıt süresi dolana kadar kalır; her saat yapılan temizlik o zaman kaydı siler. Hesabı silmek bağlı kayıtları hemen kaldırır.",
             "<b>Cihaz listeniz ve bir cihazı adlandıran anahtar:</b> hesap durdukça.",
             "<b>Kodlar:</b> giriş kodu ve televizyonun eşleşmeyi beklerken gösterdiği kod; kullanılana ya da süresi geçene kadar. Hiç kullanmadığınız bir giriş kodu, gittiği adresi saklar; bu, hesap silindikten sonra da böyledir.",
             "<b>Başlamayan fragmanlar ve uygulamanızın hangi değişiklikleri gönderdiğine dair not:</b> profil başına en son 300 başarısız deneme, notlar ise profil durdukça.",

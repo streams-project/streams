@@ -1213,6 +1213,8 @@
             "<b>Felrapporter från din app:</b> 30 dagar. De bär ingen profil och inget konto, så det finns inget i dem att ta bort med ditt konto.",
             "<b>Kontohändelser:</b> 365 dagar.",
             "<b>Inloggade sessioner:</b> till du loggar ut, eller 30 dagar utan användning, det som kommer först. Byter du lösenord avslutas alla andra sessioner genast. På en tv kräver utloggning av andra enheter först ditt lösenord eller en kod.",
+            "<b>Dina passkeys:</b> den offentliga nyckeln och uppgifter om autentiseraren finns kvar så länge kontot finns. Tar du bort kontot försvinner de genast.",
+            "<b>Passkey-utmaningsposter:</b> varje utmaning kan användas en gång, tills den används eller går ut. Efter användning finns posten kvar tills den går ut; rensningen varje timme tar då bort den. Tar du bort kontot försvinner kopplade poster genast.",
             "<b>Din enhetslista och nyckeln som namnger en enhet:</b> så länge kontot finns.",
             "<b>Koderna:</b> en inloggningskod och den kod en tv visar medan den väntar på att paras, till dess den används eller går ut. En inloggningskod du aldrig använder behåller adressen den gick till, också efter att kontot tagits bort.",
             "<b>Trailrar som inte startade och anteckningen om vilka ändringar din app redan skickat:</b> de 300 senaste misslyckandena per profil, och anteckningarna så länge profilen finns.",
