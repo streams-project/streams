@@ -21,17 +21,30 @@ from typing import Any
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 FORCE_FULL_EXACT = {
-    "Cargo.toml",
-    "Cargo.lock",
-    "rust-toolchain.toml",
     "check",
     "platform/tools/parts.sh",
+    "brand.json",
 }
 
 FORCE_FULL_PREFIXES = (
+    ".cargo/",
+    ".github/",
     "platform/contract/",
     "platform/contract-proto/",
+    "brand/",
+    "strings/",
+    "reference/",
 )
+
+BUILD_CONFIG_NAMES = {
+    ".gitattributes",
+    ".gitignore",
+    "Cargo.toml",
+    "Cargo.lock",
+    "deny.toml",
+    "rust-toolchain",
+    "rust-toolchain.toml",
+}
 
 WASM_CRATES = {
     "core",
@@ -41,6 +54,15 @@ WASM_CRATES = {
     "bridge-wasm",
     "bridge-c",
 }
+
+PURE_CRATE_PREFIXES = (
+    "platform/core/",
+    "platform/offline/",
+    "platform/games/",
+    "platform/base/",
+    "server/crates/server-domain/",
+    "server/crates/server-rules/",
+)
 
 ALL_PARTS = ["guards", "rust", "wasm", "contract", "tools", "surfaces", "data", "android", "apple"]
 
@@ -103,22 +125,54 @@ def load_workspace_graph(repo_root: Path = REPO_ROOT) -> WorkspaceGraph:
     return graph
 
 
+def _git_paths(repo_root: Path, args: list[str], allowed: tuple[int, ...] = (0,)) -> list[str]:
+    res = subprocess.run(
+        ["git", "--no-optional-locks", "-c", "core.fsmonitor=false", *args],
+        cwd=repo_root,
+        capture_output=True,
+        check=False,
+    )
+    if res.returncode not in allowed:
+        error = os.fsdecode(res.stderr).strip()
+        raise RuntimeError(f"{repo_root}: git {' '.join(args)} failed: {error}")
+    return os.fsdecode(res.stdout).split("\0")[:-1]
+
+
 def collect_changed_files(repo_root: Path = REPO_ROOT) -> list[str]:
-    """Collect staged, unstaged, and untracked files relative to repo_root."""
-    commands = [
-        ["git", "diff", "--cached", "--name-only"],
-        ["git", "diff", "--name-only"],
-        ["git", "ls-files", "--others", "--exclude-standard"],
-    ]
-    changed: set[str] = set()
-    for cmd in commands:
-        res = subprocess.run(cmd, cwd=repo_root, capture_output=True, text=True, check=False)
-        if res.returncode == 0:
-            for line in res.stdout.splitlines():
-                p = line.strip()
-                if p:
-                    changed.add(Path(p).as_posix())
-    return sorted(changed)
+    """Collect staged, unstaged, and untracked paths, including both ends of moves."""
+    diff_args = ["diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "-z"]
+    return sorted({
+        *_git_paths(repo_root, [*diff_args, "--cached", "--"]),
+        *_git_paths(repo_root, [*diff_args, "--"]),
+        *_git_paths(repo_root, ["ls-files", "--others", "--exclude-standard", "-z", "--"]),
+    })
+
+
+def collect_dirty_packs(repo_root: Path = REPO_ROOT) -> set[str]:
+    """Report local changes by independent pack name without running its tools or hooks."""
+    packs = repo_root / "packs"
+    if not packs.is_dir() or packs.is_symlink():
+        return set()
+    dirty = set()
+    for pack in packs.iterdir():
+        if pack.is_symlink() or not (pack / ".git").exists():
+            continue
+        # A status refresh can apply a configured clean filter when file metadata changes.
+        # Disable each driver, as well as the filesystem monitor in _git_paths.
+        filters = _git_paths(
+            pack, ["config", "--null", "--name-only", "--get-regexp",
+                   r"^filter\..*\.(clean|process|required)$"], allowed=(0, 1),
+        )
+        options = []
+        for key in filters:
+            value = "false" if key.endswith(".required") else ""
+            options.extend(["-c", f"{key}={value}"])
+        if _git_paths(
+            pack, [*options, "status", "--porcelain=v1", "-z", "--untracked-files=normal",
+                   "--no-renames", "--ignore-submodules=dirty"],
+        ):
+            dirty.add(pack.name)
+    return dirty
 
 
 def transitive_dependents(seeds: set[str], reverse_deps: dict[str, set[str]]) -> set[str]:
@@ -147,46 +201,57 @@ def _match_crate_for_path(rel_path: str, crate_dirs: dict[str, str]) -> str | No
     return best_crate
 
 
-def compute_plan(changed_files: list[str], graph: WorkspaceGraph) -> dict[str, Any]:
+def compute_plan(
+    changed_files: list[str], graph: WorkspaceGraph, *, dirty_packs: set[str] | None = None
+) -> dict[str, Any]:
     """Compute a sound verification plan from changed file paths."""
-    normalized = sorted({Path(p).as_posix().lstrip("./") for p in changed_files if p.strip()})
+    normalized = sorted({Path(p).as_posix() for p in changed_files if p})
 
     force_full_reasons: list[str] = []
     seed_crates: set[str] = set()
     parts: set[str] = set()
-    packs_impacted: set[str] = set()
+    packs_impacted = set(dirty_packs or ())
 
     for path in normalized:
-        if path in FORCE_FULL_EXACT or any(path.startswith(pref) for pref in FORCE_FULL_PREFIXES):
+        if Path(path).is_absolute() or ".." in Path(path).parts:
             force_full_reasons.append(path)
             continue
 
         if path.startswith("packs/"):
-            seg = path.split("/")
-            if len(seg) >= 2 and seg[1]:
-                packs_impacted.add(seg[1])
+            packs_impacted.add(path.split("/")[1])
             continue
 
-        if path.startswith("apps/apple/"):
-            parts.add("apple")
-        elif path.startswith("apps/android/"):
-            parts.add("android")
-        elif path.startswith(("apps/roku/", "apps/harmony/", "apps/web/")):
-            parts.add("surfaces")
-        elif path.startswith("data/"):
-            parts.add("data")
-        elif path.startswith("platform/tools/"):
-            parts.add("tools")
-            if Path(path).name.startswith("check_"):
-                parts.add("guards")
-        elif path.startswith(("strings/", "brand/")) or path == "brand.json":
-            parts.update({"guards", "surfaces"})
-        elif path.startswith("server/scripts/") or path.startswith("server/migrations/"):
-            parts.add("guards")
+        name = Path(path).name
+        if path in FORCE_FULL_EXACT or path.startswith(FORCE_FULL_PREFIXES) or name in BUILD_CONFIG_NAMES:
+            force_full_reasons.append(path)
+            continue
 
         crate = _match_crate_for_path(path, graph.crate_dirs)
         if crate is not None:
             seed_crates.add(crate)
+
+        if path.startswith("apps/apple/"):
+            parts.update({"guards", "apple"})
+        elif path.startswith("apps/android/"):
+            # Harmony checks its dimensions and icons against the Android phone.
+            parts.update({"guards", "surfaces", "android"})
+        elif path.startswith(("apps/roku/", "apps/harmony/", "apps/web/")):
+            parts.update({"guards", "surfaces"})
+        elif path.startswith("data/"):
+            parts.add("data")
+        elif path.startswith("platform/tools/"):
+            parts.add("tools")
+            if name.startswith("check_"):
+                parts.add("guards")
+        elif path.startswith("server/scripts/"):
+            parts.add("guards")
+        elif path.startswith("server/migrations/") and "wired" in graph.all_crates:
+            seed_crates.add("wired")
+            parts.add("guards")
+        elif path.startswith("help/") and "server-help" in graph.all_crates:
+            seed_crates.add("server-help")
+        elif crate is None and not (name.endswith(".md") and (path == name or path.startswith("docs/"))):
+            force_full_reasons.append(path)
 
     if force_full_reasons:
         return {
@@ -194,6 +259,8 @@ def compute_plan(changed_files: list[str], graph: WorkspaceGraph) -> dict[str, A
             "force_full": True,
             "force_full_reasons": force_full_reasons,
             "fast_guards": ["platform/tools/check_layers.py", "platform/tools/check_private.py"],
+            "rust_tier": "rust-wired",
+            "include_wired": True,
             "rust_seed_crates": sorted(seed_crates),
             "rust_affected_crates": "ALL",
             "parts": list(ALL_PARTS),
@@ -201,6 +268,19 @@ def compute_plan(changed_files: list[str], graph: WorkspaceGraph) -> dict[str, A
         }
 
     affected_crates = transitive_dependents(seed_crates, graph.reverse_deps)
+    has_boundary_seed = any(
+        crate in seed_crates and not (path + "/").startswith(PURE_CRATE_PREFIXES)
+        for path, crate in graph.crate_dirs.items()
+    )
+    if has_boundary_seed or "wired" in affected_crates:
+        rust_tier = "rust-wired"
+        if "wired" in graph.all_crates:
+            affected_crates.add("wired")
+    elif affected_crates:
+        rust_tier = "rust-unit"
+    else:
+        rust_tier = "none"
+
     if affected_crates & WASM_CRATES:
         parts.add("wasm")
 
@@ -210,6 +290,8 @@ def compute_plan(changed_files: list[str], graph: WorkspaceGraph) -> dict[str, A
         "force_full": False,
         "force_full_reasons": [],
         "fast_guards": ["platform/tools/check_layers.py", "platform/tools/check_private.py"],
+        "rust_tier": rust_tier,
+        "include_wired": "wired" in affected_crates,
         "rust_seed_crates": sorted(seed_crates),
         "rust_affected_crates": sorted(affected_crates),
         "parts": ordered_parts,
@@ -220,6 +302,10 @@ def compute_plan(changed_files: list[str], graph: WorkspaceGraph) -> dict[str, A
 def execute_plan(plan: dict[str, Any], repo_root: Path = REPO_ROOT) -> int:
     """Execute the computed verification plan."""
     env = _cargo_env()
+
+    if plan["packs_impacted"]:
+        names = ", ".join(repr(name) for name in plan["packs_impacted"])
+        print(f"[diff-router] independent pack repos with changes: {names}", flush=True)
 
     for guard in plan["fast_guards"]:
         print(f"[diff-router] running fast guard: {guard}")
@@ -233,11 +319,12 @@ def execute_plan(plan: dict[str, Any], repo_root: Path = REPO_ROOT) -> int:
         return res.returncode
 
     crates = plan["rust_affected_crates"]
+    rust_tier = plan.get("rust_tier", "rust-wired")
     if crates:
         pkg_args: list[str] = []
         for c in crates:
             pkg_args.extend(["-p", c])
-        print(f"[diff-router] running targeted clippy/test for {len(crates)} crate(s): {', '.join(crates)}")
+        print(f"[diff-router] running {rust_tier} clippy/test for {len(crates)} crate(s): {', '.join(crates)}")
         clippy = subprocess.run(
             ["cargo", "clippy", "--locked", *pkg_args, "--all-targets", "--", "-D", "warnings"],
             cwd=repo_root,
@@ -261,9 +348,6 @@ def execute_plan(plan: dict[str, Any], repo_root: Path = REPO_ROOT) -> int:
         if res.returncode != 0:
             return res.returncode
 
-    if plan["packs_impacted"]:
-        print(f"[diff-router] note: independent pack repos modified: {', '.join(plan['packs_impacted'])}")
-
     return 0
 
 
@@ -273,9 +357,14 @@ def main() -> int:
     parser.add_argument("--files", nargs="*", help="Explicit changed file list (default: git diff + untracked)")
     args = parser.parse_args()
 
-    changed = args.files if args.files is not None else collect_changed_files(REPO_ROOT)
-    graph = load_workspace_graph(REPO_ROOT)
-    plan = compute_plan(changed, graph)
+    try:
+        changed = args.files if args.files is not None else collect_changed_files(REPO_ROOT)
+        dirty_packs = set() if args.files is not None else collect_dirty_packs(REPO_ROOT)
+        graph = load_workspace_graph(REPO_ROOT)
+        plan = compute_plan(changed, graph, dirty_packs=dirty_packs)
+    except (OSError, RuntimeError, ValueError) as exc:
+        print(f"[diff-router] {exc}", file=sys.stderr)
+        return 1
 
     if args.dry_run:
         print(json.dumps(plan, indent=2))

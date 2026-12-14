@@ -136,6 +136,8 @@ part_tools() {
     run python3 tools/test_check_bound_server.py
     run python3 tools/test_check_layers.py
     run python3 tools/test_check_parts.py
+    run python3 tools/test_diff_router.py
+    run python3 tools/test_attest_pack.py
 }
 
 part_surfaces() {
