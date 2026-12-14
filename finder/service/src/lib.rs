@@ -194,7 +194,7 @@ pub struct InvalidateReply {
 pub struct Finder {
     settings: Settings,
     slots: Vec<Arc<Slot>>,
-    runs: Mutex<Runs>,
+    runs: Arc<Mutex<Runs>>,
     cache: Arc<SearchCache>,
 }
 
@@ -223,31 +223,42 @@ impl Finder {
                 .into_iter()
                 .map(|provider| Arc::new(Slot::new(provider, failures_to_rest, rest)))
                 .collect(),
-            runs: Mutex::new(Runs::default()),
+            runs: Arc::default(),
             cache,
         }
     }
 
-    /// The search running for this title, or a new one. Two viewers pressing play on the same
-    /// title share one search.
-    fn run_for(&self, key: RunKey, request: &FindRequest) -> Arc<Run> {
-        let mut runs = self.runs.lock().unwrap_or_else(PoisonError::into_inner);
-        let keep = self.settings.job_keep;
-        runs.by_job.retain(|_, run| !run.expired(keep));
-        runs.by_title.retain(|_, run| !run.finished());
-        if let Some(run) = runs.by_title.get(&key) {
-            return run.clone();
+    // Keep lookup and admission under the same lock as publication and invalidation.
+    // The active run is also the SWR reservation, so failures cannot strand a stale entry.
+    fn lookup(&self, request: &FindRequest) -> Result<FindAnswer, Arc<Run>> {
+        let key = RunKey::of(request);
+        if let Some(answer) = self.cache.fresh(&key) {
+            return Ok(answer);
         }
+        let mut runs = self.runs.lock().unwrap_or_else(PoisonError::into_inner);
+        let stale = match self.cache.get(&key) {
+            CacheLookup::Fresh(answer) => return Ok(answer),
+            CacheLookup::Stale(answer) => Some(answer),
+            CacheLookup::Miss => None,
+        };
+        if let Some(run) = runs.by_title.get(&key) {
+            return stale.ok_or_else(|| run.clone());
+        }
+        runs.by_job
+            .retain(|_, run| !run.expired(self.settings.job_keep));
         let run = Run::start(
             key.clone(),
             request,
             &self.slots,
             self.settings.provider_deadline,
             Arc::clone(&self.cache),
+            Arc::clone(&self.runs),
         );
-        runs.by_title.insert(key, run.clone());
-        runs.by_job.insert(run.job.clone(), run.clone());
-        run
+        if !run.finished() {
+            runs.by_title.insert(key, run.clone());
+            runs.by_job.insert(run.job.clone(), run.clone());
+        }
+        stale.ok_or(run)
     }
 
     fn job(&self, job: &str) -> Option<Arc<Run>> {
@@ -257,21 +268,10 @@ impl Finder {
 
     /// Answer one request, within its budget.
     pub async fn find(&self, request: &FindRequest) -> FindAnswer {
-        let key = RunKey::of(request);
-        match self.cache.get(&key) {
-            CacheLookup::Fresh(cached) => return cached,
-            CacheLookup::Stale {
-                answer,
-                should_refresh,
-            } => {
-                if should_refresh {
-                    let _ = self.run_for(key, request);
-                }
-                return answer;
-            }
-            CacheLookup::Miss => {}
-        }
-        let run = self.run_for(key, request);
+        let run = match self.lookup(request) {
+            Ok(answer) => return answer,
+            Err(run) => run,
+        };
         let budget = Duration::from_millis(u64::from(request.budget_ms));
         wait(&run, budget, self.settings.grace).await;
         run.answer()
@@ -280,14 +280,35 @@ impl Finder {
     /// Evict confirmed-stale cached entries matching `(title, episode)` or `url` and tighten
     /// adaptive cache TTLs for the owning providers.
     pub fn invalidate(&self, request: &InvalidateRequest) -> InvalidateReply {
+        let mut runs = self.runs.lock().unwrap_or_else(PoisonError::into_inner);
         let (evicted, providers_penalized) = self.cache.invalidate(
             request.title,
             request.episode.as_ref(),
             request.url.as_deref(),
             request.provider.as_deref(),
         );
+        // Preserve handles for existing waiters but detach matching refreshes. A late
+        // completion may only publish if it still owns the key.
+        for key in &evicted {
+            runs.by_title.remove(key);
+        }
+        let url = request
+            .url
+            .as_deref()
+            .map(str::trim)
+            .filter(|url| !url.is_empty())
+            .map(search::canonical_url_key);
+        if request.title.is_some() || url.is_some() {
+            let episode = request.episode.as_ref().map(|ep| (ep.season, ep.episode));
+            runs.by_title.retain(|key, run| {
+                let title_matches = request.title.is_none_or(|title| {
+                    key.title == title && episode.is_none_or(|ep| key.episode == Some(ep))
+                });
+                !(title_matches && url.as_ref().is_none_or(|url| run.contains_url(url)))
+            });
+        }
         InvalidateReply {
-            evicted,
+            evicted: evicted.len(),
             providers_penalized,
         }
     }

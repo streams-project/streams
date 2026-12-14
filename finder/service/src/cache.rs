@@ -156,17 +156,18 @@ impl AdaptiveCachePolicy {
         Duration::from_millis(clamped_ms as u64)
     }
 
-    /// Infer the effective cache TTL for a finished [`FindAnswer`], respecting `base_ttl`,
-    /// per-provider empirical stability, and conservative capping for signed/expiring URLs.
+    /// Fresh and total lifetimes, both bounded by the shortest signed URL cap.
     #[must_use]
-    pub fn effective_ttl(&self, base_ttl: Duration, answer: &FindAnswer) -> Duration {
+    fn lifetimes(
+        &self,
+        base_ttl: Duration,
+        swr: Duration,
+        answer: &FindAnswer,
+    ) -> (Duration, Duration) {
         if base_ttl.is_zero() {
-            return Duration::ZERO;
+            return (Duration::ZERO, Duration::ZERO);
         }
-        if answer.sources.is_empty() {
-            return base_ttl;
-        }
-
+        let mut signed_cap = Duration::MAX;
         let mut ttl = self.config.max_ttl.max(base_ttl);
         let mut saw_group = false;
         for src in &answer.sources {
@@ -175,13 +176,14 @@ impl AdaptiveCachePolicy {
                 ttl = ttl.min(self.ttl_for_provider(base_ttl, &src.group));
             }
             if let Some(url_cap) = self.signed_url_ttl_cap(&src.url) {
-                ttl = ttl.min(url_cap);
+                signed_cap = signed_cap.min(url_cap);
             }
         }
         if !saw_group {
             ttl = ttl.min(base_ttl);
         }
-        ttl.max(Duration::from_millis(1))
+        let ttl = ttl.max(Duration::from_millis(1));
+        (ttl.min(signed_cap), ttl.saturating_add(swr).min(signed_cap))
     }
 
     fn signed_url_ttl_cap(&self, url: &str) -> Option<Duration> {
@@ -259,7 +261,6 @@ struct CacheEntry {
     stored_at: Instant,
     fresh_until: Instant,
     stale_until: Instant,
-    refreshing: bool,
 }
 
 /// Outcome of reading [`SearchCache`] with Stale-While-Revalidate support.
@@ -268,11 +269,7 @@ pub(crate) enum CacheLookup {
     /// Entry is still within its primary adaptive TTL.
     Fresh(FindAnswer),
     /// Entry is past `fresh_until` but inside `swr_window`.
-    /// `should_refresh` is `true` for the first caller that observes staleness.
-    Stale {
-        answer: FindAnswer,
-        should_refresh: bool,
-    },
+    Stale(FindAnswer),
     /// Entry is absent or past `stale_until`.
     Miss,
 }
@@ -309,25 +306,29 @@ impl SearchCache {
         &self.policy
     }
 
+    /// Hot hits do not need to contend with job retention and provider admission.
+    /// A miss must be rechecked under the registry lock before scheduling work.
+    pub(crate) fn fresh(&self, key: &RunKey) -> Option<FindAnswer> {
+        if self.max_entries == 0 || (self.ttl.is_zero() && self.negative_ttl.is_zero()) {
+            return None;
+        }
+        let entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        let entry = entries.get(key)?;
+        (Instant::now() < entry.fresh_until).then(|| entry.answer.clone())
+    }
+
     pub(crate) fn get(&self, key: &RunKey) -> CacheLookup {
         if self.max_entries == 0 || (self.ttl.is_zero() && self.negative_ttl.is_zero()) {
             return CacheLookup::Miss;
         }
         let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
         let now = Instant::now();
-        if let Some(entry) = entries.get_mut(key) {
+        if let Some(entry) = entries.get(key) {
             if now < entry.fresh_until {
                 return CacheLookup::Fresh(entry.answer.clone());
             }
             if now < entry.stale_until {
-                let should_refresh = !entry.refreshing;
-                if should_refresh {
-                    entry.refreshing = true;
-                }
-                return CacheLookup::Stale {
-                    answer: entry.answer.clone(),
-                    should_refresh,
-                };
+                return CacheLookup::Stale(entry.answer.clone());
             }
             entries.remove(key);
         }
@@ -338,19 +339,28 @@ impl SearchCache {
         if self.max_entries == 0 {
             return;
         }
-        let ttl = match answer.outcome {
-            FindOutcome::Found => self.policy.effective_ttl(self.ttl, &answer),
-            FindOutcome::NotFound => self.negative_ttl,
+        let (ttl, total) = match answer.outcome {
+            FindOutcome::Found => self.policy.lifetimes(self.ttl, self.swr_window, &answer),
+            FindOutcome::NotFound => (
+                self.negative_ttl,
+                self.negative_ttl.saturating_add(self.swr_window),
+            ),
             _ => return,
         };
         if ttl.is_zero() {
+            // A completed refresh supersedes a stale snapshot even when caching the
+            // new outcome is disabled (for example a confirmed miss).
+            self.entries
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .remove(&key);
             return;
         }
         // Cached answers are complete snapshots and carry no live job handle.
         answer.job = None;
         let now = Instant::now();
         let fresh_until = now + ttl;
-        let stale_until = fresh_until + self.swr_window;
+        let stale_until = now + total;
         let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
         if entries.len() >= self.max_entries && !entries.contains_key(&key) {
             entries.retain(|_, entry| entry.stale_until > now);
@@ -374,7 +384,6 @@ impl SearchCache {
                 stored_at: now,
                 fresh_until,
                 stale_until,
-                refreshing: false,
             },
         );
     }
@@ -387,18 +396,18 @@ impl SearchCache {
         episode: Option<&EpisodeRef>,
         url: Option<&str>,
         explicit_provider: Option<&str>,
-    ) -> (usize, Vec<String>) {
+    ) -> (Vec<RunKey>, Vec<String>) {
         let canon_url = url
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(canonical_url_key);
         if title.is_none() && canon_url.is_none() {
-            return (0, Vec::new());
+            return (Vec::new(), Vec::new());
         }
 
         let ep_pair = episode.map(|e| (e.season, e.episode));
         let mut penalized = Vec::new();
-        let mut evicted = 0usize;
+        let mut evicted = Vec::new();
 
         {
             let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
@@ -422,7 +431,7 @@ impl SearchCache {
 
             for key in matching_keys {
                 if let Some(entry) = entries.remove(&key) {
-                    evicted += 1;
+                    evicted.push(key);
                     for src in &entry.answer.sources {
                         let matches_url = canon_url
                             .as_ref()
@@ -509,30 +518,42 @@ mod tests {
             "https://cdn.example/video.mp4?Expires=1700000000",
             "https://cdn.example/master.m3u8?hdnts=exp=1700000000~hmac=deadbeef",
             "https://s3.example/video.mp4?X-Amz-Expires=120",
-            "https://cdn.example/eyJhbGciOiJIUzI1NiJ9.eyJleHAiOjE3MDAwMDAwMDB9.sigpart123/master.m3u8",
+            "https://cdn.example/eyJdummy.fakebody.fakesign/master.m3u8",
         ] {
             assert!(has_short_lived_signed_url(signed_url), "{signed_url}");
-            let eff =
-                policy.effective_ttl(base, &sample_answer(vec![sample_source(signed_url, "p")]));
+            let (eff, total) = policy.lifetimes(
+                base,
+                Duration::from_secs(60),
+                &sample_answer(vec![sample_source(signed_url, "p")]),
+            );
+            assert_eq!(total, eff);
             assert!(eff <= DEFAULT_SIGNED_URL_MAX_TTL, "{signed_url} -> {eff:?}");
         }
 
         // Explicit short X-Amz-Expires=20 caps at half (10s).
-        let very_short = policy.effective_ttl(
+        let very_short = policy.lifetimes(
             base,
+            Duration::from_secs(60),
             &sample_answer(vec![sample_source(
                 "https://s3.example/video.mp4?X-Amz-Expires=20",
                 "s3",
             )]),
         );
-        assert_eq!(very_short, Duration::from_secs(10));
+        assert_eq!(
+            very_short,
+            (Duration::from_secs(10), Duration::from_secs(10))
+        );
 
         // Plain open-archive URL keeps base TTL.
         let static_url = "https://archive.org/download/night/film.mp4";
         assert!(!has_short_lived_signed_url(static_url));
         assert_eq!(
-            policy.effective_ttl(base, &sample_answer(vec![sample_source(static_url, "ia")])),
-            base
+            policy.lifetimes(
+                base,
+                Duration::from_secs(60),
+                &sample_answer(vec![sample_source(static_url, "ia")])
+            ),
+            (base, base + Duration::from_secs(60))
         );
     }
 
@@ -561,7 +582,7 @@ mod tests {
     }
 
     #[test]
-    fn swr_cache_returns_stale_once_and_invalidate_evicts_and_penalizes() {
+    fn swr_cache_returns_stale_and_invalidate_evicts_and_penalizes() {
         let cache = SearchCache::new(
             Duration::from_millis(15),
             Duration::from_secs(30),
@@ -584,20 +605,18 @@ mod tests {
             )]),
         );
 
-        std::thread::sleep(Duration::from_millis(30));
-
-        match cache.get(&key) {
-            CacheLookup::Stale { should_refresh, .. } => assert!(should_refresh),
-            other => panic!("expected first stale lookup to trigger refresh, got {other:?}"),
-        }
-        match cache.get(&key) {
-            CacheLookup::Stale { should_refresh, .. } => assert!(!should_refresh),
-            other => panic!("expected second stale lookup not to duplicate refresh, got {other:?}"),
-        }
+        cache
+            .entries
+            .lock()
+            .unwrap()
+            .get_mut(&key)
+            .unwrap()
+            .fresh_until = Instant::now();
+        assert!(matches!(cache.get(&key), CacheLookup::Stale(_)));
 
         let (evicted, penalized) =
             cache.invalidate(None, None, Some("https://cdn.example/a.mp4"), None);
-        assert_eq!(evicted, 1);
+        assert_eq!(evicted, vec![key]);
         assert_eq!(penalized, vec!["ia".to_owned()]);
         assert_eq!(cache.len(), 0);
         assert_eq!(
@@ -608,5 +627,195 @@ mod tests {
                 .confirmed_stale_evictions,
             1
         );
+    }
+
+    use crate::{Failed, Finder, InvalidateRequest, Provider, Settings};
+    use contract::finder::FindRequest;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    use tokio::sync::Notify;
+
+    struct Gated {
+        calls: AtomicUsize,
+        started: Notify,
+        release: Notify,
+        fail_refresh: bool,
+    }
+
+    #[async_trait::async_trait]
+    impl Provider for Gated {
+        fn name(&self) -> &str {
+            "gate"
+        }
+
+        async fn find(&self, _: &FindRequest) -> Result<Vec<FoundSource>, Failed> {
+            let version = self.calls.fetch_add(1, Ordering::SeqCst) + 1;
+            if version == 2 {
+                self.started.notify_one();
+                self.release.notified().await;
+                if self.fail_refresh {
+                    return Err(Failed("temporary".into()));
+                }
+            }
+            Ok(vec![sample_source(
+                &format!("https://cdn.example/{version}"),
+                self.name(),
+            )])
+        }
+    }
+
+    // Age a completed snapshot directly. No sleeps, external providers or timing guesses.
+    async fn stale_fixture(
+        fail_refresh: bool,
+    ) -> (Finder, Arc<Gated>, FindRequest, Arc<crate::search::Run>) {
+        let provider = Arc::new(Gated {
+            calls: AtomicUsize::new(0),
+            started: Notify::new(),
+            release: Notify::new(),
+            fail_refresh,
+        });
+        let finder = Finder::new(
+            Settings {
+                cache_ttl: Duration::from_secs(300),
+                cache_swr: Duration::from_secs(60),
+                ..Settings::default()
+            },
+            vec![provider.clone()],
+        );
+        let mut req: FindRequest = serde_json::from_value(serde_json::json!({
+            "title":"movie:9", "name":"Film", "budget_ms":5000
+        }))
+        .unwrap();
+        let first = finder.find(&req).await;
+        assert_eq!(first.sources[0].url, "https://cdn.example/1");
+        let key = RunKey::of(&req);
+        finder
+            .cache
+            .entries
+            .lock()
+            .unwrap()
+            .get_mut(&key)
+            .unwrap()
+            .fresh_until = Instant::now();
+        for budget in 0..64 {
+            req.budget_ms = budget;
+            let answer = finder.find(&req).await;
+            assert_eq!(answer.sources, first.sources);
+            assert!(answer.job.is_none());
+        }
+        tokio::time::timeout(Duration::from_secs(5), provider.started.notified())
+            .await
+            .unwrap();
+        let refresh = finder.runs.lock().unwrap().by_title[&key].clone();
+        req.budget_ms = 5000;
+        (finder, provider, req, refresh)
+    }
+
+    #[tokio::test]
+    async fn invalidation_detaches_a_refresh_and_late_completion_cannot_overwrite_a_newer_answer() {
+        let (finder, provider, req, refresh) = stale_fixture(false).await;
+        let result = finder.invalidate(&InvalidateRequest {
+            url: Some("https://CDN.example/1?utm_source=x".into()),
+            ..InvalidateRequest::default()
+        });
+        assert_eq!(result.evicted, 1);
+        let mut no_wait = req.clone();
+        no_wait.budget_ms = 0;
+        let next_job = finder.find(&no_wait).await.job.unwrap();
+        assert_ne!(next_job, refresh.job);
+        let latest = finder.find(&req).await;
+        assert_eq!(latest.sources[0].url, "https://cdn.example/3");
+        provider.release.notify_one();
+        crate::search::wait(&refresh, Duration::from_secs(5), Duration::ZERO).await;
+        assert!(refresh.finished());
+        for _ in 0..64 {
+            assert_eq!(finder.find(&req).await.sources, latest.sources);
+        }
+        assert_eq!(provider.calls.load(Ordering::SeqCst), 3);
+    }
+
+    #[tokio::test]
+    async fn failed_refresh_releases_the_slot_for_a_single_retry() {
+        let (finder, provider, req, refresh) = stale_fixture(true).await;
+        provider.release.notify_one();
+        crate::search::wait(&refresh, Duration::from_secs(5), Duration::ZERO).await;
+        assert!(refresh.finished());
+        assert_eq!(provider.calls.load(Ordering::SeqCst), 2);
+        for _ in 0..64 {
+            assert_eq!(
+                finder.find(&req).await.sources[0].url,
+                "https://cdn.example/1"
+            );
+        }
+        let retry = finder.runs.lock().unwrap().by_title[&RunKey::of(&req)].clone();
+        assert_ne!(retry.job, refresh.job);
+        crate::search::wait(&retry, Duration::from_secs(5), Duration::ZERO).await;
+        assert_eq!(
+            finder.find(&req).await.sources[0].url,
+            "https://cdn.example/3"
+        );
+        assert_eq!(provider.calls.load(Ordering::SeqCst), 3);
+    }
+
+    #[tokio::test]
+    async fn title_invalidation_detaches_only_the_requested_episode_before_publication() {
+        let provider = Arc::new(Gated {
+            calls: AtomicUsize::new(0),
+            started: Notify::new(),
+            release: Notify::new(),
+            fail_refresh: false,
+        });
+        let finder = Finder::new(Settings::default(), vec![provider.clone()]);
+        let mut req: FindRequest = serde_json::from_value(serde_json::json!({
+            "title":"tv:9", "name":"Series", "budget_ms":0
+        }))
+        .unwrap();
+        req.episode = Some(EpisodeRef {
+            season: 1,
+            episode: 1,
+        });
+        let mut adjacent = req.clone();
+        adjacent.episode = Some(EpisodeRef {
+            season: 1,
+            episode: 2,
+        });
+        let first = finder.find(&req).await.job.unwrap();
+        let second = finder.find(&adjacent).await.job.unwrap();
+        assert_ne!(first, second);
+        let result = finder.invalidate(&InvalidateRequest {
+            title: Some(req.title),
+            episode: req.episode.clone(),
+            ..InvalidateRequest::default()
+        });
+        assert_eq!(result.evicted, 0);
+        assert!(finder.job(&first).is_some());
+        assert_ne!(finder.find(&req).await.job.unwrap(), first);
+        assert_eq!(finder.find(&adjacent).await.job.unwrap(), second);
+        provider.release.notify_one();
+    }
+
+    #[test]
+    fn a_confirmed_miss_clears_old_sources_when_negative_caching_is_disabled() {
+        let cache = SearchCache::new(
+            Duration::from_secs(60),
+            Duration::ZERO,
+            Duration::from_secs(60),
+            10,
+            AdaptiveCachePolicy::default(),
+        );
+        let req = serde_json::from_value(serde_json::json!({
+            "title":"movie:10", "name":"Film", "budget_ms":0
+        }))
+        .unwrap();
+        let key = RunKey::of(&req);
+        cache.put(
+            key.clone(),
+            sample_answer(vec![sample_source("https://cdn.example/film", "test")]),
+        );
+        assert!(cache.fresh(&key).is_some());
+        cache.put(key.clone(), sample_answer(Vec::new()));
+        assert!(matches!(cache.get(&key), CacheLookup::Miss));
     }
 }

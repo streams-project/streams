@@ -9,9 +9,9 @@ use contract::finder::{FindAnswer, FindOutcome, FindRequest, FoundSource};
 use rand::Rng;
 use tokio::sync::watch;
 
-use crate::Failed;
 use crate::cache::SearchCache;
 use crate::slot::Slot;
+use crate::{Failed, Runs};
 
 fn normalize_opt(value: Option<&str>, ascii_lower: bool) -> Option<String> {
     let trimmed = value?.trim();
@@ -177,6 +177,7 @@ impl Run {
         slots: &[Arc<Slot>],
         deadline: Duration,
         cache: Arc<SearchCache>,
+        runs: Arc<Mutex<Runs>>,
     ) -> Arc<Self> {
         let working: Vec<Arc<Slot>> = slots
             .iter()
@@ -196,6 +197,7 @@ impl Run {
         }
         for slot in working {
             let run = run.clone();
+            let runs = runs.clone();
             let request = request.clone();
             tokio::spawn(async move {
                 // A second task, so a provider that panics on odd input is one failure.
@@ -235,7 +237,7 @@ impl Run {
                         (false, Vec::new())
                     }
                 };
-                run.add(succeeded, sources);
+                run.add(succeeded, sources, &runs);
             });
         }
         run
@@ -245,8 +247,8 @@ impl Run {
         self.found.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn add(&self, succeeded: bool, sources: Vec<FoundSource>) {
-        let completed_to_cache = {
+    fn add(self: &Arc<Self>, succeeded: bool, sources: Vec<FoundSource>, runs: &Mutex<Runs>) {
+        let last_provider = {
             let mut found = self.lock();
             if succeeded {
                 found.any_ok = true;
@@ -265,28 +267,42 @@ impl Run {
                     found.sources.push(source);
                 }
             }
-            if self.left.fetch_sub(1, Ordering::SeqCst) == 1 {
-                found.finished_at = Some(Instant::now());
-                // Cache positive results, and negative results ONLY when at least one provider
-                // genuinely answered Ok([]) rather than every provider erroring/timing out.
-                let cacheable = !found.sources.is_empty() || found.any_ok;
-                cacheable.then(|| FindAnswer {
-                    outcome: if found.sources.is_empty() {
-                        FindOutcome::NotFound
-                    } else {
-                        FindOutcome::Found
-                    },
-                    sources: found.sources.clone(),
-                    job: None,
-                })
-            } else {
-                None
-            }
+            self.left.fetch_sub(1, Ordering::SeqCst) == 1
         };
-        if let Some(answer) = completed_to_cache {
-            self.cache.put(self.key.clone(), answer);
+        if last_provider {
+            // Always acquire the registry before the result lock. Existing job handles
+            // still receive the final answer even if invalidation detached this run.
+            let mut runs = runs.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut found = self.lock();
+            if runs
+                .by_title
+                .get(&self.key)
+                .is_some_and(|active| Arc::ptr_eq(active, self))
+            {
+                runs.by_title.remove(&self.key);
+                // A genuine Ok([]) may be cached. All-error runs must remain retryable.
+                if found.any_ok {
+                    self.cache.put(
+                        self.key.clone(),
+                        FindAnswer {
+                            outcome: if found.sources.is_empty() {
+                                FindOutcome::NotFound
+                            } else {
+                                FindOutcome::Found
+                            },
+                            sources: found.sources.clone(),
+                            job: None,
+                        },
+                    );
+                }
+            }
+            found.finished_at = Some(Instant::now());
         }
         self.changed.send_replace(());
+    }
+
+    pub(crate) fn contains_url(&self, canonical: &str) -> bool {
+        self.lock().keys.iter().any(|key| key == canonical)
     }
 
     pub(crate) fn finished(&self) -> bool {
