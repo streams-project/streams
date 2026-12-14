@@ -25,7 +25,7 @@ fn app(tokens: &[&str], films: Vec<Arc<dyn Provider>>) -> Router {
 }
 
 fn listed() -> Vec<Arc<dyn Provider>> {
-    vec![Arc::new(OpenFilms(parse_films(FILMS).unwrap()))]
+    vec![Arc::new(OpenFilms::new(parse_films(FILMS).unwrap()))]
 }
 
 fn settings() -> Router {
@@ -152,7 +152,7 @@ fn list_refuses_no_licence_bad_scheme_and_embeds() {
 async fn a_film_that_stands_in_for_a_series_answers_an_episode() {
     let list = r#"[{"title":"tv:7","url":"https://media.example.invalid/open/a.m3u8",
         "kind":"hls","licence":"CC-BY-3.0","every_episode":true}]"#;
-    let films = OpenFilms(parse_films(list).unwrap());
+    let films = OpenFilms::new(parse_films(list).unwrap());
     let request = serde_json::from_str(
         r#"{"title":"tv:7","episode":{"season":1,"episode":1},"name":"x","budget_ms":1000}"#,
     )
@@ -176,7 +176,7 @@ const MIRRORED: &str = r#"[
 
 #[tokio::test]
 async fn a_film_with_a_second_address_answers_with_both_of_them() {
-    let films = vec![Arc::new(OpenFilms(parse_films(MIRRORED).unwrap())) as Arc<dyn Provider>];
+    let films = vec![Arc::new(OpenFilms::new(parse_films(MIRRORED).unwrap())) as Arc<dyn Provider>];
     let found = answer(app(&["new"], films), LISTED).await;
     assert_eq!(found.outcome, FindOutcome::Found);
     assert_eq!(
@@ -200,7 +200,7 @@ async fn the_facts_of_a_listed_film_reach_the_answer_unchanged() {
         source.height.unwrap(),
         serde_json::to_string(&source.audio).unwrap()
     );
-    let films = vec![Arc::new(OpenFilms(parse_films(&list).unwrap())) as Arc<dyn Provider>];
+    let films = vec![Arc::new(OpenFilms::new(parse_films(&list).unwrap())) as Arc<dyn Provider>];
     let found = answer(app(&["new"], films), LISTED).await;
     assert_eq!(found.sources.len(), 1);
     assert_eq!(found.sources[0].url, source.url);

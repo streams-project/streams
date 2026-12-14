@@ -14,7 +14,7 @@ fn films() -> Vec<Arc<dyn Provider>> {
     let read = std::fs::read_to_string(&path).map_err(|e| e.to_string());
     match read.and_then(|text| parse_films(&text).map_err(|e| e.to_string())) {
         Ok(films) if films.is_empty() => Vec::new(),
-        Ok(films) => vec![Arc::new(OpenFilms(films))],
+        Ok(films) => vec![Arc::new(OpenFilms::new(films))],
         Err(why) => {
             eprintln!("no films: {why}");
             Vec::new()
