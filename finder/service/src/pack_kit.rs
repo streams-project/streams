@@ -452,7 +452,12 @@ fn parse_hms(hms: &str) -> Option<(u32, u32, u32)> {
     Some((h, m, s))
 }
 
-fn to_unix_timestamp(year: i64, month: u32, day: u32, hms: (u32, u32, u32)) -> Option<i64> {
+pub(crate) fn to_unix_timestamp(
+    year: i64,
+    month: u32,
+    day: u32,
+    hms: (u32, u32, u32),
+) -> Option<i64> {
     if year < 1970 || !(1..=12).contains(&month) {
         return None;
     }

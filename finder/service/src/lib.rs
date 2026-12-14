@@ -10,10 +10,10 @@ pub mod subtitle;
 pub mod subtitle_ass;
 pub mod subtitle_zip;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use axum::extract::{Path, State};
@@ -202,6 +202,22 @@ pub struct Finder {
 struct Runs {
     by_job: HashMap<String, Arc<Run>>,
     by_title: HashMap<RunKey, Arc<Run>>,
+    // Every job has the same retention duration. Publication under this
+    // registry lock makes completion order expiry order as well.
+    completed: VecDeque<(Instant, String)>,
+}
+
+impl Runs {
+    fn prune(&mut self, keep: Duration) {
+        let now = Instant::now();
+        while let Some((finished, job)) = self.completed.front() {
+            if now.duration_since(*finished) < keep {
+                break;
+            }
+            self.by_job.remove(job);
+            self.completed.pop_front();
+        }
+    }
 }
 
 impl Finder {
@@ -244,8 +260,7 @@ impl Finder {
         if let Some(run) = runs.by_title.get(&key) {
             return stale.ok_or_else(|| run.clone());
         }
-        runs.by_job
-            .retain(|_, run| !run.expired(self.settings.job_keep));
+        runs.prune(self.settings.job_keep);
         let run = Run::start(
             key.clone(),
             request,
@@ -262,7 +277,8 @@ impl Finder {
     }
 
     fn job(&self, job: &str) -> Option<Arc<Run>> {
-        let runs = self.runs.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut runs = self.runs.lock().unwrap_or_else(PoisonError::into_inner);
+        runs.prune(self.settings.job_keep);
         runs.by_job.get(job).cloned()
     }
 

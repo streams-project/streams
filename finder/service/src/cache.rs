@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use contract::EpisodeRef;
 use contract::TitleKey;
@@ -211,6 +211,77 @@ fn extract_query_u64(url: &str, param_lower: &str) -> Option<u64> {
     None
 }
 
+/// Expiry hints may shorten reuse. They never grant access or extend policy limits.
+/// Ignore fragments, which are not sent to the origin. Use the earliest explicit
+/// deadline even when a provider supplies multiple signing schemes.
+pub(crate) fn source_expiry(url: &str) -> Option<SystemTime> {
+    let (_, query) = url.split('#').next()?.split_once('?')?;
+    let mut earliest = None;
+    let mut signed_at = None;
+    let mut valid_for = None;
+    let remember = |slot: &mut Option<u64>, value: u64| {
+        *slot = Some(slot.map_or(value, |old| old.min(value)));
+    };
+    for pair in query.split('&') {
+        let Some((name, value)) = pair.split_once('=') else {
+            continue;
+        };
+        let name = name.trim();
+        let value = value.trim();
+        if name.eq_ignore_ascii_case("expires") || name.eq_ignore_ascii_case("exp") {
+            if let Ok(seconds) = value.parse() {
+                remember(&mut earliest, seconds);
+            }
+        } else if name.eq_ignore_ascii_case("hdnts") {
+            for field in value.split('~') {
+                if let Some(("exp", seconds)) = field.split_once('=')
+                    && let Ok(seconds) = seconds.parse()
+                {
+                    remember(&mut earliest, seconds);
+                }
+            }
+        } else if name.eq_ignore_ascii_case("x-amz-date") {
+            if let Some(seconds) = signing_time(value) {
+                remember(&mut signed_at, seconds);
+            }
+        } else if name.eq_ignore_ascii_case("x-amz-expires")
+            && let Ok(seconds) = value.parse()
+        {
+            remember(&mut valid_for, seconds);
+        }
+    }
+    if let (Some(start), Some(duration)) = (signed_at, valid_for)
+        && let Some(end) = start.checked_add(duration)
+    {
+        remember(&mut earliest, end);
+    }
+    UNIX_EPOCH.checked_add(Duration::from_secs(earliest?))
+}
+
+fn signing_time(value: &str) -> Option<u64> {
+    if value.len() != 16
+        || !value.is_ascii()
+        || value.as_bytes()[8] != b'T'
+        || !value.ends_with('Z')
+    {
+        return None;
+    }
+    let hour = value[9..11].parse().ok()?;
+    let minute = value[11..13].parse().ok()?;
+    let second = value[13..15].parse().ok()?;
+    if hour >= 24 || minute >= 60 || second >= 60 {
+        return None;
+    }
+    crate::pack_kit::to_unix_timestamp(
+        value[..4].parse().ok()?,
+        value[4..6].parse().ok()?,
+        value[6..8].parse().ok()?,
+        (hour, minute, second),
+    )?
+    .try_into()
+    .ok()
+}
+
 fn is_jwt_segment(segment: &str) -> bool {
     let mut parts = segment.split('.');
     let (Some(h), Some(p), Some(s), None) =
@@ -261,6 +332,7 @@ struct CacheEntry {
     stored_at: Instant,
     fresh_until: Instant,
     stale_until: Instant,
+    expires_at: Option<SystemTime>,
 }
 
 /// Outcome of reading [`SearchCache`] with Stale-While-Revalidate support.
@@ -314,7 +386,9 @@ impl SearchCache {
         }
         let entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
         let entry = entries.get(key)?;
-        (Instant::now() < entry.fresh_until).then(|| entry.answer.clone())
+        (Instant::now() < entry.fresh_until
+            && entry.expires_at.is_none_or(|end| SystemTime::now() < end))
+        .then(|| entry.answer.clone())
     }
 
     pub(crate) fn get(&self, key: &RunKey) -> CacheLookup {
@@ -324,6 +398,10 @@ impl SearchCache {
         let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
         let now = Instant::now();
         if let Some(entry) = entries.get(key) {
+            if entry.expires_at.is_some_and(|end| SystemTime::now() >= end) {
+                entries.remove(key);
+                return CacheLookup::Miss;
+            }
             if now < entry.fresh_until {
                 return CacheLookup::Fresh(entry.answer.clone());
             }
@@ -347,7 +425,18 @@ impl SearchCache {
             ),
             _ => return,
         };
-        if ttl.is_zero() {
+        // Keep monotonic deadlines as well as checking the wall clock on reuse.
+        // Moving either clock forward must end reuse, and rollback cannot prolong it.
+        let now = Instant::now();
+        let expires_at = answer
+            .sources
+            .iter()
+            .filter_map(|s| source_expiry(&s.url))
+            .min();
+        let remaining = expires_at.map_or(Duration::MAX, |end| {
+            end.duration_since(SystemTime::now()).unwrap_or_default()
+        });
+        if ttl.is_zero() || remaining.is_zero() {
             // A completed refresh supersedes a stale snapshot even when caching the
             // new outcome is disabled (for example a confirmed miss).
             self.entries
@@ -358,9 +447,8 @@ impl SearchCache {
         }
         // Cached answers are complete snapshots and carry no live job handle.
         answer.job = None;
-        let now = Instant::now();
-        let fresh_until = now + ttl;
-        let stale_until = now + total;
+        let fresh_until = now + ttl.min(remaining);
+        let stale_until = now + total.min(remaining);
         let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
         if entries.len() >= self.max_entries && !entries.contains_key(&key) {
             entries.retain(|_, entry| entry.stale_until > now);
@@ -382,6 +470,7 @@ impl SearchCache {
             CacheEntry {
                 answer,
                 stored_at: now,
+                expires_at,
                 fresh_until,
                 stale_until,
             },
@@ -506,6 +595,65 @@ mod tests {
             sources,
             job: None,
         }
+    }
+
+    #[test]
+    fn explicit_deadlines_choose_the_earliest_valid_timestamp() {
+        for (query, seconds) in [
+            ("exp=30&Expires=40#exp=10", 30),
+            ("hdnts=st=2~exp=22~acl=/*&exp=40", 22),
+            ("X-Amz-Expires=60&X-Amz-Date=19700101T000030Z", 90),
+            ("X-Amz-Date=20240229T000000Z&X-Amz-Expires=1", 1_709_164_801),
+        ] {
+            assert_eq!(
+                source_expiry(&format!("https://cdn.test/f?{query}")),
+                Some(UNIX_EPOCH + Duration::from_secs(seconds)),
+                "{query}"
+            );
+        }
+        for query in [
+            "#?exp=1",
+            "?exp=bad",
+            "?X-Amz-Date=20250229T000000Z&X-Amz-Expires=1",
+            "?X-Amz-Expires=2",
+            "?X-Amz-Date=é19700101T0000Z&X-Amz-Expires=2",
+        ] {
+            assert_eq!(source_expiry(&format!("https://cdn.test/f{query}")), None);
+        }
+    }
+
+    #[test]
+    fn absolute_expiry_overrides_fresh_and_stale_windows() {
+        let cache = SearchCache::new(
+            Duration::from_secs(300),
+            Duration::ZERO,
+            Duration::from_secs(90),
+            4,
+            AdaptiveCachePolicy::default(),
+        );
+        let req = serde_json::from_value(
+            serde_json::json!({"title":"movie:42","name":"Example","budget_ms":100}),
+        )
+        .unwrap();
+        let key = RunKey::of(&req);
+        let url = format!(
+            "https://cdn.test/f?exp={}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_secs()
+                + 10
+        );
+        cache.put(key.clone(), sample_answer(vec![sample_source(&url, "p")]));
+        assert!(cache.fresh(&key).is_some());
+        {
+            let mut entries = cache.entries.lock().unwrap();
+            let entry = entries.get_mut(&key).unwrap();
+            assert!(entry.stale_until.duration_since(entry.stored_at) <= Duration::from_secs(10));
+            entry.expires_at = Some(UNIX_EPOCH);
+        }
+        assert!(cache.fresh(&key).is_none());
+        assert!(matches!(cache.get(&key), CacheLookup::Miss));
     }
 
     #[test]
@@ -711,6 +859,25 @@ mod tests {
         let refresh = finder.runs.lock().unwrap().by_title[&key].clone();
         req.budget_ms = 5000;
         (finder, provider, req, refresh)
+    }
+
+    #[tokio::test]
+    async fn polling_prunes_completed_jobs_without_losing_pending_ones() {
+        let (mut finder, provider, _, refresh) = stale_fixture(false).await;
+        finder.settings.job_keep = Duration::ZERO;
+        assert!(finder.job(&refresh.job).is_some());
+        {
+            let registry = finder.runs.lock().unwrap();
+            assert_eq!(registry.by_job.len(), 1);
+            assert!(registry.completed.is_empty());
+        }
+        provider.release.notify_one();
+        crate::search::wait(&refresh, Duration::from_secs(5), Duration::ZERO).await;
+        assert!(refresh.finished());
+        // No new search has intervened since completion.
+        assert!(finder.job(&refresh.job).is_none());
+        let registry = finder.runs.lock().unwrap();
+        assert!(registry.completed.is_empty() && registry.by_job.is_empty());
     }
 
     #[tokio::test]

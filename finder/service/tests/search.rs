@@ -915,3 +915,27 @@ async fn post_invalidate_evicts_entries_tightens_adaptive_ttl_and_swr_refreshes_
     );
     assert_eq!(prov.0.load(Ordering::SeqCst), 3);
 }
+
+#[tokio::test]
+async fn expired_offers_neither_mask_valid_alternatives_nor_create_negative_cache_hits() {
+    let expired = Scripted::new("old", 0, Some("https://old.test/f?Expires=1"));
+    let fresh = Scripted::new("live", 0, Some("https://live.test/f"));
+    let mut cfg = settings();
+    cfg.cache_ttl = Duration::from_secs(300);
+    cfg.negative_cache_ttl = Duration::from_secs(60);
+    let empty = Finder::new(cfg.clone(), vec![expired.clone()]);
+    for _ in 0..2 {
+        let answer = empty.find(&ask(300)).await;
+        assert_eq!(answer.outcome, FindOutcome::NotFound);
+        assert!(answer.sources.is_empty());
+    }
+    assert_eq!(expired.calls.load(Ordering::SeqCst), 2);
+    let mixed = Finder::new(cfg, vec![expired, fresh.clone()]);
+    for _ in 0..2 {
+        let answer = mixed.find(&ask(300)).await;
+        assert_eq!(answer.outcome, FindOutcome::Found);
+        assert_eq!(answer.sources.len(), 1);
+        assert_eq!(answer.sources[0].url, "https://live.test/f");
+    }
+    assert_eq!(fresh.calls.load(Ordering::SeqCst), 1);
+}

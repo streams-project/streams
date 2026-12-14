@@ -2,7 +2,7 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use contract::TitleKey;
 use contract::finder::{FindAnswer, FindOutcome, FindRequest, FoundSource};
@@ -158,11 +158,25 @@ pub(crate) struct Run {
 
 #[derive(Default)]
 struct Found {
-    sources: Vec<FoundSource>,
+    sources: Vec<TimedSource>,
     keys: Vec<String>,
     any_ok: bool,
     first_at: Option<Instant>,
-    finished_at: Option<Instant>,
+    finished: bool,
+}
+
+struct TimedSource {
+    source: FoundSource,
+    expires_at: Option<SystemTime>,
+}
+
+impl Found {
+    fn usable(&self, now: SystemTime) -> impl Iterator<Item = &FoundSource> {
+        self.sources
+            .iter()
+            .filter(move |src| src.expires_at.is_none_or(|end| now < end))
+            .map(|src| &src.source)
+    }
 }
 
 fn new_job() -> String {
@@ -193,7 +207,7 @@ impl Run {
             cache,
         });
         if working.is_empty() {
-            run.lock().finished_at = Some(Instant::now());
+            run.lock().finished = true;
         }
         for slot in working {
             let run = run.clone();
@@ -253,18 +267,20 @@ impl Run {
             if succeeded {
                 found.any_ok = true;
             }
-            if !sources.is_empty() && found.first_at.is_none() {
-                found.first_at = Some(Instant::now());
-            }
             for source in sources {
+                let expires_at = crate::cache::source_expiry(&source.url);
+                if found.first_at.is_none() && expires_at.is_none_or(|end| SystemTime::now() < end)
+                {
+                    found.first_at = Some(Instant::now());
+                }
                 let canon = canonical_url_key(&source.url);
                 if let Some(pos) = found.keys.iter().position(|seen| seen == &canon) {
-                    if richness(&source) > richness(&found.sources[pos]) {
-                        found.sources[pos] = source;
+                    if richness(&source) > richness(&found.sources[pos].source) {
+                        found.sources[pos] = TimedSource { source, expires_at };
                     }
                 } else {
                     found.keys.push(canon);
-                    found.sources.push(source);
+                    found.sources.push(TimedSource { source, expires_at });
                 }
             }
             self.left.fetch_sub(1, Ordering::SeqCst) == 1
@@ -281,7 +297,9 @@ impl Run {
             {
                 runs.by_title.remove(&self.key);
                 // A genuine Ok([]) may be cached. All-error runs must remain retryable.
-                if found.any_ok {
+                let usable: Vec<_> = found.usable(SystemTime::now()).cloned().collect();
+                // An expired offer is not proof that the title is unavailable.
+                if found.any_ok && (found.sources.is_empty() || !usable.is_empty()) {
                     self.cache.put(
                         self.key.clone(),
                         FindAnswer {
@@ -290,13 +308,14 @@ impl Run {
                             } else {
                                 FindOutcome::Found
                             },
-                            sources: found.sources.clone(),
+                            sources: usable,
                             job: None,
                         },
                     );
                 }
             }
-            found.finished_at = Some(Instant::now());
+            found.finished = true;
+            runs.completed.push_back((Instant::now(), self.job.clone()));
         }
         self.changed.send_replace(());
     }
@@ -306,13 +325,7 @@ impl Run {
     }
 
     pub(crate) fn finished(&self) -> bool {
-        self.lock().finished_at.is_some()
-    }
-
-    pub(crate) fn expired(&self, keep: Duration) -> bool {
-        self.lock()
-            .finished_at
-            .is_some_and(|at| at.elapsed() >= keep)
+        self.lock().finished
     }
 
     fn first_at(&self) -> Option<Instant> {
@@ -322,8 +335,11 @@ impl Run {
     /// Everything known so far.
     pub(crate) fn answer(&self) -> FindAnswer {
         let found = self.lock();
-        let finished = found.finished_at.is_some();
-        let outcome = match (finished, found.sources.is_empty()) {
+        let finished = found.finished;
+        // Live job handles outlast the answer cache. Recheck each URL before
+        // returning it and keep usable alternatives from the same search.
+        let sources: Vec<_> = found.usable(SystemTime::now()).cloned().collect();
+        let outcome = match (finished, sources.is_empty()) {
             (true, true) => FindOutcome::NotFound,
             (true, false) => FindOutcome::Found,
             (false, true) => FindOutcome::Pending,
@@ -331,7 +347,7 @@ impl Run {
         };
         FindAnswer {
             outcome,
-            sources: found.sources.clone(),
+            sources,
             job: (!finished).then(|| self.job.clone()),
         }
     }
