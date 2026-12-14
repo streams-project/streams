@@ -1,11 +1,25 @@
 //! The loaded catalog: titles by key, plus the lists a page reads (chart keys, attribute keys, topics).
+use std::collections::BTreeMap;
+
 use super::*;
+
+/// Titles sharing a genre sequence have the same affinity for every viewer.
+pub struct TasteSuggestionGroup {
+    pub genres: Vec<String>,
+    /// Item key and the score before viewer affinity or exploration, descending.
+    pub candidates: Vec<(u32, f32)>,
+}
 
 /// The titles of the catalog by key, plus the keys of the titles that can be on a Top 10 chart (`quality::chart_ok`), most popular first (made once at load,
 /// after the popularity overlay, so a chart reads its first ten matching titles instead of scanning the catalog).
 pub struct Catalog {
     items: HashMap<u32, CatalogItem>,
     pub chart_keys: Vec<u32>,
+    /// Suggestion candidates of this release year, in descending popularity.
+    pub recent_suggestions: HashMap<i32, Vec<u32>>,
+    /// Acclaimed suggestion candidates with their immutable score, best first.
+    pub acclaimed_suggestions: Vec<(u32, f32)>,
+    pub taste_suggestions: Vec<TasteSuggestionGroup>,
     /// Per attribute row kind (`attributes::SPECS`) the quality titles that have the attribute, best quality first
     pub attr_keys: HashMap<&'static str, Vec<u32>>,
     /// Quality titles that few have found yet (`quality::is_gem`), best quality first
@@ -27,6 +41,34 @@ impl Catalog {
                 .total_cmp(&a.popularity)
                 .then_with(|| a.id.cmp(&b.id))
         });
+        let mut recent_suggestions = HashMap::<i32, Vec<u32>>::default();
+        let mut acclaimed_suggestions = Vec::new();
+        let mut by_genres = BTreeMap::<&[String], Vec<(u32, f32)>>::new();
+        for item in chart.iter().copied().filter(|item| item.popularity >= 6.0) {
+            if let Some(year) = item.release_year {
+                recent_suggestions.entry(year).or_default().push(item.id);
+            }
+            let base = (1.0 + item.popularity).ln() + 0.25 * item.vote_average;
+            by_genres
+                .entry(&item.genres)
+                .or_default()
+                .push((item.id, base));
+            if item.vote_average >= 7.6 && item.vote_count >= 500 {
+                let base = item.vote_average + 0.3 * (item.vote_count as f32).ln();
+                acclaimed_suggestions.push((item.id, base));
+            }
+        }
+        acclaimed_suggestions.sort_unstable_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        let taste_suggestions = by_genres
+            .into_iter()
+            .map(|(genres, mut candidates)| {
+                candidates.sort_unstable_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+                TasteSuggestionGroup {
+                    genres: genres.to_vec(),
+                    candidates,
+                }
+            })
+            .collect();
         let chart_keys = chart.into_iter().map(|i| i.id).collect();
         let mut attr_keys: HashMap<&'static str, Vec<u32>> = HashMap::default();
         for spec in crate::attributes::SPECS {
@@ -61,6 +103,9 @@ impl Catalog {
         Self {
             items,
             chart_keys,
+            recent_suggestions,
+            acclaimed_suggestions,
+            taste_suggestions,
             attr_keys,
             gem_keys,
             topic_keys,
