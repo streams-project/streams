@@ -20,7 +20,11 @@ pub fn bayesian_quality_score(vote_average: f32, popularity: f32) -> f32 {
 /// Penalises extremely popular items to counter embedding-space density bias.
 /// The coefficient 0.08 is a tunable config — start here, adjust empirically.
 pub fn rerank_score(cosine_sim: f32, popularity: f32) -> f32 {
-    cosine_sim - 0.08 * popularity.ln_1p()
+    cosine_sim - popularity_penalty(popularity)
+}
+
+pub(crate) fn popularity_penalty(popularity: f32) -> f32 {
+    0.08 * popularity.ln_1p()
 }
 
 /// Quality score of a title for ranking members. Uses the vote count as the confidence behind the rating when it is

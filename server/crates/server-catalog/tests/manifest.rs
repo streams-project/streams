@@ -377,3 +377,48 @@ fn h65_a_failing_index_search_is_counted_and_the_exact_scan_answers_with_the_sam
         "a broken index does not pass for ready"
     );
 }
+
+#[test]
+fn scoped_neighbours_rank_only_eligible_vectors_by_final_score() {
+    let manifest = write_sample(&folder("scoped-neighbours"));
+    let mut set = DataSet::load(&manifest, &sample_trust()).unwrap();
+    let mut keys: Vec<_> = set.catalog.keys().copied().collect();
+    keys.sort_unstable();
+    let [first, second, excluded, zero] = [keys[0], keys[1], keys[2], keys[3]];
+    set.vectors = std::sync::Arc::new(server_catalog::vectors::VectorStore::from_parts(
+        [0.25, 0.0, 0.75, 0.0, 1.0, 0.0, 0.0, 0.0]
+            .into_iter()
+            .map(half::f16::from_f32)
+            .collect(),
+        vec![first, second, excluded, zero],
+        2,
+    ));
+    let query = [1.0, 0.0];
+    let mut expected = vec![
+        (
+            first,
+            server_catalog::quality::rerank_score(0.25, set.catalog[&first].popularity),
+        ),
+        (
+            second,
+            server_catalog::quality::rerank_score(0.75, set.catalog[&second].popularity),
+        ),
+    ];
+    expected.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    let scope = set.scope_neighbours([second, zero, first], 2).unwrap();
+    assert_eq!(scope.top(&query, 1), vec![expected[0].0]);
+    assert_eq!(
+        scope.top(&query, 4),
+        expected.into_iter().map(|(key, _)| key).collect::<Vec<_>>()
+    );
+    assert!(scope.top(&query, 0).is_empty());
+    assert!(scope.top(&[0.0], 10).is_empty());
+    assert!(set.scope_neighbours([first, second], 1).is_none());
+    assert!(set.scope_neighbours([first], 0).is_none());
+    assert!(
+        set.scope_neighbours([], 2)
+            .unwrap()
+            .top(&query, 10)
+            .is_empty()
+    );
+}

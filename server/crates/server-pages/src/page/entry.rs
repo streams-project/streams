@@ -87,8 +87,7 @@ impl<'a> PageContext<'a> {
         } else {
             0
         };
-        // Shortlist both rankings so each phase has enough to satisfy the page rules
-        // a genre page keeps only the neighbours that are of the genre (and allowed), which are few among a row's nearest titles overall: every eligible row is looked at, and deeper
+        // Each ranking needs enough rows to satisfy page diversity constraints.
         let on_genre = self.genre.is_some();
         let per_list = if on_genre {
             n_eligible.clamp(60, 400)
@@ -119,6 +118,23 @@ impl<'a> PageContext<'a> {
             .collect();
         let t_score = t0.elapsed();
 
+        // Narrow genre pages can share one authorization pass across every row query.
+        // Bound exact scoring by scalar components across all row queries.
+        // Broad genres still use the ANN index and their existing post-filter.
+        const EXACT_COMPONENT_BUDGET: usize = 64_000_000;
+        let row_cost = pick_idx.len().saturating_mul(self.vectors.dims).max(1);
+        let exact = (on_genre && !pick_idx.is_empty())
+            .then(|| {
+                let keys = self
+                    .catalog
+                    .values()
+                    .filter(|i| self.page_pool_member(i))
+                    .map(|i| i.id);
+                self.data
+                    .scope_neighbours(keys, EXACT_COMPONENT_BUDGET / row_cost)
+            })
+            .flatten();
+
         // 2. Retrieve titles per shortlisted entry in parallel
         struct Cand {
             idx: usize,
@@ -130,34 +146,34 @@ impl<'a> PageContext<'a> {
             .par_iter()
             .filter_map(|&idx| {
                 let e = &self.taxonomy.entries[idx];
-                let hits = self.retrieve_candidates(&e.embedding, ann_k);
-                let good: Vec<(&CatalogItem, f32)> = hits
-                    .iter()
-                    .filter_map(|(id, sim)| self.catalog.get(id).map(|i| (i, *sim)))
-                    .filter(|(i, _)| {
-                        self.matches_filters(i) && self.member_ok(i) && self.reliable(i)
-                    })
-                    .collect();
-                if good.len() < MIN_ROW {
+                let hits: Vec<u32> = if let Some(scope) = &exact {
+                    scope.top(&e.embedding, POOL_PER_ROW)
+                } else {
+                    self.retrieve_candidates(&e.embedding, ann_k)
+                        .into_iter()
+                        .filter_map(|(id, _)| self.catalog.get(&id))
+                        .filter(|i| self.page_pool_member(i))
+                        .take(POOL_PER_ROW)
+                        .map(|i| i.id)
+                        .collect()
+                };
+                if hits.len() < MIN_ROW {
                     return None;
                 }
                 let strength = 0.2
-                    * good
+                    * hits
                         .iter()
                         .take(10)
-                        .map(|(i, _)| server_catalog::quality::item_quality(i) / 35.0)
+                        .filter_map(|id| self.catalog.get(id))
+                        .map(|i| server_catalog::quality::item_quality(i) / 35.0)
                         .sum::<f32>()
-                    / good.len().min(10) as f32;
+                    / hits.len().min(10) as f32;
                 let (ex, xp) = score_of[&idx];
                 Some(Cand {
                     idx,
                     exploit: ex + strength,
                     explore: xp + strength,
-                    hits: good
-                        .into_iter()
-                        .take(POOL_PER_ROW)
-                        .map(|(i, _)| i.id)
-                        .collect(),
+                    hits,
                 })
             })
             .collect();
@@ -316,6 +332,7 @@ impl<'a> PageContext<'a> {
             }
         }
         tracing::debug!(
+            scoped_exact = exact.is_some(),
             "entry page: {} eligible, {} retrieved, {} rows chosen of {} | score {:?} retrieve {:?} select {:?} fill {:?} taste-rows {:?}",
             n_eligible,
             cands.len(),
@@ -515,5 +532,99 @@ mod title_tests {
             &t("Korean Crime Drama"),
             &t("Korean Fantasy Dramas")
         ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn genre_entries_fill_when_eligible_titles_are_outside_the_global_shortlist() {
+        use server_catalog::sample::{sample_trust, write_sample};
+        use server_catalog::taxonomy::{TaxonomyEntry, TaxonomyStore};
+        use server_catalog::vectors::VectorStore;
+
+        let dir = std::env::temp_dir().join(format!("entry-scope-{}", std::process::id()));
+        let manifest = write_sample(&dir);
+        let mut data = server_catalog::DataSet::load(&manifest, &sample_trust()).unwrap();
+        let exemplar = data.catalog.get(&100).unwrap().clone();
+        let vector = data
+            .vectors
+            .row(data.vectors.index_of(100).unwrap())
+            .to_vec();
+        let query: Vec<_> = vector.iter().map(|value| value.to_f32()).collect();
+        let first_eligible = 1 + ANN_GENRE_K as u32;
+        let keys: Vec<_> = (1..first_eligible + 24).collect();
+        data.vectors = std::sync::Arc::new(VectorStore::from_parts(
+            vector.repeat(keys.len()),
+            keys.clone(),
+            query.len(),
+        ));
+        data.catalog = server_catalog::CatalogMap::new(
+            keys.into_iter()
+                .map(|id| {
+                    let mut item = exemplar.clone();
+                    item.id = id;
+                    item.title_id = id;
+                    item.title = format!("Sample {id}");
+                    item.genres = vec![
+                        if id >= first_eligible {
+                            "Mystery"
+                        } else {
+                            "Comedy"
+                        }
+                        .to_owned(),
+                    ];
+                    item.popularity = 30.0;
+                    item.vote_count = 200;
+                    (id, item)
+                })
+                .collect(),
+        );
+        data.taxonomy = TaxonomyStore::from_raw(vec![TaxonomyEntry {
+            title: "Stories with strange clues".into(),
+            media_type: "both".into(),
+            kind: "theme".into(),
+            season: None,
+            keywords: Vec::new(),
+            lgbtq_central: false,
+            event: String::new(),
+            vibe_query: String::new(),
+            embedding: query.clone(),
+            centered: query.clone(),
+        }]);
+        assert!(
+            data.nearest(&query, ANN_GENRE_K)
+                .iter()
+                .all(|(id, _)| *id < first_eligible)
+        );
+        let requests = crate::requests::RequestStore::default();
+        let signals = crate::signals::Signals::default();
+        let spec = crate::genre_spec::GenreSpec::Names(&["Mystery"]);
+        let page = PageContext::new(
+            &data,
+            &requests,
+            PageAsk {
+                surface: "both",
+                genre: Some("Mystery"),
+                genre_spec: Some(&spec),
+                language: None,
+                tier: Tier::Adult,
+                late_night: false,
+                taste: Vec::new(),
+                target_rows: 4,
+                session: "fixture",
+                signals: &signals,
+                now_ms: 1_700_000_100_000,
+            },
+        );
+        let rows = page.build_entry_page();
+        let filled = rows
+            .iter()
+            .find(|row| row.title == "Stories with strange clues")
+            .expect("eligible row");
+        assert!(filled.items.len() >= COHERENCE_MIN_ITEMS);
+        assert!(filled.items.iter().all(|item| item.id >= first_eligible));
     }
 }

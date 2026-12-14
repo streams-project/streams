@@ -255,6 +255,38 @@ impl DataSet {
         Ok(())
     }
 
+    /// Prepare exact retrieval over an eligible subset. A larger subset
+    /// returns None so the caller can keep its existing bounded ANN path.
+    pub fn scope_neighbours(
+        &self,
+        keys: impl IntoIterator<Item = u32>,
+        max_rows: usize,
+    ) -> Option<ScopedNeighbours<'_>> {
+        if max_rows == 0 {
+            return None;
+        }
+        let mut rows = Vec::new();
+        for key in keys {
+            let (Some(row), Some(item)) = (self.vectors.index_of(key), self.catalog.get(&key))
+            else {
+                continue;
+            };
+            if self.vectors.is_zero_row(row) {
+                continue;
+            }
+            if rows.len() == max_rows {
+                return None;
+            }
+            rows.push((row, crate::quality::popularity_penalty(item.popularity)));
+        }
+        // Scan the query-independent f16 buffer in storage order.
+        rows.sort_unstable_by_key(|&(row, _)| row);
+        Some(ScopedNeighbours {
+            vectors: &self.vectors,
+            rows,
+        })
+    }
+
     /// Nearest titles by cosine, reranked by popularity, by the index or by the exact scan. Both
     /// paths rank the same way.
     #[must_use]
@@ -279,6 +311,39 @@ impl DataSet {
         }
         results.sort_unstable_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
         results
+    }
+}
+
+/// Reusable search domain for a set of queries sharing an eligibility rule.
+/// Membership is decided by the caller before any query scores titles.
+pub struct ScopedNeighbours<'a> {
+    vectors: &'a VectorStore,
+    rows: Vec<(usize, f32)>,
+}
+
+impl ScopedNeighbours<'_> {
+    /// Rank eligible rows by the final cosine and popularity score.
+    /// The caller can parallelize across queries, so this scan stays local to one worker.
+    #[must_use]
+    pub fn top(&self, query: &[f32], limit: usize) -> Vec<u32> {
+        if limit == 0 || query.len() != self.vectors.dims {
+            return Vec::new();
+        }
+        let mut scores: Vec<_> = self
+            .rows
+            .iter()
+            .map(|&(row, penalty)| {
+                let score = crate::vectors::cosine_sim_f16(query, self.vectors.row(row)) - penalty;
+                (self.vectors.ids[row], score)
+            })
+            .collect();
+        let order = |a: &(u32, f32), b: &(u32, f32)| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0));
+        if scores.len() > limit {
+            scores.select_nth_unstable_by(limit, order);
+            scores.truncate(limit);
+        }
+        scores.sort_unstable_by(order);
+        scores.into_iter().map(|(key, _)| key).collect()
     }
 }
 
