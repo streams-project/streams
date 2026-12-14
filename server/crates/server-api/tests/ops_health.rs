@@ -271,7 +271,11 @@ async fn internal_health_reports_live_rollups_catalogue_index_finders_and_schema
 
 #[tokio::test]
 async fn internal_health_reports_dark_and_down_http_finders_and_missing_catalogue() {
-    let ready_addr = mock_finder_health(r#"{"build":"f-ok","state":"ready"}"#.to_owned()).await;
+    let ready_addr = mock_finder_health(
+        r#"{"build":"f-ok","state":"ready","slots":[{"name":"alpha","state":"ready","failures":0}]}"#
+            .to_owned(),
+    )
+    .await;
     let dark_addr = mock_finder_health(r#"{"build":"f-dark","state":"degraded"}"#.to_owned()).await;
     let dead_addr = String::from("http://127.0.0.1:1");
     let joined = format!("{ready_addr},{dark_addr},{dead_addr}");
@@ -302,6 +306,12 @@ async fn internal_health_reports_dark_and_down_http_finders_and_missing_catalogu
     assert_eq!(answer.body["finder"]["down"], 1);
     let probes = answer.body["finder"]["finders"].as_array().unwrap();
     assert_eq!(probes.len(), 3);
+    let ready_probe = probes
+        .iter()
+        .find(|p| p["address"] == ready_addr)
+        .expect("ready finder probe");
+    assert_eq!(ready_probe["slots"][0]["name"], "alpha");
+    assert_eq!(ready_probe["slots"][0]["state"], "ready");
     let dark_probe = probes
         .iter()
         .find(|p| p["address"] == dark_addr)

@@ -15,8 +15,8 @@ use serde::Deserialize;
 use server_play::health::{fold, today};
 use server_play::subtitles::detect::detect_marks_from_cues;
 use server_play::{
-    Drm, DrmError, DrmReply, MAX_CHALLENGE_BYTES, Play, PlayAsk, SubtitleError, Subtitles,
-    marks_of, pick_marks, windows_of,
+    Drm, DrmError, DrmReply, MAX_CHALLENGE_BYTES, Play, PlayAsk, SubtitleError, SubtitleMeta,
+    Subtitles, marks_of, pick_marks, windows_of,
 };
 use server_rules::Viewer;
 
@@ -68,6 +68,7 @@ pub async fn play(
         embeds: live.embeds,
         drm: state.drm.is_some(),
         drm_cert: state.drm.as_ref().is_some_and(Drm::has_certificate),
+        host_penalties: state.host_penalties().await,
     };
     let answer = gate(&state)?
         .play(&set, &viewer, &watching.scope, library, ask)
@@ -191,10 +192,19 @@ pub async fn list_subtitles(
     let episode = episode_of(query.episode.as_deref())?;
     let set = data(&state)?;
     let viewer = Viewer::of(&watching.scope)?;
-    viewer
+    let visible = viewer
         .see(set.as_ref(), packed(title))
         .ok_or_else(|| ApiError::refused("title_refused"))?;
-    let list = subtitles(&state)?.list(title, episode.as_ref()).await?;
+    let item = visible.item();
+    let meta = SubtitleMeta {
+        name: Some(item.title.clone()),
+        year: item.release_year.and_then(|year| u32::try_from(year).ok()),
+        original_language: (!item.original_language.is_empty())
+            .then(|| item.original_language.clone()),
+    };
+    let list = subtitles(&state)?
+        .list_with_meta(title, episode.as_ref(), &meta)
+        .await?;
     send(&headers, &list, Keep::Never)
 }
 
@@ -256,6 +266,7 @@ pub async fn events(
         let rows = fold(class_word(class), today(), &asked.events);
         if !rows.is_empty() {
             log.health(&rows).await;
+            state.invalidate_host_penalties();
         }
     }
     send(&headers, &Done { done: true }, Keep::Never)

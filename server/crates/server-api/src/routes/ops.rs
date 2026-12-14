@@ -89,6 +89,8 @@ pub struct FinderProbe {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub build: Option<String>,
     pub dark_or_resting: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub slots: Vec<contract::finder::SlotHealth>,
 }
 
 /// Today's playback reachability rollup across hosts and client classes.
@@ -206,6 +208,7 @@ pub async fn health(State(state): State<Shared>, headers: HeaderMap) -> ApiResul
             dark_or_resting: status.state == ServiceState::Degraded,
             state: status.state,
             build: status.build,
+            slots: status.slots,
         })
         .collect();
     let dark_or_degraded = finders

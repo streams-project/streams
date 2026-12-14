@@ -4,11 +4,14 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use contract::finder::{FindAnswer, FindOutcome, FindRequest, FinderHealth, FoundSource};
+use contract::finder::{
+    FindAnswer, FindOutcome, FindRequest, FinderHealth, FoundSource, SlotHealth,
+};
 use contract::hello::ServiceState;
 use moka::sync::Cache;
 use net_guard::{Ask, Guard, Limits};
 use thiserror::Error;
+use uuid::Uuid;
 
 /// Why a finder gave no answer.
 #[derive(Clone, Copy, Debug, Error, PartialEq, Eq)]
@@ -24,6 +27,7 @@ pub struct FinderStatus {
     pub address: String,
     pub build: Option<String>,
     pub state: ServiceState,
+    pub slots: Vec<SlotHealth>,
 }
 
 /// What play needs from a finder.
@@ -137,6 +141,7 @@ impl Finder for MemoryFinder {
             address: String::from("memory"),
             build: None,
             state,
+            slots: Vec::new(),
         }]
     }
 }
@@ -175,11 +180,11 @@ pub struct HttpFinder {
     addresses: Vec<String>,
     token: String,
     guard: Guard,
-    /// Which finder issued each job handle. A handle belongs to the pack that made it, so the
-    /// follow-up is sent to that one and to nothing else: asking every configured pack handed one
-    /// pack another pack's handle and spent the whole follow-up budget on packs that have no such
-    /// job, which is the isolation the finder layer promises per pack.
-    issued: Cache<String, String>,
+    /// Maps each issued job handle to the `(finder_address, remote_job)` pair(s) that still have
+    /// work in flight. Single-finder handles stay unchanged; multi-finder partial/pending searches
+    /// mint a composite handle (`c:<hex>`) so `POST /v1/play/{id}/more` fans out to every partial
+    /// finder rather than silently discarding all handles after the first.
+    issued: Cache<String, Vec<(String, String)>>,
 }
 
 impl HttpFinder {
@@ -208,19 +213,11 @@ impl HttpFinder {
         })
     }
 
-    /// Remember which finder a handle came from, including the fresh handle a follow-up answers
-    /// with, so the second follow-up goes to the same one as the first.
-    fn remember(&self, answer: &FindAnswer, address: &str) {
-        if let Some(job) = &answer.job {
-            self.issued.insert(job.clone(), address.to_owned());
-        }
-    }
-
     /// Every call at once, and whatever came back inside the budget.
     ///
     /// The budget covers the fan-out rather than each call, so two slow finders cost what one
     /// does. Calls still running when it ends are dropped with the set.
-    async fn all(&self, asks: Vec<(String, Ask)>, budget: Duration) -> Vec<FindAnswer> {
+    async fn all(&self, asks: Vec<(String, Ask)>, budget: Duration) -> Vec<(String, FindAnswer)> {
         let mut calling = tokio::task::JoinSet::new();
         for (address, ask) in asks {
             let guard = self.guard.clone();
@@ -238,56 +235,85 @@ impl HttpFinder {
                 && found.ok()
                 && let Ok(answer) = serde_json::from_slice::<FindAnswer>(&found.bytes)
             {
-                // Who issued the handle is known here and nowhere later: the merged answer holds
-                // one job string and cannot say whose it was.
-                self.remember(&answer, &address);
-                answers.push(answer);
+                answers.push((address, answer));
             }
         }
         answers
     }
 
-    /// The finders a call goes to: the one that issued this handle, or all of them for a call that
-    /// has no handle yet.
-    fn asking(&self, job: Option<&str>) -> Vec<String> {
-        match job.and_then(|job| self.issued.get(job)) {
-            Some(address) => vec![address],
-            None => self.addresses.clone(),
+    /// Remember the finder target(s) behind a merged answer's job handle.
+    fn finish(&self, pairs: Vec<(String, FindAnswer)>) -> Option<FindAnswer> {
+        let (merged, targets) = merge_with_targets(pairs)?;
+        if let Some(handle) = &merged.job
+            && !targets.is_empty()
+        {
+            self.issued.insert(handle.clone(), targets);
+        }
+        Some(merged)
+    }
+
+    /// The `(address, remote_job)` targets a follow-up call goes to.
+    fn targets_for(&self, job: &str) -> Vec<(String, String)> {
+        match self.issued.get(job) {
+            Some(targets) if !targets.is_empty() => targets,
+            _ => self
+                .addresses
+                .iter()
+                .map(|address| (address.clone(), job.to_owned()))
+                .collect(),
         }
     }
 }
 
-/// Everything the finders said, as one answer, or `None` when not one of them answered.
-///
-/// The two rules are the ones the finder service already uses across its own providers: a link two
-/// of them both hold counts once, and the outcome follows from whether anything is still coming
-/// and whether anything was found.
-fn merge(answers: Vec<FindAnswer>) -> Option<FindAnswer> {
-    if answers.is_empty() {
+/// Everything the finders said, as one answer plus all remaining `(address, remote_job)` targets,
+/// or `None` when not one of them answered.
+fn merge_with_targets(
+    pairs: Vec<(String, FindAnswer)>,
+) -> Option<(FindAnswer, Vec<(String, String)>)> {
+    if pairs.is_empty() {
         return None;
     }
     let mut sources: Vec<FoundSource> = Vec::new();
-    let mut job = None;
-    for answer in answers {
+    let mut targets: Vec<(String, String)> = Vec::new();
+    for (address, answer) in pairs {
         for source in answer.sources {
             if !sources.iter().any(|seen| seen.url == source.url) {
                 sources.push(source);
             }
         }
-        job = job.or(answer.job);
+        if let Some(remote_job) = answer.job {
+            targets.push((address, remote_job));
+        }
     }
-    // Only a job can be followed up, so a job is what "still coming" means here.
+    let job = match targets.len() {
+        0 => None,
+        1 => Some(targets[0].1.clone()),
+        _ => Some(format!("c:{}", Uuid::new_v4().simple())),
+    };
     let outcome = match (job.is_some(), sources.is_empty()) {
         (false, true) => FindOutcome::NotFound,
         (false, false) => FindOutcome::Found,
         (true, true) => FindOutcome::Pending,
         (true, false) => FindOutcome::Partial,
     };
-    Some(FindAnswer {
-        outcome,
-        sources,
-        job,
-    })
+    Some((
+        FindAnswer {
+            outcome,
+            sources,
+            job,
+        },
+        targets,
+    ))
+}
+
+#[cfg(test)]
+fn merge(answers: Vec<FindAnswer>) -> Option<FindAnswer> {
+    let pairs = answers
+        .into_iter()
+        .enumerate()
+        .map(|(i, a)| (format!("http://finder-{i}.invalid"), a))
+        .collect();
+    merge_with_targets(pairs).map(|(answer, _)| answer)
 }
 
 #[async_trait]
@@ -296,30 +322,29 @@ impl Finder for HttpFinder {
         let budget = Duration::from_millis(u64::from(request.budget_ms));
         let body = serde_json::to_vec(request).map_err(|_| FinderError::Unavailable)?;
         let asks = self
-            .asking(None)
-            .into_iter()
+            .addresses
+            .iter()
             .map(|address| {
                 let ask =
                     Ask::post_json(format!("{address}/v1/find"), body.clone()).bearer(&self.token);
-                (address, ask)
+                (address.clone(), ask)
             })
             .collect();
-        merge(self.all(asks, budget).await).ok_or(FinderError::Unavailable)
+        self.finish(self.all(asks, budget).await)
+            .ok_or(FinderError::Unavailable)
     }
 
     async fn rest(&self, job: &str) -> Result<FindAnswer, FinderError> {
-        // A handle belongs to the finder that issued it, and `find` wrote down which that was. A
-        // handle this process never issued is the only case that still asks them all, which is
-        // the behaviour every handle used to get.
         let asks = self
-            .asking(Some(job))
+            .targets_for(job)
             .into_iter()
-            .map(|address| {
-                let ask = Ask::get(format!("{address}/v1/find/{job}")).bearer(&self.token);
+            .map(|(address, remote_job)| {
+                let ask = Ask::get(format!("{address}/v1/find/{remote_job}")).bearer(&self.token);
                 (address, ask)
             })
             .collect();
-        merge(self.all(asks, REST_BUDGET).await).ok_or(FinderError::Unavailable)
+        self.finish(self.all(asks, REST_BUDGET).await)
+            .ok_or(FinderError::Unavailable)
     }
 
     async fn health(&self) -> Vec<FinderStatus> {
@@ -337,11 +362,13 @@ impl Finder for HttpFinder {
                                 address,
                                 build: Some(parsed.build),
                                 state: parsed.state,
+                                slots: parsed.slots,
                             },
                             Err(_) => FinderStatus {
                                 address,
                                 build: None,
                                 state: ServiceState::Degraded,
+                                slots: Vec::new(),
                             },
                         }
                     }
@@ -349,6 +376,7 @@ impl Finder for HttpFinder {
                         address,
                         build: None,
                         state: ServiceState::Down,
+                        slots: Vec::new(),
                     },
                 }
             });
@@ -602,5 +630,107 @@ mod tests {
         assert_eq!(by_addr[dark.as_str()].build.as_deref(), Some("b-dark"));
         assert_eq!(by_addr[dead.as_str()].state, ServiceState::Down);
         assert_eq!(by_addr[dead.as_str()].build, None);
+    }
+
+    #[tokio::test]
+    async fn multiple_partial_finders_preserve_all_handles_via_composite_job() {
+        async fn scripted_finder(
+            find_body: String,
+            rest_body: String,
+        ) -> (String, std::sync::Arc<Mutex<Vec<String>>>) {
+            let seen = std::sync::Arc::new(Mutex::new(Vec::new()));
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+                .await
+                .expect("a port");
+            let address = format!("http://{}", listener.local_addr().expect("an address"));
+            let noting = std::sync::Arc::clone(&seen);
+            tokio::spawn(async move {
+                use tokio::io::{AsyncReadExt, AsyncWriteExt};
+                while let Ok((mut stream, _)) = listener.accept().await {
+                    let (find_body, rest_body, noting) = (
+                        find_body.clone(),
+                        rest_body.clone(),
+                        std::sync::Arc::clone(&noting),
+                    );
+                    tokio::spawn(async move {
+                        let mut head = [0u8; 4096];
+                        let read = stream.read(&mut head).await.unwrap_or(0);
+                        let line = String::from_utf8_lossy(&head[..read])
+                            .lines()
+                            .next()
+                            .unwrap_or_default()
+                            .to_owned();
+                        noting
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .push(line.clone());
+                        let body = if line.starts_with("POST ") {
+                            find_body
+                        } else {
+                            rest_body
+                        };
+                        let reply = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
+                             Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                            body.len()
+                        );
+                        let _ = stream.write_all(reply.as_bytes()).await;
+                        let _ = stream.flush().await;
+                    });
+                }
+            });
+            (address, seen)
+        }
+
+        let (first, first_seen) = scripted_finder(
+            String::from(r#"{"outcome":"partial","sources":[{"url":"https://early.example/a.m3u8","kind":"hls","group":"ga","headers":{},"verified":true}],"job":"job-alpha"}"#),
+            holding("https://late-alpha.example/b.m3u8"),
+        )
+        .await;
+        let (second, second_seen) = scripted_finder(
+            String::from(r#"{"outcome":"pending","sources":[],"job":"job-beta"}"#),
+            holding("https://late-beta.example/c.m3u8"),
+        )
+        .await;
+        let (third, third_seen) = scripted_finder(nothing(), nothing()).await;
+
+        let finder = HttpFinder::new(&[first, second, third], "token").expect("a finder");
+        let initial = finder.find(&ask(2000)).await.expect("initial");
+        assert_eq!(initial.outcome, FindOutcome::Partial);
+        let composite = initial.job.expect("composite handle");
+        assert!(
+            composite.starts_with("c:"),
+            "expected composite job: {composite}"
+        );
+
+        let late = finder.rest(&composite).await.expect("late");
+        assert_eq!(late.outcome, FindOutcome::Found);
+        assert_eq!(late.job, None);
+        let urls: Vec<&str> = late.sources.iter().map(|s| s.url.as_str()).collect();
+        assert!(
+            urls.contains(&"https://late-alpha.example/b.m3u8"),
+            "{urls:?}"
+        );
+        assert!(
+            urls.contains(&"https://late-beta.example/c.m3u8"),
+            "{urls:?}"
+        );
+
+        assert!(
+            asked(&first_seen)
+                .iter()
+                .any(|line| line.starts_with("GET /v1/find/job-alpha ")),
+            "{:?}",
+            asked(&first_seen)
+        );
+        assert!(
+            asked(&second_seen)
+                .iter()
+                .any(|line| line.starts_with("GET /v1/find/job-beta ")),
+            "{:?}",
+            asked(&second_seen)
+        );
+        // The third finder finished on POST and must not be polled on GET /more.
+        assert_eq!(asked(&third_seen).len(), 1);
     }
 }

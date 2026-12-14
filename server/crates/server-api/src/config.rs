@@ -126,7 +126,11 @@ pub const SETTINGS: &[(&str, &str)] = &[
     ),
     (
         "SUBTITLE_URL",
-        "Address of a subtitle program, called with FINDER_TOKEN. Without it subtitle files are off.",
+        "Address of a subtitle program, called with FINDER_TOKEN. Without it SUBTITLE_URLS is used or subtitle files are off.",
+    ),
+    (
+        "SUBTITLE_URLS",
+        "Comma separated subtitle program addresses, called with FINDER_TOKEN. Without them SUBTITLE_URL is checked and otherwise subtitle files are off.",
     ),
     (
         "DRM_ENABLED",
@@ -182,8 +186,10 @@ pub struct Config {
     pub image_size_avatar: Option<String>,
     pub finder_urls: Vec<String>,
     pub finder_token: Option<String>,
-    /// A subtitle program. Off without it.
+    /// First subtitle program, kept for callers expecting one address. Off without any.
     pub subtitle_url: Option<String>,
+    /// Subtitle programs queried in parallel. Off when empty.
+    pub subtitle_urls: Vec<String>,
     pub drm_license_address: Option<String>,
     pub drm_cert_address: Option<String>,
     pub drm_token: Option<String>,
@@ -326,7 +332,21 @@ impl Config {
             note("visitors", "ACCOUNTS_REQUIRED=false needs a visitor tier");
         }
         let live_settings = value("LIVE_SETTINGS").map(PathBuf::from);
-        let subtitle_url = value("SUBTITLE_URL");
+        let subtitle_url_single = value("SUBTITLE_URL");
+        let mut subtitle_urls: Vec<String> = value("SUBTITLE_URLS")
+            .map(|list| {
+                list.split(',')
+                    .map(|url| url.trim().to_owned())
+                    .filter(|url| !url.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default();
+        if subtitle_urls.is_empty()
+            && let Some(single) = subtitle_url_single
+        {
+            subtitle_urls.push(single);
+        }
+        let subtitle_url = subtitle_urls.first().cloned();
         // One switch for the whole feature, so it can be turned off without taking the address out.
         let drm_switched_off = value("DRM_ENABLED").as_deref() == Some("false");
         let drm_license_address = value("DRM_LICENSE_ADDRESS").filter(|_| !drm_switched_off);
@@ -348,6 +368,7 @@ impl Config {
         Self {
             listen,
             subtitle_url,
+            subtitle_urls,
             drm_license_address,
             drm_cert_address,
             drm_token,
@@ -521,5 +542,34 @@ mod tests {
         assert!(config.data_manifest.is_none());
         assert!(config.finder_urls.is_empty());
         assert!(!config.playback_ready());
+    }
+
+    #[test]
+    fn subtitle_urls_supports_multiple_addresses_and_falls_back_to_single_url() {
+        let multi = Config::from_pairs(&[(
+            "SUBTITLE_URLS",
+            " http://127.0.0.1:9001 , http://127.0.0.1:9002 ",
+        )]);
+        assert_eq!(
+            multi.subtitle_urls,
+            vec![
+                String::from("http://127.0.0.1:9001"),
+                String::from("http://127.0.0.1:9002"),
+            ]
+        );
+        assert_eq!(multi.subtitle_url.as_deref(), Some("http://127.0.0.1:9001"));
+
+        let fallback = Config::from_pairs(&[
+            ("SUBTITLE_URLS", " , "),
+            ("SUBTITLE_URL", "http://127.0.0.1:9003"),
+        ]);
+        assert_eq!(
+            fallback.subtitle_urls,
+            vec![String::from("http://127.0.0.1:9003")]
+        );
+        assert_eq!(
+            fallback.subtitle_url.as_deref(),
+            Some("http://127.0.0.1:9003")
+        );
     }
 }

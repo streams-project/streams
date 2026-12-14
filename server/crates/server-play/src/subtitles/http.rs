@@ -1,16 +1,25 @@
-//! Subtitles from a separate program. It holds the provider and its key, so this server knows
-//! neither, and the same few lines work for any provider someone adds as a pack.
+//! Subtitles from one or more separate programs over HTTP. Each holds its providers and keys so
+//! this server knows neither, and concurrent fan-out merges results across all configured packs.
+
+use std::collections::HashSet;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use contract::{EpisodeRef, TitleKey};
+use moka::sync::Cache;
 use net_guard::{Ask, Guard, Limits};
 use serde::Deserialize;
 
 use super::clean::MAX_BYTES;
-use super::source::{FoundFile, SubtitleError, SubtitleSource};
+use super::source::{FoundFile, SubtitleError, SubtitleMeta, SubtitleSource};
 
 /// The largest file list a pack may send. A list is a few dozen short entries.
 const LIST_BYTES: usize = 256 * 1024;
+/// Total budget for concurrent subtitle search fan-out across all configured packs.
+const SEARCH_BUDGET: Duration = Duration::from_secs(10);
+/// Remembered locator -> issuing subtitle pack mappings.
+const LOCATORS_MAX: u64 = 10_000;
+const LOCATOR_TTL_S: u64 = 6 * 3600;
 
 #[derive(Debug, Deserialize)]
 struct Offered {
@@ -25,30 +34,51 @@ struct Offers {
     files: Vec<Offered>,
 }
 
-/// A subtitle program over HTTP.
+/// One or more subtitle programs over HTTP.
 #[derive(Clone, Debug)]
 pub struct HttpSubtitles {
-    address: String,
+    addresses: Vec<String>,
     token: String,
     guard: Guard,
+    /// Maps each offered `locator` to the pack address that advertised it so `/v1/file` only hits
+    /// the issuing pack.
+    owners: Cache<String, String>,
 }
 
 impl HttpSubtitles {
-    /// A client for this program.
+    /// A client for a single subtitle program.
     ///
     /// # Errors
     /// The HTTP client could not be built.
     pub fn new(address: &str, token: &str) -> Result<Self, SubtitleError> {
-        let address = address.trim_end_matches('/').to_owned();
-        // The pack's address is this install's own configuration, so it is allowed to be loopback,
-        // which is where the launcher puts it. A locator the pack hands back is not configuration
-        // and gets no such allowance.
-        let guard = Guard::new(Limits::fetch(MAX_BYTES), std::slice::from_ref(&address))
+        Self::from_urls(&[address.to_owned()], token)
+    }
+
+    /// A client fanning out across one or more subtitle programs.
+    ///
+    /// # Errors
+    /// Empty address list or the HTTP client could not be built.
+    pub fn from_urls(addresses: &[String], token: &str) -> Result<Self, SubtitleError> {
+        let addresses: Vec<String> = addresses
+            .iter()
+            .map(|a| a.trim().trim_end_matches('/').to_owned())
+            .filter(|a| !a.is_empty())
+            .collect();
+        if addresses.is_empty() {
+            return Err(SubtitleError::Unavailable);
+        }
+        // The packs' addresses are this install's own configuration, so they are allowed to be
+        // loopback, which is where the launcher puts them. Nothing a pack hands back gets that.
+        let guard = Guard::new(Limits::fetch(MAX_BYTES), &addresses)
             .map_err(|_| SubtitleError::Unavailable)?;
         Ok(Self {
-            address,
+            addresses,
             token: token.to_owned(),
             guard,
+            owners: Cache::builder()
+                .max_capacity(LOCATORS_MAX)
+                .time_to_live(Duration::from_secs(LOCATOR_TTL_S))
+                .build(),
         })
     }
 
@@ -63,6 +93,33 @@ impl HttpSubtitles {
         }
         Ok(answer.bytes)
     }
+
+    fn build_search_ask(
+        &self,
+        address: &str,
+        title: TitleKey,
+        episode: Option<&EpisodeRef>,
+        meta: &SubtitleMeta,
+    ) -> Ask {
+        let mut ask = Ask::get(format!("{address}/v1/search"))
+            .bearer(&self.token)
+            .query("title", title.to_string());
+        if let Some(found) = episode {
+            ask = ask
+                .query("season", found.season.to_string())
+                .query("episode", found.episode.to_string());
+        }
+        if let Some(name) = &meta.name {
+            ask = ask.query("name", name.clone());
+        }
+        if let Some(year) = meta.year {
+            ask = ask.query("year", year.to_string());
+        }
+        if let Some(lang) = &meta.original_language {
+            ask = ask.query("lang", lang.clone());
+        }
+        ask
+    }
 }
 
 #[async_trait]
@@ -72,58 +129,114 @@ impl SubtitleSource for HttpSubtitles {
         title: TitleKey,
         episode: Option<&EpisodeRef>,
     ) -> Result<Vec<FoundFile>, SubtitleError> {
-        let mut ask = Ask::get(format!("{}/v1/search", self.address))
-            .bearer(&self.token)
-            .query("title", title.to_string());
-        if let Some(found) = episode {
-            ask = ask
-                .query("season", found.season.to_string())
-                .query("episode", found.episode.to_string());
+        self.search_with_meta(title, episode, &SubtitleMeta::default())
+            .await
+    }
+
+    async fn search_with_meta(
+        &self,
+        title: TitleKey,
+        episode: Option<&EpisodeRef>,
+        meta: &SubtitleMeta,
+    ) -> Result<Vec<FoundFile>, SubtitleError> {
+        let mut calling = tokio::task::JoinSet::new();
+        for (idx, address) in self.addresses.iter().enumerate() {
+            let ask = self.build_search_ask(address, title, episode, meta);
+            let guard = self.guard.clone();
+            let address = address.clone();
+            calling.spawn(async move {
+                let res = guard
+                    .fetch_with(&ask, Limits::fetch(LIST_BYTES).within(SEARCH_BUDGET))
+                    .await;
+                (idx, address, res)
+            });
         }
-        let bytes = self.read(&ask, LIST_BYTES).await?;
-        let offers: Offers =
-            serde_json::from_slice(&bytes).map_err(|_| SubtitleError::Unavailable)?;
-        Ok(offers
-            .files
-            .into_iter()
-            .map(|file| FoundFile {
-                locator: file.locator,
-                language: file.language,
-                hearing_impaired: file.hearing_impaired,
-            })
-            .collect())
+
+        let until = tokio::time::Instant::now() + SEARCH_BUDGET;
+        let mut per_pack: Vec<(usize, String, Vec<Offered>)> = Vec::new();
+        while !calling.is_empty() {
+            let Ok(Some(done)) = tokio::time::timeout_at(until, calling.join_next()).await else {
+                break;
+            };
+            if let Ok((idx, address, Ok(fetched))) = done
+                && fetched.ok()
+                && let Ok(offers) = serde_json::from_slice::<Offers>(&fetched.bytes)
+            {
+                per_pack.push((idx, address, offers.files));
+            }
+        }
+        if per_pack.is_empty() {
+            return Err(SubtitleError::Unavailable);
+        }
+        per_pack.sort_by_key(|(idx, _, _)| *idx);
+
+        let mut seen = HashSet::new();
+        let mut out = Vec::new();
+        for (_, address, files) in per_pack {
+            for file in files {
+                if seen.insert(file.locator.clone()) {
+                    self.owners.insert(file.locator.clone(), address.clone());
+                    out.push(FoundFile {
+                        locator: file.locator,
+                        language: file.language,
+                        hearing_impaired: file.hearing_impaired,
+                    });
+                }
+            }
+        }
+        Ok(out)
     }
 
     async fn fetch(&self, locator: &str) -> Result<Vec<u8>, SubtitleError> {
-        // The cap is the one the reader judges a file by, so a file above it stops arriving at
-        // that byte instead of being held whole and refused afterwards.
-        let ask = Ask::get(format!("{}/v1/file", self.address))
-            .bearer(&self.token)
-            .query("locator", locator);
-        self.read(&ask, MAX_BYTES).await
+        let targets: Vec<String> = match self.owners.get(locator) {
+            Some(address) => vec![address],
+            None => self.addresses.clone(),
+        };
+        for address in targets {
+            // The cap is the one the reader judges a file by, so a file above it stops arriving at
+            // that byte instead of being held whole and refused afterwards.
+            let ask = Ask::get(format!("{address}/v1/file"))
+                .bearer(&self.token)
+                .query("locator", locator);
+            if let Ok(bytes) = self.read(&ask, MAX_BYTES).await {
+                return Ok(bytes);
+            }
+        }
+        Err(SubtitleError::Unavailable)
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{Arc, Mutex};
+
     use super::*;
+    use crate::subtitles::source::Subtitles;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     /// A subtitle pack over raw TCP. Raw, because what is proved here is this module's own caps
     /// and the guard behind them, not what any library does with a URL. It answers the same list
     /// and the same file whatever it is asked, so each test reads one size.
-    async fn pack(list: Vec<u8>, file: Vec<u8>) -> HttpSubtitles {
+    async fn pack_at(list: Vec<u8>, file: Vec<u8>) -> (String, Arc<Mutex<Vec<String>>>) {
+        let seen = Arc::new(Mutex::new(Vec::new()));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
             .expect("a port");
         let address = format!("http://{}", listener.local_addr().expect("an address"));
+        let noting = Arc::clone(&seen);
         tokio::spawn(async move {
             while let Ok((mut stream, _)) = listener.accept().await {
-                let (list, file) = (list.clone(), file.clone());
+                let (list, file, noting) = (list.clone(), file.clone(), Arc::clone(&noting));
                 tokio::spawn(async move {
                     let mut head = [0u8; 4096];
                     let read = stream.read(&mut head).await.unwrap_or(0);
                     let asked = String::from_utf8_lossy(&head[..read]).into_owned();
+                    if let Some(first_line) = asked.lines().next() {
+                        noting
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .push(first_line.to_owned());
+                    }
                     let body = if asked.contains("/v1/search") {
                         list
                     } else {
@@ -139,6 +252,11 @@ mod tests {
                 });
             }
         });
+        (address, seen)
+    }
+
+    async fn pack(list: Vec<u8>, file: Vec<u8>) -> HttpSubtitles {
+        let (address, _) = pack_at(list, file).await;
         // The pack's address is this install's own configuration, which is what lets it be
         // loopback. Nothing a pack hands back gets that allowance.
         HttpSubtitles::new(&address, "token").expect("a client")
@@ -195,6 +313,68 @@ mod tests {
             over.fetch("f").await,
             Err(SubtitleError::Unavailable),
             "one byte past the cap was read"
+        );
+    }
+
+    #[tokio::test]
+    async fn multiple_subtitle_packs_fan_out_route_fetches_and_cache_lists() {
+        let (first_addr, first_seen) = pack_at(
+            br#"{"files":[{"locator":"alpha://en","language":"en"}]}"#.to_vec(),
+            b"ALPHA_BYTES".to_vec(),
+        )
+        .await;
+        let (second_addr, second_seen) = pack_at(
+            br#"{"files":[{"locator":"beta://ja","language":"ja"}]}"#.to_vec(),
+            b"BETA_BYTES".to_vec(),
+        )
+        .await;
+
+        let client = HttpSubtitles::from_urls(&[first_addr, second_addr], "token").expect("client");
+        let meta = SubtitleMeta {
+            name: Some(String::from("Matrix")),
+            year: Some(1999),
+            original_language: Some(String::from("en")),
+        };
+        let found = client
+            .search_with_meta(title(), None, &meta)
+            .await
+            .expect("merged");
+        assert_eq!(found.len(), 2);
+
+        // Metadata query parameters were forwarded.
+        let first_req = first_seen
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .join("\n");
+        assert!(first_req.contains("name=Matrix"), "{first_req}");
+        assert!(first_req.contains("year=1999"), "{first_req}");
+        assert!(first_req.contains("lang=en"), "{first_req}");
+
+        // Fetching beta's locator goes ONLY to the second pack.
+        first_seen
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+        second_seen
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+        let bytes = client.fetch("beta://ja").await.expect("beta bytes");
+        assert_eq!(bytes, b"BETA_BYTES");
+        assert!(first_seen.lock().unwrap().is_empty());
+        assert_eq!(second_seen.lock().unwrap().len(), 1);
+
+        // Subtitles::list caches repeated lookups for the same title.
+        let svc = Subtitles::new(Arc::new(client));
+        first_seen.lock().unwrap().clear();
+        let one = svc.list_with_meta(title(), None, &meta).await.expect("one");
+        let two = svc.list_with_meta(title(), None, &meta).await.expect("two");
+        assert_eq!(one.languages.len(), 2);
+        assert_eq!(two.languages.len(), 2);
+        assert_eq!(
+            first_seen.lock().unwrap().len(),
+            1,
+            "second list served from cache"
         );
     }
 }

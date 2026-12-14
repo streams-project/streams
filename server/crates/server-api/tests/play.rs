@@ -1113,3 +1113,75 @@ async fn drm_proxy_delivers_licence_and_cert_and_enforces_ownership_and_caps() {
         StatusCode::NOT_FOUND
     );
 }
+
+#[tokio::test]
+async fn finder_request_carries_catalogue_language_and_runtime_fields() {
+    let finder = Arc::new(MemoryFinder::answering(found(&[
+        "https://host.example/stream.m3u8",
+    ])));
+    let server = harness_play(finder.clone());
+    let token = enter(&server, false).await;
+    let answer = play("movie:100").token(&token).on(&server.state).await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
+    let seen = finder.seen.lock().unwrap();
+    assert_eq!(seen.len(), 1);
+    assert!(
+        seen[0].original_language.is_some(),
+        "catalogue original_language should be forwarded: {:?}",
+        seen[0]
+    );
+    assert!(
+        seen[0].runtime_min.is_some(),
+        "catalogue runtime should be forwarded: {:?}",
+        seen[0]
+    );
+}
+
+#[tokio::test]
+async fn reachability_failures_soft_demote_host_on_next_play_without_dropping_it() {
+    let answer_pair = found(&[
+        "https://flaky.example/stream.m3u8",
+        "https://steady.example/stream.m3u8",
+    ]);
+    let finder = Arc::new(MemoryFinder::answering(answer_pair.clone()));
+    finder.push(answer_pair);
+    let mut server = harness_play(finder);
+    let log = Arc::new(server_play::MemoryPlayLog::default());
+    Arc::get_mut(&mut server.state)
+        .expect("one owner")
+        .keep_play_log(log);
+    let token = enter(&server, false).await;
+
+    let first = play("movie:100").token(&token).on(&server.state).await;
+    assert_eq!(first.status, StatusCode::OK, "{}", first.body);
+    let play_id = first.body["play_id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        first.body["attempts"][0]["url"],
+        "https://flaky.example/stream.m3u8"
+    );
+
+    // Report five failed play tries for flaky.example (fold counts at most one try per report,
+    // and host_penalties_from requires tries >= 5 with >= 60% failure rate).
+    for _ in 0..5 {
+        let events_body = json!({
+            "events": [
+                { "name": "failure", "at_ms": 0, "host": "flaky.example", "failure": "segment" },
+                { "name": "first_frame", "at_ms": 400, "host": "steady.example", "first_frame_ms": 500 }
+            ]
+        });
+        let posted = call(Method::POST, &format!("/v1/play/{play_id}/events"))
+            .token(&token)
+            .json(events_body)
+            .on(&server.state)
+            .await;
+        assert_eq!(posted.status, StatusCode::OK, "{}", posted.body);
+    }
+
+    // Next play demotes flaky.example behind steady.example while keeping both candidates.
+    let second = play("movie:100").token(&token).on(&server.state).await;
+    assert_eq!(second.status, StatusCode::OK, "{}", second.body);
+    let attempts = second.body["attempts"].as_array().unwrap();
+    assert_eq!(attempts.len(), 2);
+    assert_eq!(attempts[0]["url"], "https://steady.example/stream.m3u8");
+    assert_eq!(attempts[1]["url"], "https://flaky.example/stream.m3u8");
+}

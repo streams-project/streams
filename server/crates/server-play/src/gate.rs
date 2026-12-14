@@ -1,6 +1,7 @@
 //! `POST /v1/play`: the door knows device and profile, eligibility runs before any finder call, and
 //! a play id stays bound to the session and profile that made it.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -21,7 +22,7 @@ use thiserror::Error;
 use uuid::Uuid;
 
 use crate::finder::{Finder, FinderStatus};
-use crate::rank::{Viewing, rank};
+use crate::rank::{Viewing, rank_with_health};
 use crate::streams::{Claim, STREAMS_MAX_DEFAULT, StreamKey, StreamStore};
 
 /// A play session lives this long.
@@ -68,6 +69,7 @@ struct PlaySession {
     job: Option<String>,
     viewing: Viewing,
     card: Option<CapabilityCard>,
+    host_penalties: BTreeMap<String, u8>,
 }
 
 /// What a play request brings besides its title.
@@ -79,6 +81,8 @@ pub struct PlayAsk {
     pub embeds: bool,
     pub drm: bool,
     pub drm_cert: bool,
+    /// Soft host-failure penalties from recent reachability rollups.
+    pub host_penalties: BTreeMap<String, u8>,
 }
 
 /// The play gate.
@@ -223,6 +227,12 @@ impl Play {
             name: item.title.clone(),
             year: item.release_year.and_then(|year| u32::try_from(year).ok()),
             budget_ms: ask.budget_ms.unwrap_or(DEFAULT_BUDGET_MS),
+            imdb_id: None,
+            original_language: (!item.original_language.is_empty())
+                .then(|| item.original_language.clone()),
+            is_anime: item.is_anime.then_some(true),
+            other_names: item.other_names.clone(),
+            runtime_min: (item.runtime > 0).then_some(item.runtime),
         };
         let found = match self.finder.find(&request).await {
             Ok(found) => found,
@@ -247,7 +257,13 @@ impl Play {
             drm: ask.drm,
             drm_cert: ask.drm_cert,
         };
-        let (mut attempts, dropped) = rank(found.sources, ask.card.as_ref(), &viewing, &play_id);
+        let (mut attempts, dropped) = rank_with_health(
+            found.sources,
+            ask.card.as_ref(),
+            &viewing,
+            &play_id,
+            &ask.host_penalties,
+        );
         attempts.truncate(ATTEMPTS_MAX);
         if attempts.is_empty() && found.outcome != FindOutcome::Pending && found.job.is_none() {
             self.release(scope, &play_id).await;
@@ -273,6 +289,7 @@ impl Play {
                 job: found.job,
                 viewing,
                 card: ask.card,
+                host_penalties: ask.host_penalties,
             },
         );
         let extras = PlayExtras {
@@ -325,7 +342,14 @@ impl Play {
             .rest(&job)
             .await
             .map_err(|_| PlayError::NoFinder)?;
-        let attempts: Vec<Attempt> = rank(found.sources, held.card.as_ref(), &held.viewing, id).0;
+        let attempts: Vec<Attempt> = rank_with_health(
+            found.sources,
+            held.card.as_ref(),
+            &held.viewing,
+            id,
+            &held.host_penalties,
+        )
+        .0;
         held.job = found.job;
         let more = held.job.is_some();
         self.sessions.insert(id.to_owned(), held);
@@ -392,6 +416,7 @@ impl Play {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
     use std::sync::Arc;
     use std::sync::OnceLock;
     use std::sync::atomic::{AtomicU32, Ordering};
@@ -497,6 +522,7 @@ mod tests {
             embeds: false,
             drm: false,
             drm_cert: false,
+            host_penalties: BTreeMap::new(),
         }
     }
 

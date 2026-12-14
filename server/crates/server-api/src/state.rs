@@ -1,6 +1,8 @@
 //! What every request shares.
 
-use std::sync::Arc;
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use server_accounts::mail::MailSender;
 use server_accounts::{Door, SystemClock};
@@ -9,7 +11,7 @@ use server_domain::{Clock, Meter};
 use server_help::Help;
 use server_library::Library;
 use server_pages::Pages;
-use server_play::{Drm, HttpDrm, HttpSubtitles, Play, PlayLog, Subtitles};
+use server_play::{Drm, HttpDrm, HttpSubtitles, Play, PlayLog, Subtitles, host_penalties_from};
 use server_rules::answer::Images;
 use tokio::sync::Semaphore;
 
@@ -22,6 +24,8 @@ const CALLS_PER_MINUTE: u32 = 600;
 const IN_FLIGHT_MAX: usize = 256;
 /// Longest time one request may take.
 pub const REQUEST_DEADLINE_MS: u64 = 15_000;
+/// How long cached host reachability penalties stay warm before re-querying the play log.
+const HOST_PENALTIES_TTL: Duration = Duration::from_secs(60);
 
 /// The state behind the router.
 pub struct AppState {
@@ -42,6 +46,8 @@ pub struct AppState {
     /// [`AppState::log_of_no_one`], and nothing it reaches takes a profile, an account or a
     /// session. Set it with [`AppState::keep_play_log`].
     play_log: Option<Arc<dyn PlayLog>>,
+    /// Cached host penalties derived from today's anonymous reachability rollup.
+    host_penalties_cache: Mutex<Option<(Instant, BTreeMap<String, u8>)>>,
     /// Off with no subtitle source.
     pub subtitles: Option<Subtitles>,
     /// Off with no DRM licence server.
@@ -66,8 +72,8 @@ impl AppState {
         data: Option<Arc<DataSlot>>,
         library: Option<Library>,
     ) -> Self {
-        let subtitles = subtitle_url_and_token(&config)
-            .and_then(|(url, token)| HttpSubtitles::new(url, token).ok())
+        let subtitles = subtitle_urls_and_token(&config)
+            .and_then(|(urls, token)| HttpSubtitles::from_urls(urls, token).ok())
             .map(|source| Subtitles::new(Arc::new(source)));
         let drm = config.drm_license_address.as_deref().and_then(|license| {
             match HttpDrm::new(
@@ -132,6 +138,7 @@ impl AppState {
                 .branded(&brand),
             play: None,
             play_log: None,
+            host_penalties_cache: Mutex::new(None),
             subtitles,
             drm,
             mail: None,
@@ -149,6 +156,34 @@ impl AppState {
     /// Keep playback telemetry in this log.
     pub fn keep_play_log(&mut self, log: Arc<dyn PlayLog>) {
         self.play_log = Some(log);
+        self.invalidate_host_penalties();
+    }
+
+    /// Drop the cached host penalties snapshot so the next play reads fresh reachability counts.
+    pub fn invalidate_host_penalties(&self) {
+        if let Ok(mut guard) = self.host_penalties_cache.lock() {
+            *guard = None;
+        }
+    }
+
+    /// Soft host-failure penalties computed from today's anonymous reachability summary, cached
+    /// for 60 seconds so hot play requests do not hit the database on every start.
+    pub async fn host_penalties(&self) -> BTreeMap<String, u8> {
+        if let Ok(guard) = self.host_penalties_cache.lock()
+            && let Some((at, penalties)) = guard.as_ref()
+            && at.elapsed() < HOST_PENALTIES_TTL
+        {
+            return penalties.clone();
+        }
+        let Some(log) = self.log_of_no_one() else {
+            return BTreeMap::new();
+        };
+        let summaries = log.health_summary(server_play::health::today()).await;
+        let penalties = host_penalties_from(&summaries);
+        if let Ok(mut guard) = self.host_penalties_cache.lock() {
+            *guard = Some((Instant::now(), penalties.clone()));
+        }
+        penalties
     }
 
     /// The log for what names no person: playback health by client class and host, a client's
@@ -168,9 +203,12 @@ fn page_workers() -> usize {
 /// The handle routes receive.
 pub type Shared = Arc<AppState>;
 
-fn subtitle_url_and_token(config: &Config) -> Option<(&str, &str)> {
+fn subtitle_urls_and_token(config: &Config) -> Option<(&[String], &str)> {
+    if config.subtitle_urls.is_empty() {
+        return None;
+    }
     Some((
-        config.subtitle_url.as_deref()?,
+        config.subtitle_urls.as_slice(),
         config.finder_token.as_deref()?,
     ))
 }

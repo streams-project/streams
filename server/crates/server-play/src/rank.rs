@@ -1,13 +1,15 @@
 //! One ranking, here and nowhere else. A finder returns facts with no order. Unknown facts are
 //! tried and fail over, so the filter uses only what is known.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 use contract::client::CapabilityCard;
 use contract::driver::{KeyDelivery, KeySystem};
 use contract::finder::FoundSource;
 use contract::play::{Attempt, AttemptKind};
 use sha2::{Digest, Sha256};
+
+use crate::health::HostSummary;
 
 /// Headers a player may be told to send. Anything else from a finder is dropped.
 const ALLOWED_HEADERS: [&str; 3] = ["Referer", "Origin", "User-Agent"];
@@ -51,10 +53,55 @@ pub fn audio_score(audio: &[String], viewing: &Viewing) -> u8 {
 
 const fn kind_rank(kind: AttemptKind) -> u8 {
     match kind {
-        AttemptKind::Hls => 2,
+        AttemptKind::Hls | AttemptKind::Dash => 2,
         AttemptKind::File => 1,
         _ => 0,
     }
+}
+
+/// Extract the lowercased host of an `https://` URL for health lookup and diversity bucketing.
+#[must_use]
+pub fn host_of(url: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, after)| after);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host_port = authority.rsplit_once('@').map_or(authority, |(_, hp)| hp);
+    let host = if host_port.starts_with('[') {
+        host_port
+            .split(']')
+            .next()
+            .unwrap_or(host_port)
+            .trim_start_matches('[')
+    } else {
+        host_port.split(':').next().unwrap_or(host_port)
+    };
+    host.to_ascii_lowercase()
+}
+
+/// Minimum play attempts before a host is soft-demoted by reachability telemetry.
+const DEMOTE_MIN_TRIES: i64 = 5;
+
+/// Compute soft host demotion penalties (`1` = failing host, absent/`0` = healthy or unknown)
+/// from today's playback health rollups. A host is demoted when `tries >= 5` and at least 60% of
+/// tries failed or ended without a first frame.
+#[must_use]
+pub fn host_penalties_from(summaries: &[HostSummary]) -> BTreeMap<String, u8> {
+    let mut totals: BTreeMap<String, (i64, i64)> = BTreeMap::new();
+    for row in summaries {
+        let host = row.host.trim().to_ascii_lowercase();
+        if host.is_empty() {
+            continue;
+        }
+        let entry = totals.entry(host).or_insert((0, 0));
+        entry.0 += row.tries;
+        entry.1 += row.failures_total() + row.ended_without_picture;
+    }
+    totals
+        .into_iter()
+        .filter_map(|(host, (tries, bad))| {
+            (tries >= DEMOTE_MIN_TRIES && bad.saturating_mul(10) >= tries.saturating_mul(6))
+                .then_some((host, 1u8))
+        })
+        .collect()
 }
 
 /// The container a known address suffix shows.
@@ -144,6 +191,57 @@ fn opaque_group(group: &str, salt: &str) -> String {
         .collect()
 }
 
+/// Interleave sources round-robin across distinct `(host, group)` buckets inside each
+/// `(kind_rank, host_penalty, audio_score)` tier so one provider cannot monopolize all attempt
+/// slots before diverse hosts/groups are tried. Preserves relative order when buckets are distinct.
+fn interleave_tiers(
+    sorted: Vec<FoundSource>,
+    viewing: &Viewing,
+    host_penalties: &BTreeMap<String, u8>,
+) -> Vec<FoundSource> {
+    let tier_of = |s: &FoundSource| -> (u8, u8, u8) {
+        let penalty = host_penalties.get(&host_of(&s.url)).copied().unwrap_or(0);
+        (kind_rank(s.kind), penalty, audio_score(&s.audio, viewing))
+    };
+
+    let mut out = Vec::with_capacity(sorted.len());
+    let mut idx = 0;
+    while idx < sorted.len() {
+        let tier = tier_of(&sorted[idx]);
+        let start = idx;
+        while idx < sorted.len() && tier_of(&sorted[idx]) == tier {
+            idx += 1;
+        }
+        // Group this contiguous tier into ordered `(host, group)` buckets.
+        let mut bucket_keys: Vec<(String, String)> = Vec::new();
+        let mut buckets: Vec<VecDeque<FoundSource>> = Vec::new();
+        for source in &sorted[start..idx] {
+            let key = (host_of(&source.url), source.group.clone());
+            if let Some(pos) = bucket_keys.iter().position(|k| k == &key) {
+                buckets[pos].push_back(source.clone());
+            } else {
+                bucket_keys.push(key);
+                let mut q = VecDeque::new();
+                q.push_back(source.clone());
+                buckets.push(q);
+            }
+        }
+        loop {
+            let mut progressed = false;
+            for bucket in &mut buckets {
+                if let Some(item) = bucket.pop_front() {
+                    out.push(item);
+                    progressed = true;
+                }
+            }
+            if !progressed {
+                break;
+            }
+        }
+    }
+    out
+}
+
 /// Ranked attempts from sources, best first. The sort is stable, so the tie order is the finder's
 /// data order. Returns the attempts and how many the card removed.
 #[must_use]
@@ -153,6 +251,18 @@ pub fn rank(
     viewing: &Viewing,
     salt: &str,
 ) -> (Vec<Attempt>, u32) {
+    rank_with_health(sources, card, viewing, salt, &BTreeMap::new())
+}
+
+/// Ranked attempts incorporating soft host-failure demotion and host-diversity interleaving.
+#[must_use]
+pub fn rank_with_health(
+    sources: Vec<FoundSource>,
+    card: Option<&CapabilityCard>,
+    viewing: &Viewing,
+    salt: &str,
+    host_penalties: &BTreeMap<String, u8>,
+) -> (Vec<Attempt>, u32) {
     let total = sources.len();
     let mut kept: Vec<FoundSource> = sources
         .into_iter()
@@ -161,13 +271,19 @@ pub fn rank(
     let dropped = u32::try_from(total - kept.len()).unwrap_or(u32::MAX);
     let height = |source: &FoundSource| source.height.unwrap_or(ADAPTIVE_RANK);
     kept.sort_by_key(|source| {
+        let penalty = host_penalties
+            .get(&host_of(&source.url))
+            .copied()
+            .unwrap_or(0);
         (
             std::cmp::Reverse(kind_rank(source.kind)),
+            penalty,
             std::cmp::Reverse(audio_score(&source.audio, viewing)),
             std::cmp::Reverse(height(source)),
         )
     });
-    let attempts = kept
+    let interleaved = interleave_tiers(kept, viewing, host_penalties);
+    let attempts = interleaved
         .into_iter()
         .enumerate()
         .map(|(n, source)| {
@@ -534,5 +650,135 @@ mod tests {
         // The device could play it. The server has no licence to give, so offering it would only
         // fail at the licence step.
         assert!(!keep_for(&protected, Some(&card), &viewing()));
+    }
+
+    #[test]
+    fn dash_ranks_equal_to_hls_and_ahead_of_file() {
+        let sources = vec![
+            source(
+                "https://file.example/a.mp4",
+                AttemptKind::File,
+                Some(1080),
+                &["fr"],
+            ),
+            source(
+                "https://dash.example/a.mpd",
+                AttemptKind::Dash,
+                Some(1080),
+                &["fr"],
+            ),
+            source(
+                "https://hls.example/a.m3u8",
+                AttemptKind::Hls,
+                Some(720),
+                &["fr"],
+            ),
+        ];
+        let (attempts, _) = rank(sources, None, &viewing(), "salt");
+        let urls: Vec<&str> = attempts.iter().map(|a| a.url.as_str()).collect();
+        assert_eq!(urls[0], "https://dash.example/a.mpd");
+        assert_eq!(urls[1], "https://hls.example/a.m3u8");
+        assert_eq!(urls[2], "https://file.example/a.mp4");
+    }
+
+    #[test]
+    fn host_diversity_interleaves_providers_within_same_tier() {
+        let mut s_alpha_one = source(
+            "https://alpha.example/1.m3u8",
+            AttemptKind::Hls,
+            Some(1080),
+            &["fr"],
+        );
+        s_alpha_one.group = String::from("alpha");
+        let mut s_alpha_two = source(
+            "https://alpha.example/2.m3u8",
+            AttemptKind::Hls,
+            Some(1080),
+            &["fr"],
+        );
+        s_alpha_two.group = String::from("alpha");
+        let mut s_alpha_three = source(
+            "https://alpha.example/3.m3u8",
+            AttemptKind::Hls,
+            Some(720),
+            &["fr"],
+        );
+        s_alpha_three.group = String::from("alpha");
+        let mut s_beta_one = source(
+            "https://beta.example/1.m3u8",
+            AttemptKind::Hls,
+            Some(720),
+            &["fr"],
+        );
+        s_beta_one.group = String::from("beta");
+
+        let (attempts, _) = rank(
+            vec![s_alpha_one, s_alpha_two, s_alpha_three, s_beta_one],
+            None,
+            &viewing(),
+            "salt",
+        );
+        let urls: Vec<&str> = attempts.iter().map(|a| a.url.as_str()).collect();
+        assert_eq!(urls[0], "https://alpha.example/1.m3u8");
+        assert_eq!(
+            urls[1], "https://beta.example/1.m3u8",
+            "diverse host promoted to slot two"
+        );
+        assert_eq!(urls[2], "https://alpha.example/2.m3u8");
+        assert_eq!(urls[3], "https://alpha.example/3.m3u8");
+    }
+
+    #[test]
+    fn reachability_soft_demotes_consistently_failing_hosts_without_dropping_them() {
+        let summaries = vec![
+            HostSummary {
+                class: String::from("web"),
+                host: String::from("flaky.example"),
+                days: 1,
+                tries: 10,
+                starts: 2,
+                first_frame_ms_sum: 2000,
+                rebuffers: 0,
+                ended_without_picture: 3,
+                failures: vec![(String::from("segment"), 5)],
+            },
+            HostSummary {
+                class: String::from("web"),
+                host: String::from("steady.example"),
+                days: 1,
+                tries: 10,
+                starts: 9,
+                first_frame_ms_sum: 9000,
+                rebuffers: 0,
+                ended_without_picture: 0,
+                failures: vec![(String::from("segment"), 1)],
+            },
+        ];
+        let penalties = host_penalties_from(&summaries);
+        assert_eq!(penalties.get("flaky.example"), Some(&1));
+        assert!(!penalties.contains_key("steady.example"));
+
+        let sources = vec![
+            source(
+                "https://flaky.example/4k.m3u8",
+                AttemptKind::Hls,
+                Some(2160),
+                &["fr"],
+            ),
+            source(
+                "https://steady.example/hd.m3u8",
+                AttemptKind::Hls,
+                Some(720),
+                &["fr"],
+            ),
+        ];
+        let (attempts, _) = rank_with_health(sources, None, &viewing(), "salt", &penalties);
+        assert_eq!(
+            attempts.len(),
+            2,
+            "demoted host stays eligible for failover"
+        );
+        assert_eq!(attempts[0].url, "https://steady.example/hd.m3u8");
+        assert_eq!(attempts[1].url, "https://flaky.example/4k.m3u8");
     }
 }

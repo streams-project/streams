@@ -17,12 +17,24 @@ use super::lang_tag;
 
 /// Files kept per language.
 const PER_LANGUAGE: usize = 3;
-/// A list is kept this long.
+/// A file locator is kept this long.
 const LIST_TTL_S: u64 = 6 * 3600;
 const LISTS_MAX: u64 = 10_000;
+/// Search list cache TTL for non-empty answers.
+const SEARCH_CACHE_TTL_S: u64 = 15 * 60;
+/// Search list cache TTL for empty answers.
+const SEARCH_EMPTY_TTL_S: u64 = 2 * 60;
 /// Read files kept for reuse, counted in bytes of cue text rather than in files. Counting files
 /// let two thousand of them sit here at once, and a file may be three million bytes.
 const FILES_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Optional title metadata passed to subtitle packs so they avoid extra lookup round-trips.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SubtitleMeta {
+    pub name: Option<String>,
+    pub year: Option<u32>,
+    pub original_language: Option<String>,
+}
 
 /// One file a source offers.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -55,6 +67,15 @@ pub trait SubtitleSource: Send + Sync {
         title: TitleKey,
         episode: Option<&EpisodeRef>,
     ) -> Result<Vec<FoundFile>, SubtitleError>;
+    /// Files for a title, carrying optional catalogue metadata (`name`, `year`, `original_language`).
+    async fn search_with_meta(
+        &self,
+        title: TitleKey,
+        episode: Option<&EpisodeRef>,
+        _meta: &SubtitleMeta,
+    ) -> Result<Vec<FoundFile>, SubtitleError> {
+        self.search(title, episode).await
+    }
     /// The bytes of one file.
     async fn fetch(&self, locator: &str) -> Result<Vec<u8>, SubtitleError>;
 }
@@ -90,9 +111,16 @@ struct Held {
     lang: String,
 }
 
+#[derive(Clone, Debug)]
+struct CachedList {
+    list: SubtitleList,
+    expires_at: std::time::Instant,
+}
+
 /// The list and file service.
 pub struct Subtitles {
     source: Arc<dyn SubtitleSource>,
+    lists: Cache<String, CachedList>,
     held: Cache<String, Held>,
     read: Cache<String, Arc<Vec<Cue>>>,
 }
@@ -125,6 +153,10 @@ impl Subtitles {
         let keep = Duration::from_secs(LIST_TTL_S);
         Self {
             source,
+            lists: Cache::builder()
+                .max_capacity(LISTS_MAX)
+                .time_to_live(Duration::from_secs(SEARCH_CACHE_TTL_S))
+                .build(),
             held: Cache::builder()
                 .max_capacity(LISTS_MAX)
                 .time_to_live(keep)
@@ -134,6 +166,13 @@ impl Subtitles {
                 .weigher(|_: &String, cues: &Arc<Vec<Cue>>| weight_of(cues))
                 .time_to_live(keep)
                 .build(),
+        }
+    }
+
+    fn list_cache_key(title: TitleKey, episode: Option<&EpisodeRef>) -> String {
+        match episode {
+            Some(ep) => format!("{title}|{}|{}", ep.season, ep.episode),
+            None => title.to_string(),
         }
     }
 
@@ -147,7 +186,28 @@ impl Subtitles {
         title: TitleKey,
         episode: Option<&EpisodeRef>,
     ) -> Result<SubtitleList, SubtitleError> {
-        let found = self.source.search(title, episode).await?;
+        self.list_with_meta(title, episode, &SubtitleMeta::default())
+            .await
+    }
+
+    /// Like [`Subtitles::list`], forwarding optional catalogue metadata and caching search results
+    /// for 15 minutes (2 minutes when empty).
+    ///
+    /// # Errors
+    /// The source did not answer.
+    pub async fn list_with_meta(
+        &self,
+        title: TitleKey,
+        episode: Option<&EpisodeRef>,
+        meta: &SubtitleMeta,
+    ) -> Result<SubtitleList, SubtitleError> {
+        let cache_key = Self::list_cache_key(title, episode);
+        if let Some(cached) = self.lists.get(&cache_key)
+            && cached.expires_at > std::time::Instant::now()
+        {
+            return Ok(cached.list);
+        }
+        let found = self.source.search_with_meta(title, episode, meta).await?;
         let mut languages: Vec<SubtitleLanguage> = Vec::new();
         let mut entries: Vec<(String, String, bool, String)> = found
             .into_iter()
@@ -191,7 +251,20 @@ impl Subtitles {
             }
         }
         languages.sort_by(|a, b| a.lang.cmp(&b.lang));
-        Ok(SubtitleList { languages })
+        let list = SubtitleList { languages };
+        let ttl = if list.languages.is_empty() {
+            Duration::from_secs(SEARCH_EMPTY_TTL_S)
+        } else {
+            Duration::from_secs(SEARCH_CACHE_TTL_S)
+        };
+        self.lists.insert(
+            cache_key,
+            CachedList {
+                list: list.clone(),
+                expires_at: std::time::Instant::now() + ttl,
+            },
+        );
+        Ok(list)
     }
 
     /// The title a file id was listed for, so the rules run again before it is read.
