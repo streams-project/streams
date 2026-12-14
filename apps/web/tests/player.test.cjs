@@ -6,7 +6,7 @@ const { runInNewContext } = require("node:vm");
 
 const playerSource = readFileSync(join(__dirname, "../player.js"), "utf8");
 
-function harness(frameCallbacks) {
+function harness(frameCallbacks, Hls) {
   const listeners = new Map();
   const frames = [];
   const cancelled = [];
@@ -22,7 +22,7 @@ function harness(frameCallbacks) {
     video.requestVideoFrameCallback = callback => frames.push(callback);
     video.cancelVideoFrameCallback = id => cancelled.push(id);
   }
-  const window = {};
+  const window = { Hls };
   const document = { createElement: () => video, addEventListener() {} };
   runInNewContext(playerSource, { window, document });
   const player = window.webPlayer;
@@ -70,4 +70,36 @@ test("an older browser reports playback start through the fallback", () => {
   player.close();
   playing();
   deepEqual(reports, [[9, "first_frame"]]);
+});
+
+test("events from a destroyed HLS instance do not reach its replacement", () => {
+  const instances = [];
+  class Hls {
+    static Events = { ERROR: "error", MANIFEST_PARSED: "manifest" };
+    static isSupported() { return true; }
+
+    constructor() {
+      this.events = {};
+      this.audioTracks = [];
+      this.subtitleTracks = [];
+      instances.push(this);
+    }
+
+    on(event, callback) { this.events[event] = callback; }
+    loadSource() {}
+    attachMedia() {}
+    destroy() { this.fail(); }
+    fail() { this.events.error(null, { fatal: true, details: "frag" }); }
+  }
+  const { player, reports } = harness(true, Hls);
+  player.open("old.m3u8", 0, 1);
+  player.open("replacement.m3u8", 0, 2);
+  instances[0].fail();
+  instances[0].events.manifest();
+  deepEqual(reports, []);
+  instances[1].events.manifest();
+  instances[1].fail();
+  deepEqual(reports, [[2, "tracks"], [2, "error"]]);
+  player.close();
+  deepEqual(reports, [[2, "tracks"], [2, "error"]]);
 });

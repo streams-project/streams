@@ -92,8 +92,9 @@
     if (request && typeof video.cancelVideoFrameCallback === "function") {
       video.cancelVideoFrameCallback(request.id);
     }
-    if (hls) hls.destroy();
+    const closing = hls;
     hls = null;
+    if (closing) closing.destroy();
     video.pause();
     video.removeAttribute("src");
     video.load();
@@ -136,13 +137,16 @@
       const from = startMs / 1000;
       const streamed = url.split("?")[0].endsWith(".m3u8") || url.indexOf("m3u8") >= 0;
       if (streamed && window.Hls && window.Hls.isSupported()) {
-        hls = new window.Hls({ startPosition: from > 0 ? from : -1, maxBufferLength: 30 });
-        hls.on(window.Hls.Events.MANIFEST_PARSED, tracks);
-        hls.on(window.Hls.Events.ERROR, function (_, data) {
-          if (data.fatal) say({ kind: "error", class: classOf(data.details) });
+        const instance = new window.Hls({ startPosition: from > 0 ? from : -1, maxBufferLength: 30 });
+        hls = instance;
+        instance.on(window.Hls.Events.MANIFEST_PARSED, function () {
+          if (hls === instance) tracks();
         });
-        hls.loadSource(url);
-        hls.attachMedia(video);
+        instance.on(window.Hls.Events.ERROR, function (_, data) {
+          if (hls === instance && data.fatal) say({ kind: "error", class: classOf(data.details) });
+        });
+        instance.loadSource(url);
+        instance.attachMedia(video);
       } else {
         video.src = url;
         if (from > 0) video.currentTime = from;
