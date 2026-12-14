@@ -168,13 +168,9 @@ pub fn bucket_app_class(user_agent: Option<&str>) -> AppClass {
         || lower.contains("webos")
     {
         AppClass::TvApp
-    } else if lower.contains("tauri")
-        || lower.contains("electron")
-        || lower.contains("streams-desktop")
-    {
+    } else if lower.contains("tauri") || lower.contains("electron") {
         AppClass::DesktopApp
-    } else if lower.contains("streams-ios")
-        || lower.contains("streams-android")
+    } else if lower.contains("cfnetwork")
         || lower.contains("okhttp")
         || lower.contains("alamofire")
         || lower.contains("dalvik")
@@ -261,15 +257,14 @@ mod tests {
         assert_eq!(mac_browser.label(), "macos/web_browser/fhd");
 
         let tv = bucket_device_telemetry(
-            Some("StreamsTV/2.1 (AndroidTV; SHIELD Android TV Build/SR1A)"),
+            Some("DemoTV/2.1 (AndroidTV; SHIELD Android TV Build/SR1A)"),
             Some("3840x2160"),
         );
         assert_eq!(tv.os_family, OsFamily::Android);
         assert_eq!(tv.app_class, AppClass::TvApp);
         assert_eq!(tv.screen_tier, ScreenTier::FourK);
 
-        let mobile =
-            bucket_device_telemetry(Some("Streams-iOS/1.0 CFNetwork/1494"), Some("390x844"));
+        let mobile = bucket_device_telemetry(Some("Demo-iOS/1.0 CFNetwork/1494"), Some("390x844"));
         assert_eq!(mobile.os_family, OsFamily::Ios);
         assert_eq!(mobile.screen_tier, ScreenTier::Sd);
 

@@ -817,6 +817,10 @@ impl AccountStore for PgStore {
             ),
             ("delete from account_events where ts < $1", events_before_ms),
             ("delete from device_codes where expires_at <= $1", now_ms),
+            (
+                "delete from auth.webauthn_challenges where expires_at <= $1",
+                now_ms,
+            ),
         ] {
             let done = sqlx::query(statement)
                 .bind(to_time(time))

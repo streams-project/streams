@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Independent static security attestation for Streams Finder packs.
+"""Independent static security attestation for Finder packs.
 
 Verifies that a pack under `packs/<name>/`:
   1. Declares `net-guard` or `finder-service` in `[dependencies]` (and no raw HTTP client crates)
