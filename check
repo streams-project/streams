@@ -171,6 +171,11 @@ part_surfaces() {
     # DevEco and no node, tsc, ohpm, hvigorw or codelinter on any machine this project has - and it
     # prints exactly that, with the names, on every run. Measured 2026-11-13: 0.4 seconds.
     run python3 platform/tools/touch_check.py
+    if command -v node >/dev/null 2>&1; then
+        run node --test apps/web/tests/player.test.cjs
+    else
+        echo "surfaces: node unavailable, web player tests skipped"
+    fi
 }
 
 part_data() {

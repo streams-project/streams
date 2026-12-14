@@ -10,6 +10,10 @@
   let generation = 0;
   let report = function () {};
   let firstFrame = false;
+  let frameRequest = null;
+  let loaded = false;
+  // A playing event can precede the first frame submitted for composition.
+  const observesFrames = typeof video.requestVideoFrameCallback === "function";
   // True from an open or a play until the film moves, so a start the browser dropped is tried
   // again as soon as there is something to show.
   let wanted = false;
@@ -37,15 +41,31 @@
     say({ kind: "tracks", audio: audio, text: text });
   }
 
+  function reportFirstFrame() {
+    if (firstFrame || !loaded) return;
+    firstFrame = true;
+    say({ kind: "first_frame" });
+  }
+
+  function observeFirstFrame() {
+    if (!observesFrames) return;
+    const request = {};
+    frameRequest = request;
+    request.id = video.requestVideoFrameCallback(function () {
+      if (frameRequest !== request) return;
+      frameRequest = null;
+      reportFirstFrame();
+    });
+  }
+
   function listen(element) {
     element.addEventListener("canplay", function () {
       if (wanted && element.paused) start();
     });
     element.addEventListener("playing", function () {
       wanted = false;
-      if (firstFrame) return;
-      firstFrame = true;
-      say({ kind: "first_frame" });
+      // Older browsers only provide a playback event.
+      if (!observesFrames) reportFirstFrame();
     });
     element.addEventListener("waiting", function () { say({ kind: "stalled" }); });
     element.addEventListener("ended", function () { say({ kind: "ended" }); });
@@ -65,7 +85,13 @@
   }
 
   function close() {
+    loaded = false;
     wanted = false;
+    const request = frameRequest;
+    frameRequest = null;
+    if (request && typeof video.cancelVideoFrameCallback === "function") {
+      video.cancelVideoFrameCallback(request.id);
+    }
     if (hls) hls.destroy();
     hls = null;
     video.pause();
@@ -105,6 +131,7 @@
       close();
       generation = stamp;
       firstFrame = false;
+      loaded = true;
       lastPosition = -1;
       const from = startMs / 1000;
       const streamed = url.split("?")[0].endsWith(".m3u8") || url.indexOf("m3u8") >= 0;
@@ -120,6 +147,7 @@
         video.src = url;
         if (from > 0) video.currentTime = from;
       }
+      observeFirstFrame();
       start();
     },
     play: start,
