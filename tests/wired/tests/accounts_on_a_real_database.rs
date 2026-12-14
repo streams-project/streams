@@ -253,3 +253,39 @@ async fn s51_the_prune_keeps_the_retention_it_is_given() {
     };
     conformance::s51_the_prune_keeps_the_retention_it_is_given(&both).await;
 }
+
+#[tokio::test]
+async fn passkey_cleanup_removes_expired_challenges_and_account_deletion_cascades() {
+    let db = database::fresh().await;
+    let (store, account, _) = both(&db.pool).await;
+    let statement =
+        "insert into auth.webauthn_challenges (user_id, purpose, challenge, rp_id, expires_at)
+        values ($1, 'authentication', $2, 'example.test', to_timestamp($3))";
+    for (owner, challenge, expires) in [
+        (None, 1u8, 999.0),
+        (None, 2u8, 1000.0),
+        (None, 3u8, 1001.0),
+        (Some(account.0), 4u8, 1001.0),
+    ] {
+        sqlx::query(statement)
+            .bind(owner)
+            .bind(vec![challenge])
+            .bind(expires)
+            .execute(&db.pool)
+            .await
+            .unwrap();
+    }
+    store.prune(0, 0, 1_000_000).await.unwrap();
+    let remaining = || {
+        sqlx::query_scalar::<_, Vec<u8>>(
+            "select challenge from auth.webauthn_challenges order by challenge",
+        )
+        .fetch_all(&db.pool)
+    };
+    assert_eq!(remaining().await.unwrap(), vec![vec![3], vec![4]]);
+    BuiltInAuth::new(db.pool.clone(), Arc::new(Letterbox::default()))
+        .delete(account)
+        .await
+        .unwrap();
+    assert_eq!(remaining().await.unwrap(), vec![vec![3]]);
+}
