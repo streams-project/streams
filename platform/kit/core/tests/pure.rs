@@ -152,8 +152,6 @@ fn h106_the_core_never_knows_the_offline_layer_exists() {
     assert!(!names.iter().any(|name| name == "offline"), "{names:?}");
     let manifest = fs::read_to_string(root().join("core/Cargo.toml")).unwrap();
     assert!(!manifest.contains("offline"), "core names the layer");
-    let manifest = fs::read_to_string(root().join("offline/Cargo.toml")).unwrap();
-    assert!(!manifest.contains("[features]"));
 }
 
 /// This line stood in the test above as "core/Cargo.toml holds no `[features]` at
@@ -189,7 +187,7 @@ fn h1_h106_h109_every_feature_the_core_declares_still_builds_for_wasm_and_adds_n
 #[test]
 fn the_feature_reader_finds_what_a_manifest_declares() {
     assert_eq!(features("core"), ["proto"]);
-    assert_eq!(features("offline"), Vec::<String>::new());
+    assert_eq!(features("offline"), ["chunk-integrity"]);
 }
 
 #[test]
