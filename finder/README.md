@@ -1,41 +1,75 @@
 # finder
 
-The service that finds video. It answers one published contract, `POST /v1/find`, `GET /v1/find/{job}` and `GET /v1/health`, and runs as its own program, so a deployment can run several and swap any of them without touching the server.
+The media and subtitle discovery runtime. A video finder answers `POST /v1/find`, `GET /v1/find/{job}` and `GET /v1/health`. A subtitle pack answers `GET /v1/subtitles/search`, `GET /v1/subtitles/fetch` and `GET /v1/health`. Each pack runs as its own process so an operator can run several side by side and swap any of them without touching the server.
 
-`service` is everything a finder needs except its sources: the token check, the deadline on each provider, partial answers, one shared search per title, and rest for a provider that keeps failing.
-
-`open-films` is a complete finder: it serves films the operator lists in a file, each with its licence. Any other title is a real not found.
+- `service` (`finder-service`) provides everything a video or subtitle pack needs except its upstream providers: constant-time rotating bearer token checks, per-provider deadlines, in-flight request deduplication, bounded positive/negative result caching, progressive partial answers, per-provider circuit breakers with `Retry-After` honouring, per-slot health reporting, safe bounded ZIP extraction, ASS/SSA-to-WebVTT conversion, and SSRF-guarded outbound HTTP via `net_guard`.
+- `open-films` (`finder-open-films`) is a complete reference finder: it serves films the operator lists in a JSON file, each with its licence. Any other title is a real not found.
+- `docs/ARCHITECTURE.md` documents the end-to-end finder, ranking, subtitle, security, and pack-integration architecture.
+- `docs/ADRS.md` records the public architecture decisions (ADR-01 through ADR-06).
 
 ## Not found, and nothing to look with
 
 These are two different answers and the service keeps them apart.
 
-A provider that was asked and held nothing is a not found: a two hundred, an empty source list, and the server turns it into a four hundred and four, which a device draws as a dead end. That is the right answer for a title an operator does not carry.
+A provider that was asked and held nothing is a not found: HTTP `200` with an empty source list, which the server turns into `404` (`no_source`).
 
-A finder with nothing able to look has not searched at all. It answers five hundred and three with a line saying why, and the server reads that as no finder and retries. Two cases reach it: a finder started with no providers, which is what `open-films` becomes when its list is missing or refused, and every provider resting after five failures each. Saying not found here told every viewer that nothing in the catalogue exists.
+A finder with nothing able to look has not searched at all. It answers HTTP `503` (`Service Unavailable`) with a reason, and the server treats that as unavailable rather than missing content. Two cases reach it: a finder started with no providers (for example `open-films` when its film list is missing or refused), and every provider resting after consecutive failures or rate limits.
 
-A job handle is read by its own rule. It names a search that already ran, so `GET /v1/find/{job}` still answers with whatever that search found, however the sources are doing now.
+A job handle is read by its own rule. It names a search that already ran, so `GET /v1/find/{job}` still answers with whatever that search found, regardless of how providers are doing now.
 
 ## More than one address for a film
 
-One address for a whole catalogue is one outage away from nothing playing. A film list may hold as many rows for a title as the operator has addresses for it, and every one of them is answered; the server ranks them and a device falls over from one to the next. The same address listed twice is not a second address and the list is refused. An address that is not `https` is refused too: the server drops those before they reach a device, so a list that took them passed its own check and then played nothing.
+One address for a whole catalogue is one outage away from nothing playing. A film list may hold as many rows for a title as the operator has addresses for it, and every one of them is answered; the server ranks them with provider/host diversity and soft reachability demotion, and a client falls over from one attempt to the next. Duplicate addresses and non-`https` addresses are refused when loading the list.
 
-| Setting | Meaning | If missing |
+## Configuration
+
+| Setting | Meaning | Default / if missing |
 |---|---|---|
 | `FINDER_BIND` | Address to listen on | Does not start, says so |
-| `FINDER_SERVICE_TOKEN` | Token the server sends | Finding is off, says so |
+| `FINDER_SERVICE_TOKEN` | Bearer token the server sends | Finding is off, says so |
 | `FINDER_SERVICE_TOKEN_NEXT` | Second token during a rotation | One token |
-| `FINDER_FILMS` | Path to the film list (`open-films`) | No films: health is degraded and a search answers five hundred and three, not a not found |
+| `FINDER_FILMS` | Path to the film list (`open-films`) | No films: health is degraded and `/v1/find` answers `503` |
+| `FINDER_PROVIDER_DEADLINE_MS` | Per-provider lookup deadline in milliseconds | `8000` |
+| `FINDER_GRACE_MS` | Progressive grace window in milliseconds | `500` |
+| `FINDER_JOB_KEEP_S` | How long partial job handles stay readable (seconds) | `90` |
+| `FINDER_FAILURES_TO_REST` | Consecutive failures before a provider rests | `5` |
+| `FINDER_REST_S` | Base circuit-breaker rest duration (seconds) | `300` |
+| `FINDER_CACHE_TTL_S` | Positive search cache TTL (seconds; `0` disables) | `300` |
+| `FINDER_NEGATIVE_CACHE_TTL_S` | Negative (`NotFound`) cache TTL (seconds; `0` disables) | `45` |
+| `FINDER_CACHE_MAX_ENTRIES` | Maximum cached search entries | `2048` |
 
-## Adding a source pack
+## Adding a pack
 
-A pack is its own program in its own repository, in `packs/<name>/` here. That folder is ignored by git, so what a pack contains never enters this repository. A pack implements `Provider` for each source and its whole `main` is one call:
+A pack is its own program in its own repository under `packs/<name>/`. The `packs/` folder is ignored by git so private or operator-specific packs never enter this repository.
+
+- **Video packs**: `packs/<name>/target/release/<name>` (any name other than `subtitles` / `subtitles-*`). Implement `finder_service::Provider` and start the server with:
 
 ```rust
 #[tokio::main]
 async fn main() -> std::process::ExitCode {
-    finder_service::run(vec![Arc::new(MySource)]).await
+    finder_service::run(vec![Arc::new(MyVideoProvider)]).await
 }
 ```
+
+- **Subtitle packs**: `packs/subtitles/target/release/subtitles` or `packs/subtitles-<name>/target/release/subtitles-<name>`. Implement `finder_service::subtitle::SubtitleProvider` and start the server with:
+
+```rust
+#[tokio::main]
+async fn main() -> std::process::ExitCode {
+    finder_service::subtitle::run(vec![Arc::new(MySubtitleProvider)]).await
+}
+```
+
+### Pack environment isolation
+
+The launcher starts every pack with a cleared process environment and passes only:
+
+- `FINDER_BIND`, `FINDER_SERVICE_TOKEN` (and `FINDER_FILMS` for video finders)
+- `PACK_CONFIG_DIR=<stack_home>/packs/<name>`
+- `HOME` (if set in the operator's shell)
+- Safe operational `FINDER_*` tuning variables listed above
+- Pack-scoped `PACK_<UPPER_SNAKE_NAME>_*` variables (for example `PACK_MY_PACK_*` for `packs/my-pack/`)
+
+Server secrets (`DATABASE_URL`, `OPERATOR_TOKEN`, `DRM_*`, `MAIL_*`, `FINDER_TOKEN`, `FINDER_URLS`) and other packs' `PACK_*` variables are never forwarded.
 
 Licensed under either of MIT or Apache 2.0, at your option.

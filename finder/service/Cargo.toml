@@ -12,12 +12,14 @@ workspace = true
 # partial answers, shared searches and provider health. A source pack adds providers and a main.
 [dependencies]
 async-trait.workspace = true
-axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
 contract.workspace = true
 # The outbound client a provider pack must use, re-exported below so a pack gets the guard with the
 # service instead of reaching for an HTTP client of its own.
+flate2 = "1"
 net-guard = { path = "../../platform/base/net-guard" }
 rand.workspace = true
+serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["std"] }
 tokio.workspace = true
 

@@ -505,3 +505,299 @@ async fn a_job_is_read_by_its_own_rule_when_the_finder_has_gone_dark() {
         "the job route answers about jobs"
     );
 }
+
+#[tokio::test]
+async fn cached_positive_and_genuine_not_found_avoid_repeat_provider_calls() {
+    let hit = Scripted::new("hit", 0, Some("https://cached.test/stream.m3u8"));
+    let mut cfg = settings();
+    cfg.cache_ttl = Duration::from_secs(60);
+    cfg.negative_cache_ttl = Duration::from_secs(60);
+    let f = Finder::new(cfg.clone(), vec![hit.clone()]);
+    assert_eq!(f.find(&ask(300)).await.outcome, FindOutcome::Found);
+    assert_eq!(f.find(&ask(300)).await.outcome, FindOutcome::Found);
+    assert_eq!(
+        hit.calls.load(Ordering::SeqCst),
+        1,
+        "second call served from cache"
+    );
+
+    // Genuine Ok([]) is negative-cached, whereas provider errors are NOT negative-cached.
+    let miss = Scripted::new("miss", 0, None);
+    let f_miss = Finder::new(cfg.clone(), vec![miss.clone()]);
+    assert_eq!(f_miss.find(&ask(300)).await.outcome, FindOutcome::NotFound);
+    assert_eq!(f_miss.find(&ask(300)).await.outcome, FindOutcome::NotFound);
+    assert_eq!(miss.calls.load(Ordering::SeqCst), 1, "genuine miss cached");
+
+    let err = Scripted::failing("err");
+    let f_err = Finder::new(cfg, vec![err.clone()]);
+    assert_eq!(f_err.find(&ask(300)).await.outcome, FindOutcome::NotFound);
+    assert_eq!(f_err.find(&ask(300)).await.outcome, FindOutcome::NotFound);
+    assert_eq!(
+        err.calls.load(Ordering::SeqCst),
+        2,
+        "errors must not poison negative cache"
+    );
+}
+
+#[tokio::test]
+async fn canonical_url_dedup_merges_tracking_variants_and_keeps_richer_source() {
+    struct Fixed(&'static str, FoundSource);
+    #[async_trait]
+    impl Provider for Fixed {
+        fn name(&self) -> &str {
+            self.0
+        }
+        async fn find(&self, _: &FindRequest) -> Result<Vec<FoundSource>, Failed> {
+            Ok(vec![self.1.clone()])
+        }
+    }
+
+    let mut plain = source("https://CDN.Example:443/v/master.m3u8?b=2&utm_source=x&a=1#top");
+    plain.verified = false;
+    plain.height = Some(720);
+
+    let mut rich = source("https://cdn.example/v/master.m3u8?a=1&b=2");
+    rich.verified = true;
+    rich.height = Some(1080);
+
+    let f = finder(vec![
+        Arc::new(Fixed("p1", plain)),
+        Arc::new(Fixed("p2", rich)),
+    ]);
+    let answer = f.find(&ask(500)).await;
+    assert_eq!(answer.sources.len(), 1);
+    assert!(answer.sources[0].verified);
+    assert_eq!(answer.sources[0].height, Some(1080));
+}
+
+#[tokio::test]
+async fn rate_limited_provider_rests_immediately_and_reports_slot_health() {
+    struct RateLimited(AtomicU32);
+    #[async_trait]
+    impl Provider for RateLimited {
+        fn name(&self) -> &str {
+            "limited"
+        }
+        async fn find(&self, _: &FindRequest) -> Result<Vec<FoundSource>, Failed> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Err(Failed::rate_limited(Duration::from_secs(30)))
+        }
+    }
+
+    let rl = Arc::new(RateLimited(AtomicU32::new(0)));
+    let good = Scripted::new("good", 0, Some("https://ok.test/1.m3u8"));
+    let app = router(Arc::new(finder(vec![rl.clone(), good])));
+    let text = serde_json::to_string(&ask(300)).expect("json");
+
+    // First call triggers 429 -> rests immediately (no waiting for 5 failures).
+    let r1 = app
+        .clone()
+        .oneshot(asking(text.clone(), Some("right")))
+        .await
+        .expect("answers");
+    assert_eq!(r1.status(), StatusCode::OK);
+    let r2 = app
+        .clone()
+        .oneshot(asking(text, Some("right")))
+        .await
+        .expect("answers");
+    assert_eq!(r2.status(), StatusCode::OK);
+    assert_eq!(rl.0.load(Ordering::SeqCst), 1, "rested after single 429");
+
+    let health: FinderHealth = body(
+        app.oneshot(Request::get("/v1/health").body(Body::empty()).expect("req"))
+            .await
+            .expect("answers"),
+    )
+    .await;
+    assert_eq!(health.state, ServiceState::Ready);
+    assert_eq!(health.slots.len(), 2);
+    let limited_slot = health
+        .slots
+        .iter()
+        .find(|s| s.name == "limited")
+        .expect("limited slot");
+    assert_eq!(limited_slot.state, ServiceState::Degraded);
+    assert!(limited_slot.resting_remaining_s.unwrap_or(0) >= 1);
+}
+
+#[tokio::test]
+async fn half_open_probe_admits_one_request_and_recovers_on_success() {
+    struct Flaky {
+        fail_first: AtomicU32,
+        calls: AtomicU32,
+    }
+    #[async_trait]
+    impl Provider for Flaky {
+        fn name(&self) -> &str {
+            "flaky"
+        }
+        async fn find(&self, _: &FindRequest) -> Result<Vec<FoundSource>, Failed> {
+            let n = self.calls.fetch_add(1, Ordering::SeqCst);
+            if n < self.fail_first.load(Ordering::SeqCst) {
+                return Err(Failed(String::from("boom")));
+            }
+            tokio::time::sleep(Duration::from_millis(40)).await;
+            Ok(vec![source("https://recovered.test/1.m3u8")])
+        }
+    }
+
+    let flaky = Arc::new(Flaky {
+        fail_first: AtomicU32::new(1),
+        calls: AtomicU32::new(0),
+    });
+    let mut cfg = settings();
+    cfg.failures_to_rest = 1;
+    cfg.rest = Duration::from_millis(60);
+    let f = Finder::new(cfg, vec![flaky.clone()]);
+
+    // 1st call fails -> opens circuit for 60ms.
+    assert_eq!(f.find(&ask(300)).await.outcome, FindOutcome::NotFound);
+    assert!(f.dark().is_some());
+
+    // Wait for rest to expire -> enters half-open.
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    assert!(f.dark().is_none());
+
+    // Two distinct titles concurrently while half-open: only ONE probe admitted.
+    let req1 = ask(300);
+    let mut req2 = ask(300);
+    req2.title = contract::TitleKey::parse("movie:99").expect("title");
+    let (a, b) = tokio::join!(f.find(&req1), f.find(&req2));
+    assert_eq!(
+        flaky.calls.load(Ordering::SeqCst),
+        2,
+        "only one half-open probe admitted"
+    );
+    assert!(a.outcome == FindOutcome::Found || b.outcome == FindOutcome::Found);
+
+    // After probe succeeded, circuit is closed again.
+    let c = f.find(&req2).await;
+    assert_eq!(c.outcome, FindOutcome::Found);
+}
+
+#[tokio::test]
+async fn enriched_find_request_fields_reach_provider() {
+    struct Echo(Mutex<Option<FindRequest>>);
+    #[async_trait]
+    impl Provider for Echo {
+        fn name(&self) -> &str {
+            "echo"
+        }
+        async fn find(&self, req: &FindRequest) -> Result<Vec<FoundSource>, Failed> {
+            *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(req.clone());
+            Ok(vec![source("https://echo.test/1.m3u8")])
+        }
+    }
+
+    let echo = Arc::new(Echo(Mutex::new(None)));
+    let f = finder(vec![echo.clone()]);
+    let req: FindRequest = serde_json::from_value(serde_json::json!({
+        "title": "movie:10331",
+        "name": "Night of the Living Dead",
+        "year": 1968,
+        "budget_ms": 1000,
+        "imdb_id": "tt0063350",
+        "original_language": "en",
+        "is_anime": false,
+        "other_names": ["Night of the Flesh Eaters"],
+        "runtime_min": 96
+    }))
+    .expect("enriched request");
+    assert_eq!(f.find(&req).await.outcome, FindOutcome::Found);
+    let seen = echo
+        .0
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+        .expect("seen");
+    assert_eq!(seen.imdb_id.as_deref(), Some("tt0063350"));
+    assert_eq!(seen.original_language.as_deref(), Some("en"));
+    assert_eq!(seen.is_anime, Some(false));
+    assert_eq!(seen.other_names, vec!["Night of the Flesh Eaters"]);
+    assert_eq!(seen.runtime_min, Some(96));
+}
+
+#[tokio::test]
+async fn different_metadata_for_same_title_does_not_collide_in_cache() {
+    struct MetadataAware(AtomicU32);
+    #[async_trait]
+    impl Provider for MetadataAware {
+        fn name(&self) -> &str {
+            "meta"
+        }
+        async fn find(&self, req: &FindRequest) -> Result<Vec<FoundSource>, Failed> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(vec![source(&format!(
+                "https://meta.test/{}",
+                req.imdb_id.as_deref().unwrap_or(&req.name)
+            ))])
+        }
+    }
+
+    let prov = Arc::new(MetadataAware(AtomicU32::new(0)));
+    let mut cfg = settings();
+    cfg.cache_ttl = Duration::from_secs(60);
+    cfg.negative_cache_ttl = Duration::from_secs(60);
+    let f = Finder::new(cfg, vec![prov.clone()]);
+
+    let base: FindRequest = serde_json::from_value(serde_json::json!({
+        "title": "movie:777",
+        "name": "Alpha",
+        "year": 2020,
+        "budget_ms": 500,
+        "imdb_id": "tt0000100",
+        "original_language": "en",
+        "is_anime": false,
+        "other_names": ["Alpha One", "Alpha Two"],
+        "runtime_min": 100
+    }))
+    .unwrap();
+
+    // First call populates cache; same metadata with different budget_ms & reordered other_names hits cache.
+    let first = f.find(&base).await;
+    assert_eq!(first.sources[0].url, "https://meta.test/tt0000100");
+    let mut same_meta_diff_budget = base.clone();
+    same_meta_diff_budget.budget_ms = 5000;
+    same_meta_diff_budget.imdb_id = Some(" TT0000100 ".to_owned());
+    same_meta_diff_budget.other_names = vec!["Alpha Two".to_owned(), "Alpha One".to_owned()];
+    let hit = f.find(&same_meta_diff_budget).await;
+    assert_eq!(hit.sources[0].url, "https://meta.test/tt0000100");
+    assert_eq!(prov.0.load(Ordering::SeqCst), 1);
+
+    // Varying any metadata dimension misses the first entry and invokes the provider again.
+    let mut variants = Vec::new();
+    let mut v = base.clone();
+    v.name = "Beta".to_owned();
+    variants.push(v);
+
+    let mut v = base.clone();
+    v.year = Some(2021);
+    variants.push(v);
+
+    let mut v = base.clone();
+    v.imdb_id = Some("tt0000200".to_owned());
+    variants.push(v);
+
+    let mut v = base.clone();
+    v.original_language = Some("ja".to_owned());
+    variants.push(v);
+
+    let mut v = base.clone();
+    v.is_anime = Some(true);
+    variants.push(v);
+
+    let mut v = base.clone();
+    v.runtime_min = Some(24);
+    variants.push(v);
+
+    let mut v = base.clone();
+    v.other_names = vec!["Gamma".to_owned()];
+    variants.push(v);
+
+    for (idx, req) in variants.iter().enumerate() {
+        let ans = f.find(req).await;
+        assert_eq!(ans.outcome, FindOutcome::Found);
+        assert_eq!(prov.0.load(Ordering::SeqCst), (idx as u32) + 2);
+    }
+}
