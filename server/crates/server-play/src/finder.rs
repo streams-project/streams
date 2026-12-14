@@ -202,7 +202,7 @@ pub enum InvalidationDecision {
     Cooldown,
     /// Server-side `HEAD` probe did not confirm `404`/`410` staleness (e.g. `200`/`500`/network).
     NotStale { status: Option<u16> },
-    /// Confirmed upstream `404`/`410` via `HEAD` and posted `/v1/invalidate` to owning pack(s).
+    /// Confirmed origin `404`/`410` via `HEAD` and posted `/v1/invalidate` to owning pack(s).
     Invalidated {
         status: u16,
         notified_packs: usize,
@@ -218,7 +218,7 @@ struct FailureCluster {
 /// Validates client-reported playback failures before invalidating finder pack caches:
 /// requires failures from `>= threshold` distinct sessions (default `2`) and performs a bounded
 /// server-side `HEAD` check via `net_guard::Guard`, triggering `POST /v1/invalidate` ONLY on
-/// confirmed upstream `404` or `410`.
+/// confirmed origin `404` or `410`.
 #[derive(Clone, Debug)]
 pub struct ValidatedInvalidator {
     threshold: usize,

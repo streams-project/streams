@@ -288,7 +288,7 @@ mod tests {
     }
 
     #[test]
-    fn subnet_prefix_masks_v4_to_24_and_v6_to_48() {
+    fn subnet_prefix_masks_ipv4_to_24_and_ipv6_to_48() {
         let v4_a: IpAddr = "203.0.113.42".parse().unwrap();
         let v4_b: IpAddr = "203.0.113.199".parse().unwrap();
         let v4_other: IpAddr = "203.0.114.42".parse().unwrap();
