@@ -27,10 +27,11 @@ pub use hybrid_token::{
     RevocationSyncSource,
 };
 pub use memory::MemoryStore;
+pub use pin::{BcryptError, BcryptLimiter, DEFAULT_BCRYPT_PERMITS, shared_bcrypt_limiter};
 pub use postgres::PgStore;
 pub use telemetry::{
     AppClass, CoarseDeviceTelemetry, OsFamily, ScreenTier, bucket_app_class,
-    bucket_device_telemetry, bucket_os, bucket_screen,
+    bucket_device_telemetry, bucket_os, bucket_screen, subnet_prefix,
 };
 pub use token::new_token;
 pub use webauthn::{

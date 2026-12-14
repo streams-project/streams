@@ -1,17 +1,20 @@
 //! Hybrid short-lived signed access tokens and `ArcSwap`-backed edge revocation state.
 //!
+//! The HTTP server currently uses opaque sessions. These helpers require the caller to
+//! supply a trusted client IP for bound tokens and maintain the revocation snapshot.
+//!
 //! # Revocation & Multi-Instance Consistency Model
 //!
 //! 1. **Immediate local invalidation:** Logout, refresh-token reuse detection, password/email
-//!    changes, or profile/PIN limit changes immediately call [`RevocationCache::revoke_session`],
+//!    changes, or profile/PIN limit changes must immediately call [`RevocationCache::revoke_session`],
 //!    [`RevocationCache::bump_account_epoch`], or [`RevocationCache::bump_global_epoch`], atomically
 //!    swapping the local [`RevocationState`] snapshot for zero-latency rejection on this instance.
 //! 2. **Multi-instance consistency & fail-closed staleness:** Every signed token carries a monotonic
-//!    `permission_epoch` and `session_id`. Instances synchronize their local [`RevocationState`]
+//!    `permission_epoch` and `session_id`. Instances must synchronize their local [`RevocationState`]
 //!    from PostgreSQL via [`RevocationCache::refresh_from_store`] (driven by a periodic polling
 //!    interval and/or `LISTEN revocation_events` wakeups via [`RevocationCache::on_notify_signal`]).
 //!    If `now_ms - state.refreshed_at_ms > max_staleness_ms` (e.g. during a DB notification outage),
-//!    [`RevocationCache::check_access`] **fails closed** by returning [`AccessDecision::VerifyWithDb`]
+//!    [`RevocationCache::check_claims`] **fails closed** by returning [`AccessDecision::VerifyWithDb`]
 //!    rather than trusting a stale cache.
 //! 3. **Cold-start / process-restart bootstrap:** A newly started [`RevocationCache::new_unprimed`]
 //!    begins with `refreshed_at_ms = 0`, so every request routes to [`AccessDecision::VerifyWithDb`]
@@ -19,6 +22,7 @@
 //!    account/global permission epochs from the database.
 
 use std::collections::{HashMap, HashSet};
+use std::net::IpAddr;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use arc_swap::ArcSwap;
@@ -30,6 +34,8 @@ use serde::{Deserialize, Serialize};
 use server_domain::{AccountId, ProfileId, SessionId};
 use sha2::Sha256;
 use thiserror::Error;
+
+use crate::telemetry::subnet_prefix;
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -55,6 +61,9 @@ pub struct HybridClaims {
     pub issued_at_ms: u64,
     pub expires_at_ms: u64,
     pub key_id: String,
+    /// Optional privacy-preserving `/24` or `/48` subnet prefix binding (never a raw IP).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subnet_prefix: Option<String>,
 }
 
 impl HybridClaims {
@@ -76,7 +85,22 @@ impl HybridClaims {
             issued_at_ms,
             expires_at_ms: issued_at_ms.saturating_add(DEFAULT_ACCESS_TTL_MS),
             key_id: key_id.into(),
+            subnet_prefix: None,
         }
+    }
+
+    /// Bind these claims to an explicit `/24` or `/48` subnet prefix string.
+    #[must_use]
+    pub fn with_subnet_prefix(mut self, prefix: impl Into<String>) -> Self {
+        self.subnet_prefix = Some(prefix.into());
+        self
+    }
+
+    /// Bind these claims to the coarse `/24` or `/48` prefix of `client_ip` (never storing the raw IP).
+    #[must_use]
+    pub fn with_client_ip(mut self, client_ip: IpAddr) -> Self {
+        self.subnet_prefix = Some(subnet_prefix(client_ip));
+        self
     }
 }
 
@@ -95,6 +119,8 @@ pub enum HybridTokenError {
     NotYetValid,
     #[error("session or permission epoch revoked")]
     Revoked,
+    #[error("client subnet prefix mismatch")]
+    SubnetMismatch,
     #[error("signing key ring has no active key")]
     MissingActiveKey,
 }
@@ -154,13 +180,21 @@ impl KeyRing {
     /// Sign `claims` with the active key, returning a compact `ht1.<payload>.<mac>` token.
     ///
     /// # Errors
-    /// Returns [`HybridTokenError::MissingActiveKey`] if `active_key_id` is absent.
+    /// Returns [`HybridTokenError::MissingActiveKey`] if `active_key_id` is absent,
+    /// or [`HybridTokenError::Malformed`] for a noncanonical subnet binding.
     pub fn sign(&self, claims: &HybridClaims) -> Result<String, HybridTokenError> {
         let secret = self
             .keys
             .get(&self.active_key_id)
             .ok_or(HybridTokenError::MissingActiveKey)?;
 
+        if let Some(prefix) = &claims.subnet_prefix {
+            let (network, _) = prefix.split_once('/').ok_or(HybridTokenError::Malformed)?;
+            let ip = network.parse().map_err(|_| HybridTokenError::Malformed)?;
+            if subnet_prefix(ip) != *prefix {
+                return Err(HybridTokenError::Malformed);
+            }
+        }
         let mut stamped = claims.clone();
         if stamped.key_id != self.active_key_id {
             stamped.key_id = self.active_key_id.clone();
@@ -181,8 +215,16 @@ impl KeyRing {
     /// Verify signature and time bounds of `token` at `now_ms` without consulting revocation state.
     ///
     /// # Errors
-    /// Returns [`HybridTokenError`] on malformed syntax, unknown key, bad MAC, or expiry.
+    /// Returns [`HybridTokenError`] on malformed syntax, unknown key, bad MAC, expiry, or a binding that requires a client IP.
     pub fn verify(&self, token: &str, now_ms: u64) -> Result<HybridClaims, HybridTokenError> {
+        self.verify_with_ip(token, now_ms, None)
+    }
+
+    fn verify_signed_claims(
+        &self,
+        token: &str,
+        now_ms: u64,
+    ) -> Result<HybridClaims, HybridTokenError> {
         let rest = token
             .strip_prefix(TOKEN_PREFIX)
             .ok_or(HybridTokenError::Malformed)?;
@@ -220,6 +262,31 @@ impl KeyRing {
         }
         if now_ms >= claims.expires_at_ms {
             return Err(HybridTokenError::Expired);
+        }
+        Ok(claims)
+    }
+
+    /// Verify signature, time bounds, and optional soft subnet prefix binding against `client_ip`.
+    ///
+    /// Allows intra-`/24` (IPv4) or intra-`/48` (IPv6) IP churn while rejecting jumps to a
+    /// different subnet prefix when `claims.subnet_prefix` is `Some(...)`.
+    ///
+    /// # Errors
+    /// Returns [`HybridTokenError::SubnetMismatch`] if bound and `client_ip` falls outside the prefix.
+    pub fn verify_with_ip(
+        &self,
+        token: &str,
+        now_ms: u64,
+        client_ip: Option<IpAddr>,
+    ) -> Result<HybridClaims, HybridTokenError> {
+        let claims = self.verify_signed_claims(token, now_ms)?;
+        if let Some(ref bound) = claims.subnet_prefix {
+            let Some(ip) = client_ip else {
+                return Err(HybridTokenError::SubnetMismatch);
+            };
+            if subnet_prefix(ip) != *bound {
+                return Err(HybridTokenError::SubnetMismatch);
+            }
         }
         Ok(claims)
     }
@@ -307,28 +374,26 @@ impl RevocationCache {
         self.state.store(Arc::new(next));
     }
 
+    /// Local changes never advance the last successful full sync time.
     /// Immediately revoke a single session locally (logout, reuse detection, admin revoke).
-    pub fn revoke_session(&self, session_id: SessionId, now_ms: u64) {
+    pub fn revoke_session(&self, session_id: SessionId, _now_ms: u64) {
         self.update_state(|s| {
             s.revoked_sessions.insert(session_id);
-            s.refreshed_at_ms = s.refreshed_at_ms.max(now_ms);
         });
     }
 
     /// Immediately bump an account's monotonic minimum `permission_epoch` locally.
-    pub fn bump_account_epoch(&self, account_id: AccountId, new_min_epoch: u64, now_ms: u64) {
+    pub fn bump_account_epoch(&self, account_id: AccountId, new_min_epoch: u64, _now_ms: u64) {
         self.update_state(|s| {
             let entry = s.account_min_epoch.entry(account_id).or_insert(0);
             *entry = (*entry).max(new_min_epoch);
-            s.refreshed_at_ms = s.refreshed_at_ms.max(now_ms);
         });
     }
 
     /// Immediately bump the global minimum `permission_epoch` locally (e.g. emergency invalidation).
-    pub fn bump_global_epoch(&self, new_global_epoch: u64, now_ms: u64) {
+    pub fn bump_global_epoch(&self, new_global_epoch: u64, _now_ms: u64) {
         self.update_state(|s| {
             s.global_epoch = s.global_epoch.max(new_global_epoch);
-            s.refreshed_at_ms = s.refreshed_at_ms.max(now_ms);
         });
     }
 
@@ -417,6 +482,21 @@ impl RevocationCache {
         now_ms: u64,
     ) -> Result<AccessDecision, HybridTokenError> {
         let claims = ring.verify(token, now_ms)?;
+        self.check_claims(claims, now_ms)
+    }
+
+    /// Verify `token` with optional soft subnet prefix binding and check revocation state.
+    ///
+    /// # Errors
+    /// Returns [`HybridTokenError::SubnetMismatch`], [`HybridTokenError::Revoked`], or signature/expiry errors.
+    pub fn verify_and_check_with_ip(
+        &self,
+        ring: &KeyRing,
+        token: &str,
+        now_ms: u64,
+        client_ip: Option<IpAddr>,
+    ) -> Result<AccessDecision, HybridTokenError> {
+        let claims = ring.verify_with_ip(token, now_ms, client_ip)?;
         self.check_claims(claims, now_ms)
     }
 
@@ -516,7 +596,10 @@ mod tests {
 
         // Retiring k1 invalidates k1 tokens while k2 stays valid.
         assert!(ring.retire_key("k1"));
-        assert_eq!(ring.verify(&tok_k1, now + 1_000), Err(HybridTokenError::UnknownKey));
+        assert_eq!(
+            ring.verify(&tok_k1, now + 1_000),
+            Err(HybridTokenError::UnknownKey)
+        );
         assert!(ring.verify(&tok_k2, now + 1_000).is_ok());
 
         // Tampering fails MAC check.
@@ -551,11 +634,19 @@ mod tests {
             Ok(AccessDecision::VerifyWithDb(_))
         ));
 
+        // A single notification cannot prime the entire snapshot.
+        cache.revoke_session(SessionId::new(), now + 100);
+        cache.bump_global_epoch(1, now + 100);
+        assert_eq!(cache.snapshot().refreshed_at_ms, 0);
+
         // 2. Bootstrap from DB sync primes the cache.
         let source = MockSyncSource {
             state: Mutex::new(RevocationState::default()),
         };
-        cache.bootstrap_from_store(&source, now + 100).await.unwrap();
+        cache
+            .bootstrap_from_store(&source, now + 100)
+            .await
+            .unwrap();
         assert!(matches!(
             cache.verify_and_check(&ring, &token, now + 5_000),
             Ok(AccessDecision::Verified(_))
@@ -589,7 +680,7 @@ mod tests {
         let newer_token = ring.sign(&newer_claims).unwrap();
         assert!(matches!(
             cache.verify_and_check(&ring, &newer_token, now + 35_200),
-            Ok(AccessDecision::Verified(_))
+            Ok(AccessDecision::VerifyWithDb(_))
         ));
         cache.revoke_session(sid, now + 35_300);
         assert_eq!(
@@ -629,11 +720,92 @@ mod tests {
             tokio::time::sleep(Duration::from_micros(500)).await;
         }
         let sim_per_op_ns = start_sim.elapsed().as_nanos() / u128::from(sim_ops);
-        println!("measured_in_memory_ns_per_op={mem_per_op_ns} simulated_db_ns_per_op={sim_per_op_ns}");
+        println!(
+            "measured_in_memory_ns_per_op={mem_per_op_ns} simulated_db_ns_per_op={sim_per_op_ns}"
+        );
 
         assert!(
             mem_per_op_ns < sim_per_op_ns,
             "measured in-memory ({mem_per_op_ns}ns/op) expected faster than simulated DB ({sim_per_op_ns}ns/op)"
+        );
+    }
+
+    #[test]
+    fn soft_subnet_binding_allows_intra_prefix_churn_and_blocks_jumps() {
+        let ring = test_ring();
+        let now = 1_700_000_000_000_u64;
+        let cache = RevocationCache::with_initial_state(
+            RevocationState {
+                refreshed_at_ms: now,
+                ..RevocationState::default()
+            },
+            DEFAULT_MAX_STALENESS_MS,
+        );
+
+        let raw = HybridClaims::new(SessionId::new(), AccountId::new(), None, 1, now, "k1")
+            .with_subnet_prefix("198.51.100.12/24");
+        assert_eq!(ring.sign(&raw), Err(HybridTokenError::Malformed));
+
+        // IPv4 /24 binding
+        let v4_claims = HybridClaims::new(SessionId::new(), AccountId::new(), None, 1, now, "k1")
+            .with_client_ip("198.51.100.12".parse().unwrap());
+        assert_eq!(v4_claims.subnet_prefix.as_deref(), Some("198.51.100.0/24"));
+        let v4_tok = ring.sign(&v4_claims).unwrap();
+        assert_eq!(
+            ring.verify(&v4_tok, now),
+            Err(HybridTokenError::SubnetMismatch)
+        );
+        assert_eq!(
+            cache.verify_and_check(&ring, &v4_tok, now),
+            Err(HybridTokenError::SubnetMismatch)
+        );
+
+        assert!(matches!(
+            cache.verify_and_check_with_ip(
+                &ring,
+                &v4_tok,
+                now + 500,
+                Some("198.51.100.250".parse().unwrap()),
+            ),
+            Ok(AccessDecision::Verified(_))
+        ));
+        assert_eq!(
+            cache.verify_and_check_with_ip(
+                &ring,
+                &v4_tok,
+                now + 500,
+                Some("198.51.101.12".parse().unwrap()),
+            ),
+            Err(HybridTokenError::SubnetMismatch)
+        );
+        assert_eq!(
+            cache.verify_and_check_with_ip(&ring, &v4_tok, now + 500, None),
+            Err(HybridTokenError::SubnetMismatch)
+        );
+
+        // IPv6 /48 binding
+        let v6_claims = HybridClaims::new(SessionId::new(), AccountId::new(), None, 1, now, "k1")
+            .with_client_ip("2001:db8:42:1::10".parse().unwrap());
+        assert_eq!(v6_claims.subnet_prefix.as_deref(), Some("2001:db8:42::/48"));
+        let v6_tok = ring.sign(&v6_claims).unwrap();
+
+        assert!(matches!(
+            cache.verify_and_check_with_ip(
+                &ring,
+                &v6_tok,
+                now + 500,
+                Some("2001:db8:42:beef::99".parse().unwrap()),
+            ),
+            Ok(AccessDecision::Verified(_))
+        ));
+        assert_eq!(
+            cache.verify_and_check_with_ip(
+                &ring,
+                &v6_tok,
+                now + 500,
+                Some("2001:db8:99:1::10".parse().unwrap()),
+            ),
+            Err(HybridTokenError::SubnetMismatch)
         );
     }
 }

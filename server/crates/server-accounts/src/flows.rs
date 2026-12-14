@@ -91,6 +91,7 @@ impl From<AuthError> for DoorError {
     fn from(error: AuthError) -> Self {
         match error {
             AuthError::Unavailable => Self::Unavailable { retry_after_s: 5 },
+            AuthError::TooBusy => Self::Unavailable { retry_after_s: 2 },
             AuthError::WeakPassword => Self::BadValue("password"),
             _ => Self::Refused("sign_in"),
         }
@@ -140,6 +141,7 @@ impl Door {
         self.meter_sign_in(email, address)?;
         match self.auth()?.send_code(email.trim()).await {
             Err(AuthError::Unavailable) => Err(DoorError::Unavailable { retry_after_s: 5 }),
+            Err(AuthError::TooBusy) => Err(DoorError::Unavailable { retry_after_s: 2 }),
             _ => Ok(self.limits().code_valid_s),
         }
     }
@@ -261,6 +263,7 @@ impl Door {
         self.meter_sign_in(email, address)?;
         match self.auth()?.send_recovery(email.trim()).await {
             Err(AuthError::Unavailable) => Err(DoorError::Unavailable { retry_after_s: 5 }),
+            Err(AuthError::TooBusy) => Err(DoorError::Unavailable { retry_after_s: 2 }),
             _ => Ok(()),
         }
     }

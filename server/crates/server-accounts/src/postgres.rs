@@ -484,7 +484,8 @@ impl AccountStore for PgStore {
                 .map_err(fail)?
                 .map(to_ms),
         };
-        let (outcome, next) = pin::decide(&current, check, crate::pin::verify_pin);
+        let verified = crate::pin::verify_attempt(&current, check).await?;
+        let (outcome, next) = pin::decide(&current, check, |_, _| verified);
         if let Some(next) = next {
             sqlx::query(
                 "update profile_pins set failed_attempts = $2, lock_count = $3, locked_until = $4 \

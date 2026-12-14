@@ -17,7 +17,7 @@ use server_domain::store::{AccountStore, DeviceCard};
 use server_domain::token::{TokenHash, hash_token};
 
 use crate::auth::AuthService;
-use crate::pin::hash_pin;
+use crate::pin::{hash_pin_async, shared_bcrypt_limiter};
 use crate::token::new_token;
 
 /// How a step up was made.
@@ -672,7 +672,10 @@ impl Door {
                 if !pin_shape_ok(pin, &self.limits) {
                     return Err(DoorError::BadValue("pin"));
                 }
-                self.store.set_pin(profile, Some(hash_pin(pin))).await?;
+                let hashed = hash_pin_async(shared_bcrypt_limiter(), pin)
+                    .await
+                    .map_err(|_| DoorError::Unavailable { retry_after_s: 2 })?;
+                self.store.set_pin(profile, Some(hashed)).await?;
                 "pin_set"
             }
             None => {

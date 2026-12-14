@@ -23,6 +23,9 @@ pub enum AuthError {
     /// It did not answer. A 503 here, never a sign out.
     #[error("the auth service did not answer")]
     Unavailable,
+    /// Password hashing / verification concurrency cap reached.
+    #[error("too busy")]
+    TooBusy,
     /// The password, code or address was refused.
     #[error("refused")]
     Refused,

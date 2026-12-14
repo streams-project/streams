@@ -117,3 +117,29 @@ async fn s51_the_prune_keeps_the_retention_it_is_given() {
     };
     conformance::s51_the_prune_keeps_the_retention_it_is_given(&both).await;
 }
+
+#[tokio::test]
+async fn changing_a_pin_during_verification_invalidates_the_result() {
+    use server_accounts::shared_bcrypt_limiter;
+    use server_domain::StoreError;
+    use server_domain::pin::PinCheck;
+
+    let (store, one, _) = both().await;
+    let id = store.profiles_of(one).await.unwrap()[0].id;
+    let limiter = shared_bcrypt_limiter();
+    let old = limiter.hash("1234", 4).await.unwrap();
+    let new = limiter.hash("4567", 4).await.unwrap();
+    store.set_pin(id, Some(old)).await.unwrap();
+    let check = PinCheck {
+        pin: Some("1234"),
+        now_ms: 1,
+    };
+    // Poll the check first so it releases the row mutex to run bcrypt before replacement.
+    let (attempt, replacement) = tokio::join!(
+        biased;
+        store.pin_attempt(id, check),
+        store.set_pin(id, Some(new)),
+    );
+    replacement.unwrap();
+    assert_eq!(attempt, Err(StoreError::Unavailable));
+}

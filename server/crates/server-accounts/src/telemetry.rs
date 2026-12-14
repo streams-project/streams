@@ -3,6 +3,8 @@
 //! Collapses raw `User-Agent` strings and exact `WxH` screen dimensions into coarse OS family,
 //! application class, and resolution tier labels so fingerprinting strings are never persisted.
 
+use std::net::IpAddr;
+
 use serde::{Deserialize, Serialize};
 
 /// Coarse operating-system family derived from a `User-Agent` string.
@@ -136,8 +138,7 @@ pub fn bucket_os(user_agent: Option<&str>) -> OsFamily {
         OsFamily::Android
     } else if lower.contains("windows") || lower.contains("win64") || lower.contains("win32") {
         OsFamily::Windows
-    } else if lower.contains("mac os x") || lower.contains("macintosh") || lower.contains("macos")
-    {
+    } else if lower.contains("mac os x") || lower.contains("macintosh") || lower.contains("macos") {
         OsFamily::Macos
     } else if lower.contains("linux") || lower.contains("x11") {
         OsFamily::Linux
@@ -220,6 +221,28 @@ pub fn bucket_screen(screen: Option<&str>) -> ScreenTier {
     }
 }
 
+/// Derive a privacy-preserving soft subnet prefix (`/24` for IPv4, `/48` for IPv6) without
+/// ever storing the raw client IP address.
+///
+/// IPv4-mapped IPv6 addresses (`::ffff:a.b.c.d`) normalize to the underlying IPv4 `/24` prefix.
+#[must_use]
+pub fn subnet_prefix(ip: IpAddr) -> String {
+    match ip {
+        IpAddr::V4(v4) => {
+            let [a, b, c, _] = v4.octets();
+            format!("{a}.{b}.{c}.0/24")
+        }
+        IpAddr::V6(v6) => {
+            if let Some(mapped) = v6.to_ipv4_mapped() {
+                let [a, b, c, _] = mapped.octets();
+                return format!("{a}.{b}.{c}.0/24");
+            }
+            let segs = v6.segments();
+            format!("{:x}:{:x}:{:x}::/48", segs[0], segs[1], segs[2])
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -227,7 +250,9 @@ mod tests {
     #[test]
     fn buckets_user_agents_without_retaining_fingerprints() {
         let mac_browser = bucket_device_telemetry(
-            Some("Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5_1) AppleWebKit/605.1.15 Safari/605.1.15"),
+            Some(
+                "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5_1) AppleWebKit/605.1.15 Safari/605.1.15",
+            ),
             Some("2560x1440"),
         );
         assert_eq!(mac_browser.os_family, OsFamily::Macos);
@@ -243,11 +268,15 @@ mod tests {
         assert_eq!(tv.app_class, AppClass::TvApp);
         assert_eq!(tv.screen_tier, ScreenTier::FourK);
 
-        let mobile = bucket_device_telemetry(Some("Streams-iOS/1.0 CFNetwork/1494"), Some("390x844"));
+        let mobile =
+            bucket_device_telemetry(Some("Streams-iOS/1.0 CFNetwork/1494"), Some("390x844"));
         assert_eq!(mobile.os_family, OsFamily::Ios);
         assert_eq!(mobile.screen_tier, ScreenTier::Sd);
 
-        let hd = bucket_device_telemetry(Some("Mozilla/5.0 (X11; Linux x86_64) Firefox/128.0"), Some("1366x768"));
+        let hd = bucket_device_telemetry(
+            Some("Mozilla/5.0 (X11; Linux x86_64) Firefox/128.0"),
+            Some("1366x768"),
+        );
         assert_eq!(hd.os_family, OsFamily::Linux);
         assert_eq!(hd.app_class, AppClass::WebBrowser);
         assert_eq!(hd.screen_tier, ScreenTier::Hd);
@@ -256,5 +285,25 @@ mod tests {
         assert_eq!(unknown.os_family, OsFamily::Other);
         assert_eq!(unknown.app_class, AppClass::Other);
         assert_eq!(unknown.screen_tier, ScreenTier::Unknown);
+    }
+
+    #[test]
+    fn subnet_prefix_masks_v4_to_24_and_v6_to_48() {
+        let v4_a: IpAddr = "203.0.113.42".parse().unwrap();
+        let v4_b: IpAddr = "203.0.113.199".parse().unwrap();
+        let v4_other: IpAddr = "203.0.114.42".parse().unwrap();
+        assert_eq!(subnet_prefix(v4_a), "203.0.113.0/24");
+        assert_eq!(subnet_prefix(v4_a), subnet_prefix(v4_b));
+        assert_ne!(subnet_prefix(v4_a), subnet_prefix(v4_other));
+
+        let mapped: IpAddr = "::ffff:203.0.113.77".parse().unwrap();
+        assert_eq!(subnet_prefix(mapped), "203.0.113.0/24");
+
+        let v6_a: IpAddr = "2001:0db8:00ab:0001::1".parse().unwrap();
+        let v6_b: IpAddr = "2001:db8:ab:ffff::99".parse().unwrap();
+        let v6_other: IpAddr = "2001:db8:ac:0001::1".parse().unwrap();
+        assert_eq!(subnet_prefix(v6_a), "2001:db8:ab::/48");
+        assert_eq!(subnet_prefix(v6_a), subnet_prefix(v6_b));
+        assert_ne!(subnet_prefix(v6_a), subnet_prefix(v6_other));
     }
 }

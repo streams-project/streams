@@ -371,15 +371,26 @@ impl AccountStore for MemoryStore {
         profile: ProfileId,
         check: PinCheck<'_>,
     ) -> StoreResult<PinOutcome> {
-        let mut rows = self.guard()?;
-        let Some(row) = rows.pins.get(&profile).cloned() else {
-            return Ok(PinOutcome::Pass);
+        let row = {
+            let rows = self.guard()?;
+            let Some(row) = rows.pins.get(&profile).cloned() else {
+                return Ok(PinOutcome::Pass);
+            };
+            row
         };
+        let verified = crate::pin::verify_attempt(&row, check).await?;
+        let mut rows = self.guard()?;
+        // A concurrent PIN change invalidates both successful and failed checks.
+        // Apply counters against the latest row, leaving lockouts to pin::decide.
+        let latest = rows.pins.get(&profile).ok_or(StoreError::Unavailable)?;
+        if latest.hash != row.hash {
+            return Err(StoreError::Unavailable);
+        }
         let at = self.clock.now_ms();
-        let (outcome, next) = pin::decide(&row, check, crate::pin::verify_pin);
+        let (outcome, next) = pin::decide(latest, check, |_, _| verified);
         if let Some(next) = next {
             let locked =
-                next.locked_until_ms != row.locked_until_ms && next.locked_until_ms.is_some();
+                next.locked_until_ms != latest.locked_until_ms && next.locked_until_ms.is_some();
             rows.pins.insert(profile, next);
             if locked {
                 let owner = rows.profiles.get(&profile).map(|row| row.account);

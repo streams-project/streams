@@ -15,6 +15,7 @@ use server_domain::AccountId;
 use crate::auth::{AuthError, AuthService, Identity, PASSWORD_MAX_BYTES};
 use crate::mail::render::{Brand, Kind, Request, render};
 use crate::mail::{Letter, MailSender};
+use crate::pin::{BcryptError, BcryptLimiter, shared_bcrypt_limiter};
 
 /// Digits in a code.
 pub const CODE_DIGITS: u32 = 8;
@@ -113,13 +114,28 @@ impl CodePost for MailPost {
 pub struct BuiltInAuth {
     pool: PgPool,
     post: Arc<dyn CodePost>,
+    bcrypt: BcryptLimiter,
 }
 
 impl BuiltInAuth {
-    /// Sign in on this database, sending codes through `post`.
+    /// Sign in on this database, sending codes through `post` with the process-wide bcrypt budget.
     #[must_use]
     pub fn new(pool: PgPool, post: Arc<dyn CodePost>) -> Self {
-        Self { pool, post }
+        Self {
+            pool,
+            post,
+            bcrypt: shared_bcrypt_limiter().clone(),
+        }
+    }
+
+    /// Sign in on this database with an independent bcrypt permit limit.
+    #[must_use]
+    pub fn with_bcrypt_permits(pool: PgPool, post: Arc<dyn CodePost>, permits: usize) -> Self {
+        Self {
+            pool,
+            post,
+            bcrypt: BcryptLimiter::new(permits),
+        }
     }
 
     async fn issue(&self, email: &str, purpose: &str) -> Result<(), AuthError> {
@@ -245,20 +261,25 @@ fn strong_enough(password: &str) -> Result<(), AuthError> {
     Ok(())
 }
 
-async fn hash(password: &str) -> Result<String, AuthError> {
-    let password = password.to_owned();
-    tokio::task::spawn_blocking(move || bcrypt::hash(password, bcrypt::DEFAULT_COST))
-        .await
-        .map_err(|_| AuthError::Unavailable)?
-        .map_err(|_| AuthError::Unavailable)
+fn map_bcrypt_error(err: BcryptError) -> AuthError {
+    match err {
+        BcryptError::TooBusy => AuthError::TooBusy,
+        BcryptError::Failed => AuthError::Unavailable,
+    }
 }
 
-async fn verify(password: &str, hash: &str) -> bool {
-    let password = password.to_owned();
-    let hash = hash.to_owned();
-    tokio::task::spawn_blocking(move || bcrypt::verify(password, &hash).unwrap_or(false))
+async fn hash(limiter: &BcryptLimiter, password: &str) -> Result<String, AuthError> {
+    limiter
+        .hash(password, bcrypt::DEFAULT_COST)
         .await
-        .unwrap_or(false)
+        .map_err(map_bcrypt_error)
+}
+
+async fn verify(limiter: &BcryptLimiter, password: &str, hash: &str) -> Result<bool, AuthError> {
+    limiter
+        .verify(password, hash)
+        .await
+        .map_err(map_bcrypt_error)
 }
 
 #[async_trait]
@@ -266,7 +287,7 @@ impl AuthService for BuiltInAuth {
     async fn sign_up(&self, email: &str, password: &str) -> Result<Identity, AuthError> {
         strong_enough(password)?;
         let email = address(email);
-        let hashed = hash(password).await?;
+        let hashed = hash(&self.bcrypt, password).await?;
         let row = sqlx::query(
             "insert into auth.users (id, email, encrypted_password) values ($1, $2, $3) \
              on conflict do nothing returning id, email, phone",
@@ -282,10 +303,10 @@ impl AuthService for BuiltInAuth {
 
     async fn check_password(&self, email: &str, password: &str) -> Result<Identity, AuthError> {
         let Some((identity, Some(stored))) = self.by_email(&address(email)).await? else {
-            let _ = verify(password, DECOY_HASH).await;
+            let _ = verify(&self.bcrypt, password, DECOY_HASH).await?;
             return Err(AuthError::Refused);
         };
-        if verify(password, &stored).await {
+        if verify(&self.bcrypt, password, &stored).await? {
             Ok(identity)
         } else {
             Err(AuthError::Refused)
@@ -355,7 +376,7 @@ impl AuthService for BuiltInAuth {
 
     async fn set_password(&self, account: AccountId, password: &str) -> Result<(), AuthError> {
         strong_enough(password)?;
-        let hashed = hash(password).await?;
+        let hashed = hash(&self.bcrypt, password).await?;
         sqlx::query("update auth.users set encrypted_password = $1 where id = $2")
             .bind(hashed)
             .bind(account.0)
