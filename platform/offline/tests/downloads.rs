@@ -1,7 +1,9 @@
 use contract::{EpisodeRef, TitleKey, TitleKind};
+#[cfg(feature = "chunk-integrity")]
+use offline::downloads::ChunkEnvelope;
 use offline::downloads::{
-    DownloadError, DownloadRequest, DownloadState, DownloadStore, DownloadSubtitleTrack,
-    RightsPolicy, SubtitleFormat,
+    DownloadError, DownloadRequest, DownloadSnapshotError, DownloadState, DownloadStore,
+    DownloadSubtitleTrack, MAX_DOWNLOAD_SNAPSHOT_BYTES, RightsPolicy, SubtitleFormat,
 };
 
 fn movie(id: u32) -> TitleKey {
@@ -225,4 +227,261 @@ fn purge_expired_sweeps_expired_jobs_and_releases_budget() {
         SubtitleFormat::from_path("sub.SRT"),
         Some(SubtitleFormat::Srt)
     );
+}
+
+fn allowed() -> RightsPolicy {
+    RightsPolicy {
+        downloadable: true,
+        expires_at_ms: None,
+    }
+}
+
+#[test]
+fn snapshot_pauses_interrupted_transfers_and_reconciles_completed_files() {
+    let mut source = DownloadStore::new(10_000);
+    for id in ["active", "completed", "missing"] {
+        source
+            .enqueue(sample_req(id, 1_000, allowed()), 10)
+            .unwrap();
+        source.start(id, 11).unwrap();
+        source.advance_subtitle_chunk(id, 0, 200, 12).unwrap();
+        if id == "active" {
+            source.advance_chunk(id, 250, 13).unwrap();
+        } else {
+            source.advance_chunk(id, 1_000, 13).unwrap();
+            source.advance_subtitle_chunk(id, 1, 300, 14).unwrap();
+            source.complete(id, 15).unwrap();
+        }
+    }
+    let bytes = source.snapshot("profile-a").unwrap();
+    let mut restored = DownloadStore::new(9_000);
+    let mut reconciled = Vec::new();
+    let cleanup = restored
+        .restore_snapshot("profile-a", &bytes, 20, |job| {
+            reconciled.push(job.id.clone());
+            job.id != "missing"
+        })
+        .unwrap();
+    assert_eq!(cleanup, ["missing"]);
+    assert_eq!(reconciled, ["active", "completed", "missing"]);
+    assert_eq!(restored.max_bytes(), 9_000);
+    assert_eq!(restored.used_bytes(), 4_500);
+    let active = restored.get("active").unwrap();
+    assert_eq!(active.state, DownloadState::Paused);
+    assert_eq!(active.downloaded_bytes, 250);
+    assert_eq!(active.subtitles[0].downloaded_bytes, 200);
+    assert!(restored.advance_chunk("active", 750, 21).is_err());
+    restored.resume("active", 21).unwrap();
+    assert_eq!(
+        restored
+            .advance_chunk("active", 750, 22)
+            .unwrap()
+            .downloaded_bytes,
+        1_000
+    );
+    assert_eq!(
+        restored.get("completed").unwrap(),
+        source.get("completed").unwrap()
+    );
+    let missing = restored.get("missing").unwrap();
+    assert_eq!(missing.state, DownloadState::Paused);
+    assert_eq!(missing.downloaded_total_bytes(), 0);
+    assert_eq!(missing.completed_at_ms, None);
+}
+
+#[test]
+fn restore_checks_expiry_and_current_quota_before_reconciling_files() {
+    let mut source = DownloadStore::new(10_000);
+    source
+        .enqueue(
+            sample_req(
+                "expiring",
+                1_000,
+                RightsPolicy {
+                    expires_at_ms: Some(100),
+                    ..allowed()
+                },
+            ),
+            10,
+        )
+        .unwrap();
+    source
+        .enqueue(sample_req("live", 1_000, allowed()), 10)
+        .unwrap();
+    source
+        .enqueue(sample_req("cancelled", 1_000, allowed()), 10)
+        .unwrap();
+    source.cancel("cancelled", 11).unwrap();
+    let bytes = source.snapshot("profile-a").unwrap();
+    let mut restored = DownloadStore::new(1_500);
+    restored
+        .enqueue(sample_req("current", 100, allowed()), 10)
+        .unwrap();
+    assert_eq!(
+        restored.restore_snapshot("profile-a", &bytes, 99, |_| panic!("over quota")),
+        Err(DownloadSnapshotError::QuotaExceeded)
+    );
+    assert_eq!(restored.jobs().count(), 1);
+    assert!(restored.get("current").is_some());
+
+    let cleanup = restored
+        .restore_snapshot("profile-a", &bytes, 100, |job| {
+            assert_eq!(job.id, "live");
+            true
+        })
+        .unwrap();
+    assert_eq!(cleanup, ["cancelled", "expiring"]);
+    assert_eq!(
+        restored.get("expiring").unwrap().state,
+        DownloadState::Expired
+    );
+    assert_eq!(restored.used_bytes(), 1_500);
+    assert!(restored.get("current").is_none());
+
+    // A crash during cleanup can leave files for entries that were already terminal on disk.
+    let bytes = restored.snapshot("profile-a").unwrap();
+    assert_eq!(
+        restored
+            .restore_snapshot("profile-a", &bytes, 101, |_| true)
+            .unwrap(),
+        cleanup
+    );
+}
+
+#[test]
+fn restore_refuses_wrong_profile_version_and_invalid_jobs_without_replacement() {
+    let mut store = DownloadStore::new(5_000);
+    store
+        .enqueue(sample_req("live", 1_000, allowed()), 10)
+        .unwrap();
+    let bytes = store.snapshot("profile-a").unwrap();
+    assert_eq!(
+        store.restore_snapshot("profile-b", &bytes, 11, |_| panic!("different profile")),
+        Err(DownloadSnapshotError::ProfileMismatch)
+    );
+    assert_eq!(
+        store.restore_snapshot(
+            "profile-a",
+            br#"{"version":2,"new_format":true}"#,
+            11,
+            |_| { panic!("unsupported version") }
+        ),
+        Err(DownloadSnapshotError::UnsupportedVersion(2))
+    );
+    assert_eq!(
+        store.restore_snapshot(
+            "profile-a",
+            &vec![b' '; MAX_DOWNLOAD_SNAPSHOT_BYTES + 1],
+            11,
+            |_| panic!("oversized bytes"),
+        ),
+        Err(DownloadSnapshotError::TooLarge)
+    );
+
+    let snapshot: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let mut tampered = snapshot.clone();
+    tampered["jobs"][0]["rights"]["downloadable"] = false.into();
+    let mut incomplete = snapshot.clone();
+    incomplete["jobs"][0]["state"] = "completed".into();
+    incomplete["jobs"][0]["completed_at_ms"] = 11.into();
+    let mut chunk_index = snapshot.clone();
+    chunk_index["jobs"][0]["next_chunk_index"] = 1.into();
+    let mut sidecar_overflow = snapshot.clone();
+    sidecar_overflow["jobs"][0]["subtitles"][1]["downloaded_bytes"] = 301.into();
+    let mut reservation_overflow = snapshot.clone();
+    reservation_overflow["jobs"][0]["total_bytes"] = u64::MAX.into();
+    for invalid in [
+        tampered,
+        incomplete,
+        chunk_index,
+        sidecar_overflow,
+        reservation_overflow,
+    ] {
+        assert_eq!(
+            store.restore_snapshot(
+                "profile-a",
+                &serde_json::to_vec(&invalid).unwrap(),
+                11,
+                |_| panic!("invalid job"),
+            ),
+            Err(DownloadSnapshotError::InvalidJob)
+        );
+    }
+    let mut duplicate = snapshot.clone();
+    duplicate["jobs"]
+        .as_array_mut()
+        .unwrap()
+        .push(snapshot["jobs"][0].clone());
+    assert_eq!(
+        store.restore_snapshot(
+            "profile-a",
+            &serde_json::to_vec(&duplicate).unwrap(),
+            11,
+            |_| panic!("duplicate job"),
+        ),
+        Err(DownloadSnapshotError::DuplicateJob)
+    );
+    assert_eq!(store.snapshot("profile-a").unwrap(), bytes);
+}
+
+#[test]
+fn enqueue_rejects_reservation_overflow_at_maximum_quota() {
+    let mut store = DownloadStore::new(u64::MAX);
+    assert_eq!(
+        store.enqueue(sample_req("overflow", u64::MAX, allowed()), 10),
+        Err(DownloadError::InvalidTotalBytes)
+    );
+    let mut full = sample_req("full", u64::MAX, allowed());
+    full.subtitles.clear();
+    store.enqueue(full, 11).unwrap();
+    assert_eq!(
+        store.enqueue(sample_req("more", 1_000, allowed()), 12),
+        Err(DownloadError::BudgetExceeded {
+            needed: 1_500,
+            available: 0,
+        })
+    );
+}
+
+#[cfg(feature = "chunk-integrity")]
+#[test]
+fn authenticated_chunks_resume_from_the_durable_checkpoint() {
+    let key = [7; 32];
+    let mut request = sample_req("verified", 4, allowed());
+    request.subtitles.clear();
+    let mut store = DownloadStore::new(10);
+    store.enqueue(request, 1).unwrap();
+    let first = ChunkEnvelope::seal("verified", &key, 0, 0, [1; 16], b"ab").unwrap();
+    let next = ChunkEnvelope::seal("verified", &key, 1, 2, [2; 16], b"cd").unwrap();
+    store
+        .verify_and_advance_chunk("verified", &first, &key, b"ab", 2)
+        .unwrap();
+    let bytes = store.snapshot("profile-a").unwrap();
+
+    let mut restored = DownloadStore::new(10);
+    restored
+        .restore_snapshot("profile-a", &bytes, 3, |job| {
+            assert_eq!(job.downloaded_bytes, 2);
+            assert_eq!(job.next_chunk_index, 1);
+            true
+        })
+        .unwrap();
+    restored.resume("verified", 4).unwrap();
+    assert_eq!(
+        restored.verify_and_advance_chunk("verified", &first, &key, b"ab", 5),
+        Err(DownloadError::IntegrityFailure)
+    );
+    restored
+        .verify_and_advance_chunk("verified", &next, &key, b"cd", 6)
+        .unwrap();
+    restored.complete("verified", 7).unwrap();
+
+    restored
+        .restore_snapshot("profile-a", &bytes, 8, |_| false)
+        .unwrap();
+    assert_eq!(restored.get("verified").unwrap().next_chunk_index, 0);
+    restored.resume("verified", 9).unwrap();
+    restored
+        .verify_and_advance_chunk("verified", &first, &key, b"ab", 10)
+        .unwrap();
 }

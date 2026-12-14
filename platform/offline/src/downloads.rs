@@ -10,6 +10,9 @@ use alloc::vec::Vec;
 use contract::{EpisodeRef, TitleKey};
 use serde::{Deserialize, Serialize};
 
+mod snapshot;
+pub use snapshot::{DownloadSnapshotError, MAX_DOWNLOAD_SNAPSHOT_BYTES};
+
 /// Permissible media rights attached to a downloadable asset.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RightsPolicy {
@@ -178,22 +181,23 @@ impl DownloadJob {
         if !self.state.holds_storage() {
             return 0;
         }
-        let sub_total: u64 = self.subtitles.iter().map(|s| s.total_bytes).sum();
-        self.total_bytes.saturating_add(sub_total)
+        checked_total_bytes(self.total_bytes, &self.subtitles).unwrap_or(u64::MAX)
     }
 
     /// Total bytes downloaded so far across media and sidecar subtitles.
     #[must_use]
     pub fn downloaded_total_bytes(&self) -> u64 {
-        let sub_done: u64 = self.subtitles.iter().map(|s| s.downloaded_bytes).sum();
-        self.downloaded_bytes.saturating_add(sub_done)
+        self.subtitles
+            .iter()
+            .fold(self.downloaded_bytes, |total, track| {
+                total.saturating_add(track.downloaded_bytes)
+            })
     }
 
     /// Whole percentage (`0..=100`) of media + subtitles downloaded.
     #[must_use]
     pub fn progress_percent(&self) -> u8 {
-        let sub_total: u64 = self.subtitles.iter().map(|s| s.total_bytes).sum();
-        let denom = self.total_bytes.saturating_add(sub_total);
+        let denom = checked_total_bytes(self.total_bytes, &self.subtitles).unwrap_or(u64::MAX);
         if denom == 0 {
             return 0;
         }
@@ -219,6 +223,12 @@ impl DownloadJob {
                 .iter()
                 .all(DownloadSubtitleTrack::is_complete)
     }
+}
+
+fn checked_total_bytes(media: u64, subtitles: &[DownloadSubtitleTrack]) -> Option<u64> {
+    subtitles
+        .iter()
+        .try_fold(media, |total, track| total.checked_add(track.total_bytes))
 }
 
 /// Deterministic in-memory offline download store enforcing rights and storage budgets.
@@ -302,11 +312,8 @@ impl DownloadStore {
             return Err(DownloadError::DuplicateJob);
         }
 
-        let sub_total = req
-            .subtitles
-            .iter()
-            .fold(0u64, |acc, s| acc.saturating_add(s.total_bytes));
-        let needed = req.total_bytes.saturating_add(sub_total);
+        let needed = checked_total_bytes(req.total_bytes, &req.subtitles)
+            .ok_or(DownloadError::InvalidTotalBytes)?;
 
         if needed > self.max_bytes {
             return Err(DownloadError::BudgetExceeded {
@@ -315,7 +322,7 @@ impl DownloadStore {
             });
         }
 
-        if self.used_bytes().saturating_add(needed) > self.max_bytes {
+        if needed > self.available_bytes() {
             if self.evict_completed_on_pressure {
                 self.evict_completed_for(needed);
             }
