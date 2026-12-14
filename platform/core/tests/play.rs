@@ -767,3 +767,41 @@ fn an_expired_attempt_is_skipped_at_start_and_again_at_failover() {
     );
     assert!(player_ops(&out).contains(&open(2, 0, SECOND)));
 }
+
+#[test]
+fn expired_initial_and_late_sources_wait_for_an_available_alternative() {
+    let mut core = Core::open_json(CONFIG).unwrap();
+    step(&mut core, 0, &json!([]));
+    let out = step(
+        &mut core,
+        1,
+        &action("a1", json!({"action": "play", "title": "movie:7"})),
+    );
+    let play = effect_id(&out, "/v1/play");
+    let mut expired_initial = attempt("old", FIRST, "g1");
+    expired_initial["expires_at_ms"] = json!(1_793_836_800_002_u64);
+    let initial = json!({
+        "play_id": "p1", "attempts": [expired_initial],
+        "start_at_ms": 0, "dropped": 0, "more": true,
+    });
+    let out = step(
+        &mut core,
+        2,
+        &json!([
+            {"id": play, "type": "http_done", "status": 200, "body": initial.to_string()}
+        ]),
+    );
+    assert!(player_ops(&out).is_empty());
+    let more = effect_id(&out, "/v1/play/p1/more");
+    let mut expired_late = attempt("old-late", "https://late.example/a", "g2");
+    expired_late["expires_at_ms"] = json!(1_793_836_800_003_u64);
+    let late = json!({"attempts":[expired_late, attempt("open", SECOND, "g3")], "more":false});
+    let out = step(
+        &mut core,
+        3,
+        &json!([
+            {"id": more, "type": "http_done", "status": 200, "body": late.to_string()}
+        ]),
+    );
+    assert_eq!(player_ops(&out), [open(1, 0, SECOND)]);
+}

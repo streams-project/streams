@@ -415,32 +415,6 @@ fn parse_month(word: &str) -> Option<u32> {
     }
 }
 
-fn is_leap_year(year: i64) -> bool {
-    (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)
-}
-
-fn days_in_month(year: i64, month: u32) -> u32 {
-    match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 if is_leap_year(year) => 29,
-        2 => 28,
-        _ => 0,
-    }
-}
-
-/// Convert a proleptic Gregorian `(year, month, day)` date to days since `1970-01-01`.
-fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
-    let y = year - i64::from(month <= 2);
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = y - era * 400;
-    let m = i64::from(month);
-    let d = i64::from(day);
-    let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
-}
-
 fn parse_hms(hms: &str) -> Option<(u32, u32, u32)> {
     let mut parts = hms.split(':');
     let h: u32 = parts.next()?.parse().ok()?;
@@ -450,24 +424,6 @@ fn parse_hms(hms: &str) -> Option<(u32, u32, u32)> {
         return None;
     }
     Some((h, m, s))
-}
-
-pub(crate) fn to_unix_timestamp(
-    year: i64,
-    month: u32,
-    day: u32,
-    hms: (u32, u32, u32),
-) -> Option<i64> {
-    if year < 1970 || !(1..=12).contains(&month) {
-        return None;
-    }
-    let max_day = days_in_month(year, month);
-    if day == 0 || day > max_day {
-        return None;
-    }
-    let days = days_from_civil(year, month, day);
-    let secs_of_day = i64::from(hms.0) * 3600 + i64::from(hms.1) * 60 + i64::from(hms.2);
-    days.checked_mul(86_400)?.checked_add(secs_of_day)
 }
 
 fn parse_http_date_unix(s: &str) -> Option<i64> {
@@ -486,7 +442,7 @@ fn parse_http_date_unix(s: &str) -> Option<i64> {
                 }
                 let year: i64 = year_s.parse().ok()?;
                 let hms = parse_hms(hms_s)?;
-                return to_unix_timestamp(year, month, day, hms);
+                return net_guard::unix_timestamp(year, month, day, hms);
             }
             // RFC 850: `06-Nov-94 08:49:37 GMT`
             [date_s, hms_s, tz]
@@ -506,7 +462,7 @@ fn parse_http_date_unix(s: &str) -> Option<i64> {
                     2000 + year2
                 };
                 let hms = parse_hms(hms_s)?;
-                return to_unix_timestamp(year, month, day, hms);
+                return net_guard::unix_timestamp(year, month, day, hms);
             }
             _ => return None,
         }
@@ -522,7 +478,7 @@ fn parse_http_date_unix(s: &str) -> Option<i64> {
             return None;
         }
         let year: i64 = year_s.parse().ok()?;
-        return to_unix_timestamp(year, month, day, hms);
+        return net_guard::unix_timestamp(year, month, day, hms);
     }
     None
 }

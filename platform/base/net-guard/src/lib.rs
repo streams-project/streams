@@ -6,6 +6,10 @@
 //! Here the resolver is the only thing that turns a name into addresses, so the socket can only be
 //! opened on an address this crate returned, and every redirect hop goes through it again.
 
+mod expiry;
+
+pub use expiry::{unix_timestamp, url_expiry_ms};
+
 use std::collections::BTreeSet;
 use std::io::Read;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};

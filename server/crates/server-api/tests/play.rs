@@ -1185,3 +1185,41 @@ async fn reachability_failures_soft_demote_host_on_next_play_without_dropping_it
     assert_eq!(attempts[0]["url"], "https://steady.example/stream.m3u8");
     assert_eq!(attempts[1]["url"], "https://flaky.example/stream.m3u8");
 }
+
+#[tokio::test]
+async fn initial_and_late_attempts_carry_their_own_url_deadlines() {
+    let initial = "https://initial.example/start.m3u8?Expires=2000000000";
+    let late = "https://late.example/episode.m3u8?hdnts=st=2000000000~exp=2000000030";
+    let finder = Arc::new(MemoryFinder::answering(FindAnswer {
+        outcome: FindOutcome::Partial,
+        sources: vec![source(initial)],
+        job: Some(String::from("expiry-job")),
+    }));
+    finder.push_rest(found(&[late, "https://open.example/episode.mp4"]));
+    let server = harness_play(finder);
+    let token = enter(&server, false).await;
+    let first = play("movie:100").token(&token).on(&server.state).await;
+    assert_eq!(first.status, StatusCode::OK, "{}", first.body);
+    assert_eq!(first.body["attempts"][0]["url"], initial);
+    assert_eq!(
+        first.body["attempts"][0]["expires_at_ms"],
+        2_000_000_000_000_u64
+    );
+    let id = first.body["play_id"].as_str().unwrap();
+    let more = call(Method::POST, &format!("/v1/play/{id}/more"))
+        .token(&token)
+        .on(&server.state)
+        .await;
+    assert_eq!(more.status, StatusCode::OK, "{}", more.body);
+    let attempts = more.body["attempts"].as_array().unwrap();
+    let signed = attempts
+        .iter()
+        .find(|attempt| attempt["url"] == late)
+        .unwrap();
+    assert_eq!(signed["expires_at_ms"], 2_000_000_030_000_u64);
+    let open = attempts
+        .iter()
+        .find(|attempt| attempt["url"] == "https://open.example/episode.mp4")
+        .unwrap();
+    assert!(open.get("expires_at_ms").is_none());
+}

@@ -211,75 +211,8 @@ fn extract_query_u64(url: &str, param_lower: &str) -> Option<u64> {
     None
 }
 
-/// Expiry hints may shorten reuse. They never grant access or extend policy limits.
-/// Ignore fragments, which are not sent to the origin. Use the earliest explicit
-/// deadline even when a provider supplies multiple signing schemes.
 pub(crate) fn source_expiry(url: &str) -> Option<SystemTime> {
-    let (_, query) = url.split('#').next()?.split_once('?')?;
-    let mut earliest = None;
-    let mut signed_at = None;
-    let mut valid_for = None;
-    let remember = |slot: &mut Option<u64>, value: u64| {
-        *slot = Some(slot.map_or(value, |old| old.min(value)));
-    };
-    for pair in query.split('&') {
-        let Some((name, value)) = pair.split_once('=') else {
-            continue;
-        };
-        let name = name.trim();
-        let value = value.trim();
-        if name.eq_ignore_ascii_case("expires") || name.eq_ignore_ascii_case("exp") {
-            if let Ok(seconds) = value.parse() {
-                remember(&mut earliest, seconds);
-            }
-        } else if name.eq_ignore_ascii_case("hdnts") {
-            for field in value.split('~') {
-                if let Some(("exp", seconds)) = field.split_once('=')
-                    && let Ok(seconds) = seconds.parse()
-                {
-                    remember(&mut earliest, seconds);
-                }
-            }
-        } else if name.eq_ignore_ascii_case("x-amz-date") {
-            if let Some(seconds) = signing_time(value) {
-                remember(&mut signed_at, seconds);
-            }
-        } else if name.eq_ignore_ascii_case("x-amz-expires")
-            && let Ok(seconds) = value.parse()
-        {
-            remember(&mut valid_for, seconds);
-        }
-    }
-    if let (Some(start), Some(duration)) = (signed_at, valid_for)
-        && let Some(end) = start.checked_add(duration)
-    {
-        remember(&mut earliest, end);
-    }
-    UNIX_EPOCH.checked_add(Duration::from_secs(earliest?))
-}
-
-fn signing_time(value: &str) -> Option<u64> {
-    if value.len() != 16
-        || !value.is_ascii()
-        || value.as_bytes()[8] != b'T'
-        || !value.ends_with('Z')
-    {
-        return None;
-    }
-    let hour = value[9..11].parse().ok()?;
-    let minute = value[11..13].parse().ok()?;
-    let second = value[13..15].parse().ok()?;
-    if hour >= 24 || minute >= 60 || second >= 60 {
-        return None;
-    }
-    crate::pack_kit::to_unix_timestamp(
-        value[..4].parse().ok()?,
-        value[4..6].parse().ok()?,
-        value[6..8].parse().ok()?,
-        (hour, minute, second),
-    )?
-    .try_into()
-    .ok()
+    UNIX_EPOCH.checked_add(Duration::from_millis(net_guard::url_expiry_ms(url)?))
 }
 
 fn is_jwt_segment(segment: &str) -> bool {

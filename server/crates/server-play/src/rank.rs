@@ -294,6 +294,7 @@ pub fn rank_with_health(
                 certificate_path: (system == KeySystem::FairPlay || viewing.drm_cert)
                     .then(|| format!("/v1/play/{salt}/key/cert")),
             });
+            let expires_at_ms = net_guard::url_expiry_ms(&source.url);
             Attempt {
                 id: format!("a{n}"),
                 headers: usable_headers(&source.headers),
@@ -307,7 +308,7 @@ pub fn rank_with_health(
                 // Nothing fills this yet: a finder reports a `FoundSource`, which carries no bitrate.
                 bitrate: None,
                 audio: source.audio,
-                expires_at_ms: None,
+                expires_at_ms,
                 key,
             }
         })
