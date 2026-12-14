@@ -261,14 +261,56 @@ impl Limits {
     }
 }
 
+#[derive(Clone, Debug)]
+enum Method {
+    Get,
+    Head,
+    PostJson(Vec<u8>),
+    Propfind(u8),
+}
+
+impl Method {
+    const fn may_follow_redirect(&self) -> bool {
+        matches!(self, Self::Get | Self::Head)
+    }
+}
+
+/// Headers a caller may not override because they control socket routing, framing, or the
+/// guard's decompression cap.
+fn forbidden_header(name: &str) -> bool {
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "host" | "accept-encoding" | "content-length" | "transfer-encoding" | "connection"
+    )
+}
+
+/// Headers carrying credentials that must never cross an origin boundary on a redirect.
+fn sensitive_header(name: &str) -> bool {
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "authorization"
+            | "cookie"
+            | "api-key"
+            | "x-api-key"
+            | "x-emby-token"
+            | "x-plex-token"
+            | "x-auth-token"
+    )
+}
+
+fn clean_header_part(value: &str) -> String {
+    value.replace(['\r', '\n'], "")
+}
+
 /// One outbound call. It is built here and sent by [`Guard::fetch`], so there is no way to make a
 /// request that skipped the caps.
 #[derive(Clone, Debug)]
 pub struct Ask {
     url: String,
-    body: Option<Vec<u8>>,
+    method: Method,
     bearer: Option<String>,
     query: Vec<(String, String)>,
+    headers: Vec<(String, String)>,
 }
 
 impl Ask {
@@ -277,9 +319,19 @@ impl Ask {
     pub fn get(url: impl Into<String>) -> Self {
         Self {
             url: url.into(),
-            body: None,
+            method: Method::Get,
             bearer: None,
             query: Vec::new(),
+            headers: Vec::new(),
+        }
+    }
+
+    /// Check this address without reading a body.
+    #[must_use]
+    pub fn head(url: impl Into<String>) -> Self {
+        Self {
+            method: Method::Head,
+            ..Self::get(url)
         }
     }
 
@@ -289,15 +341,24 @@ impl Ask {
     #[must_use]
     pub fn post_json(url: impl Into<String>, body: Vec<u8>) -> Self {
         Self {
-            body: Some(body),
+            method: Method::PostJson(body),
             ..Self::get(url)
         }
     }
 
-    /// Carry a service token.
+    /// List a WebDAV collection at this depth (`0` or `1`). Refuses redirects like `post_json`.
+    #[must_use]
+    pub fn propfind(url: impl Into<String>, depth: u8) -> Self {
+        Self {
+            method: Method::Propfind(depth),
+            ..Self::get(url)
+        }
+    }
+
+    /// Carry a service token. Stripped automatically on cross-origin redirects.
     #[must_use]
     pub fn bearer(mut self, token: &str) -> Self {
-        self.bearer = Some(token.to_owned());
+        self.bearer = Some(clean_header_part(token));
         self
     }
 
@@ -305,6 +366,20 @@ impl Ask {
     #[must_use]
     pub fn query(mut self, name: &str, value: impl Into<String>) -> Self {
         self.query.push((name.to_owned(), value.into()));
+        self
+    }
+
+    /// Add one custom request header. Control/framing headers (`Host`, `Accept-Encoding`,
+    /// `Content-Length`, `Transfer-Encoding`, `Connection`) are ignored, CR/LF bytes are stripped,
+    /// and credential headers are never forwarded across cross-origin redirects.
+    #[must_use]
+    pub fn header(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
+        let name = clean_header_part(&name.into());
+        let name = name.trim().to_owned();
+        if !name.is_empty() && !forbidden_header(&name) {
+            let value = clean_header_part(&value.into());
+            self.headers.push((name, value));
+        }
         self
     }
 }
@@ -442,9 +517,11 @@ impl Guard {
 
     async fn hops(&self, ask: &Ask, limits: Limits) -> Result<Fetched, Refusal> {
         let mut url = Url::parse(&ask.url).map_err(|_| Refusal::NotAnAddress)?;
+        let initial_origin = origin_key(&url);
         for _ in 0..=limits.hops {
             self.checked(&url)?;
-            let answer = self.one(&url, ask).await?;
+            let same_origin = origin_key(&url) == initial_origin;
+            let answer = self.one(&url, ask, same_origin).await?;
             let status = answer.status().as_u16();
             let moved = (300..400).contains(&status);
             let next = answer
@@ -456,7 +533,7 @@ impl Guard {
                 let bytes = self.read(answer, limits).await?;
                 return Ok(Fetched { status, bytes });
             };
-            if ask.body.is_some() {
+            if !ask.method.may_follow_redirect() {
                 return Err(Refusal::Hops);
             }
             url = url.join(&next).map_err(|_| Refusal::NotAnAddress)?;
@@ -484,7 +561,12 @@ impl Guard {
         Ok(())
     }
 
-    async fn one(&self, url: &Url, ask: &Ask) -> Result<reqwest::Response, Refusal> {
+    async fn one(
+        &self,
+        url: &Url,
+        ask: &Ask,
+        same_origin: bool,
+    ) -> Result<reqwest::Response, Refusal> {
         // The allowance and the socket are chosen by the same rule, so a call that was judged as
         // a caller's URL cannot be opened by the resolver that may answer privately.
         // No configured endpoint means no operator client, and `configured` can only be true
@@ -494,17 +576,31 @@ impl Guard {
             Some(operator) if self.configured(url) => operator,
             _ => &self.public_client,
         };
-        let mut call = match &ask.body {
-            Some(body) => client
+        let mut call = match &ask.method {
+            Method::Get => client.get(url.clone()),
+            Method::Head => client.head(url.clone()),
+            Method::PostJson(body) => client
                 .post(url.clone())
                 .header(CONTENT_TYPE, "application/json")
                 .body(body.clone()),
-            None => client.get(url.clone()),
+            Method::Propfind(depth) => {
+                let method =
+                    reqwest::Method::from_bytes(b"PROPFIND").map_err(|_| Refusal::Broken)?;
+                client
+                    .request(method, url.clone())
+                    .header("Depth", depth.to_string())
+            }
         };
         if !ask.query.is_empty() {
             call = call.query(&ask.query);
         }
-        if let Some(token) = &ask.bearer {
+        for (name, value) in &ask.headers {
+            if !same_origin && sensitive_header(name) {
+                continue;
+            }
+            call = call.header(name.as_str(), value.as_str());
+        }
+        if same_origin && let Some(token) = &ask.bearer {
             call = call.bearer_auth(token);
         }
         // Nothing here wants an encoded body, so say so. One that arrives anyway is decoded below
@@ -551,6 +647,16 @@ impl Guard {
             Some(_) => Err(Refusal::Encoding),
         }
     }
+}
+
+fn origin_key(url: &Url) -> Option<(String, String, u16)> {
+    Some((
+        url.scheme().to_ascii_lowercase(),
+        url.host_str()?
+            .trim_matches(['[', ']'])
+            .to_ascii_lowercase(),
+        url.port_or_known_default()?,
+    ))
 }
 
 /// One HTTP client whose only way of turning a name into an address is this crate's resolver.
@@ -948,5 +1054,159 @@ mod tests {
             .expect("an answer");
         assert!(found.ok());
         assert_eq!(found.bytes, b"{\"files\":[]}");
+    }
+
+    async fn capturing(
+        reply: impl Fn(&str) -> Vec<u8> + Send + Sync + 'static,
+    ) -> (u16, Arc<std::sync::Mutex<Vec<String>>>) {
+        let (listener, port) = listening().await;
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen_clone = Arc::clone(&seen);
+        let reply = Arc::new(reply);
+        tokio::spawn(async move {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let mut raw = Vec::new();
+                let mut byte = [0u8; 1];
+                while raw.len() < 8192 {
+                    if stream.read(&mut byte).await.unwrap_or(0) != 1 {
+                        break;
+                    }
+                    raw.push(byte[0]);
+                    if raw.ends_with(b"\r\n\r\n") {
+                        break;
+                    }
+                }
+                let text = String::from_utf8_lossy(&raw).into_owned();
+                seen_clone
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .push(text.clone());
+                let response = reply(&text);
+                let _ = stream.write_all(&response).await;
+                let _ = stream.flush().await;
+            }
+        });
+        (port, seen)
+    }
+
+    #[tokio::test]
+    async fn custom_headers_pass_while_forbidden_and_crlf_are_dropped() {
+        let (port, seen) = capturing(|_| answer(b"ok", "Content-Length: 2\r\n")).await;
+        let ask = Ask::get(format!("{LOOPBACK}:{port}/items"))
+            .header("Api-Key", "k123\r\nX-Injected: bad")
+            .header("User-Agent", "TestClient/1.0")
+            .header("Accept-Encoding", "gzip")
+            .header("Host", "evil.example")
+            .header("Content-Length", "999");
+        let found = guard(small(), port).fetch(&ask).await.expect("ok");
+        assert!(found.ok());
+        let captured = seen
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .join("\n")
+            .to_ascii_lowercase();
+        assert!(
+            captured.contains("api-key: k123x-injected: bad"),
+            "{captured}"
+        );
+        assert!(!captured.contains("\r\nx-injected:"), "{captured}");
+        assert!(
+            captured.contains("user-agent: testclient/1.0"),
+            "{captured}"
+        );
+        assert!(captured.contains("accept-encoding: identity"), "{captured}");
+        assert!(!captured.contains("host: evil.example"), "{captured}");
+    }
+
+    #[tokio::test]
+    async fn cross_origin_redirect_strips_bearer_and_credential_headers() {
+        let (target_port, target_seen) =
+            capturing(|_| answer(b"ok", "Content-Length: 2\r\n")).await;
+        let (start_port, start_seen) = capturing(move |_| {
+            format!(
+                "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{target_port}/next\r\n\
+                 Content-Length: 0\r\n\r\n"
+            )
+            .into_bytes()
+        })
+        .await;
+        let g = Guard::new(
+            small(),
+            &[
+                format!("{LOOPBACK}:{start_port}"),
+                format!("{LOOPBACK}:{target_port}"),
+            ],
+        )
+        .expect("guard");
+        let ask = Ask::get(format!("{LOOPBACK}:{start_port}/start"))
+            .bearer("secret-token")
+            .header("Api-Key", "secret-key")
+            .header("X-Emby-Token", "emby-secret")
+            .header("User-Agent", "SafeAgent/1.0");
+        let found = g.fetch(&ask).await.expect("redirected ok");
+        assert!(found.ok());
+        let first = start_seen
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .join("\n")
+            .to_ascii_lowercase();
+        let second = target_seen
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .join("\n")
+            .to_ascii_lowercase();
+        assert!(
+            first.contains("authorization: bearer secret-token"),
+            "{first}"
+        );
+        assert!(first.contains("api-key: secret-key"), "{first}");
+        assert!(first.contains("x-emby-token: emby-secret"), "{first}");
+        assert!(!second.contains("secret-token"), "{second}");
+        assert!(!second.contains("secret-key"), "{second}");
+        assert!(!second.contains("emby-secret"), "{second}");
+        assert!(second.contains("user-agent: safeagent/1.0"), "{second}");
+    }
+
+    #[tokio::test]
+    async fn head_and_propfind_send_expected_methods_and_propfind_refuses_redirects() {
+        let (port, seen) = capturing(|req| {
+            if req.starts_with("HEAD ") {
+                b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n".to_vec()
+            } else if req.starts_with("PROPFIND /redir") {
+                b"HTTP/1.1 302 Found\r\nLocation: /other\r\nContent-Length: 0\r\n\r\n".to_vec()
+            } else {
+                answer(b"<d:multistatus/>", "Content-Length: 16\r\n")
+            }
+        })
+        .await;
+        let g = guard(small(), port);
+
+        let head = g
+            .fetch(&Ask::head(format!("{LOOPBACK}:{port}/video.mp4")))
+            .await
+            .expect("head");
+        assert_eq!(head.status, 200);
+        assert!(head.bytes.is_empty());
+
+        let dav = g
+            .fetch(&Ask::propfind(format!("{LOOPBACK}:{port}/movies/"), 1))
+            .await
+            .expect("propfind");
+        assert_eq!(dav.status, 200);
+        assert_eq!(dav.bytes, b"<d:multistatus/>");
+
+        let redir = g
+            .fetch(&Ask::propfind(format!("{LOOPBACK}:{port}/redir"), 1))
+            .await;
+        assert_eq!(redir.err(), Some(Refusal::Hops));
+
+        let logs = seen
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .join("\n");
+        assert!(logs.contains("HEAD /video.mp4"), "{logs}");
+        assert!(logs.contains("PROPFIND /movies/"), "{logs}");
+        assert!(logs.to_ascii_lowercase().contains("depth: 1"), "{logs}");
     }
 }

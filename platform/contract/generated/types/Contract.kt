@@ -1360,7 +1360,17 @@ data class FindRequest(
     /** Total time this search may take. */
     @SerialName("budget_ms") val budgetMs: Long,
     @SerialName("episode") val episode: EpisodeRef? = null,
+    /** External IMDb identifier when known (e.g. `tt0063350`). */
+    @SerialName("imdb_id") val imdbId: String? = null,
+    /** True when the catalogue marks this title as anime. */
+    @SerialName("is_anime") val isAnime: Boolean? = null,
     @SerialName("name") val name: String,
+    /** ISO 639-1 original language of the title when known. */
+    @SerialName("original_language") val originalLanguage: String? = null,
+    /** Alternate and original-language names of the title. */
+    @SerialName("other_names") val otherNames: List<String>? = null,
+    /** Runtime in minutes (movie runtime or median episode runtime) when known. */
+    @SerialName("runtime_min") val runtimeMin: Long? = null,
     @SerialName("title") val title: TitleKey,
     @SerialName("year") val year: Long? = null,
 )
@@ -1369,6 +1379,7 @@ data class FindRequest(
 @Serializable
 data class FinderHealth(
     @SerialName("build") val build: String,
+    @SerialName("slots") val slots: List<SlotHealth>? = null,
     @SerialName("state") val state: ServiceState,
 )
 
@@ -2325,6 +2336,15 @@ data class SignedIn(
     @SerialName("expires_in") val expiresIn: Long,
     @SerialName("refresh_token") val refreshToken: String,
     @SerialName("user_id") val userId: String,
+)
+
+/** Health of one source slot inside a finder. */
+@Serializable
+data class SlotHealth(
+    @SerialName("consecutive_failures") val consecutiveFailures: Long? = null,
+    @SerialName("name") val name: String,
+    @SerialName("resting_remaining_s") val restingRemainingS: Long? = null,
+    @SerialName("state") val state: ServiceState,
 )
 
 /** Store operations. Only the offline layer uses store. */

@@ -2874,8 +2874,33 @@
           "episode": {
             "$ref": "#/components/schemas/EpisodeRef"
           },
+          "imdb_id": {
+            "description": "External IMDb identifier when known (e.g. `tt0063350`).",
+            "type": "string"
+          },
+          "is_anime": {
+            "description": "True when the catalogue marks this title as anime.",
+            "type": "boolean"
+          },
           "name": {
             "type": "string"
+          },
+          "original_language": {
+            "description": "ISO 639-1 original language of the title when known.",
+            "type": "string"
+          },
+          "other_names": {
+            "description": "Alternate and original-language names of the title.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "runtime_min": {
+            "description": "Runtime in minutes (movie runtime or median episode runtime) when known.",
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer"
           },
           "title": {
             "$ref": "#/components/schemas/TitleKey"
@@ -2898,6 +2923,12 @@
         "properties": {
           "build": {
             "type": "string"
+          },
+          "slots": {
+            "items": {
+              "$ref": "#/components/schemas/SlotHealth"
+            },
+            "type": "array"
           },
           "state": {
             "$ref": "#/components/schemas/ServiceState"
@@ -5006,6 +5037,32 @@
           "access_token",
           "refresh_token",
           "expires_in"
+        ],
+        "type": "object"
+      },
+      "SlotHealth": {
+        "description": "Health of one source slot inside a finder.",
+        "properties": {
+          "consecutive_failures": {
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "resting_remaining_s": {
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ServiceState"
+          }
+        },
+        "required": [
+          "name",
+          "state"
         ],
         "type": "object"
       },
@@ -8060,6 +8117,9 @@
                 "examples": {
                   "basic": {
                     "externalValue": "../fixtures/2026-11-05/valid/FinderHealth.basic.json"
+                  },
+                  "with_slots": {
+                    "externalValue": "../fixtures/2026-11-05/valid/FinderHealth.with_slots.json"
                   }
                 },
                 "schema": {

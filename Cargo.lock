@@ -1077,6 +1077,7 @@ dependencies = [
  "async-trait",
  "axum",
  "contract",
+ "flate2",
  "http-body-util",
  "net-guard",
  "rand 0.9.5",

@@ -903,7 +903,17 @@ export interface FindRequest {
   /** Total time this search may take. */
   budget_ms: number;
   episode?: EpisodeRef;
+  /** External IMDb identifier when known (e.g. `tt0063350`). */
+  imdb_id?: string;
+  /** True when the catalogue marks this title as anime. */
+  is_anime?: boolean;
   name: string;
+  /** ISO 639-1 original language of the title when known. */
+  original_language?: string;
+  /** Alternate and original-language names of the title. */
+  other_names?: string[];
+  /** Runtime in minutes (movie runtime or median episode runtime) when known. */
+  runtime_min?: number;
   title: TitleKey;
   year?: number;
 }
@@ -911,6 +921,7 @@ export interface FindRequest {
 /** `/v1/health` of a finder. */
 export interface FinderHealth {
   build: string;
+  slots?: SlotHealth[];
   state: ServiceState;
 }
 
@@ -1566,6 +1577,14 @@ export interface SignedIn {
   expires_in: number;
   refresh_token: string;
   user_id: string;
+}
+
+/** Health of one source slot inside a finder. */
+export interface SlotHealth {
+  consecutive_failures?: number;
+  name: string;
+  resting_remaining_s?: number;
+  state: ServiceState;
 }
 
 /** Store operations. Only the offline layer uses store. */

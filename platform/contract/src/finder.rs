@@ -30,6 +30,21 @@ wire! {
         pub year: Option<u32>,
         /// Total time this search may take.
         pub budget_ms: u32,
+        /// External IMDb identifier when known (e.g. `tt0063350`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub imdb_id: Option<String>,
+        /// ISO 639-1 original language of the title when known.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub original_language: Option<String>,
+        /// True when the catalogue marks this title as anime.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub is_anime: Option<bool>,
+        /// Alternate and original-language names of the title.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pub other_names: Vec<String>,
+        /// Runtime in minutes (movie runtime or median episode runtime) when known.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub runtime_min: Option<u32>,
     }
 
     /// One source as facts. The server turns these into ranked attempts.
@@ -59,9 +74,21 @@ wire! {
         pub job: Option<String>,
     }
 
+    /// Health of one source slot inside a finder.
+    pub struct SlotHealth {
+        pub name: String,
+        pub state: ServiceState,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub consecutive_failures: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub resting_remaining_s: Option<u32>,
+    }
+
     /// `/v1/health` of a finder.
     pub struct FinderHealth {
         pub build: String,
         pub state: ServiceState,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pub slots: Vec<SlotHealth>,
     }
 }

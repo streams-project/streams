@@ -3462,6 +3462,21 @@ pub struct FindRequest {
     /// Total time this search may take.
     #[prost(uint32, optional, tag = "5")]
     pub budget_ms: ::core::option::Option<u32>,
+    /// External IMDb identifier when known (e.g. `tt0063350`).
+    #[prost(string, optional, tag = "6")]
+    pub imdb_id: ::core::option::Option<::prost::alloc::string::String>,
+    /// ISO 639-1 original language of the title when known.
+    #[prost(string, optional, tag = "7")]
+    pub original_language: ::core::option::Option<::prost::alloc::string::String>,
+    /// True when the catalogue marks this title as anime.
+    #[prost(bool, optional, tag = "8")]
+    pub is_anime: ::core::option::Option<bool>,
+    /// Alternate and original-language names of the title.
+    #[prost(string, repeated, tag = "9")]
+    pub other_names: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// Runtime in minutes (movie runtime or median episode runtime) when known.
+    #[prost(uint32, optional, tag = "10")]
+    pub runtime_min: ::core::option::Option<u32>,
 }
 /// One source as facts. The server turns these into ranked attempts.
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -3498,6 +3513,18 @@ pub struct FindAnswer {
     #[prost(string, optional, tag = "3")]
     pub job: ::core::option::Option<::prost::alloc::string::String>,
 }
+/// Health of one source slot inside a finder.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SlotHealth {
+    #[prost(string, optional, tag = "1")]
+    pub name: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(enumeration = "ServiceState", optional, tag = "2")]
+    pub state: ::core::option::Option<i32>,
+    #[prost(uint32, optional, tag = "3")]
+    pub consecutive_failures: ::core::option::Option<u32>,
+    #[prost(uint32, optional, tag = "4")]
+    pub resting_remaining_s: ::core::option::Option<u32>,
+}
 /// `/v1/health` of a finder.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct FinderHealth {
@@ -3505,6 +3532,8 @@ pub struct FinderHealth {
     pub build: ::core::option::Option<::prost::alloc::string::String>,
     #[prost(enumeration = "ServiceState", optional, tag = "2")]
     pub state: ::core::option::Option<i32>,
+    #[prost(message, repeated, tag = "3")]
+    pub slots: ::prost::alloc::vec::Vec<SlotHealth>,
 }
 /// One item in the notification feed.
 #[derive(Clone, PartialEq, ::prost::Message)]

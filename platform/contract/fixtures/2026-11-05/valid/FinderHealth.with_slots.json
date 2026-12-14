@@ -1,0 +1,16 @@
+{
+  "build": "2026-11-05.1",
+  "slots": [
+    {
+      "name": "primary",
+      "state": "ready"
+    },
+    {
+      "consecutive_failures": 5,
+      "name": "mirror",
+      "resting_remaining_s": 42,
+      "state": "degraded"
+    }
+  ],
+  "state": "ready"
+}

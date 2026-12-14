@@ -2874,22 +2874,42 @@ public struct FindRequest: Codable, Equatable, Sendable {
     /// Total time this search may take.
     public var budgetMs: Int
     public var episode: EpisodeRef?
+    /// External IMDb identifier when known (e.g. `tt0063350`).
+    public var imdbId: String?
+    /// True when the catalogue marks this title as anime.
+    public var isAnime: Bool?
     public var name: String
+    /// ISO 639-1 original language of the title when known.
+    public var originalLanguage: String?
+    /// Alternate and original-language names of the title.
+    public var otherNames: [String]?
+    /// Runtime in minutes (movie runtime or median episode runtime) when known.
+    public var runtimeMin: Int?
     public var title: TitleKey
     public var year: Int?
 
     enum CodingKeys: String, CodingKey {
         case budgetMs = "budget_ms"
         case episode = "episode"
+        case imdbId = "imdb_id"
+        case isAnime = "is_anime"
         case name = "name"
+        case originalLanguage = "original_language"
+        case otherNames = "other_names"
+        case runtimeMin = "runtime_min"
         case title = "title"
         case year = "year"
     }
 
-    public init(budgetMs: Int, episode: EpisodeRef? = nil, name: String, title: TitleKey, year: Int? = nil) {
+    public init(budgetMs: Int, episode: EpisodeRef? = nil, imdbId: String? = nil, isAnime: Bool? = nil, name: String, originalLanguage: String? = nil, otherNames: [String]? = nil, runtimeMin: Int? = nil, title: TitleKey, year: Int? = nil) {
         self.budgetMs = budgetMs
         self.episode = episode
+        self.imdbId = imdbId
+        self.isAnime = isAnime
         self.name = name
+        self.originalLanguage = originalLanguage
+        self.otherNames = otherNames
+        self.runtimeMin = runtimeMin
         self.title = title
         self.year = year
     }
@@ -2898,15 +2918,18 @@ public struct FindRequest: Codable, Equatable, Sendable {
 /// `/v1/health` of a finder.
 public struct FinderHealth: Codable, Equatable, Sendable {
     public var build: String
+    public var slots: [SlotHealth]?
     public var state: ServiceState
 
     enum CodingKeys: String, CodingKey {
         case build = "build"
+        case slots = "slots"
         case state = "state"
     }
 
-    public init(build: String, state: ServiceState) {
+    public init(build: String, slots: [SlotHealth]? = nil, state: ServiceState) {
         self.build = build
+        self.slots = slots
         self.state = state
     }
 }
@@ -4726,6 +4749,28 @@ public struct SignedIn: Codable, Equatable, Sendable {
         self.expiresIn = expiresIn
         self.refreshToken = refreshToken
         self.userId = userId
+    }
+}
+
+/// Health of one source slot inside a finder.
+public struct SlotHealth: Codable, Equatable, Sendable {
+    public var consecutiveFailures: Int?
+    public var name: String
+    public var restingRemainingS: Int?
+    public var state: ServiceState
+
+    enum CodingKeys: String, CodingKey {
+        case consecutiveFailures = "consecutive_failures"
+        case name = "name"
+        case restingRemainingS = "resting_remaining_s"
+        case state = "state"
+    }
+
+    public init(consecutiveFailures: Int? = nil, name: String, restingRemainingS: Int? = nil, state: ServiceState) {
+        self.consecutiveFailures = consecutiveFailures
+        self.name = name
+        self.restingRemainingS = restingRemainingS
+        self.state = state
     }
 }
 

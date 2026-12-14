@@ -4,8 +4,8 @@
 // does. Every line below comes from a field option in proto/contract/v1, so no
 // rule can be stated in one language and not another.
 //
-// 219 messages in the contract, 187 with a validator, 648 fields read.
-// Rules: required 333, bounds 3, closed 2, value 1.
+// 220 messages in the contract, 188 with a validator, 658 fields read.
+// Rules: required 335, bounds 3, closed 2, value 1.
 // Declared losses: 49 repeated fields refuse absence today and cannot on a
 // proto3 wire.
 
@@ -1529,6 +1529,9 @@ pub fn finder_health(m: &c::FinderHealth) -> Result<(), Refused> {
     if m.state.is_none() {
         return Err(Refused::new(Rule::Required, "contract.v1.FinderHealth.state"));
     }
+    for item in &m.slots {
+        slot_health(item)?;
+    }
     Ok(())
 }
 
@@ -2715,6 +2718,20 @@ pub fn signed_in(m: &c::SignedIn) -> Result<(), Refused> {
     }
     if m.expires_in.is_none() {
         return Err(Refused::new(Rule::Required, "contract.v1.SignedIn.expires_in"));
+    }
+    Ok(())
+}
+
+/// `contract.v1.SlotHealth`.
+///
+/// # Errors
+/// The first rule the message breaks, naming the field.
+pub fn slot_health(m: &c::SlotHealth) -> Result<(), Refused> {
+    if m.name.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.SlotHealth.name"));
+    }
+    if m.state.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.SlotHealth.state"));
     }
     Ok(())
 }

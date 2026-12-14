@@ -38,8 +38,33 @@
     "episode": {
       "$ref": "#/$defs/EpisodeRef"
     },
+    "imdb_id": {
+      "description": "External IMDb identifier when known (e.g. `tt0063350`).",
+      "type": "string"
+    },
+    "is_anime": {
+      "description": "True when the catalogue marks this title as anime.",
+      "type": "boolean"
+    },
     "name": {
       "type": "string"
+    },
+    "original_language": {
+      "description": "ISO 639-1 original language of the title when known.",
+      "type": "string"
+    },
+    "other_names": {
+      "description": "Alternate and original-language names of the title.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "runtime_min": {
+      "description": "Runtime in minutes (movie runtime or median episode runtime) when known.",
+      "maximum": 4294967295,
+      "minimum": 0,
+      "type": "integer"
     },
     "title": {
       "$ref": "#/$defs/TitleKey"

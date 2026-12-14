@@ -8,6 +8,32 @@
         "down"
       ],
       "type": "string"
+    },
+    "SlotHealth": {
+      "description": "Health of one source slot inside a finder.",
+      "properties": {
+        "consecutive_failures": {
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "resting_remaining_s": {
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state": {
+          "$ref": "#/$defs/ServiceState"
+        }
+      },
+      "required": [
+        "name",
+        "state"
+      ],
+      "type": "object"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -15,6 +41,12 @@
   "properties": {
     "build": {
       "type": "string"
+    },
+    "slots": {
+      "items": {
+        "$ref": "#/$defs/SlotHealth"
+      },
+      "type": "array"
     },
     "state": {
       "$ref": "#/$defs/ServiceState"

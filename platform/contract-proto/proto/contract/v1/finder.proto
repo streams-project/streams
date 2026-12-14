@@ -15,6 +15,16 @@ message FindRequest {
   optional uint32 year = 4;
   // Total time this search may take.
   optional uint32 budget_ms = 5 [(contract.constraints.v1.field) = {required: true}];
+  // External IMDb identifier when known (e.g. `tt0063350`).
+  optional string imdb_id = 6;
+  // ISO 639-1 original language of the title when known.
+  optional string original_language = 7;
+  // True when the catalogue marks this title as anime.
+  optional bool is_anime = 8;
+  // Alternate and original-language names of the title.
+  repeated string other_names = 9;
+  // Runtime in minutes (movie runtime or median episode runtime) when known.
+  optional uint32 runtime_min = 10;
 }
 
 // One source as facts. The server turns these into ranked attempts.
@@ -40,8 +50,17 @@ message FindAnswer {
   optional string job = 3;
 }
 
+// Health of one source slot inside a finder.
+message SlotHealth {
+  optional string name = 1 [(contract.constraints.v1.field) = {required: true}];
+  optional ServiceState state = 2 [(contract.constraints.v1.field) = {required: true}];
+  optional uint32 consecutive_failures = 3;
+  optional uint32 resting_remaining_s = 4;
+}
+
 // `/v1/health` of a finder.
 message FinderHealth {
   optional string build = 1 [(contract.constraints.v1.field) = {required: true}];
   optional ServiceState state = 2 [(contract.constraints.v1.field) = {required: true}];
+  repeated SlotHealth slots = 3;
 }

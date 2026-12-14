@@ -6644,7 +6644,17 @@ struct FindRequest {
     /// Total time this search may take.
     std::int64_t budget_ms = 0;
     std::optional<EpisodeRef> episode;
+    /// External IMDb identifier when known (e.g. `tt0063350`).
+    std::optional<std::string> imdb_id;
+    /// True when the catalogue marks this title as anime.
+    std::optional<bool> is_anime;
     std::string name;
+    /// ISO 639-1 original language of the title when known.
+    std::optional<std::string> original_language;
+    /// Alternate and original-language names of the title.
+    std::optional<std::vector<std::string>> other_names;
+    /// Runtime in minutes (movie runtime or median episode runtime) when known.
+    std::optional<std::int64_t> runtime_min;
     TitleKey title;
     std::optional<std::int64_t> year;
 
@@ -6652,15 +6662,25 @@ struct FindRequest {
         const Json::Value& fields = Json::object(document);
         const Json::Value* raw0 = Json::need(fields, "budget_ms", "FindRequest");
         const Json::Value* raw1 = Json::at(fields, "episode");
-        const Json::Value* raw2 = Json::need(fields, "name", "FindRequest");
-        const Json::Value* raw3 = Json::need(fields, "title", "FindRequest");
-        const Json::Value* raw4 = Json::at(fields, "year");
+        const Json::Value* raw2 = Json::at(fields, "imdb_id");
+        const Json::Value* raw3 = Json::at(fields, "is_anime");
+        const Json::Value* raw4 = Json::need(fields, "name", "FindRequest");
+        const Json::Value* raw5 = Json::at(fields, "original_language");
+        const Json::Value* raw6 = Json::at(fields, "other_names");
+        const Json::Value* raw7 = Json::at(fields, "runtime_min");
+        const Json::Value* raw8 = Json::need(fields, "title", "FindRequest");
+        const Json::Value* raw9 = Json::at(fields, "year");
         return FindRequest{
                 Json::as_long(*raw0),
                 raw1 == nullptr ? std::optional<EpisodeRef>() : std::optional<EpisodeRef>(EpisodeRef::read(*raw1)),
-                Json::as_text(*raw2),
-                TitleKey::read(*raw3),
-                raw4 == nullptr ? std::optional<std::int64_t>() : std::optional<std::int64_t>(Json::as_long(*raw4))};
+                raw2 == nullptr ? std::optional<std::string>() : std::optional<std::string>(Json::as_text(*raw2)),
+                raw3 == nullptr ? std::optional<bool>() : std::optional<bool>(Json::as_bool(*raw3)),
+                Json::as_text(*raw4),
+                raw5 == nullptr ? std::optional<std::string>() : std::optional<std::string>(Json::as_text(*raw5)),
+                raw6 == nullptr ? std::optional<std::vector<std::string>>() : std::optional<std::vector<std::string>>(Json::list<std::string>(*raw6, [](const Json::Value& x0) { return Json::as_text(x0); })),
+                raw7 == nullptr ? std::optional<std::int64_t>() : std::optional<std::int64_t>(Json::as_long(*raw7)),
+                TitleKey::read(*raw8),
+                raw9 == nullptr ? std::optional<std::int64_t>() : std::optional<std::int64_t>(Json::as_long(*raw9))};
     }
 
     void write(std::string& out) const {
@@ -6672,8 +6692,35 @@ struct FindRequest {
             count = Json::key(out, count, "episode");
             (*this->episode).write(out);
         }
+        if (this->imdb_id.has_value()) {
+            count = Json::key(out, count, "imdb_id");
+            Json::text(out, (*this->imdb_id));
+        }
+        if (this->is_anime.has_value()) {
+            count = Json::key(out, count, "is_anime");
+            out += (*this->is_anime) ? "true" : "false";
+        }
         count = Json::key(out, count, "name");
         Json::text(out, this->name);
+        if (this->original_language.has_value()) {
+            count = Json::key(out, count, "original_language");
+            Json::text(out, (*this->original_language));
+        }
+        if (this->other_names.has_value()) {
+            count = Json::key(out, count, "other_names");
+            out += '[';
+            for (std::size_t index0 = 0; index0 < (*this->other_names).size(); index0++) {
+                if (index0 > 0) {
+                    out += ',';
+                }
+                Json::text(out, (*this->other_names)[index0]);
+            }
+            out += ']';
+        }
+        if (this->runtime_min.has_value()) {
+            count = Json::key(out, count, "runtime_min");
+            out += std::to_string((*this->runtime_min));
+        }
         count = Json::key(out, count, "title");
         this->title.write(out);
         if (this->year.has_value()) {
@@ -6701,18 +6748,60 @@ struct ServiceState {
     }
 };
 
+/// Health of one source slot inside a finder.
+struct SlotHealth {
+    std::optional<std::int64_t> consecutive_failures;
+    std::string name;
+    std::optional<std::int64_t> resting_remaining_s;
+    ServiceState state;
+
+    static SlotHealth read(const Json::Value& document) {
+        const Json::Value& fields = Json::object(document);
+        const Json::Value* raw0 = Json::at(fields, "consecutive_failures");
+        const Json::Value* raw1 = Json::need(fields, "name", "SlotHealth");
+        const Json::Value* raw2 = Json::at(fields, "resting_remaining_s");
+        const Json::Value* raw3 = Json::need(fields, "state", "SlotHealth");
+        return SlotHealth{
+                raw0 == nullptr ? std::optional<std::int64_t>() : std::optional<std::int64_t>(Json::as_long(*raw0)),
+                Json::as_text(*raw1),
+                raw2 == nullptr ? std::optional<std::int64_t>() : std::optional<std::int64_t>(Json::as_long(*raw2)),
+                ServiceState::read(*raw3)};
+    }
+
+    void write(std::string& out) const {
+        out += '{';
+        int count = 0;
+        if (this->consecutive_failures.has_value()) {
+            count = Json::key(out, count, "consecutive_failures");
+            out += std::to_string((*this->consecutive_failures));
+        }
+        count = Json::key(out, count, "name");
+        Json::text(out, this->name);
+        if (this->resting_remaining_s.has_value()) {
+            count = Json::key(out, count, "resting_remaining_s");
+            out += std::to_string((*this->resting_remaining_s));
+        }
+        count = Json::key(out, count, "state");
+        this->state.write(out);
+        out += '}';
+    }
+};
+
 /// `/v1/health` of a finder.
 struct FinderHealth {
     std::string build;
+    std::optional<std::vector<SlotHealth>> slots;
     ServiceState state;
 
     static FinderHealth read(const Json::Value& document) {
         const Json::Value& fields = Json::object(document);
         const Json::Value* raw0 = Json::need(fields, "build", "FinderHealth");
-        const Json::Value* raw1 = Json::need(fields, "state", "FinderHealth");
+        const Json::Value* raw1 = Json::at(fields, "slots");
+        const Json::Value* raw2 = Json::need(fields, "state", "FinderHealth");
         return FinderHealth{
                 Json::as_text(*raw0),
-                ServiceState::read(*raw1)};
+                raw1 == nullptr ? std::optional<std::vector<SlotHealth>>() : std::optional<std::vector<SlotHealth>>(Json::list<SlotHealth>(*raw1, [](const Json::Value& x0) { return SlotHealth::read(x0); })),
+                ServiceState::read(*raw2)};
     }
 
     void write(std::string& out) const {
@@ -6720,6 +6809,17 @@ struct FinderHealth {
         int count = 0;
         count = Json::key(out, count, "build");
         Json::text(out, this->build);
+        if (this->slots.has_value()) {
+            count = Json::key(out, count, "slots");
+            out += '[';
+            for (std::size_t index0 = 0; index0 < (*this->slots).size(); index0++) {
+                if (index0 > 0) {
+                    out += ',';
+                }
+                (*this->slots)[index0].write(out);
+            }
+            out += ']';
+        }
         count = Json::key(out, count, "state");
         this->state.write(out);
         out += '}';

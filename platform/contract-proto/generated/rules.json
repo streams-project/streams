@@ -362,6 +362,8 @@
   "contract.v1.SignedIn.expires_in": ["required"],
   "contract.v1.SignedIn.refresh_token": ["required"],
   "contract.v1.SignedIn.user_id": ["required"],
+  "contract.v1.SlotHealth.name": ["required"],
+  "contract.v1.SlotHealth.state": ["required"],
   "contract.v1.Strings.lang": ["required"],
   "contract.v1.Strings.texts": ["required"],
   "contract.v1.SubtitleBody.cues": ["presence_lost"],

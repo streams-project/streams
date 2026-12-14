@@ -8535,14 +8535,24 @@ public final class Contract {
     public static final class FindRequest implements Wire {
         private final long budgetMs;
         private final EpisodeRef episode;
+        private final String imdbId;
+        private final Boolean isAnime;
         private final String name;
+        private final String originalLanguage;
+        private final List<String> otherNames;
+        private final Long runtimeMin;
         private final TitleKey title;
         private final Long year;
 
-        public FindRequest(long budgetMs, EpisodeRef episode, String name, TitleKey title, Long year) {
+        public FindRequest(long budgetMs, EpisodeRef episode, String imdbId, Boolean isAnime, String name, String originalLanguage, List<String> otherNames, Long runtimeMin, TitleKey title, Long year) {
             this.budgetMs = budgetMs;
             this.episode = episode;
+            this.imdbId = imdbId;
+            this.isAnime = isAnime;
             this.name = name;
+            this.originalLanguage = originalLanguage;
+            this.otherNames = otherNames;
+            this.runtimeMin = runtimeMin;
             this.title = title;
             this.year = year;
         }
@@ -8560,8 +8570,57 @@ public final class Contract {
             return episode == null ? null : episode;
         }
 
+        /** External IMDb identifier when known (e.g. `tt0063350`). */
+        public boolean hasImdbId() {
+            return imdbId != null;
+        }
+
+        public String getImdbId() {
+            return imdbId == null ? "" : imdbId;
+        }
+
+        /** True when the catalogue marks this title as anime. */
+        public boolean hasIsAnime() {
+            return isAnime != null;
+        }
+
+        public boolean getIsAnime() {
+            return isAnime != null && isAnime;
+        }
+
         public String getName() {
             return name;
+        }
+
+        /** ISO 639-1 original language of the title when known. */
+        public boolean hasOriginalLanguage() {
+            return originalLanguage != null;
+        }
+
+        public String getOriginalLanguage() {
+            return originalLanguage == null ? "" : originalLanguage;
+        }
+
+        /** Alternate and original-language names of the title. */
+        public List<String> getOtherNamesList() {
+            return otherNames == null ? Collections.<String>emptyList() : otherNames;
+        }
+
+        public int getOtherNamesCount() {
+            return otherNames == null ? 0 : otherNames.size();
+        }
+
+        public String getOtherNames(int $index) {
+            return otherNames.get($index);
+        }
+
+        /** Runtime in minutes (movie runtime or median episode runtime) when known. */
+        public boolean hasRuntimeMin() {
+            return runtimeMin != null;
+        }
+
+        public long getRuntimeMin() {
+            return runtimeMin == null ? 0L : runtimeMin;
         }
 
         public TitleKey getTitle() {
@@ -8580,15 +8639,25 @@ public final class Contract {
             Map<String, Object> $fields = Json.object($json);
             Object $raw0 = Json.need($fields, "budget_ms", "FindRequest");
             Object $raw1 = Json.at($fields, "episode");
-            Object $raw2 = Json.need($fields, "name", "FindRequest");
-            Object $raw3 = Json.need($fields, "title", "FindRequest");
-            Object $raw4 = Json.at($fields, "year");
+            Object $raw2 = Json.at($fields, "imdb_id");
+            Object $raw3 = Json.at($fields, "is_anime");
+            Object $raw4 = Json.need($fields, "name", "FindRequest");
+            Object $raw5 = Json.at($fields, "original_language");
+            Object $raw6 = Json.at($fields, "other_names");
+            Object $raw7 = Json.at($fields, "runtime_min");
+            Object $raw8 = Json.need($fields, "title", "FindRequest");
+            Object $raw9 = Json.at($fields, "year");
             return new FindRequest(
                     Json.asLong($raw0),
                     $raw1 == null ? null : EpisodeRef.read($raw1),
-                    Json.asText($raw2),
-                    TitleKey.read($raw3),
-                    $raw4 == null ? null : Long.valueOf(Json.asLong($raw4)));
+                    $raw2 == null ? null : Json.asText($raw2),
+                    $raw3 == null ? null : Boolean.valueOf(Json.asBool($raw3)),
+                    Json.asText($raw4),
+                    $raw5 == null ? null : Json.asText($raw5),
+                    $raw6 == null ? null : Json.list($raw6, $x0 -> Json.asText($x0)),
+                    $raw7 == null ? null : Long.valueOf(Json.asLong($raw7)),
+                    TitleKey.read($raw8),
+                    $raw9 == null ? null : Long.valueOf(Json.asLong($raw9)));
         }
 
         @Override
@@ -8601,8 +8670,35 @@ public final class Contract {
                 $count = Json.key($out, $count, "episode");
                 episode.write($out);
             }
+            if (imdbId != null) {
+                $count = Json.key($out, $count, "imdb_id");
+                Json.text($out, imdbId);
+            }
+            if (isAnime != null) {
+                $count = Json.key($out, $count, "is_anime");
+                $out.append(isAnime);
+            }
             $count = Json.key($out, $count, "name");
             Json.text($out, name);
+            if (originalLanguage != null) {
+                $count = Json.key($out, $count, "original_language");
+                Json.text($out, originalLanguage);
+            }
+            if (otherNames != null) {
+                $count = Json.key($out, $count, "other_names");
+                $out.append('[');
+                for (int $i0 = 0; $i0 < otherNames.size(); $i0++) {
+                    if ($i0 > 0) {
+                        $out.append(',');
+                    }
+                    Json.text($out, otherNames.get($i0));
+                }
+                $out.append(']');
+            }
+            if (runtimeMin != null) {
+                $count = Json.key($out, $count, "runtime_min");
+                $out.append(runtimeMin);
+            }
             $count = Json.key($out, $count, "title");
             title.write($out);
             if (year != null) {
@@ -8616,15 +8712,29 @@ public final class Contract {
     /** `/v1/health` of a finder. */
     public static final class FinderHealth implements Wire {
         private final String build;
+        private final List<SlotHealth> slots;
         private final ServiceState state;
 
-        public FinderHealth(String build, ServiceState state) {
+        public FinderHealth(String build, List<SlotHealth> slots, ServiceState state) {
             this.build = build;
+            this.slots = slots;
             this.state = state;
         }
 
         public String getBuild() {
             return build;
+        }
+
+        public List<SlotHealth> getSlotsList() {
+            return slots == null ? Collections.<SlotHealth>emptyList() : slots;
+        }
+
+        public int getSlotsCount() {
+            return slots == null ? 0 : slots.size();
+        }
+
+        public SlotHealth getSlots(int $index) {
+            return slots.get($index);
         }
 
         public ServiceState getState() {
@@ -8634,10 +8744,12 @@ public final class Contract {
         public static FinderHealth read(Object $json) {
             Map<String, Object> $fields = Json.object($json);
             Object $raw0 = Json.need($fields, "build", "FinderHealth");
-            Object $raw1 = Json.need($fields, "state", "FinderHealth");
+            Object $raw1 = Json.at($fields, "slots");
+            Object $raw2 = Json.need($fields, "state", "FinderHealth");
             return new FinderHealth(
                     Json.asText($raw0),
-                    ServiceState.read($raw1));
+                    $raw1 == null ? null : Json.list($raw1, $x0 -> SlotHealth.read($x0)),
+                    ServiceState.read($raw2));
         }
 
         @Override
@@ -8646,6 +8758,17 @@ public final class Contract {
             int $count = 0;
             $count = Json.key($out, $count, "build");
             Json.text($out, build);
+            if (slots != null) {
+                $count = Json.key($out, $count, "slots");
+                $out.append('[');
+                for (int $i0 = 0; $i0 < slots.size(); $i0++) {
+                    if ($i0 > 0) {
+                        $out.append(',');
+                    }
+                    slots.get($i0).write($out);
+                }
+                $out.append(']');
+            }
             $count = Json.key($out, $count, "state");
             state.write($out);
             $out.append('}');
@@ -14736,6 +14859,77 @@ public final class Contract {
             Json.text($out, refreshToken);
             $count = Json.key($out, $count, "user_id");
             Json.text($out, userId);
+            $out.append('}');
+        }
+    }
+
+    /** Health of one source slot inside a finder. */
+    public static final class SlotHealth implements Wire {
+        private final Long consecutiveFailures;
+        private final String name;
+        private final Long restingRemainingS;
+        private final ServiceState state;
+
+        public SlotHealth(Long consecutiveFailures, String name, Long restingRemainingS, ServiceState state) {
+            this.consecutiveFailures = consecutiveFailures;
+            this.name = name;
+            this.restingRemainingS = restingRemainingS;
+            this.state = state;
+        }
+
+        public boolean hasConsecutiveFailures() {
+            return consecutiveFailures != null;
+        }
+
+        public long getConsecutiveFailures() {
+            return consecutiveFailures == null ? 0L : consecutiveFailures;
+        }
+
+        public String getName() {
+            return name;
+        }
+
+        public boolean hasRestingRemainingS() {
+            return restingRemainingS != null;
+        }
+
+        public long getRestingRemainingS() {
+            return restingRemainingS == null ? 0L : restingRemainingS;
+        }
+
+        public ServiceState getState() {
+            return state;
+        }
+
+        public static SlotHealth read(Object $json) {
+            Map<String, Object> $fields = Json.object($json);
+            Object $raw0 = Json.at($fields, "consecutive_failures");
+            Object $raw1 = Json.need($fields, "name", "SlotHealth");
+            Object $raw2 = Json.at($fields, "resting_remaining_s");
+            Object $raw3 = Json.need($fields, "state", "SlotHealth");
+            return new SlotHealth(
+                    $raw0 == null ? null : Long.valueOf(Json.asLong($raw0)),
+                    Json.asText($raw1),
+                    $raw2 == null ? null : Long.valueOf(Json.asLong($raw2)),
+                    ServiceState.read($raw3));
+        }
+
+        @Override
+        public void write(StringBuilder $out) {
+            $out.append('{');
+            int $count = 0;
+            if (consecutiveFailures != null) {
+                $count = Json.key($out, $count, "consecutive_failures");
+                $out.append(consecutiveFailures);
+            }
+            $count = Json.key($out, $count, "name");
+            Json.text($out, name);
+            if (restingRemainingS != null) {
+                $count = Json.key($out, $count, "resting_remaining_s");
+                $out.append(restingRemainingS);
+            }
+            $count = Json.key($out, $count, "state");
+            state.write($out);
             $out.append('}');
         }
     }
