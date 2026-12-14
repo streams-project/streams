@@ -2,7 +2,7 @@
 //! any step is one error shape naming the build.
 
 use std::net::SocketAddr;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::extract::{ConnectInfo, Request, State};
 use axum::http::HeaderMap;
@@ -17,14 +17,15 @@ use server_domain::MeterKey;
 use crate::caller::{address_of, client_class};
 use crate::error::{ApiError, ApiResult, finish_failure};
 use crate::live::LiveValues;
+use crate::metrics::RouteGroup;
 use crate::state::Shared;
 
 /// Routes any client may read at any version, so an old client can learn it is old. Open and not
-/// counted. Internal routes prove themselves: the mail hook by signature, health by operator token.
+/// counted. Internal routes prove themselves: the mail hook by signature, ops routes by operator token.
 fn is_start_route(path: &str) -> bool {
     matches!(
         path,
-        "/v1/hello" | "/v1/ready" | "/internal/mail" | "/internal/health"
+        "/v1/hello" | "/v1/ready" | "/internal/mail" | "/internal/health" | "/internal/metrics"
     )
 }
 
@@ -134,19 +135,29 @@ fn enter(state: &Shared, request: &Request) -> ApiResult<()> {
 /// The layer around every route.
 pub async fn guard(State(state): State<Shared>, request: Request, next: Next) -> Response {
     let build = state.config.build.clone();
-    let Ok(_slot) = state.in_flight.clone().try_acquire_owned() else {
+    let group = RouteGroup::classify(request.uri().path());
+    let started = Instant::now();
+    let response = if let Ok(_slot) = state.in_flight.clone().try_acquire_owned() {
+        if let Err(error) = enter(&state, &request) {
+            finish_failure(error.into_response(), &build)
+        } else {
+            let deadline = Duration::from_millis(state.deadline_ms);
+            let inner = match tokio::time::timeout(deadline, next.run(request)).await {
+                Ok(response) => response,
+                Err(_) => {
+                    ApiError::busy(ErrorCode::DeadlineExceeded, "deadline", 2).into_response()
+                }
+            };
+            finish_failure(inner, &build)
+        }
+    } else {
         let shed = ApiError::busy(ErrorCode::Overloaded, "overloaded", 2);
-        return finish_failure(shed.into_response(), &build);
+        finish_failure(shed.into_response(), &build)
     };
-    if let Err(error) = enter(&state, &request) {
-        return finish_failure(error.into_response(), &build);
-    }
-    let deadline = Duration::from_millis(state.deadline_ms);
-    let response = match tokio::time::timeout(deadline, next.run(request)).await {
-        Ok(response) => response,
-        Err(_) => ApiError::busy(ErrorCode::DeadlineExceeded, "deadline", 2).into_response(),
-    };
-    finish_failure(response, &build)
+    state
+        .metrics
+        .record(group, response.status(), started.elapsed());
+    response
 }
 
 #[cfg(test)]

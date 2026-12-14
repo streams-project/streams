@@ -10,6 +10,7 @@ pub mod guard;
 pub mod jobs;
 pub mod learned;
 pub mod live;
+pub mod metrics;
 pub mod router;
 pub mod routes;
 pub mod site;

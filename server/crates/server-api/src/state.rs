@@ -24,11 +24,10 @@ use tokio::sync::Semaphore;
 use crate::answer::CachedSlice;
 use crate::config::Config;
 use crate::live::LiveFile;
+use crate::metrics::RouteMetrics;
 
 /// Calls per minute from one address, before any token lookup.
 const CALLS_PER_MINUTE: u32 = 600;
-/// Requests in flight before new ones are shed with Retry-After.
-const IN_FLIGHT_MAX: usize = 256;
 /// Longest time one request may take.
 pub const REQUEST_DEADLINE_MS: u64 = 15_000;
 /// How long cached host reachability penalties stay fresh before SWR refresh.
@@ -95,6 +94,8 @@ pub struct AppState {
     pub images: Images,
     pub calls: Meter,
     pub in_flight: Arc<Semaphore>,
+    /// Lock-free per-route-group request, 5xx error, and latency-bucket counters.
+    pub metrics: Arc<RouteMetrics>,
     /// Page work running at once. The rest wait, so page work cannot take every thread.
     pub page_work: Arc<Semaphore>,
     pub deadline_ms: u64,
@@ -163,6 +164,7 @@ impl AppState {
             server_pages::words::Books::default,
             server_pages::words::Books::read,
         ));
+        let max_in_flight = config.max_in_flight_requests();
         Self {
             help,
             config,
@@ -189,7 +191,8 @@ impl AppState {
             live,
             images,
             calls: Meter::new(CALLS_PER_MINUTE),
-            in_flight: Arc::new(Semaphore::new(IN_FLIGHT_MAX)),
+            in_flight: Arc::new(Semaphore::new(max_in_flight)),
+            metrics: Arc::new(RouteMetrics::default()),
             page_work: Arc::new(Semaphore::new(page_workers())),
             deadline_ms: REQUEST_DEADLINE_MS,
         }

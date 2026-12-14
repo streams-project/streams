@@ -66,6 +66,7 @@ async fn nothing_here() -> ApiError {
 pub fn router(state: Shared) -> Router {
     Router::new()
         .route("/internal/health", get(ops::health))
+        .route("/internal/metrics", get(ops::metrics))
         .route("/internal/mail", post(mail::hook))
         .route("/v1/hello", get(start::hello))
         .route("/v1/ready", get(start::ready))

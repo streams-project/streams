@@ -173,6 +173,10 @@ pub const SETTINGS: &[(&str, &str)] = &[
         "OPERATOR_TOKEN",
         "Bearer token for operator routes. Without it the operator page is off.",
     ),
+    (
+        "MAX_IN_FLIGHT_REQUESTS",
+        "Maximum concurrent HTTP requests admitted by the backpressure limiter. Without it up to 256 concurrent requests are allowed.",
+    ),
 ];
 
 /// One feature the server could not turn on.
@@ -226,6 +230,7 @@ pub struct Config {
     pub address_header: Option<String>,
     pub build: String,
     pub operator_token: Option<String>,
+    pub max_in_flight_requests: Option<usize>,
     /// Features that are off, each with its reason.
     pub off: Vec<Off>,
 }
@@ -280,10 +285,15 @@ impl Config {
         if database_url.is_none() {
             note("accounts", "DATABASE_URL is not set");
         }
-        let db_max_connections = value("DATABASE_MAX_CONNECTIONS").and_then(|v| v.parse::<u32>().ok());
+        let db_max_connections =
+            value("DATABASE_MAX_CONNECTIONS").and_then(|v| v.parse::<u32>().ok());
         let db_acquire_timeout_ms =
             value("DATABASE_ACQUIRE_TIMEOUT_MS").and_then(|v| v.parse::<u64>().ok());
-        let db_idle_timeout_s = value("DATABASE_IDLE_TIMEOUT_S").and_then(|v| v.parse::<u64>().ok());
+        let db_idle_timeout_s =
+            value("DATABASE_IDLE_TIMEOUT_S").and_then(|v| v.parse::<u64>().ok());
+        let max_in_flight_requests = value("MAX_IN_FLIGHT_REQUESTS")
+            .and_then(|v| v.parse::<usize>().ok())
+            .filter(|&n| n > 0);
         let image_base = value("IMAGE_BASE");
         if image_base.is_none() {
             note("images", "IMAGE_BASE is not set");
@@ -425,6 +435,7 @@ impl Config {
             address_header: value("CLIENT_ADDRESS_HEADER").map(|h| h.to_ascii_lowercase()),
             build: value("BUILD_ID").unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_owned()),
             operator_token: value("OPERATOR_TOKEN"),
+            max_in_flight_requests,
             off,
         }
     }
@@ -454,13 +465,24 @@ impl Config {
     /// Postgres pool acquire timeout (default `3000ms`, clamped `[100ms, 60s]`).
     #[must_use]
     pub fn db_acquire_timeout(&self) -> Duration {
-        Duration::from_millis(self.db_acquire_timeout_ms.unwrap_or(3_000).clamp(100, 60_000))
+        Duration::from_millis(
+            self.db_acquire_timeout_ms
+                .unwrap_or(3_000)
+                .clamp(100, 60_000),
+        )
     }
 
     /// Postgres pool idle connection timeout (default `300s`, clamped `[10s, 3600s]`).
     #[must_use]
     pub fn db_idle_timeout(&self) -> Duration {
         Duration::from_secs(self.db_idle_timeout_s.unwrap_or(300).clamp(10, 3_600))
+    }
+
+    /// Maximum concurrent HTTP requests before immediate load shedding (default `256`,
+    /// clamped `[1, 65536]`).
+    #[must_use]
+    pub fn max_in_flight_requests(&self) -> usize {
+        self.max_in_flight_requests.unwrap_or(256).clamp(1, 65_536)
     }
 
     /// True when playback has what it needs.

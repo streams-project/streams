@@ -423,3 +423,33 @@ async fn internal_health_reports_drm_off_when_unconfigured() {
         "drm should be listed in features_off when unconfigured: {off:?}"
     );
 }
+
+#[tokio::test]
+async fn metrics_require_operator_access_and_count_shed_requests_at_the_configured_limit() {
+    let metrics = || get("/internal/metrics").no_version();
+    assert_eq!(
+        metrics().on(&harness(&[]).state).await.status,
+        StatusCode::NOT_FOUND
+    );
+    let server = harness(&[
+        ("OPERATOR_TOKEN", OPERATOR),
+        ("MAX_IN_FLIGHT_REQUESTS", "1"),
+    ]);
+    assert_eq!(
+        metrics().token("wrong").on(&server.state).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    let slot = server.state.in_flight.try_acquire().unwrap();
+    let shed = get("/v1/search").on(&server.state).await;
+    assert_eq!(shed.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert!(shed.headers.contains_key("retry-after"));
+    drop(slot);
+    let answer = metrics().token(OPERATOR).on(&server.state).await;
+    assert_eq!(answer.status, StatusCode::OK);
+    assert_eq!(answer.headers["cache-control"], "no-store");
+    assert_eq!(answer.body["max_in_flight_requests"], 1);
+    let search = &answer.body["route_groups"]["search"];
+    assert_eq!(search["requests"], 1);
+    assert_eq!(search["errors_5xx"], 1);
+    assert!(!answer.body.to_string().contains(OPERATOR));
+}

@@ -386,7 +386,7 @@ async fn h30_every_route_the_contract_marks_profile_refuses_a_member_with_no_pro
 /// Every route the router mounts outside `/v1`, with why the contract does not name it. The
 /// promise in `api.rs` is bounded to the `/v1` surface a client speaks, and this list is the whole
 /// of what that bound lets through.
-const NOT_CLIENT_SURFACE: [(&str, &str, &str); 2] = [
+const NOT_CLIENT_SURFACE: [(&str, &str, &str); 3] = [
     (
         "POST",
         "/internal/mail",
@@ -398,6 +398,12 @@ const NOT_CLIENT_SURFACE: [(&str, &str, &str); 2] = [
         "/internal/health",
         "operator health snapshot: off without an operator token, exposes no PII, \
          and no generated client calls it",
+    ),
+    (
+        "GET",
+        "/internal/metrics",
+        "operator per-route-group request, 5xx error, and latency-bucket counters: off without \
+         an operator token, exposes no PII, and no generated client calls it",
     ),
 ];
 

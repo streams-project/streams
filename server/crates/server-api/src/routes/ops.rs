@@ -311,3 +311,12 @@ pub async fn health(State(state): State<Shared>, headers: HeaderMap) -> ApiResul
 
     send(&headers, &snapshot, Keep::Never)
 }
+
+/// `GET /internal/metrics`: lock-free per-route-group request, 5xx error, and latency-bucket snapshot.
+pub async fn metrics(State(state): State<Shared>, headers: HeaderMap) -> ApiResult<Response> {
+    authorize(&state, &headers)?;
+    let snapshot = state
+        .metrics
+        .snapshot(state.config.max_in_flight_requests());
+    send(&headers, &snapshot, Keep::Never)
+}
