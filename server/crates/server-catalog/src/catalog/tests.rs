@@ -152,3 +152,60 @@ mod cert_tests {
         assert_eq!(cert_rank(Some(r#"{"GB":"X","US":"NR"}"#)), 0);
     }
 }
+
+#[test]
+fn packed_ranges_match_full_view_and_use_primary_key() {
+    let path = temp_db("ranges_view");
+    let c = Connection::open(&path).unwrap();
+    c.execute_batch(
+        "CREATE TABLE titles (id INTEGER PRIMARY KEY, public_id INTEGER, media_type TEXT, title TEXT, release_year TEXT,
+         genres TEXT, overview TEXT, poster_path TEXT, backdrop_path TEXT, vote_average REAL, popularity REAL,
+         is_anime INTEGER, tagline TEXT, director TEXT, visible INTEGER);
+         INSERT INTO titles VALUES (0, 0, 'movie', 'zero', '', '', '', NULL, NULL, 0, 0, 0, '', '', 1);
+         INSERT INTO titles VALUES (2147483647, 2147483647, 'movie', 'last movie', '', '', '', NULL, NULL, 0, 0, 0, '', '', 1);
+         INSERT INTO titles VALUES (2147483648, 0, 'tv', 'first tv', '', '', '', NULL, NULL, 0, 0, 0, '', '', 1);
+         INSERT INTO titles VALUES (4294967295, 2147483647, 'tv', 'last tv', '', '', '', NULL, NULL, 0, 0, 0, '', '', 1);
+         INSERT INTO titles VALUES (100, 100, 'movie', 'hidden', '', '', '', NULL, NULL, 0, 0, 0, '', '', 0);
+         CREATE VIEW catalog AS SELECT *, public_id AS title_id FROM titles WHERE visible = 1;",
+    ).unwrap();
+    let (sql, id_col) = super::load::catalog_sql(&c).unwrap();
+    let ranges = super::load::catalog_ranges(&c, id_col, 8).unwrap();
+    assert_eq!(ranges.len(), 8);
+    let all = super::load::read_catalog(&c, &sql, None).unwrap();
+    let range_sql = format!("{sql} WHERE id >= ?1 AND id < ?2");
+    let mut partitioned: Vec<_> = ranges
+        .into_iter()
+        .flat_map(|range| super::load::read_catalog(&c, &range_sql, Some(range)).unwrap())
+        .map(|item| (item.id, item.title))
+        .collect();
+    let mut expected: Vec<_> = all.into_iter().map(|item| (item.id, item.title)).collect();
+    partitioned.sort();
+    expected.sort();
+    assert_eq!(partitioned, expected);
+    assert_eq!(expected.len(), 4);
+    let plan: String = c
+        .query_row(
+            &format!("EXPLAIN QUERY PLAN {range_sql}"),
+            [0i64, 100i64],
+            |r| r.get(3),
+        )
+        .unwrap();
+    assert!(
+        plan.contains("SEARCH") && plan.contains("INTEGER PRIMARY KEY"),
+        "{plan}"
+    );
+    drop(c);
+    assert_eq!(load_catalog(&only_catalog(&path)).unwrap().len(), 4);
+}
+
+#[test]
+fn unusual_packed_ids_fall_back_to_full_query() {
+    let c = Connection::open_in_memory().unwrap();
+    c.execute_batch("CREATE TABLE catalog (id INTEGER PRIMARY KEY, title_id INTEGER); INSERT INTO catalog VALUES (-1, 1);").unwrap();
+    assert!(
+        super::load::catalog_ranges(&c, "title_id", 8)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(super::load::catalog_ranges(&c, "id", 8).unwrap().is_empty());
+}

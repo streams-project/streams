@@ -1,5 +1,6 @@
 //! Reading the catalog from the database: the query, the decoding of a row, the shared pointer.
 use super::*;
+use rayon::prelude::*;
 
 /// Parse a JSON array of strings. Empty on null or bad input.
 pub fn json_list(raw: Option<String>, lower: bool) -> Vec<String> {
@@ -140,40 +141,99 @@ pub fn catalog_sql(conn: &Connection) -> Result<(String, &'static str)> {
     Ok((sql, id_col))
 }
 
+/// Split the packed movie and TV id spaces into indexed, half-open ranges.
+/// Older schemas and unusual ids use a single query so no rows are lost.
+pub(super) fn catalog_ranges(
+    conn: &Connection,
+    id_col: &str,
+    parts: usize,
+) -> Result<Vec<(i64, i64)>> {
+    const TV: i64 = 1 << 31;
+    if id_col != "title_id" || parts < 2 {
+        return Ok(Vec::new());
+    }
+    // Bound each half separately. Real IDs cluster near the beginning of
+    // each half, so splitting the entire 32-bit space leaves most workers idle.
+    // Use separate ordered seeks instead of a combined min/max full scan.
+    let integer_key: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('catalog') WHERE name='id' AND type='INTEGER')",
+        [], |row| row.get(0),
+    )?;
+    if !integer_key {
+        return Ok(Vec::new());
+    }
+    let missing_id: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM catalog WHERE id IS NULL)",
+        [],
+        |row| row.get(0),
+    )?;
+    if missing_id {
+        return Ok(Vec::new());
+    }
+    let mut ranges = Vec::new();
+    let per_type = (parts / 2) as i64;
+    for (base, condition) in [(0, "id < ?1"), (TV, "id >= ?1")] {
+        let bounds = format!("SELECT min(id) FROM catalog WHERE {condition}");
+        let first: Option<i64> = conn.query_row(&bounds, [TV], |row| row.get(0))?;
+        let Some(first) = first else { continue };
+        let last: i64 = conn.query_row(
+            &format!("SELECT max(id) FROM catalog WHERE {condition}"),
+            [TV],
+            |row| row.get(0),
+        )?;
+        if first < base || last >= base + TV {
+            return Ok(Vec::new());
+        }
+        let width = last - first + 1;
+        let count = per_type.min(width);
+        for i in 0..count {
+            ranges.push((first + width * i / count, first + width * (i + 1) / count));
+        }
+    }
+    Ok(ranges)
+}
+
+pub(super) fn read_catalog(
+    conn: &Connection,
+    sql: &str,
+    range: Option<(i64, i64)>,
+) -> Result<Vec<CatalogItem>> {
+    let mut stmt = conn.prepare(sql)?;
+    let items = match range {
+        Some((lo, hi)) => stmt
+            .query_map([lo, hi], row_to_item)?
+            .collect::<rusqlite::Result<Vec<_>>>()?,
+        None => stmt
+            .query_map([], row_to_item)?
+            .collect::<rusqlite::Result<Vec<_>>>()?,
+    };
+    Ok(items)
+}
+
 /// Load the entire catalog from SQLite into a HashMap keyed by `item_key` (type aware).
-/// This is the ONLY place SQLite is accessed — never on the request hot path.
-/// Loads the whole catalog from SQLite. The rows are decoded (lists parsed from JSON, flags computed) by several threads, each reading the rows whose id has its remainder.
+/// Every partition reads the filtered catalogue view, including its visibility rules.
 pub fn load_catalog(files: &crate::manifest::DataFiles) -> Result<CatalogMap> {
     let db_path = files
         .get(crate::manifest::role::CATALOG)
         .ok_or_else(|| anyhow::anyhow!("no catalogue file"))?;
-    let (sql, id_col) = catalog_sql(&Connection::open_with_flags(
-        db_path,
-        OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )?)?;
-    let parts = std::thread::available_parallelism()
-        .map_or(4, |n| n.get())
-        .clamp(1, 8);
-    let results: Vec<Result<Vec<CatalogItem>>> = std::thread::scope(|s| {
-        let handles: Vec<_> = (0..parts)
-            .map(|k| {
-                let sql = format!("{sql} WHERE {id_col} % {parts} = {k}");
-                s.spawn(move || -> Result<Vec<CatalogItem>> {
-                    let conn =
-                        Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-                    let mut stmt = conn.prepare(&sql)?;
-                    let items = stmt
-                        .query_map([], row_to_item)?
-                        .collect::<rusqlite::Result<Vec<_>>>()?;
-                    Ok(items)
-                })
+    let conn = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    conn.pragma_update(None, "query_only", true)?;
+    let (sql, id_col) = catalog_sql(&conn)?;
+    let parts = rayon::current_num_threads().clamp(1, 8);
+    let ranges = catalog_ranges(&conn, id_col, parts)?;
+    let results: Vec<Result<Vec<CatalogItem>>> = if ranges.is_empty() {
+        vec![read_catalog(&conn, &sql, None)]
+    } else {
+        let range_sql = format!("{sql} WHERE id >= ?1 AND id < ?2");
+        ranges
+            .into_par_iter()
+            .map(|range| {
+                let conn = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+                conn.pragma_update(None, "query_only", true)?;
+                read_catalog(&conn, &range_sql, Some(range))
             })
-            .collect();
-        handles
-            .into_iter()
-            .map(|h| h.join().expect("catalog loader panicked"))
             .collect()
-    });
+    };
     let mut map = crate::det::map_with_capacity(results.iter().flatten().map(Vec::len).sum());
     for part in results {
         for item in part? {
