@@ -423,10 +423,14 @@ fn from_hex(text: &str) -> Vec<u8> {
 }
 
 fn compiled_scripts(compiler: &str, out: &Path) -> (String, String) {
+    let no_ambient_types = out.join("types");
+    fs::create_dir_all(&no_ambient_types).unwrap();
     let done = Command::new(compiler)
         .args(["--strict", "--target", "es2017", "--lib", "es2017,dom"])
         .args(["--module", "esnext", "--moduleResolution", "bundler"])
-        .args(["--types", "", "--rootDir", "."])
+        .arg("--typeRoots")
+        .arg(&no_ambient_types)
+        .args(["--rootDir", "."])
         .arg("--outDir")
         .arg(out)
         .args(["bridges/ts/core.ts", "kit/core/browser/player.ts"])
