@@ -201,4 +201,14 @@ part_apple() {
     run python3 platform/tools/check_apple.py
 }
 
+case "${1:-}" in
+    --diff)
+        shift
+        exec python3 platform/tools/diff_router.py "$@"
+        ;;
+    --full)
+        shift
+        ;;
+esac
+
 parts_main "$@"
