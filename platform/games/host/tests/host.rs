@@ -6,8 +6,9 @@ use game_host::{
     AUDIO_SAMPLE_RATE_HZ, AUDIO_SAMPLES_PER_CHANNEL_TICK, AudioChannels, AudioFrameSpec,
     AudioRingBuffer, BUTTON_A, BUTTON_B, BUTTON_DOWN, BUTTON_L1, BUTTON_LEFT, BUTTON_OK, BUTTON_R1,
     BUTTON_RIGHT, BUTTON_START, BUTTON_UP, CONTROLLER_FRAME_BYTES, ControllerFrame,
-    ControllerInput, ControllerTimeline, FUEL_PER_FRAME, Game, GameError, MAX_SAVE_BYTES,
-    ReplayTape, SCREEN_BYTES, SaveStateSnapshot, daily_seed, replay, screen_digest,
+    ControllerInput, ControllerRoom, ControllerTimeline, FUEL_PER_FRAME, Game, GameError,
+    MAX_SAVE_BYTES, ReplayTape, RoomCode, SCREEN_BYTES, SaveStateSnapshot, daily_seed, replay,
+    screen_digest,
 };
 
 const PADDLE_WASM: &[u8] = include_bytes!("paddle.wasm");
@@ -501,4 +502,180 @@ fn controller_frame_wire_round_trip_and_sequence_monotonicity() {
         .accept(ControllerFrame::new(0, 2, input_b).unwrap())
         .unwrap();
     assert_eq!(timeline.input_for(0), Some(input_b));
+}
+
+#[test]
+fn controller_room_pairing_lifecycle_auth_and_expiry_cleanup() {
+    let input = ControllerInput {
+        buttons: BUTTON_A,
+        ..Default::default()
+    };
+    let input_b = ControllerInput {
+        buttons: BUTTON_B,
+        ..Default::default()
+    };
+    let code = RoomCode::parse(" ab7x ").expect("valid room code");
+    assert_eq!(code.as_str(), "AB7X");
+    assert!(matches!(
+        RoomCode::parse("ab!"),
+        Err(GameError::InvalidRoomCode)
+    ));
+
+    let mut room = ControllerRoom::new(code, "host-secret-session", 1_000, 60_000).unwrap();
+    assert!(matches!(
+        room.join("early-phone", "tok-early", None, None, 999),
+        Err(GameError::InvalidControllerTime)
+    ));
+    assert!(room.prune_idle(999, 0).is_empty());
+    let p0 = room
+        .join("phone-ios-1", "tok-p0", None, None, 1_100)
+        .expect("join p0");
+    let p2 = room
+        .join("phone-android-2", "tok-p2", None, Some(2), 1_200)
+        .expect("join preferred p2");
+    assert_eq!(p0, 0);
+    assert_eq!(p2, 2);
+
+    // A device cannot replace its own credential without proving its old token or host authority.
+    assert!(matches!(
+        room.join("phone-ios-1", "tok-p0-v2", None, None, 1_250),
+        Err(GameError::UnauthorizedController)
+    ));
+    // An authenticated rejoin rotates the token and refreshes the heartbeat.
+    let p0_rejoin = room
+        .join("phone-ios-1", "tok-p0-v2", Some("tok-p0"), None, 1_250)
+        .expect("rejoin p0");
+    assert_eq!(p0_rejoin, 0);
+
+    let p1 = room
+        .join("phone-harmony-3", "tok-p1", None, None, 1_300)
+        .expect("join p1");
+    let p3 = room
+        .join("xbox-pad-4", "tok-p3", None, None, 1_400)
+        .expect("join p3");
+    assert_eq!((p1, p3), (1, 3));
+    assert_eq!(room.active_players(), vec![0, 1, 2, 3]);
+
+    // Host authority can rotate a device token without possessing its current token.
+    room.join(
+        "phone-android-2",
+        "tok-p2-v2",
+        Some("host-secret-session"),
+        Some(2),
+        1_310,
+    )
+    .expect("host-authorized token rotation");
+
+    // 5th player fails closed with RoomFull.
+    assert!(matches!(
+        room.join("extra-phone", "tok-p4", None, None, 1_500),
+        Err(GameError::RoomFull)
+    ));
+
+    // Old token & wrong player token are rejected; valid rotated token + monotonic seq succeeds.
+    let f1 = ControllerFrame::new(
+        0,
+        1,
+        ControllerInput {
+            buttons: BUTTON_A,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(matches!(
+        room.submit_frame("tok-p0", f1, 1_600),
+        Err(GameError::UnauthorizedController)
+    ));
+    room.submit_frame("tok-p0-v2", f1, 1_600)
+        .expect("valid rotated token");
+    assert_eq!(room.slot(0).unwrap().last_seen_ms, 1_600);
+
+    // A token cannot be reused for another device or for the host session.
+    assert!(matches!(
+        room.join("duplicate-token", "tok-p1", None, None, 1_610),
+        Err(GameError::UnauthorizedController)
+    ));
+    assert!(matches!(
+        room.join(
+            "host-token-device",
+            "host-secret-session",
+            None,
+            None,
+            1_610
+        ),
+        Err(GameError::UnauthorizedController)
+    ));
+
+    // Stale sequence rejected through room too.
+    assert!(matches!(
+        room.submit_frame("tok-p0-v2", f1, 1_650),
+        Err(GameError::StaleControllerSequence { .. })
+    ));
+
+    // Host can kick a slot; unauthorized leave is rejected.
+    assert!(matches!(
+        room.leave(2, "wrong-token"),
+        Err(GameError::UnauthorizedController)
+    ));
+    let p2_frame = ControllerFrame::new(2, 7, input).unwrap();
+    assert!(matches!(
+        room.submit_frame("tok-p2", p2_frame, 1_620),
+        Err(GameError::UnauthorizedController)
+    ));
+    room.submit_frame("tok-p2-v2", p2_frame, 1_620).unwrap();
+    room.leave(2, "host-secret-session").expect("host kick p2");
+    assert_eq!(room.active_players(), vec![0, 1, 3]);
+    assert_eq!(room.timeline().last_seq_for(2), None);
+    assert_eq!(
+        room.timeline().input_for(2),
+        Some(ControllerInput::default())
+    );
+    let reused_slot = room
+        .join("replacement-phone", "tok-replacement", None, Some(2), 1_630)
+        .unwrap();
+    assert_eq!(reused_slot, 2);
+    room.submit_frame(
+        "tok-replacement",
+        ControllerFrame::new(2, 1, input).unwrap(),
+        1_640,
+    )
+    .expect("new slot occupant starts a fresh sequence");
+
+    // Idle pruning evicts stale players (`p1` at 1300, `p3` at 1400) while keeping active `p0` (1600).
+    let evicted = room.prune_idle(1_850, 400);
+    assert_eq!(evicted, vec![1, 3]);
+    assert_eq!(room.active_players(), vec![0, 2]);
+    assert_eq!(room.timeline().last_seq_for(1), None);
+    assert_eq!(
+        room.timeline().input_for(1),
+        Some(ControllerInput::default())
+    );
+    let reused_pruned_slot = room
+        .join(
+            "replacement-phone-2",
+            "tok-replacement-2",
+            None,
+            Some(1),
+            1_860,
+        )
+        .unwrap();
+    assert_eq!(reused_pruned_slot, 1);
+    room.submit_frame(
+        "tok-replacement-2",
+        ControllerFrame::new(1, 1, input_b).unwrap(),
+        1_870,
+    )
+    .expect("pruned slot starts a fresh sequence");
+
+    // Room expiration blocks new joins and frame submissions.
+    assert!(room.is_expired(61_000));
+    assert!(matches!(
+        room.join("late-phone", "tok-late", None, None, 61_000),
+        Err(GameError::RoomExpired)
+    ));
+    let f2 = ControllerFrame::new(0, 2, ControllerInput::default()).unwrap();
+    assert!(matches!(
+        room.submit_frame("tok-p0-v2", f2, 61_000),
+        Err(GameError::RoomExpired)
+    ));
 }

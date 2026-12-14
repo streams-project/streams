@@ -76,6 +76,16 @@ pub enum GameError {
     InvalidControllerFrame,
     #[error("stale controller sequence {seq} for player {player} (last {last_seq})")]
     StaleControllerSequence { player: u8, seq: u64, last_seq: u64 },
+    #[error("invalid controller room code")]
+    InvalidRoomCode,
+    #[error("controller room is full (max 4 players)")]
+    RoomFull,
+    #[error("controller room has expired")]
+    RoomExpired,
+    #[error("controller room time predates its creation")]
+    InvalidControllerTime,
+    #[error("unauthorized controller or host session token")]
+    UnauthorizedController,
 }
 
 pub struct Game {
