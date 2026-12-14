@@ -158,7 +158,7 @@ mod tests {
         let mut state = 771;
         (0..count)
             .map(|i| {
-                let kind = if next(&mut state) % 2 == 0 {
+                let kind = if next(&mut state).is_multiple_of(2) {
                     "movie"
                 } else {
                     "tv"
