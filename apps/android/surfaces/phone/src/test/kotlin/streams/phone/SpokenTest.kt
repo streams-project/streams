@@ -93,7 +93,7 @@ class SpokenTest {
             if (calls > 0) census[path] = calls
         }
         assertEquals(SPOKEN, census.toMap())
-        assertEquals(91, census.values.sum())
+        assertEquals(94, census.values.sum())
     }
 
     /**
@@ -159,12 +159,14 @@ class SpokenTest {
             "browse/Header.kt" to 4,
             "browse/Home.kt" to 2,
             "browse/Rows.kt" to 8,
+            "downloads/Downloads.kt" to 2,
             "notifications/Notifications.kt" to 4,
             "parts/BottomBar.kt" to 1,
             "profiles/AddProfile.kt" to 5,
             "profiles/EditProfile.kt" to 20,
             "profiles/GateGrid.kt" to 5,
             "profiles/PinSheet.kt" to 2,
+            "app/Root.kt" to 1,
             "search/Search.kt" to 6,
             "title/Episodes.kt" to 5,
             "title/MoreLike.kt" to 1,

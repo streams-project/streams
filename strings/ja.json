@@ -347,5 +347,8 @@
   "title.resume": "続きから再生",
   "title.season.many": "{n}シーズン",
   "title.season.number": "シーズン{n}",
-  "title.season.one": "{n}シーズン"
+  "title.season.one": "{n}シーズン",
+  "downloads.title": "ダウンロード",
+  "downloads.empty": "ダウンロードはまだありません",
+  "downloads.open_error": "このダウンロードを開けませんでした"
 }

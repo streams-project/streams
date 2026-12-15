@@ -4,12 +4,18 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.clickable
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -28,7 +34,9 @@ import streams.phone.notifications.NotificationsScreen
 import streams.phone.profiles.Gate
 import streams.phone.search.SearchScreen
 import streams.phone.search.SearchState
+import streams.phone.downloads.DownloadsScreen
 import streams.ports.Shell
+import streams.shared.saysItsWords
 
 /** The one place that picks a surface. `tv` chooses the remote's layouts over the phone's. */
 @Composable
@@ -40,6 +48,7 @@ fun Root(shell: Shell, tv: Boolean) {
     installLoader()
     val seen by shell.seen.collectAsStateWithLifecycle()
     val search = remember(seen.active) { SearchState() }
+    var downloadsOpen by remember { mutableStateOf(false) }
     // The language decides direction, digits, plural forms and text size, as on the TV; the
     // system's own text size is kept and multiplied, never replaced.
     Speaking.arabicDigits = seen.words["language.digits"] == "arab"
@@ -52,6 +61,12 @@ fun Root(shell: Shell, tv: Boolean) {
             LocalDensity provides Density(density.density, density.fontScale * scale),
         ) {
         Box(Modifier.fillMaxSize().background(Back)) {
+            if (!tv && downloadsOpen) {
+                key(seen.server, seen.active, seen.sessionScope) {
+                    DownloadsScreen(shell, seen) { downloadsOpen = false }
+                }
+                return@Box
+            }
             val target = seen.route?.target
             val run = thisRun
             // Under the opening the first screen is built and loading, and drawn under its cover once
@@ -84,6 +99,13 @@ fun Root(shell: Shell, tv: Boolean) {
             }
             }
             if (!run.over) Opening(seen, run)
+            if (!tv && !seen.active.isNullOrBlank() && !seen.sessionScope.isNullOrBlank() && shell.downloads != null) {
+                Text(
+                    seen.words["downloads.title"]?.takeIf { it.isNotBlank() } ?: seen.offlineWords["downloads.title"].orEmpty(),
+                    Modifier.align(Alignment.BottomEnd).padding(20.dp).clickable { downloadsOpen = true }.saysItsWords().padding(12.dp),
+                    color = androidx.compose.ui.graphics.Color.White,
+                )
+            }
         }
         }
     }

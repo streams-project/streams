@@ -22,6 +22,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import contract.Form
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.json.Json
 import streams.adapters.FileStore
 import streams.adapters.HttpNetwork
 import streams.adapters.CoilPictures
@@ -55,6 +57,7 @@ class Main : ComponentActivity() {
             version = "0.1.0",
             server = BuildConfig.SERVER,
             downloads = if (tv) null else PrivateDownloads(this),
+            offlineWordsByLanguage = if (tv) emptyMap() else readOfflineWords(),
         )
         // A phone draws under its status and gesture bars, as the reference does; the pages pad for them.
         if (!tv) enableEdgeToEdge()
@@ -66,6 +69,16 @@ class Main : ComponentActivity() {
             }
         }
     }
+
+    /** These three labels are bundled for each supported locale so the saved library survives a restart offline. */
+    private fun readOfflineWords(): Map<String, Map<String, String>> =
+        runCatching {
+            assets.list("offline-words").orEmpty().associate { filename ->
+                filename.removeSuffix(".json") to assets.open("offline-words/$filename").bufferedReader().use {
+                    Json.decodeFromString<Map<String, String>>(it.readText())
+                }
+            }
+        }.getOrDefault(emptyMap())
 
     override fun onStart() {
         super.onStart()

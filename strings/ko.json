@@ -347,5 +347,8 @@
   "title.resume": "이어서 보기",
   "title.season.many": "시즌 {n}개",
   "title.season.number": "시즌 {n}",
-  "title.season.one": "시즌 {n}개"
+  "title.season.one": "시즌 {n}개",
+  "downloads.title": "다운로드",
+  "downloads.empty": "아직 다운로드가 없습니다",
+  "downloads.open_error": "이 다운로드를 열 수 없습니다"
 }

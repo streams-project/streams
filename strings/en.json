@@ -347,5 +347,8 @@
   "title.resume": "Resume",
   "title.season.many": "{n} Seasons",
   "title.season.number": "Season {n}",
-  "title.season.one": "{n} Season"
+  "title.season.one": "{n} Season",
+  "downloads.title": "Downloads",
+  "downloads.empty": "No downloads yet",
+  "downloads.open_error": "This download could not be opened"
 }

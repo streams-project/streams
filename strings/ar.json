@@ -356,5 +356,8 @@
   "title.season.number": "الموسم {n}",
   "title.season.one": "موسم واحد",
   "title.season.other": "{n} موسم",
-  "title.season.two": "موسمان"
+  "title.season.two": "موسمان",
+  "downloads.title": "التنزيلات",
+  "downloads.empty": "لا توجد تنزيلات بعد",
+  "downloads.open_error": "تعذر فتح هذا التنزيل"
 }

@@ -347,5 +347,8 @@
   "title.resume": "Reprendre",
   "title.season.many": "{n} saisons",
   "title.season.number": "Saison {n}",
-  "title.season.one": "{n} saison"
+  "title.season.one": "{n} saison",
+  "downloads.title": "Téléchargements",
+  "downloads.empty": "Aucun téléchargement pour le moment",
+  "downloads.open_error": "Impossible d’ouvrir ce téléchargement"
 }

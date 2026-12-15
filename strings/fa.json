@@ -347,5 +347,8 @@
   "title.resume": "ادامه",
   "title.season.many": "{n} فصل",
   "title.season.number": "فصل {n}",
-  "title.season.one": "{n} فصل"
+  "title.season.one": "{n} فصل",
+  "downloads.title": "بارگیری‌ها",
+  "downloads.empty": "هنوز بارگیری‌ای ندارید",
+  "downloads.open_error": "این بارگیری باز نشد"
 }

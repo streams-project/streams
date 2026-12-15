@@ -347,5 +347,8 @@
   "title.resume": "Fortsetzen",
   "title.season.many": "{n} Staffeln",
   "title.season.number": "Staffel {n}",
-  "title.season.one": "{n} Staffel"
+  "title.season.one": "{n} Staffel",
+  "downloads.title": "Downloads",
+  "downloads.empty": "Noch keine Downloads",
+  "downloads.open_error": "Dieser Download konnte nicht geöffnet werden"
 }

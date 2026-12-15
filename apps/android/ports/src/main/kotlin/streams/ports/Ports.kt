@@ -15,6 +15,7 @@ import contract.Profile
 import contract.RouteTarget
 import contract.Screen
 import contract.TitleDetail
+import contract.TitleKey
 import contract.Track
 import kotlinx.coroutines.flow.StateFlow
 
@@ -160,10 +161,13 @@ interface Pictures {
 
 /** Keeps and opens server-authorised media in an account-scoped private store. */
 interface Downloads {
-    fun download(scope: String, grant: DownloadGrant): Boolean
+    fun list(scope: String): List<SavedDownload> = emptyList()
+    fun download(scope: String, grant: DownloadGrant, label: String? = null): Boolean
     fun ready(scope: String, title: contract.TitleKey, episode: EpisodeRef?): String?
     fun remove(scope: String, title: contract.TitleKey, episode: EpisodeRef?): Boolean
 }
+
+data class SavedDownload(val title: TitleKey, val episode: EpisodeRef?, val label: String? = null)
 
 /**
  * What [Shell.pictures] answers while no picture adapter is plugged in.
@@ -194,6 +198,8 @@ data class Seen(
     val sessionScope: String? = null,
     /** The words of the interface, with the brand filled in. */
     val words: Map<String, String> = emptyMap(),
+    /** Built in words used for offline-only interface pieces when server words are unavailable. */
+    val offlineWords: Map<String, String> = emptyMap(),
     /** The language those words are in. */
     val language: String = "",
     /** True when that language runs right to left: the interface mirrors, the player never does. */
@@ -270,6 +276,8 @@ interface Shell {
     fun refreshNotifications()
     /** Opens a local path returned by [Downloads.ready], pausing the online player first. */
     fun openLocalPlayback(path: String) = Unit
+    /** Revalidates and opens a saved item under the current opaque profile scope. */
+    fun openSavedDownload(item: SavedDownload, onError: () -> Unit = {}) = Unit
     /** Closes the app-owned local playback overlay. */
     fun closeLocalPlayback() = Unit
 }

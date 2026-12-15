@@ -347,5 +347,8 @@
   "title.resume": "Hervatten",
   "title.season.many": "{n} seizoenen",
   "title.season.number": "Seizoen {n}",
-  "title.season.one": "{n} seizoen"
+  "title.season.one": "{n} seizoen",
+  "downloads.title": "Downloads",
+  "downloads.empty": "Nog geen downloads",
+  "downloads.open_error": "Deze download kon niet worden geopend"
 }

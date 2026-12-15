@@ -347,5 +347,8 @@
   "title.resume": "继续播放",
   "title.season.many": "共 {n} 季",
   "title.season.number": "第 {n} 季",
-  "title.season.one": "共 {n} 季"
+  "title.season.one": "共 {n} 季",
+  "downloads.title": "下载",
+  "downloads.empty": "暂无下载",
+  "downloads.open_error": "无法打开此下载"
 }

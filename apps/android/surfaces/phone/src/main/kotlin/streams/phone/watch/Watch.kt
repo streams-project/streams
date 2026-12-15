@@ -243,7 +243,7 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                 val transferred = withContext(Dispatchers.IO) {
                     val before = shell.seen.value
                     val beforePlay = before.play
-                    before.server.trimEnd('/') == server && before.active == profile && before.sessionScope == sessionScope && beforePlay?.downloadPlayId == playId && beforePlay.attempt == expectedAttemptId && beforePlay.title == expectedTitle && beforePlay.episode == expectedEpisode && adapter.download(downloadScope, grant)
+                    before.server.trimEnd('/') == server && before.active == profile && before.sessionScope == sessionScope && beforePlay?.downloadPlayId == playId && beforePlay.attempt == expectedAttemptId && beforePlay.title == expectedTitle && beforePlay.episode == expectedEpisode && adapter.download(downloadScope, grant, before.detail?.takeIf { it.title == expectedTitle }?.name)
                 }
                 val after = shell.seen.value
                 val afterPlay = after.play

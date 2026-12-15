@@ -353,5 +353,8 @@
   "title.season.number": "עונה {n}",
   "title.season.one": "עונה אחת",
   "title.season.other": "{n} עונות",
-  "title.season.two": "שתי עונות"
+  "title.season.two": "שתי עונות",
+  "downloads.title": "הורדות",
+  "downloads.empty": "עדיין אין הורדות",
+  "downloads.open_error": "לא ניתן לפתוח את ההורדה הזו"
 }

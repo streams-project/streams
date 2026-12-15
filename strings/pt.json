@@ -347,5 +347,8 @@
   "title.resume": "Continuar",
   "title.season.many": "{n} temporadas",
   "title.season.number": "Temporada {n}",
-  "title.season.one": "{n} temporada"
+  "title.season.one": "{n} temporada",
+  "downloads.title": "Transferências",
+  "downloads.empty": "Ainda não há transferências",
+  "downloads.open_error": "Não foi possível abrir esta transferência"
 }

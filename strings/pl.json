@@ -350,5 +350,8 @@
   "title.season.few": "{n} sezony",
   "title.season.many": "{n} sezonów",
   "title.season.number": "Sezon {n}",
-  "title.season.one": "{n} sezon"
+  "title.season.one": "{n} sezon",
+  "downloads.title": "Pobrane",
+  "downloads.empty": "Brak pobranych plików",
+  "downloads.open_error": "Nie udało się otworzyć tego pliku"
 }

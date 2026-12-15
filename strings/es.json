@@ -347,5 +347,8 @@
   "title.resume": "Reanudar",
   "title.season.many": "{n} temporadas",
   "title.season.number": "Temporada {n}",
-  "title.season.one": "{n} temporada"
+  "title.season.one": "{n} temporada",
+  "downloads.title": "Descargas",
+  "downloads.empty": "Aún no hay descargas",
+  "downloads.open_error": "No se pudo abrir esta descarga"
 }

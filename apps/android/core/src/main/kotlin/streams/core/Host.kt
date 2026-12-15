@@ -64,6 +64,7 @@ import streams.ports.Network
 import streams.ports.NoReply
 import streams.ports.Pictures
 import streams.ports.Downloads
+import streams.ports.SavedDownload
 import streams.ports.Player
 import streams.ports.Reel
 import streams.ports.Reply
@@ -89,6 +90,7 @@ class Host(
     private val version: String,
     private val server: String,
     override val downloads: Downloads? = null,
+    private val offlineWordsByLanguage: Map<String, Map<String, String>> = emptyMap(),
 ) : Shell {
     private companion object {
         const val DEFAULT_LANGUAGE = "en"
@@ -101,7 +103,10 @@ class Host(
     private val loop = Handler(thread.looper)
     private val localIo = Executors.newSingleThreadExecutor { task -> Thread(task, "offline-playback-check") }
     private val localPlaybackGeneration = AtomicLong()
-    private val state = MutableStateFlow(Seen())
+    private val initialLanguage = java.util.Locale.getDefault().language.ifEmpty { DEFAULT_LANGUAGE }
+    private val state = MutableStateFlow(Seen(offlineWords = offlineWordsByLanguage[initialLanguage]?.takeIf { it.isNotEmpty() }
+        ?: offlineWordsByLanguage[initialLanguage.substringBefore('-')]?.takeIf { it.isNotEmpty() }
+        ?: offlineWordsByLanguage[DEFAULT_LANGUAGE].orEmpty()))
     private var handle = 0L
     private var base = ""
     private var matched: String? = null
@@ -110,19 +115,25 @@ class Host(
     private val waiting = HashMap<String, (Int, String) -> Unit>()
     private val trail = ArrayDeque<String>()
     private var here = "/"
+    private var savedPlayback: SavedDownload? = null
     private val wake = Runnable { send(emptyList()) }
     private val localPlaybackCheck = object : Runnable {
         override fun run() {
             val current = state.value
             val path = current.localPlayback ?: return
+            val saved = savedPlayback
             val play = current.play
             val scope = current.sessionScope
-            if (play == null || scope == null || downloads == null) return
+            val active = current.active
+            val server = current.server.trimEnd('/')
+            if ((play == null && saved == null) || scope == null || active.isNullOrBlank() || server.isBlank() || downloads == null) return
+            val title = saved?.title ?: play!!.title
+            val episode = saved?.episode ?: play?.episode
             localIo.execute {
-                val ready = downloads.ready("${current.server.trimEnd('/')}/$scope", play.title, play.episode)
+                val ready = downloads.ready("$server/$scope", title, episode)
                 loop.post {
                     val latest = state.value
-                    if (latest.localPlayback != path || latest.sessionScope != scope || latest.play?.title != play.title || latest.play?.episode != play.episode) return@post
+                    if (latest.localPlayback != path || latest.server.trimEnd('/') != server || latest.active != active || latest.sessionScope != scope || savedPlayback != saved || (saved == null && (latest.play?.title != play?.title || latest.play?.episode != play?.episode))) return@post
                     if (ready != path) state.update { it.copy(localPlayback = null) }
                     else loop.postDelayed(this, LOCAL_PLAYBACK_CHECK_MS)
                 }
@@ -269,6 +280,7 @@ class Host(
         if (path.isBlank()) return
         val generation = localPlaybackGeneration.incrementAndGet()
         loop.post {
+            savedPlayback = null
             val current = state.value
             val play = current.play ?: return@post
             val scope = current.sessionScope ?: return@post
@@ -280,6 +292,31 @@ class Host(
                     if (generation != localPlaybackGeneration.get() || ready != path || latest.server != current.server || latest.active != current.active || latest.sessionScope != scope || latest.play?.title != play.title || latest.play?.episode != play.episode) return@post
                     loop.removeCallbacks(localPlaybackCheck)
                     deliver(listOf(EventAction(action = ActionPause)))
+                    state.update { it.copy(localPlayback = path) }
+                    loop.postDelayed(localPlaybackCheck, LOCAL_PLAYBACK_CHECK_MS)
+                }
+            }
+        }
+    }
+
+    override fun openSavedDownload(item: SavedDownload, onError: () -> Unit) {
+        val generation = localPlaybackGeneration.incrementAndGet()
+        loop.post {
+            val current = state.value
+            val scope = current.sessionScope
+            val serverNow = current.server.trimEnd('/')
+            if (scope.isNullOrBlank() || serverNow.isBlank() || current.active.isNullOrBlank() || downloads == null) { onError(); return@post }
+            val active = current.active
+            localIo.execute {
+                val path = downloads.ready("$serverNow/$scope", item.title, item.episode)
+                loop.post {
+                    val latest = state.value
+                    if (generation != localPlaybackGeneration.get()) return@post
+                    if (path.isNullOrBlank() || latest.server.trimEnd('/') != serverNow || latest.active != active || latest.sessionScope != scope) { onError(); return@post }
+                    loop.removeCallbacks(localPlaybackCheck)
+                    localPlaybackGeneration.incrementAndGet()
+                    deliver(listOf(EventAction(action = ActionPause)))
+                    savedPlayback = item
                     state.update { it.copy(localPlayback = path) }
                     loop.postDelayed(localPlaybackCheck, LOCAL_PLAYBACK_CHECK_MS)
                 }
@@ -335,6 +372,9 @@ class Host(
                     now.copy(
                         words = read.texts.mapValues { (_, word) -> word.replace("{brand}", brand) },
                         language = read.lang,
+                        offlineWords = offlineWordsByLanguage[read.lang]?.takeIf { it.isNotEmpty() }
+                            ?: offlineWordsByLanguage[read.lang.substringBefore('-')]?.takeIf { it.isNotEmpty() }
+                            ?: offlineWordsByLanguage[DEFAULT_LANGUAGE].orEmpty(),
                         rtl = read.dir == TextDirection.RTL,
                     )
                 }

@@ -347,5 +347,8 @@
   "title.resume": "Devam Et",
   "title.season.many": "{n} Sezon",
   "title.season.number": "{n}. Sezon",
-  "title.season.one": "{n} Sezon"
+  "title.season.one": "{n} Sezon",
+  "downloads.title": "İndirilenler",
+  "downloads.empty": "Henüz indirme yok",
+  "downloads.open_error": "Bu indirme açılamadı"
 }

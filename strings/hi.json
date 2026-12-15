@@ -347,5 +347,8 @@
   "title.resume": "जारी रखें",
   "title.season.many": "{n} सीज़न",
   "title.season.number": "सीज़न {n}",
-  "title.season.one": "{n} सीज़न"
+  "title.season.one": "{n} सीज़न",
+  "downloads.title": "डाउनलोड",
+  "downloads.empty": "अभी कोई डाउनलोड नहीं",
+  "downloads.open_error": "यह डाउनलोड नहीं खुल सका"
 }

@@ -347,5 +347,8 @@
   "title.resume": "Fortsätt",
   "title.season.many": "{n} säsonger",
   "title.season.number": "Säsong {n}",
-  "title.season.one": "{n} säsong"
+  "title.season.one": "{n} säsong",
+  "downloads.title": "Nedladdningar",
+  "downloads.empty": "Inga nedladdningar ännu",
+  "downloads.open_error": "Det gick inte att öppna den här nedladdningen"
 }

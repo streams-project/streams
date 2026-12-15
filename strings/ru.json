@@ -350,5 +350,8 @@
   "title.season.few": "{n} сезона",
   "title.season.many": "{n} сезонов",
   "title.season.number": "Сезон {n}",
-  "title.season.one": "{n} сезон"
+  "title.season.one": "{n} сезон",
+  "downloads.title": "Загрузки",
+  "downloads.empty": "Пока нет загрузок",
+  "downloads.open_error": "Не удалось открыть эту загрузку"
 }

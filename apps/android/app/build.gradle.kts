@@ -1,6 +1,7 @@
 // The one place that plugs adapters into ports, and the app people install. Its name and id come
 // from brand.json, so a copy under another name is its own app.
 import groovy.json.JsonSlurper
+import groovy.json.JsonOutput
 
 plugins {
     id("com.android.application")
@@ -138,6 +139,28 @@ abstract class PrepareBoundNetworkSecurity : DefaultTask() {
             .replace("'", "&apos;")
 }
 
+/** Keeps the small offline library usable before the server's localized strings load. */
+abstract class PrepareOfflineWords : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val localeFiles: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val keys = setOf("downloads.title", "downloads.empty", "downloads.open_error")
+        val output = outputDir.get().asFile.resolve("offline-words")
+        output.mkdirs()
+        localeFiles.files.filter { it.isFile && it.extension == "json" }.sortedBy { it.name }.forEach { file ->
+            val words = JsonSlurper().parse(file) as? Map<*, *> ?: return@forEach
+            val selected = keys.mapNotNull { key -> (words[key] as? String)?.let { key to it } }.toMap()
+            output.resolve(file.name).writeText(JsonOutput.toJson(selected))
+        }
+    }
+}
+
 val requireBoundServer = tasks.register("requireBoundServer") {
     inputs.property("serverUrl", serverUrl)
     doLast {
@@ -240,6 +263,12 @@ androidComponents {
             boundServer.set(serverUrl)
         }
         variant.sources.res?.addGeneratedSourceDirectory(prepareTask, PrepareBoundNetworkSecurity::outputDir)
+
+        val wordsTask = tasks.register<PrepareOfflineWords>("prepareOfflineWords${variant.name.replaceFirstChar { it.uppercase() }}") {
+            localeFiles.from(rootDir.resolve("../../strings").listFiles { file -> file.isFile && file.extension == "json" })
+            outputDir.set(layout.buildDirectory.dir("generated/offline-words/${variant.name}"))
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(wordsTask, PrepareOfflineWords::outputDir)
     }
 }
 
