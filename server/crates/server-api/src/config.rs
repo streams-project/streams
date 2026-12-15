@@ -73,12 +73,15 @@ pub const SETTINGS: &[(&str, &str)] = &[
     ),
     (
         "FINDER_URLS",
-        "Comma separated addresses for remote finders.",
+        "Comma separated addresses for remote finders. Without them only local sources are used.",
     ),
-    ("FINDER_TOKEN", "Service token required for remote finders."),
+    (
+        "FINDER_TOKEN",
+        "Service token for remote finders. Without it remote discovery is off.",
+    ),
     (
         "OPEN_FILMS_FILE",
-        "Optional operator JSON list for the in-process Open Films finder.",
+        "Operator JSON list for Open Films. Without it local Open Films discovery is off.",
     ),
     (
         "WEB_ROOT",
