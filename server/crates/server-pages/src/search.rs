@@ -3,7 +3,7 @@
 
 use rusqlite::{Connection, OpenFlags};
 use server_catalog::DataSet;
-use server_catalog::det::HashSet;
+use server_catalog::det::{HashMap, HashSet};
 use server_catalog::manifest::role;
 use server_catalog::people::{normalise, within_edits};
 use server_domain::catalog::CatalogItem;
@@ -17,6 +17,8 @@ const FEW_TITLES: usize = 5;
 pub struct TitleIndex {
     /// Item key, weight, normalised title with a space at each end.
     rows: Vec<(u32, f32, String)>,
+    /// Sorted tokens with the row offsets of the title names that contain each token.
+    words: Vec<(Box<str>, Box<[usize]>)>,
 }
 
 /// One continuous score, so a real title stands out among equal matches, and an entry with nothing
@@ -59,7 +61,99 @@ impl TitleIndex {
             })
             .collect();
         rows.sort_unstable_by_key(|row| row.0);
-        Self { rows }
+        Self::from_rows(rows)
+    }
+
+    fn from_rows(rows: Vec<(u32, f32, String)>) -> Self {
+        let mut words: HashMap<&str, Vec<usize>> = HashMap::default();
+        for (offset, (_, _, title)) in rows.iter().enumerate() {
+            for word in title.split(' ').filter(|word| !word.is_empty()) {
+                let offsets = words.entry(word).or_default();
+                if offsets.last() != Some(&offset) {
+                    offsets.push(offset);
+                }
+            }
+        }
+        let mut words: Vec<_> = words
+            .into_iter()
+            .map(|(word, offsets)| (Box::<str>::from(word), offsets.into_boxed_slice()))
+            .collect();
+        words.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        Self { rows, words }
+    }
+
+    fn candidates(&self, head: &[&str], last: &str, mut visit: impl FnMut(usize)) {
+        let mut anchor: Option<&[usize]> = None;
+        for word in head {
+            let Ok(index) = self
+                .words
+                .binary_search_by(|(key, _)| key.as_ref().cmp(word))
+            else {
+                return;
+            };
+            let offsets = &self.words[index].1;
+            if anchor.is_none_or(|current| offsets.len() < current.len()) {
+                anchor = Some(offsets);
+            }
+        }
+
+        let start = self.words.partition_point(|(word, _)| word.as_ref() < last);
+        let words = &self.words[start..];
+        let terms = words.partition_point(|(word, _)| word.starts_with(last));
+        let matching = &words[..terms];
+        let budget = anchor.map_or(self.rows.len(), <[usize]>::len);
+        // Include the dictionary entries in the work estimate. Prefixes that match many
+        // distinct rare words can cost more to expand than a sequential row scan.
+        let Some((_, first)) = matching.first() else {
+            return;
+        };
+        let prefix_budget = budget.saturating_sub(terms);
+        let prefix_cost = if terms < prefix_budget {
+            matching.iter().try_fold(0usize, |visits, (_, offsets)| {
+                let visits = visits.saturating_add(offsets.len());
+                (visits < prefix_budget).then_some(visits)
+            })
+        } else {
+            None
+        };
+        let Some(visits) = prefix_cost else {
+            if let Some(offsets) = anchor {
+                offsets.iter().copied().for_each(visit);
+            } else {
+                (0..self.rows.len()).for_each(visit);
+            }
+            return;
+        };
+        if terms == 1 {
+            first.iter().copied().for_each(visit);
+            return;
+        }
+        let offsets = matching
+            .iter()
+            .map(|(_, offsets)| offsets)
+            .flat_map(|offsets| offsets.iter().copied());
+        const BITS: usize = u64::BITS as usize;
+        let chunks = self.rows.len().div_ceil(BITS);
+        if visits < chunks {
+            let mut seen = HashSet::default();
+            for offset in offsets {
+                if seen.insert(offset) {
+                    visit(offset);
+                }
+            }
+        } else {
+            // Dense unions use one bit per title-name row and visit rows in storage order.
+            let mut seen = vec![0u64; chunks];
+            for offset in offsets {
+                seen[offset / BITS] |= 1 << (offset % BITS);
+            }
+            for (chunk, mut bits) in seen.into_iter().enumerate() {
+                while bits != 0 {
+                    visit(chunk * BITS + bits.trailing_zeros() as usize);
+                    bits &= bits - 1;
+                }
+            }
+        }
     }
 
     fn scored(&self, query: &str) -> Vec<(f32, u32)> {
@@ -71,12 +165,10 @@ impl TitleIndex {
         let starts = format!(" {query}");
         let head_pats: Vec<String> = head.iter().map(|w| format!(" {w} ")).collect();
         let last_pat = format!(" {last}");
-        self.rows
-            .iter()
-            .filter(|(_, _, t)| {
-                t.contains(&last_pat) && head_pats.iter().all(|p| t.contains(p.as_str()))
-            })
-            .map(|(key, weight, t)| {
+        let mut hits = Vec::new();
+        self.candidates(head, last, |offset| {
+            let (key, weight, t) = &self.rows[offset];
+            if t.contains(&last_pat) && head_pats.iter().all(|p| t.contains(p.as_str())) {
                 let tier = if *t == exact {
                     3.0
                 } else if t.starts_with(&starts) {
@@ -84,9 +176,10 @@ impl TitleIndex {
                 } else {
                     0.0
                 };
-                (tier + weight, *key)
-            })
-            .collect()
+                hits.push((tier + weight, *key));
+            }
+        });
+        hits
     }
 
     /// Keys of titles whose words all match; the last word may be unfinished. An alias swap
@@ -97,11 +190,33 @@ impl TitleIndex {
         for variant in alias_variants(query, aliases) {
             hits.extend(self.scored(&variant));
         }
-        hits.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-        let mut seen = HashSet::default();
-        hits.retain(|hit| seen.insert(hit.1));
-        hits.into_iter().take(limit).map(|hit| hit.1).collect()
+        rank(hits, limit)
     }
+}
+
+fn rank(mut hits: Vec<(f32, u32)>, limit: usize) -> Vec<u32> {
+    let order = |a: &(f32, u32), b: &(f32, u32)| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1));
+    let mut seen = HashSet::default();
+    let mut keys = Vec::with_capacity(limit.min(hits.len()));
+    let mut remaining = hits.as_mut_slice();
+    let mut chunk = limit;
+    while keys.len() < limit && !remaining.is_empty() {
+        let count = chunk.min(remaining.len());
+        if count < remaining.len() {
+            remaining.select_nth_unstable_by(count, order);
+        }
+        let (best, tail) = remaining.split_at_mut(count);
+        best.sort_unstable_by(order);
+        keys.extend(
+            best.iter()
+                .filter_map(|&(_, key)| seen.insert(key).then_some(key))
+                .take(limit - keys.len()),
+        );
+        remaining = tail;
+        // Aliases can occupy several high-ranked positions for the same title.
+        chunk = chunk.saturating_mul(2);
+    }
+    keys
 }
 
 /// The groups of words that mean the same in a title, from the data set.
@@ -292,4 +407,190 @@ pub fn search_keys(
         })
         .take(wanted)
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The previous production retrieval, retained as a parity oracle for the title stage.
+    fn scan(index: &TitleIndex, query: &str, aliases: &[Vec<String>], limit: usize) -> Vec<u32> {
+        let mut hits = Vec::new();
+        for query in std::iter::once(query.to_owned()).chain(alias_variants(query, aliases)) {
+            let words: Vec<_> = query.split(' ').filter(|word| !word.is_empty()).collect();
+            let Some((last, head)) = words.split_last() else {
+                continue;
+            };
+            let exact = format!(" {query} ");
+            let starts = format!(" {query}");
+            let head: Vec<_> = head.iter().map(|word| format!(" {word} ")).collect();
+            let last = format!(" {last}");
+            for (key, weight, title) in &index.rows {
+                if title.contains(&last) && head.iter().all(|word| title.contains(word.as_str())) {
+                    let tier = if *title == exact {
+                        3.0
+                    } else if title.starts_with(&starts) {
+                        1.6
+                    } else {
+                        0.0
+                    };
+                    hits.push((tier + weight, *key));
+                }
+            }
+        }
+        hits.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        let mut seen = HashSet::default();
+        hits.into_iter()
+            .filter(|(_, key)| seen.insert(*key))
+            .take(limit)
+            .map(|(_, key)| key)
+            .collect()
+    }
+
+    #[test]
+    fn indexed_titles_preserve_alias_order_prefixes_and_ties() {
+        let titles = [
+            (1, 2.0, "the long road"),
+            (1, 2.0, "el camino"),
+            (2, 3.0, "the road"),
+            (3, 3.0, "the road"),
+            (4, 20.0, "road the theatre"),
+            (5, 1.0, "the theater theater"),
+            (6, 4.0, "東京 物語"),
+            (7, 1.0, "東京 物語 物語集"),
+            (8, 3.0, "there"),
+        ];
+        let index = TitleIndex::from_rows(
+            titles
+                .into_iter()
+                .map(|(id, weight, title)| (id, weight, format!(" {title} ")))
+                .collect(),
+        );
+        let aliases = vec![vec!["theater".into(), "theatre".into()]];
+        for query in [
+            "",
+            "the",
+            "th",
+            "the road",
+            "road th",
+            "the the",
+            "long ro",
+            "  the   road ",
+            "el cam",
+            "theater",
+            "東京 物",
+            "物語 東",
+            "z",
+            "missing the",
+        ] {
+            for limit in [0, 1, 2, 20] {
+                assert_eq!(
+                    index.matches(query, &aliases, limit),
+                    scan(&index, query, &aliases, limit),
+                    "{query:?} at {limit}",
+                );
+            }
+        }
+        assert_eq!(index.matches("road th", &[], 3), [4, 2, 3]);
+        assert_eq!(index.matches("東京 物", &[], 5), [6, 7]);
+    }
+
+    #[test]
+    fn title_ranking_extends_the_prefix_when_aliases_repeat() {
+        let index = TitleIndex::from_rows(
+            (0..100)
+                .map(|alias| (1, 3.0, format!(" film alias{alias} ")))
+                .chain([
+                    (3, 1.0, " film three ".into()),
+                    (2, 1.0, " film two ".into()),
+                ])
+                .collect(),
+        );
+        assert_eq!(index.matches("film", &[], 3), [1, 2, 3]);
+        for limit in [0, 1, 2, 3, 100] {
+            assert_eq!(
+                index.matches("film", &[], limit),
+                scan(&index, "film", &[], limit)
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "release-mode synthetic title retrieval replay"]
+    fn title_retrieval_replay() {
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        let rows = (0..200_000)
+            .flat_map(|id| {
+                let weight = (id % 81) as f32 / 4.0;
+                [
+                    (
+                        id,
+                        weight,
+                        format!(" the saga region{} title{id:06} ", id % 203),
+                    ),
+                    (
+                        id,
+                        weight,
+                        format!(" la historia locale{} code{id:06} ", id % 119),
+                    ),
+                ]
+            })
+            .collect();
+        let start = Instant::now();
+        let index = TitleIndex::from_rows(rows);
+        let posting_bytes: usize = index
+            .words
+            .iter()
+            .map(|(word, offsets)| word.len() + offsets.len() * size_of::<usize>())
+            .sum::<usize>()
+            + index.words.capacity() * size_of::<(Box<str>, Box<[usize]>)>();
+        println!(
+            "rows={} tokens={} posting_bytes={posting_bytes} build={:?}",
+            index.rows.len(),
+            index.words.len(),
+            start.elapsed()
+        );
+        let aliases = vec![vec!["saga".into(), "historia".into()]];
+        for query in [
+            "title178349",
+            "saga title1783",
+            "region42 tit",
+            "code",
+            "the",
+            "missing",
+        ] {
+            let expected = scan(&index, query, &aliases, 60);
+            assert_eq!(index.matches(query, &aliases, 60), expected);
+            let words: Vec<_> = query.split_ascii_whitespace().collect();
+            let (last, head) = words.split_last().unwrap();
+            let mut visited = 0;
+            index.candidates(head, last, |_| visited += 1);
+            let measure = |indexed| {
+                let start = Instant::now();
+                for _ in 0..10 {
+                    let actual = if indexed {
+                        index.matches(black_box(query), &aliases, 60)
+                    } else {
+                        scan(&index, black_box(query), &aliases, 60)
+                    };
+                    assert_eq!(black_box(actual), expected);
+                }
+                start.elapsed() / 10
+            };
+            let mut scan_times = Vec::new();
+            let mut index_times = Vec::new();
+            for _ in 0..3 {
+                scan_times.push(measure(false));
+                index_times.push(measure(true));
+            }
+            scan_times.sort_unstable();
+            index_times.sort_unstable();
+            println!(
+                "{query:?} visited={visited} scan={:?} index={:?}",
+                scan_times[1], index_times[1]
+            );
+        }
+    }
 }

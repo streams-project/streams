@@ -2,7 +2,7 @@
 //! the viewer's blocked names apply last, per request, when each title is turned into a tile.
 
 use std::collections::HashMap as StdMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use contract::EpisodeRef;
@@ -107,8 +107,16 @@ pub struct ScreenAsk {
 struct SetFacts {
     hash: String,
     requests: RequestStore,
-    titles: TitleIndex,
-    aliases: Vec<Vec<String>>,
+    search: OnceLock<(TitleIndex, Vec<Vec<String>>)>,
+}
+
+impl SetFacts {
+    fn search_keys(&self, data: &DataSet, tier: Tier, query: &str, limit: usize) -> Vec<u32> {
+        let (titles, aliases) = self
+            .search
+            .get_or_init(|| (TitleIndex::build(data), load_aliases(data)));
+        search_keys(data, titles, aliases, tier, query, limit)
+    }
 }
 
 /// Rows kept for one key.
@@ -284,8 +292,7 @@ impl Pages {
         let facts = Arc::new(SetFacts {
             hash: data.data_hash.clone(),
             requests,
-            titles: TitleIndex::build(data),
-            aliases: load_aliases(data),
+            search: OnceLock::new(),
         });
         *held = Some(facts.clone());
         facts
@@ -959,14 +966,7 @@ impl Pages {
         ask: &ScreenAsk,
     ) -> SafeScreen {
         let set = self.facts(data);
-        let keys = search_keys(
-            data,
-            &set.titles,
-            &set.aliases,
-            viewer.tier(),
-            query,
-            SEARCH_TITLES,
-        );
+        let keys = set.search_keys(data, viewer.tier(), query, SEARCH_TITLES);
         let row = Row {
             title: String::new(),
             archetype: String::from("search"),
@@ -1023,7 +1023,7 @@ impl Pages {
             )
         } else {
             let set = self.facts(data);
-            search_keys(data, &set.titles, &set.aliases, viewer.tier(), query, LIMIT)
+            set.search_keys(data, viewer.tier(), query, LIMIT)
         };
         let titles: Vec<Visible<'_>> = keys
             .iter()
