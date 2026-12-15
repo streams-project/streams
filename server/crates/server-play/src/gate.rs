@@ -22,7 +22,7 @@ use sha2::{Digest, Sha256};
 use thiserror::Error;
 use uuid::Uuid;
 
-use crate::finder::{Finder, FinderStatus};
+use crate::finder::{Finder, FinderJob, FinderStatus};
 use crate::rank::{Viewing, rank_with_health};
 use crate::streams::{Claim, STREAMS_MAX_DEFAULT, StreamKey, StreamStore};
 
@@ -67,7 +67,8 @@ struct PlaySession {
     owner: String,
     title: TitleKey,
     episode: Option<EpisodeRef>,
-    job: Option<String>,
+    job: Option<FinderJob>,
+    follow_up: Arc<tokio::sync::Mutex<()>>,
     viewing: Viewing,
     card: Option<CapabilityCard>,
     host_penalties: BTreeMap<String, u8>,
@@ -293,6 +294,7 @@ impl Play {
                 title,
                 episode: episode.clone(),
                 job: found.job,
+                follow_up: Arc::new(tokio::sync::Mutex::new(())),
                 viewing,
                 card: ask.card,
                 host_penalties: ask.host_penalties,
@@ -334,6 +336,8 @@ impl Play {
         scope: &ProfileScope,
         id: &str,
     ) -> Result<MoreAttempts, PlayError> {
+        let lock = self.session(id, scope)?.follow_up;
+        let _serial = lock.lock().await;
         let mut held = self.session(id, scope)?;
         viewer
             .see(data, packed(held.title))
@@ -365,7 +369,17 @@ impl Play {
             }
         }
         let more = held.job.is_some();
-        self.sessions.insert(id.to_owned(), held);
+        use moka::ops::compute::{CompResult, Op};
+        let updated = self.sessions.entry_by_ref(id).and_compute_with(|entry| {
+            if entry.is_some_and(|entry| Arc::ptr_eq(&entry.value().follow_up, &lock)) {
+                Op::Put(held)
+            } else {
+                Op::Nop
+            }
+        });
+        if !matches!(updated, CompResult::ReplacedWith(_)) {
+            return Err(PlayError::Unknown);
+        }
         Ok(MoreAttempts { attempts, more })
     }
 
@@ -581,6 +595,75 @@ mod tests {
             found.push(answer());
         }
         Play::new(found).limiting(store, max)
+    }
+
+    #[tokio::test]
+    async fn overlapping_follow_ups_read_successive_continuations() {
+        use std::future::{Future, poll_fn};
+        use std::task::Poll;
+
+        use crate::finder::{Finder, FinderError, FinderJob, FinderReply};
+        use contract::finder::FindRequest;
+
+        #[derive(Default)]
+        struct StagedFinder {
+            saw_first: tokio::sync::Notify,
+            release_first: tokio::sync::Notify,
+            calls: std::sync::Mutex<Vec<String>>,
+        }
+
+        #[async_trait::async_trait]
+        impl Finder for StagedFinder {
+            async fn find(&self, _: &FindRequest) -> Result<FinderReply, FinderError> {
+                let mut answer = answer();
+                answer.job = Some("first".into());
+                Ok(answer.into())
+            }
+
+            async fn rest(&self, job: &FinderJob) -> Result<FinderReply, FinderError> {
+                let job = job.opaque_id().unwrap();
+                self.calls.lock().unwrap().push(job.to_owned());
+                let mut answer = answer();
+                if job == "first" {
+                    self.saw_first.notify_one();
+                    self.release_first.notified().await;
+                    answer.job = Some("second".into());
+                }
+                Ok(answer.into())
+            }
+        }
+
+        let finder = Arc::new(StagedFinder::default());
+        let gate = Play::new(finder.clone());
+        let (door, account) = account().await;
+        let scope = device(&door, account).await;
+        let id = start(&gate, &scope).await.unwrap();
+        let set = data();
+        let viewer = Viewer::of(&scope).unwrap();
+        let first = gate.more(&set, &viewer, &scope, &id);
+        let overlap = async {
+            finder.saw_first.notified().await;
+            let mut second = std::pin::pin!(gate.more(&set, &viewer, &scope, &id));
+            assert!(poll_fn(|cx| Poll::Ready(second.as_mut().poll(cx).is_pending())).await);
+            assert_eq!(*finder.calls.lock().unwrap(), ["first"]);
+            finder.release_first.notify_one();
+            second.await.unwrap()
+        };
+        let (first, second) = tokio::join!(first, overlap);
+        assert!(first.unwrap().more);
+        assert!(!second.more);
+        assert_eq!(*finder.calls.lock().unwrap(), ["first", "second"]);
+
+        let id = start(&gate, &scope).await.unwrap();
+        let pending = gate.more(&set, &viewer, &scope, &id);
+        let remove = async {
+            finder.saw_first.notified().await;
+            gate.sessions.invalidate(&id);
+            finder.release_first.notify_one();
+        };
+        let (pending, ()) = tokio::join!(pending, remove);
+        assert!(matches!(pending, Err(PlayError::Unknown)));
+        assert!(gate.session(&id, &scope).is_err());
     }
 
     #[tokio::test]

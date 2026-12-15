@@ -16,8 +16,8 @@ pub use drm::{
 };
 
 pub use finder::{
-    Finder, FinderError, FinderStatus, HttpFinder, InvalidCandidate, InvalidationDecision,
-    MemoryFinder, ValidatedInvalidator, canonical_url_key,
+    Finder, FinderError, FinderJob, FinderReply, FinderStatus, HttpFinder, InvalidCandidate,
+    InvalidationDecision, MemoryFinder, ValidatedInvalidator, canonical_url_key,
 };
 pub use gate::{Play, PlayAsk, PlayError};
 pub use health::{Health, HostSummary, Tally};
