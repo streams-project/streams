@@ -10,6 +10,9 @@ use server_domain::catalog::CatalogItem;
 
 use crate::page::{Tier, eligible};
 
+mod fuzzy;
+use fuzzy::FuzzyTitles;
+
 /// Fewer title matches than this and the search reads the full text.
 const FEW_TITLES: usize = 5;
 /// Normalised titles with their weight, built once per data set.
@@ -19,6 +22,7 @@ pub struct TitleIndex {
     rows: Vec<(u32, f32, String)>,
     /// Sorted tokens with the row offsets of the title names that contain each token.
     words: Vec<(Box<str>, Box<[usize]>)>,
+    fuzzy: Option<FuzzyTitles>,
 }
 
 /// One continuous score, so a real title stands out among equal matches, and an entry with nothing
@@ -42,26 +46,33 @@ impl TitleIndex {
     pub fn build(data: &DataSet) -> Self {
         // A title is found by its name and by its other names: the original title and its names
         // in other languages, so a viewer can search in their own language.
-        let mut rows: Vec<(u32, f32, String)> = data
-            .catalog
-            .values()
-            .flat_map(|item| {
-                let weight = search_weight(item);
-                let main = normalise(&item.title);
-                let mut names = vec![main.clone()];
-                for other in &item.other_names {
-                    let other = normalise(other);
-                    if !other.is_empty() && !names.contains(&other) {
-                        names.push(other);
-                    }
+        let mut items: Vec<_> = data.catalog.values().collect();
+        items.sort_unstable_by_key(|item| item.id);
+        let mut rows = Vec::new();
+        let mut primary = Vec::new();
+        for item in items {
+            let weight = search_weight(item);
+            let mut names = vec![normalise(&item.title)];
+            for other in &item.other_names {
+                let other = normalise(other);
+                if !other.is_empty() && !names.contains(&other) {
+                    names.push(other);
                 }
+            }
+            if item.popularity >= 1.0 {
+                primary.push((rows.len(), item.popularity));
+            }
+            rows.extend(
                 names
                     .into_iter()
-                    .map(move |name| (item.id, weight, format!(" {name} ")))
-            })
-            .collect();
-        rows.sort_unstable_by_key(|row| row.0);
-        Self::from_rows(rows)
+                    .map(|name| (item.id, weight, format!(" {name} "))),
+            );
+        }
+        let fuzzy = Some(FuzzyTitles::new(primary, &rows));
+        Self {
+            fuzzy,
+            ..Self::from_rows(rows)
+        }
     }
 
     fn from_rows(rows: Vec<(u32, f32, String)>) -> Self {
@@ -79,7 +90,11 @@ impl TitleIndex {
             .map(|(word, offsets)| (Box::<str>::from(word), offsets.into_boxed_slice()))
             .collect();
         words.sort_unstable_by(|a, b| a.0.cmp(&b.0));
-        Self { rows, words }
+        Self {
+            rows,
+            words,
+            fuzzy: None,
+        }
     }
 
     fn candidates(&self, head: &[&str], last: &str, mut visit: impl FnMut(usize)) {
@@ -327,7 +342,10 @@ pub fn search_keys(
     let (exact_person, person_keys) = data.people.titles_for(raw, 24);
     let mut near = Vec::new();
     if title_keys.len() < 4 && person_keys.is_empty() && query.chars().count() >= 4 {
-        near = near_misses(data, &query);
+        near = index.fuzzy.as_ref().map_or_else(
+            || near_misses(data, &query),
+            |fuzzy| fuzzy.matches(&index.rows, &query),
+        );
     }
     let popularity = |key: &u32| catalog.get(key).map_or(0.0, |item| item.popularity);
     let (title_keys, near) = if near.is_empty() {
@@ -512,6 +530,35 @@ mod tests {
                 index.matches("film", &[], limit),
                 scan(&index, "film", &[], limit)
             );
+        }
+    }
+
+    #[test]
+    fn fuzzy_search_recovers_normalised_titles_and_applies_profile_rules() {
+        use server_catalog::sample::{sample_trust, special, write_sample};
+
+        let directory = std::env::temp_dir().join(format!("fuzzy-search-{}", std::process::id()));
+        let manifest = write_sample(&directory);
+        let data = DataSet::load(&manifest, &sample_trust()).unwrap();
+        let mut index = TitleIndex::build(&data);
+        let accent = server_catalog::catalog::item_key("movie", special::ACCENT_NAME);
+        let twin = server_catalog::catalog::item_key("movie", special::SHARED_ID);
+        let cases = [
+            (Tier::Adult, "Cfaé Münster", accent, true),
+            (Tier::Adult, "Twim Film", twin, true),
+            (Tier::LittleKids, "Twim Film", twin, false),
+        ];
+        let indexed: Vec<_> = cases
+            .iter()
+            .map(|&(tier, query, key, visible)| {
+                let found = search_keys(&data, &index, &[], tier, query, 40);
+                assert_eq!(found.contains(&key), visible);
+                found
+            })
+            .collect();
+        index.fuzzy = None;
+        for ((tier, query, _, _), found) in cases.into_iter().zip(indexed) {
+            assert_eq!(search_keys(&data, &index, &[], tier, query, 40), found);
         }
     }
 
