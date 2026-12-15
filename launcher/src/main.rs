@@ -593,18 +593,13 @@ fn finders(
     films: &Path,
     ports: &mut Ports,
 ) -> Result<(Vec<Program>, Vec<Listening>)> {
-    let mut list = vec![(
-        String::from("open-films"),
-        stack.programs.join("finder-open-films"),
-    )];
-    list.extend(packs(stack));
     if !films.exists() {
         std::fs::write(films, "[]")?;
     }
     let all_env: Vec<(String, String)> = std::env::vars().collect();
     let mut programs = Vec::new();
     let mut listening = Vec::new();
-    for (name, path) in list {
+    for (name, path) in packs(stack) {
         let port = ports.take()?;
         listening.push((name.clone(), format!("http://127.0.0.1:{port}")));
         let env = pack_env(
@@ -743,7 +738,15 @@ async fn up(stack: &Stack, options: &UpOptions) -> Result<()> {
                     .collect::<Vec<&str>>()
                     .join(","),
             ),
-            ("FINDER_TOKEN", token.clone()),
+            (
+                "FINDER_TOKEN",
+                if listening.is_empty() {
+                    String::new()
+                } else {
+                    token.clone()
+                },
+            ),
+            ("OPEN_FILMS_FILE", data.films.to_string_lossy().into_owned()),
             ("SUBTITLE_URL", subtitle_url),
             ("SUBTITLE_URLS", subtitle_urls),
             ("WEB_ROOT", site.to_string_lossy().into_owned()),
@@ -897,7 +900,7 @@ fn install(stack: &Stack) -> Result<()> {
     }
     for name in ["server", "finder-open-films"] {
         let from = stack.programs.join(name);
-        if from != bin.join(name) {
+        if (name == "server" || from.is_file()) && from != bin.join(name) {
             std::fs::copy(from, bin.join(name))?;
         }
     }
@@ -1057,10 +1060,6 @@ fn doctor(stack: &Stack) -> bool {
     good &= line(
         stack.programs.join("server").exists(),
         "the server program is built",
-    );
-    good &= line(
-        stack.programs.join("finder-open-films").exists(),
-        "the finder program is built",
     );
     good &= line(
         stack.root.join("apps/web/dist/index.html").exists(),
@@ -1654,6 +1653,26 @@ mod tests {
         assert_eq!(video_names, vec!["alpha", "beta"]);
         assert_eq!(subtitle_names, vec!["subtitles", "subtitles-extra"]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_operator_film_list_needs_no_finder_child() {
+        let root =
+            std::env::temp_dir().join(format!("launcher-local-films-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let stack = Stack {
+            home: root.clone(),
+            programs: root.clone(),
+            root: root.clone(),
+            brand: Err(Refusal::Wrong("unused in this test".into())),
+        };
+        let films = root.join("films.json");
+        let (children, listening) =
+            finders(&stack, "test-token", &films, &mut Ports::default()).unwrap();
+        assert!(children.is_empty());
+        assert!(listening.is_empty());
+        assert_eq!(std::fs::read_to_string(films).unwrap(), "[]");
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

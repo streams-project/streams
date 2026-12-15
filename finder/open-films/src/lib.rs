@@ -1,4 +1,4 @@
-//! A finder that serves open films only, over the published finder contract.
+//! Resolve open films from an operator's list, in-process or over the finder contract.
 //!
 //! The operator lists each film with its licence in a file. Nothing is fetched from anywhere:
 //! a title in the list is found, any other title is a real not found.
@@ -89,7 +89,7 @@ pub fn parse_films(text: &str) -> Result<Vec<OpenFilm>, ListError> {
 }
 
 /// The operator's film list as a provider.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct OpenFilms {
     films: Vec<OpenFilm>,
     by_title: HashMap<TitleKey, Vec<usize>>,
@@ -104,6 +104,42 @@ impl OpenFilms {
             by_title.entry(film.title).or_default().push(index);
         }
         Self { films, by_title }
+    }
+
+    /// Parse and index the operator's open film list.
+    ///
+    /// # Errors
+    /// See [`parse_films`].
+    pub fn from_json(text: &str) -> Result<Self, ListError> {
+        parse_films(text).map(Self::new)
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.films.is_empty()
+    }
+
+    /// Look up the title using the same episode policy in both transports.
+    #[must_use]
+    pub fn resolve(&self, request: &FindRequest) -> Vec<FoundSource> {
+        self.for_title(request.title, request.episode.is_some())
+            .map(source)
+            .collect()
+    }
+
+    fn for_title(&self, title: TitleKey, episode: bool) -> impl Iterator<Item = &OpenFilm> {
+        self.by_title
+            .get(&title)
+            .into_iter()
+            .flatten()
+            .map(|&index| &self.films[index])
+            .filter(move |film| !episode || film.every_episode)
+    }
+
+    /// True if this address belongs to the static title entry.
+    #[must_use]
+    pub fn has_source(&self, title: TitleKey, episode: bool, url: &str) -> bool {
+        self.for_title(title, episode).any(|film| film.url == url)
     }
 }
 
@@ -129,17 +165,7 @@ impl Provider for OpenFilms {
     }
 
     async fn find(&self, request: &FindRequest) -> Result<Vec<FoundSource>, Failed> {
-        // A film has no episode, so a request for one finds only a film that stands in for each.
-        let asks_episode = request.episode.is_some();
-        Ok(self
-            .by_title
-            .get(&request.title)
-            .into_iter()
-            .flatten()
-            .map(|&index| &self.films[index])
-            .filter(|film| !asks_episode || film.every_episode)
-            .map(source)
-            .collect())
+        Ok(self.resolve(request))
     }
 }
 

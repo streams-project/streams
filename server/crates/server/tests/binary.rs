@@ -83,6 +83,48 @@ async fn h68_the_process_serves_ready_and_hello_on_the_sample_with_the_build_nam
 }
 
 #[tokio::test]
+async fn server_reports_local_open_films_without_a_finder_service() {
+    let dir = folder("open_films");
+    std::fs::create_dir_all(&dir).unwrap();
+    let films = dir.join("films.json");
+    for (text, expected) in [
+        (
+            r#"[{"title":"movie:100","url":"https://open.example/test.m3u8","kind":"hls","licence":"CC BY"}]"#,
+            "ready",
+        ),
+        ("[]", "degraded"),
+        ("invalid list", "degraded"),
+    ] {
+        std::fs::write(&films, text).unwrap();
+        let port = free_port();
+        let _server = serve(&[
+            ("SERVER_LISTEN", format!("127.0.0.1:{port}")),
+            ("OPEN_FILMS_FILE", films.display().to_string()),
+            ("OPERATOR_TOKEN", String::from("local-operator-test")),
+        ]);
+        ready(port).await;
+        let health: Value = reqwest::Client::new()
+            .get(format!("http://127.0.0.1:{port}/internal/health"))
+            .bearer_auth("local-operator-test")
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(health["finder"]["configured"], true);
+        assert_eq!(health["finder"]["configured_count"], 1);
+        assert_eq!(
+            health["finder"]["finders"][0]["address"],
+            "open-films (local)"
+        );
+        assert_eq!(health["finder"]["finders"][0]["state"], expected);
+    }
+}
+
+#[tokio::test]
 async fn s213_a_server_with_no_settings_says_so_and_stops_with_no_address() {
     let output = Command::new(env!("CARGO_BIN_EXE_server"))
         .env_clear()

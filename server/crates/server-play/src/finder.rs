@@ -12,6 +12,7 @@ use contract::finder::{
 use contract::hello::ServiceState;
 use contract::play::AttemptKind;
 use contract::{EpisodeRef, TitleKey};
+use finder_open_films::OpenFilms;
 use moka::sync::Cache;
 pub use net_guard::canonical_url_key;
 use net_guard::{Ask, Guard, Limits, MediaRequestKey};
@@ -458,6 +459,7 @@ pub struct HttpFinder {
     token: String,
     guard: Guard,
     invalidator: Arc<ValidatedInvalidator>,
+    open_films: Option<Arc<OpenFilms>>,
 }
 
 impl HttpFinder {
@@ -481,7 +483,15 @@ impl HttpFinder {
             token: token.to_owned(),
             guard,
             invalidator,
+            open_films: None,
         })
+    }
+
+    /// Add the immutable operator film list as a local source.
+    #[must_use]
+    pub fn with_open_films(mut self, films: OpenFilms) -> Self {
+        self.open_films = Some(Arc::new(films));
+        self
     }
 
     /// Access the validated staleness invalidator paired with this finder client.
@@ -527,14 +537,19 @@ impl HttpFinder {
     }
 
     /// Record source ownership and move only live pack jobs into the play session.
-    fn finish(&self, pairs: Vec<(usize, FindAnswer)>, previous: &[PackJob]) -> Option<FinderReply> {
+    fn finish(
+        &self,
+        pairs: Vec<(usize, FindAnswer)>,
+        previous: &[PackJob],
+        local: Option<Vec<FoundSource>>,
+    ) -> Option<FinderReply> {
         for (pack, answer) in &pairs {
             for source in &answer.sources {
                 self.invalidator
                     .record_source_owner(&source.url, &self.addresses[*pack]);
             }
         }
-        merge_with_targets(Arc::clone(&self.addresses), pairs, previous)
+        merge_with_targets(Arc::clone(&self.addresses), pairs, previous, local)
     }
 }
 
@@ -604,8 +619,9 @@ fn merge_with_targets(
     addresses: Arc<[String]>,
     pairs: Vec<(usize, FindAnswer)>,
     previous: &[PackJob],
+    local: Option<Vec<FoundSource>>,
 ) -> Option<FinderReply> {
-    if pairs.is_empty() {
+    if pairs.is_empty() && local.is_none() {
         return None;
     }
     let mut sources: Vec<FoundSource> = Vec::new();
@@ -617,8 +633,16 @@ fn merge_with_targets(
         .filter(|target| !pairs.iter().any(|(pack, _)| *pack == target.pack))
         .cloned()
         .collect();
-    for (pack, answer) in pairs {
-        for source in answer.sources {
+    let batches = local
+        .into_iter()
+        .map(|sources| (None, sources, None))
+        .chain(
+            pairs
+                .into_iter()
+                .map(|(pack, answer)| (Some(pack), answer.sources, answer.job)),
+        );
+    for (pack, batch, job) in batches {
+        for source in batch {
             let key = (
                 MediaRequestKey::new(&source.url, &source.headers),
                 source.kind,
@@ -633,7 +657,7 @@ fn merge_with_targets(
                 sources.push(source);
             }
         }
-        if let Some(segment) = answer.job.as_deref().and_then(job_segment) {
+        if let (Some(pack), Some(segment)) = (pack, job.as_deref().and_then(job_segment)) {
             targets.push(PackJob { pack, segment });
         }
     }
@@ -662,6 +686,7 @@ fn merge(answers: Vec<FindAnswer>) -> Option<FinderReply> {
         Arc::from([]),
         answers.into_iter().enumerate().collect(),
         &[],
+        None,
     )
 }
 
@@ -669,6 +694,16 @@ fn merge(answers: Vec<FindAnswer>) -> Option<FinderReply> {
 impl Finder for HttpFinder {
     async fn find(&self, request: &FindRequest) -> Result<FinderReply, FinderError> {
         let budget = Duration::from_millis(u64::from(request.budget_ms));
+        let local = self
+            .open_films
+            .as_ref()
+            .filter(|films| !films.is_empty())
+            .map(|films| films.resolve(request));
+        if self.addresses.is_empty() {
+            return self
+                .finish(Vec::new(), &[], local)
+                .ok_or(FinderError::Unavailable);
+        }
         let body = serde_json::to_vec(request).map_err(|_| FinderError::Unavailable)?;
         let asks = self
             .addresses
@@ -680,7 +715,7 @@ impl Finder for HttpFinder {
                 (pack, ask)
             })
             .collect();
-        self.finish(self.all(asks, budget, false).await, &[])
+        self.finish(self.all(asks, budget, false).await, &[], local)
             .ok_or(FinderError::Unavailable)
     }
 
@@ -700,7 +735,7 @@ impl Finder for HttpFinder {
                 (target.pack, ask)
             })
             .collect();
-        self.finish(self.all(asks, REST_BUDGET, true).await, targets)
+        self.finish(self.all(asks, REST_BUDGET, true).await, targets, None)
             .ok_or(FinderError::Unavailable)
     }
 
@@ -711,6 +746,20 @@ impl Finder for HttpFinder {
         episode: Option<&EpisodeRef>,
         url: &str,
     ) {
+        // A static entry has no remote cache to invalidate. If a remote pack also
+        // supplied the address, its recorded ownership still takes precedence.
+        if self
+            .open_films
+            .as_ref()
+            .is_some_and(|films| films.has_source(title, episode.is_some(), url))
+            && self
+                .invalidator
+                .source_owners
+                .get(&canonical_url_key(url))
+                .is_none()
+        {
+            return;
+        }
         let _ = self
             .invalidator
             .record_failure_and_maybe_invalidate(InvalidCandidate {
@@ -757,7 +806,20 @@ impl Finder for HttpFinder {
                 }
             });
         }
-        let mut out = Vec::with_capacity(self.addresses.len());
+        let mut out =
+            Vec::with_capacity(self.addresses.len() + usize::from(self.open_films.is_some()));
+        if let Some(films) = &self.open_films {
+            out.push(FinderStatus {
+                address: "open-films (local)".to_owned(),
+                build: Some(env!("CARGO_PKG_VERSION").to_owned()),
+                state: if films.is_empty() {
+                    ServiceState::Degraded
+                } else {
+                    ServiceState::Ready
+                },
+                slots: Vec::new(),
+            });
+        }
         while let Some(done) = calling.join_next().await {
             if let Ok(status) = done {
                 out.push(status);
@@ -914,7 +976,6 @@ mod tests {
 
     #[tokio::test]
     async fn s167_a_finder_that_answers_not_found_does_not_hide_the_one_holding_the_title() {
-        // The order the launcher writes: the open film pack first, which answers for everything.
         let first = finder_at(nothing(), Duration::ZERO).await;
         let second = finder_at(holding("https://real.example/master.m3u8"), Duration::ZERO).await;
         let finder = HttpFinder::new(&[first, second], "token").expect("a finder");
@@ -922,6 +983,88 @@ mod tests {
         assert_eq!(found.outcome, FindOutcome::Found);
         assert_eq!(found.sources.len(), 1);
         assert_eq!(found.sources[0].url, "https://real.example/master.m3u8");
+    }
+
+    fn open_films() -> OpenFilms {
+        OpenFilms::from_json(r#"[
+            {"title":"movie:7","url":"https://open.example/a.m3u8","kind":"hls","licence":"CC BY"},
+            {"title":"tv:7","url":"https://open.example/b.m3u8","kind":"hls","licence":"CC BY","every_episode":true}
+        ]"#).unwrap()
+    }
+
+    #[tokio::test]
+    async fn local_catalogue_and_remote_pack_keep_their_sources_and_health() {
+        let (remote, requests) =
+            finder_noting("200 OK", holding("https://remote.example/other.m3u8")).await;
+        let finder = HttpFinder::new(&[remote], "token")
+            .unwrap()
+            .with_open_films(open_films());
+        let reply = finder.find(&ask(1000)).await.unwrap();
+        assert_eq!(reply.outcome, FindOutcome::Found);
+        assert_eq!(reply.sources.len(), 2);
+        assert_eq!(reply.sources[0].url, "https://open.example/a.m3u8");
+        assert!(!reply.sources[0].verified);
+        assert_eq!(reply.sources[1].url, "https://remote.example/other.m3u8");
+        assert_eq!(asked(&requests), ["POST /v1/find HTTP/1.1"]);
+
+        let local = HttpFinder::new(&[], "")
+            .unwrap()
+            .with_open_films(open_films());
+        let health = local.health().await;
+        assert_eq!(health.len(), 1);
+        assert_eq!(health[0].state, ServiceState::Ready);
+        let mut request = ask(1000);
+        request.title = TitleKey::new(contract::TitleKind::Tv, 7).unwrap();
+        request.episode = Some(EpisodeRef {
+            season: 1,
+            episode: 2,
+        });
+        assert_eq!(
+            local.find(&request).await.unwrap().sources[0].url,
+            "https://open.example/b.m3u8"
+        );
+        request.title = TitleKey::new(contract::TitleKind::Movie, 7).unwrap();
+        assert_eq!(
+            local.find(&request).await.unwrap().outcome,
+            FindOutcome::NotFound
+        );
+        let empty = HttpFinder::new(&[], "")
+            .unwrap()
+            .with_open_films(OpenFilms::default());
+        assert!(empty.find(&request).await.is_err());
+        assert_eq!(empty.health().await[0].state, ServiceState::Degraded);
+    }
+
+    #[tokio::test]
+    #[ignore = "loopback transport replay"]
+    async fn local_open_films_transport_replay() {
+        const RUNS: usize = 64;
+        let request = ask(1000);
+        let films = open_films();
+        let answer = FindAnswer {
+            outcome: FindOutcome::Found,
+            sources: films.resolve(&request),
+            job: None,
+        };
+        let (endpoint, requests) =
+            finder_noting("200 OK", serde_json::to_string(&answer).unwrap()).await;
+        let remote = HttpFinder::new(&[endpoint], "token").unwrap();
+        let local = HttpFinder::new(&[], "").unwrap().with_open_films(films);
+        let start = Instant::now();
+        for _ in 0..RUNS {
+            assert_eq!(remote.find(&request).await.unwrap().sources, answer.sources);
+        }
+        let with_http = start.elapsed();
+        let start = Instant::now();
+        for _ in 0..RUNS {
+            assert_eq!(local.find(&request).await.unwrap().sources, answer.sources);
+        }
+        println!(
+            "queries={RUNS} loopback={with_http:?} in_process={:?} loopback_requests={}",
+            start.elapsed(),
+            asked(&requests).len()
+        );
+        assert_eq!(asked(&requests).len(), RUNS);
     }
 
     #[tokio::test]
@@ -1131,12 +1274,12 @@ mod tests {
             job: Some("same-id".into()),
         };
         let first = finder
-            .finish(vec![(1, pending())], &[])
+            .finish(vec![(1, pending())], &[], None)
             .unwrap()
             .job
             .unwrap();
         let second = finder
-            .finish(vec![(6, pending())], &[])
+            .finish(vec![(6, pending())], &[], None)
             .unwrap()
             .job
             .unwrap();
@@ -1172,7 +1315,7 @@ mod tests {
             },
         ];
         let first =
-            merge_with_targets(addresses.clone(), vec![(0, not_found())], &previous).unwrap();
+            merge_with_targets(addresses.clone(), vec![(0, not_found())], &previous, None).unwrap();
         assert_eq!(first.outcome, FindOutcome::Pending);
         let FinderJob(Continuation::Packs { targets, .. }) = first.job.unwrap() else {
             panic!("expected pack continuation");
@@ -1182,8 +1325,8 @@ mod tests {
             (targets[0].pack, targets[0].segment.as_str()),
             (1, "waiting")
         );
-        assert!(merge_with_targets(addresses.clone(), Vec::new(), &targets).is_none());
-        let end = merge_with_targets(addresses, vec![(1, not_found())], &targets).unwrap();
+        assert!(merge_with_targets(addresses.clone(), Vec::new(), &targets, None).is_none());
+        let end = merge_with_targets(addresses, vec![(1, not_found())], &targets, None).unwrap();
         assert_eq!(end.outcome, FindOutcome::NotFound);
         assert!(end.job.is_none());
     }
@@ -1209,7 +1352,11 @@ mod tests {
             sources: Vec::new(),
             job: Some("expired".into()),
         };
-        let job = finder.finish(vec![(0, pending)], &[]).unwrap().job.unwrap();
+        let job = finder
+            .finish(vec![(0, pending)], &[], None)
+            .unwrap()
+            .job
+            .unwrap();
         let result = finder.rest(&job).await.unwrap();
         assert_eq!(result.outcome, FindOutcome::NotFound);
         assert!(result.job.is_none());

@@ -3483,6 +3483,7 @@ dependencies = [
  "async-trait",
  "contract",
  "encoding_rs",
+ "finder-open-films",
  "moka",
  "net-guard",
  "regex",

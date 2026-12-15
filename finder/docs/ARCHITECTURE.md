@@ -8,8 +8,8 @@ This document describes the public discovery runtime (`finder/service`), the ser
 flowchart LR
     Client["Client"] -->|"POST /v1/play, /v1/play/{id}/more, GET /v1/subtitles"| API["server-api"]
     API -->|"Eligibility + CatalogItem facts"| Play["server-play (Play gate)"]
-    Play -->|"HttpFinder fan-out + composite jobs"| F1["finder-open-films"]
-    Play -->|"HttpFinder fan-out + composite jobs"| F2["packs/<video-pack>"]
+    Play -->|"Local catalogue lookup"| F1["Open Films"]
+    Play -->|"HTTP search + per-play continuations"| F2["packs/<video-pack>"]
     API -->|"HttpSubtitles fan-out + locator routing"| S1["packs/subtitles"]
     API -->|"HttpSubtitles fan-out + locator routing"| S2["packs/subtitles-<extra>"]
     F2 -->|"net_guard::Guard"| U1["Upstream Media Hosts"]
@@ -23,11 +23,11 @@ flowchart LR
 - **`finder/service`**: Reusable runtime library for both video finders (`finder_service::run`) and subtitle packs (`finder_service::subtitle::run`).
 - **`server-play`**:
   - `Play` gate: enforces viewer age/region eligibility before any finder call, constructs `FindRequest` from catalogue facts only (clients cannot steer title/year/language), ranks attempts, and manages session-bound play IDs.
-  - `HttpFinder`: fans out `/v1/find` across all configured `FINDER_URLS`, merges results, deduplicates by URL, and issues composite job handles (`c:<uuid>`) when two or more finders return `Partial` or `Pending` so `POST /v1/play/{id}/more` polls every remaining finder.
+  - `HttpFinder` combines the optional local Open Films index with `/v1/find` calls to configured remote finders. It merges equivalent media requests and keeps pending pack routes in the owning play session, so `POST /v1/play/{id}/more` polls only those packs.
   - `rank`: filters by client `CapabilityCard`, orders `Hls`/`Dash` equally ahead of `File` and `Embed`, applies soft reachability demotion from anonymous host failure rollups, and interleaves attempts round-robin across `(host, group)` buckets within each quality tier.
   - `HttpSubtitles` & `Subtitles`: fans out `/v1/subtitles/search` across all configured `SUBTITLE_URLS` (or `SUBTITLE_URL`), caches normalised subtitle lists in a bounded TTL cache, routes `/v1/subtitles/fetch` back to the owning pack by locator, and cleans/shifts cues.
-- **`server-api`**: Wires `Config` (`FINDER_URLS`, `SUBTITLE_URLS`, `SUBTITLE_URL`), caches today's anonymous host-penalty snapshot for 60 seconds (invalidated on `POST /v1/play/{id}/events`), forwards catalogue metadata (`name`, `year`, `original_language`) to subtitle search, and exposes finder + per-slot health in `GET /internal/health`.
-- **`launcher`**: Discovers compiled packs under `packs/<name>/target/release/<name>`, separates video finders from subtitle packs (`subtitles` and `subtitles-*`), spawns every pack with a cleared environment and strict `PACK_<NAME>_*` / operational `FINDER_*` allow-list, and probes `/v1/health` on all video and subtitle packs concurrently.
+- **`server-api`**: Wires `Config` (`OPEN_FILMS_FILE`, `FINDER_URLS`, `SUBTITLE_URLS`, `SUBTITLE_URL`), caches today's anonymous host-penalty snapshot for 60 seconds (invalidated on `POST /v1/play/{id}/events`), forwards catalogue metadata (`name`, `year`, `original_language`) to subtitle search, and exposes finder and per-slot health in `GET /internal/health`.
+- **`launcher`**: Supplies the built-in Open Films list to the server as `OPEN_FILMS_FILE`. It discovers compiled packs under `packs/<name>/target/release/<name>`, separates video finders from subtitle packs (`subtitles` and `subtitles-*`), spawns them with a cleared environment and strict allow-list, and probes `/v1/health` concurrently.
 
 ## 2. Video Finder Runtime (`finder/service`)
 

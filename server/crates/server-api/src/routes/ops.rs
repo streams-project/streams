@@ -296,7 +296,8 @@ pub async fn health(State(state): State<Shared>, headers: HeaderMap) -> ApiResul
             state: finder_state,
             configured,
             live_enabled: live.playback,
-            configured_count: state.config.finder_urls.len(),
+            configured_count: state.config.finder_urls.len()
+                + usize::from(state.config.open_films_path.is_some()),
             dark_or_degraded,
             down,
             finders,

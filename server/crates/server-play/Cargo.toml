@@ -12,6 +12,7 @@ workspace = true
 async-trait.workspace = true
 contract.workspace = true
 encoding_rs.workspace = true
+finder-open-films = { path = "../../../finder/open-films" }
 moka.workspace = true
 # The one network exit for this crate, and the only HTTP client it has: with no `reqwest` here, a
 # call that skipped the guard cannot be written. A path, because the workspace dependency list is

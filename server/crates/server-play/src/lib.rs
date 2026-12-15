@@ -19,6 +19,7 @@ pub use finder::{
     Finder, FinderError, FinderJob, FinderReply, FinderStatus, HttpFinder, InvalidCandidate,
     InvalidationDecision, MemoryFinder, ValidatedInvalidator, canonical_url_key,
 };
+pub use finder_open_films::OpenFilms;
 pub use gate::{Play, PlayAsk, PlayError};
 pub use health::{Health, HostSummary, Tally};
 pub use log::{BatchedPlayLog, MemoryPlayLog, PgPlayLog, PlayLog, fold_tallies};

@@ -3,7 +3,7 @@
 The media and subtitle discovery runtime. A video finder answers `POST /v1/find`, `GET /v1/find/{job}` and `GET /v1/health`. A subtitle pack answers `GET /v1/subtitles/search`, `GET /v1/subtitles/fetch` and `GET /v1/health`. Each pack runs as its own process so an operator can run several side by side and swap any of them without touching the server.
 
 - `service` (`finder-service`) provides everything a video or subtitle pack needs except its upstream providers: constant-time rotating bearer token checks, per-provider deadlines, in-flight request deduplication, bounded positive/negative result caching, progressive partial answers, per-provider circuit breakers with `Retry-After` honouring, per-slot health reporting, safe bounded ZIP extraction, ASS/SSA-to-WebVTT conversion, and SSRF-guarded outbound HTTP via `net_guard`.
-- `open-films` (`finder-open-films`) is a complete reference finder: it serves films the operator lists in a JSON file, each with its licence. Any other title is a real not found.
+- Open Films serves films the operator lists in a JSON file, each with its licence. The launcher loads the list in the server through `OPEN_FILMS_FILE`. For a separate deployment, run the standalone `finder-open-films` program with `FINDER_FILMS` and add its address to `FINDER_URLS`. Changes to the list take effect when its process restarts.
 - `docs/ARCHITECTURE.md` documents the end-to-end finder, ranking, subtitle, security, and pack-integration architecture.
 - `docs/ADRS.md` records the public architecture decisions (ADR-01 through ADR-06).
 

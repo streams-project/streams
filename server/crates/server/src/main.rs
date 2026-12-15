@@ -14,7 +14,7 @@ use server_domain::AccountStore;
 use server_domain::limits::DEFAULT_LIMITS;
 use server_library::{Library, LibraryStore, PgLibrary};
 use server_pages::Pages;
-use server_play::{BatchedPlayLog, HttpFinder, PgPlayLog, Play};
+use server_play::{BatchedPlayLog, HttpFinder, OpenFilms, PgPlayLog, Play};
 use server_rules::Tier;
 use server_rules::answer::Images;
 use tracing::{info, warn};
@@ -92,15 +92,30 @@ async fn open_accounts(config: &Config) -> Result<Option<(Door, Library, sqlx::P
 }
 
 fn open_play(config: &Config) -> Result<Option<Play>> {
-    let Some(token) = config
+    if !config.playback_ready() {
+        return Ok(None);
+    }
+    let (addresses, token) = config
         .finder_token
         .as_deref()
-        .filter(|_| config.playback_ready())
-    else {
-        return Ok(None);
-    };
-    let finder =
-        HttpFinder::new(&config.finder_urls, token).context("the finder client did not build")?;
+        .map_or((&[][..], ""), |token| {
+            (config.finder_urls.as_slice(), token)
+        });
+    let mut finder =
+        HttpFinder::new(addresses, token).context("the finder client did not build")?;
+    if let Some(path) = &config.open_films_path {
+        let films = match std::fs::read_to_string(path) {
+            Ok(text) => OpenFilms::from_json(&text).unwrap_or_else(|_| {
+                warn!("Open Films list is invalid; check JSON, licences and media addresses");
+                OpenFilms::default()
+            }),
+            Err(err) => {
+                warn!(kind = ?err.kind(), "Open Films list is unavailable");
+                OpenFilms::default()
+            }
+        };
+        finder = finder.with_open_films(films);
+    }
     Ok(Some(Play::new(Arc::new(finder))))
 }
 

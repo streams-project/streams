@@ -73,11 +73,12 @@ pub const SETTINGS: &[(&str, &str)] = &[
     ),
     (
         "FINDER_URLS",
-        "Comma separated finder addresses. Without them playback is off.",
+        "Comma separated addresses for remote finders.",
     ),
+    ("FINDER_TOKEN", "Service token required for remote finders."),
     (
-        "FINDER_TOKEN",
-        "Service token for finders. Without it playback is off.",
+        "OPEN_FILMS_FILE",
+        "Optional operator JSON list for the in-process Open Films finder.",
     ),
     (
         "WEB_ROOT",
@@ -214,6 +215,7 @@ pub struct Config {
     pub image_size_avatar: Option<String>,
     pub finder_urls: Vec<String>,
     pub finder_token: Option<String>,
+    pub open_films_path: Option<PathBuf>,
     /// First subtitle program, kept for callers expecting one address. Off without any.
     pub subtitle_url: Option<String>,
     /// Subtitle programs queried in parallel. Off when empty.
@@ -333,8 +335,12 @@ impl Config {
             })
             .unwrap_or_default();
         let finder_token = value("FINDER_TOKEN");
-        if finder_urls.is_empty() || finder_token.is_none() {
-            note("playback", "FINDER_URLS or FINDER_TOKEN is not set");
+        let open_films_path = value("OPEN_FILMS_FILE").map(PathBuf::from);
+        if open_films_path.is_none() && (finder_urls.is_empty() || finder_token.is_none()) {
+            note(
+                "playback",
+                "no open films file or remote finder is configured",
+            );
         }
         let web_root = value("WEB_ROOT");
         if web_root.is_none() {
@@ -438,6 +444,7 @@ impl Config {
             image_size_avatar,
             finder_urls,
             finder_token,
+            open_films_path,
             site_address,
             web_root,
             mail_hook_secret,
@@ -511,7 +518,8 @@ impl Config {
     /// True when playback has what it needs.
     #[must_use]
     pub fn playback_ready(&self) -> bool {
-        !self.finder_urls.is_empty() && self.finder_token.is_some()
+        self.open_films_path.is_some()
+            || (!self.finder_urls.is_empty() && self.finder_token.is_some())
     }
 
     /// True when DRM licence delivery has a configured service address.
@@ -538,6 +546,15 @@ mod tests {
             });
         }
         seen.into_inner()
+    }
+
+    #[test]
+    fn open_films_configures_playback_without_remote_credentials() {
+        let config = Config::from_pairs(&[("OPEN_FILMS_FILE", "/operator/films.json")]);
+        assert!(config.playback_ready());
+        assert!(config.finder_urls.is_empty());
+        assert!(config.finder_token.is_none());
+        assert!(!config.off.iter().any(|off| off.feature == "playback"));
     }
 
     #[test]
