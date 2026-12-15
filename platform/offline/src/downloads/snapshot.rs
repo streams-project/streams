@@ -5,7 +5,8 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use serde::{Deserialize, Serialize};
 
-const VERSION: u32 = 1;
+const LEGACY_VERSION: u32 = 1;
+const VALIDATED_VERSION: u32 = 2;
 const MAX_JOBS: usize = 512;
 const MAX_SUBTITLES_PER_JOB: usize = 32;
 const MAX_PROFILE_ID_BYTES: usize = 256;
@@ -57,11 +58,14 @@ impl DownloadStore {
             if id != &job.id {
                 return Err(DownloadSnapshotError::InvalidJob);
             }
-            let mut text_fields = [job.id.as_str(), job.media_url.as_str()].into_iter().chain(
-                job.subtitles
-                    .iter()
-                    .flat_map(|track| [track.lang.as_str(), track.url.as_str()]),
-            );
+            let mut text_fields = [job.id.as_str(), job.media_url.as_str()]
+                .into_iter()
+                .chain(
+                    job.subtitles
+                        .iter()
+                        .flat_map(|track| [track.lang.as_str(), track.url.as_str()]),
+                )
+                .chain(job.media_validator.as_ref().map(|tag| tag.as_str()));
             text_budget = text_fields
                 .try_fold(text_budget, |remaining, field| {
                     remaining.checked_sub(field.len())
@@ -69,8 +73,14 @@ impl DownloadStore {
                 .ok_or(DownloadSnapshotError::TooLarge)?;
         }
 
+        // Do not let a host that predates entity pinning resume this progress as legacy bytes.
+        let version = if self.jobs.values().any(|job| job.media_validator.is_some()) {
+            VALIDATED_VERSION
+        } else {
+            LEGACY_VERSION
+        };
         let bytes = serde_json::to_vec(&Snapshot {
-            version: VERSION,
+            version,
             profile_id: profile_id.into(),
             jobs: self.jobs.values().collect(),
         })
@@ -104,7 +114,7 @@ impl DownloadStore {
         }
         let header: SnapshotHeader =
             serde_json::from_slice(bytes).map_err(|_| DownloadSnapshotError::Malformed)?;
-        if header.version != VERSION {
+        if !matches!(header.version, LEGACY_VERSION | VALIDATED_VERSION) {
             return Err(DownloadSnapshotError::UnsupportedVersion(header.version));
         }
         let snapshot: Snapshot<DownloadJob> =
@@ -119,6 +129,9 @@ impl DownloadStore {
         let mut restored =
             Self::new(self.max_bytes).with_lru_eviction(self.evict_completed_on_pressure);
         for job in snapshot.jobs {
+            if snapshot.version == LEGACY_VERSION && job.range_checkpoint {
+                return Err(DownloadSnapshotError::InvalidJob);
+            }
             validate_job(&job)?;
             if restored.jobs.insert(job.id.clone(), job).is_some() {
                 return Err(DownloadSnapshotError::DuplicateJob);
@@ -143,6 +156,8 @@ impl DownloadStore {
                 cleanup_ids.push(job.id.clone());
                 job.downloaded_bytes = 0;
                 job.next_chunk_index = 0;
+                job.media_validator = None;
+                job.range_checkpoint = false;
                 for track in &mut job.subtitles {
                     track.downloaded_bytes = 0;
                 }
@@ -175,6 +190,8 @@ fn validate_job(job: &DownloadJob) -> Result<(), DownloadSnapshotError> {
         || !job.rights.downloadable
         || job.total_bytes == 0
         || job.downloaded_bytes > job.total_bytes
+        || job.range_checkpoint != job.media_validator.is_some()
+        || (job.downloaded_bytes == 0 && job.media_validator.is_some())
         || job.next_chunk_index > job.downloaded_bytes
         || checked_total_bytes(job.total_bytes, &job.subtitles).is_none()
         || job

@@ -6,11 +6,14 @@
 
 use alloc::collections::BTreeMap;
 use alloc::string::String;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 use contract::{EpisodeRef, TitleKey};
 use serde::{Deserialize, Serialize};
 
+mod range;
 mod snapshot;
+pub use range::{AcceptedMediaRange, MediaRange, MediaRangeError, MediaRangeResponse, StrongEtag};
 pub use snapshot::{DownloadSnapshotError, MAX_DOWNLOAD_SNAPSHOT_BYTES};
 
 /// Permissible media rights attached to a downloadable asset.
@@ -161,6 +164,15 @@ pub struct DownloadJob {
     pub state: DownloadState,
     pub total_bytes: u64,
     pub downloaded_bytes: u64,
+    /// Strong entity version of a direct-file HTTP transfer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    media_validator: Option<StrongEtag>,
+    /// Distinguishes pinned checkpoints from legacy byte counts even if a tag is missing.
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+    range_checkpoint: bool,
+    /// Binds in-flight work to this job instance. Restores get a fresh identity.
+    #[serde(skip)]
+    range_owner: Arc<()>,
     /// Next authenticated chunk. Legacy progress is never treated as verified.
     #[serde(default)]
     pub next_chunk_index: u64,
@@ -340,6 +352,9 @@ impl DownloadStore {
             state: DownloadState::Queued,
             total_bytes: req.total_bytes,
             downloaded_bytes: 0,
+            media_validator: None,
+            range_checkpoint: false,
+            range_owner: Arc::default(),
             next_chunk_index: 0,
             subtitles: req.subtitles,
             rights: req.rights,
@@ -390,7 +405,7 @@ impl DownloadStore {
         bytes: u64,
         now_ms: u64,
     ) -> Result<&DownloadJob, DownloadError> {
-        self.record_media(id, bytes, now_ms, false)
+        self.record_media(id, bytes, now_ms, false, None)
     }
 
     fn record_media(
@@ -399,10 +414,13 @@ impl DownloadStore {
         bytes: u64,
         now_ms: u64,
         verified: bool,
+        range_validator: Option<StrongEtag>,
     ) -> Result<&DownloadJob, DownloadError> {
         self.check_not_expired(id, now_ms)?;
         let job = self.jobs.get_mut(id).ok_or(DownloadError::NotFound)?;
-        if job.downloaded_bytes != 0 && verified != (job.next_chunk_index != 0) {
+        if ((job.range_checkpoint || job.media_validator.is_some()) && range_validator.is_none())
+            || (job.downloaded_bytes != 0 && verified != (job.next_chunk_index != 0))
+        {
             return Err(DownloadError::IntegrityFailure);
         }
         if !matches!(
@@ -427,6 +445,8 @@ impl DownloadStore {
         }
         job.state = DownloadState::Downloading;
         job.downloaded_bytes = next;
+        job.range_checkpoint = range_validator.is_some();
+        job.media_validator = range_validator;
         job.updated_at_ms = now_ms;
         job.last_accessed_ms = now_ms;
         Ok(&self.jobs[id])
@@ -584,4 +604,6 @@ impl DownloadStore {
 #[cfg(any(test, feature = "chunk-integrity"))]
 mod integrity;
 #[cfg(any(test, feature = "chunk-integrity"))]
-pub use integrity::{ChunkEnvelope, ChunkKeyMetadata, verify_chunk_integrity};
+pub use integrity::{
+    AuthenticatedMediaRange, ChunkEnvelope, ChunkKeyMetadata, verify_chunk_integrity,
+};

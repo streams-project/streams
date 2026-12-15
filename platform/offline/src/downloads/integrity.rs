@@ -1,5 +1,5 @@
 //! Authenticated media transfers for storage hosts.
-use super::{DownloadError, DownloadJob, DownloadStore};
+use super::{AcceptedMediaRange, DownloadError, DownloadJob, DownloadStore, MediaRangeError};
 use alloc::string::String;
 use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
@@ -17,15 +17,91 @@ impl DownloadStore {
         now_ms: u64,
     ) -> Result<&DownloadJob, DownloadError> {
         let job = self.jobs.get(id).ok_or(DownloadError::NotFound)?;
-        if envelope.job_id != id
-            || payload.is_empty()
-            || envelope.offset != job.downloaded_bytes
-            || envelope.chunk_index != job.next_chunk_index
-        {
+        if job.media_validator.is_some() {
             return Err(DownloadError::IntegrityFailure);
         }
-        verify_chunk_integrity(envelope, key, payload)?;
-        self.record_media(id, payload.len() as u64, now_ms, true)
+        check_chunk(job, envelope, key, payload)?;
+        self.record_media(id, payload.len() as u64, now_ms, true, None)
+    }
+
+    /// Authenticate a range before the host writes the payload, without advancing the job.
+    pub fn authenticate_media_range<'a>(
+        &self,
+        accepted: AcceptedMediaRange,
+        envelope: &ChunkEnvelope,
+        key: &[u8; 32],
+        payload: &'a [u8],
+        now_ms: u64,
+    ) -> Result<AuthenticatedMediaRange<'a>, MediaRangeError> {
+        let job = self.get(accepted.id()).ok_or(DownloadError::NotFound)?;
+        accepted.check(job, payload.len() as u64)?;
+        if job.is_expired(now_ms) {
+            return Err(DownloadError::Expired.into());
+        }
+        if job.downloaded_bytes != 0 && job.next_chunk_index == 0 {
+            return Err(DownloadError::IntegrityFailure.into());
+        }
+        check_chunk(job, envelope, key, payload)?;
+        Ok(AuthenticatedMediaRange {
+            accepted,
+            payload,
+            index: envelope.chunk_index,
+        })
+    }
+
+    /// Advance an authenticated transfer after the exact payload has become durable.
+    pub fn commit_authenticated_media_range(
+        &mut self,
+        range: AuthenticatedMediaRange<'_>,
+        written_bytes: u64,
+        now_ms: u64,
+    ) -> Result<&DownloadJob, MediaRangeError> {
+        let job = self
+            .get(range.accepted.id())
+            .ok_or(DownloadError::NotFound)?;
+        range.accepted.check(job, written_bytes)?;
+        if job.next_chunk_index != range.index {
+            return Err(MediaRangeError::StalePlan);
+        }
+        let (id, validator) = range.accepted.into_parts();
+        self.record_media(&id, written_bytes, now_ms, true, Some(validator))
+            .map_err(Into::into)
+    }
+}
+
+fn check_chunk(
+    job: &DownloadJob,
+    envelope: &ChunkEnvelope,
+    key: &[u8; 32],
+    payload: &[u8],
+) -> Result<(), DownloadError> {
+    if envelope.job_id != job.id
+        || payload.is_empty()
+        || envelope.offset != job.downloaded_bytes
+        || envelope.chunk_index != job.next_chunk_index
+    {
+        return Err(DownloadError::IntegrityFailure);
+    }
+    verify_chunk_integrity(envelope, key, payload)
+}
+
+/// A verified payload and range. The host can write these bytes without copying them or
+/// computing the tag a second time when updating the checkpoint.
+pub struct AuthenticatedMediaRange<'a> {
+    accepted: AcceptedMediaRange,
+    payload: &'a [u8],
+    index: u64,
+}
+
+impl<'a> AuthenticatedMediaRange<'a> {
+    #[must_use]
+    pub const fn payload(&self) -> &'a [u8] {
+        self.payload
+    }
+
+    #[must_use]
+    pub const fn offset(&self) -> u64 {
+        self.accepted.offset()
     }
 }
 

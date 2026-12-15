@@ -362,11 +362,11 @@ fn restore_refuses_wrong_profile_version_and_invalid_jobs_without_replacement() 
     assert_eq!(
         store.restore_snapshot(
             "profile-a",
-            br#"{"version":2,"new_format":true}"#,
+            br#"{"version":99,"new_format":true}"#,
             11,
             |_| { panic!("unsupported version") }
         ),
-        Err(DownloadSnapshotError::UnsupportedVersion(2))
+        Err(DownloadSnapshotError::UnsupportedVersion(99))
     );
     assert_eq!(
         store.restore_snapshot(
