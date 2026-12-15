@@ -4,8 +4,8 @@
 // does. Every line below comes from a field option in proto/contract/v1, so no
 // rule can be stated in one language and not another.
 //
-// 220 messages in the contract, 188 with a validator, 658 fields read.
-// Rules: required 335, bounds 3, closed 2, value 1.
+// 222 messages in the contract, 190 with a validator, 666 fields read.
+// Rules: required 342, bounds 3, closed 2, value 1.
 // Declared losses: 49 repeated fields refuse absence today and cannot on a
 // proto3 wire.
 
@@ -1038,6 +1038,47 @@ pub fn device_token_request(m: &c::DeviceTokenRequest) -> Result<(), Refused> {
 pub fn done(m: &c::Done) -> Result<(), Refused> {
     if m.done.is_none() {
         return Err(Refused::new(Rule::Required, "contract.v1.Done.done"));
+    }
+    Ok(())
+}
+
+/// `contract.v1.DownloadGrant`.
+///
+/// # Errors
+/// The first rule the message breaks, naming the field.
+pub fn download_grant(m: &c::DownloadGrant) -> Result<(), Refused> {
+    match &m.title {
+        None => return Err(Refused::new(Rule::Required, "contract.v1.DownloadGrant.title")),
+        Some(inner) => title_key(inner)?,
+    }
+    if let Some(inner) = &m.episode {
+        episode_ref(inner)?;
+    }
+    if m.profile_id.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.DownloadGrant.profile_id"));
+    }
+    if m.url.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.DownloadGrant.url"));
+    }
+    if m.total_bytes.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.DownloadGrant.total_bytes"));
+    }
+    if m.sha256.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.DownloadGrant.sha256"));
+    }
+    if m.expires_at_ms.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.DownloadGrant.expires_at_ms"));
+    }
+    Ok(())
+}
+
+/// `contract.v1.DownloadGrantRequest`.
+///
+/// # Errors
+/// The first rule the message breaks, naming the field.
+pub fn download_grant_request(m: &c::DownloadGrantRequest) -> Result<(), Refused> {
+    if m.attempt_id.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.DownloadGrantRequest.attempt_id"));
     }
     Ok(())
 }

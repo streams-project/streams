@@ -1836,6 +1836,52 @@ public struct Done: Codable, Equatable, Sendable {
     }
 }
 
+/// Exact, profile-bound authorization for one direct media asset.
+public struct DownloadGrant: Codable, Equatable, Sendable {
+    public var episode: EpisodeRef?
+    /// Wall time, ms since 1970, when this grant stops authorizing use.
+    public var expiresAtMs: Int
+    public var profileId: String
+    /// SHA-256 digest as 64 lowercase hexadecimal characters.
+    public var sha256: String
+    public var title: TitleKey
+    public var totalBytes: Int
+    public var url: String
+
+    enum CodingKeys: String, CodingKey {
+        case episode = "episode"
+        case expiresAtMs = "expires_at_ms"
+        case profileId = "profile_id"
+        case sha256 = "sha256"
+        case title = "title"
+        case totalBytes = "total_bytes"
+        case url = "url"
+    }
+
+    public init(episode: EpisodeRef? = nil, expiresAtMs: Int, profileId: String, sha256: String, title: TitleKey, totalBytes: Int, url: String) {
+        self.episode = episode
+        self.expiresAtMs = expiresAtMs
+        self.profileId = profileId
+        self.sha256 = sha256
+        self.title = title
+        self.totalBytes = totalBytes
+        self.url = url
+    }
+}
+
+/// Request an offline grant for one attempt in a profile-owned play session.
+public struct DownloadGrantRequest: Codable, Equatable, Sendable {
+    public var attemptId: String
+
+    enum CodingKeys: String, CodingKey {
+        case attemptId = "attempt_id"
+    }
+
+    public init(attemptId: String) {
+        self.attemptId = attemptId
+    }
+}
+
 /// A command to the player. Attempts carry their headers here.
 public struct DriverCommandOpen: Codable, Equatable, Sendable {
     public var generation: Int

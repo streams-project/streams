@@ -125,6 +125,25 @@ wire! {
         pub more: bool,
     }
 
+    /// Request an offline grant for one attempt in a profile-owned play session.
+    pub struct DownloadGrantRequest {
+        pub attempt_id: String,
+    }
+
+    /// Exact, profile-bound authorization for one direct media asset.
+    pub struct DownloadGrant {
+        pub title: TitleKey,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub episode: Option<EpisodeRef>,
+        pub profile_id: String,
+        pub url: String,
+        pub total_bytes: u64,
+        /// SHA-256 digest as 64 lowercase hexadecimal characters.
+        pub sha256: String,
+        /// Wall time, ms since 1970, when this grant stops authorizing use.
+        pub expires_at_ms: u64,
+    }
+
     /// One subtitle file of a language, in the order to try.
     pub struct SubtitleFile {
         pub id: String,

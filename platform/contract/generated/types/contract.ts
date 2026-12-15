@@ -606,6 +606,24 @@ export interface Done {
   done: boolean;
 }
 
+/** Exact, profile-bound authorization for one direct media asset. */
+export interface DownloadGrant {
+  episode?: EpisodeRef;
+  /** Wall time, ms since 1970, when this grant stops authorizing use. */
+  expires_at_ms: number;
+  profile_id: string;
+  /** SHA-256 digest as 64 lowercase hexadecimal characters. */
+  sha256: string;
+  title: TitleKey;
+  total_bytes: number;
+  url: string;
+}
+
+/** Request an offline grant for one attempt in a profile-owned play session. */
+export interface DownloadGrantRequest {
+  attempt_id: string;
+}
+
 /** A command to the player. Attempts carry their headers here. */
 export type DriverCommand =
   | {

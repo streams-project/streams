@@ -22,6 +22,7 @@ finder-service = { path = "../service" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["std"] }
 tokio.workspace = true
+url = "2"
 
 [dev-dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }

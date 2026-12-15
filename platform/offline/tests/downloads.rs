@@ -71,6 +71,143 @@ fn rejects_non_downloadable_and_already_expired_media() {
 }
 
 #[test]
+fn grant_admission_pins_profile_expiry_and_digest() {
+    let grant =
+        |profile_id: &str, expires_at_ms: u64, sha256: &str| contract::play::DownloadGrant {
+            title: movie(27205),
+            episode: None,
+            profile_id: profile_id.into(),
+            url: "https://cdn.example.org/granted.mp4".into(),
+            total_bytes: 3,
+            sha256: sha256.into(),
+            expires_at_ms,
+        };
+    let mut store = DownloadStore::new(100);
+    assert_eq!(
+        store.enqueue_grant(
+            "bad-profile".into(),
+            grant("other", 100, &"0".repeat(64)),
+            "active",
+            1
+        ),
+        Err(DownloadError::InvalidGrant)
+    );
+    assert_eq!(
+        store.enqueue_grant(
+            "expired".into(),
+            grant("active", 1, &"0".repeat(64)),
+            "active",
+            1
+        ),
+        Err(DownloadError::Expired)
+    );
+    assert_eq!(
+        store.enqueue_grant(
+            "bad-digest".into(),
+            grant("active", 100, &"A".repeat(64)),
+            "active",
+            1
+        ),
+        Err(DownloadError::InvalidGrant)
+    );
+    let job = store
+        .enqueue_grant(
+            "granted".into(),
+            grant("active", 100, &"0".repeat(64)),
+            "active",
+            1,
+        )
+        .unwrap();
+    assert_eq!(
+        job.expected_sha256(),
+        Some("0000000000000000000000000000000000000000000000000000000000000000")
+    );
+    assert_eq!(
+        store.snapshot("other-profile"),
+        Err(DownloadSnapshotError::ProfileMismatch)
+    );
+}
+
+#[cfg(feature = "chunk-integrity")]
+#[test]
+fn grant_digest_must_verify_before_completion_and_survives_snapshot() {
+    let digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    let grant = contract::play::DownloadGrant {
+        title: movie(27205),
+        episode: None,
+        profile_id: "active".into(),
+        url: "https://cdn.example.org/granted.mp4".into(),
+        total_bytes: 3,
+        sha256: digest.into(),
+        expires_at_ms: 100,
+    };
+    let mut store = DownloadStore::new(100);
+    store
+        .enqueue_grant("granted".into(), grant, "active", 1)
+        .unwrap();
+    let second_grant = contract::play::DownloadGrant {
+        title: movie(27205),
+        episode: None,
+        profile_id: "active".into(),
+        url: "https://cdn.example.org/other.mp4".into(),
+        total_bytes: 3,
+        sha256: digest.into(),
+        expires_at_ms: 100,
+    };
+    store
+        .enqueue_grant("other".into(), second_grant, "active", 1)
+        .unwrap();
+    store.start("granted", 2).unwrap();
+    store.advance_chunk("granted", 3, 3).unwrap();
+    store.start("other", 2).unwrap();
+    store.advance_chunk("other", 3, 3).unwrap();
+    assert_eq!(
+        store.complete("granted", 4),
+        Err(DownloadError::IntegrityFailure)
+    );
+    let bytes = store.snapshot("active").unwrap();
+    assert!(String::from_utf8_lossy(&bytes).contains("\"version\":3"));
+    let mut mismatched_profile = String::from_utf8(bytes.clone()).unwrap();
+    let active_profile_field = "\"profile_id\":\"active\"";
+    let header_profile = mismatched_profile.find(active_profile_field).unwrap();
+    mismatched_profile.replace_range(
+        header_profile..header_profile + active_profile_field.len(),
+        "\"profile_id\":\"other\"",
+    );
+    let mut wrong_profile_store = DownloadStore::new(100);
+    assert_eq!(
+        wrong_profile_store.restore_snapshot("other", mismatched_profile.as_bytes(), 5, |_| true),
+        Err(DownloadSnapshotError::ProfileMismatch)
+    );
+    let mut restored = DownloadStore::new(100);
+    restored
+        .restore_snapshot("active", &bytes, 5, |_| true)
+        .unwrap();
+    restored.resume("granted", 6).unwrap();
+    let mut verifier = restored.sha256_verifier("granted").unwrap();
+    verifier.update(b"abc");
+    assert_eq!(
+        restored.verify_media_sha256("other", verifier, 7),
+        Err(DownloadError::IntegrityFailure)
+    );
+    let mut verifier = restored.sha256_verifier("granted").unwrap();
+    verifier.update(b"ab");
+    assert_eq!(
+        restored.verify_media_sha256("granted", verifier, 7),
+        Err(DownloadError::IntegrityFailure)
+    );
+    let mut verifier = restored.sha256_verifier("granted").unwrap();
+    verifier.update(b"abc");
+    restored
+        .verify_media_sha256("granted", verifier, 7)
+        .unwrap();
+    assert_eq!(
+        restored.complete("granted", 8).unwrap().state,
+        DownloadState::Completed
+    );
+}
+
+#[test]
 fn chunk_progress_sidecars_pause_resume_and_complete() {
     let mut store = DownloadStore::new(10_000);
     let mut req = sample_req(

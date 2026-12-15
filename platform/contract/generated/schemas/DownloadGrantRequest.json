@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Request an offline grant for one attempt in a profile-owned play session.",
+  "properties": {
+    "attempt_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "attempt_id"
+  ],
+  "title": "DownloadGrantRequest",
+  "type": "object"
+}

@@ -4,7 +4,7 @@
 
 use contract::command::Changes;
 use contract::error::Notice;
-use contract::play::{AgeCard, Attempt, PlayAnswer};
+use contract::play::{AgeCard, Attempt, DownloadGrant, PlayAnswer};
 use contract::screen::{
     AgeMark, Badge, Cursor, Episode, GateLine, GateTitle, Image, ImageRole, More, ProfileGate,
     PublicTitles, RefreshTrigger, Screen, ScreenName, Season, SeasonSummary, Section, SectionKind,
@@ -66,6 +66,8 @@ cleared! {
     SafeSeason(Season);
     /// A `PlayAnswer` for a visible title.
     SafePlayAnswer(PlayAnswer);
+    /// A download grant for a visible title.
+    SafeDownloadGrant(DownloadGrant);
     /// Suggestions drawn from visible titles.
     SafeSuggestions(Suggestions);
     /// Titles a visitor may look at, each a visible title page.
@@ -534,6 +536,14 @@ impl SafePlayAnswer {
             dropped: extras.dropped,
             more: extras.more,
         })
+    }
+}
+
+impl SafeDownloadGrant {
+    /// Bind a grant to the title that passed the viewer's rules.
+    #[must_use]
+    pub fn new(title: Visible<'_>, grant: DownloadGrant) -> Option<Self> {
+        (title_key(title.item()) == Some(grant.title)).then_some(Self(grant))
     }
 }
 

@@ -1,0 +1,8 @@
+{
+  "title": "movie:42",
+  "profile_id": "profile-7",
+  "url": "https://media.example/video.mp4",
+  "total_bytes": 123456,
+  "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "expires_at_ms": 1799999999999
+}

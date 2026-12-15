@@ -6289,6 +6289,80 @@ struct Done {
     }
 };
 
+/// Exact, profile-bound authorization for one direct media asset.
+struct DownloadGrant {
+    std::optional<EpisodeRef> episode;
+    /// Wall time, ms since 1970, when this grant stops authorizing use.
+    std::int64_t expires_at_ms = 0;
+    std::string profile_id;
+    /// SHA-256 digest as 64 lowercase hexadecimal characters.
+    std::string sha256;
+    TitleKey title;
+    std::int64_t total_bytes = 0;
+    std::string url;
+
+    static DownloadGrant read(const Json::Value& document) {
+        const Json::Value& fields = Json::object(document);
+        const Json::Value* raw0 = Json::at(fields, "episode");
+        const Json::Value* raw1 = Json::need(fields, "expires_at_ms", "DownloadGrant");
+        const Json::Value* raw2 = Json::need(fields, "profile_id", "DownloadGrant");
+        const Json::Value* raw3 = Json::need(fields, "sha256", "DownloadGrant");
+        const Json::Value* raw4 = Json::need(fields, "title", "DownloadGrant");
+        const Json::Value* raw5 = Json::need(fields, "total_bytes", "DownloadGrant");
+        const Json::Value* raw6 = Json::need(fields, "url", "DownloadGrant");
+        return DownloadGrant{
+                raw0 == nullptr ? std::optional<EpisodeRef>() : std::optional<EpisodeRef>(EpisodeRef::read(*raw0)),
+                Json::as_long(*raw1),
+                Json::as_text(*raw2),
+                Json::as_text(*raw3),
+                TitleKey::read(*raw4),
+                Json::as_long(*raw5),
+                Json::as_text(*raw6)};
+    }
+
+    void write(std::string& out) const {
+        out += '{';
+        int count = 0;
+        if (this->episode.has_value()) {
+            count = Json::key(out, count, "episode");
+            (*this->episode).write(out);
+        }
+        count = Json::key(out, count, "expires_at_ms");
+        out += std::to_string(this->expires_at_ms);
+        count = Json::key(out, count, "profile_id");
+        Json::text(out, this->profile_id);
+        count = Json::key(out, count, "sha256");
+        Json::text(out, this->sha256);
+        count = Json::key(out, count, "title");
+        this->title.write(out);
+        count = Json::key(out, count, "total_bytes");
+        out += std::to_string(this->total_bytes);
+        count = Json::key(out, count, "url");
+        Json::text(out, this->url);
+        out += '}';
+    }
+};
+
+/// Request an offline grant for one attempt in a profile-owned play session.
+struct DownloadGrantRequest {
+    std::string attempt_id;
+
+    static DownloadGrantRequest read(const Json::Value& document) {
+        const Json::Value& fields = Json::object(document);
+        const Json::Value* raw0 = Json::need(fields, "attempt_id", "DownloadGrantRequest");
+        return DownloadGrantRequest{
+                Json::as_text(*raw0)};
+    }
+
+    void write(std::string& out) const {
+        out += '{';
+        int count = 0;
+        count = Json::key(out, count, "attempt_id");
+        Json::text(out, this->attempt_id);
+        out += '}';
+    }
+};
+
 struct EmailChange {
     std::string email;
 

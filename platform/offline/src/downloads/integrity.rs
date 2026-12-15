@@ -1,11 +1,52 @@
 //! Authenticated media transfers for storage hosts.
 use super::{AcceptedMediaRange, DownloadError, DownloadJob, DownloadStore, MediaRangeError};
 use alloc::string::String;
+use alloc::sync::Arc;
 use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
-use sha2::Sha256;
+use sha2::{Digest, Sha256};
 
 impl DownloadStore {
+    /// Start a streaming whole-file SHA-256 verifier for a grant-backed job.
+    pub fn sha256_verifier(&self, id: &str) -> Result<Sha256MediaVerifier, DownloadError> {
+        let job = self.jobs.get(id).ok_or(DownloadError::NotFound)?;
+        let expected = job
+            .expected_sha256
+            .clone()
+            .ok_or(DownloadError::IntegrityFailure)?;
+        Ok(Sha256MediaVerifier {
+            expected,
+            hasher: Sha256::new(),
+            owner: job.range_owner.clone(),
+            expected_bytes: job.total_bytes,
+            hashed_bytes: 0,
+            overflowed: false,
+        })
+    }
+
+    /// Mark the grant digest verified after all media bytes have been streamed through verifier.
+    pub fn verify_media_sha256(
+        &mut self,
+        id: &str,
+        verifier: Sha256MediaVerifier,
+        now_ms: u64,
+    ) -> Result<&DownloadJob, DownloadError> {
+        self.check_not_expired(id, now_ms)?;
+        let job = self.jobs.get_mut(id).ok_or(DownloadError::NotFound)?;
+        if job.downloaded_bytes != job.total_bytes
+            || !Arc::ptr_eq(&job.range_owner, &verifier.owner)
+            || !verifier.finish(
+                job.expected_sha256.as_deref().unwrap_or_default(),
+                job.total_bytes,
+            )
+        {
+            return Err(DownloadError::IntegrityFailure);
+        }
+        job.sha256_verified = true;
+        job.updated_at_ms = now_ms;
+        Ok(&self.jobs[id])
+    }
+
     /// Verify `envelope` against `key` and `payload`, then advance media progress on `id`
     /// only when rights are active and integrity checks pass.
     pub fn verify_and_advance_chunk(
@@ -66,6 +107,43 @@ impl DownloadStore {
         let (id, validator) = range.accepted.into_parts();
         self.record_media(&id, written_bytes, now_ms, true, Some(validator))
             .map_err(Into::into)
+    }
+}
+
+/// Incremental SHA-256 verifier for a server-granted media file.
+pub struct Sha256MediaVerifier {
+    expected: String,
+    hasher: Sha256,
+    owner: Arc<()>,
+    expected_bytes: u64,
+    hashed_bytes: u64,
+    overflowed: bool,
+}
+
+impl Sha256MediaVerifier {
+    /// Add the next bytes from the media stream in order.
+    pub fn update(&mut self, bytes: &[u8]) {
+        self.hasher.update(bytes);
+        match self.hashed_bytes.checked_add(bytes.len() as u64) {
+            Some(count) => self.hashed_bytes = count,
+            None => self.overflowed = true,
+        }
+    }
+
+    fn finish(self, expected: &str, expected_bytes: u64) -> bool {
+        if self.overflowed
+            || self.expected_bytes != expected_bytes
+            || self.hashed_bytes != expected_bytes
+        {
+            return false;
+        }
+        let digest = self.hasher.finalize();
+        let mut hex = String::with_capacity(64);
+        for byte in digest {
+            use core::fmt::Write;
+            let _ = write!(&mut hex, "{byte:02x}");
+        }
+        hex == self.expected && hex == expected
     }
 }
 

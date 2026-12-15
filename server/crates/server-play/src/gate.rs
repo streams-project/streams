@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use contract::client::CapabilityCard;
 use contract::finder::{FindOutcome, FindRequest};
-use contract::play::{AgeCard, Attempt, MoreAttempts, PlayRequest};
+use contract::play::{AgeCard, Attempt, DownloadGrant, MoreAttempts, PlayRequest};
 use contract::{EpisodeRef, TitleKey, TitleKind};
 use moka::sync::Cache;
 use server_catalog::manifest::role;
@@ -17,7 +17,7 @@ use server_domain::ProfileScope;
 use server_domain::catalog::cert_label;
 use server_library::Library;
 use server_rules::Viewer;
-use server_rules::answer::{PlayExtras, SafePlayAnswer};
+use server_rules::answer::{PlayExtras, SafeDownloadGrant, SafePlayAnswer};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 use uuid::Uuid;
@@ -72,7 +72,25 @@ struct PlaySession {
     viewing: Viewing,
     card: Option<CapabilityCard>,
     host_penalties: BTreeMap<String, u8>,
-    attempt_urls: BTreeMap<String, String>,
+    attempts: BTreeMap<String, IssuedAttempt>,
+    next_attempt: usize,
+}
+
+#[derive(Clone, Debug)]
+struct IssuedAttempt {
+    url: String,
+    direct_clear_file: bool,
+}
+
+impl From<&Attempt> for IssuedAttempt {
+    fn from(attempt: &Attempt) -> Self {
+        Self {
+            url: attempt.url.clone(),
+            direct_clear_file: attempt.kind.is_direct_file()
+                && attempt.key.is_none()
+                && attempt.headers.is_empty(),
+        }
+    }
 }
 
 /// What a play request brings besides its title.
@@ -283,9 +301,9 @@ impl Play {
             let (season, episode) = next_episode(catalog, title.id(), now.season, now.episode)?;
             Some(EpisodeRef { season, episode })
         });
-        let attempt_urls: BTreeMap<String, String> = attempts
+        let issued = attempts
             .iter()
-            .map(|a| (a.id.clone(), a.url.clone()))
+            .map(|a| (a.id.clone(), IssuedAttempt::from(a)))
             .collect();
         self.sessions.insert(
             play_id.clone(),
@@ -298,7 +316,8 @@ impl Play {
                 viewing,
                 card: ask.card,
                 host_penalties: ask.host_penalties,
-                attempt_urls,
+                attempts: issued,
+                next_attempt: attempts.len(),
             },
         );
         let extras = PlayExtras {
@@ -353,7 +372,7 @@ impl Play {
             .rest(&job)
             .await
             .map_err(|_| PlayError::NoFinder)?;
-        let attempts: Vec<Attempt> = rank_with_health(
+        let mut attempts: Vec<Attempt> = rank_with_health(
             found.sources,
             held.card.as_ref(),
             &held.viewing,
@@ -362,10 +381,14 @@ impl Play {
         )
         .0;
         held.job = found.job;
-        for attempt in &attempts {
-            if held.attempt_urls.len() < ATTEMPTS_MAX * 2 {
-                held.attempt_urls
-                    .insert(attempt.id.clone(), attempt.url.clone());
+        // A late batch starts its rank at zero. Keep issued IDs stable across batches
+        // so a request for a previous attempt cannot select a different file.
+        for attempt in &mut attempts {
+            attempt.id = format!("a{}", held.next_attempt);
+            held.next_attempt += 1;
+            if held.attempts.len() < ATTEMPTS_MAX * 2 {
+                held.attempts
+                    .insert(attempt.id.clone(), IssuedAttempt::from(&*attempt));
             }
         }
         let more = held.job.is_some();
@@ -383,13 +406,61 @@ impl Play {
         Ok(MoreAttempts { attempts, more })
     }
 
+    /// Issue the operator's direct-file grant for an attempt on this active play.
+    ///
+    /// # Errors
+    /// The play, attempt, or grant is unavailable, or the viewer cannot currently see the title.
+    pub fn download_grant(
+        &self,
+        data: &DataSet,
+        viewer: &Viewer,
+        scope: &ProfileScope,
+        play_id: &str,
+        attempt_id: &str,
+        now_ms: u64,
+    ) -> Result<SafeDownloadGrant, PlayError> {
+        let held = self.session(play_id, scope)?;
+        let visible = viewer
+            .see(data, packed(held.title))
+            .ok_or(PlayError::Refused)?;
+        let attempt = held
+            .attempts
+            .get(attempt_id)
+            .filter(|attempt| attempt.direct_clear_file)
+            .ok_or(PlayError::Unknown)?;
+        let grant = self
+            .finder
+            .download(held.title, held.episode.as_ref(), &attempt.url)
+            .ok_or(PlayError::Unknown)?;
+        let expires_at_ms = net_guard::url_expiry_ms(&attempt.url)
+            .map_or(grant.expires_at_ms, |url_expiry| {
+                url_expiry.min(grant.expires_at_ms)
+            });
+        if expires_at_ms <= now_ms {
+            return Err(PlayError::Unknown);
+        }
+        SafeDownloadGrant::new(
+            visible,
+            DownloadGrant {
+                title: held.title,
+                episode: held.episode,
+                profile_id: scope.profile().to_string(),
+                url: attempt.url.clone(),
+                total_bytes: grant.total_bytes,
+                sha256: grant.sha256.clone(),
+                expires_at_ms,
+            },
+        )
+        .ok_or(PlayError::Refused)
+    }
+
     /// Look up the stream URL behind `attempt_id` in this session's play and dispatch a validated
     /// background staleness check to the finder (never blocks the caller).
     pub fn report_invalid_attempt_soon(&self, id: &str, scope: &ProfileScope, attempt_id: &str) {
         let Ok(held) = self.session(id, scope) else {
             return;
         };
-        let Some(url) = held.attempt_urls.get(attempt_id).cloned() else {
+        let Some(attempt) = held.attempts.get(attempt_id).cloned() else {
             return;
         };
         let Ok(handle) = tokio::runtime::Handle::try_current() else {
@@ -405,7 +476,7 @@ impl Play {
         let episode = held.episode;
         handle.spawn(async move {
             finder
-                .report_invalid_attempt(&session_hash, title, episode.as_ref(), &url)
+                .report_invalid_attempt(&session_hash, title, episode.as_ref(), &attempt.url)
                 .await;
         });
     }

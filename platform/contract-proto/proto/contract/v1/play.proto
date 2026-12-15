@@ -78,6 +78,24 @@ message MoreAttempts {
   optional bool more = 2 [(contract.constraints.v1.field) = {required: true}];
 }
 
+// Request an offline grant for one attempt in a profile-owned play session.
+message DownloadGrantRequest {
+  optional string attempt_id = 1 [(contract.constraints.v1.field) = {required: true}];
+}
+
+// Exact, profile-bound authorization for one direct media asset.
+message DownloadGrant {
+  TitleKey title = 1 [(contract.constraints.v1.field) = {required: true}];
+  optional EpisodeRef episode = 2;
+  optional string profile_id = 3 [(contract.constraints.v1.field) = {required: true}];
+  optional string url = 4 [(contract.constraints.v1.field) = {required: true}];
+  optional uint64 total_bytes = 5 [(contract.constraints.v1.field) = {required: true}];
+  // SHA-256 digest as 64 lowercase hexadecimal characters.
+  optional string sha256 = 6 [(contract.constraints.v1.field) = {required: true}];
+  // Wall time, ms since 1970, when this grant stops authorizing use.
+  optional uint64 expires_at_ms = 7 [(contract.constraints.v1.field) = {required: true}];
+}
+
 // One subtitle file of a language, in the order to try.
 message SubtitleFile {
   optional string id = 1 [(contract.constraints.v1.field) = {required: true}];

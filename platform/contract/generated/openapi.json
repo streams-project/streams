@@ -1884,6 +1884,59 @@
         ],
         "type": "object"
       },
+      "DownloadGrant": {
+        "description": "Exact, profile-bound authorization for one direct media asset.",
+        "properties": {
+          "episode": {
+            "$ref": "#/components/schemas/EpisodeRef"
+          },
+          "expires_at_ms": {
+            "description": "Wall time, ms since 1970, when this grant stops authorizing use.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "profile_id": {
+            "type": "string"
+          },
+          "sha256": {
+            "description": "SHA-256 digest as 64 lowercase hexadecimal characters.",
+            "type": "string"
+          },
+          "title": {
+            "$ref": "#/components/schemas/TitleKey"
+          },
+          "total_bytes": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "profile_id",
+          "url",
+          "total_bytes",
+          "sha256",
+          "expires_at_ms"
+        ],
+        "type": "object"
+      },
+      "DownloadGrantRequest": {
+        "description": "Request an offline grant for one attempt in a profile-owned play session.",
+        "properties": {
+          "attempt_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "attempt_id"
+        ],
+        "type": "object"
+      },
       "DriverCommand": {
         "description": "A command to the player. Attempts carry their headers here.",
         "oneOf": [
@@ -9214,6 +9267,107 @@
           }
         ],
         "summary": "Ask to play. Answers ranked attempts and where to start.",
+        "tags": [
+          "play"
+        ]
+      }
+    },
+    "/v1/play/{id}/download": {
+      "post": {
+        "operationId": "playDownload",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/Client0"
+          },
+          {
+            "$ref": "#/components/parameters/Client1"
+          },
+          {
+            "$ref": "#/components/parameters/Client2"
+          },
+          {
+            "$ref": "#/components/parameters/Client3"
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "examples": {
+                "basic": {
+                  "externalValue": "../fixtures/2026-11-05/valid/DownloadGrantRequest.basic.json"
+                }
+              },
+              "schema": {
+                "$ref": "#/components/schemas/DownloadGrantRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "basic": {
+                    "externalValue": "../fixtures/2026-11-05/valid/DownloadGrant.basic.json"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadGrant"
+                }
+              }
+            },
+            "description": "Request a profile-bound offline grant for one direct-file attempt."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "clock_wrong": {
+                    "externalValue": "../fixtures/2026-11-05/valid/ErrorBody.clock_wrong.json"
+                  },
+                  "no_longer_available": {
+                    "externalValue": "../fixtures/2026-11-05/valid/ErrorBody.no_longer_available.json"
+                  },
+                  "not_found": {
+                    "externalValue": "../fixtures/2026-11-05/valid/ErrorBody.not_found.json"
+                  },
+                  "profile_required": {
+                    "externalValue": "../fixtures/2026-11-05/valid/ErrorBody.profile_required.json"
+                  },
+                  "rate_limited": {
+                    "externalValue": "../fixtures/2026-11-05/valid/ErrorBody.rate_limited.json"
+                  },
+                  "upgrade_required": {
+                    "externalValue": "../fixtures/2026-11-05/valid/ErrorBody.upgrade_required.json"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "An error with a stable code."
+          }
+        },
+        "security": [
+          {
+            "profile": []
+          }
+        ],
+        "summary": "Request a profile-bound offline grant for one direct-file attempt.",
         "tags": [
           "play"
         ]

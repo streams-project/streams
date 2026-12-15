@@ -12,7 +12,7 @@ use contract::finder::{
 use contract::hello::ServiceState;
 use contract::play::AttemptKind;
 use contract::{EpisodeRef, TitleKey};
-use finder_open_films::OpenFilms;
+use finder_open_films::{OpenFilmDownload, OpenFilms};
 use moka::sync::Cache;
 pub use net_guard::canonical_url_key;
 use net_guard::{Ask, Guard, Limits, MediaRequestKey};
@@ -92,6 +92,16 @@ pub trait Finder: Send + Sync {
     async fn find(&self, request: &FindRequest) -> Result<FinderReply, FinderError>;
     /// The rest of a partial answer.
     async fn rest(&self, job: &FinderJob) -> Result<FinderReply, FinderError>;
+    /// Explicit permission for an exact direct-file record held by this finder.
+    fn download(
+        &self,
+        _title: TitleKey,
+        _episode: Option<&EpisodeRef>,
+        _url: &str,
+    ) -> Option<&OpenFilmDownload> {
+        None
+    }
+
     /// Health of each configured finder endpoint.
     async fn health(&self) -> Vec<FinderStatus> {
         Vec::new()
@@ -737,6 +747,17 @@ impl Finder for HttpFinder {
             .collect();
         self.finish(self.all(asks, REST_BUDGET, true).await, targets, None)
             .ok_or(FinderError::Unavailable)
+    }
+
+    fn download(
+        &self,
+        title: TitleKey,
+        episode: Option<&EpisodeRef>,
+        url: &str,
+    ) -> Option<&OpenFilmDownload> {
+        self.open_films
+            .as_ref()?
+            .download(title, episode.is_some(), url)
     }
 
     async fn report_invalid_attempt(

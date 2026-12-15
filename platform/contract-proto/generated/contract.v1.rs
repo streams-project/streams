@@ -2442,6 +2442,32 @@ pub struct MoreAttempts {
     #[prost(bool, optional, tag = "2")]
     pub more: ::core::option::Option<bool>,
 }
+/// Request an offline grant for one attempt in a profile-owned play session.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct DownloadGrantRequest {
+    #[prost(string, optional, tag = "1")]
+    pub attempt_id: ::core::option::Option<::prost::alloc::string::String>,
+}
+/// Exact, profile-bound authorization for one direct media asset.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct DownloadGrant {
+    #[prost(message, optional, tag = "1")]
+    pub title: ::core::option::Option<TitleKey>,
+    #[prost(message, optional, tag = "2")]
+    pub episode: ::core::option::Option<EpisodeRef>,
+    #[prost(string, optional, tag = "3")]
+    pub profile_id: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "4")]
+    pub url: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(uint64, optional, tag = "5")]
+    pub total_bytes: ::core::option::Option<u64>,
+    /// SHA-256 digest as 64 lowercase hexadecimal characters.
+    #[prost(string, optional, tag = "6")]
+    pub sha256: ::core::option::Option<::prost::alloc::string::String>,
+    /// Wall time, ms since 1970, when this grant stops authorizing use.
+    #[prost(uint64, optional, tag = "7")]
+    pub expires_at_ms: ::core::option::Option<u64>,
+}
 /// One subtitle file of a language, in the order to try.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SubtitleFile {

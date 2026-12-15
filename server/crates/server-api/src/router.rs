@@ -135,6 +135,7 @@ pub fn router(state: Shared) -> Router {
         .route("/v1/changes", get(commands::changes))
         .route("/v1/play", post(play::play))
         .route("/v1/play/{id}/more", post(play::more))
+        .route("/v1/play/{id}/download", post(play::download))
         .route("/v1/play/{id}/marks", post(play::marks))
         .route("/v1/play/{id}/events", post(play::events))
         .route("/v1/play/{id}/key", post(play::key))

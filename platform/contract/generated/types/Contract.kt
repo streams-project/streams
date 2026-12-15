@@ -889,6 +889,26 @@ data class Done(
     @SerialName("done") val done: Boolean,
 )
 
+/** Exact, profile-bound authorization for one direct media asset. */
+@Serializable
+data class DownloadGrant(
+    @SerialName("episode") val episode: EpisodeRef? = null,
+    /** Wall time, ms since 1970, when this grant stops authorizing use. */
+    @SerialName("expires_at_ms") val expiresAtMs: Long,
+    @SerialName("profile_id") val profileId: String,
+    /** SHA-256 digest as 64 lowercase hexadecimal characters. */
+    @SerialName("sha256") val sha256: String,
+    @SerialName("title") val title: TitleKey,
+    @SerialName("total_bytes") val totalBytes: Long,
+    @SerialName("url") val url: String,
+)
+
+/** Request an offline grant for one attempt in a profile-owned play session. */
+@Serializable
+data class DownloadGrantRequest(
+    @SerialName("attempt_id") val attemptId: String,
+)
+
 /** A command to the player. Attempts carry their headers here. */
 @Serializable
 @JsonClassDiscriminator("op")

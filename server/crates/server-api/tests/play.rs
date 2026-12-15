@@ -221,6 +221,10 @@ async fn tmk15_a_play_id_stops_working_after_a_profile_switch_and_for_anyone_els
         good.body
     );
     assert_eq!(good.body["more"], false);
+    assert_ne!(
+        answer.body["attempts"][0]["id"],
+        good.body["attempts"][0]["id"]
+    );
 
     let list = get("/v1/profiles").token(&token).on(&server.state).await;
     let kids = list.body["profiles"]
@@ -1222,4 +1226,98 @@ async fn initial_and_late_attempts_carry_their_own_url_deadlines() {
         .find(|attempt| attempt["url"] == "https://open.example/episode.mp4")
         .unwrap();
     assert!(open.get("expires_at_ms").is_none());
+}
+
+#[tokio::test]
+async fn explicit_download_grant_is_bound_to_a_profile_and_exact_clear_attempt() {
+    use server_play::{HttpFinder, OpenFilms};
+
+    let url = "https://media.example/licensed.mp4";
+    let digest = "a".repeat(64);
+    let expiry = common::START_MS + 600_000;
+    let films = OpenFilms::from_json(&json!([
+        {"title":"movie:100", "url":url, "kind":"file", "licence":"CC0",
+         "download":{"total_bytes":8192, "sha256":digest, "expires_at_ms":expiry}},
+        {"title":"movie:100", "url":"https://media.example/watch-only.mp4", "kind":"file", "licence":"CC0"}
+    ]).to_string()).unwrap();
+    let server = harness_play(Arc::new(
+        HttpFinder::new(&[], "").unwrap().with_open_films(films),
+    ));
+    let token = enter(&server, false).await;
+    let other = enter(&server, false).await;
+    let answer = play("movie:100").token(&token).on(&server.state).await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
+    let attempts = answer.body["attempts"].as_array().unwrap();
+    let allowed = attempts.iter().find(|a| a["url"] == url).unwrap()["id"]
+        .as_str()
+        .unwrap();
+    let unlicensed = attempts.iter().find(|a| a["url"] != url).unwrap()["id"]
+        .as_str()
+        .unwrap();
+    let path = format!(
+        "/v1/play/{}/download",
+        answer.body["play_id"].as_str().unwrap()
+    );
+    let request = |id: &str| call(Method::POST, &path).json(json!({"attempt_id":id}));
+    let anonymous = request(allowed).on(&server.state).await;
+    assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
+    for (id, caller) in [(allowed, &other), (unlicensed, &token), ("missing", &token)] {
+        let refused = request(id).token(caller).on(&server.state).await;
+        assert_eq!(refused.status, StatusCode::NOT_FOUND, "{}", refused.body);
+    }
+
+    let grant = request(allowed).token(&token).on(&server.state).await;
+    assert_eq!(grant.status, StatusCode::OK, "{}", grant.body);
+    assert_eq!(grant.headers["cache-control"], "private, no-store");
+    assert_eq!(grant.body["title"], "movie:100");
+    assert_eq!(grant.body["url"], url);
+    assert_eq!(grant.body["total_bytes"], 8192);
+    assert_eq!(grant.body["sha256"], digest);
+    assert_eq!(grant.body["expires_at_ms"], expiry);
+    let profiles = get("/v1/profiles").token(&token).on(&server.state).await;
+    let profiles = profiles.body["profiles"].as_array().unwrap();
+    assert_eq!(
+        grant.body["profile_id"],
+        profiles.iter().find(|p| p["kids"] == false).unwrap()["id"]
+    );
+
+    let kids = profiles.iter().find(|p| p["kids"] == true).unwrap()["id"]
+        .as_str()
+        .unwrap();
+    let switched = call(Method::POST, &format!("/v1/profiles/{kids}/enter"))
+        .token(&token)
+        .json(json!({}))
+        .on(&server.state)
+        .await;
+    assert_eq!(switched.status, StatusCode::OK);
+    assert_eq!(
+        request(allowed)
+            .token(&token)
+            .on(&server.state)
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+
+    let new_token = enter(&server, false).await;
+    let answer = play("movie:100").token(&new_token).on(&server.state).await;
+    let new_path = format!(
+        "/v1/play/{}/download",
+        answer.body["play_id"].as_str().unwrap()
+    );
+    let id = answer.body["attempts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["url"] == url)
+        .unwrap()["id"]
+        .as_str()
+        .unwrap();
+    server.clock.advance_ms(600_000);
+    let expired = call(Method::POST, &new_path)
+        .json(json!({"attempt_id":id}))
+        .token(&new_token)
+        .on(&server.state)
+        .await;
+    assert_eq!(expired.status, StatusCode::NOT_FOUND);
 }

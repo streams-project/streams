@@ -9,7 +9,9 @@ use axum::response::{IntoResponse, Response};
 use contract::account::Done;
 use contract::client::{CapabilityCard, DeviceClass};
 use contract::error::ErrorCode;
-use contract::play::{Marks, MarksRequest, PlayEventName, PlayEvents, PlayRequest, Report};
+use contract::play::{
+    DownloadGrantRequest, Marks, MarksRequest, PlayEventName, PlayEvents, PlayRequest, Report,
+};
 use contract::{EpisodeRef, TitleKey, TitleKind};
 use serde::Deserialize;
 use server_play::health::{fold, today};
@@ -88,6 +90,34 @@ pub async fn more(
         .more(&set, &viewer, &watching.scope, &id)
         .await?;
     send(&headers, &attempts, Keep::Never)
+}
+
+/// `POST /v1/play/{id}/download`.
+pub async fn download(
+    State(state): State<Shared>,
+    watching: Watching,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Body(request): Body<DownloadGrantRequest>,
+) -> ApiResult<Response> {
+    if !state.live.values().playback {
+        return Err(ApiError::off("playback"));
+    }
+    let set = data(&state)?;
+    let viewer = Viewer::of(&watching.scope)?;
+    let grant = gate(&state)?.download_grant(
+        &set,
+        &viewer,
+        &watching.scope,
+        &id,
+        &request.attempt_id,
+        state.clock.now_ms(),
+    )?;
+    let mut response = send_cleared(&headers, &grant, Keep::Never)?;
+    response
+        .headers_mut()
+        .insert(CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
+    Ok(response)
 }
 
 /// `POST /v1/play/{id}/marks`: after first frame, series only. With a file the detector reads its

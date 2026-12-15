@@ -770,6 +770,15 @@ pub const ROUTES: &[Route] = &[
     ),
     write(
         "POST",
+        "/v1/play/{id}/download",
+        "playDownload",
+        "Request a profile-bound offline grant for one direct-file attempt.",
+        Some("DownloadGrantRequest"),
+        "DownloadGrant",
+        PLAY,
+    ),
+    write(
+        "POST",
         "/v1/play/{id}/marks",
         "playMarks",
         "Skip marks, after first frame, series only.",

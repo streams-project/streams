@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 const LEGACY_VERSION: u32 = 1;
 const VALIDATED_VERSION: u32 = 2;
+const GRANT_VERSION: u32 = 3;
 const MAX_JOBS: usize = 512;
 const MAX_SUBTITLES_PER_JOB: usize = 32;
 const MAX_PROFILE_ID_BYTES: usize = 256;
@@ -58,7 +59,7 @@ impl DownloadStore {
             if id != &job.id {
                 return Err(DownloadSnapshotError::InvalidJob);
             }
-            let mut text_fields = [job.id.as_str(), job.media_url.as_str()]
+            let text_fields = [job.id.as_str(), job.media_url.as_str()]
                 .into_iter()
                 .chain(
                     job.subtitles
@@ -66,6 +67,7 @@ impl DownloadStore {
                         .flat_map(|track| [track.lang.as_str(), track.url.as_str()]),
                 )
                 .chain(job.media_validator.as_ref().map(|tag| tag.as_str()));
+            let mut text_fields = text_fields.chain(job.grant_profile_id.as_deref());
             text_budget = text_fields
                 .try_fold(text_budget, |remaining, field| {
                     remaining.checked_sub(field.len())
@@ -74,7 +76,16 @@ impl DownloadStore {
         }
 
         // Do not let a host that predates entity pinning resume this progress as legacy bytes.
-        let version = if self.jobs.values().any(|job| job.media_validator.is_some()) {
+        if self.jobs.values().any(|job| {
+            job.grant_profile_id
+                .as_deref()
+                .is_some_and(|grant_profile| grant_profile != profile_id)
+        }) {
+            return Err(DownloadSnapshotError::ProfileMismatch);
+        }
+        let version = if self.jobs.values().any(|job| job.grant_profile_id.is_some()) {
+            GRANT_VERSION
+        } else if self.jobs.values().any(|job| job.media_validator.is_some()) {
             VALIDATED_VERSION
         } else {
             LEGACY_VERSION
@@ -114,7 +125,10 @@ impl DownloadStore {
         }
         let header: SnapshotHeader =
             serde_json::from_slice(bytes).map_err(|_| DownloadSnapshotError::Malformed)?;
-        if !matches!(header.version, LEGACY_VERSION | VALIDATED_VERSION) {
+        if !matches!(
+            header.version,
+            LEGACY_VERSION | VALIDATED_VERSION | GRANT_VERSION
+        ) {
             return Err(DownloadSnapshotError::UnsupportedVersion(header.version));
         }
         let snapshot: Snapshot<DownloadJob> =
@@ -131,6 +145,16 @@ impl DownloadStore {
         for job in snapshot.jobs {
             if snapshot.version == LEGACY_VERSION && job.range_checkpoint {
                 return Err(DownloadSnapshotError::InvalidJob);
+            }
+            if snapshot.version < GRANT_VERSION && job.grant_profile_id.is_some() {
+                return Err(DownloadSnapshotError::InvalidJob);
+            }
+            if job
+                .grant_profile_id
+                .as_deref()
+                .is_some_and(|grant_profile| grant_profile != profile_id)
+            {
+                return Err(DownloadSnapshotError::ProfileMismatch);
             }
             validate_job(&job)?;
             if restored.jobs.insert(job.id.clone(), job).is_some() {
@@ -158,6 +182,7 @@ impl DownloadStore {
                 job.next_chunk_index = 0;
                 job.media_validator = None;
                 job.range_checkpoint = false;
+                job.sha256_verified = false;
                 for track in &mut job.subtitles {
                     track.downloaded_bytes = 0;
                 }
@@ -191,6 +216,19 @@ fn validate_job(job: &DownloadJob) -> Result<(), DownloadSnapshotError> {
         || job.total_bytes == 0
         || job.downloaded_bytes > job.total_bytes
         || job.range_checkpoint != job.media_validator.is_some()
+        || job.expected_sha256.as_deref().is_some_and(|hash| {
+            hash.len() != 64
+                || !hash
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        })
+        || (job.grant_profile_id.is_some()
+            && (job.expected_sha256.is_none() || job.rights.expires_at_ms.is_none()))
+        || (job.expected_sha256.is_some() && job.grant_profile_id.is_none())
+        || (job.sha256_verified && job.expected_sha256.is_none())
+        || (job.state == DownloadState::Completed
+            && job.expected_sha256.is_some()
+            && !job.sha256_verified)
         || (job.downloaded_bytes == 0 && job.media_validator.is_some())
         || job.next_chunk_index > job.downloaded_bytes
         || checked_total_bytes(job.total_bytes, &job.subtitles).is_none()

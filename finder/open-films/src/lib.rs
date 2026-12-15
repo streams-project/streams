@@ -11,6 +11,7 @@ use contract::finder::{FindRequest, FoundSource};
 use contract::play::AttemptKind;
 use finder_service::{Failed, Provider};
 use serde::Deserialize;
+use url::Url;
 
 /// One film in the operator's list. A film with no licence cannot be listed.
 #[derive(Clone, Debug, Deserialize)]
@@ -20,6 +21,9 @@ pub struct OpenFilm {
     pub url: String,
     pub kind: AttemptKind,
     pub licence: String,
+    /// Integrity and expiry information for an explicitly authorized file download.
+    #[serde(default)]
+    pub download: Option<OpenFilmDownload>,
     #[serde(default)]
     pub height: Option<u32>,
     #[serde(default)]
@@ -27,6 +31,15 @@ pub struct OpenFilm {
     /// For a series: this one film stands in for each of its episodes.
     #[serde(default)]
     pub every_episode: bool,
+}
+
+/// Operator-supplied identity and expiry for one downloadable file.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct OpenFilmDownload {
+    pub total_bytes: u64,
+    pub sha256: String,
+    pub expires_at_ms: u64,
 }
 
 /// Why a film list was refused.
@@ -37,6 +50,7 @@ pub enum ListError {
     BadUrl(String),
     EmbedRefused(String),
     TwiceListed(String),
+    InvalidDownload(String),
 }
 
 impl std::fmt::Display for ListError {
@@ -47,6 +61,7 @@ impl std::fmt::Display for ListError {
             Self::BadUrl(title) => write!(f, "{title} needs an https address"),
             Self::EmbedRefused(title) => write!(f, "{title} must be a stream or a file"),
             Self::TwiceListed(title) => write!(f, "{title} lists the same address twice"),
+            Self::InvalidDownload(title) => write!(f, "{title} has invalid download metadata"),
         }
     }
 }
@@ -83,6 +98,32 @@ pub fn parse_films(text: &str) -> Result<Vec<OpenFilm>, ListError> {
         }
         if !seen.insert((&film.title, film.url.as_str())) {
             return Err(ListError::TwiceListed(name));
+        }
+        if let Some(download) = &film.download {
+            let authority_has_userinfo = film
+                .url
+                .strip_prefix("https://")
+                .and_then(|rest| rest.split(['/', '?', '#']).next())
+                .is_some_and(|authority| authority.contains('@'));
+            let valid_url = !authority_has_userinfo
+                && Url::parse(&film.url).is_ok_and(|url| {
+                    url.scheme() == "https"
+                        && url.host_str().is_some()
+                        && url.username().is_empty()
+                        && url.password().is_none()
+                });
+            if film.kind != AttemptKind::File
+                || !valid_url
+                || download.total_bytes == 0
+                || download.expires_at_ms == 0
+                || download.sha256.len() != 64
+                || !download
+                    .sha256
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+            {
+                return Err(ListError::InvalidDownload(name));
+            }
         }
     }
     Ok(films)
@@ -140,6 +181,15 @@ impl OpenFilms {
     #[must_use]
     pub fn has_source(&self, title: TitleKey, episode: bool, url: &str) -> bool {
         self.for_title(title, episode).any(|film| film.url == url)
+    }
+
+    /// Return explicit download rights and identity only for the exact title, episode policy,
+    /// and URL listed by the operator. Missing metadata is denied.
+    #[must_use]
+    pub fn download(&self, title: TitleKey, episode: bool, url: &str) -> Option<&OpenFilmDownload> {
+        self.for_title(title, episode)
+            .find(|film| film.kind == AttemptKind::File && film.url == url)
+            .and_then(|film| film.download.as_ref())
     }
 }
 
@@ -200,6 +250,7 @@ mod tests {
                         AttemptKind::File
                     },
                     licence: "CC0".into(),
+                    download: None,
                     height: (i % 3 == 0).then_some(720),
                     audio: if i % 3 == 0 {
                         vec!["en".into()]
@@ -230,6 +281,60 @@ mod tests {
             .filter(|f| f.title == request.title && (request.episode.is_none() || f.every_episode))
             .map(source)
             .collect()
+    }
+
+    #[test]
+    fn explicit_download_rights_require_exact_file_identity_and_episode_policy() {
+        let films = OpenFilms::from_json(
+            r#"[{"title":"tv:7","url":"https://cdn.example/video.mp4","kind":"file","licence":"CC0","every_episode":true,"download":{"total_bytes":12,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","expires_at_ms":123}}]"#,
+        ).unwrap();
+        let title = TitleKey::parse("tv:7").unwrap();
+        let record = films
+            .download(title, true, "https://cdn.example/video.mp4")
+            .unwrap();
+        assert_eq!(record.total_bytes, 12);
+        assert!(
+            films
+                .download(title, false, "https://cdn.example/video.mp4")
+                .is_some()
+        );
+        assert!(
+            films
+                .download(title, true, "https://cdn.example/other.mp4")
+                .is_none()
+        );
+        assert!(
+            films
+                .download(title, false, "https://cdn.example/no-rights.mp4")
+                .is_none()
+        );
+        assert!(
+            films
+                .download(
+                    TitleKey::parse("movie:7").unwrap(),
+                    true,
+                    "https://cdn.example/video.mp4"
+                )
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn invalid_download_metadata_is_refused() {
+        let base = r#"{"title":"movie:7","url":"https://cdn.example/video.mp4","kind":"file","licence":"CC0","download":{"total_bytes":1,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","expires_at_ms":1}}"#;
+        assert!(parse_films(&format!("[{base}]")).is_ok());
+        for bad in [
+            base.replace("\"total_bytes\":1", "\"total_bytes\":0"),
+            base.replace("\"expires_at_ms\":1", "\"expires_at_ms\":0"),
+            base.replace(&"a".repeat(64), &"A".repeat(64)),
+            base.replace("https://cdn.example", "https://user@cdn.example"),
+            base.replace("\"kind\":\"file\"", "\"kind\":\"hls\""),
+        ] {
+            assert!(matches!(
+                parse_films(&format!("[{bad}]")),
+                Err(ListError::InvalidDownload(_))
+            ));
+        }
     }
 
     #[tokio::test]

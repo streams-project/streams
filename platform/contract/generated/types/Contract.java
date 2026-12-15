@@ -5534,6 +5534,132 @@ public final class Contract {
         }
     }
 
+    /** Exact, profile-bound authorization for one direct media asset. */
+    public static final class DownloadGrant implements Wire {
+        private final EpisodeRef episode;
+        private final long expiresAtMs;
+        private final String profileId;
+        private final String sha256;
+        private final TitleKey title;
+        private final long totalBytes;
+        private final String url;
+
+        public DownloadGrant(EpisodeRef episode, long expiresAtMs, String profileId, String sha256, TitleKey title, long totalBytes, String url) {
+            this.episode = episode;
+            this.expiresAtMs = expiresAtMs;
+            this.profileId = profileId;
+            this.sha256 = sha256;
+            this.title = title;
+            this.totalBytes = totalBytes;
+            this.url = url;
+        }
+
+        public boolean hasEpisode() {
+            return episode != null;
+        }
+
+        public EpisodeRef getEpisode() {
+            return episode == null ? null : episode;
+        }
+
+        /** Wall time, ms since 1970, when this grant stops authorizing use. */
+        public long getExpiresAtMs() {
+            return expiresAtMs;
+        }
+
+        public String getProfileId() {
+            return profileId;
+        }
+
+        /** SHA-256 digest as 64 lowercase hexadecimal characters. */
+        public String getSha256() {
+            return sha256;
+        }
+
+        public TitleKey getTitle() {
+            return title;
+        }
+
+        public long getTotalBytes() {
+            return totalBytes;
+        }
+
+        public String getUrl() {
+            return url;
+        }
+
+        public static DownloadGrant read(Object $json) {
+            Map<String, Object> $fields = Json.object($json);
+            Object $raw0 = Json.at($fields, "episode");
+            Object $raw1 = Json.need($fields, "expires_at_ms", "DownloadGrant");
+            Object $raw2 = Json.need($fields, "profile_id", "DownloadGrant");
+            Object $raw3 = Json.need($fields, "sha256", "DownloadGrant");
+            Object $raw4 = Json.need($fields, "title", "DownloadGrant");
+            Object $raw5 = Json.need($fields, "total_bytes", "DownloadGrant");
+            Object $raw6 = Json.need($fields, "url", "DownloadGrant");
+            return new DownloadGrant(
+                    $raw0 == null ? null : EpisodeRef.read($raw0),
+                    Json.asLong($raw1),
+                    Json.asText($raw2),
+                    Json.asText($raw3),
+                    TitleKey.read($raw4),
+                    Json.asLong($raw5),
+                    Json.asText($raw6));
+        }
+
+        @Override
+        public void write(StringBuilder $out) {
+            $out.append('{');
+            int $count = 0;
+            if (episode != null) {
+                $count = Json.key($out, $count, "episode");
+                episode.write($out);
+            }
+            $count = Json.key($out, $count, "expires_at_ms");
+            $out.append(expiresAtMs);
+            $count = Json.key($out, $count, "profile_id");
+            Json.text($out, profileId);
+            $count = Json.key($out, $count, "sha256");
+            Json.text($out, sha256);
+            $count = Json.key($out, $count, "title");
+            title.write($out);
+            $count = Json.key($out, $count, "total_bytes");
+            $out.append(totalBytes);
+            $count = Json.key($out, $count, "url");
+            Json.text($out, url);
+            $out.append('}');
+        }
+    }
+
+    /** Request an offline grant for one attempt in a profile-owned play session. */
+    public static final class DownloadGrantRequest implements Wire {
+        private final String attemptId;
+
+        public DownloadGrantRequest(String attemptId) {
+            this.attemptId = attemptId;
+        }
+
+        public String getAttemptId() {
+            return attemptId;
+        }
+
+        public static DownloadGrantRequest read(Object $json) {
+            Map<String, Object> $fields = Json.object($json);
+            Object $raw0 = Json.need($fields, "attempt_id", "DownloadGrantRequest");
+            return new DownloadGrantRequest(
+                    Json.asText($raw0));
+        }
+
+        @Override
+        public void write(StringBuilder $out) {
+            $out.append('{');
+            int $count = 0;
+            $count = Json.key($out, $count, "attempt_id");
+            Json.text($out, attemptId);
+            $out.append('}');
+        }
+    }
+
     /** A command to the player. Attempts carry their headers here. */
     public abstract static class DriverCommand implements Wire {
         public static DriverCommand read(Object $json) {

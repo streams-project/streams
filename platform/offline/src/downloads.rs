@@ -139,6 +139,7 @@ pub enum DownloadError {
     IncompleteTransfer,
     IntegrityFailure,
     InvalidChunkKey,
+    InvalidGrant,
 }
 
 /// Input parameters to enqueue a new offline media download.
@@ -161,6 +162,15 @@ pub struct DownloadJob {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub episode: Option<EpisodeRef>,
     pub media_url: String,
+    /// Server-authorized whole-file SHA-256 digest, when admitted from a grant.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    expected_sha256: Option<String>,
+    /// Set only after the streamed file digest matches `expected_sha256`.
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+    sha256_verified: bool,
+    /// Profile that authenticated the grant, checked against snapshot ownership.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    grant_profile_id: Option<String>,
     pub state: DownloadState,
     pub total_bytes: u64,
     pub downloaded_bytes: u64,
@@ -187,6 +197,12 @@ pub struct DownloadJob {
 }
 
 impl DownloadJob {
+    /// Expected SHA-256 digest for grant-backed media, if present.
+    #[must_use]
+    pub fn expected_sha256(&self) -> Option<&str> {
+        self.expected_sha256.as_deref()
+    }
+
     /// Total reserved storage bytes (media + sidecar subtitles) if active or completed, else `0`.
     #[must_use]
     pub fn reserved_bytes(&self) -> u64 {
@@ -241,6 +257,13 @@ fn checked_total_bytes(media: u64, subtitles: &[DownloadSubtitleTrack]) -> Optio
     subtitles
         .iter()
         .try_fold(media, |total, track| total.checked_add(track.total_bytes))
+}
+
+fn valid_sha256_hex(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 /// Deterministic in-memory offline download store enforcing rights and storage budgets.
@@ -349,6 +372,9 @@ impl DownloadStore {
             title: req.title,
             episode: req.episode,
             media_url: req.media_url,
+            expected_sha256: None,
+            sha256_verified: false,
+            grant_profile_id: None,
             state: DownloadState::Queued,
             total_bytes: req.total_bytes,
             downloaded_bytes: 0,
@@ -365,6 +391,53 @@ impl DownloadStore {
         };
         self.jobs.insert(req.id.clone(), job);
         Ok(&self.jobs[&req.id])
+    }
+
+    /// Admit an authenticated server grant for the currently active profile.
+    /// The response must be bound to that profile, unexpired, and carry a canonical digest.
+    pub fn enqueue_grant(
+        &mut self,
+        id: String,
+        grant: contract::play::DownloadGrant,
+        active_profile_id: &str,
+        now_ms: u64,
+    ) -> Result<&DownloadJob, DownloadError> {
+        if grant.profile_id.trim().is_empty()
+            || grant.profile_id.len() > 256
+            || active_profile_id.trim().is_empty()
+            || active_profile_id.len() > 256
+            || grant.profile_id != active_profile_id
+            || grant.expires_at_ms <= now_ms
+        {
+            return Err(if grant.expires_at_ms <= now_ms {
+                DownloadError::Expired
+            } else {
+                DownloadError::InvalidGrant
+            });
+        }
+        if !valid_sha256_hex(&grant.sha256) {
+            return Err(DownloadError::InvalidGrant);
+        }
+        let job = self.enqueue(
+            DownloadRequest {
+                id,
+                title: grant.title,
+                episode: grant.episode,
+                media_url: grant.url,
+                total_bytes: grant.total_bytes,
+                rights: RightsPolicy {
+                    downloadable: true,
+                    expires_at_ms: Some(grant.expires_at_ms),
+                },
+                subtitles: Vec::new(),
+            },
+            now_ms,
+        )?;
+        let id = job.id.clone();
+        let job = self.jobs.get_mut(&id).expect("just enqueued job");
+        job.expected_sha256 = Some(grant.sha256);
+        job.grant_profile_id = Some(grant.profile_id);
+        Ok(&self.jobs[&id])
     }
 
     fn evict_completed_for(&mut self, needed: u64) {
@@ -535,6 +608,9 @@ impl DownloadStore {
         if !job.all_bytes_transferred() {
             return Err(DownloadError::IncompleteTransfer);
         }
+        if job.expected_sha256.is_some() && !job.sha256_verified {
+            return Err(DownloadError::IntegrityFailure);
+        }
         job.state = DownloadState::Completed;
         job.updated_at_ms = now_ms;
         job.last_accessed_ms = now_ms;
@@ -605,5 +681,6 @@ impl DownloadStore {
 mod integrity;
 #[cfg(any(test, feature = "chunk-integrity"))]
 pub use integrity::{
-    AuthenticatedMediaRange, ChunkEnvelope, ChunkKeyMetadata, verify_chunk_integrity,
+    AuthenticatedMediaRange, ChunkEnvelope, ChunkKeyMetadata, Sha256MediaVerifier,
+    verify_chunk_integrity,
 };

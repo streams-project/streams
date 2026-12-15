@@ -7,6 +7,21 @@ The media and subtitle discovery runtime. A video finder answers `POST /v1/find`
 - `docs/ARCHITECTURE.md` documents the end-to-end finder, ranking, subtitle, security, and pack-integration architecture.
 - `docs/ADRS.md` records the public architecture decisions (ADR-01 through ADR-06).
 
+## Download permission
+
+An operator can include a `download` object in the built-in Open Films list for an
+HTTPS direct file. Its `total_bytes` is the exact file size, `sha256` is the
+64-character lowercase hex digest of those bytes, and `expires_at_ms` is when the
+permission ends, in milliseconds since the Unix epoch. Enable it only for files
+whose licence allows offline copies. Existing list entries without this object
+remain available for playback under their existing rules.
+
+An active profile can request the grant with
+`POST /v1/play/{id}/download` and an `attempt_id` from that play. Clients receive
+the profile, title, asset URL, size, digest and expiry after eligibility is
+checked. The grant describes a direct file without playback headers or DRM and
+is intended for clients that enforce the profile and expiry in app-private storage.
+
 ## Not found, and nothing to look with
 
 These are two different answers and the service keeps them apart.
