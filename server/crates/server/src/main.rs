@@ -274,8 +274,9 @@ async fn main() -> Result<()> {
         if config.data_manifest.is_some() && config.data_keys.is_empty() {
             bail!("DATA_MANIFEST needs DATA_PUBLIC_KEYS");
         }
-        if config.finder_urls.is_empty() != config.finder_token.is_none() {
-            bail!("FINDER_URLS and FINDER_TOKEN must be configured together");
+        let needs_finder_token = !config.finder_urls.is_empty() || !config.subtitle_urls.is_empty();
+        if needs_finder_token != config.finder_token.is_some() {
+            bail!("FINDER_URLS or SUBTITLE_URLS must be configured together with FINDER_TOKEN");
         }
         writeln!(
             std::io::stdout().lock(),

@@ -124,6 +124,25 @@ async fn server_reports_local_open_films_without_a_finder_service() {
     }
 }
 
+#[test]
+fn config_probe_accepts_local_video_with_authenticated_remote_subtitles() {
+    let probe = |token| {
+        let mut process = Command::new(env!("CARGO_BIN_EXE_server"));
+        process
+            .env_clear()
+            .arg("--check-config")
+            .env("SERVER_LISTEN", "127.0.0.1:0")
+            .env("OPEN_FILMS_FILE", "/operator/films.json")
+            .env("SUBTITLE_URLS", "http://127.0.0.1:13");
+        if token {
+            process.env("FINDER_TOKEN", "subtitle-service-test");
+        }
+        process.output().unwrap().status.success()
+    };
+    assert!(probe(true));
+    assert!(!probe(false));
+}
+
 #[tokio::test]
 async fn s213_a_server_with_no_settings_says_so_and_stops_with_no_address() {
     let output = Command::new(env!("CARGO_BIN_EXE_server"))

@@ -740,7 +740,7 @@ async fn up(stack: &Stack, options: &UpOptions) -> Result<()> {
             ),
             (
                 "FINDER_TOKEN",
-                if listening.is_empty() {
+                if listening.is_empty() && subtitle_listening.is_empty() {
                     String::new()
                 } else {
                     token.clone()
