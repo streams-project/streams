@@ -743,6 +743,8 @@ fn play_out(play: PlayView) -> Result<p::PlayView, BadMessage> {
             .collect::<Result<Vec<_>, _>>()?,
         next_episode: play.next_episode.as_ref().map(episode_out),
         still_asking: play.still_asking,
+        #[cfg(not(target_arch = "wasm32"))]
+        download_play_id: play.download_play_id,
     })
 }
 

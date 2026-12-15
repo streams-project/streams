@@ -280,6 +280,17 @@ impl Player {
             windows: play.windows.clone(),
             next_episode: play.next_episode.clone(),
             still_asking: play.still_asking,
+            #[cfg(not(target_arch = "wasm32"))]
+            download_play_id: play
+                .active
+                .and_then(|index| play.attempts.get(index))
+                .filter(|attempt| {
+                    attempt.kind.is_direct_file()
+                        && attempt.headers.is_empty()
+                        && attempt.key.is_none()
+                })
+                .and(play.play_id.as_ref())
+                .cloned(),
         })
     }
 

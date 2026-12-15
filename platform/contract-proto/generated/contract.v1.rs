@@ -4125,6 +4125,8 @@ pub struct PlayView {
     /// next one waits until the viewer says they are still there.
     #[prost(bool, tag = "7")]
     pub still_asking: bool,
+    #[prost(string, optional, tag = "8")]
+    pub download_play_id: ::core::option::Option<::prost::alloc::string::String>,
 }
 /// Changed screen state. A part that is absent did not change.
 #[derive(Clone, PartialEq, ::prost::Message)]

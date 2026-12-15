@@ -54,6 +54,8 @@ import contract.WIRE_VERSION
 import contract.WireDate
 import contract.contractJson
 import java.security.SecureRandom
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -61,6 +63,7 @@ import streams.ports.Call
 import streams.ports.Network
 import streams.ports.NoReply
 import streams.ports.Pictures
+import streams.ports.Downloads
 import streams.ports.Player
 import streams.ports.Reel
 import streams.ports.Reply
@@ -85,15 +88,19 @@ class Host(
     private val form: Form,
     private val version: String,
     private val server: String,
+    override val downloads: Downloads? = null,
 ) : Shell {
     private companion object {
         const val DEFAULT_LANGUAGE = "en"
         const val WAKE_CAP_MS = 60_000L
         const val TOUCH_EVERY_MS = 10_000L
+        const val LOCAL_PLAYBACK_CHECK_MS = 30_000L
     }
 
     private val thread = HandlerThread("core").apply { start() }
     private val loop = Handler(thread.looper)
+    private val localIo = Executors.newSingleThreadExecutor { task -> Thread(task, "offline-playback-check") }
+    private val localPlaybackGeneration = AtomicLong()
     private val state = MutableStateFlow(Seen())
     private var handle = 0L
     private var base = ""
@@ -104,6 +111,24 @@ class Host(
     private val trail = ArrayDeque<String>()
     private var here = "/"
     private val wake = Runnable { send(emptyList()) }
+    private val localPlaybackCheck = object : Runnable {
+        override fun run() {
+            val current = state.value
+            val path = current.localPlayback ?: return
+            val play = current.play
+            val scope = current.sessionScope
+            if (play == null || scope == null || downloads == null) return
+            localIo.execute {
+                val ready = downloads.ready("${current.server.trimEnd('/')}/$scope", play.title, play.episode)
+                loop.post {
+                    val latest = state.value
+                    if (latest.localPlayback != path || latest.sessionScope != scope || latest.play?.title != play.title || latest.play?.episode != play.episode) return@post
+                    if (ready != path) state.update { it.copy(localPlayback = null) }
+                    else loop.postDelayed(this, LOCAL_PLAYBACK_CHECK_MS)
+                }
+            }
+        }
+    }
     private var lastTouch = 0L
 
     override val seen: StateFlow<Seen> = state
@@ -240,27 +265,60 @@ class Host(
         }
     }
 
+    override fun openLocalPlayback(path: String) {
+        if (path.isBlank()) return
+        val generation = localPlaybackGeneration.incrementAndGet()
+        loop.post {
+            val current = state.value
+            val play = current.play ?: return@post
+            val scope = current.sessionScope ?: return@post
+            val adapter = downloads ?: return@post
+            localIo.execute {
+                val ready = adapter.ready("${current.server.trimEnd('/')}/$scope", play.title, play.episode)
+                loop.post {
+                    val latest = state.value
+                    if (generation != localPlaybackGeneration.get() || ready != path || latest.server != current.server || latest.active != current.active || latest.sessionScope != scope || latest.play?.title != play.title || latest.play?.episode != play.episode) return@post
+                    loop.removeCallbacks(localPlaybackCheck)
+                    deliver(listOf(EventAction(action = ActionPause)))
+                    state.update { it.copy(localPlayback = path) }
+                    loop.postDelayed(localPlaybackCheck, LOCAL_PLAYBACK_CHECK_MS)
+                }
+            }
+        }
+    }
+
+    override fun closeLocalPlayback() {
+        localPlaybackGeneration.incrementAndGet()
+        loop.removeCallbacks(localPlaybackCheck)
+        state.update { it.copy(localPlayback = null) }
+    }
+
     private fun send(events: List<Event>) {
         loop.post {
-            if (handle == 0L) return@post
-            queue.addAll(events)
-            var rounds = 0
-            do {
-                val batch = queue.toList()
-                queue.clear()
-                val input = CoreIn(
-                    contract = WireDate(WIRE_VERSION),
-                    events = batch,
-                    monoMs = SystemClock.elapsedRealtime(),
-                    nowMs = System.currentTimeMillis(),
-                    type = CoreInTag.VALUE,
-                )
-                val text = contractJson.encodeToString(CoreIn.serializer(), input)
-                val out = NativeCore.step(handle, text.toByteArray())
-                apply(contractJson.decodeFromString(CoreOut.serializer(), String(out)))
-                rounds += 1
-            } while (queue.isNotEmpty() && rounds < 64)
+            deliver(events)
         }
+    }
+
+    /** Runs events on the core loop when the caller already owns it. */
+    private fun deliver(events: List<Event>) {
+        if (handle == 0L) return
+        queue.addAll(events)
+        var rounds = 0
+        do {
+            val batch = queue.toList()
+            queue.clear()
+            val input = CoreIn(
+                contract = WireDate(WIRE_VERSION),
+                events = batch,
+                monoMs = SystemClock.elapsedRealtime(),
+                nowMs = System.currentTimeMillis(),
+                type = CoreInTag.VALUE,
+            )
+            val text = contractJson.encodeToString(CoreIn.serializer(), input)
+            val out = NativeCore.step(handle, text.toByteArray())
+            apply(contractJson.decodeFromString(CoreOut.serializer(), String(out)))
+            rounds += 1
+        } while (queue.isNotEmpty() && rounds < 64)
     }
 
     /** The words of the interface, with the brand's name in them. */
@@ -303,6 +361,9 @@ class Host(
         }
         out.view?.let { view ->
             val prevActive = state.value.active
+            val session = view.session
+            val incomingPlay = view.play
+            val previousPlay = state.value.play
             state.update { now ->
                 now.copy(
                     route = view.route ?: now.route,
@@ -311,7 +372,9 @@ class Host(
                     play = view.play ?: now.play,
                     brand = view.hello?.brand?.name ?: now.brand,
                     accountsRequired = accountsRequiredAfter(view.hello, now.accountsRequired),
-                    active = view.session?.profile ?: now.active,
+                    active = if (session != null) session.profile else now.active,
+                    sessionScope = if (session != null) session.scope else now.sessionScope,
+                    localPlayback = if ((session != null && session.scope != now.sessionScope) || (view.route != null && view.route != now.route) || (incomingPlay != null && (incomingPlay.title != previousPlay?.title || incomingPlay.episode != previousPlay?.episode))) null else now.localPlayback,
                 )
             }
             matchLanguage()

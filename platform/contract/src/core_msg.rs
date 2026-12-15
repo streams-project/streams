@@ -493,6 +493,10 @@ wire! {
         /// one waits until the viewer says they are still there.
         #[serde(default, skip_serializing_if = "core::ops::Not::not")]
         pub still_asking: bool,
+        /// Server play id for direct downloads when the active attempt needs no request headers.
+        #[cfg(not(target_arch = "wasm32"))]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub download_play_id: Option<String>,
     }
 
     /// Changed screen state. A part that is absent did not change.

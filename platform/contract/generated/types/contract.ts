@@ -1338,6 +1338,8 @@ export type PlayState = "resolving" | "starting" | "playing" | "paused" | "stall
 /** Play session state for screens. */
 export interface PlayView {
   attempt?: string;
+  /** Server play id for direct downloads when the active attempt needs no request headers. */
+  download_play_id?: string;
   episode?: EpisodeRef;
   /** Absent on the last episode, so no screen offers one that does not exist. */
   next_episode?: EpisodeRef;

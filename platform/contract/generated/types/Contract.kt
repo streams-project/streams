@@ -1982,6 +1982,8 @@ value class PlayState(val value: String) {
 @Serializable
 data class PlayView(
     @SerialName("attempt") val attempt: String? = null,
+    /** Server play id for direct downloads when the active attempt needs no request headers. */
+    @SerialName("download_play_id") val downloadPlayId: String? = null,
     @SerialName("episode") val episode: EpisodeRef? = null,
     /** Absent on the last episode, so no screen offers one that does not exist. */
     @SerialName("next_episode") val nextEpisode: EpisodeRef? = null,

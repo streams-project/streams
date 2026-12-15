@@ -324,6 +324,7 @@ mod tests {
                 episode: 3,
             }),
             still_asking: false,
+            download_play_id: None,
         }
     }
 

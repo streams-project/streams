@@ -12570,6 +12570,7 @@ public final class Contract {
     /** Play session state for screens. */
     public static final class PlayView implements Wire {
         private final String attempt;
+        private final String downloadPlayId;
         private final EpisodeRef episode;
         private final EpisodeRef nextEpisode;
         private final PlayState state;
@@ -12577,8 +12578,9 @@ public final class Contract {
         private final TitleKey title;
         private final List<TimeWindow> windows;
 
-        public PlayView(String attempt, EpisodeRef episode, EpisodeRef nextEpisode, PlayState state, Boolean stillAsking, TitleKey title, List<TimeWindow> windows) {
+        public PlayView(String attempt, String downloadPlayId, EpisodeRef episode, EpisodeRef nextEpisode, PlayState state, Boolean stillAsking, TitleKey title, List<TimeWindow> windows) {
             this.attempt = attempt;
+            this.downloadPlayId = downloadPlayId;
             this.episode = episode;
             this.nextEpisode = nextEpisode;
             this.state = state;
@@ -12593,6 +12595,15 @@ public final class Contract {
 
         public String getAttempt() {
             return attempt == null ? "" : attempt;
+        }
+
+        /** Server play id for direct downloads when the active attempt needs no request headers. */
+        public boolean hasDownloadPlayId() {
+            return downloadPlayId != null;
+        }
+
+        public String getDownloadPlayId() {
+            return downloadPlayId == null ? "" : downloadPlayId;
         }
 
         public boolean hasEpisode() {
@@ -12644,20 +12655,22 @@ public final class Contract {
         public static PlayView read(Object $json) {
             Map<String, Object> $fields = Json.object($json);
             Object $raw0 = Json.at($fields, "attempt");
-            Object $raw1 = Json.at($fields, "episode");
-            Object $raw2 = Json.at($fields, "next_episode");
-            Object $raw3 = Json.need($fields, "state", "PlayView");
-            Object $raw4 = Json.at($fields, "still_asking");
-            Object $raw5 = Json.need($fields, "title", "PlayView");
-            Object $raw6 = Json.at($fields, "windows");
+            Object $raw1 = Json.at($fields, "download_play_id");
+            Object $raw2 = Json.at($fields, "episode");
+            Object $raw3 = Json.at($fields, "next_episode");
+            Object $raw4 = Json.need($fields, "state", "PlayView");
+            Object $raw5 = Json.at($fields, "still_asking");
+            Object $raw6 = Json.need($fields, "title", "PlayView");
+            Object $raw7 = Json.at($fields, "windows");
             return new PlayView(
                     $raw0 == null ? null : Json.asText($raw0),
-                    $raw1 == null ? null : EpisodeRef.read($raw1),
+                    $raw1 == null ? null : Json.asText($raw1),
                     $raw2 == null ? null : EpisodeRef.read($raw2),
-                    PlayState.read($raw3),
-                    $raw4 == null ? null : Boolean.valueOf(Json.asBool($raw4)),
-                    TitleKey.read($raw5),
-                    $raw6 == null ? null : Json.list($raw6, $x0 -> TimeWindow.read($x0)));
+                    $raw3 == null ? null : EpisodeRef.read($raw3),
+                    PlayState.read($raw4),
+                    $raw5 == null ? null : Boolean.valueOf(Json.asBool($raw5)),
+                    TitleKey.read($raw6),
+                    $raw7 == null ? null : Json.list($raw7, $x0 -> TimeWindow.read($x0)));
         }
 
         @Override
@@ -12667,6 +12680,10 @@ public final class Contract {
             if (attempt != null) {
                 $count = Json.key($out, $count, "attempt");
                 Json.text($out, attempt);
+            }
+            if (downloadPlayId != null) {
+                $count = Json.key($out, $count, "download_play_id");
+                Json.text($out, downloadPlayId);
             }
             if (episode != null) {
                 $count = Json.key($out, $count, "episode");

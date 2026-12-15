@@ -338,6 +338,7 @@ message PlayView {
   // Several episodes started by themselves with nobody touching anything, so the
   // next one waits until the viewer says they are still there.
   bool still_asking = 7;
+  optional string download_play_id = 8;
 }
 
 // Changed screen state. A part that is absent did not change.

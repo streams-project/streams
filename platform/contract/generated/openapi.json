@@ -4282,6 +4282,10 @@
           "attempt": {
             "type": "string"
           },
+          "download_play_id": {
+            "description": "Server play id for direct downloads when the active attempt needs no request headers.",
+            "type": "string"
+          },
           "episode": {
             "$ref": "#/components/schemas/EpisodeRef"
           },

@@ -4064,6 +4064,8 @@ public struct PlayState: RawRepresentable, Codable, Hashable, Sendable {
 /// Play session state for screens.
 public struct PlayView: Codable, Equatable, Sendable {
     public var attempt: String?
+    /// Server play id for direct downloads when the active attempt needs no request headers.
+    public var downloadPlayId: String?
     public var episode: EpisodeRef?
     /// Absent on the last episode, so no screen offers one that does not exist.
     public var nextEpisode: EpisodeRef?
@@ -4075,6 +4077,7 @@ public struct PlayView: Codable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case attempt = "attempt"
+        case downloadPlayId = "download_play_id"
         case episode = "episode"
         case nextEpisode = "next_episode"
         case state = "state"
@@ -4083,8 +4086,9 @@ public struct PlayView: Codable, Equatable, Sendable {
         case windows = "windows"
     }
 
-    public init(attempt: String? = nil, episode: EpisodeRef? = nil, nextEpisode: EpisodeRef? = nil, state: PlayState, stillAsking: Bool? = nil, title: TitleKey, windows: [TimeWindow]? = nil) {
+    public init(attempt: String? = nil, downloadPlayId: String? = nil, episode: EpisodeRef? = nil, nextEpisode: EpisodeRef? = nil, state: PlayState, stillAsking: Bool? = nil, title: TitleKey, windows: [TimeWindow]? = nil) {
         self.attempt = attempt
+        self.downloadPlayId = downloadPlayId
         self.episode = episode
         self.nextEpisode = nextEpisode
         self.state = state

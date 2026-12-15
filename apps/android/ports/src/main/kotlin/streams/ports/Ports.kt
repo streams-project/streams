@@ -4,6 +4,8 @@ package streams.ports
 
 import contract.Action
 import contract.DeviceSignInView
+import contract.DownloadGrant
+import contract.EpisodeRef
 import contract.DriverCommand
 import contract.DriverEvent
 import contract.Hello
@@ -156,6 +158,13 @@ interface Pictures {
     fun warm(want: Want, done: () -> Unit = {})
 }
 
+/** Keeps and opens server-authorised media in an account-scoped private store. */
+interface Downloads {
+    fun download(scope: String, grant: DownloadGrant): Boolean
+    fun ready(scope: String, title: contract.TitleKey, episode: EpisodeRef?): String?
+    fun remove(scope: String, title: contract.TitleKey, episode: EpisodeRef?): Boolean
+}
+
 /**
  * What [Shell.pictures] answers while no picture adapter is plugged in.
  *
@@ -181,6 +190,8 @@ data class Seen(
     val screen: Screen? = null,
     val nav: List<NavItem> = emptyList(),
     val active: String? = null,
+    /** Opaque server scope for the current signed in account and profile. */
+    val sessionScope: String? = null,
     /** The words of the interface, with the brand filled in. */
     val words: Map<String, String> = emptyMap(),
     /** The language those words are in. */
@@ -206,6 +217,8 @@ data class Seen(
     val audio: List<Track> = emptyList(),
     val text: List<Track> = emptyList(),
     val unreadNotifications: Int = 0,
+    /** Private local media path handed to the app overlay while an offline item is open. */
+    val localPlayback: String? = null,
 )
 
 /**
@@ -234,6 +247,9 @@ interface Shell {
      */
     val pictures: Pictures
 
+    /** Optional private offline media store. */
+    val downloads: Downloads? get() = null
+
     /** Asks the bound server again without taking any server address from a surface. */
     fun retry()
     fun go(address: String)
@@ -252,4 +268,8 @@ interface Shell {
     fun speak(language: String?)
     /** Refresh the unread notification count. */
     fun refreshNotifications()
+    /** Opens a local path returned by [Downloads.ready], pausing the online player first. */
+    fun openLocalPlayback(path: String) = Unit
+    /** Closes the app-owned local playback overlay. */
+    fun closeLocalPlayback() = Unit
 }

@@ -8,11 +8,26 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import contract.Form
 import streams.adapters.FileStore
 import streams.adapters.HttpNetwork
 import streams.adapters.CoilPictures
+import streams.adapters.LocalMediaPlayback
 import streams.adapters.Media3Player
+import streams.adapters.PrivateDownloads
 import streams.adapters.Media3Reel
 import streams.adapters.PrefsSecrets
 import streams.adapters.ThisDevice
@@ -39,10 +54,17 @@ class Main : ComponentActivity() {
             form = if (tv) Form.TV else Form.PHONE,
             version = "0.1.0",
             server = BuildConfig.SERVER,
+            downloads = if (tv) null else PrivateDownloads(this),
         )
         // A phone draws under its status and gesture bars, as the reference does; the pages pad for them.
         if (!tv) enableEdgeToEdge()
-        setContent { if (tv) Television(host) else Root(host, false) }
+        setContent {
+            if (tv) Television(host) else {
+                Root(host, false)
+                val seen by host.seen.collectAsState()
+                seen.localPlayback?.let { address -> LocalFile(address, host::closeLocalPlayback) }
+            }
+        }
     }
 
     override fun onStart() {
@@ -51,6 +73,7 @@ class Main : ComponentActivity() {
     }
 
     override fun onStop() {
+        host.closeLocalPlayback()
         host.shown(false)
         super.onStop()
     }
@@ -63,5 +86,22 @@ class Main : ComponentActivity() {
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (event.action == MotionEvent.ACTION_DOWN) host.touched()
         return super.dispatchTouchEvent(event)
+    }
+}
+
+@Composable
+private fun LocalFile(address: String, close: () -> Unit) {
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        val context = LocalContext.current
+        var playback by remember(address) { mutableStateOf<LocalMediaPlayback?>(null) }
+        DisposableEffect(context, address) {
+            val local = LocalMediaPlayback.open(context, address, close)
+            playback = local
+            if (local == null) close()
+            onDispose { local?.release() }
+        }
+        playback?.let { local ->
+            AndroidView(factory = { local.view }, modifier = Modifier.fillMaxSize())
+        }
     }
 }

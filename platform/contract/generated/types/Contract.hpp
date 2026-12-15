@@ -5646,6 +5646,8 @@ struct TimeWindow {
 /// Play session state for screens.
 struct PlayView {
     std::optional<std::string> attempt;
+    /// Server play id for direct downloads when the active attempt needs no request headers.
+    std::optional<std::string> download_play_id;
     std::optional<EpisodeRef> episode;
     /// Absent on the last episode, so no screen offers one that does not exist.
     std::optional<EpisodeRef> next_episode;
@@ -5658,20 +5660,22 @@ struct PlayView {
     static PlayView read(const Json::Value& document) {
         const Json::Value& fields = Json::object(document);
         const Json::Value* raw0 = Json::at(fields, "attempt");
-        const Json::Value* raw1 = Json::at(fields, "episode");
-        const Json::Value* raw2 = Json::at(fields, "next_episode");
-        const Json::Value* raw3 = Json::need(fields, "state", "PlayView");
-        const Json::Value* raw4 = Json::at(fields, "still_asking");
-        const Json::Value* raw5 = Json::need(fields, "title", "PlayView");
-        const Json::Value* raw6 = Json::at(fields, "windows");
+        const Json::Value* raw1 = Json::at(fields, "download_play_id");
+        const Json::Value* raw2 = Json::at(fields, "episode");
+        const Json::Value* raw3 = Json::at(fields, "next_episode");
+        const Json::Value* raw4 = Json::need(fields, "state", "PlayView");
+        const Json::Value* raw5 = Json::at(fields, "still_asking");
+        const Json::Value* raw6 = Json::need(fields, "title", "PlayView");
+        const Json::Value* raw7 = Json::at(fields, "windows");
         return PlayView{
                 raw0 == nullptr ? std::optional<std::string>() : std::optional<std::string>(Json::as_text(*raw0)),
-                raw1 == nullptr ? std::optional<EpisodeRef>() : std::optional<EpisodeRef>(EpisodeRef::read(*raw1)),
+                raw1 == nullptr ? std::optional<std::string>() : std::optional<std::string>(Json::as_text(*raw1)),
                 raw2 == nullptr ? std::optional<EpisodeRef>() : std::optional<EpisodeRef>(EpisodeRef::read(*raw2)),
-                PlayState::read(*raw3),
-                raw4 == nullptr ? std::optional<bool>() : std::optional<bool>(Json::as_bool(*raw4)),
-                TitleKey::read(*raw5),
-                raw6 == nullptr ? std::optional<std::vector<TimeWindow>>() : std::optional<std::vector<TimeWindow>>(Json::list<TimeWindow>(*raw6, [](const Json::Value& x0) { return TimeWindow::read(x0); }))};
+                raw3 == nullptr ? std::optional<EpisodeRef>() : std::optional<EpisodeRef>(EpisodeRef::read(*raw3)),
+                PlayState::read(*raw4),
+                raw5 == nullptr ? std::optional<bool>() : std::optional<bool>(Json::as_bool(*raw5)),
+                TitleKey::read(*raw6),
+                raw7 == nullptr ? std::optional<std::vector<TimeWindow>>() : std::optional<std::vector<TimeWindow>>(Json::list<TimeWindow>(*raw7, [](const Json::Value& x0) { return TimeWindow::read(x0); }))};
     }
 
     void write(std::string& out) const {
@@ -5680,6 +5684,10 @@ struct PlayView {
         if (this->attempt.has_value()) {
             count = Json::key(out, count, "attempt");
             Json::text(out, (*this->attempt));
+        }
+        if (this->download_play_id.has_value()) {
+            count = Json::key(out, count, "download_play_id");
+            Json::text(out, (*this->download_play_id));
         }
         if (this->episode.has_value()) {
             count = Json::key(out, count, "episode");

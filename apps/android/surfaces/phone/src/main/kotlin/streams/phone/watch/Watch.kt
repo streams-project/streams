@@ -69,6 +69,8 @@ import contract.ActionSelectAudio
 import contract.ActionSelectText
 import contract.ActionStop
 import contract.ActionUnpause
+import contract.DownloadGrant
+import contract.DownloadGrantRequest
 import contract.Address
 import contract.PlayState
 import contract.TimeWindow
@@ -77,6 +79,10 @@ import contract.WindowKind
 import java.util.Locale
 import kotlin.math.roundToLong
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import contract.contractJson
 import streams.ports.Seen
 import streams.ports.Shell
 import streams.shared.Accent
@@ -140,6 +146,11 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
     var dragging by remember { mutableStateOf(false) }
     var dragMs by remember { mutableLongStateOf(0L) }
     var pendingSeekMs by remember { mutableStateOf<Long?>(null) }
+    var downloadMessage by remember { mutableStateOf<String?>(null) }
+    var downloadBusy by remember { mutableStateOf(false) }
+    var downloadsChanged by remember { mutableIntStateOf(0) }
+    var savedPath by remember { mutableStateOf<String?>(null) }
+    val work = androidx.compose.runtime.rememberCoroutineScope()
     val focus = remember { FocusRequester() }
 
     val playing = play?.state == PlayState.PLAYING
@@ -182,6 +193,67 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
         val episode = play?.nextEpisode ?: return
         val path = play.title.value.replace(':', '/')
         shell.swap("${Address.WATCH}$path/${episode.season}/${episode.episode}")
+    }
+
+    val downloadScope = seen.server.trimEnd('/') + "/" + seen.sessionScope.orEmpty()
+    val download = shell.downloads
+    LaunchedEffect(download, downloadScope, seen.active, play?.title, play?.episode, downloadsChanged, tv) {
+        val title = play?.title
+        val episode = play?.episode
+        savedPath = null
+        val before = shell.seen.value
+        if (!tv && download != null && seen.active != null && !seen.sessionScope.isNullOrBlank() && title != null &&
+            before.server.trimEnd('/') == seen.server.trimEnd('/') && before.active == seen.active && before.sessionScope == seen.sessionScope
+        ) {
+            val path = withContext(Dispatchers.IO) { download.ready(downloadScope, title, episode) }
+            val after = shell.seen.value
+            if (after.server.trimEnd('/') == seen.server.trimEnd('/') && after.active == seen.active && after.sessionScope == seen.sessionScope) savedPath = path
+        }
+    }
+    fun saveCurrent() {
+        val current = play ?: return
+        val playId = current.downloadPlayId ?: return
+        val profile = seen.active ?: return
+        val sessionScope = seen.sessionScope ?: return
+        val server = seen.server.trimEnd('/')
+        val adapter = download ?: return
+        val attemptId = current.attempt ?: return
+        if (!playId.matches(Regex("[A-Za-z0-9_-]{1,128}"))) return
+        downloadBusy = true
+        downloadMessage = null
+        val expectedTitle = current.title
+        val expectedEpisode = current.episode
+        val expectedAttemptId = current.attempt
+        shell.send(
+            "POST", "/v1/play/$playId/download",
+            contractJson.encodeToString(DownloadGrantRequest.serializer(), DownloadGrantRequest(attemptId)),
+        ) { status, body ->
+            val latest = shell.seen.value
+            val latestPlay = latest.play
+            if (status !in 200..299 || latest.server.trimEnd('/') != server || latest.active != profile || latest.sessionScope != sessionScope || latestPlay?.downloadPlayId != playId || latestPlay.attempt != expectedAttemptId || latestPlay.title != expectedTitle || latestPlay.episode != expectedEpisode) {
+                work.launch { downloadBusy = false; downloadMessage = words["player.download_failed"].orEmpty() }
+                return@send
+            }
+            val grant = runCatching { contractJson.decodeFromString(DownloadGrant.serializer(), body) }.getOrNull()
+            if (grant == null || grant.profileId != profile || grant.title != expectedTitle || grant.episode != expectedEpisode) {
+                work.launch { downloadBusy = false; downloadMessage = words["player.download_failed"].orEmpty() }
+                return@send
+            }
+            work.launch {
+                val transferred = withContext(Dispatchers.IO) {
+                    val before = shell.seen.value
+                    val beforePlay = before.play
+                    before.server.trimEnd('/') == server && before.active == profile && before.sessionScope == sessionScope && beforePlay?.downloadPlayId == playId && beforePlay.attempt == expectedAttemptId && beforePlay.title == expectedTitle && beforePlay.episode == expectedEpisode && adapter.download(downloadScope, grant)
+                }
+                val after = shell.seen.value
+                val afterPlay = after.play
+                val stillCurrent = after.server.trimEnd('/') == server && after.active == profile && after.sessionScope == sessionScope && afterPlay?.downloadPlayId == playId && afterPlay.attempt == expectedAttemptId
+                val ok = transferred && stillCurrent
+                downloadBusy = false
+                downloadsChanged += 1
+                downloadMessage = words[if (ok) "player.downloaded" else "player.download_failed"].orEmpty()
+            }
+        }
     }
 
     LaunchedEffect(seen.positionMs) {
@@ -509,6 +581,43 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
                         )
+                    }
+                    if (!tv && download != null && play != null && seen.active != null && !seen.sessionScope.isNullOrBlank() && (play.downloadPlayId != null || savedPath != null)) {
+                        val word = when {
+                            downloadBusy -> words["player.downloading"].orEmpty()
+                            savedPath != null -> words["player.open_download"].orEmpty()
+                            else -> words["player.download"].orEmpty()
+                        }
+                        Text(
+                            word,
+                            Modifier.clip(RoundedCornerShape(Corner.BUTTON.dp)).saysItsWords().clickable(enabled = !downloadBusy) {
+                                val latest = shell.seen.value
+                                val localPath = savedPath
+                                if (latest.server.trimEnd('/') == seen.server.trimEnd('/') && latest.active == seen.active && latest.sessionScope == seen.sessionScope) {
+                                    if (localPath != null) shell.openLocalPlayback(localPath) else saveCurrent()
+                                }
+                                woke += 1
+                            }.padding(horizontal = 12.dp, vertical = 8.dp),
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        downloadMessage?.takeIf { it.isNotBlank() }?.let { message ->
+                            Text(message, color = Color.White, fontSize = 12.sp)
+                        }
+                        if (savedPath != null) {
+                            Text(
+                                words["player.delete_download"].orEmpty(),
+                                Modifier.clip(RoundedCornerShape(Corner.BUTTON.dp)).saysItsWords().clickable {
+                                    val shown = shell.seen.value
+                                    if (shown.server.trimEnd('/') == seen.server.trimEnd('/') && shown.active == seen.active && shown.sessionScope == seen.sessionScope)
+                                        work.launch(Dispatchers.IO) { download.remove(downloadScope, play.title, play.episode); downloadsChanged += 1 }
+                                    woke += 1
+                                }.padding(horizontal = 12.dp, vertical = 8.dp),
+                                color = Color.White,
+                                fontSize = 14.sp,
+                            )
+                        }
                     }
                 }
             }

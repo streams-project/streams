@@ -262,6 +262,7 @@ dependencies {
     val bom = platform("androidx.compose:compose-bom:2026.09.00")
     implementation(bom)
     implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.foundation:foundation-layout")
     implementation("androidx.activity:activity-compose:1.13.0")
     // Hands ART the profile this build already ships in `assets/dexopt/baseline.prof`. It needs
     // no call: its own manifest merges a `ProfileInstallerInitializer` into
