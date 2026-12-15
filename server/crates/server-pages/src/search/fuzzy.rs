@@ -4,6 +4,11 @@ use std::ops::Range;
 
 use super::rank;
 
+mod anchors;
+mod bits;
+use anchors::Anchors;
+use bits::BitsQuery;
+
 const MAX_EDITS: usize = 2;
 const OUTSIDE: u8 = (MAX_EDITS + 1) as u8;
 
@@ -17,13 +22,16 @@ fn title(row: &Name) -> &str {
 pub(super) struct FuzzyTitles {
     // Offset in the shared title rows and popularity used by fuzzy ranking.
     primary: Box<[(usize, f32)]>,
+    anchors: Option<Anchors>,
 }
 
 impl FuzzyTitles {
     pub(super) fn new(mut primary: Vec<(usize, f32)>, rows: &[Name]) -> Self {
         primary.sort_unstable_by(|a, b| title(&rows[a.0]).cmp(title(&rows[b.0])));
+        let anchors = Anchors::build(&primary, rows);
         Self {
             primary: primary.into_boxed_slice(),
+            anchors,
         }
     }
 
@@ -36,6 +44,27 @@ impl FuzzyTitles {
     fn visit(&self, rows: &[Name], query: &str, mut hit: impl FnMut(f32, u32)) {
         let query: Vec<_> = query.chars().collect();
         let edits = if query.len() <= 7 { 1 } else { MAX_EDITS };
+        if let Some(anchors) = &self.anchors
+            && let Some(bits) = BitsQuery::new(&query, edits)
+            && anchors.candidates(&bits, self.primary.len(), |offset| {
+                let (row, popularity) = self.primary[offset];
+                if bits.matches(title(&rows[row])) {
+                    hit(popularity, rows[row].0);
+                }
+            })
+        {
+            return;
+        }
+        self.visit_trie(rows, &query, edits, hit);
+    }
+
+    fn visit_trie(
+        &self,
+        rows: &[Name],
+        query: &[char],
+        edits: usize,
+        mut hit: impl FnMut(f32, u32),
+    ) {
         let text = |index: usize| title(&rows[self.primary[index].0]);
         let mut initial = Band::empty(0);
         for (i, cost) in initial.cost[..=edits.min(query.len())]
@@ -83,7 +112,7 @@ impl FuzzyTitles {
             if depth > query.len().saturating_add(edits) {
                 continue;
             }
-            let band = prefix.extend(letter, &query, edits);
+            let band = prefix.extend(letter, query, edits);
             if band.cost.iter().all(|&cost| cost > edits as u8) {
                 // Any transposition crossing this row has a predecessor two rows back.
                 // Deleting one scalar from that same predecessor reaches this row at the
@@ -209,6 +238,52 @@ mod tests {
     }
 
     #[test]
+    fn separated_anchors_and_bit_verification_preserve_exact_matches() {
+        let target = String::from("東京駅南口珈琲店春夜祭");
+        let (rows, index) = fixture(
+            (0..2048)
+                .map(|id| format!("a short name {id:04}"))
+                .chain(std::iter::once(target.clone())),
+        );
+        let mut shifted: Vec<_> = target.chars().collect();
+        shifted.swap(2, 3);
+        shifted.swap(7, 8);
+        let bits = BitsQuery::new(&shifted, 2).unwrap();
+        let mut candidates = Vec::new();
+        assert!(
+            index
+                .anchors
+                .as_ref()
+                .unwrap()
+                .candidates(&bits, index.primary.len(), |i| candidates.push(i))
+        );
+        let id = rows.last().unwrap().0;
+        assert!(candidates.iter().any(|&i| rows[index.primary[i].0].0 == id));
+        assert!(bits.matches(&target));
+        assert_parity(&rows, &index, &shifted.iter().collect::<String>());
+        for size in [4, 7, 8, 10, 11, 62, 63] {
+            let query = format!("{}東京", "a".repeat(size - 2));
+            let chars: Vec<_> = query.chars().collect();
+            let edits = if size <= 7 { 1 } else { 2 };
+            let bits = BitsQuery::new(&chars, edits).unwrap();
+            for name in [
+                query.clone(),
+                format!("{query}東"),
+                format!("{query}abcdef"),
+                format!("{}京東", "a".repeat(size - 2)),
+                format!("{}東京", "a".repeat(size - 4)),
+                String::new(),
+            ] {
+                assert_eq!(
+                    bits.matches(&name),
+                    within_edits(&query, &name, edits),
+                    "{query:?} {name:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn pruned_osa_matches_full_scan_on_unicode_prefixes_and_transpositions() {
         let mut names = vec![String::new()];
         let mut band = names.clone();
@@ -240,6 +315,13 @@ mod tests {
     }
 
     #[test]
+    fn long_queries_use_banded_trie() {
+        let long = format!("{}東京", "a".repeat(62));
+        let (rows, index) = fixture((0..20).map(|_| long.clone()));
+        assert_parity(&rows, &index, &format!("{}京東", "a".repeat(62)));
+    }
+
+    #[test]
     #[ignore = "release-mode synthetic fuzzy retrieval replay"]
     fn fuzzy_retrieval_replay() {
         use std::hint::black_box;
@@ -262,10 +344,11 @@ mod tests {
         let start = Instant::now();
         let (rows, index) = fixture(names.iter().cloned());
         println!(
-            "rows={} indexed={} vector_bytes={} prepare={:?}",
+            "rows={} indexed={} vector_bytes={} bloom_bytes={} prepare={:?}",
             rows.len(),
             index.primary.len(),
             index.primary.len() * size_of::<(usize, f32)>(),
+            index.anchors.as_ref().unwrap().bytes(),
             start.elapsed()
         );
         let mut queries = Vec::new();
@@ -296,24 +379,46 @@ mod tests {
             .map(|q| rank(scan_matches(&rows, black_box(q)), 12))
             .collect();
         let scan = start.elapsed();
-        let start = Instant::now();
-        for (q, keys) in sample.iter().zip(expected) {
-            assert_eq!(black_box(index.matches(&rows, q)), keys, "{q:?}");
+        let replay = |trie: bool| {
+            let start = Instant::now();
+            for (&q, keys) in sample.iter().zip(&expected) {
+                let mut hits = Vec::new();
+                let mut collect = |score, key| hits.push((score, key));
+                if trie {
+                    let chars: Vec<_> = q.chars().collect();
+                    let edits = if chars.len() <= 7 { 1 } else { 2 };
+                    index.visit_trie(&rows, &chars, edits, &mut collect);
+                } else {
+                    index.visit(&rows, q, collect);
+                }
+                assert_eq!(&black_box(rank(hits, 12)), keys, "{q:?}");
+            }
+            start.elapsed()
+        };
+        let medians = [true, false].map(|trie| {
+            let mut times = [replay(trie), replay(trie), replay(trie)];
+            times.sort_unstable();
+            times[1]
+        });
+        let mut selected = 0;
+        let mut candidates = 0;
+        for q in &sample {
+            let chars: Vec<_> = q.chars().collect();
+            let bits = BitsQuery::new(&chars, 2).unwrap();
+            if index
+                .anchors
+                .as_ref()
+                .unwrap()
+                .candidates(&bits, index.primary.len(), |_| candidates += 1)
+            {
+                selected += 1;
+            }
         }
         println!(
-            "sample={} prepared_scan={scan:?} indexed={:?}",
+            "sample={} prepared_scan={scan:?} band_trie={:?} hybrid={:?} anchors_selected={selected} candidates={candidates}",
             sample.len(),
-            start.elapsed()
-        );
-        let start = Instant::now();
-        let hits: usize = queries
-            .iter()
-            .map(|q| black_box(index.matches(&rows, q)).len())
-            .sum();
-        println!(
-            "queries={} hits={hits} indexed={:?}",
-            queries.len(),
-            start.elapsed()
+            medians[0],
+            medians[1]
         );
 
         let (rows, index) = fixture((0..100_000).map(|id| format!("the storm{id:05}")));
