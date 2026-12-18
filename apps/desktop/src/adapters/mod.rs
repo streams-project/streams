@@ -6,7 +6,7 @@ mod secrets;
 mod store;
 
 pub use network::HttpNetwork;
-pub use player::NoPlayer;
+pub use player::{NoPlayer, PLAYER_BIN_ENV, PlayerBackend, SubprocessPlayer};
 pub use secrets::FileSecrets;
 pub use store::FileStore;
 

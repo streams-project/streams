@@ -10,8 +10,10 @@ use std::time::Duration;
 
 use contract::core_msg::{HttpMethod, NoAnswerReason};
 use contract::driver::DriverCommand;
-use desktop::{Answer, Call, FileSecrets, FileStore, Network, NoPlayer, Player};
-use desktop::{HttpNetwork, Secrets, Store};
+use desktop::{
+    Answer, Call, FileSecrets, FileStore, HttpNetwork, Network, NoPlayer, PLAYER_BIN_ENV, Player,
+    PlayerBackend, Secrets, Store, SubprocessPlayer,
+};
 
 /// A folder of this test's own, under the target folder so a run leaves nothing behind elsewhere.
 fn folder(name: &str) -> PathBuf {
@@ -222,4 +224,184 @@ fn no_film_plays_and_a_command_to_a_host_with_no_driver_goes_nowhere_quietly() {
     ] {
         player.command(command);
     }
+}
+
+#[test]
+fn subprocess_player_builds_mpv_and_ffplay_args_and_falls_back_when_missing() {
+    let headers = BTreeMap::from([
+        (
+            String::from("User-Agent"),
+            String::from("StreamsDesktop/1.0"),
+        ),
+        (
+            String::from("Referer"),
+            String::from("https://ref.example/"),
+        ),
+        (String::from("X-Custom"), String::from("abc\r\nInjected: 1")),
+    ]);
+
+    let mpv_args = SubprocessPlayer::build_args(
+        PlayerBackend::Mpv,
+        "https://cdn.example/master.m3u8",
+        &headers,
+        12_500,
+        80,
+        None,
+    );
+    assert!(mpv_args.contains(&String::from("--idle=no")));
+    assert!(mpv_args.contains(&String::from("--start=12.500")));
+    assert!(mpv_args.contains(&String::from("--volume=80")));
+    assert!(mpv_args.contains(&String::from("--user-agent=StreamsDesktop/1.0")));
+    assert!(mpv_args.contains(&String::from("--referrer=https://ref.example/")));
+    assert!(mpv_args.contains(&String::from(
+        "--http-header-fields=X-Custom: abcInjected: 1"
+    )));
+    assert_eq!(
+        mpv_args.windows(2).last(),
+        Some(
+            &[
+                String::from("--"),
+                String::from("https://cdn.example/master.m3u8")
+            ][..]
+        )
+    );
+
+    let ffplay_args = SubprocessPlayer::build_args(
+        PlayerBackend::Ffplay,
+        "https://cdn.example/film.mp4",
+        &headers,
+        5_000,
+        100,
+        None,
+    );
+    assert!(ffplay_args.contains(&String::from("-autoexit")));
+    assert!(ffplay_args.windows(2).any(|w| w == ["-ss", "5"]));
+    assert!(
+        ffplay_args
+            .windows(2)
+            .any(|w| w[0] == "-headers" && w[1].contains("Referer: https://ref.example/\r\n"))
+    );
+    assert_eq!(
+        ffplay_args.windows(2).last(),
+        Some(
+            &[
+                String::from("-i"),
+                String::from("https://cdn.example/film.mp4")
+            ][..]
+        )
+    );
+
+    // Missing player binary / empty PATH falls back cleanly with a user-facing message.
+    let mut missing = SubprocessPlayer::detect_with(Some("/nonexistent/streams-player"), None);
+    assert_eq!(missing.backend(), None);
+    let reason = missing
+        .unavailable_reason()
+        .expect("user-facing fallback reason");
+    assert!(reason.contains(PLAYER_BIN_ENV));
+    missing.command(DriverCommand::Open {
+        url: String::from("https://cdn.example/film.mp4"),
+        headers: BTreeMap::new(),
+        start_at_ms: 0,
+        generation: 1,
+        max_height: None,
+        max_bitrate: None,
+        key: None,
+    });
+    assert!(!missing.is_running());
+
+    let no_path = SubprocessPlayer::detect_with(None, Some(std::ffi::OsStr::new("")));
+    assert_eq!(no_path.backend(), None);
+    assert!(
+        no_path
+            .unavailable_reason()
+            .is_some_and(|r| r.contains("mpv") && r.contains("ffplay"))
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn subprocess_player_launches_seeks_pauses_resumes_and_cleans_up_mock_binary() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = folder("subprocess-player-mock");
+    let log_file = dir.join("invocations.log");
+    let pid_file = dir.join("last.pid");
+    let mock_bin = dir.join("mock-ffplay");
+    let script = format!(
+        "#!/bin/sh\necho \"$@\" >> \"{}\"\necho \"$$\" > \"{}\"\nexec sleep 30\n",
+        log_file.display(),
+        pid_file.display()
+    );
+    std::fs::write(&mock_bin, script).expect("write mock binary");
+    std::fs::set_permissions(&mock_bin, std::fs::Permissions::from_mode(0o755))
+        .expect("chmod mock binary");
+
+    let mut player = SubprocessPlayer::detect_with(mock_bin.to_str(), None);
+    assert_eq!(player.backend(), Some(PlayerBackend::Ffplay));
+
+    // 1. Open launches mock subprocess with start offset.
+    player.command(DriverCommand::Open {
+        url: String::from("https://cdn.example/movie.mp4"),
+        headers: BTreeMap::new(),
+        start_at_ms: 3_000,
+        generation: 1,
+        max_height: None,
+        max_bitrate: None,
+        key: None,
+    });
+    assert!(player.is_running());
+    assert!(
+        player
+            .last_launch_args()
+            .is_some_and(|args| args.windows(2).any(|w| w == ["-ss", "3"]))
+    );
+
+    let wait_for = |pred: &dyn Fn() -> bool| {
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while !pred() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+
+    wait_for(&|| pid_file.exists());
+    let first_pid = std::fs::read_to_string(&pid_file)
+        .expect("first pid written")
+        .trim()
+        .to_owned();
+
+    // 2. Seek relaunches at new offset and kills prior child.
+    player.command(DriverCommand::Seek { to_ms: 42_500 });
+    assert!(player.is_running());
+    assert!(
+        player
+            .last_launch_args()
+            .is_some_and(|args| args.windows(2).any(|w| w == ["-ss", "42.500"]))
+    );
+    wait_for(&|| {
+        std::fs::read_to_string(&log_file)
+            .map(|s| s.contains("-ss 42.500"))
+            .unwrap_or(false)
+    });
+
+    // 3. Pause stops active process; Play resumes cleanly.
+    player.command(DriverCommand::Pause);
+    assert!(!player.is_running());
+    player.command(DriverCommand::Play);
+    assert!(player.is_running());
+
+    // 4. Close kills child cleanly.
+    player.command(DriverCommand::Close);
+    assert!(!player.is_running());
+
+    // Verify first pid is no longer running (`kill -0` fails) and multiple invocations logged.
+    let alive = std::process::Command::new("kill")
+        .args(["-0", &first_pid])
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    assert!(!alive, "prior child pid {first_pid} should have exited");
+
+    let logged = std::fs::read_to_string(&log_file).unwrap_or_default();
+    assert!(logged.contains("-ss 3 -i https://cdn.example/movie.mp4"));
+    assert!(logged.contains("-ss 42.500 -i https://cdn.example/movie.mp4"));
 }

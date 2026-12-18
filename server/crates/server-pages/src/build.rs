@@ -8,6 +8,7 @@ use std::time::Duration;
 use contract::EpisodeRef;
 use contract::TitleKind;
 use contract::client::DeviceClass;
+use contract::error::Notice;
 use contract::notification::{NotificationCount, Notifications};
 use contract::screen::{
     CalendarDay, Cursor, GateLine, GateLineKind, Nav, NavItem, RefreshTrigger, ScreenName,
@@ -131,6 +132,7 @@ pub struct Pages {
     caps: Cache<String, usize>,
     gates: Cache<String, Arc<Vec<crate::gate::GatePick>>>,
     set: Mutex<Option<Arc<SetFacts>>>,
+    games_enabled: Option<bool>,
 }
 
 impl std::fmt::Debug for Pages {
@@ -230,7 +232,23 @@ impl Pages {
                 .time_to_live(Duration::from_secs(u64::from(GATE_TTL_S)))
                 .build(),
             set: Mutex::new(None),
+            games_enabled: None,
         }
+    }
+
+    /// Explicitly enable or disable the opt-in `ScreenName::Games` surface (default OFF).
+    #[must_use]
+    pub const fn with_games(mut self, enabled: bool) -> Self {
+        self.games_enabled = Some(enabled);
+        self
+    }
+
+    fn games_enabled(&self) -> bool {
+        self.games_enabled.unwrap_or_else(|| {
+            std::env::var("STREAMS_GAMES_ENABLED")
+                .ok()
+                .is_some_and(|v| matches!(v.trim(), "1" | "true" | "TRUE" | "yes" | "on"))
+        })
     }
 
     /// The picture of one episode, under this set's image address.
@@ -739,7 +757,12 @@ impl Pages {
             ScreenName::Search | ScreenName::Help | ScreenName::Settings => {
                 return Err(PageError::NotFound);
             }
-            ScreenName::Games => return Err(PageError::Off("games")),
+            ScreenName::Games => {
+                if !self.games_enabled() {
+                    return Err(PageError::Off("games"));
+                }
+                return Ok(self.games_screen(ask));
+            }
             ScreenName::Clips => return Err(PageError::Off("clips")),
             ScreenName::MyList | ScreenName::Activity | ScreenName::Notifications => {
                 return self.keyed_screen(data, viewer, ask);
@@ -776,6 +799,35 @@ impl Pages {
             refresh_triggers(),
             cursor,
         ))
+    }
+
+    fn games_screen(&self, ask: &ScreenAsk) -> SafeScreen {
+        let play_label = self.words.speaking(&ask.language).say("common.play");
+        let action_label = (!play_label.is_empty()).then_some(play_label);
+        let sections = [
+            ("game.paddle", "games.paddle", "Paddle", "/games/paddle"),
+            ("game.plasma", "games.plasma", "Plasma", "/games/plasma"),
+        ]
+        .into_iter()
+        .map(|(id, label, name, address)| {
+            SafeSection::notice(
+                String::from(id),
+                Notice {
+                    label: String::from(label),
+                    text: String::from(name),
+                    action_label: action_label.clone(),
+                    action_address: Some(String::from(address)),
+                },
+            )
+        })
+        .collect();
+        SafeScreen::new(
+            ScreenName::Games,
+            sections,
+            SCREEN_TTL_S,
+            refresh_triggers(),
+            None,
+        )
     }
 
     fn rows_of_viewer(
@@ -1348,4 +1400,67 @@ struct Shown {
     id: String,
     position: usize,
     keys: Vec<u32>,
+}
+
+#[cfg(test)]
+mod tests {
+    use server_catalog::sample::{sample_trust, write_sample};
+
+    use super::*;
+
+    fn sample_data(name: &str) -> DataSet {
+        let dir = std::env::temp_dir().join(format!("pages_build_{name}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let manifest = write_sample(&dir);
+        let data = DataSet::load(&manifest, &sample_trust()).expect("sample dataset");
+        let _ = std::fs::remove_dir_all(&dir);
+        data
+    }
+
+    fn games_ask() -> ScreenAsk {
+        ScreenAsk {
+            screen: ScreenName::Games,
+            genre: None,
+            class: DeviceClass::Desktop,
+            now_ms: 1_700_000_100_000,
+            owner: String::from("viewer"),
+            seed: String::new(),
+            personal: Personal::default(),
+            blocked_rows: Vec::new(),
+            language: String::new(),
+        }
+    }
+
+    #[test]
+    fn games_screen_defaults_off_and_serves_paddle_and_plasma_when_opted_in() {
+        let data = sample_data("games");
+        let viewer = Viewer::visitor(Tier::Adult);
+        let ask = games_ask();
+
+        let default_pages = Pages::new(Images::default());
+        assert_eq!(
+            default_pages.screen(&data, &viewer, &ask).unwrap_err(),
+            PageError::Off("games")
+        );
+
+        let opted_in = Pages::new(Images::default()).with_games(true);
+        let screen = opted_in
+            .screen(&data, &viewer, &ask)
+            .expect("games screen when opted in");
+        let wire = screen.wire();
+        assert_eq!(wire.name, ScreenName::Games);
+        assert_eq!(wire.sections.len(), 2);
+
+        let ids: Vec<&str> = wire.sections.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(ids, vec!["game.paddle", "game.plasma"]);
+
+        let addrs: Vec<Option<&str>> = wire
+            .sections
+            .iter()
+            .map(|s| s.notice.as_ref().and_then(|n| n.action_address.as_deref()))
+            .collect();
+        assert_eq!(addrs, vec![Some("/games/paddle"), Some("/games/plasma")]);
+        assert!(wire.sections.iter().all(|s| s.kind == SectionKind::Notice
+            && s.notice.as_ref().is_some_and(|n| n.action_label.is_some())));
+    }
 }

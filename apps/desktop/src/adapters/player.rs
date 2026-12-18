@@ -1,16 +1,614 @@
-//! The player port, unfilled.
-//!
-//! No film plays on this host. `DECISIONS.md` records the reason: the driver for this family is
-//! libmpv, which is a system library and a surface that owns a window, and neither is here. Every
-//! command is dropped. The core does not wait on one: it arms the play's own start deadline and
-//! fails over when it passes, whatever this port does.
+//! Desktop playback adapter: spawns `mpv` or `ffplay` for media playback, or falls back
+//! cleanly to `NoPlayer` when no player binary is available.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use contract::driver::DriverCommand;
 
 use crate::ports::Player;
 
+/// Environment override pointing to an explicit `mpv`, `ffplay`, or mock player binary.
+pub const PLAYER_BIN_ENV: &str = "STREAMS_DESKTOP_PLAYER_BIN";
+
+/// Empty-state fallback preserved for callers and tests that explicitly request a silent sink.
 pub struct NoPlayer;
 
 impl Player for NoPlayer {
     fn command(&mut self, _given: DriverCommand) {}
+}
+
+/// Supported external player process backends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlayerBackend {
+    Mpv,
+    Ffplay,
+    Custom,
+}
+
+impl PlayerBackend {
+    #[must_use]
+    pub fn from_binary_path(path: &Path) -> Self {
+        let name = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if name.contains("mpv") {
+            Self::Mpv
+        } else if name.contains("ffplay") {
+            Self::Ffplay
+        } else {
+            Self::Custom
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+struct ActiveSource {
+    url: String,
+    headers: BTreeMap<String, String>,
+    position_ms: u64,
+    paused: bool,
+    volume_percent: u32,
+    audio_track: Option<String>,
+    text_track: Option<String>,
+    started_at: Option<Instant>,
+}
+
+/// Subprocess-backed desktop [`Player`] supporting `mpv`, `ffplay`, and `STREAMS_DESKTOP_PLAYER_BIN`.
+///
+/// Falls back cleanly with a user-facing diagnostic message when neither binary is present.
+pub struct SubprocessPlayer {
+    backend: Option<(PlayerBackend, PathBuf)>,
+    active: Option<ActiveSource>,
+    child: Option<Child>,
+    ipc_socket: Option<PathBuf>,
+    last_launch_args: Option<Vec<String>>,
+    last_error: Option<String>,
+    use_ipc: bool,
+}
+
+impl Default for SubprocessPlayer {
+    fn default() -> Self {
+        Self::detect()
+    }
+}
+
+impl Drop for SubprocessPlayer {
+    fn drop(&mut self) {
+        self.stop_child();
+    }
+}
+
+impl SubprocessPlayer {
+    /// Detect `STREAMS_DESKTOP_PLAYER_BIN`, then `mpv`, then `ffplay` in `PATH`.
+    #[must_use]
+    pub fn detect() -> Self {
+        let env_bin = std::env::var(PLAYER_BIN_ENV)
+            .ok()
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
+        Self::detect_with(env_bin.as_deref(), std::env::var_os("PATH").as_deref())
+    }
+
+    /// Construct a player from an explicit binary path and backend flavor.
+    #[must_use]
+    pub fn with_binary(backend: PlayerBackend, program: impl Into<PathBuf>) -> Self {
+        Self {
+            backend: Some((backend, program.into())),
+            active: None,
+            child: None,
+            ipc_socket: None,
+            last_launch_args: None,
+            last_error: None,
+            use_ipc: backend == PlayerBackend::Mpv,
+        }
+    }
+
+    /// Deterministic detection helper accepting an optional override and `PATH`.
+    #[must_use]
+    pub fn detect_with(env_override: Option<&str>, path_env: Option<&std::ffi::OsStr>) -> Self {
+        if let Some(raw) = env_override {
+            let candidate = PathBuf::from(raw);
+            if let Some(resolved) = resolve_executable(&candidate, path_env) {
+                let kind = PlayerBackend::from_binary_path(&resolved);
+                return Self::with_binary(kind, resolved);
+            }
+            return Self::unavailable(format!(
+                "Configured desktop player binary `{raw}` ({PLAYER_BIN_ENV}) was not found or is not executable."
+            ));
+        }
+
+        for (kind, name) in [
+            (PlayerBackend::Mpv, "mpv"),
+            (PlayerBackend::Ffplay, "ffplay"),
+        ] {
+            if let Some(resolved) = resolve_executable(Path::new(name), path_env) {
+                return Self::with_binary(kind, resolved);
+            }
+        }
+
+        Self::unavailable(format!(
+            "No desktop video player installed (checked mpv and ffplay in PATH; set {PLAYER_BIN_ENV} to override)."
+        ))
+    }
+
+    fn unavailable(reason: String) -> Self {
+        Self {
+            backend: None,
+            active: None,
+            child: None,
+            ipc_socket: None,
+            last_launch_args: None,
+            last_error: Some(reason),
+            use_ipc: false,
+        }
+    }
+
+    /// Active backend kind, or `None` when falling back to `NoPlayer`.
+    #[must_use]
+    pub fn backend(&self) -> Option<PlayerBackend> {
+        self.backend.as_ref().map(|(kind, _)| *kind)
+    }
+
+    /// Path to the selected player executable, if detected.
+    #[must_use]
+    pub fn program(&self) -> Option<&Path> {
+        self.backend.as_ref().map(|(_, path)| path.as_path())
+    }
+
+    /// User-facing reason playback is unavailable or last launch failed.
+    #[must_use]
+    pub fn unavailable_reason(&self) -> Option<&str> {
+        self.last_error.as_deref()
+    }
+
+    /// Exact argument list passed to the most recent spawned player process.
+    #[must_use]
+    pub fn last_launch_args(&self) -> Option<&[String]> {
+        self.last_launch_args.as_deref()
+    }
+
+    /// True if a child player process is currently alive.
+    pub fn is_running(&mut self) -> bool {
+        let Some(child) = self.child.as_mut() else {
+            return false;
+        };
+        match child.try_wait() {
+            Ok(None) => true,
+            Ok(Some(_)) | Err(_) => {
+                self.child = None;
+                false
+            }
+        }
+    }
+
+    /// Terminate any running player subprocess and clean up temporary IPC socket files.
+    pub fn stop(&mut self) {
+        self.stop_child();
+        self.active = None;
+    }
+
+    /// Build CLI arguments for the configured backend without spawning a process.
+    #[must_use]
+    pub fn build_args(
+        backend: PlayerBackend,
+        url: &str,
+        headers: &BTreeMap<String, String>,
+        start_at_ms: u64,
+        volume_percent: u32,
+        ipc_socket: Option<&Path>,
+    ) -> Vec<String> {
+        match backend {
+            PlayerBackend::Mpv => {
+                build_mpv_args(url, headers, start_at_ms, volume_percent, ipc_socket)
+            }
+            PlayerBackend::Ffplay => build_ffplay_args(url, headers, start_at_ms, volume_percent),
+            PlayerBackend::Custom => build_custom_args(url, headers, start_at_ms, volume_percent),
+        }
+    }
+
+    fn stop_child(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        if let Some(sock) = self.ipc_socket.take() {
+            let _ = std::fs::remove_file(sock);
+        }
+    }
+
+    fn spawn_active(&mut self) {
+        self.stop_child();
+        let Some((kind, program)) = self.backend.clone() else {
+            return;
+        };
+        let Some(active) = self.active.as_mut() else {
+            return;
+        };
+        if !is_safe_media_target(&active.url) {
+            self.last_error = Some("Refused unsafe media target".to_owned());
+            return;
+        }
+
+        let ipc_socket = if self.use_ipc && kind == PlayerBackend::Mpv {
+            #[cfg(unix)]
+            {
+                Some(next_ipc_socket_path())
+            }
+            #[cfg(not(unix))]
+            {
+                None
+            }
+        } else {
+            None
+        };
+
+        let args = Self::build_args(
+            kind,
+            &active.url,
+            &active.headers,
+            active.position_ms,
+            active.volume_percent,
+            ipc_socket.as_deref(),
+        );
+        self.last_launch_args = Some(args.clone());
+
+        let mut cmd = Command::new(&program);
+        cmd.args(&args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+
+        match cmd.spawn() {
+            Ok(child) => {
+                self.child = Some(child);
+                self.ipc_socket = ipc_socket;
+                active.started_at = Some(Instant::now());
+                active.paused = false;
+                self.last_error = None;
+            }
+            Err(err) => {
+                if let Some(sock) = ipc_socket {
+                    let _ = std::fs::remove_file(sock);
+                }
+                self.last_error = Some(format!("Could not launch `{}`: {err}", program.display()));
+            }
+        }
+    }
+
+    fn snapshot_elapsed_ms(&mut self) {
+        if let Some(active) = self.active.as_mut()
+            && !active.paused
+            && let Some(started) = active.started_at.take()
+        {
+            let elapsed = u64::try_from(started.elapsed().as_millis()).unwrap_or(0);
+            active.position_ms = active.position_ms.saturating_add(elapsed);
+        }
+    }
+
+    #[cfg(unix)]
+    fn try_mpv_ipc(ipc_socket: Option<&Path>, payload: &str) -> bool {
+        use std::io::Write as _;
+        use std::os::unix::net::UnixStream;
+
+        let Some(sock) = ipc_socket else {
+            return false;
+        };
+        let Ok(mut stream) = UnixStream::connect(sock) else {
+            return false;
+        };
+        stream.write_all(payload.as_bytes()).is_ok()
+    }
+
+    #[cfg(not(unix))]
+    fn try_mpv_ipc(_ipc_socket: Option<&Path>, _payload: &str) -> bool {
+        false
+    }
+}
+
+impl Player for SubprocessPlayer {
+    fn command(&mut self, given: DriverCommand) {
+        match given {
+            DriverCommand::Open {
+                url,
+                headers,
+                start_at_ms,
+                ..
+            } => {
+                self.active = Some(ActiveSource {
+                    url,
+                    headers,
+                    position_ms: start_at_ms,
+                    paused: false,
+                    volume_percent: 100,
+                    audio_track: None,
+                    text_track: None,
+                    started_at: None,
+                });
+                if self.backend.is_some() {
+                    self.spawn_active();
+                } else {
+                    eprintln!(
+                        "warn desktop.player {}",
+                        self.last_error
+                            .as_deref()
+                            .unwrap_or("no player backend installed")
+                    );
+                }
+            }
+            DriverCommand::Play => {
+                let is_paused = self.active.as_ref().is_some_and(|a| a.paused);
+                let running = self.is_running();
+                if is_paused
+                    && running
+                    && Self::try_mpv_ipc(
+                        self.ipc_socket.as_deref(),
+                        "{\"command\":[\"set_property\",\"pause\",false]}\n",
+                    )
+                {
+                    if let Some(active) = self.active.as_mut() {
+                        active.paused = false;
+                        active.started_at = Some(Instant::now());
+                    }
+                    return;
+                }
+                if let Some(active) = self.active.as_mut()
+                    && (is_paused || !running)
+                {
+                    active.paused = false;
+                    self.spawn_active();
+                }
+            }
+            DriverCommand::Pause => {
+                let running = self.is_running();
+                if self.active.is_some() {
+                    self.snapshot_elapsed_ms();
+                    if running
+                        && Self::try_mpv_ipc(
+                            self.ipc_socket.as_deref(),
+                            "{\"command\":[\"set_property\",\"pause\",true]}\n",
+                        )
+                    {
+                        if let Some(active) = self.active.as_mut() {
+                            active.paused = true;
+                        }
+                        return;
+                    }
+                    if let Some(active) = self.active.as_mut() {
+                        active.paused = true;
+                    }
+                    self.stop_child();
+                }
+            }
+            DriverCommand::Seek { to_ms } => {
+                let running = self.is_running();
+                let ipc_sock = self.ipc_socket.as_deref();
+                if let Some(active) = self.active.as_mut() {
+                    active.position_ms = to_ms;
+                    if running {
+                        let secs = format_seconds(to_ms);
+                        let cmd = format!("{{\"command\":[\"seek\",{secs},\"absolute\"]}}\n");
+                        if Self::try_mpv_ipc(ipc_sock, &cmd) {
+                            active.started_at = (!active.paused).then(Instant::now);
+                            return;
+                        }
+                    }
+                    let should_respawn = !active.paused;
+                    if should_respawn {
+                        self.spawn_active();
+                    }
+                }
+            }
+            DriverCommand::Volume { percent } => {
+                let clamped = percent.min(100);
+                let running = self.is_running();
+                let ipc_sock = self.ipc_socket.as_deref();
+                if let Some(active) = self.active.as_mut() {
+                    active.volume_percent = clamped;
+                    if running {
+                        let cmd =
+                            format!("{{\"command\":[\"set_property\",\"volume\",{clamped}]}}\n");
+                        let _ = Self::try_mpv_ipc(ipc_sock, &cmd);
+                    }
+                }
+            }
+            DriverCommand::SelectAudio { track } => {
+                if let Some(active) = self.active.as_mut() {
+                    active.audio_track = Some(track);
+                }
+            }
+            DriverCommand::SelectText { track } => {
+                if let Some(active) = self.active.as_mut() {
+                    active.text_track = track;
+                }
+            }
+            DriverCommand::Close => {
+                if self.is_running() {
+                    let _ =
+                        Self::try_mpv_ipc(self.ipc_socket.as_deref(), "{\"command\":[\"quit\"]}\n");
+                }
+                self.stop();
+            }
+            _ => {}
+        }
+    }
+}
+
+fn is_safe_media_target(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.starts_with('-') || trimmed.contains(['\r', '\n', '\0']) {
+        return false;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.contains("://") {
+        lower.starts_with("https://")
+            || lower.starts_with("http://")
+            || lower.starts_with("file://")
+    } else {
+        true
+    }
+}
+
+fn clean_header_part(raw: &str) -> String {
+    raw.chars()
+        .filter(|&c| c != '\r' && c != '\n' && c != '\0')
+        .collect()
+}
+
+fn format_seconds(ms: u64) -> String {
+    let secs = ms / 1000;
+    let rem = ms % 1000;
+    if rem == 0 {
+        format!("{secs}")
+    } else {
+        format!("{secs}.{rem:03}")
+    }
+}
+
+fn build_mpv_args(
+    url: &str,
+    headers: &BTreeMap<String, String>,
+    start_at_ms: u64,
+    volume_percent: u32,
+    ipc_socket: Option<&Path>,
+) -> Vec<String> {
+    let mut args = vec![String::from("--idle=no"), String::from("--no-terminal")];
+    if start_at_ms > 0 {
+        args.push(format!("--start={}", format_seconds(start_at_ms)));
+    }
+    if volume_percent < 100 {
+        args.push(format!("--volume={volume_percent}"));
+    }
+    if let Some(sock) = ipc_socket {
+        args.push(format!("--input-ipc-server={}", sock.display()));
+    }
+    let mut extra_headers = Vec::new();
+    for (k, v) in headers {
+        let key = clean_header_part(k);
+        let val = clean_header_part(v);
+        if key.is_empty() {
+            continue;
+        }
+        if key.eq_ignore_ascii_case("user-agent") {
+            args.push(format!("--user-agent={val}"));
+        } else if key.eq_ignore_ascii_case("referer") || key.eq_ignore_ascii_case("referrer") {
+            args.push(format!("--referrer={val}"));
+        } else {
+            extra_headers.push(format!("{key}: {val}"));
+        }
+    }
+    if !extra_headers.is_empty() {
+        args.push(format!("--http-header-fields={}", extra_headers.join(",")));
+    }
+    args.push(String::from("--"));
+    args.push(url.to_owned());
+    args
+}
+
+fn build_ffplay_args(
+    url: &str,
+    headers: &BTreeMap<String, String>,
+    start_at_ms: u64,
+    volume_percent: u32,
+) -> Vec<String> {
+    let mut args = vec![
+        String::from("-autoexit"),
+        String::from("-loglevel"),
+        String::from("error"),
+    ];
+    if start_at_ms > 0 {
+        args.push(String::from("-ss"));
+        args.push(format_seconds(start_at_ms));
+    }
+    if volume_percent < 100 {
+        args.push(String::from("-volume"));
+        args.push(volume_percent.to_string());
+    }
+    let mut hdr_block = String::new();
+    for (k, v) in headers {
+        let key = clean_header_part(k);
+        let val = clean_header_part(v);
+        if !key.is_empty() {
+            hdr_block.push_str(&key);
+            hdr_block.push_str(": ");
+            hdr_block.push_str(&val);
+            hdr_block.push_str("\r\n");
+        }
+    }
+    if !hdr_block.is_empty() {
+        args.push(String::from("-headers"));
+        args.push(hdr_block);
+    }
+    args.push(String::from("-i"));
+    args.push(url.to_owned());
+    args
+}
+
+fn build_custom_args(
+    url: &str,
+    headers: &BTreeMap<String, String>,
+    start_at_ms: u64,
+    volume_percent: u32,
+) -> Vec<String> {
+    let mut args = Vec::new();
+    if start_at_ms > 0 {
+        args.push(format!("--start={}", format_seconds(start_at_ms)));
+    }
+    if volume_percent < 100 {
+        args.push(format!("--volume={volume_percent}"));
+    }
+    for (k, v) in headers {
+        let key = clean_header_part(k);
+        let val = clean_header_part(v);
+        if !key.is_empty() {
+            args.push(format!("--header={key}:{val}"));
+        }
+    }
+    args.push(url.to_owned());
+    args
+}
+
+#[cfg(unix)]
+fn is_executable_file(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    std::fs::metadata(path)
+        .map(|m| m.is_file() && (m.permissions().mode() & 0o111) != 0)
+        .unwrap_or(false)
+}
+
+#[cfg(not(unix))]
+fn is_executable_file(path: &Path) -> bool {
+    std::fs::metadata(path)
+        .map(|m| m.is_file())
+        .unwrap_or(false)
+}
+
+fn resolve_executable(candidate: &Path, path_env: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
+    if candidate.components().count() > 1 || candidate.is_absolute() {
+        return is_executable_file(candidate).then(|| candidate.to_path_buf());
+    }
+    let path_var = path_env?;
+    for dir in std::env::split_paths(path_var) {
+        let full = dir.join(candidate);
+        if is_executable_file(&full) {
+            return Some(full);
+        }
+    }
+    None
+}
+
+#[cfg(unix)]
+fn next_ipc_socket_path() -> PathBuf {
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis();
+    std::env::temp_dir().join(format!("streams-mpv-{}-{ts}-{n}.sock", std::process::id()))
 }

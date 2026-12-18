@@ -6,7 +6,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use contract::core_msg::{Action, Event, EventBody, HttpMethod, Target};
-use desktop::{Answer, Call, Done, Host, Network, NoPlayer, Ports, Secrets, Settings, Store};
+use contract::screen::Screen;
+use desktop::{
+    Answer, Ask, BuiltinGame, Call, DesktopGamesRunner, Done, FileStore, GameKey, Host, Network,
+    NoPlayer, Ports, Secrets, Settings, Store, Surface, Turn, Window,
+};
 
 const SERVER: &str = "http://127.0.0.1:1";
 
@@ -422,4 +426,165 @@ fn the_401_a_surface_never_sees_is_decided_by_the_header_the_core_really_wrote()
         "a signed in viewer was shown a 401 the core was about to refresh away: {:?}",
         turn.replies
     );
+}
+
+fn compact_stateful_wasm() -> Vec<u8> {
+    fn sec(id: u8, payload: &[u8], out: &mut Vec<u8>) {
+        out.push(id);
+        out.push(u8::try_from(payload.len()).unwrap());
+        out.extend_from_slice(payload);
+    }
+
+    let mut wasm = vec![0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00];
+    sec(
+        1,
+        &[
+            3, 0x60, 0, 1, 0x7F, 0x60, 1, 0x7E, 0, 0x60, 2, 0x7E, 0x7F, 0,
+        ],
+        &mut wasm,
+    );
+    sec(3, &[4, 0, 1, 2, 0], &mut wasm);
+    sec(5, &[1, 0x00, 4], &mut wasm);
+    let mut exports = vec![5];
+    for (name, kind, idx) in [
+        ("memory", 0x02u8, 0u8),
+        ("game_abi", 0x00, 0),
+        ("game_init", 0x00, 1),
+        ("game_frame", 0x00, 2),
+        ("game_screen", 0x00, 3),
+    ] {
+        exports.push(u8::try_from(name.len()).unwrap());
+        exports.extend_from_slice(name.as_bytes());
+        exports.push(kind);
+        exports.push(idx);
+    }
+    sec(7, &exports, &mut wasm);
+
+    let f0: &[u8] = &[0, 0x41, 1, 0x0B];
+    let f1: &[u8] = &[0, 0x41, 0x80, 0x88, 0x0E, 0x20, 0, 0xA7, 0x36, 2, 0, 0x0B];
+    let f2: &[u8] = &[
+        0, 0x41, 0x80, 0x88, 0x0E, 0x41, 0x80, 0x88, 0x0E, 0x28, 2, 0, 0x20, 1, 0x6A, 0x41, 1,
+        0x6A, 0x36, 2, 0, 0x41, 0, 0x41, 0x80, 0x88, 0x0E, 0x28, 2, 0, 0x36, 2, 0, 0x0B,
+    ];
+    let f3: &[u8] = &[0, 0x41, 0, 0x0B];
+    let mut code = vec![4];
+    for f in [f0, f1, f2, f3] {
+        code.push(u8::try_from(f.len()).unwrap());
+        code.extend_from_slice(f);
+    }
+    sec(10, &code, &mut wasm);
+    wasm
+}
+
+#[test]
+fn desktop_games_runner_launches_from_games_screen_steps_input_and_persists_save_state() {
+    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("desktop-games-e2e");
+    let _ = std::fs::remove_dir_all(&dir);
+    let store = FileStore::new(&dir);
+
+    let games_json = r#"{
+        "name":"games",
+        "ttl_s":30,
+        "sections":[
+            {"id":"game.paddle","kind":"notice","notice":{"label":"games.paddle","text":"Paddle","action_label":"Play","action_address":"/games/paddle"}},
+            {"id":"game.plasma","kind":"notice","notice":{"label":"games.plasma","text":"Plasma","action_label":"Play","action_address":"/games/plasma"}}
+        ]
+    }"#;
+    let screen: Screen = serde_json::from_str(games_json).expect("valid games screen json");
+    let listed = DesktopGamesRunner::games_on_screen(&screen);
+    assert_eq!(listed, vec![BuiltinGame::Paddle, BuiltinGame::Plasma]);
+
+    // Render screen through Surface and press Play on the first notice card (`Paddle`).
+    let mut surface = Surface::new();
+    let mut turn = Turn::default();
+    turn.views.push(contract::core_msg::View {
+        route: Some(contract::core_msg::RouteTarget {
+            target: Target::Screen,
+            title: None,
+            episode: None,
+            screen: None,
+            genre: None,
+            next: None,
+            code: None,
+        }),
+        ..Default::default()
+    });
+    turn.pages.push(contract::core_msg::ScreenBody {
+        request: String::from("games"),
+        body: games_json.to_owned(),
+        stale: false,
+    });
+    surface.apply(&turn);
+    let win = Window::new(1280.0, 800.0);
+    let scene = surface.draw(win);
+    let play_rect = scene
+        .parts
+        .iter()
+        .find(|p| p.touch.is_some() && p.says.contains("Play"))
+        .expect("Play button for Paddle")
+        .rect;
+    let asks = surface.click(win, play_rect.x + 1.0, play_rect.y + 1.0);
+    assert_eq!(asks, vec![Ask::Go(String::from("/games/paddle"))]);
+
+    // Launch real `wasmi` game session (`paddle`) from the surface navigation Ask & step keyboard input.
+    let mut paddle = DesktopGamesRunner::launch_from_ask(&asks[0], "profile-1", 42)
+        .expect("launch succeeds")
+        .expect("games route launches session");
+    assert_eq!(paddle.game(), BuiltinGame::Paddle);
+    let initial_digest = paddle.screen_digest();
+    for i in 0..30u64 {
+        let keys = if i % 2 == 0 {
+            &[GameKey::Up][..]
+        } else {
+            &[GameKey::Down][..]
+        };
+        let frame = paddle.step_keys((i + 1) * 16, keys).unwrap();
+        assert_eq!(frame.len(), 320 * 180 * 4);
+    }
+    assert_ne!(paddle.screen_digest(), initial_digest);
+    assert!(paddle.last_frame_fuel() > 0);
+
+    // Plasma also loads and steps cleanly in `wasmi` under fuel cap.
+    let mut plasma = DesktopGamesRunner::launch("/games/plasma", "profile-1", 7).unwrap();
+    let frame = plasma.step_keys(16, &[GameKey::Ok]).unwrap();
+    assert_eq!(frame.len(), 320 * 180 * 4);
+    assert!(plasma.last_frame_fuel() > 0);
+
+    // SaveStateSnapshot export -> FileStore persistence -> SHA-256 verification -> exact restore
+    // on a compact (<= 256 KiB) Wasm game instance.
+    let compact = compact_stateful_wasm();
+    let mut continuous =
+        DesktopGamesRunner::launch_wasm(BuiltinGame::Paddle, &compact, "profile-1", 99).unwrap();
+    let mut split =
+        DesktopGamesRunner::launch_wasm(BuiltinGame::Paddle, &compact, "profile-1", 99).unwrap();
+    for i in 0..10u64 {
+        continuous
+            .step_keys((i + 1) * 16, &[GameKey::Right])
+            .unwrap();
+        split.step_keys((i + 1) * 16, &[GameKey::Right]).unwrap();
+    }
+    let snapshot = split.export_snapshot().expect("export compact save state");
+    DesktopGamesRunner::save_to_store(&store, &snapshot).expect("save snapshot to FileStore");
+
+    let loaded = DesktopGamesRunner::load_from_store(&store, "profile-1", BuiltinGame::Paddle)
+        .expect("load snapshot")
+        .expect("snapshot exists");
+    let mut resumed =
+        DesktopGamesRunner::launch_wasm(BuiltinGame::Paddle, &compact, "profile-1", 0).unwrap();
+    resumed
+        .import_snapshot(&loaded)
+        .expect("import saved snapshot");
+    for i in 10..20u64 {
+        continuous.step_keys((i + 1) * 16, &[GameKey::Up]).unwrap();
+        resumed.step_keys((i + 1) * 16, &[GameKey::Up]).unwrap();
+    }
+    assert_eq!(continuous.screen_digest(), resumed.screen_digest());
+
+    // Other profile cannot read profile-1's save state.
+    assert!(
+        DesktopGamesRunner::load_from_store(&store, "profile-2", BuiltinGame::Paddle)
+            .unwrap()
+            .is_none()
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }

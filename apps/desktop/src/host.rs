@@ -20,7 +20,7 @@ use rand::Rng as _;
 use tokio::runtime::{Builder, Runtime};
 use tokio::task::JoinHandle;
 
-use crate::adapters::{FileSecrets, FileStore, HttpNetwork, NoPlayer};
+use crate::adapters::{FileSecrets, FileStore, HttpNetwork, SubprocessPlayer};
 use crate::ports::{Answer, Call, ETAG, Network, Player, Secrets, Store};
 
 /// The app word every request carries. It names this family, not a product: the brand is not in
@@ -203,7 +203,7 @@ impl Host {
             network: Box::new(network),
             secrets: Box::new(FileSecrets::new(settings.data_dir.join(SECRETS))),
             store: Box::new(FileStore::new(settings.data_dir.join(STORE))),
-            player: Box::new(NoPlayer),
+            player: Box::new(SubprocessPlayer::detect()),
         };
         Self::new(settings, runtime, ports)
     }

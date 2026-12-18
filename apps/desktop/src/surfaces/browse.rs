@@ -308,9 +308,72 @@ fn drawn(surface: &Surface) -> Vec<&Section> {
         screen
             .sections
             .iter()
-            .filter(|section| !section.tiles.is_empty())
+            .filter(|section| {
+                !section.tiles.is_empty()
+                    || (section.kind.drawn_as() == SectionKind::Notice && section.notice.is_some())
+            })
             .collect()
     })
+}
+
+/// Height occupied by one notice card section (including vertical spacing).
+fn notice_pitch(wide: f64) -> f64 {
+    let (_, box_high) = sizes::row_title(wide);
+    let pill = sizes::pill(wide);
+    let inset = sizes::hero_inset(wide);
+    inset * 2.0 + box_high + sizes::GUTTER + pill + sizes::GUTTER * 2.0
+}
+
+/// Draw one notice card (e.g. a built-in game entry on `ScreenName::Games`) with an optional
+/// interactive action pill.
+fn notice_card(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) -> f64 {
+    let wide = scene.window.wide;
+    let margin = sizes::margin(wide);
+    let pitch = notice_pitch(wide);
+    let Some(notice) = section.notice.as_ref() else {
+        return 0.0;
+    };
+    let card_high = (pitch - sizes::GUTTER * 2.0).max(0.0);
+    let rect = Rect::new(margin, y + sizes::GUTTER, sizes::content(wide), card_high);
+    scene.add(Part::plate(rect, Ink::Surface, Corner::Panel));
+
+    let inset = sizes::hero_inset(wide);
+    let (title_size, box_high) = sizes::row_title(wide);
+    let inside = (rect.wide - 2.0 * inset).max(0.0);
+    scene.add(
+        Part::words(
+            Rect::new(rect.x + inset, rect.y + inset, inside, box_high),
+            Ink::Text,
+            notice.text.clone(),
+            title_size,
+            500,
+        )
+        .displayed(),
+    );
+
+    if let Some(addr) = notice.action_address.as_ref() {
+        let pill = sizes::pill(wide);
+        let label = notice
+            .action_label
+            .clone()
+            .unwrap_or_else(|| surface.text("common.play"));
+        let button_rect = Rect::new(
+            rect.x + inset,
+            rect.bottom() - inset - pill,
+            inside.min(sizes::READING),
+            pill,
+        );
+        super::door::button(
+            scene,
+            button_rect,
+            Ink::Accent,
+            Ink::AccentText,
+            &label,
+            Ask::Go(addr.clone()),
+        );
+    }
+
+    pitch
 }
 
 /// How tall the whole page is, which is what a window may be scrolled over.
@@ -320,6 +383,8 @@ pub(super) fn page_high(surface: &Surface, window: super::Window) -> f64 {
     for section in drawn(surface) {
         if section.kind.drawn_as() == SectionKind::Hero {
             high += sizes::hero_top(wide) + sizes::hero(wide).1 + sizes::HERO_GAP;
+        } else if section.kind.drawn_as() == SectionKind::Notice {
+            high += notice_pitch(wide);
         } else if ROWS.contains(&section.kind.drawn_as()) {
             high += sizes::row_pitch(wide);
         }
@@ -340,6 +405,8 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         let kind = section.kind.drawn_as();
         if kind == SectionKind::Hero {
             y += hero(surface, scene, section, y);
+        } else if kind == SectionKind::Notice {
+            y += notice_card(surface, scene, section, y);
         } else if ROWS.contains(&kind) {
             y += row(surface, scene, section, y);
         }
@@ -721,5 +788,36 @@ mod tests {
         ] {
             assert!(book.contains_key(label), "strings/en.json has no {label}");
         }
+    }
+
+    #[test]
+    fn games_notice_sections_draw_playable_cards_and_emit_game_routes() {
+        let mut surface = Surface::new();
+        route(&mut surface, Target::Screen);
+        let mut turn = Turn::default();
+        turn.pages.push(contract::core_msg::ScreenBody {
+            request: "games".to_owned(),
+            body: r#"{
+                "name":"games",
+                "ttl_s":30,
+                "sections":[
+                    {"id":"game.paddle","kind":"notice","notice":{"label":"games.paddle","text":"Paddle","action_label":"Play Paddle","action_address":"/games/paddle"}},
+                    {"id":"game.plasma","kind":"notice","notice":{"label":"games.plasma","text":"Plasma","action_label":"Play Plasma","action_address":"/games/plasma"}}
+                ]
+            }"#.to_owned(),
+            stale: false,
+        });
+        surface.apply(&turn);
+
+        for (wide, high) in WINDOWS {
+            let win = Window::new(wide, high);
+            let scene = surface.draw(win);
+            assert!(scene.says("Paddle"), "at {wide}");
+            assert!(scene.says("Plasma"), "at {wide}");
+            assert!(scene.outside().is_empty(), "a part is outside at {wide}");
+        }
+
+        let asks = surface.press(Window::new(1440.0, 900.0), "Play Paddle");
+        assert_eq!(asks, vec![Ask::Go("/games/paddle".to_owned())]);
     }
 }

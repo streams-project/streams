@@ -16,11 +16,15 @@
 //! so the bridge would only turn typed messages into bytes and back for no reader.
 
 mod adapters;
+pub mod games;
 mod host;
 mod ports;
 pub mod surfaces;
 
-pub use adapters::{FileSecrets, FileStore, HttpNetwork, NoPlayer};
+pub use adapters::{
+    FileSecrets, FileStore, HttpNetwork, NoPlayer, PLAYER_BIN_ENV, PlayerBackend, SubprocessPlayer,
+};
+pub use games::{BuiltinGame, DesktopGameError, DesktopGameSession, DesktopGamesRunner, GameKey};
 pub use host::{
     APP, DEPLOYMENT_FILE, DeploymentError, Host, Opening, Ports, Reply, Settings, Turn,
     server_from_deployment,
