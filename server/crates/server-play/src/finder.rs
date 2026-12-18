@@ -45,7 +45,53 @@ enum Continuation {
     Packs {
         addresses: Arc<[String]>,
         targets: Arc<[PackJob]>,
+        background: Option<Arc<BackgroundFanout>>,
     },
+}
+
+#[derive(Debug, Default)]
+struct BackgroundInner {
+    ready: Vec<(usize, FindAnswer)>,
+    finished: bool,
+}
+
+#[derive(Debug, Default)]
+struct BackgroundFanout {
+    inner: Mutex<BackgroundInner>,
+}
+
+impl BackgroundFanout {
+    fn push(&self, pack: usize, answer: FindAnswer) {
+        let mut guard = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.ready.push((pack, answer));
+    }
+
+    fn finish(&self) {
+        let mut guard = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.finished = true;
+    }
+
+    fn drain_ready(&self) -> (Vec<(usize, FindAnswer)>, bool) {
+        let mut guard = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let ready = std::mem::take(&mut guard.ready);
+        (ready, guard.finished)
+    }
+
+    fn is_finished(&self) -> bool {
+        self.inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .finished
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -235,6 +281,130 @@ const REST_BUDGET: Duration = Duration::from_secs(3);
 
 /// How long an operator health probe waits on one finder endpoint.
 const HEALTH_BUDGET: Duration = Duration::from_millis(1500);
+
+/// Default hedge window after the first verified playable source arrives from any pack.
+const DEFAULT_HEDGE_WINDOW: Duration = Duration::from_millis(150);
+
+/// When a complete (`Found`) verified playable response arrives within this warm-hit cutoff,
+/// return immediately instead of waiting out `hedge_window` for still-running sibling packs.
+const WARM_FAST_PATH_CUTOFF: Duration = Duration::from_millis(25);
+
+/// When only public-broadcaster packs respond first on pre-1995 archival works, wait up to this
+/// extended hedge window so archive packs aren't cut off by modern broadcast clips.
+const ARCHIVAL_BROADCASTER_HEDGE_WINDOW: Duration = Duration::from_millis(1800);
+
+fn hedge_window_from_env() -> Duration {
+    std::env::var("FINDER_HEDGE_MS")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .map_or(DEFAULT_HEDGE_WINDOW, |ms| {
+            Duration::from_millis(ms.min(5_000))
+        })
+}
+
+fn is_broadcaster_group(group: &str) -> bool {
+    group.starts_with("mediathekviewweb")
+        || group.starts_with("srg_ssr")
+        || group.starts_with("srg-ssr")
+        || matches!(
+            group,
+            "ard"
+                | "zdf"
+                | "ndr"
+                | "br"
+                | "wdr"
+                | "swr"
+                | "mdr"
+                | "hr"
+                | "rbb"
+                | "sr"
+                | "3sat"
+                | "kika"
+                | "phoenix"
+                | "orf"
+                | "srf"
+                | "rts"
+                | "rsi"
+                | "rtr"
+                | "nrk"
+                | "nhk_world"
+                | "nhk-world"
+                | "rtve"
+                | "ruv"
+                | "lrt"
+                | "arte"
+        )
+}
+
+fn is_verified_playable(source: &FoundSource) -> bool {
+    source.verified
+        && matches!(
+            source.kind,
+            AttemptKind::Hls | AttemptKind::Dash | AttemptKind::File
+        )
+}
+
+fn is_subtitle_only_provider(provider: &str) -> bool {
+    matches!(
+        provider,
+        "opensubtitles"
+            | "opensubtitles-stremio"
+            | "subdl"
+            | "subsource"
+            | "gestdown"
+            | "assrt"
+            | "wikimedia-timedtext"
+            | "mediathek-subs"
+            | "peertube-subs"
+            | "nrk-subs"
+            | "srg-ssr-subs"
+    )
+}
+
+fn is_live_only_provider(provider: &str) -> bool {
+    matches!(provider, "iptv-org" | "radio-browser" | "live-channels")
+}
+
+fn is_anime_only_provider(provider: &str) -> bool {
+    matches!(
+        provider,
+        "jimaku" | "consumet-anime" | "nyaa" | "anime-only"
+    )
+}
+
+fn is_episode_incapable_provider(provider: &str) -> bool {
+    matches!(
+        provider,
+        "nasa"
+            | "wikimedia-commons"
+            | "europeana"
+            | "cern-cds"
+            | "mediaccc"
+            | "tib-av"
+            | "mrss-feeds"
+    )
+}
+
+fn pack_matches_scope(slots: &[String], request: &FindRequest) -> bool {
+    if slots.is_empty() {
+        return true;
+    }
+    if slots.iter().all(|p| is_subtitle_only_provider(p)) {
+        return false;
+    }
+    if (request.episode.is_some() || request.year.is_some())
+        && slots.iter().all(|p| is_live_only_provider(p))
+    {
+        return false;
+    }
+    if request.is_anime == Some(false) && slots.iter().all(|p| is_anime_only_provider(p)) {
+        return false;
+    }
+    if request.episode.is_some() && slots.iter().all(|p| is_episode_incapable_provider(p)) {
+        return false;
+    }
+    true
+}
 
 /// Retention for source provenance used by validated invalidation.
 const SOURCE_OWNERS_MAX: u64 = 100_000;
@@ -470,6 +640,8 @@ pub struct HttpFinder {
     guard: Guard,
     invalidator: Arc<ValidatedInvalidator>,
     open_films: Option<Arc<OpenFilms>>,
+    hedge_window: Duration,
+    pack_slots: Arc<Mutex<Vec<Option<Vec<String>>>>>,
 }
 
 impl HttpFinder {
@@ -488,13 +660,50 @@ impl HttpFinder {
         let guard = Guard::new(Limits::provider(ANSWER_BYTES).within(BACKSTOP), &addresses)
             .map_err(|_| FinderError::Unavailable)?;
         let invalidator = Arc::new(ValidatedInvalidator::new(&addresses, token)?);
+        let slot_len = addresses.len();
         Ok(Self {
             addresses: addresses.into(),
             token: token.to_owned(),
             guard,
             invalidator,
             open_films: None,
+            hedge_window: hedge_window_from_env(),
+            pack_slots: Arc::new(Mutex::new(vec![None; slot_len])),
         })
+    }
+
+    /// Override the hedge window after the first verified playable source arrives.
+    #[must_use]
+    pub fn with_hedge_window(mut self, window: Duration) -> Self {
+        self.hedge_window = window;
+        self
+    }
+
+    /// Attach known provider names per configured pack address for deterministic scope skipping.
+    #[must_use]
+    pub fn with_pack_slots(self, slots: Vec<Vec<String>>) -> Self {
+        let mut guard = self
+            .pack_slots
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for (idx, list) in slots.into_iter().enumerate() {
+            if idx < guard.len() && !list.is_empty() {
+                guard[idx] = Some(list);
+            }
+        }
+        drop(guard);
+        self
+    }
+
+    fn pack_eligible(&self, pack: usize, request: &FindRequest) -> bool {
+        let guard = self
+            .pack_slots
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard
+            .get(pack)
+            .and_then(|s| s.as_deref())
+            .is_none_or(|slots| pack_matches_scope(slots, request))
     }
 
     /// Add the immutable operator film list as a local source.
@@ -508,6 +717,90 @@ impl HttpFinder {
     #[must_use]
     pub fn invalidator(&self) -> &Arc<ValidatedInvalidator> {
         &self.invalidator
+    }
+
+    /// Race initial `/v1/find` calls across eligible packs; once a verified playable source arrives,
+    /// allow up to `self.hedge_window` for sibling fast packs and move any slower packs into a
+    /// background collector so they finish cleanly and populate `more()` / warm caches.
+    async fn race_find(
+        &self,
+        asks: Vec<(usize, Ask)>,
+        budget: Duration,
+        archival_request: bool,
+    ) -> (Vec<(usize, FindAnswer)>, Option<Arc<BackgroundFanout>>) {
+        let mut calling = tokio::task::JoinSet::new();
+        for (address, ask) in asks {
+            let guard = self.guard.clone();
+            calling.spawn(async move { (address, guard.fetch(&ask).await) });
+        }
+        let started_at = tokio::time::Instant::now();
+        let until = started_at + budget;
+        let mut first_verified_at: Option<tokio::time::Instant> = None;
+        let mut active_hedge = self.hedge_window;
+        let mut saw_non_broadcaster_verified = false;
+        let mut answers = Vec::new();
+        while !calling.is_empty() {
+            let deadline = first_verified_at.map_or(until, |at| (at + active_hedge).min(until));
+            let Ok(Some(done)) = tokio::time::timeout_at(deadline, calling.join_next()).await
+            else {
+                break;
+            };
+            if let Ok((pack, Ok(found))) = done
+                && found.ok()
+                && let Ok(answer) = serde_json::from_slice::<FindAnswer>(&found.bytes)
+            {
+                let has_verified = answer.sources.iter().any(is_verified_playable);
+                let mut warm_fast_hit = false;
+                if has_verified {
+                    let has_non_broadcaster = answer
+                        .sources
+                        .iter()
+                        .any(|s| is_verified_playable(s) && !is_broadcaster_group(&s.group));
+                    let now = tokio::time::Instant::now();
+                    if first_verified_at.is_none() {
+                        first_verified_at = Some(now);
+                        if archival_request && !has_non_broadcaster {
+                            active_hedge = self.hedge_window.max(ARCHIVAL_BROADCASTER_HEDGE_WINDOW);
+                        } else {
+                            saw_non_broadcaster_verified = true;
+                        }
+                    } else if has_non_broadcaster && !saw_non_broadcaster_verified {
+                        saw_non_broadcaster_verified = true;
+                        // Once a non-broadcaster source arrives on an archival work, tighten the
+                        // remaining hedge window to `self.hedge_window` from now (bounded by old).
+                        let tightened = now + self.hedge_window;
+                        if let Some(at) = first_verified_at {
+                            let new_dur = tightened.saturating_duration_since(at);
+                            active_hedge = active_hedge.min(new_dur);
+                        }
+                    }
+                    warm_fast_hit = answer.outcome == FindOutcome::Found
+                        && now.saturating_duration_since(started_at) < WARM_FAST_PATH_CUTOFF
+                        && (!archival_request || has_non_broadcaster);
+                }
+                answers.push((pack, answer));
+                if warm_fast_hit {
+                    break;
+                }
+            }
+        }
+        if !calling.is_empty() && first_verified_at.is_some() {
+            let bg = Arc::new(BackgroundFanout::default());
+            let bg_task = Arc::clone(&bg);
+            tokio::spawn(async move {
+                while let Some(done) = calling.join_next().await {
+                    if let Ok((pack, Ok(found))) = done
+                        && found.ok()
+                        && let Ok(answer) = serde_json::from_slice::<FindAnswer>(&found.bytes)
+                    {
+                        bg_task.push(pack, answer);
+                    }
+                }
+                bg_task.finish();
+            });
+            return (answers, Some(bg));
+        }
+        (answers, None)
     }
 
     /// Every call at once, and whatever came back inside the budget.
@@ -552,6 +845,7 @@ impl HttpFinder {
         pairs: Vec<(usize, FindAnswer)>,
         previous: &[PackJob],
         local: Option<Vec<FoundSource>>,
+        background: Option<Arc<BackgroundFanout>>,
     ) -> Option<FinderReply> {
         for (pack, answer) in &pairs {
             for source in &answer.sources {
@@ -559,7 +853,13 @@ impl HttpFinder {
                     .record_source_owner(&source.url, &self.addresses[*pack]);
             }
         }
-        merge_with_targets(Arc::clone(&self.addresses), pairs, previous, local)
+        merge_with_targets(
+            Arc::clone(&self.addresses),
+            pairs,
+            previous,
+            local,
+            background,
+        )
     }
 }
 
@@ -630,8 +930,10 @@ fn merge_with_targets(
     pairs: Vec<(usize, FindAnswer)>,
     previous: &[PackJob],
     local: Option<Vec<FoundSource>>,
+    background: Option<Arc<BackgroundFanout>>,
 ) -> Option<FinderReply> {
-    if pairs.is_empty() && local.is_none() {
+    let pending_background = background.as_ref().filter(|bg| !bg.is_finished()).cloned();
+    if pairs.is_empty() && local.is_none() && background.is_none() {
         return None;
     }
     let mut sources: Vec<FoundSource> = Vec::new();
@@ -671,10 +973,11 @@ fn merge_with_targets(
             targets.push(PackJob { pack, segment });
         }
     }
-    let job = (!targets.is_empty()).then(|| {
+    let job = (!targets.is_empty() || pending_background.is_some()).then(|| {
         FinderJob(Continuation::Packs {
             addresses,
             targets: targets.into(),
+            background: pending_background,
         })
     });
     let outcome = match (job.is_some(), sources.is_empty()) {
@@ -697,6 +1000,7 @@ fn merge(answers: Vec<FindAnswer>) -> Option<FinderReply> {
         answers.into_iter().enumerate().collect(),
         &[],
         None,
+        None,
     )
 }
 
@@ -711,41 +1015,73 @@ impl Finder for HttpFinder {
             .map(|films| films.resolve(request));
         if self.addresses.is_empty() {
             return self
-                .finish(Vec::new(), &[], local)
+                .finish(Vec::new(), &[], local, None)
                 .ok_or(FinderError::Unavailable);
         }
         let body = serde_json::to_vec(request).map_err(|_| FinderError::Unavailable)?;
-        let asks = self
+        let asks: Vec<(usize, Ask)> = self
             .addresses
             .iter()
             .enumerate()
+            .filter(|(pack, _)| self.pack_eligible(*pack, request))
             .map(|(pack, address)| {
                 let ask =
                     Ask::post_json(format!("{address}/v1/find"), body.clone()).bearer(&self.token);
                 (pack, ask)
             })
             .collect();
-        self.finish(self.all(asks, budget, false).await, &[], local)
+        if asks.is_empty() {
+            let sources = local.unwrap_or_default();
+            return Ok(FinderReply {
+                outcome: if sources.is_empty() {
+                    FindOutcome::NotFound
+                } else {
+                    FindOutcome::Found
+                },
+                sources,
+                job: None,
+            });
+        }
+        let archival_request = request.year.is_some_and(|y| y < 1995);
+        let (answers, background) = self.race_find(asks, budget, archival_request).await;
+        self.finish(answers, &[], local, background)
             .ok_or(FinderError::Unavailable)
     }
 
     async fn rest(&self, job: &FinderJob) -> Result<FinderReply, FinderError> {
-        let Continuation::Packs { addresses, targets } = &job.0 else {
+        let Continuation::Packs {
+            addresses,
+            targets,
+            background,
+        } = &job.0
+        else {
             return Err(FinderError::Unavailable);
         };
         if !Arc::ptr_eq(addresses, &self.addresses) {
             return Err(FinderError::Unavailable);
         }
-        let asks = targets
-            .iter()
-            .map(|target| {
-                let address = &self.addresses[target.pack];
-                let ask =
-                    Ask::get(format!("{address}/v1/find/{}", target.segment)).bearer(&self.token);
-                (target.pack, ask)
-            })
-            .collect();
-        self.finish(self.all(asks, REST_BUDGET, true).await, targets, None)
+        let mut combined = Vec::new();
+        if let Some(bg) = background {
+            let (ready, _) = bg.drain_ready();
+            combined.extend(ready);
+        }
+        if !targets.is_empty() {
+            let asks = targets
+                .iter()
+                .map(|target| {
+                    let address = &self.addresses[target.pack];
+                    let ask = Ask::get(format!("{address}/v1/find/{}", target.segment))
+                        .bearer(&self.token);
+                    (target.pack, ask)
+                })
+                .collect();
+            combined.extend(self.all(asks, REST_BUDGET, true).await);
+            if let Some(bg) = background {
+                let (ready, _) = bg.drain_ready();
+                combined.extend(ready);
+            }
+        }
+        self.finish(combined, targets, None, background.clone())
             .ok_or(FinderError::Unavailable)
     }
 
@@ -795,13 +1131,13 @@ impl Finder for HttpFinder {
 
     async fn health(&self) -> Vec<FinderStatus> {
         let mut calling = tokio::task::JoinSet::new();
-        for address in self.addresses.iter() {
+        for (pack, address) in self.addresses.iter().enumerate() {
             let address = address.clone();
             let guard = self.guard.clone();
             calling.spawn(async move {
                 let ask = Ask::get(format!("{address}/v1/health"));
                 let limits = Limits::provider(ANSWER_BYTES).within(HEALTH_BUDGET);
-                match guard.fetch_with(&ask, limits).await {
+                let status = match guard.fetch_with(&ask, limits).await {
                     Ok(fetched) if fetched.ok() => {
                         match serde_json::from_slice::<FinderHealth>(&fetched.bytes) {
                             Ok(parsed) => FinderStatus {
@@ -824,7 +1160,8 @@ impl Finder for HttpFinder {
                         state: ServiceState::Down,
                         slots: Vec::new(),
                     },
-                }
+                };
+                (pack, status)
             });
         }
         let mut out =
@@ -842,7 +1179,18 @@ impl Finder for HttpFinder {
             });
         }
         while let Some(done) = calling.join_next().await {
-            if let Ok(status) = done {
+            if let Ok((pack, status)) = done {
+                if !status.slots.is_empty() {
+                    let providers: Vec<String> =
+                        status.slots.iter().map(|s| s.name.clone()).collect();
+                    let mut slots_guard = self
+                        .pack_slots
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    if pack < slots_guard.len() {
+                        slots_guard[pack] = Some(providers);
+                    }
+                }
                 out.push(status);
             }
         }
@@ -1295,12 +1643,12 @@ mod tests {
             job: Some("same-id".into()),
         };
         let first = finder
-            .finish(vec![(1, pending())], &[], None)
+            .finish(vec![(1, pending())], &[], None, None)
             .unwrap()
             .job
             .unwrap();
         let second = finder
-            .finish(vec![(6, pending())], &[], None)
+            .finish(vec![(6, pending())], &[], None, None)
             .unwrap()
             .job
             .unwrap();
@@ -1335,8 +1683,14 @@ mod tests {
                 segment: "waiting".into(),
             },
         ];
-        let first =
-            merge_with_targets(addresses.clone(), vec![(0, not_found())], &previous, None).unwrap();
+        let first = merge_with_targets(
+            addresses.clone(),
+            vec![(0, not_found())],
+            &previous,
+            None,
+            None,
+        )
+        .unwrap();
         assert_eq!(first.outcome, FindOutcome::Pending);
         let FinderJob(Continuation::Packs { targets, .. }) = first.job.unwrap() else {
             panic!("expected pack continuation");
@@ -1346,8 +1700,9 @@ mod tests {
             (targets[0].pack, targets[0].segment.as_str()),
             (1, "waiting")
         );
-        assert!(merge_with_targets(addresses.clone(), Vec::new(), &targets, None).is_none());
-        let end = merge_with_targets(addresses, vec![(1, not_found())], &targets, None).unwrap();
+        assert!(merge_with_targets(addresses.clone(), Vec::new(), &targets, None, None).is_none());
+        let end =
+            merge_with_targets(addresses, vec![(1, not_found())], &targets, None, None).unwrap();
         assert_eq!(end.outcome, FindOutcome::NotFound);
         assert!(end.job.is_none());
     }
@@ -1374,7 +1729,7 @@ mod tests {
             job: Some("expired".into()),
         };
         let job = finder
-            .finish(vec![(0, pending)], &[], None)
+            .finish(vec![(0, pending)], &[], None, None)
             .unwrap()
             .job
             .unwrap();
@@ -1662,5 +2017,124 @@ mod tests {
             }
         );
         assert_eq!(inv_hits.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn hedged_early_return_returns_fast_verified_pack_and_keeps_slow_pack_for_more() {
+        let fast_body = r#"{"outcome":"found","sources":[{"url":"https://fast.example/film.mp4","kind":"file","group":"internet-archive","headers":{},"verified":true}]}"#;
+        let slow_body = r#"{"outcome":"found","sources":[{"url":"https://slow.example/alt.m3u8","kind":"hls","group":"nrk","headers":{},"verified":true}]}"#;
+        let fast = finder_at(String::from(fast_body), Duration::from_millis(10)).await;
+        let slow = finder_at(String::from(slow_body), Duration::from_millis(400)).await;
+
+        let finder = HttpFinder::new(&[fast, slow], "token")
+            .unwrap()
+            .with_hedge_window(Duration::from_millis(100));
+
+        let began = Instant::now();
+        let reply = finder.find(&ask(3000)).await.expect("fast reply");
+        let elapsed = began.elapsed();
+
+        assert_eq!(reply.outcome, FindOutcome::Partial);
+        assert_eq!(reply.sources.len(), 1);
+        assert_eq!(reply.sources[0].url, "https://fast.example/film.mp4");
+        assert!(elapsed < Duration::from_millis(300), "elapsed={elapsed:?}");
+
+        let job = reply.job.expect("background continuation");
+        tokio::time::sleep(Duration::from_millis(450)).await;
+        let late = finder.rest(&job).await.expect("late reply");
+        assert_eq!(late.outcome, FindOutcome::Found);
+        assert!(late.job.is_none());
+        assert_eq!(late.sources.len(), 1);
+        assert_eq!(late.sources[0].url, "https://slow.example/alt.m3u8");
+    }
+
+    #[tokio::test]
+    async fn scope_predicate_skips_disjoint_packs_without_dropping_valid_matches() {
+        let (ep_incompatible, ep_incompat_seen) = finder_noting("200 OK", nothing()).await;
+        let (live_only, live_seen) = finder_noting("200 OK", nothing()).await;
+        let (valid, valid_seen) = finder_noting(
+            "200 OK",
+            String::from(
+                r#"{"outcome":"found","sources":[{"url":"https://valid.example/ep.mp4","kind":"file","group":"internet-archive","headers":{},"verified":true}]}"#,
+            ),
+        )
+        .await;
+
+        let finder = HttpFinder::new(&[ep_incompatible, live_only, valid], "token")
+            .unwrap()
+            .with_pack_slots(vec![
+                vec!["cern-cds".into(), "mediaccc".into(), "tib-av".into()],
+                vec!["iptv-org".into(), "radio-browser".into()],
+                vec!["internet-archive".into(), "peertube".into()],
+            ]);
+
+        let mut req = ask(1000);
+        req.title = TitleKey::new(contract::TitleKind::Tv, 7).unwrap();
+        req.episode = Some(EpisodeRef {
+            season: 1,
+            episode: 2,
+        });
+        req.year = Some(1962);
+
+        let reply = finder.find(&req).await.expect("reply");
+        assert_eq!(reply.outcome, FindOutcome::Found);
+        assert_eq!(reply.sources.len(), 1);
+        assert_eq!(reply.sources[0].url, "https://valid.example/ep.mp4");
+        assert!(asked(&ep_incompat_seen).is_empty());
+        assert!(asked(&live_seen).is_empty());
+        assert_eq!(asked(&valid_seen).len(), 1);
+    }
+
+    #[tokio::test]
+    async fn archival_request_waits_past_broadcaster_only_clip_for_archive_pack() {
+        let broadcaster_body = r#"{"outcome":"found","sources":[{"url":"https://srf.example/clip.m3u8","kind":"hls","group":"mediathekviewweb:br","headers":{},"verified":true}]}"#;
+        let archive_body = r#"{"outcome":"found","sources":[{"url":"https://archive.example/film.mp4","kind":"file","group":"internet-archive","headers":{},"verified":true}]}"#;
+        let broadcaster =
+            finder_at(String::from(broadcaster_body), Duration::from_millis(10)).await;
+        let archive = finder_at(String::from(archive_body), Duration::from_millis(250)).await;
+
+        let finder = HttpFinder::new(&[broadcaster, archive], "token")
+            .unwrap()
+            .with_hedge_window(Duration::from_millis(50));
+
+        let mut req = ask(3000);
+        req.year = Some(1969);
+        let reply = finder.find(&req).await.expect("reply");
+        let urls: Vec<&str> = reply.sources.iter().map(|s| s.url.as_str()).collect();
+        assert!(
+            urls.contains(&"https://archive.example/film.mp4"),
+            "{urls:?}"
+        );
+        assert!(urls.contains(&"https://srf.example/clip.m3u8"), "{urls:?}");
+    }
+
+    #[tokio::test]
+    async fn fast_warm_found_returns_without_waiting_full_hedge_window() {
+        let fast_body = r#"{"outcome":"found","sources":[{"url":"https://fast.example/warm.mp4","kind":"file","group":"internet-archive","headers":{},"verified":true}]}"#;
+        let fast = finder_at(String::from(fast_body), Duration::from_millis(2)).await;
+        let slow_not_found = finder_at(nothing(), Duration::from_millis(500)).await;
+
+        let finder = HttpFinder::new(&[fast, slow_not_found], "token")
+            .unwrap()
+            .with_hedge_window(Duration::from_millis(200));
+
+        let began = Instant::now();
+        let reply = finder.find(&ask(3000)).await.expect("warm fast reply");
+        let elapsed = began.elapsed();
+
+        assert_eq!(reply.outcome, FindOutcome::Partial);
+        assert_eq!(reply.sources.len(), 1);
+        assert_eq!(reply.sources[0].url, "https://fast.example/warm.mp4");
+        assert!(
+            elapsed < Duration::from_millis(50),
+            "expected warm fast-path < 50ms, got {elapsed:?}"
+        );
+
+        let job = reply.job.expect("background continuation");
+        tokio::time::sleep(Duration::from_millis(550)).await;
+        let late = finder.rest(&job).await.expect("late empty reply");
+        assert_eq!(late.outcome, FindOutcome::NotFound);
+        assert!(late.sources.is_empty());
+        assert!(late.job.is_none());
     }
 }
