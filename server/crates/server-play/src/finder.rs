@@ -286,8 +286,12 @@ const HEALTH_BUDGET: Duration = Duration::from_millis(1500);
 const DEFAULT_HEDGE_WINDOW: Duration = Duration::from_millis(150);
 
 /// When a complete (`Found`) verified playable response arrives within this warm-hit cutoff,
-/// return immediately instead of waiting out `hedge_window` for still-running sibling packs.
+/// tighten the hedge window to [`WARM_SIBLING_DRAIN_WINDOW`] so sibling fast/warm packs still
+/// merge without waiting out the full `hedge_window` for slow `NotFound` packs.
 const WARM_FAST_PATH_CUTOFF: Duration = Duration::from_millis(25);
+
+/// Maximum additional wait to drain fast/loopback sibling packs after a `< 25ms` warm `Found`.
+const WARM_SIBLING_DRAIN_WINDOW: Duration = Duration::from_millis(10);
 
 /// When only public-broadcaster packs respond first on pre-1995 archival works, wait up to this
 /// extended hedge window so archive packs aren't cut off by modern broadcast clips.
@@ -750,7 +754,6 @@ impl HttpFinder {
                 && let Ok(answer) = serde_json::from_slice::<FindAnswer>(&found.bytes)
             {
                 let has_verified = answer.sources.iter().any(is_verified_playable);
-                let mut warm_fast_hit = false;
                 if has_verified {
                     let has_non_broadcaster = answer
                         .sources
@@ -774,14 +777,17 @@ impl HttpFinder {
                             active_hedge = active_hedge.min(new_dur);
                         }
                     }
-                    warm_fast_hit = answer.outcome == FindOutcome::Found
+                    if answer.outcome == FindOutcome::Found
                         && now.saturating_duration_since(started_at) < WARM_FAST_PATH_CUTOFF
-                        && (!archival_request || has_non_broadcaster);
+                        && (!archival_request || has_non_broadcaster)
+                        && let Some(at) = first_verified_at
+                    {
+                        let drain_until =
+                            (now + self.hedge_window.min(WARM_SIBLING_DRAIN_WINDOW)).min(until);
+                        active_hedge = active_hedge.min(drain_until.saturating_duration_since(at));
+                    }
                 }
                 answers.push((pack, answer));
-                if warm_fast_hit {
-                    break;
-                }
             }
         }
         if !calling.is_empty() && first_verified_at.is_some() {
@@ -2136,5 +2142,30 @@ mod tests {
         assert_eq!(late.outcome, FindOutcome::NotFound);
         assert!(late.sources.is_empty());
         assert!(late.job.is_none());
+    }
+
+    #[tokio::test]
+    async fn fast_warm_found_drains_fast_sibling_before_returning() {
+        let fast_a_body = r#"{"outcome":"found","sources":[{"url":"https://a.example/stream.m3u8","kind":"hls","group":"ga","headers":{},"verified":true}]}"#;
+        let fast_b_body = r#"{"outcome":"found","sources":[{"url":"https://b.example/video.mp4","kind":"file","group":"gb","headers":{},"verified":true}]}"#;
+        let fast_a = finder_at(String::from(fast_a_body), Duration::from_millis(1)).await;
+        let fast_b = finder_at(String::from(fast_b_body), Duration::from_millis(4)).await;
+        let slow_not_found = finder_at(nothing(), Duration::from_millis(500)).await;
+
+        let finder = HttpFinder::new(&[fast_a, fast_b, slow_not_found], "token")
+            .unwrap()
+            .with_hedge_window(Duration::from_millis(200));
+
+        let began = Instant::now();
+        let reply = finder.find(&ask(3000)).await.expect("warm fast reply");
+        let elapsed = began.elapsed();
+
+        let urls: Vec<&str> = reply.sources.iter().map(|s| s.url.as_str()).collect();
+        assert!(urls.contains(&"https://a.example/stream.m3u8"), "{urls:?}");
+        assert!(urls.contains(&"https://b.example/video.mp4"), "{urls:?}");
+        assert!(
+            elapsed < Duration::from_millis(50),
+            "expected warm sibling drain < 50ms, got {elapsed:?}"
+        );
     }
 }
