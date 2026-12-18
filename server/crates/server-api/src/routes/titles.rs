@@ -19,7 +19,9 @@ use server_rules::age::{RatingSystem, system_of_country};
 use server_rules::answer::{SafePublicTitles, SafeSeason, SafeTitleDetail, title_key};
 use server_rules::{Tier, Viewer};
 
-use crate::answer::{CachedSlice, Keep, encode_cleared, send_cached_slice, send_cleared};
+use crate::answer::{
+    Keep, PreEncodedResponse, encode_cleared_precompressed, send_cached_slice, send_cleared,
+};
 use crate::caller::Reader;
 use crate::deadline;
 use crate::error::{ApiError, ApiResult};
@@ -55,14 +57,33 @@ fn rating_system_code(system: RatingSystem) -> u8 {
     }
 }
 
-fn title_slice_cache() -> &'static Cache<TitleSliceKey, CachedSlice> {
-    static CACHE: OnceLock<Cache<TitleSliceKey, CachedSlice>> = OnceLock::new();
+fn title_slice_cache() -> &'static Cache<TitleSliceKey, PreEncodedResponse> {
+    static CACHE: OnceLock<Cache<TitleSliceKey, PreEncodedResponse>> = OnceLock::new();
     CACHE.get_or_init(|| {
         Cache::builder()
             .max_capacity(TITLE_CACHE_MAX)
             .time_to_live(std::time::Duration::from_secs(u64::from(
                 PUBLIC_SWR_MAX_AGE_S,
             )))
+            .build()
+    })
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct PublicTrendingKey {
+    tier: Tier,
+    system: u8,
+    today: i64,
+    data_hash: String,
+    site_sig: u64,
+}
+
+fn public_trending_cache() -> &'static Cache<PublicTrendingKey, PreEncodedResponse> {
+    static CACHE: OnceLock<Cache<PublicTrendingKey, PreEncodedResponse>> = OnceLock::new();
+    CACHE.get_or_init(|| {
+        Cache::builder()
+            .max_capacity(128)
+            .time_to_live(std::time::Duration::from_secs(u64::from(PUBLIC_TTL_S)))
             .build()
     })
 }
@@ -262,7 +283,7 @@ pub async fn title(
         let page =
             detail(&state, &set, &reader.viewer, key, system)?.with_seasons(season_list(&set, key));
         let page = state.pages.speak_title(&set, page, packed(key), &language);
-        let slice = encode_cleared(&page)?;
+        let slice = encode_cleared_precompressed(&page).await?;
         cache.insert(cache_key, slice.clone());
         return Ok(send_cached_slice(
             &headers,
@@ -341,6 +362,21 @@ pub async fn public_trending(
     let viewer = Viewer::visitor(tier);
     let system = rating_system(&headers);
     let today = server_catalog::fresh::days_of_ms(state.clock.now_ms());
+    let key = PublicTrendingKey {
+        tier,
+        system: rating_system_code(system),
+        today,
+        data_hash: set.data_hash.clone(),
+        site_sig: site_signature(&state),
+    };
+    let cache = public_trending_cache();
+    if let Some(slice) = cache.get(&key) {
+        return Ok(send_cached_slice(
+            &headers,
+            &slice,
+            Keep::Public(PUBLIC_TTL_S),
+        ));
+    }
     let titles = server_pages::new_popular::public_trending(&set, tier, today, PUBLIC_TRENDING)
         .into_iter()
         .filter_map(|item| {
@@ -362,11 +398,13 @@ pub async fn public_trending(
             Some(page.with_stills(stills))
         })
         .collect();
-    send_cleared(
+    let slice = encode_cleared_precompressed(&SafePublicTitles::new(titles)).await?;
+    cache.insert(key, slice.clone());
+    Ok(send_cached_slice(
         &headers,
-        &SafePublicTitles::new(titles),
+        &slice,
         Keep::Public(PUBLIC_TTL_S),
-    )
+    ))
 }
 
 /// `GET /v1/public/titles/{kind}/{id}`: under the visitor tier, with no profile. Off when the
@@ -404,7 +442,7 @@ pub async fn public_title(
         ));
     }
     let page = detail(&state, &set, &Viewer::visitor(tier), key, system)?;
-    let slice = encode_cleared(&page)?;
+    let slice = encode_cleared_precompressed(&page).await?;
     cache.insert(cache_key, slice.clone());
     Ok(send_cached_slice(
         &headers,

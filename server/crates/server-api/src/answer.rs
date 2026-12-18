@@ -1,8 +1,9 @@
 //! How a good answer leaves: cache headers per route kind, and an ETag where a client may hold it.
 
-use std::sync::Arc;
-
-use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, ETAG, IF_NONE_MATCH};
+use axum::body::Bytes;
+use axum::http::header::{
+    CACHE_CONTROL, CONTENT_ENCODING, CONTENT_TYPE, ETAG, IF_NONE_MATCH, VARY,
+};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
@@ -24,79 +25,219 @@ pub enum Keep {
     Never,
 }
 
-/// Pre-serialized, rule-cleared JSON payload paired with its weak-free SHA-256 ETag.
+/// Pre-serialized, optionally pre-Brotli-compressed JSON response paired with its `ETag`.
 #[derive(Clone, Debug)]
-pub struct CachedSlice {
-    pub body: Arc<Vec<u8>>,
-    pub etag: String,
+pub struct PreEncodedResponse {
+    pub raw: Bytes,
+    pub br: Option<Bytes>,
+    pub etag: HeaderValue,
+    pub content_type: HeaderValue,
 }
 
-fn compute_etag(body: &[u8]) -> String {
-    let tag: String = Sha256::digest(body)
-        .iter()
-        .take(12)
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    format!("\"{tag}\"")
+/// Alias kept for existing cache fields.
+pub type CachedSlice = PreEncodedResponse;
+
+fn compute_etag_header(body: &[u8]) -> HeaderValue {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let digest = Sha256::digest(body);
+    let mut buf = [0u8; 26];
+    buf[0] = b'"';
+    for (i, &b) in digest.iter().take(12).enumerate() {
+        buf[1 + i * 2] = HEX[(b >> 4) as usize];
+        buf[2 + i * 2] = HEX[(b & 0x0f) as usize];
+    }
+    buf[25] = b'"';
+    HeaderValue::from_bytes(&buf).unwrap_or_else(|_| HeaderValue::from_static("\"0\""))
 }
 
-fn cache_policy(keep: Keep) -> String {
+fn cache_control_header(keep: Keep) -> Option<HeaderValue> {
     match keep {
-        Keep::Public(seconds) => format!("public, max-age={seconds}"),
-        Keep::PublicSwr { max_age, swr } => {
-            format!("public, max-age={max_age}, stale-while-revalidate={swr}")
+        Keep::Public(300) => Some(HeaderValue::from_static("public, max-age=300")),
+        Keep::Public(3600) => Some(HeaderValue::from_static("public, max-age=3600")),
+        Keep::Public(seconds) => HeaderValue::from_str(&format!("public, max-age={seconds}")).ok(),
+        Keep::PublicSwr {
+            max_age: 30,
+            swr: 60,
+        } => Some(HeaderValue::from_static(
+            "public, max-age=30, stale-while-revalidate=60",
+        )),
+        Keep::PublicSwr {
+            max_age: 3600,
+            swr: 60,
+        } => Some(HeaderValue::from_static(
+            "public, max-age=3600, stale-while-revalidate=60",
+        )),
+        Keep::PublicSwr { max_age, swr } => HeaderValue::from_str(&format!(
+            "public, max-age={max_age}, stale-while-revalidate={swr}"
+        ))
+        .ok(),
+        Keep::Private => Some(HeaderValue::from_static("private, no-cache")),
+        Keep::Never => Some(HeaderValue::from_static("no-store")),
+    }
+}
+
+fn accepts_brotli(headers: &HeaderMap) -> bool {
+    let Some(raw) = headers
+        .get(axum::http::header::ACCEPT_ENCODING)
+        .and_then(|v| v.to_str().ok())
+    else {
+        return false;
+    };
+    raw.split(',').any(|part| {
+        let mut pieces = part.split(';');
+        let enc = pieces.next().map(str::trim).unwrap_or_default();
+        if !enc.eq_ignore_ascii_case("br") {
+            return false;
         }
-        Keep::Private => String::from("private, no-cache"),
-        Keep::Never => String::from("no-store"),
-    }
-}
-
-fn write_bytes(request: &HeaderMap, body: &[u8], tag: &str, keep: Keep) -> Response {
-    let policy = cache_policy(keep);
-    let mut headers = HeaderMap::new();
-    headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
-    if let Ok(value) = HeaderValue::from_str(&policy) {
-        headers.insert(CACHE_CONTROL, value);
-    }
-    if keep == Keep::Never {
-        return (StatusCode::OK, headers, body.to_vec()).into_response();
-    }
-    if let Ok(value) = HeaderValue::from_str(tag) {
-        headers.insert(ETAG, value);
-    }
-    let held = request
-        .get(IF_NONE_MATCH)
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| value.split(',').any(|one| one.trim() == tag));
-    if held {
-        return (StatusCode::NOT_MODIFIED, headers).into_response();
-    }
-    (StatusCode::OK, headers, body.to_vec()).into_response()
-}
-
-fn write<T: Serialize>(request: &HeaderMap, value: &T, keep: Keep) -> ApiResult<Response> {
-    let body = serde_json::to_vec(value).map_err(|_| ApiError::bad("unwritable"))?;
-    let tag = compute_etag(&body);
-    Ok(write_bytes(request, &body, &tag, keep))
-}
-
-/// Serialize a rule-cleared value once for immutable anonymous browse caching.
-///
-/// # Errors
-/// Returns `ApiError` if serialization fails.
-pub fn encode_cleared<T: Cleared>(value: &T) -> ApiResult<CachedSlice> {
-    let body = serde_json::to_vec(value).map_err(|_| ApiError::bad("unwritable"))?;
-    let etag = compute_etag(&body);
-    Ok(CachedSlice {
-        body: Arc::new(body),
-        etag,
+        for param in pieces {
+            let param = param.trim();
+            if let Some(q) = param
+                .strip_prefix("q=")
+                .or_else(|| param.strip_prefix("Q="))
+                && q.trim().parse::<f32>().is_ok_and(|val| val <= 0.0)
+            {
+                return false;
+            }
+        }
+        true
     })
 }
 
-/// Send a pre-serialized rule-cleared [`CachedSlice`] with `ETag`, `Cache-Control`, and `304` handling.
+async fn compress_brotli_once(raw: &Bytes) -> Option<Bytes> {
+    use axum::http::Request;
+    use axum::http::header::ACCEPT_ENCODING;
+    use tower::{Layer as _, ServiceExt as _};
+
+    let payload = raw.clone();
+    let svc = tower_http::compression::CompressionLayer::new().layer(tower::service_fn(
+        move |_req: Request<axum::body::Body>| {
+            let body = payload.clone();
+            async move {
+                let mut res = Response::new(axum::body::Body::from(body));
+                res.headers_mut()
+                    .insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+                Ok::<_, std::convert::Infallible>(res)
+            }
+        },
+    ));
+    let req = Request::builder()
+        .header(ACCEPT_ENCODING, "br")
+        .body(axum::body::Body::empty())
+        .ok()?;
+    let resp = svc.oneshot(req).await.ok()?;
+    let is_br = resp
+        .headers()
+        .get(CONTENT_ENCODING)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.eq_ignore_ascii_case("br"));
+    if !is_br {
+        return None;
+    }
+    axum::body::to_bytes(axum::body::Body::new(resp.into_body()), usize::MAX)
+        .await
+        .ok()
+}
+
+fn write_bytes(request: &HeaderMap, body: Bytes, tag: &HeaderValue, keep: Keep) -> Response {
+    let mut headers = HeaderMap::new();
+    headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    if let Some(value) = cache_control_header(keep) {
+        headers.insert(CACHE_CONTROL, value);
+    }
+    if keep == Keep::Never {
+        return (StatusCode::OK, headers, body).into_response();
+    }
+    headers.insert(ETAG, tag.clone());
+    let held = request
+        .get(IF_NONE_MATCH)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| {
+            value
+                .split(',')
+                .any(|one| one.trim().as_bytes() == tag.as_bytes())
+        });
+    if held {
+        return (StatusCode::NOT_MODIFIED, headers).into_response();
+    }
+    (StatusCode::OK, headers, body).into_response()
+}
+
+fn write<T: Serialize>(request: &HeaderMap, value: &T, keep: Keep) -> ApiResult<Response> {
+    let body = Bytes::from(serde_json::to_vec(value).map_err(|_| ApiError::bad("unwritable"))?);
+    let tag = compute_etag_header(&body);
+    Ok(write_bytes(request, body, &tag, keep))
+}
+
+/// Serialize a value once without precompression.
+///
+/// # Errors
+/// Returns `ApiError` if serialization fails.
+pub fn encode_cleared<T: Cleared>(value: &T) -> ApiResult<PreEncodedResponse> {
+    let raw = Bytes::from(serde_json::to_vec(value).map_err(|_| ApiError::bad("unwritable"))?);
+    let etag = compute_etag_header(&raw);
+    Ok(PreEncodedResponse {
+        raw,
+        br: None,
+        etag,
+        content_type: HeaderValue::from_static("application/json"),
+    })
+}
+
+/// Serialize and pre-compress (`br` + `raw`) a public/immutable value once for zero-copy cache hits.
+///
+/// # Errors
+/// Returns `ApiError` if serialization fails.
+pub async fn encode_precompressed<T: Serialize>(value: &T) -> ApiResult<PreEncodedResponse> {
+    let raw = Bytes::from(serde_json::to_vec(value).map_err(|_| ApiError::bad("unwritable"))?);
+    let etag = compute_etag_header(&raw);
+    let br = compress_brotli_once(&raw).await;
+    Ok(PreEncodedResponse {
+        raw,
+        br,
+        etag,
+        content_type: HeaderValue::from_static("application/json"),
+    })
+}
+
+/// Serialize and pre-compress (`br` + `raw`) a rule-cleared value once for immutable anonymous caching.
+///
+/// # Errors
+/// Returns `ApiError` if serialization fails.
+pub async fn encode_cleared_precompressed<T: Cleared>(value: &T) -> ApiResult<PreEncodedResponse> {
+    encode_precompressed(value).await
+}
+
+/// Send a pre-encoded, pre-compressed [`PreEncodedResponse`] with `O(1)` `Bytes` refcount clone,
+/// `Vary: Accept-Encoding`, `ETag`, `Cache-Control`, and `304 Not Modified` handling.
 #[must_use]
-pub fn send_cached_slice(request: &HeaderMap, slice: &CachedSlice, keep: Keep) -> Response {
-    write_bytes(request, &slice.body, &slice.etag, keep)
+pub fn send_cached_slice(request: &HeaderMap, slice: &PreEncodedResponse, keep: Keep) -> Response {
+    let mut headers = HeaderMap::new();
+    headers.insert(CONTENT_TYPE, slice.content_type.clone());
+    if let Some(value) = cache_control_header(keep) {
+        headers.insert(CACHE_CONTROL, value);
+    }
+    headers.insert(VARY, HeaderValue::from_static("accept-encoding"));
+    if keep != Keep::Never {
+        headers.insert(ETAG, slice.etag.clone());
+        let held = request
+            .get(IF_NONE_MATCH)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| {
+                value
+                    .split(',')
+                    .any(|one| one.trim().as_bytes() == slice.etag.as_bytes())
+            });
+        if held {
+            return (StatusCode::NOT_MODIFIED, headers).into_response();
+        }
+    }
+    if let Some(br) = &slice.br
+        && accepts_brotli(request)
+    {
+        headers.insert(CONTENT_ENCODING, HeaderValue::from_static("br"));
+        return (StatusCode::OK, headers, br.clone()).into_response();
+    }
+    (StatusCode::OK, headers, slice.raw.clone()).into_response()
 }
 
 /// Send a value that holds no title.
@@ -132,5 +273,127 @@ where
             .await
             .map_err(|_| ApiError::bad("body"))?;
         Ok(Self(value))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use axum::http::header::{ACCEPT_ENCODING, CONTENT_ENCODING, VARY};
+    use tower::{Layer as _, ServiceExt as _};
+
+    use super::*;
+
+    #[derive(Serialize)]
+    struct SamplePayload {
+        items: Vec<String>,
+        note: String,
+    }
+
+    fn large_sample() -> SamplePayload {
+        SamplePayload {
+            items: (0..120)
+                .map(|i| format!("sample-catalog-item-description-{i:04}-repeated-text"))
+                .collect(),
+            note: String::from(
+                "Repeated text for realistic Brotli compression ratio verification.",
+            ),
+        }
+    }
+
+    #[tokio::test]
+    async fn preencoded_serves_br_raw_and_304_without_double_compression() {
+        let sample = large_sample();
+        let slice = encode_precompressed(&sample).await.expect("encode");
+        let br = slice.br.as_ref().expect("br bytes precomputed");
+        assert!(br.len() < slice.raw.len());
+
+        let mut br_req = HeaderMap::new();
+        br_req.insert(ACCEPT_ENCODING, HeaderValue::from_static("gzip, br"));
+        let resp_br = send_cached_slice(&br_req, &slice, Keep::Public(300));
+        assert_eq!(resp_br.status(), StatusCode::OK);
+        assert_eq!(resp_br.headers().get(CONTENT_ENCODING).unwrap(), "br");
+        assert_eq!(resp_br.headers().get(VARY).unwrap(), "accept-encoding");
+        let body_br = axum::body::to_bytes(resp_br.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(body_br, *br);
+
+        // Passing through router's CompressionLayer must NOT double-compress pre-encoded br.
+        let layered = tower_http::compression::CompressionLayer::new().layer(tower::service_fn({
+            let slice = slice.clone();
+            move |req: axum::http::Request<axum::body::Body>| {
+                let s = slice.clone();
+                async move {
+                    Ok::<_, std::convert::Infallible>(send_cached_slice(
+                        req.headers(),
+                        &s,
+                        Keep::Public(300),
+                    ))
+                }
+            }
+        }));
+        let pass_req = axum::http::Request::builder()
+            .header(ACCEPT_ENCODING, "br")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let pass_resp = layered.oneshot(pass_req).await.unwrap();
+        assert_eq!(pass_resp.headers().get(CONTENT_ENCODING).unwrap(), "br");
+        let pass_body =
+            axum::body::to_bytes(axum::body::Body::new(pass_resp.into_body()), usize::MAX)
+                .await
+                .unwrap();
+        assert_eq!(pass_body, *br);
+
+        // q=0 refuses br and gets raw identity bytes.
+        let mut q0_req = HeaderMap::new();
+        q0_req.insert(ACCEPT_ENCODING, HeaderValue::from_static("br;q=0"));
+        let resp_raw = send_cached_slice(&q0_req, &slice, Keep::Public(300));
+        assert_eq!(resp_raw.status(), StatusCode::OK);
+        assert!(resp_raw.headers().get(CONTENT_ENCODING).is_none());
+        let body_raw = axum::body::to_bytes(resp_raw.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(body_raw, slice.raw);
+
+        // If-None-Match yields 304 Not Modified with empty body.
+        let mut etag_req = HeaderMap::new();
+        etag_req.insert(IF_NONE_MATCH, slice.etag.clone());
+        let resp_304 = send_cached_slice(&etag_req, &slice, Keep::Public(300));
+        assert_eq!(resp_304.status(), StatusCode::NOT_MODIFIED);
+    }
+
+    #[tokio::test]
+    async fn microbench_preencoded_vs_serialize_and_compress_br() {
+        let sample = large_sample();
+        let slice = encode_precompressed(&sample).await.expect("encode");
+        let mut req_headers = HeaderMap::new();
+        req_headers.insert(ACCEPT_ENCODING, HeaderValue::from_static("br"));
+        let iters = 200usize;
+
+        let t0 = Instant::now();
+        let mut uncached_bytes = 0usize;
+        for _ in 0..iters {
+            let raw = Bytes::from(serde_json::to_vec(&sample).unwrap());
+            let br = compress_brotli_once(&raw).await.unwrap();
+            uncached_bytes += br.len();
+        }
+        let uncached_ns = t0.elapsed().as_nanos() / iters as u128;
+
+        let t1 = Instant::now();
+        let mut cached_bytes = 0usize;
+        for _ in 0..iters {
+            let resp = send_cached_slice(&req_headers, &slice, Keep::Public(300));
+            cached_bytes += resp.headers().len();
+        }
+        let cached_ns = t1.elapsed().as_nanos() / iters as u128;
+
+        assert!(uncached_bytes > 0 && cached_bytes > 0);
+        eprintln!(
+            "BENCH preencoded_br iters={iters} serialize_plus_br_ns={uncached_ns} cached_hit_ns={cached_ns} raw_bytes={} br_bytes={}",
+            slice.raw.len(),
+            slice.br.as_ref().map_or(0, Bytes::len),
+        );
     }
 }

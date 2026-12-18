@@ -1,6 +1,10 @@
 //! Open routes: `/v1/hello`, `/v1/ready`, strings.
 
 use std::collections::BTreeMap;
+use std::hash::{Hash, Hasher};
+use std::path::PathBuf;
+use std::sync::OnceLock;
+use std::time::Duration;
 
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
@@ -9,8 +13,9 @@ use contract::hello::{
     BrandValues, Features, Hello, Language, LanguageList, Limits, Ready, ServiceState, Strings,
     TextDirection,
 };
+use moka::sync::Cache;
 
-use crate::answer::{Keep, send};
+use crate::answer::{Keep, PreEncodedResponse, encode_precompressed, send, send_cached_slice};
 use crate::error::{ApiError, ApiResult};
 use crate::guard::wire_range;
 use crate::state::{AppState, Shared};
@@ -84,7 +89,72 @@ pub fn hello_value(state: &AppState) -> Hello {
 
 /// `GET /v1/hello`.
 pub async fn hello(State(state): State<Shared>, headers: HeaderMap) -> ApiResult<Response> {
-    send(&headers, &hello_value(&state), Keep::Public(HELLO_TTL_S))
+    static CACHE: OnceLock<Cache<u64, PreEncodedResponse>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| {
+        Cache::builder()
+            .max_capacity(64)
+            .time_to_live(Duration::from_secs(u64::from(HELLO_TTL_S)))
+            .build()
+    });
+    let value = hello_value(&state);
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    value.contract.min.hash(&mut hasher);
+    value.contract.max.hash(&mut hasher);
+    if !value.client_min.is_empty() {
+        format!("{:?}", value.client_min).hash(&mut hasher);
+    }
+    value.features.accounts_required.hash(&mut hasher);
+    value.features.games.hash(&mut hasher);
+    value.features.clips.hash(&mut hasher);
+    value.features.original_audio.hash(&mut hasher);
+    value.features.visitor_tier.hash(&mut hasher);
+    value.playback.hash(&mut hasher);
+    value.killed_builds.hash(&mut hasher);
+    if !value.rollouts.is_empty() {
+        format!("{:?}", value.rollouts).hash(&mut hasher);
+    }
+    if !value.moved.is_empty() {
+        format!("{:?}", value.moved).hash(&mut hasher);
+    }
+    if !value.start_deadline_ms.is_empty() {
+        format!("{:?}", value.start_deadline_ms).hash(&mut hasher);
+    }
+    value.brand.name.hash(&mut hasher);
+    value.brand.support_email.hash(&mut hasher);
+    let limits = &value.limits;
+    [
+        limits.profiles_max,
+        limits.profile_name_max,
+        limits.pin_digits,
+        limits.password_min,
+        limits.step_up_s,
+        limits.phone_digits_min,
+        limits.phone_digits_max,
+        limits.blocked_title_max,
+        limits.blocked_titles_max,
+        limits.name_max,
+        limits.handle_min,
+        limits.handle_max,
+        limits.code_digits,
+        limits.code_valid_s,
+        limits.command_batch_max,
+    ]
+    .hash(&mut hasher);
+    let key = hasher.finish();
+    if let Some(slice) = cache.get(&key) {
+        return Ok(send_cached_slice(
+            &headers,
+            &slice,
+            Keep::Public(HELLO_TTL_S),
+        ));
+    }
+    let slice = encode_precompressed(&value).await?;
+    cache.insert(key, slice.clone());
+    Ok(send_cached_slice(
+        &headers,
+        &slice,
+        Keep::Public(HELLO_TTL_S),
+    ))
 }
 
 /// The state of the index: ready, building (the exact scan serves), or no data at all.
@@ -156,11 +226,25 @@ pub fn has_language(state: &Shared, code: &str) -> bool {
 
 /// `GET /v1/languages`: a file in the strings folder is a language, named in itself.
 pub async fn languages(State(state): State<Shared>, headers: HeaderMap) -> ApiResult<Response> {
+    static CACHE: OnceLock<Cache<PathBuf, PreEncodedResponse>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| {
+        Cache::builder()
+            .max_capacity(64)
+            .time_to_live(Duration::from_secs(u64::from(HELLO_TTL_S)))
+            .build()
+    });
     let dir = state
         .config
         .strings_dir
         .as_ref()
         .ok_or_else(|| ApiError::off("strings"))?;
+    if let Some(slice) = cache.get(dir) {
+        return Ok(send_cached_slice(
+            &headers,
+            &slice,
+            Keep::Public(HELLO_TTL_S),
+        ));
+    }
     let entries = std::fs::read_dir(dir).map_err(|_| ApiError::off("strings"))?;
     let mut languages = Vec::new();
     for entry in entries.flatten() {
@@ -184,11 +268,13 @@ pub async fn languages(State(state): State<Shared>, headers: HeaderMap) -> ApiRe
         }
     }
     languages.sort_by_key(|language| language.name.to_lowercase());
-    send(
+    let slice = encode_precompressed(&LanguageList { languages }).await?;
+    cache.insert(dir.clone(), slice.clone());
+    Ok(send_cached_slice(
         &headers,
-        &LanguageList { languages },
+        &slice,
         Keep::Public(HELLO_TTL_S),
-    )
+    ))
 }
 
 /// `GET /v1/strings/{lang}`: one file of text, with the brand filled in at render time. A word a
@@ -198,6 +284,13 @@ pub async fn strings(
     Path(lang): Path<String>,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
+    static CACHE: OnceLock<Cache<(PathBuf, String), PreEncodedResponse>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| {
+        Cache::builder()
+            .max_capacity(256)
+            .time_to_live(Duration::from_secs(u64::from(HELLO_TTL_S)))
+            .build()
+    });
     let dir = state
         .config
         .strings_dir
@@ -206,17 +299,28 @@ pub async fn strings(
     if !plain_lang(&lang) {
         return Err(ApiError::not_found());
     }
+    let key = (dir.clone(), lang.clone());
+    if let Some(slice) = cache.get(&key) {
+        return Ok(send_cached_slice(
+            &headers,
+            &slice,
+            Keep::Public(HELLO_TTL_S),
+        ));
+    }
     let asked = read_texts(dir, &lang).ok_or_else(ApiError::not_found)?;
     let way = direction_in(&asked);
     let mut texts = read_texts(dir, FALLBACK_LANGUAGE).unwrap_or_default();
     texts.extend(asked);
-    send(
+    let slice = encode_precompressed(&Strings {
+        lang,
+        dir: way,
+        texts,
+    })
+    .await?;
+    cache.insert(key, slice.clone());
+    Ok(send_cached_slice(
         &headers,
-        &Strings {
-            lang,
-            dir: way,
-            texts,
-        },
+        &slice,
         Keep::Public(HELLO_TTL_S),
-    )
+    ))
 }

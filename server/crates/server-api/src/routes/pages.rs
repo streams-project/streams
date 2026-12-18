@@ -10,7 +10,7 @@ use contract::screen::ScreenName;
 use serde::Deserialize;
 use server_pages::{Personal, ScreenAsk, personal_of};
 
-use crate::answer::{Keep, encode_cleared, send, send_cached_slice, send_cleared};
+use crate::answer::{Keep, encode_cleared_precompressed, send, send_cached_slice, send_cleared};
 use crate::caller::{Reader, client_class};
 use crate::error::{ApiError, ApiResult};
 use crate::routes::titles::data;
@@ -187,7 +187,7 @@ pub async fn screen(
         }
         let job = state.clone();
         let page = work(&state, move || job.pages.screen(&set, &viewer, &ask)).await??;
-        let slice = encode_cleared(&page)?;
+        let slice = encode_cleared_precompressed(&page).await?;
         state.browse_cache.insert(key, slice.clone());
         return Ok(send_cached_slice(
             &headers,
