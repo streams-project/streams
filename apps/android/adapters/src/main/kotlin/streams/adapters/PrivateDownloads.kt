@@ -9,11 +9,13 @@ import contract.EpisodeRef
 import contract.TitleKey
 import java.io.File
 import java.io.FileOutputStream
+import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
+import java.util.Base64
 import java.util.LinkedHashMap
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -21,8 +23,17 @@ import streams.ports.Downloads
 import streams.ports.SavedDownload
 
 /** Stores explicitly authorized, direct media files in this app's private files directory. */
-class PrivateDownloads(context: Context) : Downloads {
-    private val folder = File(context.filesDir, "offline-downloads").apply { mkdirs() }
+class PrivateDownloads internal constructor(
+    private val folder: File,
+    private val openConnection: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
+    private val syncDir: (File) -> Unit = ::defaultSyncDirectory,
+    private val fileUri: (File) -> String = { Uri.fromFile(it).toString() },
+) : Downloads {
+    constructor(context: Context) : this(File(context.filesDir, "offline-downloads"))
+
+    init {
+        folder.mkdirs()
+    }
 
     override fun download(scope: String, grant: DownloadGrant, label: String?): Boolean {
         val key = key(scope, grant.title, grant.episode)
@@ -45,7 +56,7 @@ class PrivateDownloads(context: Context) : Downloads {
                     }
                 }
 
-                var reserved = false
+                var reservedAmount = 0L
                 synchronized(quotaLock) {
                     cleanExpiredAndStale()
                     val current = folder.listFiles().orEmpty().filter { it.name.endsWith(".media") || it.name.endsWith(".part") }.sumOf { it.length() }
@@ -54,10 +65,11 @@ class PrivateDownloads(context: Context) : Downloads {
                     val need = (grant.totalBytes - partial).coerceAtLeast(0)
                     if (current + reservedBytes + need <= MAX_STORE_BYTES) {
                         reservedBytes += need
-                        reserved = true
+                        reservedAmount = need
+                    } else {
+                        return@synchronized false
                     }
                 }
-                if (!reserved) return@synchronized false
 
                 val tmp = File(folder, "$key.part")
                 val metatmp = File(folder, "$key.meta.part")
@@ -67,11 +79,11 @@ class PrivateDownloads(context: Context) : Downloads {
                     resume.bytes == grant.totalBytes && resume.scopeHash == hash(scope) &&
                     strongEtag(resume.etag) && tmp.isFile && tmp.length() >= resume.offset &&
                     resume.offset in 1 until grant.totalBytes) resume.offset else 0L
-                if (offset == 0L) { tmp.delete(); resumeFile.delete() } else if (tmp.length() > offset) FileOutputStream(tmp).use { it.channel.truncate(offset); it.fd.sync() }
+                if (offset == 0L) { tmp.delete(); resumeFile.delete() } else if (tmp.length() > offset) RandomAccessFile(tmp, "rw").use { it.setLength(offset); it.fd.sync() }
                 var conn: HttpURLConnection? = null
                 var publishing = false
                 try {
-                    conn = URL(grant.url).openConnection() as HttpURLConnection
+                    conn = openConnection(URL(grant.url))
                     conn.instanceFollowRedirects = false
                     conn.connectTimeout = CONNECT_TIMEOUT_MS
                     conn.readTimeout = READ_TIMEOUT_MS
@@ -85,12 +97,18 @@ class PrivateDownloads(context: Context) : Downloads {
                     if (offset == 0L && status != HttpURLConnection.HTTP_OK) return@synchronized false
                     if (offset > 0 && status != HttpURLConnection.HTTP_PARTIAL) { tmp.delete(); resumeFile.delete(); return@synchronized false }
                     val encoding = conn.getHeaderField("Content-Encoding")
-                    if (!encoding.isNullOrBlank() && !encoding.equals("identity", true)) return@synchronized false
+                    if (!encoding.isNullOrBlank() && !encoding.equals("identity", true)) {
+                        if (offset > 0) { tmp.delete(); resumeFile.delete() }
+                        return@synchronized false
+                    }
                     val etag = conn.getHeaderField("ETag")
                     if (offset > 0 && (etag == null || !strongEtag(etag) || etag != resume!!.etag)) { tmp.delete(); resumeFile.delete(); return@synchronized false }
                     if (etag != null && !strongEtag(etag)) { if (offset > 0) { tmp.delete(); resumeFile.delete(); return@synchronized false } }
                     val expectedLength = grant.totalBytes - offset
-                    if (conn.contentLengthLong >= 0 && conn.contentLengthLong != expectedLength) return@synchronized false
+                    if (conn.contentLengthLong >= 0 && conn.contentLengthLong != expectedLength) {
+                        if (offset > 0) { tmp.delete(); resumeFile.delete() }
+                        return@synchronized false
+                    }
                     if (offset > 0 && conn.getHeaderField("Content-Range") != "bytes $offset-${grant.totalBytes - 1}/${grant.totalBytes}") { tmp.delete(); resumeFile.delete(); return@synchronized false }
 
                     val digest = MessageDigest.getInstance("SHA-256")
@@ -99,7 +117,7 @@ class PrivateDownloads(context: Context) : Downloads {
                     if (offset > 0) tmp.inputStream().buffered().use { prior ->
                         val buf = ByteArray(64 * 1024); var seen = 0L
                         while (true) { val n = prior.read(buf); if (n < 0) break; seen += n; digest.update(buf, 0, n) }
-                        if (seen != offset) return@synchronized false
+                        if (seen != offset) { tmp.delete(); resumeFile.delete(); return@synchronized false }
                     }
                     if (offset == 0L && etag != null && strongEtag(etag)) writeResume(resumeFile, grant, scope, etag, 0L)
                     conn.inputStream.use { input ->
@@ -124,7 +142,13 @@ class PrivateDownloads(context: Context) : Downloads {
                     }
                     FileOutputStream(tmp, true).use { it.fd.sync() }
                     val actual = digest.digest().joinToString("") { "%02x".format(it) }
-                    if (count != grant.totalBytes || actual != grant.sha256 || System.currentTimeMillis() >= grant.expiresAtMs) return@synchronized false
+                    if (count != grant.totalBytes || actual != grant.sha256 || System.currentTimeMillis() >= grant.expiresAtMs) {
+                        if (count == grant.totalBytes && actual != grant.sha256) {
+                            tmp.delete()
+                            resumeFile.delete()
+                        }
+                        return@synchronized false
+                    }
                     check(writeMeta(metatmp, grant.expiresAtMs, grant.sha256, scope, grant.totalBytes, grant.title, grant.episode, label))
                     makePrivate(tmp)
                     makePrivate(metatmp)
@@ -135,7 +159,7 @@ class PrivateDownloads(context: Context) : Downloads {
                     atomicReplace(tmp, dest)
                     atomicReplace(metatmp, meta)
                     resumeFile.delete()
-                    syncDirectory()
+                    syncDir(folder)
                     rememberIntegrity(key, dest, grant.sha256)
                     publishing = false
                     true
@@ -144,13 +168,13 @@ class PrivateDownloads(context: Context) : Downloads {
                         dest.delete()
                         meta.delete()
                         forgetIntegrity(key)
-                        runCatching { syncDirectory() }
+                        runCatching { syncDir(folder) }
                     }
                     false
                 } finally {
                     conn?.disconnect()
                     metatmp.delete()
-                    synchronized(quotaLock) { reservedBytes -= (grant.totalBytes - offset).coerceAtLeast(0) }
+                    synchronized(quotaLock) { reservedBytes = (reservedBytes - reservedAmount).coerceAtLeast(0L) }
                 }
             }
         } finally {
@@ -176,7 +200,7 @@ class PrivateDownloads(context: Context) : Downloads {
                     val valid = integrityKnown(key, sig) || runCatching { sha256(data) == metadata.digest }.getOrDefault(false).also {
                         if (it) rememberIntegrity(key, data, metadata.digest) else forgetIntegrity(key)
                     }
-                    if (valid) Uri.fromFile(data).toString()
+                    if (valid) fileUri(data)
                     else { data.delete(); metaFile(key).delete(); null }
                 }
             }
@@ -211,12 +235,12 @@ class PrivateDownloads(context: Context) : Downloads {
                 val key = file.name.removeSuffix(".meta")
                 val metadata = readMeta(file) ?: return@mapNotNull null
                 if (metadata.scopeHash != hash(scope) || metadata.expires <= System.currentTimeMillis()) return@mapNotNull null
-                val lines = runCatching { file.readLines() }.getOrNull() ?: return@mapNotNull null
+                val lines = runCatching { file.readText(Charsets.UTF_8).split('\n') }.getOrNull() ?: return@mapNotNull null
                 if (lines.size < 6) return@mapNotNull null
-                val title = runCatching { TitleKey(String(android.util.Base64.decode(lines[4], android.util.Base64.NO_WRAP))) }.getOrNull() ?: return@mapNotNull null
+                val title = runCatching { TitleKey(String(Base64.getDecoder().decode(lines[4]), Charsets.UTF_8)) }.getOrNull() ?: return@mapNotNull null
                 val season = lines[5].toLongOrNull()
                 val episode = lines.getOrNull(6)?.toLongOrNull()
-                val label = lines.getOrNull(7)?.let { runCatching { String(android.util.Base64.decode(it, android.util.Base64.NO_WRAP)) }.getOrNull() }
+                val label = lines.getOrNull(7)?.takeIf { it.isNotEmpty() }?.let { runCatching { String(Base64.getDecoder().decode(it), Charsets.UTF_8) }.getOrNull() }
                 val ref = if (season != null && episode != null) runCatching { EpisodeRef(episode = episode, season = season) }.getOrNull() else null
                 if (key(scope, title, ref) != key || ready(scope, title, ref) == null) return@mapNotNull null
                 SavedDownload(title, ref, label)
@@ -229,7 +253,7 @@ class PrivateDownloads(context: Context) : Downloads {
 
     private fun readMeta(file: File): Meta? = runCatching {
         if (!file.isFile || file.length() > MAX_META_BYTES) return null
-        val lines = file.readLines()
+        val lines = file.readText(Charsets.UTF_8).split('\n')
         if (lines.size != 4 && lines.size != 8) return null
         if (lines.size == 8 && (lines[4].length > MAX_ENCODED_TITLE || lines[7].length > MAX_ENCODED_LABEL)) return null
         Meta(lines[0].toLong(), lines[1], lines[2], lines[3].toLong())
@@ -252,7 +276,7 @@ class PrivateDownloads(context: Context) : Downloads {
     }
 
     private fun validUrl(value: String): Boolean {
-        if (value.length > MAX_URL_LENGTH) return false
+        if (value.length > MAX_URL_LENGTH || value.any { it == '\r' || it == '\n' }) return false
         return runCatching {
             val url = URL(value)
             url.protocol.equals("https", true) && url.userInfo == null
@@ -278,8 +302,8 @@ class PrivateDownloads(context: Context) : Downloads {
     private fun writeMeta(file: File, expires: Long, digest: String, scope: String, bytes: Long, title: TitleKey, episode: EpisodeRef?, label: String?): Boolean = runCatching {
         require(title.value.length <= MAX_TITLE_LENGTH && (label?.length ?: 0) <= MAX_LABEL_LENGTH)
         FileOutputStream(file).use { stream ->
-            val encodedTitle = android.util.Base64.encodeToString(title.value.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
-            val encodedLabel = label?.let { android.util.Base64.encodeToString(it.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP) }.orEmpty()
+            val encodedTitle = Base64.getEncoder().encodeToString(title.value.toByteArray(Charsets.UTF_8))
+            val encodedLabel = label?.let { Base64.getEncoder().encodeToString(it.toByteArray(Charsets.UTF_8)) }.orEmpty()
             stream.write("$expires\n$digest\n${hash(scope)}\n$bytes\n$encodedTitle\n${episode?.season ?: ""}\n${episode?.episode ?: ""}\n$encodedLabel".toByteArray(Charsets.UTF_8))
             check(file.length() <= MAX_META_BYTES)
             stream.fd.sync()
@@ -294,11 +318,6 @@ class PrivateDownloads(context: Context) : Downloads {
     private fun makePrivate(file: File) {
         check(file.setReadable(false, false) && file.setReadable(true, true))
         check(file.setWritable(false, false) && file.setWritable(true, true))
-    }
-
-    private fun syncDirectory() {
-        val fd = Os.open(folder.absolutePath, OsConstants.O_RDONLY, 0)
-        try { Os.fsync(fd) } finally { Os.close(fd) }
     }
 
     private fun cleanExpiredAndStale() {
@@ -348,6 +367,11 @@ class PrivateDownloads(context: Context) : Downloads {
     }
 
     private companion object {
+        fun defaultSyncDirectory(folder: File) {
+            val fd = Os.open(folder.absolutePath, OsConstants.O_RDONLY, 0)
+            try { Os.fsync(fd) } finally { Os.close(fd) }
+        }
+
         val itemLocks = ConcurrentHashMap<String, Any>()
         val activeLock = Any()
         val activeAssets = ConcurrentHashMap<String, AtomicInteger>()
