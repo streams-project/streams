@@ -558,3 +558,217 @@ async fn passkeys_register_list_login_clone_protection_and_cross_account_delete(
         .await;
     assert_eq!(after_del.body["passkeys"].as_array().unwrap().len(), 0);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ht1_warm_watching_routes_execute_zero_store_lookups() {
+    let mut server = harness_with_auth(&[]);
+    enable_hybrid(&mut server, true);
+
+    let (access, _refresh) = sign_up_and_in(&server, "zerodb@example.com", None).await;
+    let profiles = get("/v1/profiles").token(&access).on(&server.state).await;
+    assert_eq!(profiles.status, StatusCode::OK);
+    let main_id = profiles.body["profiles"][0]["id"]
+        .as_str()
+        .expect("profile id")
+        .to_owned();
+    let entered = call(Method::POST, &format!("/v1/profiles/{main_id}/enter"))
+        .token(&access)
+        .json(json!({}))
+        .on(&server.state)
+        .await;
+    assert_eq!(entered.status, StatusCode::OK);
+
+    // First Watching/Reader calls warm the epoch-keyed ProfileScope cache.
+    let title_path = format!(
+        "/v1/titles/movie/{}",
+        server_catalog::sample::special::ADULT_FLAG
+    );
+    assert_eq!(
+        get(&title_path)
+            .token(&access)
+            .on(&server.state)
+            .await
+            .status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        get("/v1/screens/home")
+            .token(&access)
+            .on(&server.state)
+            .await
+            .status,
+        StatusCode::OK
+    );
+
+    // Now force AccountStore offline: warm ht1 Watching/Reader routes execute ZERO store lookups.
+    server.store.set_down(true);
+    for path in [&title_path, "/v1/titles/movie/106", "/v1/screens/home"] {
+        let ans = get(path).token(&access).on(&server.state).await;
+        assert_eq!(ans.status, StatusCode::OK, "expected 0-DB hit on {path}");
+    }
+
+    // Stale RevocationCache bypasses scope_cache and fails closed to DB (503).
+    server.clock.advance_ms(DEFAULT_MAX_STALENESS_MS + 1);
+    assert_eq!(
+        get(&title_path)
+            .token(&access)
+            .on(&server.state)
+            .await
+            .status,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ht1_profile_limit_enter_and_delete_invalidate_scope_cache() {
+    let mut server = harness_with_auth(&[]);
+    enable_hybrid(&mut server, true);
+
+    let (access, refresh) = sign_up_and_in(&server, "scopeinval@example.com", None).await;
+    let profiles = get("/v1/profiles").token(&access).on(&server.state).await;
+    let list = profiles.body["profiles"].as_array().unwrap();
+    let main_id = list[0]["id"].as_str().unwrap().to_owned();
+    let kids_id = list[1]["id"].as_str().unwrap().to_owned();
+
+    // Enter main (18) profile and warm scope_cache.
+    assert_eq!(
+        call(Method::POST, &format!("/v1/profiles/{main_id}/enter"))
+            .token(&access)
+            .json(json!({}))
+            .on(&server.state)
+            .await
+            .status,
+        StatusCode::OK
+    );
+    let adult_path = format!(
+        "/v1/titles/movie/{}",
+        server_catalog::sample::special::ADULT_FLAG
+    );
+    assert_eq!(
+        get(&adult_path)
+            .token(&access)
+            .on(&server.state)
+            .await
+            .status,
+        StatusCode::OK
+    );
+
+    // 1. Entering Kids profile with the SAME ht1 token immediately evicts cached main scope.
+    assert_eq!(
+        call(Method::POST, &format!("/v1/profiles/{kids_id}/enter"))
+            .token(&access)
+            .json(json!({}))
+            .on(&server.state)
+            .await
+            .status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        get(&adult_path)
+            .token(&access)
+            .on(&server.state)
+            .await
+            .status,
+        StatusCode::FORBIDDEN
+    );
+
+    // 2. Switch back to main, warm scope_cache, then lower main's age limit to PG.
+    assert_eq!(
+        call(Method::POST, &format!("/v1/profiles/{main_id}/enter"))
+            .token(&access)
+            .json(json!({}))
+            .on(&server.state)
+            .await
+            .status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        get(&adult_path)
+            .token(&access)
+            .on(&server.state)
+            .await
+            .status,
+        StatusCode::OK
+    );
+    let set_limits = call(Method::PUT, &format!("/v1/profiles/{main_id}/limits"))
+        .token(&access)
+        .json(json!({ "age_rating": "PG", "blocked_titles": [] }))
+        .on(&server.state)
+        .await;
+    assert_eq!(set_limits.status, StatusCode::OK);
+
+    // Prior ht1 token is immediately rejected (401); refreshed ht1 sees PG limit (403).
+    assert_eq!(
+        get(&adult_path)
+            .token(&access)
+            .on(&server.state)
+            .await
+            .status,
+        StatusCode::UNAUTHORIZED
+    );
+    let refreshed = call(Method::POST, "/v1/auth/refresh")
+        .json(json!({ "refresh_token": refresh }))
+        .on(&server.state)
+        .await;
+    assert_eq!(refreshed.status, StatusCode::OK);
+    let access2 = refreshed.body["access_token"].as_str().unwrap().to_owned();
+    let refresh2 = refreshed.body["refresh_token"].as_str().unwrap().to_owned();
+    assert_eq!(
+        get(&adult_path)
+            .token(&access2)
+            .on(&server.state)
+            .await
+            .status,
+        StatusCode::FORBIDDEN
+    );
+
+    // 3. Create 3rd profile, enter & warm scope_cache, then delete it -> invalidated immediately.
+    let guest = call(Method::POST, "/v1/profiles")
+        .token(&access2)
+        .json(json!({ "name": "TempGuest", "kids": false }))
+        .on(&server.state)
+        .await;
+    assert_eq!(guest.status, StatusCode::OK);
+    let guest_id = guest.body["id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        call(Method::POST, &format!("/v1/profiles/{guest_id}/enter"))
+            .token(&access2)
+            .json(json!({}))
+            .on(&server.state)
+            .await
+            .status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        get(&adult_path)
+            .token(&access2)
+            .on(&server.state)
+            .await
+            .status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        call(Method::DELETE, &format!("/v1/profiles/{guest_id}"))
+            .token(&access2)
+            .on(&server.state)
+            .await
+            .status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        get(&adult_path)
+            .token(&access2)
+            .on(&server.state)
+            .await
+            .status,
+        StatusCode::UNAUTHORIZED
+    );
+    let refreshed2 = call(Method::POST, "/v1/auth/refresh")
+        .json(json!({ "refresh_token": refresh2 }))
+        .on(&server.state)
+        .await;
+    assert_eq!(refreshed2.status, StatusCode::OK);
+    let access3 = refreshed2.body["access_token"].as_str().unwrap();
+    let after_del_profile = get(&adult_path).token(access3).on(&server.state).await;
+    assert_eq!(after_del_profile.status, StatusCode::FORBIDDEN);
+}

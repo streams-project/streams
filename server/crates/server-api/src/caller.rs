@@ -4,7 +4,7 @@ use axum::extract::FromRequestParts;
 use axum::http::HeaderMap;
 use axum::http::request::Parts;
 use contract::client::DeviceClass;
-use server_accounts::{AccessDecision, Door, Member};
+use server_accounts::{AccessDecision, Door, HybridClaims, Member};
 use server_domain::{DoorError, ProfileScope};
 use server_rules::Viewer;
 
@@ -83,6 +83,22 @@ pub fn address_of(
         .unwrap_or_else(|| String::from("?"))
 }
 
+/// Zero-allocation client IP extraction matching [`address_of`] header precedence.
+#[must_use]
+pub fn client_ip_of(
+    state: &Shared,
+    parts_headers: &HeaderMap,
+    peer: Option<std::net::IpAddr>,
+) -> Option<std::net::IpAddr> {
+    if let Some(name) = state.config.address_header.as_deref()
+        && let Some(raw) = parts_headers.get(name).and_then(|v| v.to_str().ok())
+    {
+        let first = raw.split(',').next().map(str::trim).unwrap_or_default();
+        return first.parse().ok();
+    }
+    peer
+}
+
 impl FromRequestParts<Shared> for ClientOrigin {
     type Rejection = ApiError;
 
@@ -107,6 +123,41 @@ fn door(state: &Shared) -> ApiResult<&Door> {
     state.door.as_ref().ok_or_else(|| ApiError::off("accounts"))
 }
 
+async fn authenticate_ht1(
+    parts: &Parts,
+    state: &Shared,
+    door: &Door,
+    token: &str,
+) -> ApiResult<Option<(HybridClaims, Member, bool)>> {
+    if !token.starts_with("ht1.") {
+        return Ok(None);
+    }
+    let Some((ring, cache)) = &state.hybrid_auth else {
+        return Ok(None);
+    };
+    let peer = parts
+        .extensions
+        .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+        .map(|info| info.0.ip());
+    let ip = client_ip_of(state, &parts.headers, peer);
+    let decision = cache
+        .verify_and_check_with_ip(ring, token, state.clock.now_ms(), ip)
+        .map_err(|_| DoorError::Unauthorized)?;
+    match decision {
+        AccessDecision::Verified(claims) => {
+            let member = door.member_from_claims(&claims);
+            Ok(Some((claims, member, true)))
+        }
+        AccessDecision::VerifyWithDb(claims) => {
+            let member =
+                deadline::store(door.member_by_session(claims.session_id, claims.account_id))
+                    .await?;
+            state.check_db_epoch_ok(&claims).await?;
+            Ok(Some((claims, member, false)))
+        }
+    }
+}
+
 /// A signed in caller, with or without a profile.
 #[derive(Clone, Debug)]
 pub struct Caller(pub Member);
@@ -117,30 +168,8 @@ impl FromRequestParts<Shared> for Caller {
     async fn from_request_parts(parts: &mut Parts, state: &Shared) -> ApiResult<Self> {
         let door = door(state)?;
         let token = bearer(&parts.headers).ok_or(DoorError::Unauthorized)?;
-        if token.starts_with("ht1.")
-            && let Some((ring, cache)) = &state.hybrid_auth
-        {
-            let peer = parts
-                .extensions
-                .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
-                .map(|info| info.0.ip());
-            let ip = address_of(state, &parts.headers, peer)
-                .parse::<std::net::IpAddr>()
-                .ok();
-            let decision = cache
-                .verify_and_check_with_ip(ring, token, state.clock.now_ms(), ip)
-                .map_err(|_| DoorError::Unauthorized)?;
-            return match decision {
-                AccessDecision::Verified(claims) => Ok(Self(door.member_from_claims(&claims))),
-                AccessDecision::VerifyWithDb(claims) => {
-                    let member = deadline::store(
-                        door.member_by_session(claims.session_id, claims.account_id),
-                    )
-                    .await?;
-                    state.check_db_epoch_ok(&claims).await?;
-                    Ok(Self(member))
-                }
-            };
+        if let Some((_, member, _)) = authenticate_ht1(parts, state, door, token).await? {
+            return Ok(Self(member));
         }
         Ok(Self(deadline::store(door.member(token)).await?))
     }
@@ -157,8 +186,47 @@ impl FromRequestParts<Shared> for Watching {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &Shared) -> ApiResult<Self> {
-        let Caller(member) = Caller::from_request_parts(parts, state).await?;
-        let scope = deadline::store(door(state)?.scope(&member)).await?;
+        let door = door(state)?;
+        let token = bearer(&parts.headers).ok_or(DoorError::Unauthorized)?;
+        if let Some((claims, member, verified_locally)) =
+            authenticate_ht1(parts, state, door, token).await?
+        {
+            if verified_locally {
+                let profile_id = claims.profile_id.or_else(|| {
+                    state.cached_session_profile(
+                        claims.session_id,
+                        claims.account_id,
+                        claims.permission_epoch,
+                    )
+                });
+                if let Some(pid) = profile_id
+                    && let Some(cached) = state.cached_profile_scope(
+                        claims.account_id,
+                        pid,
+                        claims.session_id,
+                        claims.permission_epoch,
+                    )
+                {
+                    return Ok(Self {
+                        member: cached.member,
+                        scope: cached.scope,
+                    });
+                }
+                let scope = deadline::store(door.scope(&member)).await?;
+                state.store_profile_scope(
+                    claims.session_id,
+                    claims.account_id,
+                    claims.permission_epoch,
+                    member.clone(),
+                    scope.clone(),
+                );
+                return Ok(Self { member, scope });
+            }
+            let scope = deadline::store(door.scope(&member)).await?;
+            return Ok(Self { member, scope });
+        }
+        let member = deadline::store(door.member(token)).await?;
+        let scope = deadline::store(door.scope(&member)).await?;
         Ok(Self { member, scope })
     }
 }
