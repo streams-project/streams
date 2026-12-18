@@ -15,7 +15,6 @@ use contract::core_msg::HttpMethod;
 use contract::notification::{NoticeItem, NoticeKind, Notifications};
 use contract::screen::ImageRole;
 use leptos::prelude::*;
-use serde_json::json;
 
 use super::words::{filled, in_digits};
 use super::{image, label_text, maybe_text, title_address};
@@ -141,7 +140,8 @@ pub fn Notices() -> impl IntoView {
 
     let open = move |item: &NoticeItem| {
         if item.unread {
-            let body = json!({ "up_to": item.id }).to_string();
+            let up_to = serde_json::to_string(&item.id).unwrap_or_else(|_| String::from("\"\""));
+            let body = format!(r#"{{"up_to":{up_to}}}"#);
             host::ask(
                 HttpMethod::Post,
                 "/v1/notifications/read",

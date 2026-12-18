@@ -77,6 +77,7 @@ impl WidthClass {
     /// class and the form are read off one pair of breakpoints rather than two that can drift. They
     /// did drift: this crate held 600 and 1024 against the phone's 600 and 840, and a window of
     /// exactly 600 was a phone here and medium there.
+    #[cfg(test)]
     #[must_use]
     pub const fn form(self) -> &'static str {
         match self {

@@ -8,7 +8,6 @@ use contract::core_msg::{Action, HttpMethod, PlayState, PlayView, SessionState};
 use contract::play::{TimeWindow, WindowKind};
 use leptos::html::Div;
 use leptos::prelude::*;
-use serde_json::json;
 
 use super::words::{fill, in_digits};
 use super::{label_text, maybe_text, watch_address};
@@ -250,12 +249,12 @@ impl CaptionStyle {
     }
 
     fn to_setting_json(self) -> String {
-        json!({
-            "size": self.size.wire(),
-            "color": self.color.wire(),
-            "background": self.background.wire(),
-        })
-        .to_string()
+        format!(
+            r#"{{"size":"{}","color":"{}","background":"{}"}}"#,
+            self.size.wire(),
+            self.color.wire(),
+            self.background.wire()
+        )
     }
 }
 

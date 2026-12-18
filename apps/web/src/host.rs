@@ -3,16 +3,16 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
+use contract::client::{CoreMode, DeviceClass, Form};
 use contract::core_msg::{
-    Action, CoreConfig, CoreIn, CoreOut, Effect, EffectBody, Event, EventBody, HttpMethod,
-    SessionState, SessionView, View,
+    Action, CoreConfig, CoreConfigTag, CoreIn, CoreOut, Effect, EffectBody, Event, EventBody,
+    HttpMethod, SessionState, SessionView, View,
 };
 use contract::screen::ScreenName;
-use contract::version::WIRE_VERSION;
+use contract::version::WireDate;
 use core_rules::{Core, Step};
 use js_sys::{Date, Math};
 use leptos::prelude::*;
-use serde_json::json;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::Closure;
 use wasm_bindgen_futures::spawn_local;
@@ -71,6 +71,15 @@ fn seed() -> String {
 
 /// The form this browser draws in. The contract says a browser on a phone is class web, form
 /// phone, and the core's idle limit before the profile gate asks again keys on the form.
+fn form_enum(width_px: f64) -> Form {
+    match crate::surfaces::sizes::WidthClass::of(width_px) {
+        crate::surfaces::sizes::WidthClass::Compact => Form::Phone,
+        crate::surfaces::sizes::WidthClass::Medium => Form::Tablet,
+        crate::surfaces::sizes::WidthClass::Expanded => Form::Desktop,
+    }
+}
+
+#[cfg(test)]
 fn form_of(width_px: f64) -> &'static str {
     crate::surfaces::sizes::WidthClass::of(width_px).form()
 }
@@ -91,13 +100,18 @@ fn sync_path(shared: Shared) {
 
 /// Open the core once and start it at the address the page was opened on.
 pub fn start(shared: Shared) {
-    let config: CoreConfig = serde_json::from_value(json!({
-        "contract": WIRE_VERSION, "type": "core_config", "class": "web",
-        "form": form_of(viewport_width()),
-        "mode": "local", "app": "web", "version": env!("CARGO_PKG_VERSION"), "os": "browser",
-        "seed": seed(),
-    }))
-    .expect("the config is well formed");
+    let config = CoreConfig {
+        contract: WireDate::current(),
+        tag: CoreConfigTag::CoreConfig,
+        class: DeviceClass::Web,
+        form: form_enum(viewport_width()),
+        mode: CoreMode::Local,
+        app: String::from("web"),
+        version: String::from(env!("CARGO_PKG_VERSION")),
+        os: String::from("browser"),
+        seed: seed(),
+        card: None,
+    };
     let machine = Core::open(config).expect("the seed is 32 hex digits");
     HOST.with_borrow_mut(|host| {
         *host = Some(Host {

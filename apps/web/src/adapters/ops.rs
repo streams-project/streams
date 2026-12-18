@@ -4,7 +4,6 @@
 use std::collections::BTreeMap;
 
 use contract::hello::ServiceState;
-use serde_json::Value;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::Closure;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
@@ -147,161 +146,449 @@ pub fn clear_token() {
     }
 }
 
-fn state_of(value: Option<&Value>) -> ServiceState {
-    value
-        .cloned()
-        .and_then(|v| serde_json::from_value::<ServiceState>(v).ok())
-        .unwrap_or(ServiceState::Unknown)
+struct JsonCursor<'a> {
+    bytes: &'a [u8],
+    pos: usize,
 }
 
-fn string_at(obj: &Value, key: &str) -> String {
-    obj.get(key)
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_owned()
+impl<'a> JsonCursor<'a> {
+    fn new(text: &'a str) -> Self {
+        Self {
+            bytes: text.as_bytes(),
+            pos: 0,
+        }
+    }
+
+    fn ws(&mut self) {
+        while matches!(self.bytes.get(self.pos), Some(b' ' | b'\n' | b'\r' | b'\t')) {
+            self.pos += 1;
+        }
+    }
+
+    fn peek(&mut self) -> Option<u8> {
+        self.ws();
+        self.bytes.get(self.pos).copied()
+    }
+
+    fn eat(&mut self, byte: u8) -> bool {
+        if self.peek() == Some(byte) {
+            self.pos += 1;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn string_slice(&mut self) -> Option<&'a str> {
+        if !self.eat(b'"') {
+            return None;
+        }
+        let start = self.pos;
+        let mut escaped = false;
+        while let Some(&b) = self.bytes.get(self.pos) {
+            self.pos += 1;
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == b'"' {
+                return std::str::from_utf8(&self.bytes[start - 1..self.pos]).ok();
+            }
+        }
+        None
+    }
+
+    fn string(&mut self) -> Option<String> {
+        let raw = self.string_slice()?;
+        if !raw.contains('\\') {
+            return Some(raw[1..raw.len() - 1].to_owned());
+        }
+        serde_json::from_str::<String>(raw).ok()
+    }
+
+    fn opt_string(&mut self) -> Option<Option<String>> {
+        if self.eat_null() {
+            Some(None)
+        } else {
+            self.string().map(Some)
+        }
+    }
+
+    fn eat_null(&mut self) -> bool {
+        self.ws();
+        if self.bytes[self.pos..].starts_with(b"null") {
+            self.pos += 4;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn bool_val(&mut self) -> Option<bool> {
+        self.ws();
+        if self.bytes[self.pos..].starts_with(b"true") {
+            self.pos += 4;
+            Some(true)
+        } else if self.bytes[self.pos..].starts_with(b"false") {
+            self.pos += 5;
+            Some(false)
+        } else {
+            None
+        }
+    }
+
+    fn token(&mut self) -> Option<&'a str> {
+        self.ws();
+        let start = self.pos;
+        while let Some(&b) = self.bytes.get(self.pos) {
+            if matches!(b, b',' | b'}' | b']' | b' ' | b'\n' | b'\r' | b'\t') {
+                break;
+            }
+            self.pos += 1;
+        }
+        (self.pos > start)
+            .then(|| std::str::from_utf8(&self.bytes[start..self.pos]).ok())
+            .flatten()
+    }
+
+    fn u64_val(&mut self) -> Option<u64> {
+        self.token()?.parse().ok()
+    }
+
+    fn opt_u64(&mut self) -> Option<Option<u64>> {
+        if self.eat_null() {
+            Some(None)
+        } else {
+            self.u64_val().map(Some)
+        }
+    }
+
+    fn i64_val(&mut self) -> Option<i64> {
+        self.token()?.parse().ok()
+    }
+
+    fn opt_i64(&mut self) -> Option<Option<i64>> {
+        if self.eat_null() {
+            Some(None)
+        } else {
+            self.i64_val().map(Some)
+        }
+    }
+
+    fn service_state(&mut self) -> Option<ServiceState> {
+        let raw = self.string_slice()?;
+        Some(serde_json::from_str::<ServiceState>(raw).unwrap_or(ServiceState::Unknown))
+    }
+
+    fn skip(&mut self) -> Option<()> {
+        match self.peek()? {
+            b'"' => {
+                self.string_slice()?;
+            }
+            b'{' => {
+                self.object(|cur, _| cur.skip())?;
+            }
+            b'[' => {
+                self.array(|cur| cur.skip())?;
+            }
+            _ => {
+                self.token()?;
+            }
+        }
+        Some(())
+    }
+
+    fn object(&mut self, mut on_field: impl FnMut(&mut Self, &str) -> Option<()>) -> Option<()> {
+        if !self.eat(b'{') {
+            return None;
+        }
+        if self.eat(b'}') {
+            return Some(());
+        }
+        loop {
+            let key = self.string()?;
+            if !self.eat(b':') {
+                return None;
+            }
+            on_field(self, &key)?;
+            if self.eat(b',') {
+                continue;
+            }
+            if self.eat(b'}') {
+                return Some(());
+            }
+            return None;
+        }
+    }
+
+    fn array(&mut self, mut on_item: impl FnMut(&mut Self) -> Option<()>) -> Option<()> {
+        if !self.eat(b'[') {
+            return None;
+        }
+        if self.eat(b']') {
+            return Some(());
+        }
+        loop {
+            on_item(self)?;
+            if self.eat(b',') {
+                continue;
+            }
+            if self.eat(b']') {
+                return Some(());
+            }
+            return None;
+        }
+    }
 }
 
-fn opt_string_at(obj: &Value, key: &str) -> Option<String> {
-    obj.get(key).and_then(Value::as_str).map(str::to_owned)
+fn parse_build(cur: &mut JsonCursor<'_>) -> Option<BuildState> {
+    let mut out = BuildState {
+        id: String::new(),
+        wire_min: String::new(),
+        wire_max: String::new(),
+    };
+    cur.object(|c, k| {
+        match k {
+            "id" => out.id = c.string()?,
+            "wire_min" => out.wire_min = c.string()?,
+            "wire_max" => out.wire_max = c.string()?,
+            _ => c.skip()?,
+        }
+        Some(())
+    })?;
+    Some(out)
 }
 
-fn u64_at(obj: &Value, key: &str) -> u64 {
-    obj.get(key).and_then(Value::as_u64).unwrap_or(0)
+fn parse_schema(cur: &mut JsonCursor<'_>) -> Option<SchemaState> {
+    let mut out = SchemaState {
+        manifest_schema_expected: 0,
+        manifest_schema_loaded: None,
+        key_scheme_expected: String::new(),
+        key_scheme_loaded: None,
+        database_configured: false,
+        database_connected: false,
+        play_log_active: false,
+        accounts_required: false,
+        visitor_tier: None,
+    };
+    cur.object(|c, k| {
+        match k {
+            "manifest_schema_expected" => out.manifest_schema_expected = c.u64_val().unwrap_or(0),
+            "manifest_schema_loaded" => out.manifest_schema_loaded = c.opt_u64()?,
+            "key_scheme_expected" => out.key_scheme_expected = c.string()?,
+            "key_scheme_loaded" => out.key_scheme_loaded = c.opt_string()?,
+            "database_configured" => out.database_configured = c.bool_val().unwrap_or(false),
+            "database_connected" => out.database_connected = c.bool_val().unwrap_or(false),
+            "play_log_active" => out.play_log_active = c.bool_val().unwrap_or(false),
+            "accounts_required" => out.accounts_required = c.bool_val().unwrap_or(false),
+            "visitor_tier" => out.visitor_tier = c.opt_string()?,
+            _ => c.skip()?,
+        }
+        Some(())
+    })?;
+    Some(out)
 }
 
-fn i64_at(obj: &Value, key: &str) -> i64 {
-    obj.get(key).and_then(Value::as_i64).unwrap_or(0)
+fn parse_catalogue(cur: &mut JsonCursor<'_>) -> Option<CatalogueState> {
+    let mut out = CatalogueState {
+        loaded: false,
+        data_hash: String::new(),
+        data_age_s: 0,
+        dataset_version: None,
+        as_of: None,
+        row_count: None,
+        index: ServiceState::Unknown,
+        index_loaded: false,
+        index_errors: 0,
+        dropped_files: Vec::new(),
+    };
+    cur.object(|c, k| {
+        match k {
+            "loaded" => out.loaded = c.bool_val().unwrap_or(false),
+            "data_hash" => out.data_hash = c.string()?,
+            "data_age_s" => out.data_age_s = c.u64_val().unwrap_or(0),
+            "dataset_version" => out.dataset_version = c.opt_string()?,
+            "as_of" => out.as_of = c.opt_string()?,
+            "row_count" => out.row_count = c.opt_u64()?,
+            "index" => out.index = c.service_state()?,
+            "index_loaded" => out.index_loaded = c.bool_val().unwrap_or(false),
+            "index_errors" => out.index_errors = c.u64_val().unwrap_or(0),
+            "dropped_files" => {
+                c.array(|item| {
+                    out.dropped_files.push(item.string()?);
+                    Some(())
+                })?;
+            }
+            _ => c.skip()?,
+        }
+        Some(())
+    })?;
+    Some(out)
 }
 
-fn bool_at(obj: &Value, key: &str) -> bool {
-    obj.get(key).and_then(Value::as_bool).unwrap_or(false)
+fn parse_finder(cur: &mut JsonCursor<'_>) -> Option<FinderState> {
+    let mut out = FinderState {
+        state: ServiceState::Unknown,
+        configured: false,
+        live_enabled: false,
+        configured_count: 0,
+        dark_or_degraded: 0,
+        down: 0,
+        finders: Vec::new(),
+    };
+    cur.object(|c, k| {
+        match k {
+            "state" => out.state = c.service_state()?,
+            "configured" => out.configured = c.bool_val().unwrap_or(false),
+            "live_enabled" => out.live_enabled = c.bool_val().unwrap_or(false),
+            "configured_count" => out.configured_count = c.u64_val().unwrap_or(0),
+            "dark_or_degraded" => out.dark_or_degraded = c.u64_val().unwrap_or(0),
+            "down" => out.down = c.u64_val().unwrap_or(0),
+            "finders" => {
+                c.array(|item| {
+                    let mut probe = FinderProbe {
+                        address: String::new(),
+                        state: ServiceState::Unknown,
+                        build: None,
+                        dark_or_resting: false,
+                    };
+                    item.object(|p, pk| {
+                        match pk {
+                            "address" => probe.address = p.string()?,
+                            "state" => probe.state = p.service_state()?,
+                            "build" => probe.build = p.opt_string()?,
+                            "dark_or_resting" => {
+                                probe.dark_or_resting = p.bool_val().unwrap_or(false)
+                            }
+                            _ => p.skip()?,
+                        }
+                        Some(())
+                    })?;
+                    out.finders.push(probe);
+                    Some(())
+                })?;
+            }
+            _ => c.skip()?,
+        }
+        Some(())
+    })?;
+    Some(out)
+}
+
+fn parse_reachability(cur: &mut JsonCursor<'_>) -> Option<ReachabilityState> {
+    let mut out = ReachabilityState {
+        available: false,
+        day: String::new(),
+        hosts: Vec::new(),
+    };
+    cur.object(|c, k| {
+        match k {
+            "available" => out.available = c.bool_val().unwrap_or(false),
+            "day" => out.day = c.string()?,
+            "hosts" => {
+                c.array(|item| {
+                    let mut host = ReachabilityHost {
+                        class: String::new(),
+                        host: String::new(),
+                        days: 0,
+                        tries: 0,
+                        starts: 0,
+                        first_frame_ms_sum: 0,
+                        mean_start_ms: None,
+                        rebuffers: 0,
+                        ended_without_picture: 0,
+                        failures_total: 0,
+                        failures: BTreeMap::new(),
+                    };
+                    item.object(|h, hk| {
+                        match hk {
+                            "class" => host.class = h.string()?,
+                            "host" => host.host = h.string()?,
+                            "days" => host.days = h.u64_val().unwrap_or(0),
+                            "tries" => host.tries = h.i64_val().unwrap_or(0),
+                            "starts" => host.starts = h.i64_val().unwrap_or(0),
+                            "first_frame_ms_sum" => {
+                                host.first_frame_ms_sum = h.i64_val().unwrap_or(0)
+                            }
+                            "mean_start_ms" => host.mean_start_ms = h.opt_i64()?,
+                            "rebuffers" => host.rebuffers = h.i64_val().unwrap_or(0),
+                            "ended_without_picture" => {
+                                host.ended_without_picture = h.i64_val().unwrap_or(0)
+                            }
+                            "failures_total" => host.failures_total = h.i64_val().unwrap_or(0),
+                            "failures" => {
+                                h.object(|m, mk| {
+                                    if let Some(v) = m.i64_val() {
+                                        host.failures.insert(mk.to_owned(), v);
+                                    }
+                                    Some(())
+                                })?;
+                            }
+                            _ => h.skip()?,
+                        }
+                        Some(())
+                    })?;
+                    out.hosts.push(host);
+                    Some(())
+                })?;
+            }
+            _ => c.skip()?,
+        }
+        Some(())
+    })?;
+    Some(out)
 }
 
 fn parse_snapshot(text: &str) -> Option<HealthSnapshot> {
-    let root: Value = serde_json::from_str(text).ok()?;
-    let build_v = root.get("build")?;
-    let schema_v = root.get("schema")?;
-    let cat_v = root.get("catalogue")?;
-    let finder_v = root.get("finder")?;
-    let reach_v = root.get("reachability")?;
-
-    let dropped_files = cat_v
-        .get("dropped_files")
-        .and_then(Value::as_array)
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|item| item.as_str().map(str::to_owned))
-                .collect()
-        })
-        .unwrap_or_default();
-
-    let finders = finder_v
-        .get("finders")
-        .and_then(Value::as_array)
-        .map(|arr| {
-            arr.iter()
-                .map(|probe| FinderProbe {
-                    address: string_at(probe, "address"),
-                    state: state_of(probe.get("state")),
-                    build: opt_string_at(probe, "build"),
-                    dark_or_resting: bool_at(probe, "dark_or_resting"),
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-
-    let hosts = reach_v
-        .get("hosts")
-        .and_then(Value::as_array)
-        .map(|arr| {
-            arr.iter()
-                .map(|row| {
-                    let failures = row
-                        .get("failures")
-                        .and_then(Value::as_object)
-                        .map(|map| {
-                            map.iter()
-                                .filter_map(|(k, v)| v.as_i64().map(|count| (k.clone(), count)))
-                                .collect()
-                        })
-                        .unwrap_or_default();
-                    ReachabilityHost {
-                        class: string_at(row, "class"),
-                        host: string_at(row, "host"),
-                        days: u64_at(row, "days"),
-                        tries: i64_at(row, "tries"),
-                        starts: i64_at(row, "starts"),
-                        first_frame_ms_sum: i64_at(row, "first_frame_ms_sum"),
-                        mean_start_ms: row.get("mean_start_ms").and_then(Value::as_i64),
-                        rebuffers: i64_at(row, "rebuffers"),
-                        ended_without_picture: i64_at(row, "ended_without_picture"),
-                        failures_total: i64_at(row, "failures_total"),
-                        failures,
-                    }
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-
-    let features_off = root
-        .get("features_off")
-        .and_then(Value::as_array)
-        .map(|arr| {
-            arr.iter()
-                .map(|off| OffFeature {
-                    feature: string_at(off, "feature"),
-                    reason: string_at(off, "reason"),
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-
+    let mut cur = JsonCursor::new(text);
+    let mut status = ServiceState::Unknown;
+    let mut build = None;
+    let mut schema = None;
+    let mut catalogue = None;
+    let mut finder = None;
+    let mut reachability = None;
+    let mut features_off = Vec::new();
+    cur.object(|c, k| {
+        match k {
+            "status" => status = c.service_state()?,
+            "build" => build = Some(parse_build(c)?),
+            "schema" => schema = Some(parse_schema(c)?),
+            "catalogue" => catalogue = Some(parse_catalogue(c)?),
+            "finder" => finder = Some(parse_finder(c)?),
+            "reachability" => reachability = Some(parse_reachability(c)?),
+            "features_off" => {
+                c.array(|item| {
+                    let mut off = OffFeature {
+                        feature: String::new(),
+                        reason: String::new(),
+                    };
+                    item.object(|o, ok| {
+                        match ok {
+                            "feature" => off.feature = o.string()?,
+                            "reason" => off.reason = o.string()?,
+                            _ => o.skip()?,
+                        }
+                        Some(())
+                    })?;
+                    features_off.push(off);
+                    Some(())
+                })?;
+            }
+            _ => c.skip()?,
+        }
+        Some(())
+    })?;
+    cur.ws();
+    if cur.pos != cur.bytes.len() {
+        return None;
+    }
     Some(HealthSnapshot {
-        status: state_of(root.get("status")),
-        build: BuildState {
-            id: string_at(build_v, "id"),
-            wire_min: string_at(build_v, "wire_min"),
-            wire_max: string_at(build_v, "wire_max"),
-        },
-        schema: SchemaState {
-            manifest_schema_expected: u64_at(schema_v, "manifest_schema_expected"),
-            manifest_schema_loaded: schema_v
-                .get("manifest_schema_loaded")
-                .and_then(Value::as_u64),
-            key_scheme_expected: string_at(schema_v, "key_scheme_expected"),
-            key_scheme_loaded: opt_string_at(schema_v, "key_scheme_loaded"),
-            database_configured: bool_at(schema_v, "database_configured"),
-            database_connected: bool_at(schema_v, "database_connected"),
-            play_log_active: bool_at(schema_v, "play_log_active"),
-            accounts_required: bool_at(schema_v, "accounts_required"),
-            visitor_tier: opt_string_at(schema_v, "visitor_tier"),
-        },
-        catalogue: CatalogueState {
-            loaded: bool_at(cat_v, "loaded"),
-            data_hash: string_at(cat_v, "data_hash"),
-            data_age_s: u64_at(cat_v, "data_age_s"),
-            dataset_version: opt_string_at(cat_v, "dataset_version"),
-            as_of: opt_string_at(cat_v, "as_of"),
-            row_count: cat_v.get("row_count").and_then(Value::as_u64),
-            index: state_of(cat_v.get("index")),
-            index_loaded: bool_at(cat_v, "index_loaded"),
-            index_errors: u64_at(cat_v, "index_errors"),
-            dropped_files,
-        },
-        finder: FinderState {
-            state: state_of(finder_v.get("state")),
-            configured: bool_at(finder_v, "configured"),
-            live_enabled: bool_at(finder_v, "live_enabled"),
-            configured_count: u64_at(finder_v, "configured_count"),
-            dark_or_degraded: u64_at(finder_v, "dark_or_degraded"),
-            down: u64_at(finder_v, "down"),
-            finders,
-        },
-        reachability: ReachabilityState {
-            available: bool_at(reach_v, "available"),
-            day: string_at(reach_v, "day"),
-            hosts,
-        },
+        status,
+        build: build?,
+        schema: schema?,
+        catalogue: catalogue?,
+        finder: finder?,
+        reachability: reachability?,
         features_off,
     })
 }

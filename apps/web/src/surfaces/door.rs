@@ -11,7 +11,6 @@ use contract::address;
 use contract::core_msg::{Action, HttpMethod};
 use contract::error::ErrorBody;
 use leptos::prelude::*;
-use serde_json::json;
 
 use super::{brand_name, label_text, maybe_text};
 use crate::host;
@@ -222,13 +221,18 @@ fn Join() -> impl IntoView {
         trouble.set(None);
         let (address, secret) = (email.get(), password.get());
         let (first, last) = name_parts(&name.get());
-        let body = json!({
-            "email": address, "password": secret, "first_name": first, "last_name": last,
-        });
+        let j = |s: &str| serde_json::to_string(s).unwrap_or_else(|_| String::from("\"\""));
+        let body = format!(
+            r#"{{"email":{},"password":{},"first_name":{},"last_name":{}}}"#,
+            j(&address),
+            j(&secret),
+            j(&first),
+            j(&last)
+        );
         host::ask(
             HttpMethod::Post,
             "/v1/auth/signup",
-            Some(body.to_string()),
+            Some(body),
             move |status, _| {
                 if (200..300).contains(&status) {
                     host::act(Action::SignIn {
@@ -316,7 +320,7 @@ pub fn Activate() -> impl IntoView {
         }
         sending.set(true);
         trouble.set(None);
-        let body = json!({ "user_code": user_code }).to_string();
+        let body = format!(r#"{{"user_code":"{user_code}"}}"#);
         host::ask(
             HttpMethod::Post,
             path,
