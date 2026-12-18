@@ -263,7 +263,14 @@ fn c64_c133_position_keeps_season_and_episode() {
         "duration_s": 1200
     }))
     .unwrap();
-    let Command::Position { episode, .. } = read else {
+    let Command::Position {
+        episode,
+        watch_session_id,
+        intent,
+        base_version,
+        ..
+    } = read
+    else {
         panic!("not a position");
     };
     assert_eq!(
@@ -273,6 +280,25 @@ fn c64_c133_position_keeps_season_and_episode() {
             episode: 3
         })
     );
+    assert_eq!(watch_session_id, None);
+    assert_eq!(intent, None);
+    assert_eq!(base_version, None);
+
+    let with_session: Command = serde_json::from_value(json!({
+        "command": "position",
+        "title": "tv:5",
+        "episode": {"season": 1, "episode": 3},
+        "position_s": 0,
+        "duration_s": 1200,
+        "watch_session_id": "ws-phone-1",
+        "intent": "restart",
+        "base_version": 4
+    }))
+    .unwrap();
+    let encoded = serde_json::to_value(&with_session).unwrap();
+    assert_eq!(encoded["watch_session_id"], "ws-phone-1");
+    assert_eq!(encoded["intent"], "restart");
+    assert_eq!(encoded["base_version"], 4);
 }
 
 #[test]

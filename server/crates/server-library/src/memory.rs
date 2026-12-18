@@ -12,17 +12,28 @@ use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
 
 use crate::apply::{progress_change, title_change};
 use crate::model::{
-    EpisodeProgress, FeedRow, HiddenTitle, NotificationReadState, TitleReminder, TitleState,
+    EpisodeProgress, EpisodeWatchSession, FeedRow, HiddenTitle, NotificationReadState,
+    TitleReminder, TitleState,
 };
 use crate::reads::SettingsView;
 use crate::store::{LibraryRead, LibraryStore, LibraryTx, Row};
 use crate::taste::Taste;
 
 type ProgressKey = (TitleKey, u32, u32);
+type WatchSessionKey = (TitleKey, u32, u32, String);
 
 fn progress_key(title: TitleKey, episode: Option<EpisodeRef>) -> ProgressKey {
     let (season, number) = episode.map_or((0, 0), |e| (e.season, e.episode));
     (title, season, number)
+}
+
+fn watch_session_key(
+    title: TitleKey,
+    episode: Option<EpisodeRef>,
+    watch_session_id: &str,
+) -> WatchSessionKey {
+    let (season, number) = episode.map_or((0, 0), |e| (e.season, e.episode));
+    (title, season, number, watch_session_id.to_owned())
 }
 
 /// Everything of one profile.
@@ -32,6 +43,7 @@ struct Profile {
     ops: HashMap<String, Outcome>,
     titles: BTreeMap<TitleKey, TitleState>,
     progress: BTreeMap<ProgressKey, EpisodeProgress>,
+    watch_sessions: BTreeMap<WatchSessionKey, EpisodeWatchSession>,
     hidden: BTreeMap<TitleKey, HiddenTitle>,
     reminders: BTreeMap<TitleKey, TitleReminder>,
     notification_reads: NotificationReadState,
@@ -122,6 +134,25 @@ impl LibraryTx for MemoryTx {
             .insert(progress_key(row.title, row.episode.clone()), row.clone());
         Ok(())
     }
+    async fn watch_session(
+        &mut self,
+        title: TitleKey,
+        episode: Option<EpisodeRef>,
+        watch_session_id: &str,
+    ) -> Row<Option<EpisodeWatchSession>> {
+        Ok(self
+            .work
+            .watch_sessions
+            .get(&watch_session_key(title, episode, watch_session_id))
+            .cloned())
+    }
+    async fn put_watch_session(&mut self, row: &EpisodeWatchSession) -> Row<()> {
+        self.work.watch_sessions.insert(
+            watch_session_key(row.title, row.episode.clone(), &row.watch_session_id),
+            row.clone(),
+        );
+        Ok(())
+    }
     async fn hidden(&mut self, title: TitleKey) -> Row<Option<HiddenTitle>> {
         Ok(self.work.hidden.get(&title).copied())
     }
@@ -135,6 +166,9 @@ impl LibraryTx for MemoryTx {
     }
     async fn clear_history(&mut self, at_ms: u64, seq: u64) -> Row<()> {
         self.work.progress.retain(|_, row| row.changed_ms > at_ms);
+        self.work
+            .watch_sessions
+            .retain(|_, row| row.changed_ms > at_ms);
         self.work.hidden.retain(|_, row| row.hidden_ms > at_ms);
         self.work.cleared = Some((at_ms, seq));
         Ok(())
@@ -265,6 +299,24 @@ impl LibraryRead for Arc<MemoryLibrary> {
     ) -> Row<Option<EpisodeProgress>> {
         Ok(self.with(profile, |p| {
             p.progress.get(&progress_key(title, episode)).cloned()
+        }))
+    }
+    async fn watch_sessions(
+        &self,
+        profile: ProfileId,
+        title: TitleKey,
+        episode: Option<EpisodeRef>,
+    ) -> Row<Vec<EpisodeWatchSession>> {
+        let (season, number) = episode.map_or((0, 0), |e| (e.season, e.episode));
+        Ok(self.with(profile, |p| {
+            let mut rows: Vec<EpisodeWatchSession> = p
+                .watch_sessions
+                .iter()
+                .filter(|((t, s, e, _), _)| *t == title && *s == season && *e == number)
+                .map(|(_, row)| row.clone())
+                .collect();
+            rows.sort_by_key(|row| std::cmp::Reverse(row.changed_ms));
+            rows
         }))
     }
     async fn taste_of(&self, profile: ProfileId) -> Row<Taste> {

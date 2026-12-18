@@ -31,6 +31,15 @@
       ],
       "type": "string"
     },
+    "PositionIntent": {
+      "description": "Why a playback position command was emitted.",
+      "enum": [
+        "progress",
+        "seek",
+        "restart"
+      ],
+      "type": "string"
+    },
     "Rating": {
       "description": "Rating words on the wire. Screens use the words like, love and dislike.",
       "enum": [
@@ -137,6 +146,11 @@
     {
       "description": "Save a position, in whole seconds.",
       "properties": {
+        "base_version": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
         "command": {
           "const": "position",
           "type": "string"
@@ -149,6 +163,9 @@
         "episode": {
           "$ref": "#/$defs/EpisodeRef"
         },
+        "intent": {
+          "$ref": "#/$defs/PositionIntent"
+        },
         "position_s": {
           "maximum": 4294967295,
           "minimum": 0,
@@ -156,6 +173,9 @@
         },
         "title": {
           "$ref": "#/$defs/TitleKey"
+        },
+        "watch_session_id": {
+          "type": "string"
         }
       },
       "required": [

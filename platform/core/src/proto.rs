@@ -44,7 +44,7 @@ use contract_proto::prost::Message as _;
 
 use contract::account::{Profile, ProfileList};
 use contract::client::DeviceClass;
-use contract::command::{Command, FeedbackEvent, SettingKey};
+use contract::command::{Command, FeedbackEvent, PositionIntent, SettingKey};
 use contract::core_msg::{
     Action, BodyTarget, CoreIn, CoreInTag, CoreOut, DeviceSignInState, DeviceSignInView, Effect,
     EffectBody, EndReason, Event, EventBody, GateView, HttpClass, HttpMethod, LogLevel,
@@ -203,6 +203,14 @@ words_in!(
     Cancelled
 );
 words_in!(rating_in, Rating, Rating, Down, Up, Love);
+words_in!(
+    position_intent_in,
+    PositionIntent,
+    PositionIntent,
+    Progress,
+    Seek,
+    Restart
+);
 words_in!(
     setting_in,
     SettingKey,
@@ -468,6 +476,9 @@ fn command_in(wire: p::Command) -> Result<Command, BadMessage> {
             episode: it.episode.map(|e| episode_in(Some(e))).transpose()?,
             position_s: need(it.position_s)?,
             duration_s: need(it.duration_s)?,
+            watch_session_id: it.watch_session_id,
+            intent: it.intent.map(|v| position_intent_in(Some(v))).transpose()?,
+            base_version: it.base_version,
         },
         Some(C::Setting(it)) => Command::Setting {
             key: setting_in(it.key)?,
@@ -745,6 +756,8 @@ fn play_out(play: PlayView) -> Result<p::PlayView, BadMessage> {
         still_asking: play.still_asking,
         #[cfg(not(target_arch = "wasm32"))]
         download_play_id: play.download_play_id,
+        #[cfg(target_arch = "wasm32")]
+        download_play_id: None,
     })
 }
 

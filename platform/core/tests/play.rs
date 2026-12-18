@@ -805,3 +805,82 @@ fn expired_initial_and_late_sources_wait_for_an_available_alternative() {
     );
     assert_eq!(player_ops(&out), [open(1, 0, SECOND)]);
 }
+
+#[test]
+fn parity_player_mints_watch_session_id_and_marks_restart_on_seek_zero() {
+    let mut core = watching();
+    let out = step(
+        &mut core,
+        6,
+        &action(
+            "a1",
+            json!({"action": "play", "title": "tv:12", "episode": {"season": 1, "episode": 1}}),
+        ),
+    );
+    let play = effect_id(&out, "/v1/play");
+    let answer = json!({
+        "play_id": "p-parity-1",
+        "attempts": [attempt("one", FIRST, "g1")],
+        "start_at_ms": 0,
+        "dropped": 0,
+        "more": false,
+    });
+    step(
+        &mut core,
+        7,
+        &json!([{"id": play, "type": "http_done", "status": 200, "body": answer.to_string()}]),
+    );
+    step(&mut core, 8, &driver(1, &json!({"kind": "first_frame"})));
+    // Advance to 31s -> heartbeat saves with initial watch_session_id and intent: "progress".
+    step(&mut core, 9, &driver(1, &position(31_000, 1_920)));
+    let hb = step(&mut core, 30_009, &json!([]));
+    let hb_cmd: Value = hb["effects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["path"] == "/v1/commands")
+        .map(|e| serde_json::from_str::<Value>(e["body"].as_str().unwrap()).unwrap())
+        .expect("heartbeat command batch");
+    let op1 = &hb_cmd["ops"][0];
+    let ws1 = op1["watch_session_id"].as_str().unwrap().to_owned();
+    assert!(!ws1.is_empty() && ws1.len() <= 64);
+    assert_eq!(op1["intent"], "progress");
+
+    // In-session seek to 120s -> intent: "seek" under the same watch_session_id.
+    let seek_out = step(
+        &mut core,
+        31_000,
+        &action("a2", json!({"action": "seek", "to_ms": 120_000})),
+    );
+    let seek_cmd: Value = seek_out["effects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["path"] == "/v1/commands")
+        .map(|e| serde_json::from_str::<Value>(e["body"].as_str().unwrap()).unwrap())
+        .expect("seek command batch");
+    assert_eq!(seek_cmd["ops"][0]["watch_session_id"], ws1);
+    assert_eq!(seek_cmd["ops"][0]["intent"], "seek");
+
+    // Restart ("Start Over": Seek to 0) -> mints a new watch_session_id and intent: "restart".
+    let restart_out = step(
+        &mut core,
+        32_000,
+        &action("a3", json!({"action": "seek", "to_ms": 0})),
+    );
+    let restart_cmd: Value = restart_out["effects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["path"] == "/v1/commands")
+        .map(|e| serde_json::from_str::<Value>(e["body"].as_str().unwrap()).unwrap())
+        .expect("restart command batch");
+    let ws2 = restart_cmd["ops"][0]["watch_session_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_ne!(ws2, ws1);
+    assert!(!ws2.is_empty() && ws2.len() <= 64);
+    assert_eq!(restart_cmd["ops"][0]["position_s"], 0);
+    assert_eq!(restart_cmd["ops"][0]["intent"], "restart");
+}

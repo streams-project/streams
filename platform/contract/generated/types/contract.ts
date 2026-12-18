@@ -336,10 +336,13 @@ export type Command =
   | {
       /** Save a position, in whole seconds. */
       command: "position";
+      base_version?: number;
       duration_s: number;
       episode?: EpisodeRef;
+      intent?: PositionIntent;
       position_s: number;
       title: TitleKey;
+      watch_session_id?: string;
     }
   | {
       /** Change one profile setting. Booleans as true or false, style as JSON text. */
@@ -412,10 +415,13 @@ export type CommandOp =
       command: "position";
       age_ms?: number;
       op_id: string;
+      base_version?: number;
       duration_s: number;
       episode?: EpisodeRef;
+      intent?: PositionIntent;
       position_s: number;
       title: TitleKey;
+      watch_session_id?: string;
     }
   | {
       /** Change one profile setting. Booleans as true or false, style as JSON text. */
@@ -1349,6 +1355,9 @@ export interface PlayView {
   title: TitleKey;
   windows?: TimeWindow[];
 }
+
+/** Why a playback position command was emitted. */
+export type PositionIntent = "progress" | "seek" | "restart" | (string & {});
 
 /** One profile. */
 export interface Profile {

@@ -31,6 +31,9 @@ fn position(op: u32, id: u32, episode: Option<EpisodeRef>, seconds: u32) -> Comm
             episode,
             position_s: seconds,
             duration_s: 6_000,
+            watch_session_id: None,
+            intent: None,
+            base_version: None,
         },
     }
 }
@@ -443,4 +446,66 @@ fn c2_h20_a_position_that_went_out_between_plan_and_admit_keeps_its_place_and_it
     assert_eq!(admitted.replaced, None, "it was not taken out of the queue");
     assert_eq!(queue.len(), 2);
     assert_eq!(queue.bytes(), older.bytes + admitted.kept.bytes);
+}
+
+#[test]
+fn parity_fixture_queue_coalesces_by_session_preserving_restart_and_base_version() {
+    use contract::command::PositionIntent;
+    let raw =
+        include_str!("../../contract/fixtures/2026-11-05/parity/progress_sync_and_resume.json");
+    let doc: serde_json::Value = serde_json::from_str(raw).unwrap();
+    for case in doc["queue_cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let scope = case["scope"].as_str().unwrap();
+        let boot1 = case["boot_initial"].as_str().unwrap();
+        let boot2 = case["boot_after_reboot"].as_str().unwrap();
+        let mut queue = Queue::default();
+        for item in case["ops"].as_array().unwrap() {
+            let op_id = item["op_id"].as_str().unwrap().to_owned();
+            let mono_ms = item["mono_ms"].as_u64().unwrap();
+            let command: Command = serde_json::from_value(item["command"].clone()).unwrap();
+            let op = CommandOp {
+                op_id,
+                age_ms: Some(0),
+                command,
+            };
+            let planned = queue
+                .plan(op, Some(scope.to_owned()), boot1, mono_ms)
+                .unwrap();
+            queue.admit(planned, Hold::Stored);
+        }
+        let batch = queue.batch(scope, boot2, 90_000).unwrap();
+        assert_eq!(
+            batch.ops.len(),
+            case["expect_batch_len"].as_u64().unwrap() as usize,
+            "{name}"
+        );
+        if let Some(expect) = case.get("expect_op") {
+            let op = &batch.ops[0];
+            assert_eq!(op.op_id, expect["op_id"].as_str().unwrap(), "{name}");
+            assert_eq!(op.age_ms, expect["age_ms_after_reboot"].as_u64(), "{name}");
+            let Command::Position {
+                position_s,
+                watch_session_id,
+                intent,
+                base_version,
+                ..
+            } = &op.command
+            else {
+                panic!("{name}: expected Position command");
+            };
+            assert_eq!(
+                *position_s,
+                expect["position_s"].as_u64().unwrap() as u32,
+                "{name}"
+            );
+            assert_eq!(
+                watch_session_id.as_deref(),
+                expect["watch_session_id"].as_str(),
+                "{name}"
+            );
+            assert_eq!(*intent, Some(PositionIntent::Restart), "{name}");
+            assert_eq!(*base_version, expect["base_version"].as_u64(), "{name}");
+        }
+    }
 }

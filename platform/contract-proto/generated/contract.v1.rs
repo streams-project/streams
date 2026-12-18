@@ -1333,6 +1333,39 @@ impl Outcome {
         }
     }
 }
+/// Why a playback position command was emitted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum PositionIntent {
+    Unspecified = 0,
+    Progress = 1,
+    Seek = 2,
+    Restart = 3,
+}
+impl PositionIntent {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "POSITION_INTENT_UNSPECIFIED",
+            Self::Progress => "POSITION_INTENT_PROGRESS",
+            Self::Seek => "POSITION_INTENT_SEEK",
+            Self::Restart => "POSITION_INTENT_RESTART",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "POSITION_INTENT_UNSPECIFIED" => Some(Self::Unspecified),
+            "POSITION_INTENT_PROGRESS" => Some(Self::Progress),
+            "POSITION_INTENT_SEEK" => Some(Self::Seek),
+            "POSITION_INTENT_RESTART" => Some(Self::Restart),
+            _ => None,
+        }
+    }
+}
 /// Signals a viewer gives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
@@ -2619,7 +2652,7 @@ pub mod command {
     #[derive(Clone, Copy, PartialEq, ::prost::Message)]
     pub struct ClearHistory {}
     /// Save a position, in whole seconds.
-    #[derive(Clone, Copy, PartialEq, ::prost::Message)]
+    #[derive(Clone, PartialEq, ::prost::Message)]
     pub struct Position {
         #[prost(message, optional, tag = "1")]
         pub title: ::core::option::Option<super::TitleKey>,
@@ -2629,6 +2662,12 @@ pub mod command {
         pub position_s: ::core::option::Option<u32>,
         #[prost(uint32, optional, tag = "4")]
         pub duration_s: ::core::option::Option<u32>,
+        #[prost(string, optional, tag = "5")]
+        pub watch_session_id: ::core::option::Option<::prost::alloc::string::String>,
+        #[prost(enumeration = "super::PositionIntent", optional, tag = "6")]
+        pub intent: ::core::option::Option<i32>,
+        #[prost(uint64, optional, tag = "7")]
+        pub base_version: ::core::option::Option<u64>,
     }
     /// Change one profile setting. Booleans as true or false, style as JSON text.
     #[derive(Clone, PartialEq, ::prost::Message)]

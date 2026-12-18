@@ -1,0 +1,590 @@
+{
+  "version": "2026-11-05",
+  "constants": {
+    "heartbeat_ms": 30000,
+    "worth_saving_ms": 5000,
+    "near_end_tail_s": 30,
+    "near_end_min_duration_s": 60,
+    "continue_min_s": 15,
+    "completed_percent": 95
+  },
+  "resume_cases": [
+    { "name": "near_end_video_over_60s", "position_s": 980, "duration_s": 1000, "expect_start_at_ms": 0, "expect_completed": true },
+    { "name": "mid_video_resumes_exact", "position_s": 300, "duration_s": 1000, "expect_start_at_ms": 300000, "expect_completed": false },
+    { "name": "short_video_at_60s_keeps_position", "position_s": 50, "duration_s": 60, "expect_start_at_ms": 50000, "expect_completed": false },
+    { "name": "completed_at_95_percent", "position_s": 950, "duration_s": 1000, "expect_start_at_ms": 0, "expect_completed": true },
+    { "name": "incomplete_below_95_percent", "position_s": 949, "duration_s": 1000, "expect_start_at_ms": 949000, "expect_completed": false }
+  ],
+  "queue_cases": [
+    {
+      "name": "restart_plus_progress_same_session_coalesces_preserving_restart_and_base_version_across_reboot",
+      "scope": "u1/p1",
+      "boot_initial": "boot-1",
+      "boot_after_reboot": "boot-2",
+      "ops": [
+        {
+          "op_id": "q-1",
+          "mono_ms": 1000,
+          "command": {
+            "command": "position",
+            "title": "tv:7",
+            "episode": { "season": 1, "episode": 1 },
+            "position_s": 0,
+            "duration_s": 1800,
+            "watch_session_id": "ws-phone-2",
+            "intent": "restart",
+            "base_version": 3
+          }
+        },
+        {
+          "op_id": "q-2",
+          "mono_ms": 31000,
+          "command": {
+            "command": "position",
+            "title": "tv:7",
+            "episode": { "season": 1, "episode": 1 },
+            "position_s": 180,
+            "duration_s": 1800,
+            "watch_session_id": "ws-phone-2",
+            "intent": "progress",
+            "base_version": 3
+          }
+        }
+      ],
+      "expect_batch_len": 1,
+      "expect_op": {
+        "op_id": "q-2",
+        "age_ms_after_reboot": null,
+        "position_s": 180,
+        "watch_session_id": "ws-phone-2",
+        "intent": "restart",
+        "base_version": 3
+      }
+    },
+    {
+      "name": "prior_session_final_point_kept_alongside_new_restart_session",
+      "scope": "u1/p1",
+      "boot_initial": "boot-1",
+      "boot_after_reboot": "boot-1",
+      "ops": [
+        {
+          "op_id": "q-10",
+          "mono_ms": 1000,
+          "command": {
+            "command": "position",
+            "title": "tv:7",
+            "episode": { "season": 1, "episode": 1 },
+            "position_s": 900,
+            "duration_s": 1800,
+            "watch_session_id": "ws-tv-1",
+            "intent": "progress",
+            "base_version": 0
+          }
+        },
+        {
+          "op_id": "q-11",
+          "mono_ms": 2000,
+          "command": {
+            "command": "position",
+            "title": "tv:7",
+            "episode": { "season": 1, "episode": 1 },
+            "position_s": 0,
+            "duration_s": 1800,
+            "watch_session_id": "ws-phone-2",
+            "intent": "restart",
+            "base_version": 1
+          }
+        },
+        {
+          "op_id": "q-12",
+          "mono_ms": 32000,
+          "command": {
+            "command": "position",
+            "title": "tv:7",
+            "episode": { "season": 1, "episode": 1 },
+            "position_s": 180,
+            "duration_s": 1800,
+            "watch_session_id": "ws-phone-2",
+            "intent": "progress",
+            "base_version": 1
+          }
+        }
+      ],
+      "expect_batch_len": 2
+    }
+  ],
+  "server_cases": [
+    {
+      "name": "same_profile_handoff",
+      "steps": [
+        {
+          "op": "apply",
+          "profile": "main",
+          "op_id": "h-1",
+          "age_ms": 0,
+          "command": {
+            "command": "position",
+            "title": "tv:7",
+            "episode": { "season": 1, "episode": 1 },
+            "position_s": 300,
+            "duration_s": 1800,
+            "watch_session_id": "ws-a-1",
+            "intent": "progress",
+            "base_version": 0
+          },
+          "expect_outcome": "applied"
+        },
+        { "op": "advance_ms", "ms": 5000 },
+        {
+          "op": "apply",
+          "profile": "main",
+          "op_id": "h-2",
+          "age_ms": 0,
+          "command": {
+            "command": "position",
+            "title": "tv:7",
+            "episode": { "season": 1, "episode": 1 },
+            "position_s": 600,
+            "duration_s": 1800,
+            "watch_session_id": "ws-b-1",
+            "intent": "progress",
+            "base_version": 1
+          },
+          "expect_outcome": "applied"
+        },
+        {
+          "op": "start_at_ms",
+          "profile": "main",
+          "title": "tv:7",
+          "episode": { "season": 1, "episode": 1 },
+          "expect_ms": 600000
+        }
+      ]
+    },
+    {
+      "name": "late_update_dropped",
+      "steps": [
+        {
+          "op": "apply",
+          "profile": "main",
+          "op_id": "l-1",
+          "age_ms": 0,
+          "command": {
+            "command": "position",
+            "title": "movie:10",
+            "position_s": 700,
+            "duration_s": 1800,
+            "watch_session_id": "ws-b-1",
+            "intent": "progress",
+            "base_version": 0
+          },
+          "expect_outcome": "applied"
+        },
+        { "op": "advance_ms", "ms": 1000 },
+        {
+          "op": "apply",
+          "profile": "main",
+          "op_id": "l-2",
+          "age_ms": 60000,
+          "command": {
+            "command": "position",
+            "title": "movie:10",
+            "position_s": 200,
+            "duration_s": 1800,
+            "watch_session_id": "ws-a-1",
+            "intent": "progress",
+            "base_version": 0
+          },
+          "expect_outcome": "superseded"
+        },
+        {
+          "op": "assert_progress",
+          "profile": "main",
+          "title": "movie:10",
+          "expect": { "exists": true, "position_s": 700, "restart_epoch": 0, "active_session_id": "ws-b-1", "completed": false }
+        }
+      ]
+    },
+    {
+      "name": "post_reboot_stale_heartbeat_dropped",
+      "steps": [
+        {
+          "op": "apply",
+          "profile": "main",
+          "op_id": "r-1",
+          "age_ms": 0,
+          "command": {
+            "command": "position",
+            "title": "tv:11",
+            "episode": { "season": 1, "episode": 2 },
+            "position_s": 300,
+            "duration_s": 1800,
+            "watch_session_id": "ws-a-1",
+            "intent": "progress",
+            "base_version": 0
+          },
+          "expect_outcome": "applied"
+        },
+        { "op": "advance_ms", "ms": 5000 },
+        {
+          "op": "apply",
+          "profile": "main",
+          "op_id": "r-2",
+          "age_ms": 0,
+          "command": {
+            "command": "position",
+            "title": "tv:11",
+            "episode": { "season": 1, "episode": 2 },
+            "position_s": 900,
+            "duration_s": 1800,
+            "watch_session_id": "ws-b-1",
+            "intent": "progress",
+            "base_version": 1
+          },
+          "expect_outcome": "applied"
+        },
+        { "op": "advance_ms", "ms": 5000 },
+        {
+          "op": "apply",
+          "profile": "main",
+          "op_id": "r-3",
+          "age_ms": null,
+          "command": {
+            "command": "position",
+            "title": "tv:11",
+            "episode": { "season": 1, "episode": 2 },
+            "position_s": 320,
+            "duration_s": 1800,
+            "watch_session_id": "ws-a-1",
+            "intent": "progress",
+            "base_version": 1
+          },
+          "expect_outcome": "superseded"
+        },
+        {
+          "op": "assert_progress",
+          "profile": "main",
+          "title": "tv:11",
+          "episode": { "season": 1, "episode": 2 },
+          "expect": { "exists": true, "position_s": 900, "restart_epoch": 0, "active_session_id": "ws-b-1", "completed": false }
+        }
+      ]
+    },
+    {
+      "name": "offline_restart_authoritative_over_tv_and_preserves_tv_history",
+      "steps": [
+        {
+          "op": "apply",
+          "profile": "main",
+          "op_id": "tv-1",
+          "age_ms": 0,
+          "command": {
+            "command": "position",
+            "title": "tv:12",
+            "episode": { "season": 1, "episode": 1 },
+            "position_s": 1400,
+            "duration_s": 1800,
+            "watch_session_id": "ws-tv-1",
+            "intent": "progress",
+            "base_version": 0
+          },
+          "expect_outcome": "applied"
+        },
+        { "op": "advance_ms", "ms": 1000 },
+        {
+          "op": "apply",
+          "profile": "main",
+          "op_id": "phone-restart-1",
+          "age_ms": 2000,
+          "command": {
+            "command": "position",
+            "title": "tv:12",
+            "episode": { "season": 1, "episode": 1 },
+            "position_s": 180,
+            "duration_s": 1800,
+            "watch_session_id": "ws-phone-2",
+            "intent": "restart",
+            "base_version": 1
+          },
+          "expect_outcome": "applied"
+        },
+        { "op": "advance_ms", "ms": 1000 },
+        {
+          "op": "apply",
+          "profile": "main",
+          "op_id": "tv-delayed-2",
+          "age_ms": 0,
+          "command": {
+            "command": "position",
+            "title": "tv:12",
+            "episode": { "season": 1, "episode": 1 },
+            "position_s": 1450,
+            "duration_s": 1800,
+            "watch_session_id": "ws-tv-1",
+            "intent": "progress",
+            "base_version": 1
+          },
+          "expect_outcome": "superseded"
+        },
+        {
+          "op": "assert_progress",
+          "profile": "main",
+          "title": "tv:12",
+          "episode": { "season": 1, "episode": 1 },
+          "expect": { "exists": true, "position_s": 180, "restart_epoch": 1, "active_session_id": "ws-phone-2", "completed": false }
+        },
+        {
+          "op": "assert_sessions",
+          "profile": "main",
+          "title": "tv:12",
+          "episode": { "season": 1, "episode": 1 },
+          "expect_sessions": [
+            { "watch_session_id": "ws-phone-2", "position_s": 180 },
+            { "watch_session_id": "ws-tv-1", "position_s": 1450 }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "competing_offline_restarts_tie_break_spoiler_safe",
+      "steps": [
+        {
+          "op": "apply",
+          "profile": "main",
+          "op_id": "c-0",
+          "age_ms": 0,
+          "command": {
+            "command": "position",
+            "title": "tv:13",
+            "episode": { "season": 1, "episode": 1 },
+            "position_s": 1400,
+            "duration_s": 1800,
+            "watch_session_id": "ws-tv-1",
+            "intent": "progress",
+            "base_version": 0
+          },
+          "expect_outcome": "applied"
+        },
+        { "op": "advance_ms", "ms": 2000 },
+        {
+          "op": "apply",
+          "profile": "main",
+          "op_id": "c-phone",
+          "age_ms": null,
+          "command": {
+            "command": "position",
+            "title": "tv:13",
+            "episode": { "season": 1, "episode": 1 },
+            "position_s": 480,
+            "duration_s": 1800,
+            "watch_session_id": "ws-phone-2",
+            "intent": "restart",
+            "base_version": 1
+          },
+          "expect_outcome": "applied"
+        },
+        { "op": "advance_ms", "ms": 1000 },
+        {
+          "op": "apply",
+          "profile": "main",
+          "op_id": "c-tablet",
+          "age_ms": null,
+          "command": {
+            "command": "position",
+            "title": "tv:13",
+            "episode": { "season": 1, "episode": 1 },
+            "position_s": 120,
+            "duration_s": 1800,
+            "watch_session_id": "ws-tablet-3",
+            "intent": "restart",
+            "base_version": 1
+          },
+          "expect_outcome": "applied"
+        },
+        {
+          "op": "assert_progress",
+          "profile": "main",
+          "title": "tv:13",
+          "episode": { "season": 1, "episode": 1 },
+          "expect": { "exists": true, "position_s": 120, "restart_epoch": 2, "active_session_id": "ws-tablet-3", "completed": false }
+        }
+      ]
+    },
+    {
+      "name": "in_session_backward_seek_honored",
+      "steps": [
+        {
+          "op": "apply",
+          "profile": "main",
+          "op_id": "s-1",
+          "age_ms": 0,
+          "command": {
+            "command": "position",
+            "title": "movie:14",
+            "position_s": 600,
+            "duration_s": 1800,
+            "watch_session_id": "ws-a-1",
+            "intent": "progress",
+            "base_version": 0
+          },
+          "expect_outcome": "applied"
+        },
+        { "op": "advance_ms", "ms": 2000 },
+        {
+          "op": "apply",
+          "profile": "main",
+          "op_id": "s-2",
+          "age_ms": 0,
+          "command": {
+            "command": "position",
+            "title": "movie:14",
+            "position_s": 240,
+            "duration_s": 1800,
+            "watch_session_id": "ws-a-1",
+            "intent": "seek",
+            "base_version": 0
+          },
+          "expect_outcome": "applied"
+        },
+        {
+          "op": "assert_progress",
+          "profile": "main",
+          "title": "movie:14",
+          "expect": { "exists": true, "position_s": 240, "restart_epoch": 0, "active_session_id": "ws-a-1", "completed": false }
+        }
+      ]
+    },
+    {
+      "name": "legacy_client_compatibility",
+      "steps": [
+        {
+          "op": "apply",
+          "profile": "main",
+          "op_id": "leg-1",
+          "age_ms": 0,
+          "command": {
+            "command": "position",
+            "title": "movie:15",
+            "position_s": 400,
+            "duration_s": 1800
+          },
+          "expect_outcome": "applied"
+        },
+        { "op": "advance_ms", "ms": 1000 },
+        {
+          "op": "apply",
+          "profile": "main",
+          "op_id": "leg-2",
+          "age_ms": 5000,
+          "command": {
+            "command": "position",
+            "title": "movie:15",
+            "position_s": 100,
+            "duration_s": 1800
+          },
+          "expect_outcome": "superseded"
+        },
+        {
+          "op": "apply",
+          "profile": "main",
+          "op_id": "leg-3",
+          "age_ms": 0,
+          "command": {
+            "command": "position",
+            "title": "movie:15",
+            "position_s": 50,
+            "duration_s": 1800,
+            "watch_session_id": "ws-modern-1",
+            "intent": "restart",
+            "base_version": 1
+          },
+          "expect_outcome": "applied"
+        },
+        {
+          "op": "apply",
+          "profile": "main",
+          "op_id": "leg-4",
+          "age_ms": null,
+          "command": {
+            "command": "position",
+            "title": "movie:15",
+            "position_s": 450,
+            "duration_s": 1800
+          },
+          "expect_outcome": "superseded"
+        },
+        {
+          "op": "assert_progress",
+          "profile": "main",
+          "title": "movie:15",
+          "expect": { "exists": true, "position_s": 50, "restart_epoch": 1, "active_session_id": "ws-modern-1", "completed": false }
+        }
+      ]
+    },
+    {
+      "name": "near_end_resets_resume_to_zero",
+      "steps": [
+        {
+          "op": "apply",
+          "profile": "main",
+          "op_id": "ne-1",
+          "age_ms": 0,
+          "command": {
+            "command": "position",
+            "title": "tv:16",
+            "episode": { "season": 1, "episode": 4 },
+            "position_s": 980,
+            "duration_s": 1000,
+            "watch_session_id": "ws-1",
+            "intent": "progress",
+            "base_version": 0
+          },
+          "expect_outcome": "applied"
+        },
+        {
+          "op": "start_at_ms",
+          "profile": "main",
+          "title": "tv:16",
+          "episode": { "season": 1, "episode": 4 },
+          "expect_ms": 0
+        }
+      ]
+    },
+    {
+      "name": "profile_switch_isolation",
+      "steps": [
+        {
+          "op": "apply",
+          "profile": "main",
+          "op_id": "iso-1",
+          "age_ms": 0,
+          "command": {
+            "command": "position",
+            "title": "tv:17",
+            "episode": { "season": 1, "episode": 1 },
+            "position_s": 420,
+            "duration_s": 1800,
+            "watch_session_id": "ws-main-1",
+            "intent": "progress",
+            "base_version": 0
+          },
+          "expect_outcome": "applied"
+        },
+        {
+          "op": "assert_progress",
+          "profile": "kids",
+          "title": "tv:17",
+          "episode": { "season": 1, "episode": 1 },
+          "expect": { "exists": false }
+        },
+        {
+          "op": "start_at_ms",
+          "profile": "kids",
+          "title": "tv:17",
+          "episode": { "season": 1, "episode": 1 },
+          "expect_ms": 0
+        }
+      ]
+    }
+  ]
+}

@@ -255,6 +255,19 @@ pub const HELD: &[Held] = &[
         export: Export::Under("progress"),
         removal: Removal::Cascade,
     },
+    // ---- 0101_watch_sessions.sql
+    Held {
+        table: "episode_watch_sessions",
+        purpose: "per-session watch history preserved non-destructively across restarts per film or episode",
+        keyed_by: Keyed::Profile,
+        lives: Lives::WhileHeld,
+        consent: Asked::Working,
+        export: Export::NotYet(
+            "per-session viewing history kept beneath canonical progress; account export \
+             carries the canonical progress view today",
+        ),
+        removal: Removal::Cascade,
+    },
     Held {
         table: "hidden_titles",
         purpose: "titles hidden from a profile's rows",

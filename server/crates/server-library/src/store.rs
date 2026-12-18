@@ -8,7 +8,8 @@ use server_domain::ProfileId;
 use thiserror::Error;
 
 use crate::model::{
-    EpisodeProgress, FeedRow, HiddenTitle, NotificationReadState, TitleReminder, TitleState,
+    EpisodeProgress, EpisodeWatchSession, FeedRow, HiddenTitle, NotificationReadState,
+    TitleReminder, TitleState,
 };
 use crate::reads::SettingsView;
 use crate::taste::Taste;
@@ -49,6 +50,15 @@ pub trait LibraryTx: Send {
     ) -> Row<Option<EpisodeProgress>>;
     /// Write a position.
     async fn put_progress(&mut self, row: &EpisodeProgress) -> Row<()>;
+    /// Read one per-session watch history row.
+    async fn watch_session(
+        &mut self,
+        title: TitleKey,
+        episode: Option<EpisodeRef>,
+        watch_session_id: &str,
+    ) -> Row<Option<EpisodeWatchSession>>;
+    /// Write or update one per-session watch history row.
+    async fn put_watch_session(&mut self, row: &EpisodeWatchSession) -> Row<()>;
     /// The hidden fact of a title.
     async fn hidden(&mut self, title: TitleKey) -> Row<Option<HiddenTitle>>;
     /// Hide a title.
@@ -111,6 +121,13 @@ pub trait LibraryRead: Send + Sync {
         title: TitleKey,
         episode: Option<EpisodeRef>,
     ) -> Row<Option<EpisodeProgress>>;
+    /// All non-destructive per-session watch history rows for a title or episode.
+    async fn watch_sessions(
+        &self,
+        profile: ProfileId,
+        title: TitleKey,
+        episode: Option<EpisodeRef>,
+    ) -> Row<Vec<EpisodeWatchSession>>;
     /// Taste of a profile.
     async fn taste_of(&self, profile: ProfileId) -> Row<Taste>;
     /// Titles this profile started or finished, for removing from rows.

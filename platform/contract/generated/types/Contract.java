@@ -3143,16 +3143,30 @@ public final class Contract {
 
     /** Save a position, in whole seconds. */
     public static final class CommandPosition extends Command {
+        private final Long baseVersion;
         private final long durationS;
         private final EpisodeRef episode;
+        private final PositionIntent intent;
         private final long positionS;
         private final TitleKey title;
+        private final String watchSessionId;
 
-        public CommandPosition(long durationS, EpisodeRef episode, long positionS, TitleKey title) {
+        public CommandPosition(Long baseVersion, long durationS, EpisodeRef episode, PositionIntent intent, long positionS, TitleKey title, String watchSessionId) {
+            this.baseVersion = baseVersion;
             this.durationS = durationS;
             this.episode = episode;
+            this.intent = intent;
             this.positionS = positionS;
             this.title = title;
+            this.watchSessionId = watchSessionId;
+        }
+
+        public boolean hasBaseVersion() {
+            return baseVersion != null;
+        }
+
+        public long getBaseVersion() {
+            return baseVersion == null ? 0L : baseVersion;
         }
 
         public long getDurationS() {
@@ -3167,6 +3181,14 @@ public final class Contract {
             return episode == null ? null : episode;
         }
 
+        public boolean hasIntent() {
+            return intent != null;
+        }
+
+        public PositionIntent getIntent() {
+            return intent == null ? null : intent;
+        }
+
         public long getPositionS() {
             return positionS;
         }
@@ -3175,20 +3197,34 @@ public final class Contract {
             return title;
         }
 
+        public boolean hasWatchSessionId() {
+            return watchSessionId != null;
+        }
+
+        public String getWatchSessionId() {
+            return watchSessionId == null ? "" : watchSessionId;
+        }
+
         public static CommandPosition read(Object $json) {
             Map<String, Object> $fields = Json.object($json);
             if (!"position".equals(Json.asText(Json.need($fields, "command", "Command")))) {
                 throw new IllegalArgumentException("not a CommandPosition");
             }
-            Object $raw0 = Json.need($fields, "duration_s", "Command");
-            Object $raw1 = Json.at($fields, "episode");
-            Object $raw2 = Json.need($fields, "position_s", "Command");
-            Object $raw3 = Json.need($fields, "title", "Command");
+            Object $raw0 = Json.at($fields, "base_version");
+            Object $raw1 = Json.need($fields, "duration_s", "Command");
+            Object $raw2 = Json.at($fields, "episode");
+            Object $raw3 = Json.at($fields, "intent");
+            Object $raw4 = Json.need($fields, "position_s", "Command");
+            Object $raw5 = Json.need($fields, "title", "Command");
+            Object $raw6 = Json.at($fields, "watch_session_id");
             return new CommandPosition(
-                    Json.asLong($raw0),
-                    $raw1 == null ? null : EpisodeRef.read($raw1),
-                    Json.asLong($raw2),
-                    TitleKey.read($raw3));
+                    $raw0 == null ? null : Long.valueOf(Json.asLong($raw0)),
+                    Json.asLong($raw1),
+                    $raw2 == null ? null : EpisodeRef.read($raw2),
+                    $raw3 == null ? null : PositionIntent.read($raw3),
+                    Json.asLong($raw4),
+                    TitleKey.read($raw5),
+                    $raw6 == null ? null : Json.asText($raw6));
         }
 
         @Override
@@ -3197,16 +3233,28 @@ public final class Contract {
             int $count = 0;
             $count = Json.key($out, $count, "command");
             Json.text($out, "position");
+            if (baseVersion != null) {
+                $count = Json.key($out, $count, "base_version");
+                $out.append(baseVersion);
+            }
             $count = Json.key($out, $count, "duration_s");
             $out.append(durationS);
             if (episode != null) {
                 $count = Json.key($out, $count, "episode");
                 episode.write($out);
             }
+            if (intent != null) {
+                $count = Json.key($out, $count, "intent");
+                intent.write($out);
+            }
             $count = Json.key($out, $count, "position_s");
             $out.append(positionS);
             $count = Json.key($out, $count, "title");
             title.write($out);
+            if (watchSessionId != null) {
+                $count = Json.key($out, $count, "watch_session_id");
+                Json.text($out, watchSessionId);
+            }
             $out.append('}');
         }
     }
@@ -3808,18 +3856,24 @@ public final class Contract {
     public static final class CommandOpPosition extends CommandOp {
         private final Long ageMs;
         private final String opId;
+        private final Long baseVersion;
         private final long durationS;
         private final EpisodeRef episode;
+        private final PositionIntent intent;
         private final long positionS;
         private final TitleKey title;
+        private final String watchSessionId;
 
-        public CommandOpPosition(Long ageMs, String opId, long durationS, EpisodeRef episode, long positionS, TitleKey title) {
+        public CommandOpPosition(Long ageMs, String opId, Long baseVersion, long durationS, EpisodeRef episode, PositionIntent intent, long positionS, TitleKey title, String watchSessionId) {
             this.ageMs = ageMs;
             this.opId = opId;
+            this.baseVersion = baseVersion;
             this.durationS = durationS;
             this.episode = episode;
+            this.intent = intent;
             this.positionS = positionS;
             this.title = title;
+            this.watchSessionId = watchSessionId;
         }
 
         @Override
@@ -3837,6 +3891,14 @@ public final class Contract {
             return opId;
         }
 
+        public boolean hasBaseVersion() {
+            return baseVersion != null;
+        }
+
+        public long getBaseVersion() {
+            return baseVersion == null ? 0L : baseVersion;
+        }
+
         public long getDurationS() {
             return durationS;
         }
@@ -3849,12 +3911,28 @@ public final class Contract {
             return episode == null ? null : episode;
         }
 
+        public boolean hasIntent() {
+            return intent != null;
+        }
+
+        public PositionIntent getIntent() {
+            return intent == null ? null : intent;
+        }
+
         public long getPositionS() {
             return positionS;
         }
 
         public TitleKey getTitle() {
             return title;
+        }
+
+        public boolean hasWatchSessionId() {
+            return watchSessionId != null;
+        }
+
+        public String getWatchSessionId() {
+            return watchSessionId == null ? "" : watchSessionId;
         }
 
         public static CommandOpPosition read(Object $json) {
@@ -3864,17 +3942,23 @@ public final class Contract {
             }
             Object $raw0 = Json.at($fields, "age_ms");
             Object $raw1 = Json.need($fields, "op_id", "CommandOp");
-            Object $raw2 = Json.need($fields, "duration_s", "CommandOp");
-            Object $raw3 = Json.at($fields, "episode");
-            Object $raw4 = Json.need($fields, "position_s", "CommandOp");
-            Object $raw5 = Json.need($fields, "title", "CommandOp");
+            Object $raw2 = Json.at($fields, "base_version");
+            Object $raw3 = Json.need($fields, "duration_s", "CommandOp");
+            Object $raw4 = Json.at($fields, "episode");
+            Object $raw5 = Json.at($fields, "intent");
+            Object $raw6 = Json.need($fields, "position_s", "CommandOp");
+            Object $raw7 = Json.need($fields, "title", "CommandOp");
+            Object $raw8 = Json.at($fields, "watch_session_id");
             return new CommandOpPosition(
                     $raw0 == null ? null : Long.valueOf(Json.asLong($raw0)),
                     Json.asText($raw1),
-                    Json.asLong($raw2),
-                    $raw3 == null ? null : EpisodeRef.read($raw3),
-                    Json.asLong($raw4),
-                    TitleKey.read($raw5));
+                    $raw2 == null ? null : Long.valueOf(Json.asLong($raw2)),
+                    Json.asLong($raw3),
+                    $raw4 == null ? null : EpisodeRef.read($raw4),
+                    $raw5 == null ? null : PositionIntent.read($raw5),
+                    Json.asLong($raw6),
+                    TitleKey.read($raw7),
+                    $raw8 == null ? null : Json.asText($raw8));
         }
 
         @Override
@@ -3889,16 +3973,28 @@ public final class Contract {
             }
             $count = Json.key($out, $count, "op_id");
             Json.text($out, opId);
+            if (baseVersion != null) {
+                $count = Json.key($out, $count, "base_version");
+                $out.append(baseVersion);
+            }
             $count = Json.key($out, $count, "duration_s");
             $out.append(durationS);
             if (episode != null) {
                 $count = Json.key($out, $count, "episode");
                 episode.write($out);
             }
+            if (intent != null) {
+                $count = Json.key($out, $count, "intent");
+                intent.write($out);
+            }
             $count = Json.key($out, $count, "position_s");
             $out.append(positionS);
             $count = Json.key($out, $count, "title");
             title.write($out);
+            if (watchSessionId != null) {
+                $count = Json.key($out, $count, "watch_session_id");
+                Json.text($out, watchSessionId);
+            }
             $out.append('}');
         }
     }
@@ -12713,6 +12809,47 @@ public final class Contract {
                 $out.append(']');
             }
             $out.append('}');
+        }
+    }
+
+    /** Why a playback position command was emitted. */
+    public static final class PositionIntent implements Wire {
+        public static final PositionIntent PROGRESS = new PositionIntent("progress");
+        public static final PositionIntent SEEK = new PositionIntent("seek");
+        public static final PositionIntent RESTART = new PositionIntent("restart");
+
+        private final String value;
+
+        public PositionIntent(String value) {
+            this.value = value;
+        }
+
+        public String value() {
+            return value;
+        }
+
+        public static PositionIntent read(Object $json) {
+            return new PositionIntent(Json.asText($json));
+        }
+
+        @Override
+        public void write(StringBuilder $out) {
+            Json.text($out, value);
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof PositionIntent && (((PositionIntent) other).value).equals(value);
+        }
+
+        @Override
+        public int hashCode() {
+            return value.hashCode();
+        }
+
+        @Override
+        public String toString() {
+            return value;
         }
     }
 

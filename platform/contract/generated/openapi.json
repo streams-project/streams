@@ -1071,6 +1071,11 @@
           {
             "description": "Save a position, in whole seconds.",
             "properties": {
+              "base_version": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
               "command": {
                 "const": "position",
                 "type": "string"
@@ -1083,6 +1088,9 @@
               "episode": {
                 "$ref": "#/components/schemas/EpisodeRef"
               },
+              "intent": {
+                "$ref": "#/components/schemas/PositionIntent"
+              },
               "position_s": {
                 "maximum": 4294967295,
                 "minimum": 0,
@@ -1090,6 +1098,9 @@
               },
               "title": {
                 "$ref": "#/components/schemas/TitleKey"
+              },
+              "watch_session_id": {
+                "type": "string"
               }
             },
             "required": [
@@ -1289,6 +1300,11 @@
           {
             "description": "Save a position, in whole seconds.",
             "properties": {
+              "base_version": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
               "command": {
                 "const": "position",
                 "type": "string"
@@ -1301,6 +1317,9 @@
               "episode": {
                 "$ref": "#/components/schemas/EpisodeRef"
               },
+              "intent": {
+                "$ref": "#/components/schemas/PositionIntent"
+              },
               "position_s": {
                 "maximum": 4294967295,
                 "minimum": 0,
@@ -1308,6 +1327,9 @@
               },
               "title": {
                 "$ref": "#/components/schemas/TitleKey"
+              },
+              "watch_session_id": {
+                "type": "string"
               }
             },
             "required": [
@@ -4315,6 +4337,15 @@
           "title"
         ],
         "type": "object"
+      },
+      "PositionIntent": {
+        "description": "Why a playback position command was emitted.",
+        "enum": [
+          "progress",
+          "seek",
+          "restart"
+        ],
+        "type": "string"
       },
       "Profile": {
         "description": "One profile.",

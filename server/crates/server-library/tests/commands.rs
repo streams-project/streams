@@ -109,6 +109,9 @@ fn pos(title: TitleKey, episode: Option<EpisodeRef>, position_s: u32, duration_s
         episode,
         position_s,
         duration_s,
+        watch_session_id: None,
+        intent: None,
+        base_version: None,
     }
 }
 
@@ -749,4 +752,195 @@ async fn h22_an_unknown_command_is_rejected_and_the_rest_of_the_batch_runs() {
         .answers;
     assert_eq!(answers[0].outcome, Outcome::Rejected);
     assert_eq!(answers[1].outcome, Outcome::Applied);
+}
+
+#[tokio::test]
+async fn parity_fixture_progress_sync_and_resume_holds_across_server_and_clear_history() {
+    let raw = include_str!(
+        "../../../../platform/contract/fixtures/2026-11-05/parity/progress_sync_and_resume.json"
+    );
+    let doc: serde_json::Value = serde_json::from_str(raw).unwrap();
+
+    for case in doc["server_cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let clock = Arc::new(ManualClock::new(NOW));
+        let acc_store: Arc<dyn AccountStore> = Arc::new(MemoryStore::default());
+        let door = Door::new(acc_store, clock.clone(), DEFAULT_LIMITS);
+        let account = NewAccount {
+            id: AccountId::new(),
+            email: "parity@b.test".into(),
+            first_name: "Ada".into(),
+            last_name: "L".into(),
+        };
+        door.create_account(&account).await.unwrap();
+        let (_, tokens) = door
+            .open_session(account.id, "t", StepUpMethod::Password)
+            .await
+            .unwrap();
+        let member = door.member(&tokens.access).await.unwrap();
+        let profiles = door.profiles(&member).await.unwrap();
+        let main_id = profiles
+            .iter()
+            .find(|p| p.kind == server_domain::ProfileKind::Adult)
+            .unwrap()
+            .id;
+        let kids_id = profiles
+            .iter()
+            .find(|p| p.kind == server_domain::ProfileKind::Kids)
+            .unwrap()
+            .id;
+        door.enter_profile(&member, main_id, None).await.unwrap();
+        let member_main = door.member(&tokens.access).await.unwrap();
+        let main_scope = door.scope(&member_main).await.unwrap();
+
+        door.enter_profile(&member, kids_id, None).await.unwrap();
+        let member_kids = door.member(&tokens.access).await.unwrap();
+        let kids_scope = door.scope(&member_kids).await.unwrap();
+
+        let store: Arc<dyn LibraryStore> = Arc::new(Arc::new(MemoryLibrary::default()));
+        let library = Library::new(store.clone(), clock.clone());
+
+        let scope_for = |who: &str| match who {
+            "main" => &main_scope,
+            "kids" => &kids_scope,
+            other => panic!("{name}: unknown profile {other}"),
+        };
+
+        for step in case["steps"].as_array().unwrap() {
+            match step["op"].as_str().unwrap() {
+                "advance_ms" => {
+                    clock.advance_ms(step["ms"].as_u64().unwrap());
+                }
+                "apply" => {
+                    let scope = scope_for(step["profile"].as_str().unwrap());
+                    let op_id = step["op_id"].as_str().unwrap().to_owned();
+                    let age_ms = step["age_ms"].as_u64();
+                    let command: Command = serde_json::from_value(step["command"].clone()).unwrap();
+                    let want: Outcome =
+                        serde_json::from_value(step["expect_outcome"].clone()).unwrap();
+                    let got = library
+                        .apply(
+                            scope,
+                            &Facts,
+                            &CommandBatch {
+                                ops: vec![CommandOp {
+                                    op_id,
+                                    age_ms,
+                                    command,
+                                }],
+                            },
+                        )
+                        .await
+                        .unwrap()
+                        .answers[0]
+                        .outcome;
+                    assert_eq!(got, want, "{name}: step {step}");
+                }
+                "start_at_ms" => {
+                    let scope = scope_for(step["profile"].as_str().unwrap());
+                    let title: TitleKey = serde_json::from_value(step["title"].clone()).unwrap();
+                    let episode: Option<EpisodeRef> =
+                        serde_json::from_value(step["episode"].clone()).unwrap();
+                    let want = step["expect_ms"].as_u64().unwrap();
+                    let got = library
+                        .start_at_ms(scope.profile(), title, episode)
+                        .await
+                        .unwrap();
+                    assert_eq!(got, want, "{name}: start_at_ms");
+                }
+                "assert_progress" => {
+                    let scope = scope_for(step["profile"].as_str().unwrap());
+                    let title: TitleKey = serde_json::from_value(step["title"].clone()).unwrap();
+                    let episode: Option<EpisodeRef> =
+                        serde_json::from_value(step["episode"].clone()).unwrap();
+                    let row = store
+                        .position(scope.profile(), title, episode)
+                        .await
+                        .unwrap();
+                    let expect = &step["expect"];
+                    if expect["exists"].as_bool().unwrap() {
+                        let row = row.expect("progress row must exist");
+                        assert_eq!(
+                            row.position_s,
+                            expect["position_s"].as_u64().unwrap() as u32,
+                            "{name}: position_s"
+                        );
+                        assert_eq!(
+                            row.restart_epoch,
+                            expect["restart_epoch"].as_u64().unwrap(),
+                            "{name}: restart_epoch"
+                        );
+                        assert_eq!(
+                            row.active_session_id.as_deref(),
+                            expect["active_session_id"].as_str(),
+                            "{name}: active_session_id"
+                        );
+                        assert_eq!(
+                            row.completed,
+                            expect["completed"].as_bool().unwrap(),
+                            "{name}: completed"
+                        );
+                    } else {
+                        assert!(row.is_none(), "{name}: expected no progress row");
+                    }
+                }
+                "assert_sessions" => {
+                    let scope = scope_for(step["profile"].as_str().unwrap());
+                    let title: TitleKey = serde_json::from_value(step["title"].clone()).unwrap();
+                    let episode: Option<EpisodeRef> =
+                        serde_json::from_value(step["episode"].clone()).unwrap();
+                    let sessions = store
+                        .watch_sessions(scope.profile(), title, episode)
+                        .await
+                        .unwrap();
+                    let expected = step["expect_sessions"].as_array().unwrap();
+                    assert_eq!(sessions.len(), expected.len(), "{name}: sessions len");
+                    for want in expected {
+                        let id = want["watch_session_id"].as_str().unwrap();
+                        let pos = want["position_s"].as_u64().unwrap() as u32;
+                        let found = sessions
+                            .iter()
+                            .find(|s| s.watch_session_id == id)
+                            .unwrap_or_else(|| panic!("{name}: missing session {id}"));
+                        assert_eq!(found.position_s, pos, "{name}: session {id} position");
+                    }
+                }
+                other => panic!("{name}: unknown op {other}"),
+            }
+        }
+    }
+
+    // Also verify clear_history clears watch_sessions alongside episode_progress.
+    let w = world(false).await;
+    let t = series(99);
+    w.one(
+        None,
+        Command::Position {
+            title: t,
+            episode: ep(1, 1),
+            position_s: 300,
+            duration_s: 1200,
+            watch_session_id: Some("ws-clear-1".into()),
+            intent: None,
+            base_version: None,
+        },
+    )
+    .await;
+    assert_eq!(
+        w.store()
+            .watch_sessions(w.scope.profile(), t, ep(1, 1))
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    w.clock.advance_ms(100);
+    assert_eq!(w.one(None, Command::ClearHistory).await, Outcome::Applied);
+    assert!(
+        w.store()
+            .watch_sessions(w.scope.profile(), t, ep(1, 1))
+            .await
+            .unwrap()
+            .is_empty()
+    );
 }

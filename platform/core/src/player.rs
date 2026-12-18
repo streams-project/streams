@@ -5,7 +5,7 @@
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
-use contract::command::{Command, FeedbackEvent, SettingKey};
+use contract::command::{Command, FeedbackEvent, PositionIntent, SettingKey};
 use contract::core_msg::{PlayState, PlayView};
 use contract::driver::{DriverCommand, DriverEvent, ErrorClass, Track};
 use contract::play::{
@@ -212,6 +212,8 @@ struct Play {
     opened_mono: Option<u64>,
     /// True once the report for this play has gone, so leaving twice reports once.
     reported: bool,
+    watch_session_id: String,
+    intent: PositionIntent,
 }
 
 /// One play session at a time.
@@ -222,6 +224,7 @@ pub struct Player {
     /// Never goes back, so a late event from any earlier open is dropped.
     generation: u32,
     serial: u32,
+    session_seq: u32,
     /// True while a driver holds an open source, so close comes before open.
     open: bool,
 }
@@ -239,9 +242,15 @@ impl Player {
             play: None,
             generation: 0,
             serial: 0,
+            session_seq: 0,
             open: false,
             run: 0,
         }
+    }
+
+    fn next_session_id(&mut self, prefix: Option<&str>) -> String {
+        self.session_seq += 1;
+        format_session_id(prefix, self.session_seq)
     }
 
     /// The serial of the session in use.
@@ -308,6 +317,7 @@ impl Player {
     ) -> u32 {
         self.leave(tick);
         self.serial += 1;
+        let watch_session_id = self.next_session_id(None);
         self.play = Some(Play {
             serial: self.serial,
             title,
@@ -339,6 +349,8 @@ impl Player {
             moments: Vec::new(),
             opened_mono: None,
             reported: false,
+            watch_session_id,
+            intent: PositionIntent::Progress,
         });
         tick.view = true;
         self.serial
@@ -382,9 +394,13 @@ impl Player {
         deadline_ms: u32,
         tick: &mut Tick,
     ) {
+        let session_seq = self.session_seq;
         let Some(play) = self.current(serial) else {
             return;
         };
+        if !play.started && !answer.play_id.is_empty() {
+            play.watch_session_id = format_session_id(Some(&answer.play_id), session_seq);
+        }
         play.play_id = Some(answer.play_id);
         play.attempts = answer.attempts;
         play.position_ms = answer.start_at_ms;
@@ -698,6 +714,19 @@ impl Player {
     /// a dead source still runs out once they stop.
     pub(crate) fn seek(&mut self, to_ms: u64, mono_ms: u64, deadline_ms: u32, tick: &mut Tick) {
         let open = self.open;
+        let is_restart = to_ms == 0
+            && self
+                .play
+                .as_ref()
+                .is_some_and(|play| play.state != PlayState::Ended && play.started);
+        if is_restart {
+            let prefix = self.play.as_ref().and_then(|play| play.play_id.clone());
+            let ws = self.next_session_id(prefix.as_deref());
+            if let Some(play) = self.play.as_mut() {
+                play.watch_session_id = ws;
+                play.intent = PositionIntent::Restart;
+            }
+        }
         let Some(play) = self
             .play
             .as_mut()
@@ -718,7 +747,12 @@ impl Player {
         if open {
             tick.driver.push(DriverCommand::Seek { to_ms });
         }
+        let prev_intent = play.intent;
+        if !is_restart && prev_intent != PositionIntent::Restart {
+            play.intent = PositionIntent::Seek;
+        }
         save(play, tick);
+        play.intent = prev_intent;
     }
 
     /// The viewer's choice is kept for the profile, so the next episode starts the same way.
@@ -812,12 +846,17 @@ fn about(name: PlayEventName, at_ms: u64, attempt: &Attempt) -> PlayEvent {
 }
 
 fn save(play: &Play, tick: &mut Tick) {
-    if play.started && play.position_ms > WORTH_SAVING_MS {
+    if play.started
+        && (play.position_ms > WORTH_SAVING_MS || play.intent == PositionIntent::Restart)
+    {
         tick.commands.push(Command::Position {
             title: play.title,
             episode: play.episode.clone(),
             position_s: seconds(play.position_ms),
             duration_s: seconds(play.duration_ms),
+            watch_session_id: Some(play.watch_session_id.clone()),
+            intent: Some(play.intent),
+            base_version: None,
         });
     }
 }
@@ -839,6 +878,20 @@ fn shown(mut window: TimeWindow, duration_ms: u64, last_episode: bool) -> Option
         _ => {}
     }
     (window.start_ms < window.end_ms).then_some(window)
+}
+
+fn format_session_id(prefix: Option<&str>, seq: u32) -> String {
+    let base = match prefix {
+        Some(raw) if !raw.is_empty() => {
+            let mut keep = raw.len().min(48);
+            while !raw.is_char_boundary(keep) {
+                keep -= 1;
+            }
+            &raw[..keep]
+        }
+        _ => "ws",
+    };
+    alloc::format!("{base}-{seq}")
 }
 
 fn seconds(ms: u64) -> u32 {

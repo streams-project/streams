@@ -34,6 +34,9 @@ message Command {
     optional EpisodeRef episode = 2;
     optional uint32 position_s = 3 [(contract.constraints.v1.field) = {required: true}];
     optional uint32 duration_s = 4 [(contract.constraints.v1.field) = {required: true}];
+    optional string watch_session_id = 5;
+    optional PositionIntent intent = 6;
+    optional uint64 base_version = 7;
   }
   // Change one profile setting. Booleans as true or false, style as JSON text.
   message Setting {

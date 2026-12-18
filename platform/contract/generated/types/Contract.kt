@@ -506,10 +506,13 @@ data object CommandClearHistory : Command
 @Serializable
 @SerialName("position")
 data class CommandPosition(
+    @SerialName("base_version") val baseVersion: Long? = null,
     @SerialName("duration_s") val durationS: Long,
     @SerialName("episode") val episode: EpisodeRef? = null,
+    @SerialName("intent") val intent: PositionIntent? = null,
     @SerialName("position_s") val positionS: Long,
     @SerialName("title") val title: TitleKey,
+    @SerialName("watch_session_id") val watchSessionId: String? = null,
 ) : Command
 
 /** Change one profile setting. Booleans as true or false, style as JSON text. */
@@ -610,10 +613,13 @@ data class CommandOpClearHistory(
 data class CommandOpPosition(
     @SerialName("age_ms") override val ageMs: Long? = null,
     @SerialName("op_id") override val opId: String,
+    @SerialName("base_version") val baseVersion: Long? = null,
     @SerialName("duration_s") val durationS: Long,
     @SerialName("episode") val episode: EpisodeRef? = null,
+    @SerialName("intent") val intent: PositionIntent? = null,
     @SerialName("position_s") val positionS: Long,
     @SerialName("title") val title: TitleKey,
+    @SerialName("watch_session_id") val watchSessionId: String? = null,
 ) : CommandOp
 
 /** Change one profile setting. Booleans as true or false, style as JSON text. */
@@ -1993,6 +1999,17 @@ data class PlayView(
     @SerialName("title") val title: TitleKey,
     @SerialName("windows") val windows: List<TimeWindow>? = null,
 )
+
+/** Why a playback position command was emitted. */
+@Serializable
+@JvmInline
+value class PositionIntent(val value: String) {
+    companion object {
+        val PROGRESS = PositionIntent("progress")
+        val SEEK = PositionIntent("seek")
+        val RESTART = PositionIntent("restart")
+    }
+}
 
 /** One profile. */
 @Serializable

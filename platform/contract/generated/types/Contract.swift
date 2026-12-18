@@ -1022,23 +1022,32 @@ public struct CommandClearHistory: Codable, Equatable, Sendable {
 
 /// Save a position, in whole seconds.
 public struct CommandPosition: Codable, Equatable, Sendable {
+    public var baseVersion: Int?
     public var durationS: Int
     public var episode: EpisodeRef?
+    public var intent: PositionIntent?
     public var positionS: Int
     public var title: TitleKey
+    public var watchSessionId: String?
 
     enum CodingKeys: String, CodingKey {
+        case baseVersion = "base_version"
         case durationS = "duration_s"
         case episode = "episode"
+        case intent = "intent"
         case positionS = "position_s"
         case title = "title"
+        case watchSessionId = "watch_session_id"
     }
 
-    public init(durationS: Int, episode: EpisodeRef? = nil, positionS: Int, title: TitleKey) {
+    public init(baseVersion: Int? = nil, durationS: Int, episode: EpisodeRef? = nil, intent: PositionIntent? = nil, positionS: Int, title: TitleKey, watchSessionId: String? = nil) {
+        self.baseVersion = baseVersion
         self.durationS = durationS
         self.episode = episode
+        self.intent = intent
         self.positionS = positionS
         self.title = title
+        self.watchSessionId = watchSessionId
     }
 }
 
@@ -1283,23 +1292,32 @@ public struct CommandOpClearHistory: Codable, Equatable, Sendable {
 
 /// Save a position, in whole seconds.
 public struct CommandOpPosition: Codable, Equatable, Sendable {
+    public var baseVersion: Int?
     public var durationS: Int
     public var episode: EpisodeRef?
+    public var intent: PositionIntent?
     public var positionS: Int
     public var title: TitleKey
+    public var watchSessionId: String?
 
     enum CodingKeys: String, CodingKey {
+        case baseVersion = "base_version"
         case durationS = "duration_s"
         case episode = "episode"
+        case intent = "intent"
         case positionS = "position_s"
         case title = "title"
+        case watchSessionId = "watch_session_id"
     }
 
-    public init(durationS: Int, episode: EpisodeRef? = nil, positionS: Int, title: TitleKey) {
+    public init(baseVersion: Int? = nil, durationS: Int, episode: EpisodeRef? = nil, intent: PositionIntent? = nil, positionS: Int, title: TitleKey, watchSessionId: String? = nil) {
+        self.baseVersion = baseVersion
         self.durationS = durationS
         self.episode = episode
+        self.intent = intent
         self.positionS = positionS
         self.title = title
+        self.watchSessionId = watchSessionId
     }
 }
 
@@ -4096,6 +4114,15 @@ public struct PlayView: Codable, Equatable, Sendable {
         self.title = title
         self.windows = windows
     }
+}
+
+/// Why a playback position command was emitted.
+public struct PositionIntent: RawRepresentable, Codable, Hashable, Sendable {
+    public var rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public static let progress = PositionIntent(rawValue: "progress")
+    public static let seek = PositionIntent(rawValue: "seek")
+    public static let restart = PositionIntent(rawValue: "restart")
 }
 
 /// One profile.

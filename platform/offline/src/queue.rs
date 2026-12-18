@@ -6,7 +6,7 @@
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
-use contract::command::{Command, CommandBatch, CommandOp, OpAnswer, Outcome};
+use contract::command::{Command, CommandBatch, CommandOp, OpAnswer, Outcome, PositionIntent};
 use core_rules::net::Backoff;
 use serde::{Deserialize, Serialize};
 
@@ -117,7 +117,14 @@ pub struct Queue {
 impl Queue {
     /// Put back what the store held, in the order it was made.
     pub fn load(&mut self, mut kept: Vec<Kept>) {
-        kept.sort_by_key(|item| item.seq);
+        // Insertion sort keeps `#![no_std]` Wasm free of `slice::sort::stable` bloat; `seq` is unique.
+        for i in 1..kept.len() {
+            let mut j = i;
+            while j > 0 && kept[j - 1].seq > kept[j].seq {
+                kept.swap(j - 1, j);
+                j -= 1;
+            }
+        }
         // Never backwards: a sequence number already spent must not be handed out again.
         let after = kept.last().map_or(0, |item| item.seq + 1);
         self.next_seq = self.next_seq.max(after);
@@ -131,11 +138,33 @@ impl Queue {
     #[must_use]
     pub fn plan(
         &mut self,
-        op: CommandOp,
+        mut op: CommandOp,
         scope: Option<String>,
         boot: &str,
         mono_ms: u64,
     ) -> Option<Planned> {
+        let replaces_index = self.position_slot(&op, scope.as_deref());
+        if let Some(index) = replaces_index
+            && let (
+                Command::Position {
+                    intent,
+                    base_version,
+                    ..
+                },
+                Command::Position {
+                    intent: prev_intent,
+                    base_version: prev_base_version,
+                    ..
+                },
+            ) = (&mut op.command, &self.ops[index].op.command)
+        {
+            if *prev_intent == Some(PositionIntent::Restart) {
+                *intent = Some(PositionIntent::Restart);
+            }
+            if base_version.is_none() {
+                *base_version = *prev_base_version;
+            }
+        }
         let mut kept = Kept {
             seq: self.next_seq,
             scope,
@@ -147,9 +176,7 @@ impl Queue {
         };
         let text = serde_json::to_string(&kept).ok()?;
         kept.bytes = u64::try_from(text.len()).unwrap_or(u64::MAX);
-        let replaces = self
-            .position_slot(&kept.op, kept.scope.as_deref())
-            .map(|index| self.ops[index].op.op_id.clone());
+        let replaces = replaces_index.map(|index| self.ops[index].op.op_id.clone());
         // The sequence number is spent here, not in `admit`. It is in the text the store will
         // hold and in the key that text is written under, so two plans in flight must not read
         // the same one: that is a second store key minting the first one's name.
@@ -238,13 +265,24 @@ impl Queue {
     }
 
     fn position_slot(&self, op: &CommandOp, scope: Option<&str>) -> Option<usize> {
-        let Command::Position { title, episode, .. } = &op.command else {
+        let Command::Position {
+            title,
+            episode,
+            watch_session_id,
+            ..
+        } = &op.command
+        else {
             return None;
         };
         self.ops.iter().position(|kept| {
             let same = matches!(
                 &kept.op.command,
-                Command::Position { title: t, episode: e, .. } if t == title && e == episode
+                Command::Position {
+                    title: t,
+                    episode: e,
+                    watch_session_id: ws,
+                    ..
+                } if t == title && e == episode && ws == watch_session_id
             );
             same && kept.scope.as_deref() == scope && !self.in_flight.contains(&kept.op.op_id)
         })

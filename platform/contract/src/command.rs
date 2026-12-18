@@ -16,6 +16,15 @@ words! {
 }
 
 words! {
+    /// Why a playback position command was emitted.
+    pub enum PositionIntent {
+        Progress,
+        Seek,
+        Restart,
+    }
+}
+
+words! {
     /// Signals a viewer gives.
     pub enum FeedbackEvent {
         Click,
@@ -65,6 +74,12 @@ wire! {
             episode: Option<EpisodeRef>,
             position_s: u32,
             duration_s: u32,
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            watch_session_id: Option<String>,
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            intent: Option<PositionIntent>,
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            base_version: Option<u64>,
         },
         /// Change one profile setting. Booleans as true or false, style as JSON text.
         Setting { key: SettingKey, value: String },

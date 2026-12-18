@@ -818,6 +818,23 @@ struct FeedbackEvent {
     }
 };
 
+/// Why a playback position command was emitted.
+struct PositionIntent {
+    std::string value;
+
+    static constexpr std::string_view progress = "progress";
+    static constexpr std::string_view seek = "seek";
+    static constexpr std::string_view restart = "restart";
+
+    static PositionIntent read(const Json::Value& document) {
+        return PositionIntent{Json::as_text(document)};
+    }
+
+    void write(std::string& out) const {
+        Json::text(out, this->value);
+    }
+};
+
 /// Rating words on the wire. Screens use the words like, love and dislike.
 struct Rating {
     std::string value;
@@ -974,10 +991,13 @@ struct CommandClearHistory {
 
 /// Save a position, in whole seconds.
 struct CommandPosition {
+    std::optional<std::int64_t> base_version;
     std::int64_t duration_s = 0;
     std::optional<EpisodeRef> episode;
+    std::optional<PositionIntent> intent;
     std::int64_t position_s = 0;
     TitleKey title;
+    std::optional<std::string> watch_session_id;
 
     /// The word this variant carries in `command`.
     std::string_view word() const {
@@ -985,28 +1005,46 @@ struct CommandPosition {
     }
 
     static CommandPosition read_fields(const Json::Value& fields) {
-        const Json::Value* raw0 = Json::need(fields, "duration_s", "Command");
-        const Json::Value* raw1 = Json::at(fields, "episode");
-        const Json::Value* raw2 = Json::need(fields, "position_s", "Command");
-        const Json::Value* raw3 = Json::need(fields, "title", "Command");
+        const Json::Value* raw0 = Json::at(fields, "base_version");
+        const Json::Value* raw1 = Json::need(fields, "duration_s", "Command");
+        const Json::Value* raw2 = Json::at(fields, "episode");
+        const Json::Value* raw3 = Json::at(fields, "intent");
+        const Json::Value* raw4 = Json::need(fields, "position_s", "Command");
+        const Json::Value* raw5 = Json::need(fields, "title", "Command");
+        const Json::Value* raw6 = Json::at(fields, "watch_session_id");
         return CommandPosition{
-                Json::as_long(*raw0),
-                raw1 == nullptr ? std::optional<EpisodeRef>() : std::optional<EpisodeRef>(EpisodeRef::read(*raw1)),
-                Json::as_long(*raw2),
-                TitleKey::read(*raw3)};
+                raw0 == nullptr ? std::optional<std::int64_t>() : std::optional<std::int64_t>(Json::as_long(*raw0)),
+                Json::as_long(*raw1),
+                raw2 == nullptr ? std::optional<EpisodeRef>() : std::optional<EpisodeRef>(EpisodeRef::read(*raw2)),
+                raw3 == nullptr ? std::optional<PositionIntent>() : std::optional<PositionIntent>(PositionIntent::read(*raw3)),
+                Json::as_long(*raw4),
+                TitleKey::read(*raw5),
+                raw6 == nullptr ? std::optional<std::string>() : std::optional<std::string>(Json::as_text(*raw6))};
     }
 
     void write_fields(std::string& out, int& count) const {
+        if (this->base_version.has_value()) {
+            count = Json::key(out, count, "base_version");
+            out += std::to_string((*this->base_version));
+        }
         count = Json::key(out, count, "duration_s");
         out += std::to_string(this->duration_s);
         if (this->episode.has_value()) {
             count = Json::key(out, count, "episode");
             (*this->episode).write(out);
         }
+        if (this->intent.has_value()) {
+            count = Json::key(out, count, "intent");
+            (*this->intent).write(out);
+        }
         count = Json::key(out, count, "position_s");
         out += std::to_string(this->position_s);
         count = Json::key(out, count, "title");
         this->title.write(out);
+        if (this->watch_session_id.has_value()) {
+            count = Json::key(out, count, "watch_session_id");
+            Json::text(out, (*this->watch_session_id));
+        }
     }
 };
 
@@ -3013,10 +3051,13 @@ struct CommandOpClearHistory {
 
 /// Save a position, in whole seconds.
 struct CommandOpPosition {
+    std::optional<std::int64_t> base_version;
     std::int64_t duration_s = 0;
     std::optional<EpisodeRef> episode;
+    std::optional<PositionIntent> intent;
     std::int64_t position_s = 0;
     TitleKey title;
+    std::optional<std::string> watch_session_id;
 
     /// The word this variant carries in `command`.
     std::string_view word() const {
@@ -3024,28 +3065,46 @@ struct CommandOpPosition {
     }
 
     static CommandOpPosition read_fields(const Json::Value& fields) {
-        const Json::Value* raw0 = Json::need(fields, "duration_s", "CommandOp");
-        const Json::Value* raw1 = Json::at(fields, "episode");
-        const Json::Value* raw2 = Json::need(fields, "position_s", "CommandOp");
-        const Json::Value* raw3 = Json::need(fields, "title", "CommandOp");
+        const Json::Value* raw0 = Json::at(fields, "base_version");
+        const Json::Value* raw1 = Json::need(fields, "duration_s", "CommandOp");
+        const Json::Value* raw2 = Json::at(fields, "episode");
+        const Json::Value* raw3 = Json::at(fields, "intent");
+        const Json::Value* raw4 = Json::need(fields, "position_s", "CommandOp");
+        const Json::Value* raw5 = Json::need(fields, "title", "CommandOp");
+        const Json::Value* raw6 = Json::at(fields, "watch_session_id");
         return CommandOpPosition{
-                Json::as_long(*raw0),
-                raw1 == nullptr ? std::optional<EpisodeRef>() : std::optional<EpisodeRef>(EpisodeRef::read(*raw1)),
-                Json::as_long(*raw2),
-                TitleKey::read(*raw3)};
+                raw0 == nullptr ? std::optional<std::int64_t>() : std::optional<std::int64_t>(Json::as_long(*raw0)),
+                Json::as_long(*raw1),
+                raw2 == nullptr ? std::optional<EpisodeRef>() : std::optional<EpisodeRef>(EpisodeRef::read(*raw2)),
+                raw3 == nullptr ? std::optional<PositionIntent>() : std::optional<PositionIntent>(PositionIntent::read(*raw3)),
+                Json::as_long(*raw4),
+                TitleKey::read(*raw5),
+                raw6 == nullptr ? std::optional<std::string>() : std::optional<std::string>(Json::as_text(*raw6))};
     }
 
     void write_fields(std::string& out, int& count) const {
+        if (this->base_version.has_value()) {
+            count = Json::key(out, count, "base_version");
+            out += std::to_string((*this->base_version));
+        }
         count = Json::key(out, count, "duration_s");
         out += std::to_string(this->duration_s);
         if (this->episode.has_value()) {
             count = Json::key(out, count, "episode");
             (*this->episode).write(out);
         }
+        if (this->intent.has_value()) {
+            count = Json::key(out, count, "intent");
+            (*this->intent).write(out);
+        }
         count = Json::key(out, count, "position_s");
         out += std::to_string(this->position_s);
         count = Json::key(out, count, "title");
         this->title.write(out);
+        if (this->watch_session_id.has_value()) {
+            count = Json::key(out, count, "watch_session_id");
+            Json::text(out, (*this->watch_session_id));
+        }
     }
 };
 

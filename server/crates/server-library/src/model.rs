@@ -14,6 +14,8 @@ pub struct Limits {
     pub continue_min_s: u32,
     /// Longest op id kept for idempotency.
     pub op_id_max: usize,
+    /// Longest client-generated watch session id.
+    pub watch_session_max: usize,
 }
 
 impl Default for Limits {
@@ -23,6 +25,7 @@ impl Default for Limits {
             changes_page: 2000,
             continue_min_s: 15,
             op_id_max: 64,
+            watch_session_max: 64,
         }
     }
 }
@@ -70,6 +73,22 @@ pub struct EpisodeProgress {
     pub version: u64,
     pub changed_ms: u64,
     pub seq: u64,
+    pub active_session_id: Option<String>,
+    pub restart_epoch: u64,
+}
+
+/// One per-session watch history row, preserved non-destructively across restarts.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EpisodeWatchSession {
+    pub title: TitleKey,
+    pub episode: Option<EpisodeRef>,
+    pub watch_session_id: String,
+    pub position_s: u32,
+    pub duration_s: u32,
+    pub completed: bool,
+    pub restart_epoch: u64,
+    pub age_known: bool,
+    pub changed_ms: u64,
 }
 
 /// A title hidden from history. For a series this covers every episode.

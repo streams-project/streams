@@ -27,8 +27,8 @@ use contract::notification::{
     NoticeItem, NoticeKind, NotificationCount, NotificationRead, Notifications,
 };
 use contract::play::{
-    Attempt, Marks, MarksRequest, MoreAttempts, PlayAnswer, PlayEvents, PlayRequest, Report,
-    SubtitleBody, SubtitleList,
+    Attempt, DownloadGrant, DownloadGrantRequest, Marks, MarksRequest, MoreAttempts, PlayAnswer,
+    PlayEvents, PlayRequest, Report, SubtitleBody, SubtitleList,
 };
 use contract::screen::{
     CalendarDay, GateLine, GateTitle, More, Nav, ProfileGate, PublicTitles, Resume, Screen, Season,
@@ -110,6 +110,8 @@ fn read_as(type_name: &str, value: &Value) -> Result<Value, String> {
         DeviceTokenAnswer,
         DeviceTokenRequest,
         Done,
+        DownloadGrant,
+        DownloadGrantRequest,
         DriverCommand,
         DriverEvent,
         Effect,

@@ -12,7 +12,8 @@ use time::OffsetDateTime;
 
 use crate::apply::{progress_change, title_change};
 use crate::model::{
-    EpisodeProgress, FeedRow, HiddenTitle, NotificationReadState, TitleReminder, TitleState,
+    EpisodeProgress, EpisodeWatchSession, FeedRow, HiddenTitle, NotificationReadState,
+    TitleReminder, TitleState,
 };
 use crate::reads::SettingsView;
 use crate::store::{LibraryError, LibraryRead, LibraryStore, LibraryTx, Row};
@@ -173,6 +174,24 @@ fn progress_row(row: &PgRow) -> Result<EpisodeProgress, sqlx::Error> {
         version: wide(row.try_get("version")?),
         changed_ms: to_ms(row.try_get("changed_at")?),
         seq: wide(row.try_get("seq")?),
+        active_session_id: row.try_get("active_session_id")?,
+        restart_epoch: wide(row.try_get("restart_epoch")?),
+    })
+}
+
+fn watch_session_row(row: &PgRow) -> Result<EpisodeWatchSession, sqlx::Error> {
+    let kind: String = row.try_get("kind")?;
+    let id: i32 = row.try_get("title_id")?;
+    Ok(EpisodeWatchSession {
+        title: key_of(&kind, id).map_err(|_| sqlx::Error::RowNotFound)?,
+        episode: episode_of(row.try_get("season")?, row.try_get("episode")?),
+        watch_session_id: row.try_get("watch_session_id")?,
+        position_s: narrow(row.try_get("position_s")?),
+        duration_s: narrow(row.try_get("duration_s")?),
+        completed: row.try_get("completed")?,
+        restart_epoch: wide(row.try_get("restart_epoch")?),
+        age_known: row.try_get("age_known")?,
+        changed_ms: to_ms(row.try_get("changed_at")?),
     })
 }
 
@@ -313,12 +332,14 @@ impl LibraryTx for PgTx {
         let (season, number) = parts(row.episode.clone());
         sqlx::query(
             "insert into episode_progress (profile_id, kind, title_id, season, episode, position_s,
-               duration_s, completed, version, changed_at, seq)
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+               duration_s, completed, version, changed_at, seq, active_session_id, restart_epoch)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
              on conflict (profile_id, kind, title_id, season, episode) do update set
                position_s = excluded.position_s, duration_s = excluded.duration_s,
                completed = excluded.completed, version = excluded.version,
-               changed_at = excluded.changed_at, seq = excluded.seq",
+               changed_at = excluded.changed_at, seq = excluded.seq,
+               active_session_id = excluded.active_session_id,
+               restart_epoch = excluded.restart_epoch",
         )
         .bind(self.profile.0)
         .bind(kind_word(row.title))
@@ -331,6 +352,67 @@ impl LibraryTx for PgTx {
         .bind(big(row.version))
         .bind(to_time(row.changed_ms))
         .bind(big(row.seq))
+        .bind(row.active_session_id.as_deref())
+        .bind(big(row.restart_epoch))
+        .execute(&mut *self.tx)
+        .await
+        .map_err(fail)?;
+        Ok(())
+    }
+
+    async fn watch_session(
+        &mut self,
+        title: TitleKey,
+        episode: Option<EpisodeRef>,
+        watch_session_id: &str,
+    ) -> Row<Option<EpisodeWatchSession>> {
+        let (season, number) = parts(episode);
+        let row = sqlx::query(
+            "select * from episode_watch_sessions
+             where profile_id = $1 and kind = $2 and title_id = $3
+               and season = $4 and episode = $5 and watch_session_id = $6",
+        )
+        .bind(self.profile.0)
+        .bind(kind_word(title))
+        .bind(id_of(title))
+        .bind(season)
+        .bind(number)
+        .bind(watch_session_id)
+        .fetch_optional(&mut *self.tx)
+        .await
+        .map_err(fail)?;
+        row.as_ref()
+            .map(watch_session_row)
+            .transpose()
+            .map_err(fail)
+    }
+
+    async fn put_watch_session(&mut self, row: &EpisodeWatchSession) -> Row<()> {
+        let (season, number) = parts(row.episode.clone());
+        sqlx::query(
+            "insert into episode_watch_sessions (profile_id, kind, title_id, season, episode,
+               watch_session_id, position_s, duration_s, completed, restart_epoch, age_known,
+               changed_at, updated_at)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, now())
+             on conflict (profile_id, kind, title_id, season, episode, watch_session_id)
+             do update set
+               position_s = excluded.position_s, duration_s = excluded.duration_s,
+               completed = excluded.completed, restart_epoch = excluded.restart_epoch,
+               age_known = excluded.age_known, changed_at = excluded.changed_at,
+               updated_at = now()",
+        )
+        .bind(self.profile.0)
+        .bind(kind_word(row.title))
+        .bind(id_of(row.title))
+        .bind(season)
+        .bind(number)
+        .bind(&row.watch_session_id)
+        .bind(small(row.position_s))
+        .bind(small(row.duration_s))
+        .bind(row.completed)
+        .bind(big(row.restart_epoch))
+        .bind(row.age_known)
+        .bind(to_time(row.changed_ms))
         .execute(&mut *self.tx)
         .await
         .map_err(fail)?;
@@ -386,6 +468,14 @@ impl LibraryTx for PgTx {
 
     async fn clear_history(&mut self, at_ms: u64, seq: u64) -> Row<()> {
         let at = to_time(at_ms);
+        sqlx::query(
+            "delete from episode_watch_sessions where profile_id = $1 and changed_at <= $2",
+        )
+        .bind(self.profile.0)
+        .bind(at)
+        .execute(&mut *self.tx)
+        .await
+        .map_err(fail)?;
         sqlx::query("delete from episode_progress where profile_id = $1 and changed_at <= $2")
             .bind(self.profile.0)
             .bind(at)
@@ -746,6 +836,33 @@ impl LibraryRead for PgLibrary {
         row.as_ref().map(progress_row).transpose().map_err(fail)
     }
 
+    async fn watch_sessions(
+        &self,
+        profile: ProfileId,
+        title: TitleKey,
+        episode: Option<EpisodeRef>,
+    ) -> Row<Vec<EpisodeWatchSession>> {
+        let (season, number) = parts(episode);
+        let rows = sqlx::query(
+            "select * from episode_watch_sessions
+             where profile_id = $1 and kind = $2 and title_id = $3
+               and season = $4 and episode = $5
+             order by changed_at desc",
+        )
+        .bind(profile.0)
+        .bind(kind_word(title))
+        .bind(id_of(title))
+        .bind(season)
+        .bind(number)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(fail)?;
+        rows.iter()
+            .map(watch_session_row)
+            .collect::<Result<_, _>>()
+            .map_err(fail)
+    }
+
     async fn taste_of(&self, profile: ProfileId) -> Row<Taste> {
         let row = sqlx::query(
             "select genre_weights, taste_version from profile_taste where profile_id = $1",
@@ -970,6 +1087,7 @@ impl LibraryStore for PgLibrary {
         let mut tx = self.pool.begin().await.map_err(fail)?;
         for table in [
             "title_state",
+            "episode_watch_sessions",
             "episode_progress",
             "hidden_titles",
             "applied_ops",

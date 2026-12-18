@@ -373,6 +373,14 @@ enum Outcome {
   OUTCOME_REJECTED = 3;
 }
 
+// Why a playback position command was emitted.
+enum PositionIntent {
+  POSITION_INTENT_UNSPECIFIED = 0;
+  POSITION_INTENT_PROGRESS = 1;
+  POSITION_INTENT_SEEK = 2;
+  POSITION_INTENT_RESTART = 3;
+}
+
 // Signals a viewer gives.
 enum FeedbackEvent {
   FEEDBACK_EVENT_UNSPECIFIED = 0;
