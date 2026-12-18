@@ -1037,8 +1037,7 @@ impl Core {
                 let mut tick = Tick::default();
                 match serde_json::from_str::<PlayAnswer>(&text) {
                     Ok(answer) => {
-                        self.player
-                            .answer(serial, answer, now, deadline, &mut tick);
+                        self.player.answer(serial, answer, now, deadline, &mut tick);
                     }
                     Err(_) => self.player.request_failed(serial, &mut tick),
                 }
@@ -1049,8 +1048,7 @@ impl Core {
                 let mut tick = Tick::default();
                 match serde_json::from_str::<MoreAttempts>(&text) {
                     Ok(answer) => {
-                        self.player
-                            .more(serial, answer, now, deadline, &mut tick);
+                        self.player.more(serial, answer, now, deadline, &mut tick);
                     }
                     Err(_) => self.player.request_failed(serial, &mut tick),
                 }

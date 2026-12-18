@@ -9,11 +9,12 @@ pub mod heap;
 pub mod exports {
     extern crate alloc;
 
+    use alloc::alloc::{Layout, alloc_zeroed};
     use alloc::boxed::Box;
-    use alloc::vec::Vec;
     use core::arch::wasm32::{memory_grow, unreachable};
     use core::panic::PanicInfo;
-    use core::{ptr, slice, str};
+    use core::ptr::{self, NonNull};
+    use core::{slice, str};
 
     #[cfg(not(feature = "layer"))]
     use core_rules::Core as Machine;
@@ -74,12 +75,14 @@ pub mod exports {
     /// Room for `len` bytes, or 0 when there is none.
     #[unsafe(no_mangle)]
     pub extern "C" fn core_alloc(len: usize) -> *mut u8 {
-        let mut bytes: Vec<u8> = Vec::new();
-        if bytes.try_reserve_exact(len).is_err() {
-            return ptr::null_mut();
+        if len == 0 {
+            return NonNull::dangling().as_ptr();
         }
-        bytes.resize(len, 0);
-        Box::into_raw(bytes.into_boxed_slice()).cast()
+        let Ok(layout) = Layout::from_size_align(len, 1) else {
+            return ptr::null_mut();
+        };
+        // SAFETY: `len > 0` and alignment `1` is a valid power of two.
+        unsafe { alloc_zeroed(layout) }
     }
 
     /// Give back bytes from `core_alloc` or `core_step`.

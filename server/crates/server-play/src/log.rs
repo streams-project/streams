@@ -568,12 +568,7 @@ mod tests {
     #[tokio::test]
     async fn batched_play_log_coalesces_batches_and_drains_gracefully_on_shutdown() {
         let mem = Arc::new(MemoryPlayLog::default());
-        let batched = BatchedPlayLog::with_options(
-            mem.clone(),
-            64,
-            4,
-            Duration::from_secs(60),
-        );
+        let batched = BatchedPlayLog::with_options(mem.clone(), 64, 4, Duration::from_secs(60));
 
         let mut started = event(PlayEventName::FirstFrame, "edge-batch.example");
         started.first_frame_ms = Some(500);
