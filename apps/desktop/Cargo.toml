@@ -26,4 +26,5 @@ reqwest.workspace = true
 # `alloc` alone, which is the shape the core is in, and this host is std. Every std member in this
 # repository spells it out for the same reason.
 serde_json = { version = "1", features = ["std"] }
+sha2.workspace = true
 tokio.workspace = true

@@ -1,10 +1,12 @@
 //! How this host does what a port asks, with what a desktop has.
 
+mod downloads;
 mod network;
 mod player;
 mod secrets;
 mod store;
 
+pub use downloads::{FileDownloads, SavedDownload};
 pub use network::HttpNetwork;
 pub use player::{NoPlayer, PLAYER_BIN_ENV, PlayerBackend, SubprocessPlayer};
 pub use secrets::FileSecrets;

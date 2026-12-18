@@ -22,7 +22,8 @@ mod ports;
 pub mod surfaces;
 
 pub use adapters::{
-    FileSecrets, FileStore, HttpNetwork, NoPlayer, PLAYER_BIN_ENV, PlayerBackend, SubprocessPlayer,
+    FileDownloads, FileSecrets, FileStore, HttpNetwork, NoPlayer, PLAYER_BIN_ENV, PlayerBackend,
+    SavedDownload, SubprocessPlayer,
 };
 pub use games::{BuiltinGame, DesktopGameError, DesktopGameSession, DesktopGamesRunner, GameKey};
 pub use host::{
