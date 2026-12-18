@@ -360,10 +360,20 @@ impl<'a> PageContext<'a> {
     /// All personal rows of this page. `taken` holds the titles other rows of the page already use; discovery rows avoid them and avoid the profile's own titles.
     /// A children's genre page carries no Top Picks and no Next Watch. On a genre page `page` holds the
     /// page's own titles: every personal row chooses among them.
+    #[allow(dead_code)]
     pub(crate) fn build_personal_rows(
         &self,
         taken: &HashSet<u32>,
         page: Option<&PageScope>,
+    ) -> Vec<Row> {
+        self.build_personal_rows_with_charts(taken, page, None)
+    }
+
+    pub(crate) fn build_personal_rows_with_charts(
+        &self,
+        taken: &HashSet<u32>,
+        page: Option<&PageScope>,
+        prebaked_charts: Option<&[Row]>,
     ) -> Vec<Row> {
         let own_lists = self.signals;
         let nothing = crate::signals::Signals::default();
@@ -399,7 +409,13 @@ impl<'a> PageContext<'a> {
         }
         let mut used: HashSet<u32> = taken.clone();
         used.extend(own.iter().copied());
-        used.extend(self.chart_ids());
+        if let Some(charts) = prebaked_charts {
+            for c in charts {
+                used.extend(c.items.iter().map(|i| i.id));
+            }
+        } else {
+            used.extend(self.chart_ids());
+        }
         // titles of the profile in the order of use for anchors: the latest watched first, then liked, then saved
         let anchors = |keys: &[u32], skip: &HashSet<u32>| -> Vec<&CatalogItem> {
             keys.iter()
@@ -575,6 +591,55 @@ impl<'a> PageContext<'a> {
         rows
     }
 
+    /// Pre-baked candidate list for Everyone's Watching without `taken` filtering, for shared row pools.
+    pub(crate) fn build_popular_row_pool(&self) -> Option<Row> {
+        let row_items: Vec<crate::page::RowItem> = self
+            .catalog
+            .chart_keys
+            .iter()
+            .filter_map(|k| self.catalog.get(k))
+            .filter(|i| {
+                self.matches_filters(i)
+                    && i.has_poster()
+                    && i.has_overview()
+                    && !self
+                        .fresh
+                        .is_upcoming(&i.media_type, i.title_id, &self.today_ymd)
+            })
+            .filter(|i| self.is_kids() || !self.childrens_title(i))
+            .take(crate::page::TOP_N + POPULAR_ROW + crate::page::FIRST_SCREEN * 6)
+            .map(crate::page::RowItem::from_catalog)
+            .collect();
+        if row_items.len() < crate::page::TOP_N + 10 {
+            return None;
+        }
+        Some(Row {
+            title: "Everyone's Watching".to_string(),
+            archetype: "popular".to_string(),
+            kind: "popular".to_string(),
+            items: row_items,
+            meta: meta("row.everyones_watching", json!({}), None),
+        })
+    }
+
+    pub(crate) fn filter_popular_row(pool: Option<&Row>, taken: &HashSet<u32>) -> Option<Row> {
+        let pool = pool?;
+        let items: Vec<crate::page::RowItem> = pool
+            .items
+            .iter()
+            .filter(|i| !taken.contains(&i.id))
+            .skip(crate::page::TOP_N)
+            .take(POPULAR_ROW)
+            .cloned()
+            .collect();
+        if items.len() < 10 {
+            return None;
+        }
+        let mut r = pool.clone();
+        r.items = items;
+        Some(r)
+    }
+
     /// Everyone's Watching: the most popular titles this page may show after its Top 10, up to POPULAR_ROW titles.
     pub(crate) fn build_popular_row(&self, taken: &HashSet<u32>) -> Option<Row> {
         let items: Vec<&CatalogItem> = self
@@ -609,6 +674,65 @@ impl<'a> PageContext<'a> {
             items: row_items,
             meta: meta("row.everyones_watching", json!({}), None),
         })
+    }
+
+    /// Pre-baked New Releases candidates without `taken` filtering, for shared row pools.
+    pub(crate) fn build_new_row_pool(&self) -> Option<Row> {
+        let today = self.today_days;
+        let mut items: Vec<&CatalogItem> = self
+            .fresh
+            .items
+            .iter()
+            .filter(|f| {
+                server_catalog::fresh::parse_days(&f.release_date)
+                    .is_some_and(|d| (0..=NEW_RELEASE_DAYS).contains(&(today - d)))
+            })
+            .filter_map(|f| {
+                self.catalog
+                    .get(&server_catalog::catalog::item_key(&f.media_type, f.id))
+            })
+            .filter(|i| {
+                self.matches_filters(i) && i.has_poster() && i.has_overview() && self.reliable(i)
+            })
+            .collect();
+        items.sort_by(|a, b| {
+            b.popularity
+                .partial_cmp(&a.popularity)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then(a.id.cmp(&b.id))
+        });
+        let row_items: Vec<crate::page::RowItem> = items
+            .into_iter()
+            .take(crate::page::ROW_SIZE * 4)
+            .map(crate::page::RowItem::from_catalog)
+            .collect();
+        if row_items.len() < 3 {
+            return None;
+        }
+        Some(Row {
+            title: "New Releases".to_string(),
+            archetype: "new".to_string(),
+            kind: "new".to_string(),
+            items: row_items,
+            meta: meta("row.new_releases", json!({}), None),
+        })
+    }
+
+    pub(crate) fn filter_new_row(pool: Option<&Row>, taken: &HashSet<u32>) -> Option<Row> {
+        let pool = pool?;
+        let items: Vec<crate::page::RowItem> = pool
+            .items
+            .iter()
+            .filter(|i| !taken.contains(&i.id))
+            .take(crate::page::ROW_SIZE)
+            .cloned()
+            .collect();
+        if items.len() < 3 {
+            return None;
+        }
+        let mut r = pool.clone();
+        r.items = items;
+        Some(r)
     }
 
     /// Titles that came out in the last weeks (the real release dates of fresh.json), best known first; None when fewer than six.

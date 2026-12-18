@@ -17,6 +17,34 @@ enum Skip {
     Other,
 }
 
+/// Pre-baked non-personal cluster seed row shared across all sessions for `(dataset, surface, genre, tier)`.
+#[derive(Clone)]
+pub(crate) struct PrebakedSeed {
+    pub(crate) centroid: Vec<f32>,
+    pub(crate) dominant_genre: String,
+    pub(crate) nonscripted: bool,
+    pub(crate) items: Vec<RowItem>,
+    pub(crate) base_candidates: Vec<String>,
+    pub(crate) seed_name: Option<String>,
+}
+
+/// Pre-baked cluster seeds for fallback/legacy pages.
+#[derive(Clone)]
+pub(crate) struct SharedClusterPool {
+    pub(crate) seeds: Vec<Option<PrebakedSeed>>,
+}
+
+impl SharedClusterPool {
+    pub(crate) fn approx_bytes(&self) -> usize {
+        self.seeds
+            .iter()
+            .flatten()
+            .map(|s| s.items.len() * 64 + s.centroid.len() * 4 + 256)
+            .sum::<usize>()
+            + 256
+    }
+}
+
 /// A row taken from a seed, before it is named.
 struct SeedRow {
     items: Vec<RowItem>,
@@ -54,7 +82,7 @@ impl<'a> PageContext<'a> {
     }
 
     /// The pages that have a builder of their own: a children's profile's home, a genre or language page, and (when asked for) the page made wholly from row definitions.
-    fn own_builder_page(&self) -> Option<Vec<Row>> {
+    pub(super) fn own_builder_page(&self) -> Option<Vec<Row>> {
         // A children's profile gets a page built from the titles it may see (clustered like a genre page) instead of the global topic
         // seeds, which are mostly adult topics with a few allowed titles left in each.
         let kids_home = self.tier.is_kids() && self.profiles.has_profiles();
@@ -75,6 +103,100 @@ impl<'a> PageContext<'a> {
             return Some(self.fill_thin_genre_page(rows));
         }
         None
+    }
+
+    /// Pre-bake every cluster seed's non-personal row & label candidates in parallel once per
+    /// `(dataset, surface, genre, tier)`.
+    pub(crate) fn prebake_cluster_pool(&self) -> SharedClusterPool {
+        let empty_state = PageState::new();
+        let empty_placed: Vec<Vec<f32>> = Vec::new();
+        let seeds: Vec<Option<PrebakedSeed>> = self
+            .seeds
+            .seeds
+            .par_iter()
+            .enumerate()
+            .map(|(_seed_idx, seed)| {
+                let found = self
+                    .seed_row_inner(seed, &empty_placed, &empty_state, false)
+                    .ok()?;
+                let row_catalog: Vec<&CatalogItem> = found
+                    .items
+                    .iter()
+                    .filter_map(|i| self.catalog.get(&i.id))
+                    .collect();
+                let seed_name = (!seed.name.is_empty()
+                    && crate::row_label::name_fits(&seed.name, &row_catalog)
+                    && !entry_names_other_kind(&seed.name, self.surface))
+                .then(|| seed.name.clone());
+                let base_candidates = crate::row_label::candidates(&row_catalog);
+                Some(PrebakedSeed {
+                    centroid: found.centroid,
+                    dominant_genre: found.dominant_genre,
+                    nonscripted: found.nonscripted,
+                    items: found.items,
+                    base_candidates,
+                    seed_name,
+                })
+            })
+            .collect();
+        SharedClusterPool { seeds }
+    }
+
+    /// Assemble a personalized `cluster_page` from `SharedClusterPool`, preserving per-session
+    /// `seed_order`, `taste` ordering, inter-centroid diversity, genre windowing, and naming.
+    pub(crate) fn cluster_page_from_pool(&self, pool: &SharedClusterPool) -> Vec<Row> {
+        let mut state = PageState::new();
+        let mut placed = Placed::default();
+        if let Some(row) = self.build_trending_row() {
+            placed.rows.push(row);
+        }
+
+        let has_taste = self.taste.iter().any(|&x| x.abs() > 1e-6);
+        for seed_idx in self.seed_order(has_taste) {
+            if placed.rows.len() > self.target_rows {
+                break;
+            }
+            let Some(Some(pre)) = pool.seeds.get(seed_idx) else {
+                continue;
+            };
+            if placed
+                .centroids
+                .iter()
+                .any(|c| cosine_sim(&self.seeds.seeds[seed_idx].centroid, c) > MMD_MAX_INTER_SIM)
+            {
+                continue;
+            }
+            if pre.nonscripted
+                && self.genre.is_none()
+                && state.nonscripted_rows >= NONSCRIPTED_ROW_CAP
+            {
+                continue;
+            }
+            if self.genre.is_none() && !state.can_place_genre(&pre.dominant_genre) {
+                continue;
+            }
+            state.used_ids.extend(pre.items.iter().map(|r| r.id));
+            if pre.nonscripted {
+                state.nonscripted_rows += 1;
+            }
+            placed.row_index.push(placed.rows.len());
+            placed.seed_index.push(seed_idx);
+            placed.centroids.push(pre.centroid.clone());
+            state.record_thematic(pre.dominant_genre.clone(), pre.centroid.clone());
+            placed.rows.push(Row {
+                title: "__PENDING__".to_string(),
+                archetype: "thematic".to_string(),
+                kind: String::new(),
+                items: pre.items.clone(),
+                meta: None,
+            });
+        }
+
+        if has_taste && let Some(byw) = self.build_byw_row(&state) {
+            placed.rows.push(byw);
+        }
+        self.name_seed_rows_with_pool(&mut placed, &mut state, Some(pool));
+        placed.rows
     }
 
     /// The default page: the Top 10 row, then one row per accepted seed, a Because You Watched row for a profile with taste, and names for all of them.
@@ -173,6 +295,16 @@ impl<'a> PageContext<'a> {
         placed_centroids: &[Vec<f32>],
         state: &PageState,
     ) -> Result<SeedRow, Skip> {
+        self.seed_row_inner(seed, placed_centroids, state, true)
+    }
+
+    fn seed_row_inner(
+        &self,
+        seed: &ClusterSeed,
+        placed_centroids: &[Vec<f32>],
+        state: &PageState,
+        respect_genre_window: bool,
+    ) -> Result<SeedRow, Skip> {
         // inter anchor gate: too like a row already placed
         if placed_centroids
             .iter()
@@ -193,15 +325,19 @@ impl<'a> PageContext<'a> {
             return Err(Skip::NoMembers);
         }
         let dominant_genre = majority_genre(cand_items.iter().map(|item| item.genres.as_slice()));
-        // documentary and reality rows are capped on default pages
+        if respect_genre_window {
+            // documentary and reality rows are capped on default pages
+            let nonscripted = dominant_genre == "Documentary" || dominant_genre == "Reality";
+            if nonscripted && self.genre.is_none() && state.nonscripted_rows >= NONSCRIPTED_ROW_CAP
+            {
+                return Err(Skip::GenreRule);
+            }
+            // no same genre in the last GENRE_WINDOW rows (checked before any vector work so rejected seeds stay cheap); a genre page is one genre by design
+            if self.genre.is_none() && !state.can_place_genre(&dominant_genre) {
+                return Err(Skip::GenreRule);
+            }
+        }
         let nonscripted = dominant_genre == "Documentary" || dominant_genre == "Reality";
-        if nonscripted && self.genre.is_none() && state.nonscripted_rows >= NONSCRIPTED_ROW_CAP {
-            return Err(Skip::GenreRule);
-        }
-        // no same genre in the last GENRE_WINDOW rows (checked before any vector work so rejected seeds stay cheap); a genre page is one genre by design
-        if self.genre.is_none() && !state.can_place_genre(&dominant_genre) {
-            return Err(Skip::GenreRule);
-        }
 
         let members = self.members_with_vectors(cand_items);
         if members.is_empty() {
@@ -292,6 +428,15 @@ impl<'a> PageContext<'a> {
     /// Names every seed row at once. Row definitions are matched to the rows together (Hungarian assignment), so no two rows take the same one; the name written for the
     /// group comes first when it keeps its promise for the titles shown, the names derived from the titles follow as fallbacks.
     fn name_seed_rows(&self, placed: &mut Placed, state: &mut PageState) {
+        self.name_seed_rows_with_pool(placed, state, None);
+    }
+
+    fn name_seed_rows_with_pool(
+        &self,
+        placed: &mut Placed,
+        state: &mut PageState,
+        pool: Option<&SharedClusterPool>,
+    ) {
         let taxonomy_titles = self.taxonomy.hungarian_assign(
             &placed.centroids,
             self.surface,
@@ -300,12 +445,22 @@ impl<'a> PageContext<'a> {
         );
         for (ti, &row_idx) in placed.row_index.iter().enumerate() {
             let rows = &mut placed.rows;
-            let dominant_genre = majority_genre(
-                rows[row_idx]
-                    .items
-                    .iter()
-                    .map(|item| item.genres.as_slice()),
-            );
+            let prebaked = pool.and_then(|p| {
+                placed
+                    .seed_index
+                    .get(ti)
+                    .and_then(|&s| p.seeds.get(s))
+                    .and_then(|opt| opt.as_ref())
+            });
+            let dominant_genre = match prebaked {
+                Some(pre) => pre.dominant_genre.clone(),
+                None => majority_genre(
+                    rows[row_idx]
+                        .items
+                        .iter()
+                        .map(|item| item.genres.as_slice()),
+                ),
+            };
             let taxonomy_title = taxonomy_titles.get(ti).and_then(|t| t.clone());
             let era = dominant_era(&rows[row_idx].items);
             let second = second_genre(
@@ -333,17 +488,24 @@ impl<'a> PageContext<'a> {
             } else {
                 Vec::new()
             };
-            if let Some(seed) = placed
-                .seed_index
-                .get(ti)
-                .and_then(|i| self.seeds.seeds.get(*i))
-                && !seed.name.is_empty()
-                && crate::row_label::name_fits(&seed.name, &row_catalog)
-                && !entry_names_other_kind(&seed.name, self.surface)
-            {
-                candidates.insert(0, seed.name.clone());
+            if let Some(pre) = prebaked {
+                if let Some(name) = &pre.seed_name {
+                    candidates.insert(0, name.clone());
+                }
+                candidates.extend(pre.base_candidates.iter().cloned());
+            } else {
+                if let Some(seed) = placed
+                    .seed_index
+                    .get(ti)
+                    .and_then(|i| self.seeds.seeds.get(*i))
+                    && !seed.name.is_empty()
+                    && crate::row_label::name_fits(&seed.name, &row_catalog)
+                    && !entry_names_other_kind(&seed.name, self.surface)
+                {
+                    candidates.insert(0, seed.name.clone());
+                }
+                candidates.extend(crate::row_label::candidates(&row_catalog));
             }
-            candidates.extend(crate::row_label::candidates(&row_catalog));
             candidates.extend(derived);
             let candidates = keep_promises(
                 crate::row_label::mark_animated(candidates, &row_catalog),

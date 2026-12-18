@@ -5,7 +5,18 @@ impl<'a> PageContext<'a> {
     /// the page. Each kind sits near its own slot (`tuning.rs`, SLOT_*), moved a little by the session's noise inside a window per kind so pages differ between sessions;
     /// the topic rows keep their order around them, and no genre leads more than one of three rows in a row.
     pub(super) fn place_charts(&self, rows: Vec<Row>) -> Vec<Row> {
-        let mut charts = self.build_chart_rows();
+        self.place_charts_with(rows, None)
+    }
+
+    pub(super) fn place_charts_with(
+        &self,
+        rows: Vec<Row>,
+        prebaked_charts: Option<&[Row]>,
+    ) -> Vec<Row> {
+        let mut charts = match prebaked_charts {
+            Some(cached) => cached.to_vec(),
+            None => self.build_chart_rows(),
+        };
         let (old_charts, mut body): (Vec<Row>, Vec<Row>) =
             rows.into_iter().partition(|r| r.archetype == "trending");
         if charts.is_empty() {

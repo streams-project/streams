@@ -44,13 +44,116 @@ impl<'a> PageContext<'a> {
         self.genre.is_none() && self.language.is_none() && self.animation.is_none()
     }
 
-    /// The page for this request: rows from the builder for the page kind, then the Top 10 rows are placed by value among
-    /// them (see `place_charts`).
-    pub fn build_page(&self) -> Vec<Row> {
-        let rows = self.build_page_rows();
-        let mut rows = self.place_charts(rows);
+    /// Pre-baked non-personal row pools shared across all sessions for one `(dataset, surface, genre, tier, slot)`.
+    pub fn prebake_shared_pool(&self, collection: Option<&str>) -> SharedPagePool {
+        if let Some(id) = collection {
+            let collection_rows = if id.starts_with("kids_") {
+                self.build_kids_collection(id).map(|found| found.0)
+            } else {
+                self.build_mood_collection(id).map(|found| found.0)
+            };
+            return SharedPagePool {
+                collection_rows,
+                requests: None,
+                clusters: None,
+                charts: Vec::new(),
+                new_row_pool: None,
+                popular_row_pool: None,
+                hero_pool: None,
+                en_tiles_tier: self.tier.as_str(),
+                en_tiles: rustc_hash::FxHashMap::default(),
+            };
+        }
+
+        let requests = self.request_page().then(|| self.prebake_request_pool());
+        let needs_clusters = self.language.is_none()
+            && self.genre.is_none()
+            && self.animation.is_none()
+            && !(self.tier.is_kids() && self.profiles.has_profiles())
+            && requests.as_ref().is_none_or(|r| {
+                let floor = if r.composed {
+                    COMPOSED_PAGE_MIN_ROWS
+                } else {
+                    REQUEST_PAGE_MIN_ROWS
+                };
+                r.requests.len() < floor
+            });
+        let clusters = needs_clusters.then(|| self.prebake_cluster_pool());
+        let charts = self.build_chart_rows();
+        let composed = self.composed_rows();
+        let new_row_pool =
+            if self.language.is_none() && self.animation.is_none() && (!self.is_kids() || composed)
+            {
+                self.build_new_row_pool()
+            } else {
+                None
+            };
+        let popular_row_pool = if composed
+            && (self.genre.is_none() || self.is_kids())
+            && self.language.is_none()
+            && self.animation.is_none()
+        {
+            self.build_popular_row_pool()
+        } else {
+            None
+        };
+        let hero_pool = Some(std::sync::Arc::new(crate::hero::HeroPool::build(
+            self.data,
+            self.tier,
+            self.surface,
+            self.genre_spec,
+        )));
+        SharedPagePool {
+            collection_rows: None,
+            requests,
+            clusters,
+            charts,
+            new_row_pool,
+            popular_row_pool,
+            hero_pool,
+            en_tiles_tier: self.tier.as_str(),
+            en_tiles: rustc_hash::FxHashMap::default(),
+        }
+    }
+
+    /// Assemble one user's personalized page from a pre-baked `SharedPagePool`.
+    pub fn build_page_from_pool(&self, pool: &SharedPagePool) -> Vec<Row> {
+        let by_request = pool.requests.is_some();
+        let mut rows = match &pool.requests {
+            Some(req_pool) => self.build_request_page_from_pool(req_pool),
+            None => Vec::new(),
+        };
+        let floor = if self.composed_rows() {
+            COMPOSED_PAGE_MIN_ROWS
+        } else {
+            REQUEST_PAGE_MIN_ROWS
+        };
+        let by_request =
+            by_request && rows.iter().filter(|r| r.archetype != "trending").count() >= floor;
+        if !by_request && !(self.composed_rows() && self.request_page()) {
+            rows = match (&pool.clusters, self.own_builder_page()) {
+                (_, Some(own)) => own,
+                (Some(cluster_pool), None) => self.cluster_page_from_pool(cluster_pool),
+                (None, None) => self.build_page_rows_inner(),
+            };
+        }
+        self.layer_season(&mut rows, by_request);
+        self.layer_kids_banners(&mut rows);
+        if by_request {
+            self.layer_night(&mut rows);
+        } else {
+            self.layer_feel(&mut rows);
+        }
+        self.layer_personal_with_pool(&mut rows, Some(pool));
+        self.layer_hygiene(&mut rows);
+        rows = self.place_charts_with(rows, Some(&pool.charts));
+        Self::dedup_remakes(&mut rows);
+        rows
+    }
+
+    fn dedup_remakes(rows: &mut [Row]) {
         // another version of the same title (a remake, a re-release) is not a second suggestion in one row
-        for row in &mut rows {
+        for row in rows {
             let mut seen: HashSet<(String, String)> = HashSet::default();
             row.items.retain(|i| {
                 seen.insert((
@@ -59,6 +162,14 @@ impl<'a> PageContext<'a> {
                 ))
             });
         }
+    }
+
+    /// The page for this request: rows from the builder for the page kind, then the Top 10 rows are placed by value among
+    /// them (see `place_charts`).
+    pub fn build_page(&self) -> Vec<Row> {
+        let rows = self.build_page_rows();
+        let mut rows = self.place_charts(rows);
+        Self::dedup_remakes(&mut rows);
         rows
     }
 
@@ -215,6 +326,10 @@ impl<'a> PageContext<'a> {
     /// Personal rows, New Releases and collections: added here, placed by slot in `place_charts`.
     /// On a page of composed rows every page gets them, children's pages included, and every page gets New Releases and Everyone's Watching filtered to its scope.
     fn layer_personal(&self, rows: &mut Vec<Row>) {
+        self.layer_personal_with_pool(rows, None);
+    }
+
+    fn layer_personal_with_pool(&self, rows: &mut Vec<Row>, pool: Option<&SharedPagePool>) {
         let composed = self.composed_rows();
         if (self.is_kids() && !composed) || self.language.is_some() || self.animation.is_some() {
             return;
@@ -227,7 +342,9 @@ impl<'a> PageContext<'a> {
         };
         // on a genre page the personal rows choose among the page's own titles
         let scope = self.page_scope(rows);
-        let mut extra = self.build_personal_rows(&taken_now, scope.as_ref());
+        let prebaked_charts = pool.map(|p| p.charts.as_slice());
+        let mut extra =
+            self.build_personal_rows_with_charts(&taken_now, scope.as_ref(), prebaked_charts);
         if self.genre.is_none() || composed {
             let mut taken_all = taken_now;
             extra.iter().for_each(|r| {
@@ -235,15 +352,22 @@ impl<'a> PageContext<'a> {
                     taken_all.insert(i.id);
                 })
             });
-            if let Some(r) = self.build_new_row(&taken_all) {
+            let new_row = match pool {
+                Some(p) => Self::filter_new_row(p.new_row_pool.as_ref(), &taken_all),
+                None => self.build_new_row(&taken_all),
+            };
+            if let Some(r) = new_row {
                 extra.push(r);
             }
             // Everyone's Watching: the plain pages and every children's page
-            if composed
-                && (self.genre.is_none() || self.is_kids())
-                && let Some(r) = self.build_popular_row(&taken_all)
-            {
-                extra.push(r);
+            if composed && (self.genre.is_none() || self.is_kids()) {
+                let popular_row = match pool {
+                    Some(p) => Self::filter_popular_row(p.popular_row_pool.as_ref(), &taken_all),
+                    None => self.build_popular_row(&taken_all),
+                };
+                if let Some(r) = popular_row {
+                    extra.push(r);
+                }
             }
         }
         rows.extend(extra);

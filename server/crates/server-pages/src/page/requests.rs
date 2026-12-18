@@ -244,6 +244,34 @@ fn id_number(id: &str) -> usize {
     h.finish() as usize
 }
 
+/// Pre-baked request candidate row shared across all sessions of a `(dataset, surface, genre, tier, slot)` pool.
+#[derive(Clone)]
+pub(crate) struct PrebakedRequest {
+    pub(crate) req_idx: usize,
+    pub(crate) id_num: usize,
+    pub(crate) base_score: f32,
+    pub(crate) family: &'static str,
+    pub(crate) free: bool,
+    pub(crate) row: Row,
+}
+
+/// All pre-baked applicable request rows for one `(dataset, surface, genre, tier, slot)`.
+#[derive(Clone)]
+pub(crate) struct SharedRequestPool {
+    pub(crate) composed: bool,
+    pub(crate) requests: Vec<PrebakedRequest>,
+}
+
+impl SharedRequestPool {
+    pub(crate) fn approx_bytes(&self) -> usize {
+        self.requests
+            .iter()
+            .map(|r| r.row.items.len() * 64 + 256)
+            .sum::<usize>()
+            + 256
+    }
+}
+
 /// Reorders rows so a row's kind differs from the row before it whenever one of the next rows allows (the first row stays first).
 fn spread_by_kind(rows: Vec<Row>) -> Vec<Row> {
     let mut left: Vec<Option<Row>> = rows.into_iter().map(Some).collect();
@@ -352,8 +380,8 @@ impl<'a> PageContext<'a> {
         (fit as f32 / head.len() as f32, fit)
     }
 
-    /// How much this page wants a request: its kind, the profile's taste when there is one, its size, and the session's rotation (stable inside a session and a slot).
-    fn request_score(&self, r: &Request, taste: Option<&[f32]>) -> f32 {
+    /// Non-personal base score of a request before `taste_fit` and session rotation `noise`.
+    fn request_base_score(&self, r: &Request) -> f32 {
         let prior = match r.def.kind.as_str() {
             "calendar" => 1.0,
             // an animation tier row is curated by audience and rhythm: it leads like a calendar row
@@ -374,7 +402,6 @@ impl<'a> PageContext<'a> {
         } else {
             0.0
         };
-        let taste_fit = taste.map_or(0.0, |t| 0.6 * cosine_sim(t, &r.anchor));
         // broadly known requests lead; a request made mostly of children's titles sinks on a page that is not a child's
         let appeal = 0.6 * r.appeal;
         let children = if self.is_kids() {
@@ -382,12 +409,18 @@ impl<'a> PageContext<'a> {
         } else {
             0.6 * r.kid_share
         };
+        prior + fits + appeal - children - harsh
+    }
+
+    /// How much this page wants a request: its kind, the profile's taste when there is one, its size, and the session's rotation (stable inside a session and a slot).
+    fn request_score(&self, r: &Request, taste: Option<&[f32]>) -> f32 {
+        let taste_fit = taste.map_or(0.0, |t| 0.6 * cosine_sim(t, &r.anchor));
         let noise = if self.session.is_empty() {
             0.0
         } else {
             NOISE_WEIGHT * entry_noise(self.session, id_number(&r.def.id))
         };
-        prior + fits + taste_fit + appeal - children - harsh + noise
+        self.request_base_score(r) + taste_fit + noise
     }
 
     /// The vector of a title centred on the corpus mean, unit length.
@@ -403,12 +436,8 @@ impl<'a> PageContext<'a> {
         c
     }
 
-    /// The rows of a page made from requests: requests by score, each turned into a row while it is unlike the rows placed (centre and kind share) and its titles are not
-    /// on the page yet (version 2: not in the first screen of a row yet). The Top 10 rows are added later by `place_charts`, which also takes their titles out of these
-    /// rows. Each row records the order it was built in (`request_order`), so a check can rebuild it with exactly the titles that were taken before it.
-    pub(crate) fn build_request_page(&self) -> Vec<Row> {
-        let composed = self.composed_rows();
-        let taste: Option<Vec<f32>> = self.taste.iter().any(|x| x.abs() > 1e-6).then(|| {
+    fn centred_taste(&self) -> Option<Vec<f32>> {
+        self.taste.iter().any(|x| x.abs() > 1e-6).then(|| {
             let mut t: Vec<f32> = self
                 .taste
                 .iter()
@@ -417,10 +446,10 @@ impl<'a> PageContext<'a> {
                 .collect();
             l2_normalize(&mut t);
             t
-        });
-        // on a genre page a composed row competes by how much of it belongs to the page: rows that name the page's genre always may, the others need a share.
-        // A page named for an origin, an award, a judged collection or a season (British, Emmys, Black Stories, Halloween) is a filter over every row instead: its
-        // rows keep their names and the page's rule keeps the titles
+        })
+    }
+
+    fn is_genre_like_request_page(&self) -> bool {
         let genre_like = |spec: &crate::genre_spec::GenreSpec| {
             use crate::genre_spec::GenreSpec::*;
             // a child's Reality page is a scope over the children's rows
@@ -429,16 +458,213 @@ impl<'a> PageContext<'a> {
                 Names(_) | Thriller | Horror | Romance | Anime | Musical | Teen | Name(_)
             ) || (matches!(spec, Reality) && !self.is_kids())
         };
-        let genre_page = composed && self.genre_spec.is_some_and(genre_like);
-        let names_genre = |r: &Request| -> bool {
-            self.genre_spec.is_some_and(|spec| {
-                r.def
-                    .rules
-                    .genre_specs
-                    .iter()
-                    .any(|g| crate::genre_spec::resolve(g, self.surface, self.events) == *spec)
+        self.composed_rows() && self.genre_spec.is_some_and(genre_like)
+    }
+
+    fn names_page_genre(&self, r: &Request) -> bool {
+        self.genre_spec.is_some_and(|spec| {
+            r.def
+                .rules
+                .genre_specs
+                .iter()
+                .any(|g| crate::genre_spec::resolve(g, self.surface, self.events) == *spec)
+        })
+    }
+
+    /// Pre-bake all applicable request rows (with widened item depth and zero `taken`/user filtering)
+    /// so subsequent authenticated requests only score, select, and strip `FIRST_SCREEN` overlaps.
+    pub(crate) fn prebake_request_pool(&self) -> SharedRequestPool {
+        let composed = self.composed_rows();
+        let genre_page = self.is_genre_like_request_page();
+        let empty_taken: HashSet<u32> = HashSet::default();
+
+        let applicable: Vec<(usize, f32, &Request)> = self
+            .requests
+            .requests
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| self.request_applies(r))
+            .filter_map(|(req_idx, r)| {
+                let mut base_score = self.request_base_score(r);
+                if genre_page {
+                    let (share, fit) = self.page_fit(r);
+                    let named = self.names_page_genre(r);
+                    if share < GENRE_PAGE_MIN_SHARE && fit < GENRE_PAGE_MIN_FIT && !named {
+                        return None;
+                    }
+                    base_score += 0.8 * share + if named { 0.4 } else { 0.0 };
+                }
+                if let Some(ev) = self.genre_spec.and_then(|s| s.event_id())
+                    && r.def
+                        .blocks
+                        .iter()
+                        .any(|b| b.bucket == "event" && b.token == ev)
+                {
+                    base_score += EVENT_PAGE_OWN_ROW;
+                }
+                Some((req_idx, base_score, r))
             })
+            .collect();
+
+        let prebaked: Vec<PrebakedRequest> = applicable
+            .into_par_iter()
+            .filter_map(|(req_idx, base_score, r)| {
+                let extra_depth = if r.free {
+                    MAX_ROW_DEPTH + FIRST_SCREEN * 4
+                } else {
+                    ROW_SIZE + FIRST_SCREEN * 2
+                };
+                let row = self.request_row_with_depth(r, &empty_taken, extra_depth)?;
+                Some(PrebakedRequest {
+                    req_idx,
+                    id_num: id_number(&r.def.id),
+                    base_score,
+                    family: family_of(r),
+                    free: r.free,
+                    row,
+                })
+            })
+            .collect();
+
+        SharedRequestPool {
+            composed,
+            requests: prebaked,
+        }
+    }
+
+    /// Build a personalized request page from a pre-baked `SharedRequestPool` without re-running vector
+    /// centering, catalog filtering, or greedy MMR per user.
+    pub(crate) fn build_request_page_from_pool(&self, pool: &SharedRequestPool) -> Vec<Row> {
+        let composed = pool.composed;
+        let taste = self.centred_taste();
+
+        let mut scored: Vec<(f32, &PrebakedRequest)> = pool
+            .requests
+            .iter()
+            .map(|pre| {
+                let req = &self.requests.requests[pre.req_idx];
+                let taste_fit = taste
+                    .as_deref()
+                    .map_or(0.0, |t| 0.6 * cosine_sim(t, &req.anchor));
+                let noise = if self.session.is_empty() {
+                    0.0
+                } else {
+                    NOISE_WEIGHT * entry_noise(self.session, pre.id_num)
+                };
+                (pre.base_score + taste_fit + noise, pre)
+            })
+            .collect();
+        scored.sort_by(|a, b| {
+            b.0.partial_cmp(&a.0)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| {
+                    self.requests.requests[a.1.req_idx]
+                        .def
+                        .id
+                        .cmp(&self.requests.requests[b.1.req_idx].def.id)
+                })
+        });
+
+        let max_per_kind = if composed {
+            usize::MAX
+        } else {
+            ((self.target_rows as f32 * REQUEST_KIND_SHARE).ceil() as usize).max(2)
         };
+        let per_screen = (self.target_rows / crate::plan::INITIAL_ROWS).max(1);
+        let family_cap = |fam: &str| -> usize {
+            match fam {
+                "place" | "era" => per_screen,
+                "award" => AWARD_ROWS_PER_PAGE,
+                _ => usize::MAX,
+            }
+        };
+        let max_sim = if self.genre_spec.is_some() {
+            REQUEST_MAX_ANCHOR_SIM_GENRE
+        } else {
+            REQUEST_MAX_ANCHOR_SIM
+        };
+        let target = if composed {
+            self.target_rows.clamp(2, COMPOSED_ROWS_CAP)
+        } else {
+            self.target_rows
+        };
+
+        let mut taken: HashSet<u32> = HashSet::default();
+        let mut placed: Vec<&[f32]> = Vec::new();
+        let mut names: HashSet<String> = HashSet::default();
+        let mut per_kind: HashMap<&str, usize> = HashMap::default();
+        let mut per_family: HashMap<&str, usize> = HashMap::default();
+        let mut made: Vec<Row> = Vec::new();
+
+        for &(_, pre) in &scored {
+            if made.len() >= target {
+                break;
+            }
+            if per_kind.get(pre.row.kind.as_str()).copied().unwrap_or(0) >= max_per_kind {
+                continue;
+            }
+            if composed
+                && per_family.get(pre.family).copied().unwrap_or(0) >= family_cap(pre.family)
+            {
+                continue;
+            }
+            let req = &self.requests.requests[pre.req_idx];
+            let alike = pre.row.kind != "tier"
+                && pre.family != "award"
+                && placed.iter().any(|a| cosine_sim(a, &req.anchor) > max_sim);
+            if alike || !names.insert(pre.row.title.to_lowercase()) {
+                continue;
+            }
+
+            let depth = if pre.free { MAX_ROW_DEPTH } else { ROW_SIZE };
+            let min_items = if pre.free && self.genre_spec.is_some() {
+                FIRST_SCREEN
+            } else {
+                REQUEST_MIN_ITEMS
+            };
+            let kept_items: Vec<RowItem> = pre
+                .row
+                .items
+                .iter()
+                .filter(|i| !taken.contains(&i.id))
+                .take(depth)
+                .cloned()
+                .collect();
+            if kept_items.len() < min_items {
+                continue;
+            }
+
+            let row = Row {
+                title: pre.row.title.clone(),
+                archetype: pre.row.archetype.clone(),
+                kind: pre.row.kind.clone(),
+                items: kept_items,
+                meta: Some(serde_json::json!({
+                    "request": req.def.id,
+                    "request_order": made.len(),
+                })),
+            };
+            taken.extend(
+                row.items
+                    .iter()
+                    .take(if composed { FIRST_SCREEN } else { usize::MAX })
+                    .map(|i| i.id),
+            );
+            placed.push(&req.anchor);
+            *per_kind.entry(pre.row.kind.as_str()).or_insert(0) += 1;
+            *per_family.entry(pre.family).or_insert(0) += 1;
+            made.push(row);
+        }
+        if composed { made } else { spread_by_kind(made) }
+    }
+
+    /// The rows of a page made from requests: requests by score, each turned into a row while it is unlike the rows placed (centre and kind share) and its titles are not
+    /// on the page yet (version 2: not in the first screen of a row yet). The Top 10 rows are added later by `place_charts`, which also takes their titles out of these
+    /// rows. Each row records the order it was built in (`request_order`), so a check can rebuild it with exactly the titles that were taken before it.
+    pub(crate) fn build_request_page(&self) -> Vec<Row> {
+        let composed = self.composed_rows();
+        let taste = self.centred_taste();
+        let genre_page = self.is_genre_like_request_page();
         let mut scored: Vec<(f32, &Request)> = self
             .requests
             .requests
@@ -465,10 +691,11 @@ impl<'a> PageContext<'a> {
                     // a row belongs on a genre page when a share of it fits the page, or enough of its titles do (a mood row on the Documentaries page: the genre is
                     // 6% of the catalog, so the share is small, but 25 gritty documentaries make a true "Gritty Films" row there), or its rules name the genre
                     let (share, fit) = self.page_fit(r);
-                    if share < GENRE_PAGE_MIN_SHARE && fit < GENRE_PAGE_MIN_FIT && !names_genre(r) {
+                    let named = self.names_page_genre(r);
+                    if share < GENRE_PAGE_MIN_SHARE && fit < GENRE_PAGE_MIN_FIT && !named {
                         return None;
                     }
-                    score += 0.8 * share + if names_genre(r) { 0.4 } else { 0.0 };
+                    score += 0.8 * share + if named { 0.4 } else { 0.0 };
                 }
                 // on the page of an event (Christmas, Halloween) the rows composed for that event lead the rows the scope merely cuts
                 if let Some(ev) = self.genre_spec.and_then(|s| s.event_id())
@@ -572,8 +799,17 @@ impl<'a> PageContext<'a> {
     /// diverse, then checked: the row needs REQUEST_MIN_ITEMS titles and must keep its name's promise (genre, decade and nationality words, see row_label::name_fits).
     /// A composed row goes as deep as its depth allows: its first DIVERSE_HEAD titles are made diverse, the rest follow the ranking.
     pub(crate) fn request_row(&self, req: &Request, taken: &HashSet<u32>) -> Option<Row> {
-        // a composed row goes as deep as the page's titles allow
         let depth = if req.free { MAX_ROW_DEPTH } else { ROW_SIZE };
+        self.request_row_with_depth(req, taken, depth)
+    }
+
+    pub(crate) fn request_row_with_depth(
+        &self,
+        req: &Request,
+        taken: &HashSet<u32>,
+        depth: usize,
+    ) -> Option<Row> {
+        // a composed row goes as deep as the page's titles allow
         let min_items = if req.free && self.genre_spec.is_some() {
             FIRST_SCREEN
         } else {
