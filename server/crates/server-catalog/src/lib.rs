@@ -21,6 +21,7 @@ mod row_prefixes;
 #[cfg(feature = "sample")]
 pub mod sample;
 pub mod seasons;
+pub mod sqlite;
 pub mod support;
 pub mod taxonomy;
 pub mod texts;

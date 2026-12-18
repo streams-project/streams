@@ -191,6 +191,56 @@ async fn fetch_capped(url: &str, cap: usize) -> Result<Vec<u8>> {
     Ok(body)
 }
 
+/// Opt-in Unix domain socket fast path for co-located Postgres (`STREAMS_PG_UNIX_SOCKET=1`).
+#[must_use]
+pub fn unix_socket_enabled() -> bool {
+    std::env::var("STREAMS_PG_UNIX_SOCKET")
+        .ok()
+        .is_some_and(|v| matches!(v.trim(), "1" | "true" | "TRUE" | "yes" | "YES"))
+}
+
+/// Build `postgres -o` startup flags and ensure `socket_dir` exists when Unix-socket mode is enabled.
+pub fn postgres_start_options(port: u16, socket_dir: Option<&Path>) -> Result<String> {
+    if let Some(dir) = socket_dir {
+        std::fs::create_dir_all(dir)?;
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+        let escaped = dir.display().to_string().replace('\'', "''");
+        Ok(format!(
+            "-p {port} -c listen_addresses=127.0.0.1 -c unix_socket_directories='{escaped}'"
+        ))
+    } else {
+        Ok(format!(
+            "-p {port} -c listen_addresses=127.0.0.1 -c unix_socket_directories=''"
+        ))
+    }
+}
+
+/// Build the Postgres connection URL, targeting the Unix socket directory when configured and
+/// falling back to TCP `127.0.0.1` by default.
+#[must_use]
+pub fn postgres_connection_url(password: &str, port: u16, socket_dir: Option<&Path>) -> String {
+    match socket_dir {
+        Some(dir) => {
+            let encoded_dir = url_encode_component(&dir.display().to_string());
+            format!("postgres://{USER}:{password}@localhost:{port}/{USER}?host={encoded_dir}")
+        }
+        None => format!("postgres://{USER}:{password}@127.0.0.1:{port}/{USER}"),
+    }
+}
+
+fn url_encode_component(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for b in raw.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
 /// A running database. Dropping it stops it -- and stops nothing else, which is the whole of the
 /// `started` field below.
 #[derive(Debug)]
@@ -282,6 +332,9 @@ impl Postgres {
             );
         }
         let password = std::fs::read_to_string(&keyfile)?;
+        let use_unix_socket = unix_socket_enabled();
+        let socket_dir = use_unix_socket.then(|| parent.join("database/socket"));
+        let opts = postgres_start_options(port, socket_dir.as_deref())?;
         let mut start = Command::new(bin.join("pg_ctl"));
         start
             .arg("-D")
@@ -289,9 +342,7 @@ impl Postgres {
             .arg("-l")
             .arg(parent.join("database.log"))
             .args(["-w", "-t", "60", "-o"])
-            .arg(format!(
-                "-p {port} -c listen_addresses=127.0.0.1 -c unix_socket_directories=''"
-            ))
+            .arg(opts)
             .arg("start");
         // pg_ctl leaves the server running with these pipes held, so they must not be captured.
         start
@@ -318,7 +369,7 @@ impl Postgres {
             )
         })?;
         Ok(Self {
-            url: format!("postgres://{USER}:{password}@127.0.0.1:{port}/{USER}"),
+            url: postgres_connection_url(&password, port, socket_dir.as_deref()),
             bin: bin.to_path_buf(),
             data: data.to_path_buf(),
             started,
@@ -640,5 +691,29 @@ mod tests {
         // And a body within it arrives whole, so the cap is not in the way of the real archive.
         let url = serving(4096, true).await;
         assert_eq!(fetch_capped(&url, 4096).await.expect("read").len(), 4096);
+    }
+
+    #[test]
+    fn unix_socket_fast_path_is_opt_in_and_preserves_tcp_default() {
+        let tcp_opts = postgres_start_options(5432, None).expect("tcp opts");
+        assert_eq!(
+            tcp_opts,
+            "-p 5432 -c listen_addresses=127.0.0.1 -c unix_socket_directories=''"
+        );
+        assert_eq!(
+            postgres_connection_url("pw", 5432, None),
+            "postgres://postgres:pw@127.0.0.1:5432/postgres"
+        );
+
+        let sock_dir = std::env::temp_dir().join(format!("pg_sock_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&sock_dir);
+        let sock_opts = postgres_start_options(5433, Some(&sock_dir)).expect("unix opts");
+        assert!(sock_dir.is_dir());
+        assert!(sock_opts.contains("listen_addresses=127.0.0.1"));
+        assert!(sock_opts.contains(&format!("unix_socket_directories='{}'", sock_dir.display())));
+        let sock_url = postgres_connection_url("pw", 5433, Some(&sock_dir));
+        assert!(sock_url.starts_with("postgres://postgres:pw@localhost:5433/postgres?host="));
+        assert!(sock_url.contains("%2F"));
+        let _ = std::fs::remove_dir_all(&sock_dir);
     }
 }

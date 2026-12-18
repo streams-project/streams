@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use rusqlite::{Connection, OpenFlags, params};
+use rusqlite::{Connection, params};
 
 /// A season a title page names.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -32,7 +32,7 @@ pub struct SeasonStart {
 }
 
 fn open(db: &Path) -> Option<Connection> {
-    Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()
+    crate::sqlite::open_read_only(db).ok()
 }
 
 fn filled(text: Option<String>) -> Option<String> {

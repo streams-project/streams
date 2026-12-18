@@ -413,10 +413,8 @@ impl TitleLookup for DataSet {
 /// Search reads a full text table. With none its text step would quietly find nothing, so a set
 /// without one is refused at load.
 fn require_text_index(db: &Path) -> Result<(), SwapError> {
-    use rusqlite::{Connection, OpenFlags};
     let refused = |error: rusqlite::Error| SwapError::Load(error.to_string());
-    let conn =
-        Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(refused)?;
+    let conn = crate::sqlite::open_read_only(db).map_err(refused)?;
     let found: i64 = conn
         .query_row(
             "SELECT count(*) FROM sqlite_master WHERE name = 'catalog_fts'",

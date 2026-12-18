@@ -5,6 +5,7 @@ use std::path::Path;
 
 use axum::Router;
 use axum::extract::Request;
+use axum::http::header::CACHE_CONTROL;
 use axum::http::{HeaderName, HeaderValue};
 use axum::middleware::{Next, from_fn};
 use axum::response::IntoResponse;
@@ -20,6 +21,9 @@ const POLICY: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; 
     style-src 'self' 'unsafe-inline'; img-src * data:; media-src * blob:; connect-src *; \
     worker-src blob:; frame-ancestors 'none'; base-uri 'none'";
 
+const IMMUTABLE_CACHE: &str = "public, max-age=31536000, immutable";
+const NO_CACHE: &str = "no-cache";
+
 fn fixed(name: &'static str, value: &'static str) -> SetResponseHeaderLayer<HeaderValue> {
     SetResponseHeaderLayer::overriding(
         HeaderName::from_static(name),
@@ -31,6 +35,27 @@ fn for_the_api(path: &str) -> bool {
     path == "/v1" || path.starts_with("/v1/") || path.starts_with("/internal/")
 }
 
+/// True when `path` ends with a fingerprinted hashed asset filename such as
+/// `web-6024abd2093f6fb5_bg.wasm`, `web-6024abd2093f6fb5.js`, or `style-1e31faabb6fd8923.css`.
+#[must_use]
+pub fn is_hashed_asset(path: &str) -> bool {
+    let filename = path.rsplit('/').next().unwrap_or(path);
+    let Some((stem, ext)) = filename.rsplit_once('.') else {
+        return false;
+    };
+    if !matches!(
+        ext,
+        "js" | "mjs" | "css" | "wasm" | "woff2" | "woff" | "png" | "svg" | "jpg" | "webp" | "ico"
+    ) {
+        return false;
+    }
+    let stem = stem.strip_suffix("_bg").unwrap_or(stem);
+    let Some((_, digest)) = stem.rsplit_once('-').or_else(|| stem.rsplit_once('.')) else {
+        return false;
+    };
+    digest.len() >= 8 && digest.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 /// The API with the website around it. This looks at the path alone: routing it through the
 /// router again would add a captured value that every `Path` in the API would then read.
 pub fn with_site(api: Router, root: &Path) -> Router {
@@ -39,18 +64,25 @@ pub fn with_site(api: Router, root: &Path) -> Router {
         .layer(fixed("content-security-policy", POLICY))
         .layer(fixed("x-content-type-options", "nosniff"))
         .layer(fixed("referrer-policy", "no-referrer"))
-        // The file names stay the same across updates, so a browser must ask before reusing one,
-        // or an old script meets a new wasm file and the page does not start.
-        .layer(fixed("cache-control", "no-cache"))
         .layer(CompressionLayer::new())
         .service(files);
     api.layer(from_fn(move |request: Request, next: Next| {
         let site = site.clone();
         async move {
-            if for_the_api(request.uri().path()) {
+            let path = request.uri().path().to_owned();
+            if for_the_api(&path) {
                 next.run(request).await
             } else {
-                site.oneshot(request).await.into_response()
+                let mut response = site.oneshot(request).await.into_response();
+                let policy = if response.status().is_success() && is_hashed_asset(&path) {
+                    IMMUTABLE_CACHE
+                } else {
+                    NO_CACHE
+                };
+                response
+                    .headers_mut()
+                    .insert(CACHE_CONTROL, HeaderValue::from_static(policy));
+                response
             }
         }
     }))
@@ -76,6 +108,9 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("index.html"), "the page").unwrap();
         std::fs::write(dir.join("app.js"), "the script").unwrap();
+        std::fs::write(dir.join("web-6024abd2093f6fb5.js"), "hashed script").unwrap();
+        std::fs::write(dir.join("web-6024abd2093f6fb5_bg.wasm"), "wasmbytes").unwrap();
+        std::fs::write(dir.join("style-1e31faabb6fd8923.css"), "body{}").unwrap();
         dir
     }
 
@@ -153,5 +188,39 @@ mod tests {
         let (status, body, _) = read(app(&dir), "/v1/nothing").await;
         assert_eq!(status, StatusCode::NOT_FOUND);
         assert_ne!(body, "the page");
+    }
+
+    #[tokio::test]
+    async fn hashed_assets_get_immutable_cache_while_unhashed_and_html_stay_no_cache() {
+        let dir = folder();
+        let router = app(&dir);
+
+        for hashed in [
+            "/web-6024abd2093f6fb5.js",
+            "/web-6024abd2093f6fb5_bg.wasm",
+            "/style-1e31faabb6fd8923.css",
+        ] {
+            let resp = router
+                .clone()
+                .oneshot(Request::get(hashed).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(resp.status(), StatusCode::OK, "{hashed}");
+            assert_eq!(
+                resp.headers()[CACHE_CONTROL],
+                "public, max-age=31536000, immutable",
+                "{hashed}"
+            );
+        }
+
+        for unhashed in ["/", "/index.html", "/app.js", "/browse"] {
+            let resp = router
+                .clone()
+                .oneshot(Request::get(unhashed).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(resp.status(), StatusCode::OK, "{unhashed}");
+            assert_eq!(resp.headers()[CACHE_CONTROL], "no-cache", "{unhashed}");
+        }
     }
 }

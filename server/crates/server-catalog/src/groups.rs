@@ -2,7 +2,6 @@
 //! and bottom up theme groups. Used to boost recommendations inside the same group; empty when the columns are missing.
 use crate::catalog::item_key;
 use crate::det::HashMap;
-use rusqlite::{Connection, OpenFlags};
 use tracing::info;
 
 #[derive(Debug, Clone, Copy)]
@@ -21,7 +20,7 @@ pub type GroupMap = HashMap<u32, GroupIds>;
 
 pub fn load(db_path: &std::path::Path) -> GroupMap {
     let mut map = GroupMap::default();
-    let Ok(conn) = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY) else {
+    let Ok(conn) = crate::sqlite::open_read_only(db_path) else {
         return map;
     };
     let Ok(mut stmt) = conn.prepare("SELECT media_type, title_id, w1, w2, atom, th2, th1, th3, CASE WHEN vcore = 1 THEN vf END FROM titles WHERE w1 IS NOT NULL") else { return map };
@@ -70,7 +69,7 @@ pub type GroupNames = HashMap<(u8, i32), String>;
 /// Names of the groups (table `groups`, written by the naming run), keyed by hierarchy level and group id.
 pub fn load_names(db_path: &std::path::Path) -> GroupNames {
     let mut map = GroupNames::default();
-    let Ok(conn) = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY) else {
+    let Ok(conn) = crate::sqlite::open_read_only(db_path) else {
         return map;
     };
     let Ok(mut stmt) = conn.prepare("SELECT kind, level, id, name FROM groups WHERE kind IN ('world','theme','vibe') AND name IS NOT NULL AND name != ''") else { return map };

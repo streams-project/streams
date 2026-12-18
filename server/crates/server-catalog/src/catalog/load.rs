@@ -216,8 +216,7 @@ pub fn load_catalog(files: &crate::manifest::DataFiles) -> Result<CatalogMap> {
     let db_path = files
         .get(crate::manifest::role::CATALOG)
         .ok_or_else(|| anyhow::anyhow!("no catalogue file"))?;
-    let conn = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    conn.pragma_update(None, "query_only", true)?;
+    let conn = crate::sqlite::open_read_only(db_path)?;
     let (sql, id_col) = catalog_sql(&conn)?;
     let parts = rayon::current_num_threads().clamp(1, 8);
     let ranges = catalog_ranges(&conn, id_col, parts)?;
@@ -228,8 +227,7 @@ pub fn load_catalog(files: &crate::manifest::DataFiles) -> Result<CatalogMap> {
         ranges
             .into_par_iter()
             .map(|range| {
-                let conn = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-                conn.pragma_update(None, "query_only", true)?;
+                let conn = crate::sqlite::open_read_only(db_path)?;
                 read_catalog(&conn, &range_sql, Some(range))
             })
             .collect()

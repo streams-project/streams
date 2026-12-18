@@ -4,7 +4,7 @@
 use crate::det::HashMap;
 use anyhow::Result;
 use arc_swap::ArcSwap;
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::Connection;
 use server_domain::catalog::{CatalogItem, compute_flags};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};

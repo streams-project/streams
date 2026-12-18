@@ -2,7 +2,6 @@
 //! database at start. The catalog's full text index covers title, overview, genres and director only, so a search for an actor would
 //! otherwise find nothing.
 use crate::det::HashMap;
-use rusqlite::{Connection, OpenFlags};
 
 /// Titles below this popularity are left out of the index (kept small; a person is found through the titles people watch).
 const MIN_POPULARITY: f64 = 1.5;
@@ -92,8 +91,7 @@ fn fold(c: char, out: &mut String) {
 impl PeopleIndex {
     /// Read the index. The file opens read only, so a missing file is never created.
     pub fn load(db_path: &std::path::Path) -> Self {
-        let Ok(conn) = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-        else {
+        let Ok(conn) = crate::sqlite::open_read_only(db_path) else {
             return Self::default();
         };
         let Ok(mut stmt) = conn.prepare("SELECT id, popularity, director, cast_members FROM catalog WHERE popularity >= ?1 AND (cast_members IS NOT NULL OR director IS NOT NULL)") else {

@@ -1,6 +1,8 @@
 //! Title routes. `/v1/titles` answers for any row of the catalogue, and every answer goes through
 //! the rules, so a refused title and a title the catalogue lacks are told apart by code alone.
 
+use std::sync::OnceLock;
+
 use axum::extract::{Path, State};
 use axum::http::header::ACCEPT_LANGUAGE;
 use axum::http::{HeaderMap, StatusCode};
@@ -8,15 +10,16 @@ use axum::response::Response;
 use contract::error::ErrorCode;
 use contract::screen::{CalendarDay, Episode, Resume, SeasonSummary};
 use contract::{EpisodeRef, MAX_KEYS_PER_LIST, TitleKey, TitleKind};
+use moka::sync::Cache;
 use server_catalog::manifest::role;
 use server_catalog::seasons::{episodes_of, next_episode, seasons_of};
 use server_catalog::{DataSet, item_key};
 use server_library::Reached;
-use server_rules::Viewer;
 use server_rules::age::{RatingSystem, system_of_country};
 use server_rules::answer::{SafePublicTitles, SafeSeason, SafeTitleDetail, title_key};
+use server_rules::{Tier, Viewer};
 
-use crate::answer::{Keep, send_cleared};
+use crate::answer::{CachedSlice, Keep, encode_cleared, send_cached_slice, send_cleared};
 use crate::caller::Reader;
 use crate::deadline;
 use crate::error::{ApiError, ApiResult};
@@ -24,6 +27,59 @@ use crate::state::{AppState, Shared};
 
 /// Seconds a visitor's title page may be kept by anyone.
 const PUBLIC_TTL_S: u32 = 3600;
+const PUBLIC_SWR_MAX_AGE_S: u32 = 30;
+const PUBLIC_SWR_WINDOW_S: u32 = 60;
+const TITLE_CACHE_MAX: u64 = 2048;
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct TitleSliceKey {
+    kind: TitleKind,
+    id: u32,
+    tier: Tier,
+    system: u8,
+    language: String,
+    data_hash: String,
+    /// Include `visitor_tier` / `accounts_required` context via `is_public_route`, plus image config
+    /// hash so distinct test/runtime image hosts never collide in the process-local cache.
+    site_sig: u64,
+}
+
+fn rating_system_code(system: RatingSystem) -> u8 {
+    match system {
+        RatingSystem::British => 0,
+        RatingSystem::American => 1,
+        RatingSystem::MiddleEast => 2,
+        RatingSystem::Israel => 3,
+        RatingSystem::Iran => 4,
+        RatingSystem::Germany => 5,
+    }
+}
+
+fn title_slice_cache() -> &'static Cache<TitleSliceKey, CachedSlice> {
+    static CACHE: OnceLock<Cache<TitleSliceKey, CachedSlice>> = OnceLock::new();
+    CACHE.get_or_init(|| {
+        Cache::builder()
+            .max_capacity(TITLE_CACHE_MAX)
+            .time_to_live(std::time::Duration::from_secs(u64::from(
+                PUBLIC_SWR_MAX_AGE_S,
+            )))
+            .build()
+    })
+}
+
+fn site_signature(state: &AppState) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    state.config.image_base.hash(&mut h);
+    state.config.image_base_art.hash(&mut h);
+    state.config.image_size_poster.hash(&mut h);
+    state.config.image_size_backdrop.hash(&mut h);
+    state.config.image_size_still.hash(&mut h);
+    state.config.image_size_logo.hash(&mut h);
+    state.config.image_size_avatar.hash(&mut h);
+    state.config.brand_name.hash(&mut h);
+    h.finish()
+}
 
 /// The key of a route's kind and id. A bare id has no route, and bad words are not found.
 fn key_of(kind: &str, id: &str) -> ApiResult<TitleKey> {
@@ -167,11 +223,60 @@ pub async fn title(
 ) -> ApiResult<Response> {
     let key = key_of(&kind, &id)?;
     let set = data(&state)?;
+    let is_anonymous = reader.watching.is_none();
+    let system = rating_system(&headers);
     let language = crate::routes::pages::language_of(&state, &reader).await;
-    let page = detail(&state, &set, &reader.viewer, key, rating_system(&headers))?
-        .with_seasons(season_list(&set, key));
-    let mut page = state.pages.speak_title(&set, page, packed(key), &language);
+
     let today = server_catalog::fresh::ymd((state.clock.now_ms() / 86_400_000) as i64);
+    let has_coming = set
+        .fresh
+        .items
+        .iter()
+        .find(|f| f.media_type == key.kind().word() && f.id == key.id())
+        .is_some_and(|f| f.release_date > today);
+
+    // Cache ONLY anonymous/public visitor title slices keyed by `(title, tier, rating_system,
+    // language, dataset_version, site_sig)` when no dynamic clock-sensitive `coming` override applies;
+    // signed-in profiles strictly bypass the cache.
+    if is_anonymous && !has_coming {
+        let cache_key = TitleSliceKey {
+            kind: key.kind(),
+            id: key.id(),
+            tier: reader.viewer.tier(),
+            system: rating_system_code(system),
+            language: language.clone(),
+            data_hash: set.data_hash.clone(),
+            site_sig: site_signature(&state),
+        };
+        let cache = title_slice_cache();
+        if let Some(slice) = cache.get(&cache_key) {
+            return Ok(send_cached_slice(
+                &headers,
+                &slice,
+                Keep::PublicSwr {
+                    max_age: PUBLIC_SWR_MAX_AGE_S,
+                    swr: PUBLIC_SWR_WINDOW_S,
+                },
+            ));
+        }
+        let page =
+            detail(&state, &set, &reader.viewer, key, system)?.with_seasons(season_list(&set, key));
+        let page = state.pages.speak_title(&set, page, packed(key), &language);
+        let slice = encode_cleared(&page)?;
+        cache.insert(cache_key, slice.clone());
+        return Ok(send_cached_slice(
+            &headers,
+            &slice,
+            Keep::PublicSwr {
+                max_age: PUBLIC_SWR_MAX_AGE_S,
+                swr: PUBLIC_SWR_WINDOW_S,
+            },
+        ));
+    }
+
+    let page =
+        detail(&state, &set, &reader.viewer, key, system)?.with_seasons(season_list(&set, key));
+    let mut page = state.pages.speak_title(&set, page, packed(key), &language);
     if let Some(day) = set
         .fresh
         .items
@@ -205,7 +310,15 @@ pub async fn title(
             .resuming(reached.and_then(|place| resume_from(&set, key, place)))
             .reminded(reminded);
     }
-    send_cleared(&headers, &page, Keep::Private)
+    let keep = if is_anonymous {
+        Keep::PublicSwr {
+            max_age: PUBLIC_SWR_MAX_AGE_S,
+            swr: PUBLIC_SWR_WINDOW_S,
+        }
+    } else {
+        Keep::Private
+    };
+    send_cleared(&headers, &page, keep)
 }
 
 /// Cards on a television's landing, after its showreel.
@@ -269,12 +382,36 @@ pub async fn public_title(
         .ok_or_else(|| ApiError::off("public_titles"))?;
     let key = key_of(&kind, &id)?;
     let set = data(&state)?;
-    let page = detail(
-        &state,
-        &set,
-        &Viewer::visitor(tier),
-        key,
-        rating_system(&headers),
-    )?;
-    send_cleared(&headers, &page, Keep::Public(PUBLIC_TTL_S))
+    let system = rating_system(&headers);
+    let cache_key = TitleSliceKey {
+        kind: key.kind(),
+        id: key.id(),
+        tier,
+        system: rating_system_code(system),
+        language: String::new(),
+        data_hash: set.data_hash.clone(),
+        site_sig: site_signature(&state),
+    };
+    let cache = title_slice_cache();
+    if let Some(slice) = cache.get(&cache_key) {
+        return Ok(send_cached_slice(
+            &headers,
+            &slice,
+            Keep::PublicSwr {
+                max_age: PUBLIC_TTL_S,
+                swr: PUBLIC_SWR_WINDOW_S,
+            },
+        ));
+    }
+    let page = detail(&state, &set, &Viewer::visitor(tier), key, system)?;
+    let slice = encode_cleared(&page)?;
+    cache.insert(cache_key, slice.clone());
+    Ok(send_cached_slice(
+        &headers,
+        &slice,
+        Keep::PublicSwr {
+            max_age: PUBLIC_TTL_S,
+            swr: PUBLIC_SWR_WINDOW_S,
+        },
+    ))
 }

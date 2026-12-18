@@ -68,7 +68,7 @@ impl TitleTexts {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if conn.is_none() {
-            *conn = Connection::open_with_flags(
+            *conn = crate::sqlite::open_read_only_with_flags(
                 &self.path,
                 OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
             )

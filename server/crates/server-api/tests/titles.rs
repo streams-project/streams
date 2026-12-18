@@ -251,6 +251,81 @@ async fn the_public_trending_list_is_off_without_a_tier_and_keeps_to_it_with_one
 }
 
 #[tokio::test]
+async fn anonymous_title_cache_returns_public_swr_etag_304_and_bypasses_authenticated() {
+    let server = harness(&[("ACCOUNTS_REQUIRED", "false"), ("VISITOR_TIER", "12")]);
+
+    // 1. Visitor title request populates anonymous pre-encoded PublicSwr cache + ETag.
+    let vis1 = get("/v1/titles/movie/106").on(&server.state).await;
+    assert_eq!(vis1.status, StatusCode::OK, "{}", vis1.body);
+    assert_eq!(
+        vis1.headers["cache-control"],
+        "public, max-age=30, stale-while-revalidate=60"
+    );
+    let etag = vis1.headers["etag"].to_str().unwrap().to_owned();
+
+    // 2. Conditional visitor request returns 304 Not Modified.
+    let vis_304 = get("/v1/titles/movie/106")
+        .header("if-none-match", &etag)
+        .on(&server.state)
+        .await;
+    assert_eq!(vis_304.status, StatusCode::NOT_MODIFIED);
+
+    // 3. Public visitor route also serves pre-encoded PublicSwr + ETag + 304.
+    let pub1 = get("/v1/public/titles/movie/106").on(&server.state).await;
+    assert_eq!(pub1.status, StatusCode::OK, "{}", pub1.body);
+    assert_eq!(
+        pub1.headers["cache-control"],
+        "public, max-age=3600, stale-while-revalidate=60"
+    );
+    let pub_etag = pub1.headers["etag"].to_str().unwrap().to_owned();
+    let pub_304 = get("/v1/public/titles/movie/106")
+        .header("if-none-match", &pub_etag)
+        .on(&server.state)
+        .await;
+    assert_eq!(pub_304.status, StatusCode::NOT_MODIFIED);
+
+    // 4. Signed-in profile MUST bypass cache (private, no-cache) and keep personal state isolated.
+    let token = watching(&server, false).await;
+    let rate = json!({ "ops": [{ "op_id": "title-cache-rate", "command": "rate", "title": "movie:106", "rating": "love" }] });
+    let sent = call(Method::POST, "/v1/commands")
+        .token(&token)
+        .json(rate)
+        .on(&server.state)
+        .await;
+    assert_eq!(sent.status, StatusCode::OK);
+
+    let member = get("/v1/titles/movie/106")
+        .token(&token)
+        .on(&server.state)
+        .await;
+    assert_eq!(member.status, StatusCode::OK);
+    assert_eq!(member.headers["cache-control"], "private, no-cache");
+    assert_eq!(member.body["rating"], "love");
+
+    // Re-checking visitor response confirms zero leakage of member's personal rating.
+    let vis2 = get("/v1/titles/movie/106").on(&server.state).await;
+    assert_eq!(vis2.status, StatusCode::OK);
+    assert!(vis2.body.get("rating").is_none(), "{}", vis2.body);
+
+    // 5. Kids profile strictly bypasses cache and is refused adult-only titles.
+    let kids_token = watching(&server, true).await;
+    let adult_path = format!("/v1/titles/movie/{}", special::ADULT_FLAG);
+    let kids_106 = get("/v1/titles/movie/106")
+        .token(&kids_token)
+        .on(&server.state)
+        .await;
+    assert_eq!(kids_106.headers["cache-control"], "private, no-cache");
+    assert_eq!(
+        get(&adult_path)
+            .token(&kids_token)
+            .on(&server.state)
+            .await
+            .status,
+        StatusCode::FORBIDDEN
+    );
+}
+
+#[tokio::test]
 async fn s213_with_no_data_set_titles_say_they_are_off() {
     let server = harness_no_data(&[]);
     let token = watching(&server, false).await;

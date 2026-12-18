@@ -4,7 +4,6 @@
 //!  `season_groups` and `season_members`  per calendar event the sub groups of its pool (named) and their titles
 use crate::catalog::item_key;
 use crate::det::HashMap;
-use rusqlite::{Connection, OpenFlags};
 use tracing::info;
 
 #[derive(Debug, Clone)]
@@ -42,7 +41,7 @@ pub fn load(db_path: &std::path::Path, members: HashMap<i32, Vec<u32>>) -> VibeI
         members,
         ..Default::default()
     };
-    let Ok(conn) = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY) else {
+    let Ok(conn) = crate::sqlite::open_read_only(db_path) else {
         return idx;
     };
     if let Ok(mut stmt) = conn

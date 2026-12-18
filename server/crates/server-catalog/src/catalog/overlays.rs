@@ -15,7 +15,7 @@ pub fn apply_popularity_overlay(
         return;
     };
     let result = (|| -> anyhow::Result<(usize, u32)> {
-        let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let conn = crate::sqlite::open_read_only(path)?;
         let asof: String = conn.query_row("SELECT v FROM meta WHERE k='asof'", [], |r| r.get(0))?;
         let digits: u32 = asof.replace('-', "").parse().unwrap_or(0);
         let mut stmt = conn.prepare("SELECT media_type, id, popularity FROM pop")?;

@@ -209,3 +209,80 @@ fn unusual_packed_ids_fall_back_to_full_query() {
     );
     assert!(super::load::catalog_ranges(&c, "id", 8).unwrap().is_empty());
 }
+
+#[test]
+fn read_only_sqlite_applies_query_only_and_mmap_size_and_benchmarks_reads() {
+    let path = temp_db("mmap_bench");
+    let c = Connection::open(&path).unwrap();
+    c.execute_batch(
+        "CREATE TABLE catalog (id INTEGER PRIMARY KEY, title_id INTEGER, media_type TEXT, title TEXT, release_year TEXT,
+           genres TEXT, overview TEXT, poster_path TEXT, backdrop_path TEXT, vote_average REAL, popularity REAL,
+           is_anime INTEGER, tagline TEXT, director TEXT, vote_count INTEGER, adult INTEGER, original_language TEXT, tv_type TEXT);
+         CREATE TABLE seasons (media_type TEXT, title_id INTEGER, season_number INTEGER, name TEXT,
+           overview TEXT, air_date TEXT, poster_path TEXT, episode_count INTEGER);
+         CREATE TABLE episodes (media_type TEXT, title_id INTEGER, season_number INTEGER,
+           episode_number INTEGER, name TEXT, overview TEXT, air_date TEXT, still_path TEXT,
+           runtime INTEGER, vote_average REAL);",
+    )
+    .unwrap();
+    {
+        let mut stmt = c
+            .prepare("INSERT INTO episodes VALUES ('tv', 100, 1, ?1, ?2, 'overview', '2026-01-01', '/s.jpg', 45, 8.0)")
+            .unwrap();
+        for ep in 1..=200i64 {
+            stmt.execute(rusqlite::params![ep, format!("Episode {ep}")])
+                .unwrap();
+        }
+    }
+    drop(c);
+
+    // Default mmap_size (256 MiB) + query_only = 1
+    let ro_mmap = crate::sqlite::open_read_only(Path::new(&path)).unwrap();
+    let query_only: i64 = ro_mmap
+        .pragma_query_value(None, "query_only", |r| r.get(0))
+        .unwrap();
+    let mmap_size: i64 = ro_mmap
+        .pragma_query_value(None, "mmap_size", |r| r.get(0))
+        .unwrap();
+    assert_eq!(query_only, 1);
+    assert!(
+        mmap_size > 0,
+        "expected PRAGMA mmap_size > 0 on read-only SQLite open, got {mmap_size}"
+    );
+    assert!(
+        ro_mmap
+            .execute("CREATE TABLE forbidden (x INT)", [])
+            .is_err()
+    );
+
+    // Disabled mmap_size = 0 comparison
+    let ro_nommap =
+        Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    crate::sqlite::configure_read_only(&ro_nommap, 0).unwrap();
+    let disabled_mmap: i64 = ro_nommap
+        .pragma_query_value(None, "mmap_size", |r| r.get(0))
+        .unwrap();
+    assert_eq!(disabled_mmap, 0);
+
+    let iters = 200usize;
+    let t_nommap = std::time::Instant::now();
+    for _ in 0..iters {
+        let mut s = ro_nommap
+            .prepare_cached("SELECT episode_number, name FROM episodes WHERE media_type='tv' AND title_id=100 ORDER BY episode_number")
+            .unwrap();
+        let n: usize = s.query_map([], |r| r.get::<_, i64>(0)).unwrap().count();
+        assert_eq!(n, 200);
+    }
+    let nommap_us = t_nommap.elapsed().as_micros() / iters as u128;
+
+    let t_mmap = std::time::Instant::now();
+    for _ in 0..iters {
+        let mut s = ro_mmap
+            .prepare_cached("SELECT episode_number, name FROM episodes WHERE media_type='tv' AND title_id=100 ORDER BY episode_number")
+            .unwrap();
+        let n: usize = s.query_map([], |r| r.get::<_, i64>(0)).unwrap().count();
+        assert_eq!(n, 200);
+    }
+    let mmap_us = t_mmap.elapsed().as_micros() / iters as u128;
+    eprintln!("BENCH sqlite_episodes_read iters={iters} mmap_us={mmap_us} nommap_us={nommap_us}");
+}
