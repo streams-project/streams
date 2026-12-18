@@ -185,11 +185,7 @@ fn validate_challenge_input(input: &NewWebAuthnChallenge) -> Result<(), WebAuthn
 fn counter_progressed(existing: u32, next: u32) -> bool {
     // WebAuthn spec: if both counters are 0, authenticator does not support signature counters.
     // Once a non-zero counter has been observed, any non-increasing counter is a clone/replay signal.
-    if existing == 0 {
-        true
-    } else {
-        next > existing
-    }
+    if existing == 0 { true } else { next > existing }
 }
 
 /// In-memory [`WebAuthnStore`] for deterministic unit and contract testing.
@@ -210,10 +206,7 @@ impl WebAuthnStore for MemoryWebAuthnStore {
             .credentials
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        if creds
-            .iter()
-            .any(|c| c.credential_id == input.credential_id)
-        {
+        if creds.iter().any(|c| c.credential_id == input.credential_id) {
             return Err(WebAuthnError::Duplicate);
         }
         let row = WebAuthnCredential {
@@ -649,20 +642,25 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(
-            store
-                .update_sign_count(&[1, 2, 3, 4], 2, now + 6_000)
-                .await,
+            store.update_sign_count(&[1, 2, 3, 4], 2, now + 6_000).await,
             Err(WebAuthnError::SignCountRegression)
         );
 
         // User-scoped delete prevents cross-account deletion.
-        assert!(!store.delete_credential(other_user, created.id).await.unwrap());
+        assert!(
+            !store
+                .delete_credential(other_user, created.id)
+                .await
+                .unwrap()
+        );
         assert!(store.delete_credential(user, created.id).await.unwrap());
-        assert!(store
-            .find_credential_by_id(&[1, 2, 3, 4])
-            .await
-            .unwrap()
-            .is_none());
+        assert!(
+            store
+                .find_credential_by_id(&[1, 2, 3, 4])
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[tokio::test]
@@ -686,13 +684,23 @@ mod tests {
         // Wrong purpose / wrong RP rejected without consuming.
         assert_eq!(
             store
-                .consume_challenge(&[9, 8, 7, 6], WebAuthnPurpose::StepUp, "streams.example", now + 100)
+                .consume_challenge(
+                    &[9, 8, 7, 6],
+                    WebAuthnPurpose::StepUp,
+                    "streams.example",
+                    now + 100
+                )
                 .await,
             Err(WebAuthnError::ChallengeInvalid)
         );
         assert_eq!(
             store
-                .consume_challenge(&[9, 8, 7, 6], WebAuthnPurpose::Authentication, "evil.example", now + 100)
+                .consume_challenge(
+                    &[9, 8, 7, 6],
+                    WebAuthnPurpose::Authentication,
+                    "evil.example",
+                    now + 100
+                )
                 .await,
             Err(WebAuthnError::ChallengeInvalid)
         );

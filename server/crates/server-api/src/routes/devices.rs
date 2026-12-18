@@ -114,8 +114,15 @@ pub async fn remove(
 ) -> ApiResult<Response> {
     let door = door(&state)?;
     match which.id {
-        Some(id) => deadline::store(door.remove_device(&member, SessionId::parse(&id)?)).await?,
-        None => deadline::store(door.remove_other_devices(&member)).await?,
+        Some(id) => {
+            let sid = SessionId::parse(&id)?;
+            deadline::store(door.remove_device(&member, sid)).await?;
+            state.revoke_session_now(sid);
+        }
+        None => {
+            deadline::store(door.remove_other_devices(&member)).await?;
+            state.bump_account_epoch_now(member.account()).await;
+        }
     }
     send(&headers, &Done { done: true }, Keep::Never)
 }
@@ -152,5 +159,10 @@ pub async fn sign_out(
     Body(asked): Body<SignOut>,
 ) -> ApiResult<Response> {
     deadline::store(door(&state)?.sign_out(&member, asked.everywhere)).await?;
+    if asked.everywhere {
+        state.bump_account_epoch_now(member.account()).await;
+    } else {
+        state.revoke_session_now(member.session_id());
+    }
     send(&headers, &Done { done: true }, Keep::Never)
 }

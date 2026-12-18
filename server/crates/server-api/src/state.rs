@@ -1,6 +1,7 @@
 //! What every request shares.
 
 use std::collections::BTreeMap;
+use std::net::IpAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -10,9 +11,13 @@ use contract::client::DeviceClass;
 use contract::screen::ScreenName;
 use moka::sync::Cache;
 use server_accounts::mail::MailSender;
-use server_accounts::{Door, SystemClock};
+use server_accounts::{
+    DEFAULT_ACCESS_TTL_MS, Door, HybridClaims, KeyRing, MemoryWebAuthnStore, RevocationCache,
+    RevocationSyncSource, SystemClock, WebAuthnStore,
+};
 use server_catalog::DataSlot;
-use server_domain::{Clock, Meter};
+use server_domain::session::IssuedTokens;
+use server_domain::{AccountId, Clock, DoorError, Meter, ProfileId, SessionId};
 use server_help::Help;
 use server_library::Library;
 use server_pages::Pages;
@@ -99,6 +104,14 @@ pub struct AppState {
     /// Page work running at once. The rest wait, so page work cannot take every thread.
     pub page_work: Arc<Semaphore>,
     pub deadline_ms: u64,
+    /// Optional hybrid signed `ht1` access tokens + edge `ArcSwap` revocation cache.
+    pub hybrid_auth: Option<(Arc<KeyRing>, Arc<RevocationCache>)>,
+    /// Authoritative revocation sync source used on fail-closed DB checks and epoch bumps.
+    pub revocation_sync: Option<Arc<dyn RevocationSyncSource>>,
+    /// WebAuthn passkeys and challenge store (in-memory default, PostgreSQL in `server`).
+    pub webauthn: Arc<dyn WebAuthnStore>,
+    /// Relying Party ID expected on passkey registration/login ceremonies.
+    pub webauthn_rp_id: String,
 }
 
 impl AppState {
@@ -195,6 +208,10 @@ impl AppState {
             metrics: Arc::new(RouteMetrics::default()),
             page_work: Arc::new(Semaphore::new(page_workers())),
             deadline_ms: REQUEST_DEADLINE_MS,
+            hybrid_auth: None,
+            revocation_sync: None,
+            webauthn: Arc::new(MemoryWebAuthnStore::default()),
+            webauthn_rp_id: String::from("localhost"),
         }
     }
 }
@@ -289,6 +306,97 @@ impl AppState {
     #[must_use]
     pub(crate) fn log_of_no_one(&self) -> Option<&Arc<dyn PlayLog>> {
         self.play_log.as_ref()
+    }
+
+    /// Enable hybrid `ht1` signed access tokens backed by `ring` and `cache`.
+    pub fn with_hybrid_auth(&mut self, ring: Arc<KeyRing>, cache: Arc<RevocationCache>) {
+        self.hybrid_auth = Some((ring, cache));
+    }
+
+    /// Attach an authoritative revocation sync source for DB-backed fail-closed checks and epoch bumps.
+    pub fn with_revocation_sync(&mut self, sync: Arc<dyn RevocationSyncSource>) {
+        self.revocation_sync = Some(sync);
+    }
+
+    /// Replace the WebAuthn credential/challenge store.
+    pub fn with_webauthn(&mut self, store: Arc<dyn WebAuthnStore>) {
+        self.webauthn = store;
+    }
+
+    /// Override the Relying Party ID used for passkey challenges.
+    pub fn with_webauthn_rp_id(&mut self, rp_id: impl Into<String>) {
+        self.webauthn_rp_id = rp_id.into();
+    }
+
+    /// Replace `issued.access` with a signed `ht1` token when hybrid auth is enabled.
+    pub async fn mint_access_if_hybrid(
+        &self,
+        session: SessionId,
+        account: AccountId,
+        profile: Option<ProfileId>,
+        client_ip: Option<IpAddr>,
+        issued: &mut IssuedTokens,
+    ) {
+        let Some((ring, cache)) = &self.hybrid_auth else {
+            return;
+        };
+        let epoch = match &self.revocation_sync {
+            Some(sync) => sync
+                .account_epoch(account)
+                .await
+                .unwrap_or_else(|_| cache.account_epoch(account)),
+            None => cache.account_epoch(account),
+        };
+        let now = self.clock.now_ms();
+        let mut claims =
+            HybridClaims::new(session, account, profile, epoch, now, ring.active_key_id());
+        if let Some(ip) = client_ip {
+            claims = claims.with_client_ip(ip);
+        }
+        if let Ok(token) = ring.sign(&claims) {
+            issued.access = token;
+            issued.expires_in = u32::try_from(DEFAULT_ACCESS_TTL_MS / 1000).unwrap_or(300);
+        }
+    }
+
+    /// Immediately revoke one session in the local `RevocationCache`.
+    pub fn revoke_session_now(&self, session: SessionId) {
+        if let Some((_, cache)) = &self.hybrid_auth {
+            cache.revoke_session(session, self.clock.now_ms());
+        }
+    }
+
+    /// Immediately bump an account's `permission_epoch` in the authoritative sync source (when set)
+    /// and in the local `RevocationCache`.
+    pub async fn bump_account_epoch_now(&self, account: AccountId) {
+        let Some((_, cache)) = &self.hybrid_auth else {
+            return;
+        };
+        let next = match &self.revocation_sync {
+            Some(sync) => sync
+                .bump_account_epoch(account)
+                .await
+                .unwrap_or_else(|_| cache.account_epoch(account).saturating_add(1)),
+            None => cache.account_epoch(account).saturating_add(1),
+        };
+        cache.bump_account_epoch(account, next, self.clock.now_ms());
+    }
+
+    /// Verify `claims.permission_epoch` against the authoritative sync source on fail-closed DB checks.
+    ///
+    /// # Errors
+    /// Returns `DoorError::Unavailable` if sync lookup fails, or `DoorError::Unauthorized` if revoked.
+    pub async fn check_db_epoch_ok(&self, claims: &HybridClaims) -> Result<(), DoorError> {
+        if let Some(sync) = &self.revocation_sync {
+            let db_epoch = sync
+                .account_epoch(claims.account_id)
+                .await
+                .map_err(|_| DoorError::Unavailable { retry_after_s: 2 })?;
+            if claims.permission_epoch < db_epoch {
+                return Err(DoorError::Unauthorized);
+            }
+        }
+        Ok(())
     }
 }
 

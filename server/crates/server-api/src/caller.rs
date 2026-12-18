@@ -4,8 +4,8 @@ use axum::extract::FromRequestParts;
 use axum::http::HeaderMap;
 use axum::http::request::Parts;
 use contract::client::DeviceClass;
-use server_accounts::{Door, Member};
-use server_domain::ProfileScope;
+use server_accounts::{AccessDecision, Door, Member};
+use server_domain::{DoorError, ProfileScope};
 use server_rules::Viewer;
 
 use crate::deadline;
@@ -59,6 +59,12 @@ impl ClientOrigin {
             device: &self.device,
         }
     }
+
+    /// Parse the trusted client IP if present.
+    #[must_use]
+    pub fn ip(&self) -> Option<std::net::IpAddr> {
+        self.address.parse().ok()
+    }
 }
 
 /// The address of a request.
@@ -110,7 +116,32 @@ impl FromRequestParts<Shared> for Caller {
 
     async fn from_request_parts(parts: &mut Parts, state: &Shared) -> ApiResult<Self> {
         let door = door(state)?;
-        let token = bearer(&parts.headers).ok_or(server_domain::DoorError::Unauthorized)?;
+        let token = bearer(&parts.headers).ok_or(DoorError::Unauthorized)?;
+        if token.starts_with("ht1.")
+            && let Some((ring, cache)) = &state.hybrid_auth
+        {
+            let peer = parts
+                .extensions
+                .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+                .map(|info| info.0.ip());
+            let ip = address_of(state, &parts.headers, peer)
+                .parse::<std::net::IpAddr>()
+                .ok();
+            let decision = cache
+                .verify_and_check_with_ip(ring, token, state.clock.now_ms(), ip)
+                .map_err(|_| DoorError::Unauthorized)?;
+            return match decision {
+                AccessDecision::Verified(claims) => Ok(Self(door.member_from_claims(&claims))),
+                AccessDecision::VerifyWithDb(claims) => {
+                    let member = deadline::store(
+                        door.member_by_session(claims.session_id, claims.account_id),
+                    )
+                    .await?;
+                    state.check_db_epoch_ok(&claims).await?;
+                    Ok(Self(member))
+                }
+            };
+        }
         Ok(Self(deadline::store(door.member(token)).await?))
     }
 }

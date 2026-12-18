@@ -7,7 +7,10 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow, bail};
 use server_accounts::mail::{HttpMail, MailSender};
-use server_accounts::{BuiltInAuth, Door, MailPost, PgStore, SystemClock};
+use server_accounts::{
+    BuiltInAuth, DEFAULT_MAX_STALENESS_MS, Door, KeyRing, MailPost, PgRevocationSyncSource,
+    PgStore, PgWebAuthnStore, RevocationCache, SystemClock,
+};
 use server_api::{AppState, Config};
 use server_catalog::{DataSlot, DataTrust};
 use server_domain::AccountStore;
@@ -154,6 +157,41 @@ async fn serve(config: Config) -> Result<()> {
     let mail = open_mail(&config)?;
     let web_root = config.web_root.clone();
     let mut state = AppState::new(config, door, data, library);
+    let sync_source = pool
+        .as_ref()
+        .map(|p| Arc::new(PgRevocationSyncSource::new(p.clone())));
+    if let Some(p) = &pool {
+        state.with_webauthn(Arc::new(PgWebAuthnStore::new(p.clone())));
+    }
+    if let Some(sync) = &sync_source {
+        state.with_revocation_sync(sync.clone());
+    }
+    if let Ok(rp_id) = std::env::var("WEBAUTHN_RP_ID")
+        && !rp_id.trim().is_empty()
+    {
+        state.with_webauthn_rp_id(rp_id.trim());
+    }
+    let mut revocation_sync_task = None;
+    if let Ok(secret) = std::env::var("HYBRID_TOKEN_SECRET")
+        && !secret.trim().is_empty()
+    {
+        let key_id = std::env::var("HYBRID_TOKEN_KEY_ID")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| String::from("k1"));
+        let ring = Arc::new(KeyRing::from_secret_bytes(key_id, secret.as_bytes()));
+        let cache = Arc::new(RevocationCache::new_unprimed(DEFAULT_MAX_STALENESS_MS));
+        if let Some(sync) = &sync_source {
+            if let Err(err) = cache
+                .bootstrap_from_store(sync.as_ref(), state.clock.now_ms())
+                .await
+            {
+                warn!("RevocationCache cold-start bootstrap failed (failing closed): {err}");
+            }
+            revocation_sync_task = Some((cache.clone(), sync.clone(), state.clock.clone()));
+        }
+        state.with_hybrid_auth(ring, cache);
+    }
     let batched_log = pool.map(|p| {
         let log = Arc::new(BatchedPlayLog::new(Arc::new(PgPlayLog::new(p))));
         state.keep_play_log(log.clone());
@@ -162,6 +200,20 @@ async fn serve(config: Config) -> Result<()> {
     state.play = play;
     state.mail = mail;
     let state = Arc::new(state);
+    if let Some((cache, sync, clock)) = revocation_sync_task {
+        tokio::spawn(async move {
+            let mut interval = tokio::time::interval(std::time::Duration::from_millis(
+                DEFAULT_MAX_STALENESS_MS / 2,
+            ));
+            interval.tick().await;
+            loop {
+                interval.tick().await;
+                let _ = cache
+                    .refresh_from_store(sync.as_ref(), clock.now_ms())
+                    .await;
+            }
+        });
+    }
     server_api::jobs::start(&state);
     let app = server_api::router(state);
     let app = match web_root {

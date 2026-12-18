@@ -133,6 +133,24 @@ impl Door {
             .await
     }
 
+    /// Sign in an account after WebAuthn passkey assertion verification.
+    ///
+    /// # Errors
+    /// `RateLimited` past the meter, `Refused` when unknown, `Unavailable` in an outage.
+    pub async fn passkey_sign_in(
+        &self,
+        account: AccountId,
+        from: Origin<'_>,
+    ) -> Result<SignedIn, DoorError> {
+        self.meter_call(from.address)?;
+        let identity = self.auth()?.identity(account).await?;
+        let signed = self
+            .sign_in(identity, from.device, StepUpMethod::Password)
+            .await?;
+        self.store().log_event(account, "passkey_sign_in").await?;
+        Ok(signed)
+    }
+
     /// Send a sign in code. The answer never says whether the account exists.
     ///
     /// # Errors
@@ -507,7 +525,7 @@ impl Door {
     /// # Errors
     /// `StepUpRequired`, or `BadValue` for a short password.
     pub async fn change_password(&self, member: &Member, password: &str) -> Result<(), DoorError> {
-        self.require_step_up(member)?;
+        self.check_step_up(member).await?;
         if (password.chars().count() as u32) < self.limits().password_min {
             return Err(DoorError::BadValue("password"));
         }
@@ -522,7 +540,7 @@ impl Door {
     /// # Errors
     /// `StepUpRequired`, or `BadValue` for a bad shape.
     pub async fn change_email(&self, member: &Member, email: &str) -> Result<(), DoorError> {
-        self.require_step_up(member)?;
+        self.check_step_up(member).await?;
         if !email_shape_ok(email) {
             return Err(DoorError::BadValue("email"));
         }
@@ -542,7 +560,7 @@ impl Door {
     /// # Errors
     /// `StepUpRequired`, or `BadValue` for a bad number.
     pub async fn change_phone(&self, member: &Member, phone: &str) -> Result<(), DoorError> {
-        self.require_step_up(member)?;
+        self.check_step_up(member).await?;
         let limits = self.limits();
         let digits = phone_digits(phone) as u32;
         if !(limits.phone_digits_min..=limits.phone_digits_max).contains(&digits) {
@@ -559,7 +577,7 @@ impl Door {
     /// # Errors
     /// `StepUpRequired`.
     pub async fn delete_account(&self, member: &Member) -> Result<(), DoorError> {
-        self.require_step_up(member)?;
+        self.check_step_up(member).await?;
         self.auth()?.delete(member.account()).await?;
         Ok(self.store().delete_account(member.account()).await?)
     }
@@ -586,7 +604,7 @@ impl Door {
         profile: ProfileId,
         to_email: &str,
     ) -> Result<(), DoorError> {
-        self.require_step_up(member)?;
+        self.check_step_up(member).await?;
         // The holder's own answer about moving a profile, which the column has carried since the
         // first migration and nothing read. A move takes a profile's whole library, settings,
         // taste and blocked names to another account holder, so the one column designed to stop

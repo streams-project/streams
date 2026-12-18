@@ -15,8 +15,11 @@ sample = ["server-catalog/sample"]
 [dependencies]
 arc-swap.workspace = true
 axum.workspace = true
+base64.workspace = true
 contract.workspace = true
+ed25519-dalek.workspace = true
 moka.workspace = true
+rand.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 server-accounts.workspace = true
@@ -33,6 +36,7 @@ tokio.workspace = true
 tower.workspace = true
 tower-http.workspace = true
 tracing.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 async-trait.workspace = true

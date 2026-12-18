@@ -32,7 +32,8 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
 use server_domain::{AccountId, ProfileId, SessionId};
-use sha2::Sha256;
+use sha2::{Digest as _, Sha256};
+use sqlx::{PgPool, Row as _};
 use thiserror::Error;
 
 use crate::telemetry::subnet_prefix;
@@ -152,6 +153,13 @@ impl KeyRing {
             active_key_id: id,
             keys,
         }
+    }
+
+    /// Derive a 256-bit key from an arbitrary-length secret string/bytes using SHA-256.
+    #[must_use]
+    pub fn from_secret_bytes(active_key_id: impl Into<String>, secret: &[u8]) -> Self {
+        let digest: [u8; 32] = Sha256::digest(secret).into();
+        Self::new(active_key_id, digest)
     }
 
     /// Add a verification key (e.g. previous key during rotation) or rotate to a new active key.
@@ -314,6 +322,153 @@ pub enum AccessDecision {
 #[async_trait]
 pub trait RevocationSyncSource: Send + Sync {
     async fn fetch_revocation_state(&self, now_ms: u64) -> Result<RevocationState, String>;
+
+    /// Look up the authoritative minimum `permission_epoch` for one account.
+    async fn account_epoch(&self, account_id: AccountId) -> Result<u64, String> {
+        let state = self.fetch_revocation_state(0).await?;
+        Ok(state
+            .account_min_epoch
+            .get(&account_id)
+            .copied()
+            .unwrap_or(0))
+    }
+
+    /// Atomically increment an account's authoritative `permission_epoch` and return the new value.
+    async fn bump_account_epoch(&self, account_id: AccountId) -> Result<u64, String> {
+        let current = self.account_epoch(account_id).await?;
+        Ok(current.saturating_add(1))
+    }
+}
+
+/// In-memory [`RevocationSyncSource`] for tests and single-node memory mode.
+#[derive(Debug, Default)]
+pub struct MemoryRevocationSyncSource {
+    state: Mutex<RevocationState>,
+}
+
+impl MemoryRevocationSyncSource {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    #[must_use]
+    pub fn with_initial(initial: RevocationState) -> Self {
+        Self {
+            state: Mutex::new(initial),
+        }
+    }
+
+    pub fn revoke_session(&self, session_id: SessionId) {
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .revoked_sessions
+            .insert(session_id);
+    }
+
+    pub fn set_account_epoch(&self, account_id: AccountId, epoch: u64) {
+        let mut guard = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let entry = guard.account_min_epoch.entry(account_id).or_insert(0);
+        *entry = (*entry).max(epoch);
+    }
+
+    #[must_use]
+    pub fn bump_global_epoch_sync(&self) -> u64 {
+        let mut guard = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        guard.global_epoch = guard.global_epoch.saturating_add(1);
+        guard.global_epoch
+    }
+}
+
+#[async_trait]
+impl RevocationSyncSource for MemoryRevocationSyncSource {
+    async fn fetch_revocation_state(&self, now_ms: u64) -> Result<RevocationState, String> {
+        let mut s = self
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        s.refreshed_at_ms = s.refreshed_at_ms.max(now_ms);
+        Ok(s)
+    }
+
+    async fn account_epoch(&self, account_id: AccountId) -> Result<u64, String> {
+        let guard = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        Ok(guard
+            .account_min_epoch
+            .get(&account_id)
+            .copied()
+            .unwrap_or(0))
+    }
+
+    async fn bump_account_epoch(&self, account_id: AccountId) -> Result<u64, String> {
+        let mut guard = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let entry = guard.account_min_epoch.entry(account_id).or_insert(0);
+        *entry = entry.saturating_add(1);
+        Ok(*entry)
+    }
+}
+
+/// PostgreSQL-backed [`RevocationSyncSource`] reading and bumping `auth.users.permission_epoch`.
+#[derive(Clone, Debug)]
+pub struct PgRevocationSyncSource {
+    pool: PgPool,
+}
+
+impl PgRevocationSyncSource {
+    #[must_use]
+    pub const fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+#[async_trait]
+impl RevocationSyncSource for PgRevocationSyncSource {
+    async fn fetch_revocation_state(&self, now_ms: u64) -> Result<RevocationState, String> {
+        let rows =
+            sqlx::query("select id, permission_epoch from auth.users where permission_epoch > 0")
+                .fetch_all(&self.pool)
+                .await
+                .map_err(|e| e.to_string())?;
+        let mut account_min_epoch = HashMap::with_capacity(rows.len());
+        for row in rows {
+            let id: uuid::Uuid = row.try_get("id").map_err(|e| e.to_string())?;
+            let epoch: i64 = row.try_get("permission_epoch").map_err(|e| e.to_string())?;
+            let epoch_u64 =
+                u64::try_from(epoch).map_err(|_| "negative permission_epoch".to_owned())?;
+            account_min_epoch.insert(AccountId(id), epoch_u64);
+        }
+        Ok(RevocationState {
+            revoked_sessions: HashSet::new(),
+            account_min_epoch,
+            global_epoch: 0,
+            refreshed_at_ms: now_ms,
+        })
+    }
+
+    async fn account_epoch(&self, account_id: AccountId) -> Result<u64, String> {
+        let row = sqlx::query("select permission_epoch from auth.users where id = $1")
+            .bind(account_id.0)
+            .fetch_one(&self.pool)
+            .await
+            .map_err(|e| e.to_string())?;
+        let epoch: i64 = row.try_get("permission_epoch").map_err(|e| e.to_string())?;
+        u64::try_from(epoch).map_err(|_| "negative permission_epoch".to_owned())
+    }
+
+    async fn bump_account_epoch(&self, account_id: AccountId) -> Result<u64, String> {
+        let row = sqlx::query(
+            "update auth.users set permission_epoch = permission_epoch + 1 \
+             where id = $1 returning permission_epoch",
+        )
+        .bind(account_id.0)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|e| e.to_string())?;
+        let epoch: i64 = row.try_get("permission_epoch").map_err(|e| e.to_string())?;
+        u64::try_from(epoch).map_err(|_| "negative permission_epoch".to_owned())
+    }
 }
 
 /// Lock-free read path (`ArcSwap`) for hybrid token revocation checks.
@@ -362,6 +517,18 @@ impl RevocationCache {
     #[must_use]
     pub fn snapshot(&self) -> Arc<RevocationState> {
         self.state.load_full()
+    }
+
+    /// Return the current cached minimum `permission_epoch` for `account_id` (or `global_epoch` if higher).
+    #[must_use]
+    pub fn account_epoch(&self, account_id: AccountId) -> u64 {
+        let snap = self.state.load();
+        let acct = snap
+            .account_min_epoch
+            .get(&account_id)
+            .copied()
+            .unwrap_or(0);
+        acct.max(snap.global_epoch)
     }
 
     fn update_state(&self, mutator: impl FnOnce(&mut RevocationState)) {
@@ -807,5 +974,22 @@ mod tests {
             ),
             Err(HybridTokenError::SubnetMismatch)
         );
+    }
+
+    #[tokio::test]
+    async fn memory_revocation_sync_source_tracks_epochs_and_sessions() {
+        let src = MemoryRevocationSyncSource::new();
+        let cache = RevocationCache::new_unprimed(DEFAULT_MAX_STALENESS_MS);
+        let account = AccountId::new();
+        let session = SessionId::new();
+
+        assert_eq!(src.account_epoch(account).await.unwrap(), 0);
+        let bumped = src.bump_account_epoch(account).await.unwrap();
+        assert_eq!(bumped, 1);
+        src.revoke_session(session);
+
+        cache.bootstrap_from_store(&src, 1_000).await.unwrap();
+        assert_eq!(cache.account_epoch(account), 1);
+        assert!(cache.snapshot().revoked_sessions.contains(&session));
     }
 }

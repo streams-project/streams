@@ -857,6 +857,7 @@ version = "0.0.0"
 dependencies = [
  "contract",
  "core",
+ "game-host",
  "offline",
  "rand 0.9.5",
  "reqwest",
@@ -3368,9 +3369,12 @@ dependencies = [
  "arc-swap",
  "async-trait",
  "axum",
+ "base64 0.22.1",
  "contract",
+ "ed25519-dalek",
  "http-body-util",
  "moka",
+ "rand 0.9.5",
  "serde",
  "serde_json",
  "server-accounts",
@@ -3387,6 +3391,7 @@ dependencies = [
  "tower",
  "tower-http",
  "tracing",
+ "uuid",
 ]
 
 [[package]]

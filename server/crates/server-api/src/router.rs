@@ -6,7 +6,7 @@ use axum::Router;
 use axum::http::{HeaderName, Method, StatusCode};
 use axum::middleware::from_fn_with_state;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, patch, post, put};
+use axum::routing::{delete, get, patch, post, put};
 use contract::error::ErrorCode;
 use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::compression::CompressionLayer;
@@ -92,6 +92,22 @@ pub fn router(state: Shared) -> Router {
         .route("/v1/auth/device/approve", post(auth::device_approve))
         .route("/v1/auth/device/deny", post(auth::device_deny))
         .route(
+            "/v1/auth/passkeys/register/start",
+            post(auth::passkey_register_start),
+        )
+        .route(
+            "/v1/auth/passkeys/register/finish",
+            post(auth::passkey_register_finish),
+        )
+        .route(
+            "/v1/auth/passkeys/login/start",
+            post(auth::passkey_login_start),
+        )
+        .route(
+            "/v1/auth/passkeys/login/finish",
+            post(auth::passkey_login_finish),
+        )
+        .route(
             "/v1/account",
             get(account::account)
                 .patch(account::update)
@@ -101,6 +117,8 @@ pub fn router(state: Shared) -> Router {
         .route("/v1/account/password", post(account::password))
         .route("/v1/account/email", post(account::email))
         .route("/v1/account/phone", post(account::phone))
+        .route("/v1/account/passkeys", get(account::passkeys))
+        .route("/v1/account/passkeys/{id}", delete(account::delete_passkey))
         .route("/v1/devices/me", post(devices::register))
         .route("/v1/devices", get(devices::list).delete(devices::remove))
         .route("/v1/consent", put(devices::set_consent))

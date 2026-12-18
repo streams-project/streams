@@ -1,0 +1,560 @@
+//! Integration tests for WS-5: `ht1` hybrid token auth + `RevocationCache`
+//! and WebAuthn passkeys registration, login, clone detection, and management.
+
+mod common;
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+use axum::http::{Method, StatusCode};
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use common::{call, get, harness_with_auth};
+use ed25519_dalek::{Signer as _, SigningKey};
+use serde_json::json;
+use server_accounts::{
+    DEFAULT_MAX_STALENESS_MS, KeyRing, MemoryRevocationSyncSource, RevocationCache,
+};
+use server_domain::Clock as _;
+use sha2::{Digest as _, Sha256};
+
+fn enable_hybrid(
+    server: &mut common::Harness,
+    primed: bool,
+) -> (
+    Arc<KeyRing>,
+    Arc<RevocationCache>,
+    Arc<MemoryRevocationSyncSource>,
+) {
+    let ring = Arc::new(KeyRing::from_secret_bytes(
+        "k1",
+        b"ws5-test-signing-secret-32bytes!",
+    ));
+    let cache = Arc::new(RevocationCache::new_unprimed(DEFAULT_MAX_STALENESS_MS));
+    let sync = Arc::new(MemoryRevocationSyncSource::new());
+    if primed {
+        let rt = tokio::runtime::Handle::current();
+        tokio::task::block_in_place(|| {
+            rt.block_on(cache.bootstrap_from_store(sync.as_ref(), server.clock.now_ms()))
+        })
+        .expect("bootstrap");
+    }
+    let state = Arc::get_mut(&mut server.state).expect("single owner before tests");
+    state.with_hybrid_auth(ring.clone(), cache.clone());
+    state.with_revocation_sync(sync.clone());
+    (ring, cache, sync)
+}
+
+async fn sign_up_and_in(
+    server: &common::Harness,
+    email: &str,
+    peer: Option<SocketAddr>,
+) -> (String, String) {
+    let up = call(Method::POST, "/v1/auth/signup")
+        .json(json!({
+            "email": email,
+            "password": "correct horse battery",
+            "first_name": "Ada",
+            "last_name": "Lovelace"
+        }))
+        .on(&server.state)
+        .await;
+    assert_eq!(up.status, StatusCode::OK);
+
+    let mut req = call(Method::POST, "/v1/auth/password").json(json!({
+        "email": email,
+        "password": "correct horse battery"
+    }));
+    if let Some(addr) = peer {
+        req = req.peer(addr);
+    }
+    let ans = req.on(&server.state).await;
+    assert_eq!(ans.status, StatusCode::OK, "sign in failed: {:?}", ans.body);
+    let access = ans.body["access_token"]
+        .as_str()
+        .expect("access")
+        .to_owned();
+    let refresh = ans.body["refresh_token"]
+        .as_str()
+        .expect("refresh")
+        .to_owned();
+    (access, refresh)
+}
+
+fn compact_payload(challenge_b64: &str, rp_id: &str, sign_count: u32) -> Vec<u8> {
+    let challenge = URL_SAFE_NO_PAD
+        .decode(challenge_b64)
+        .expect("challenge b64");
+    let mut msg = Vec::new();
+    msg.extend_from_slice(&challenge);
+    msg.push(b'|');
+    msg.extend_from_slice(rp_id.as_bytes());
+    msg.push(b'|');
+    msg.extend_from_slice(&sign_count.to_be_bytes());
+    msg
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ht1_sign_in_and_in_memory_verification_with_zero_db_lookups() {
+    let mut server = harness_with_auth(&[]);
+    enable_hybrid(&mut server, true);
+
+    let (access, _refresh) = sign_up_and_in(&server, "hybrid@example.com", None).await;
+    assert!(
+        access.starts_with("ht1."),
+        "expected ht1 token, got {access}"
+    );
+
+    // Prove Caller verifies ht1 in memory with ZERO AccountStore lookups when store is down.
+    server.store.set_down(true);
+    let ok = get("/v1/account/passkeys")
+        .token(&access)
+        .on(&server.state)
+        .await;
+    assert_eq!(ok.status, StatusCode::OK);
+
+    // An opaque bearer still hits AccountStore and fails closed with 503 when store is down.
+    let opaque = get("/v1/account/passkeys")
+        .token("opaque_token_that_needs_db_lookup_123456")
+        .on(&server.state)
+        .await;
+    assert_eq!(opaque.status, StatusCode::SERVICE_UNAVAILABLE);
+
+    // Bring store back up and confirm profile enter + Watching route still work with ht1.
+    server.store.set_down(false);
+    let profiles = get("/v1/profiles").token(&access).on(&server.state).await;
+    assert_eq!(profiles.status, StatusCode::OK);
+    let profile_id = profiles.body["profiles"][0]["id"]
+        .as_str()
+        .expect("profile id")
+        .to_owned();
+    let entered = call(Method::POST, &format!("/v1/profiles/{profile_id}/enter"))
+        .token(&access)
+        .json(json!({}))
+        .on(&server.state)
+        .await;
+    assert_eq!(entered.status, StatusCode::OK);
+
+    let home = get("/v1/screens/home")
+        .token(&access)
+        .on(&server.state)
+        .await;
+    assert_eq!(home.status, StatusCode::OK);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ht1_immediate_revocation_on_signout_password_change_and_profile_delete() {
+    let mut server = harness_with_auth(&[]);
+    enable_hybrid(&mut server, true);
+
+    let (access_a, _refresh_a) = sign_up_and_in(&server, "revoke@example.com", None).await;
+    let signout = call(Method::POST, "/v1/auth/signout")
+        .token(&access_a)
+        .json(json!({ "everywhere": false }))
+        .on(&server.state)
+        .await;
+    assert_eq!(signout.status, StatusCode::OK);
+
+    // Signed-out ht1 token is rejected immediately in memory even with store down.
+    server.store.set_down(true);
+    let after_signout = get("/v1/account/passkeys")
+        .token(&access_a)
+        .on(&server.state)
+        .await;
+    assert_eq!(after_signout.status, StatusCode::UNAUTHORIZED);
+    server.store.set_down(false);
+
+    // Password change immediately bumps account epoch and revokes prior ht1 tokens across sessions.
+    let (tok1, _) = sign_up_and_in_existing(&server, "revoke@example.com").await;
+    let (tok2, _) = sign_up_and_in_existing(&server, "revoke@example.com").await;
+    let pw = call(Method::POST, "/v1/account/password")
+        .token(&tok1)
+        .json(json!({ "new_password": "new correct horse battery" }))
+        .on(&server.state)
+        .await;
+    assert_eq!(pw.status, StatusCode::OK);
+
+    assert_eq!(
+        get("/v1/account/passkeys")
+            .token(&tok1)
+            .on(&server.state)
+            .await
+            .status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        get("/v1/account/passkeys")
+            .token(&tok2)
+            .on(&server.state)
+            .await
+            .status,
+        StatusCode::UNAUTHORIZED
+    );
+
+    // Sign back in with new password, create a profile, then delete it -> revokes prior ht1 tokens.
+    let ans = call(Method::POST, "/v1/auth/password")
+        .json(json!({
+            "email": "revoke@example.com",
+            "password": "new correct horse battery"
+        }))
+        .on(&server.state)
+        .await;
+    assert_eq!(ans.status, StatusCode::OK);
+    let tok3 = ans.body["access_token"].as_str().unwrap().to_owned();
+    let refresh3 = ans.body["refresh_token"].as_str().unwrap().to_owned();
+
+    let created = call(Method::POST, "/v1/profiles")
+        .token(&tok3)
+        .json(json!({ "name": "Guest", "kids": false }))
+        .on(&server.state)
+        .await;
+    assert_eq!(created.status, StatusCode::OK);
+    let guest_id = created.body["id"].as_str().unwrap().to_owned();
+
+    let deleted = call(Method::DELETE, &format!("/v1/profiles/{guest_id}"))
+        .token(&tok3)
+        .on(&server.state)
+        .await;
+    assert_eq!(deleted.status, StatusCode::OK);
+
+    // tok3 is now stale (old epoch) and fails immediately.
+    assert_eq!(
+        get("/v1/account/passkeys")
+            .token(&tok3)
+            .on(&server.state)
+            .await
+            .status,
+        StatusCode::UNAUTHORIZED
+    );
+
+    // Refresh issues a new ht1 at the bumped epoch that works immediately.
+    let refreshed = call(Method::POST, "/v1/auth/refresh")
+        .json(json!({ "refresh_token": refresh3 }))
+        .on(&server.state)
+        .await;
+    assert_eq!(refreshed.status, StatusCode::OK);
+    let tok4 = refreshed.body["access_token"].as_str().unwrap();
+    assert!(tok4.starts_with("ht1."));
+    assert_eq!(
+        get("/v1/account/passkeys")
+            .token(tok4)
+            .on(&server.state)
+            .await
+            .status,
+        StatusCode::OK
+    );
+}
+
+async fn sign_up_and_in_existing(server: &common::Harness, email: &str) -> (String, String) {
+    let ans = call(Method::POST, "/v1/auth/password")
+        .json(json!({
+            "email": email,
+            "password": "correct horse battery"
+        }))
+        .on(&server.state)
+        .await;
+    assert_eq!(ans.status, StatusCode::OK);
+    (
+        ans.body["access_token"].as_str().unwrap().to_owned(),
+        ans.body["refresh_token"].as_str().unwrap().to_owned(),
+    )
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ht1_fail_closed_verify_with_db_when_unprimed_or_stale() {
+    let mut server = harness_with_auth(&[]);
+    let (_ring, cache, sync) = enable_hybrid(&mut server, false);
+
+    let (access, _) = sign_up_and_in(&server, "cold@example.com", None).await;
+    assert!(access.starts_with("ht1."));
+
+    // Unprimed cache routes to VerifyWithDb -> succeeds when store is up.
+    assert_eq!(
+        get("/v1/account/passkeys")
+            .token(&access)
+            .on(&server.state)
+            .await
+            .status,
+        StatusCode::OK
+    );
+
+    // Unprimed cache + store down -> fails closed (503, never trusts unprimed cache).
+    server.store.set_down(true);
+    assert_eq!(
+        get("/v1/account/passkeys")
+            .token(&access)
+            .on(&server.state)
+            .await
+            .status,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    server.store.set_down(false);
+
+    // Bootstrap cache -> now succeeds even with store down.
+    cache
+        .bootstrap_from_store(sync.as_ref(), server.clock.now_ms())
+        .await
+        .expect("bootstrap");
+    server.store.set_down(true);
+    assert_eq!(
+        get("/v1/account/passkeys")
+            .token(&access)
+            .on(&server.state)
+            .await
+            .status,
+        StatusCode::OK
+    );
+
+    // Advance clock beyond max_staleness_ms -> cache becomes stale -> VerifyWithDb fails closed (503).
+    server.clock.advance_ms(DEFAULT_MAX_STALENESS_MS + 1);
+    assert_eq!(
+        get("/v1/account/passkeys")
+            .token(&access)
+            .on(&server.state)
+            .await
+            .status,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ht1_soft_subnet_binding_allows_slash24_churn_and_rejects_subnet_jump() {
+    let mut server = harness_with_auth(&[]);
+    enable_hybrid(&mut server, true);
+
+    let peer_a: SocketAddr = "198.51.100.12:5000".parse().unwrap();
+    let peer_same_24: SocketAddr = "198.51.100.240:5001".parse().unwrap();
+    let peer_diff_24: SocketAddr = "198.51.101.12:5002".parse().unwrap();
+
+    let (access, _) = sign_up_and_in(&server, "subnet@example.com", Some(peer_a)).await;
+    assert!(access.starts_with("ht1."));
+
+    assert_eq!(
+        get("/v1/account/passkeys")
+            .token(&access)
+            .peer(peer_same_24)
+            .on(&server.state)
+            .await
+            .status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        get("/v1/account/passkeys")
+            .token(&access)
+            .peer(peer_diff_24)
+            .on(&server.state)
+            .await
+            .status,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn passkeys_register_list_login_clone_protection_and_cross_account_delete() {
+    let mut server = harness_with_auth(&[]);
+    enable_hybrid(&mut server, true);
+
+    let (tok_a, _) = sign_up_and_in(&server, "alice@example.com", None).await;
+    let (tok_b, _) = sign_up_and_in(&server, "bob@example.com", None).await;
+
+    // Generate deterministic Ed25519 keypair for Alice's authenticator.
+    let sk = SigningKey::from_bytes(&[7u8; 32]);
+    let pk_b64 = URL_SAFE_NO_PAD.encode(sk.verifying_key().to_bytes());
+    let cred_id_b64 = URL_SAFE_NO_PAD.encode(b"alice-passkey-cred-1");
+
+    // 1. Start passkey registration (authenticated).
+    let reg_start = call(Method::POST, "/v1/auth/passkeys/register/start")
+        .token(&tok_a)
+        .json(json!({}))
+        .on(&server.state)
+        .await;
+    assert_eq!(reg_start.status, StatusCode::OK);
+    let reg_challenge = reg_start.body["challenge"].as_str().unwrap().to_owned();
+    let rp_id = reg_start.body["rp_id"].as_str().unwrap().to_owned();
+    assert_eq!(rp_id, "localhost");
+
+    // 2. Finish passkey registration with Ed25519 signature.
+    let reg_sig = sk.sign(&compact_payload(&reg_challenge, &rp_id, 0));
+    let reg_finish = call(Method::POST, "/v1/auth/passkeys/register/finish")
+        .token(&tok_a)
+        .json(json!({
+            "challenge": reg_challenge,
+            "credential_id": cred_id_b64,
+            "public_key": pk_b64,
+            "signature": URL_SAFE_NO_PAD.encode(reg_sig.to_bytes()),
+            "label": "MacBook Touch ID",
+            "transports": ["internal"]
+        }))
+        .on(&server.state)
+        .await;
+    assert_eq!(reg_finish.status, StatusCode::OK, "{:?}", reg_finish.body);
+    let passkey_uuid = reg_finish.body["id"].as_str().unwrap().to_owned();
+
+    // 3. Replaying the same registration challenge fails.
+    let replay_reg = call(Method::POST, "/v1/auth/passkeys/register/finish")
+        .token(&tok_a)
+        .json(json!({
+            "challenge": reg_challenge,
+            "credential_id": URL_SAFE_NO_PAD.encode(b"alice-passkey-cred-2"),
+            "public_key": pk_b64,
+            "signature": URL_SAFE_NO_PAD.encode(reg_sig.to_bytes()),
+            "label": "Replay"
+        }))
+        .on(&server.state)
+        .await;
+    assert_eq!(replay_reg.status, StatusCode::UNAUTHORIZED);
+
+    // 4. List passkeys is account-scoped.
+    let list_a = get("/v1/account/passkeys")
+        .token(&tok_a)
+        .on(&server.state)
+        .await;
+    assert_eq!(list_a.status, StatusCode::OK);
+    assert_eq!(list_a.body["passkeys"].as_array().unwrap().len(), 1);
+    assert_eq!(list_a.body["passkeys"][0]["label"], "MacBook Touch ID");
+
+    let list_b = get("/v1/account/passkeys")
+        .token(&tok_b)
+        .on(&server.state)
+        .await;
+    assert_eq!(list_b.status, StatusCode::OK);
+    assert_eq!(list_b.body["passkeys"].as_array().unwrap().len(), 0);
+
+    // 5. Bob cannot delete Alice's passkey.
+    let cross_del = call(
+        Method::DELETE,
+        &format!("/v1/account/passkeys/{passkey_uuid}"),
+    )
+    .token(&tok_b)
+    .on(&server.state)
+    .await;
+    assert_eq!(cross_del.status, StatusCode::NOT_FOUND);
+
+    // 6. Login with passkey (start -> finish -> opens real session + ht1).
+    let login_start = call(Method::POST, "/v1/auth/passkeys/login/start")
+        .on(&server.state)
+        .await;
+    assert_eq!(login_start.status, StatusCode::OK);
+    let login_chal = login_start.body["challenge"].as_str().unwrap().to_owned();
+    let login_sig = sk.sign(&compact_payload(&login_chal, &rp_id, 5));
+
+    let login_finish = call(Method::POST, "/v1/auth/passkeys/login/finish")
+        .json(json!({
+            "challenge": login_chal,
+            "credential_id": cred_id_b64,
+            "signature": URL_SAFE_NO_PAD.encode(login_sig.to_bytes()),
+            "sign_count": 5
+        }))
+        .on(&server.state)
+        .await;
+    assert_eq!(
+        login_finish.status,
+        StatusCode::OK,
+        "{:?}",
+        login_finish.body
+    );
+    let passkey_access = login_finish.body["access_token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(passkey_access.starts_with("ht1."));
+    assert_eq!(login_finish.body["email"], "alice@example.com");
+
+    // Resulting session authenticates account calls.
+    let acct = get("/v1/account")
+        .token(&passkey_access)
+        .on(&server.state)
+        .await;
+    assert_eq!(acct.status, StatusCode::OK);
+    assert_eq!(acct.body["email"], "alice@example.com");
+
+    // 7. Bad signature is rejected.
+    let bad_start = call(Method::POST, "/v1/auth/passkeys/login/start")
+        .on(&server.state)
+        .await;
+    let bad_chal = bad_start.body["challenge"].as_str().unwrap().to_owned();
+    let other_sk = SigningKey::from_bytes(&[99u8; 32]);
+    let bad_sig = other_sk.sign(&compact_payload(&bad_chal, &rp_id, 6));
+    let bad_finish = call(Method::POST, "/v1/auth/passkeys/login/finish")
+        .json(json!({
+            "challenge": bad_chal,
+            "credential_id": cred_id_b64,
+            "signature": URL_SAFE_NO_PAD.encode(bad_sig.to_bytes()),
+            "sign_count": 6
+        }))
+        .on(&server.state)
+        .await;
+    assert_eq!(bad_finish.status, StatusCode::UNAUTHORIZED);
+
+    // 8. Clone/replay sign_count regression (5 <= 5) is rejected.
+    let clone_start = call(Method::POST, "/v1/auth/passkeys/login/start")
+        .on(&server.state)
+        .await;
+    let clone_chal = clone_start.body["challenge"].as_str().unwrap().to_owned();
+    let clone_sig = sk.sign(&compact_payload(&clone_chal, &rp_id, 5));
+    let clone_finish = call(Method::POST, "/v1/auth/passkeys/login/finish")
+        .json(json!({
+            "challenge": clone_chal,
+            "credential_id": cred_id_b64,
+            "signature": URL_SAFE_NO_PAD.encode(clone_sig.to_bytes()),
+            "sign_count": 5
+        }))
+        .on(&server.state)
+        .await;
+    assert_eq!(clone_finish.status, StatusCode::UNAUTHORIZED);
+
+    // 9. Monotonic sign_count (6 > 5) with standard WebAuthn authenticator_data + client_data_json succeeds.
+    let webauthn_start = call(Method::POST, "/v1/auth/passkeys/login/start")
+        .on(&server.state)
+        .await;
+    let webauthn_chal = webauthn_start.body["challenge"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mut auth_data = Vec::with_capacity(37);
+    auth_data.extend_from_slice(&Sha256::digest(rp_id.as_bytes()));
+    auth_data.push(0x01); // UP flag
+    auth_data.extend_from_slice(&6u32.to_be_bytes());
+    let client_json = serde_json::to_vec(&json!({
+        "type": "webauthn.get",
+        "challenge": webauthn_chal,
+        "origin": "http://localhost"
+    }))
+    .unwrap();
+    let mut signed_msg = auth_data.clone();
+    signed_msg.extend_from_slice(&Sha256::digest(&client_json));
+    let webauthn_sig = sk.sign(&signed_msg);
+
+    let webauthn_finish = call(Method::POST, "/v1/auth/passkeys/login/finish")
+        .json(json!({
+            "challenge": webauthn_chal,
+            "credential_id": cred_id_b64,
+            "signature": URL_SAFE_NO_PAD.encode(webauthn_sig.to_bytes()),
+            "sign_count": 6,
+            "authenticator_data": URL_SAFE_NO_PAD.encode(&auth_data),
+            "client_data_json": URL_SAFE_NO_PAD.encode(&client_json)
+        }))
+        .on(&server.state)
+        .await;
+    assert_eq!(
+        webauthn_finish.status,
+        StatusCode::OK,
+        "{:?}",
+        webauthn_finish.body
+    );
+
+    // 10. Alice deletes her passkey and list is empty.
+    let del_ok = call(
+        Method::DELETE,
+        &format!("/v1/account/passkeys/{passkey_uuid}"),
+    )
+    .token(&tok_a)
+    .on(&server.state)
+    .await;
+    assert_eq!(del_ok.status, StatusCode::OK);
+    let after_del = get("/v1/account/passkeys")
+        .token(&tok_a)
+        .on(&server.state)
+        .await;
+    assert_eq!(after_del.body["passkeys"].as_array().unwrap().len(), 0);
+}

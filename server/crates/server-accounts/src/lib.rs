@@ -23,8 +23,8 @@ pub use flows::{
 };
 pub use hybrid_token::{
     AccessDecision, DEFAULT_ACCESS_TTL_MS, DEFAULT_MAX_STALENESS_MS, HybridClaims,
-    HybridTokenError, KeyRing, RevocationCache, RevocationSignal, RevocationState,
-    RevocationSyncSource,
+    HybridTokenError, KeyRing, MemoryRevocationSyncSource, PgRevocationSyncSource, RevocationCache,
+    RevocationSignal, RevocationState, RevocationSyncSource,
 };
 pub use memory::MemoryStore;
 pub use pin::{

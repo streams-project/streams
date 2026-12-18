@@ -17,6 +17,7 @@ use server_domain::store::{AccountStore, DeviceCard};
 use server_domain::token::{TokenHash, hash_token};
 
 use crate::auth::AuthService;
+use crate::hybrid_token::HybridClaims;
 use crate::pin::{hash_pin_async, shared_bcrypt_limiter};
 use crate::token::new_token;
 
@@ -40,6 +41,7 @@ impl StepUpMethod {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Member {
     session: DeviceSession,
+    from_claims: bool,
 }
 
 impl Member {
@@ -303,7 +305,95 @@ impl Door {
         if session.access_expires_ms <= now || now.saturating_sub(session.last_seen_ms) > idle_ms {
             return Err(DoorError::Unauthorized);
         }
-        Ok(Member { session })
+        Ok(Member {
+            session,
+            from_claims: false,
+        })
+    }
+
+    /// Construct a [`Member`] directly from locally-verified `ht1` hybrid token claims without
+    /// querying the database.
+    #[must_use]
+    pub fn member_from_claims(&self, claims: &HybridClaims) -> Member {
+        let zero = TokenHash([0; 32]);
+        Member {
+            session: DeviceSession {
+                id: claims.session_id,
+                account: claims.account_id,
+                device_name: String::new(),
+                access_hash: zero,
+                access_expires_ms: claims.expires_at_ms,
+                refresh_current: zero,
+                refresh_next: zero,
+                refresh_salt: String::new(),
+                refresh_first_used_ms: None,
+                active_profile: claims.profile_id,
+                entered_at_ms: claims.profile_id.map(|_| claims.issued_at_ms),
+                step_up_at_ms: None,
+                step_up_method: None,
+                consent: Consent::default(),
+                last_seen_ms: claims.issued_at_ms,
+                created_ms: claims.issued_at_ms,
+            },
+            from_claims: true,
+        }
+    }
+
+    /// Fail-closed database verification for `ht1` tokens when the revocation cache is unprimed or
+    /// stale: loads the authoritative session row by `session_id` and verifies ownership + idle bound.
+    ///
+    /// # Errors
+    /// `Unauthorized` when the session is absent, belongs to another account, or idled out;
+    /// `Unavailable` when the store is down.
+    pub async fn member_by_session(
+        &self,
+        session_id: SessionId,
+        expected_account: AccountId,
+    ) -> Result<Member, DoorError> {
+        let session = self
+            .store
+            .session(session_id)
+            .await?
+            .ok_or(DoorError::Unauthorized)?;
+        let now = self.now();
+        let idle_ms = u64::from(self.limits.idle_s) * 1000;
+        if session.account != expected_account || now.saturating_sub(session.last_seen_ms) > idle_ms
+        {
+            return Err(DoorError::Unauthorized);
+        }
+        Ok(Member {
+            session,
+            from_claims: false,
+        })
+    }
+
+    /// Verify step-up status, consulting the authoritative DB session when `member` came from
+    /// stateless `ht1` claims.
+    ///
+    /// # Errors
+    /// `StepUpRequired` or `Unauthorized` when no live step-up exists.
+    pub async fn check_step_up(&self, member: &Member) -> Result<(), DoorError> {
+        if !member.from_claims {
+            return if self.has_step_up(member) {
+                Ok(())
+            } else {
+                Err(DoorError::StepUpRequired)
+            };
+        }
+        let session = self
+            .store
+            .session(member.session_id())
+            .await?
+            .ok_or(DoorError::Unauthorized)?;
+        let db_member = Member {
+            session,
+            from_claims: false,
+        };
+        if self.has_step_up(&db_member) {
+            Ok(())
+        } else {
+            Err(DoorError::StepUpRequired)
+        }
     }
 
     /// Mint the scope of this request from the session row. Nothing the client sent is read, so
@@ -312,16 +402,24 @@ impl Door {
     /// # Errors
     /// `ProfileRequired` with no active profile, or when the profile is gone.
     pub async fn scope(&self, member: &Member) -> Result<ProfileScope, DoorError> {
-        let active = member
-            .session
-            .active_profile
-            .ok_or(DoorError::ProfileRequired)?;
+        let owned_session;
+        let session = if member.from_claims {
+            owned_session = self
+                .store
+                .session(member.session_id())
+                .await?
+                .ok_or(DoorError::Unauthorized)?;
+            &owned_session
+        } else {
+            &member.session
+        };
+        let active = session.active_profile.ok_or(DoorError::ProfileRequired)?;
         let profile = self
             .store
-            .profile(member.session.account, active)
+            .profile(session.account, active)
             .await?
             .ok_or(DoorError::ProfileRequired)?;
-        ProfileScope::mint_for_door(&member.session, profile)
+        ProfileScope::mint_for_door(session, profile)
     }
 
     /// Enter a profile: check the PIN on the server, then write the active profile to the
@@ -494,9 +592,7 @@ impl Door {
         profile: ProfileId,
         limits: ProfileLimitsRow,
     ) -> Result<(), DoorError> {
-        if !self.has_step_up(member) {
-            return Err(DoorError::StepUpRequired);
-        }
+        self.check_step_up(member).await?;
         let too_many = limits.blocked_names.len() > self.limits.blocked_names_max as usize;
         let too_long = limits
             .blocked_names
@@ -580,9 +676,7 @@ impl Door {
             return Err(DoorError::BadValue("avatar"));
         }
         if let Some(kind) = patch.kind.filter(|kind| *kind != row.kind) {
-            if !self.has_step_up(member) {
-                return Err(DoorError::StepUpRequired);
-            }
+            self.check_step_up(member).await?;
             if kind == ProfileKind::Kids && row.is_main {
                 return Err(DoorError::Refused("main_profile_kids"));
             }
@@ -630,9 +724,7 @@ impl Door {
         member: &Member,
         profile: ProfileId,
     ) -> Result<(), DoorError> {
-        if !self.has_step_up(member) {
-            return Err(DoorError::StepUpRequired);
-        }
+        self.check_step_up(member).await?;
         let row = self
             .store
             .profile(member.account(), profile)
@@ -660,9 +752,7 @@ impl Door {
         profile: ProfileId,
         pin: Option<&str>,
     ) -> Result<(), DoorError> {
-        if !self.has_step_up(member) {
-            return Err(DoorError::StepUpRequired);
-        }
+        self.check_step_up(member).await?;
         self.store
             .profile(member.account(), profile)
             .await?
@@ -751,7 +841,7 @@ impl Door {
     /// `StepUpRequired` for another device, `NotFound` for a device this account does not hold.
     pub async fn remove_device(&self, member: &Member, id: SessionId) -> Result<(), DoorError> {
         if id != member.session_id() {
-            self.require_step_up(member)?;
+            self.check_step_up(member).await?;
         }
         // The delete names the account, and its answer says whether there was such a row, so the
         // reach of this call does not depend on what a listing shows.
@@ -768,7 +858,7 @@ impl Door {
     /// # Errors
     /// `StepUpRequired`, or the store's refusal.
     pub async fn remove_other_devices(&self, member: &Member) -> Result<(), DoorError> {
-        self.require_step_up(member)?;
+        self.check_step_up(member).await?;
         Ok(self
             .store
             .delete_other_sessions(member.account(), member.session_id())

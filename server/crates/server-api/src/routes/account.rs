@@ -1,12 +1,17 @@
 //! The account. Export and delete need a fresh step up.
 
-use axum::extract::State;
+use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use contract::account::{
     Account, AccountExport, AccountUpdate, Done, EmailChange, PasswordChange, PhoneChange,
 };
-use server_accounts::{AccountView, Door};
+use serde::Serialize;
+use server_accounts::{AccountView, Door, WebAuthnError};
+use server_domain::DoorError;
+use uuid::Uuid;
 
 use crate::answer::{Body, Keep, send};
 use crate::caller::Caller;
@@ -69,6 +74,8 @@ pub async fn delete(
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     crate::erase::account(&state, &member).await?;
+    state.revoke_session_now(member.session_id());
+    state.bump_account_epoch_now(member.account()).await;
     send(&headers, &done(), Keep::Never)
 }
 
@@ -93,7 +100,7 @@ pub async fn export(
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     let door = door(&state)?;
-    door.require_step_up(&member)?;
+    door.check_step_up(&member).await?;
     let profiles = deadline::store(door.profiles(&member)).await?;
     let sessions = deadline::store(door.devices(&member)).await?;
     let mut shape = serde_json::Map::new();
@@ -278,6 +285,7 @@ pub async fn password(
     Body(asked): Body<PasswordChange>,
 ) -> ApiResult<Response> {
     deadline::store(door(&state)?.change_password(&member, &asked.new_password)).await?;
+    state.bump_account_epoch_now(member.account()).await;
     send(&headers, &done(), Keep::Never)
 }
 
@@ -289,6 +297,7 @@ pub async fn email(
     Body(asked): Body<EmailChange>,
 ) -> ApiResult<Response> {
     deadline::store(door(&state)?.change_email(&member, &asked.email)).await?;
+    state.bump_account_epoch_now(member.account()).await;
     send(&headers, &done(), Keep::Never)
 }
 
@@ -300,5 +309,94 @@ pub async fn phone(
     Body(asked): Body<PhoneChange>,
 ) -> ApiResult<Response> {
     deadline::store(door(&state)?.change_phone(&member, &asked.phone)).await?;
+    state.bump_account_epoch_now(member.account()).await;
+    send(&headers, &done(), Keep::Never)
+}
+
+/// Public summary of a registered passkey returned to its owning account.
+#[derive(Debug, Serialize)]
+pub struct PasskeyView {
+    pub id: String,
+    pub credential_id: String,
+    pub label: String,
+    pub transports: Vec<String>,
+    pub sign_count: u32,
+    pub backup_eligible: bool,
+    pub backup_state: bool,
+    pub created_at_ms: u64,
+    pub last_used_at_ms: Option<u64>,
+}
+
+/// List wire container for `GET /v1/account/passkeys`.
+#[derive(Debug, Serialize)]
+pub struct PasskeyList {
+    pub passkeys: Vec<PasskeyView>,
+}
+
+impl From<server_accounts::WebAuthnCredential> for PasskeyView {
+    fn from(c: server_accounts::WebAuthnCredential) -> Self {
+        Self {
+            id: c.id.to_string(),
+            credential_id: URL_SAFE_NO_PAD.encode(c.credential_id),
+            label: c.label,
+            transports: c.transports,
+            sign_count: c.sign_count,
+            backup_eligible: c.backup_eligible,
+            backup_state: c.backup_state,
+            created_at_ms: c.created_at_ms,
+            last_used_at_ms: c.last_used_at_ms,
+        }
+    }
+}
+
+fn map_webauthn(err: WebAuthnError) -> ApiError {
+    match err {
+        WebAuthnError::NotFound => DoorError::NotFound.into(),
+        WebAuthnError::Duplicate => ApiError::refused("passkey_exists"),
+        WebAuthnError::InvalidInput => ApiError::bad("passkey"),
+        WebAuthnError::ChallengeInvalid | WebAuthnError::SignCountRegression => {
+            DoorError::Unauthorized.into()
+        }
+        WebAuthnError::Unavailable => DoorError::Unavailable { retry_after_s: 2 }.into(),
+    }
+}
+
+/// `GET /v1/account/passkeys`.
+pub async fn passkeys(
+    State(state): State<Shared>,
+    Caller(member): Caller,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
+    let rows = deadline::store(async {
+        state
+            .webauthn
+            .list_credentials_for_user(member.account())
+            .await
+            .map_err(map_webauthn)
+    })
+    .await?;
+    let passkeys = rows.into_iter().map(PasskeyView::from).collect();
+    send(&headers, &PasskeyList { passkeys }, Keep::Never)
+}
+
+/// `DELETE /v1/account/passkeys/{id}`.
+pub async fn delete_passkey(
+    State(state): State<Shared>,
+    Caller(member): Caller,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
+    let cred_id = Uuid::parse_str(&id).map_err(|_| ApiError::bad("id"))?;
+    let removed = deadline::store(async {
+        state
+            .webauthn
+            .delete_credential(member.account(), cred_id)
+            .await
+            .map_err(map_webauthn)
+    })
+    .await?;
+    if !removed {
+        return Err(DoorError::NotFound.into());
+    }
     send(&headers, &done(), Keep::Never)
 }
