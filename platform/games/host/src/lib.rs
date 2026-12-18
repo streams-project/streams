@@ -42,6 +42,8 @@ const REQUIRED_EXPORTS: [&str; 5] = [
     "game_screen",
 ];
 
+const OPTIONAL_SAVE_EXPORTS: [&str; 2] = ["game_save_ptr", "game_save_len"];
+
 #[derive(Debug, Error)]
 pub enum GameError {
     #[error("invalid Wasm game module")]
@@ -93,6 +95,7 @@ pub struct Game {
     memory: Memory,
     game_frame: TypedFunc<(i64, i32), ()>,
     game_screen: TypedFunc<(), i32>,
+    save_region: Option<(usize, usize)>,
     last_fuel: u64,
 }
 
@@ -112,10 +115,18 @@ impl Game {
             return Err(GameError::ImportsForbidden);
         }
 
-        let mut export_count = 0usize;
+        let mut required_count = 0usize;
+        let mut has_save_ptr = false;
+        let mut has_save_len = false;
         for export in module.exports() {
-            export_count += 1;
-            if !REQUIRED_EXPORTS.contains(&export.name()) {
+            let name = export.name();
+            if REQUIRED_EXPORTS.contains(&name) {
+                required_count += 1;
+            } else if name == OPTIONAL_SAVE_EXPORTS[0] {
+                has_save_ptr = true;
+            } else if name == OPTIONAL_SAVE_EXPORTS[1] {
+                has_save_len = true;
+            } else {
                 return Err(GameError::InvalidExports);
             }
             if let Some(mem_ty) = export.ty().memory() {
@@ -127,7 +138,7 @@ impl Game {
                 }
             }
         }
-        if export_count != REQUIRED_EXPORTS.len() {
+        if required_count != REQUIRED_EXPORTS.len() || has_save_ptr != has_save_len {
             return Err(GameError::InvalidExports);
         }
 
@@ -185,11 +196,53 @@ impl Game {
             .call(&mut store, seed as i64)
             .map_err(|_| GameError::ExecutionFailed)?;
 
+        let save_region = if has_save_ptr {
+            let game_save_ptr = instance
+                .get_typed_func::<(), i32>(&store, OPTIONAL_SAVE_EXPORTS[0])
+                .map_err(|_| GameError::InvalidExports)?;
+            let game_save_len = instance
+                .get_typed_func::<(), i32>(&store, OPTIONAL_SAVE_EXPORTS[1])
+                .map_err(|_| GameError::InvalidExports)?;
+            store
+                .set_fuel(FUEL_PER_FRAME)
+                .map_err(|_| GameError::ExecutionFailed)?;
+            let ptr = game_save_ptr
+                .call(&mut store, ())
+                .map_err(|_| GameError::ExecutionFailed)?;
+            store
+                .set_fuel(FUEL_PER_FRAME)
+                .map_err(|_| GameError::ExecutionFailed)?;
+            let len = game_save_len
+                .call(&mut store, ())
+                .map_err(|_| GameError::ExecutionFailed)?;
+            if ptr < 0 || len <= 0 {
+                return Err(GameError::InvalidExports);
+            }
+            let ptr_usize = ptr as usize;
+            let len_usize = len as usize;
+            if len_usize > MAX_SAVE_BYTES {
+                return Err(GameError::SaveStateTooLarge {
+                    size: len_usize,
+                    max: MAX_SAVE_BYTES,
+                });
+            }
+            let end = ptr_usize
+                .checked_add(len_usize)
+                .ok_or(GameError::MemoryLimitExceeded)?;
+            if end > memory.data_size(&store) {
+                return Err(GameError::MemoryLimitExceeded);
+            }
+            Some((ptr_usize, len_usize))
+        } else {
+            None
+        };
+
         Ok(Self {
             store,
             memory,
             game_frame,
             game_screen,
+            save_region,
             last_fuel: 0,
         })
     }
@@ -254,6 +307,19 @@ impl Game {
         game_id: impl Into<String>,
     ) -> Result<SaveStateSnapshot, GameError> {
         let data = self.memory.data(&self.store);
+        if let Some((ptr, len)) = self.save_region {
+            let end = ptr.checked_add(len).ok_or(GameError::MemoryLimitExceeded)?;
+            if end > data.len() {
+                return Err(GameError::MemoryLimitExceeded);
+            }
+            if len > MAX_SAVE_BYTES {
+                return Err(GameError::SaveStateTooLarge {
+                    size: len,
+                    max: MAX_SAVE_BYTES,
+                });
+            }
+            return SaveStateSnapshot::new(profile_id, game_id, data[ptr..end].to_vec());
+        }
         let used_len = data.iter().rposition(|&b| b != 0).map_or(0, |i| i + 1);
         if used_len > MAX_SAVE_BYTES {
             return Err(GameError::SaveStateTooLarge {
@@ -273,6 +339,17 @@ impl Game {
     ) -> Result<(), GameError> {
         snapshot.verify(expected_profile_id, expected_game_id)?;
         let mem = self.memory.data_mut(&mut self.store);
+        if let Some((ptr, len)) = self.save_region {
+            if snapshot.bytes.len() != len {
+                return Err(GameError::CorruptedSaveState);
+            }
+            let end = ptr.checked_add(len).ok_or(GameError::MemoryLimitExceeded)?;
+            if end > mem.len() {
+                return Err(GameError::MemoryLimitExceeded);
+            }
+            mem[ptr..end].copy_from_slice(&snapshot.bytes);
+            return Ok(());
+        }
         if snapshot.bytes.len() > mem.len() {
             return Err(GameError::MemoryLimitExceeded);
         }

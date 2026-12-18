@@ -679,3 +679,175 @@ fn controller_room_pairing_lifecycle_auth_and_expiry_cleanup() {
         Err(GameError::RoomExpired)
     ));
 }
+
+#[test]
+fn compact_save_region_enforces_paired_exports_and_preserves_high_memory() {
+    // 1. Only game_save_ptr exported -> InvalidExports.
+    let only_ptr = br#"
+(module
+  (memory (export "memory") 4)
+  (func (export "game_abi") (result i32) i32.const 1)
+  (func (export "game_init") (param i64))
+  (func (export "game_frame") (param i64 i32))
+  (func (export "game_screen") (result i32) i32.const 0)
+  (func (export "game_save_ptr") (result i32) i32.const 230400)
+)
+"#;
+    assert!(matches!(
+        Game::load(only_ptr, 1),
+        Err(GameError::InvalidExports)
+    ));
+
+    // 2. Only game_save_len exported -> InvalidExports.
+    let only_len = br#"
+(module
+  (memory (export "memory") 4)
+  (func (export "game_abi") (result i32) i32.const 1)
+  (func (export "game_init") (param i64))
+  (func (export "game_frame") (param i64 i32))
+  (func (export "game_screen") (result i32) i32.const 0)
+  (func (export "game_save_len") (result i32) i32.const 16)
+)
+"#;
+    assert!(matches!(
+        Game::load(only_len, 1),
+        Err(GameError::InvalidExports)
+    ));
+
+    // 3. Unknown extra export alongside paired save exports -> InvalidExports.
+    let extra_unknown = br#"
+(module
+  (memory (export "memory") 4)
+  (func (export "game_abi") (result i32) i32.const 1)
+  (func (export "game_init") (param i64))
+  (func (export "game_frame") (param i64 i32))
+  (func (export "game_screen") (result i32) i32.const 0)
+  (func (export "game_save_ptr") (result i32) i32.const 230400)
+  (func (export "game_save_len") (result i32) i32.const 16)
+  (func (export "rogue_export") (result i32) i32.const 0)
+)
+"#;
+    assert!(matches!(
+        Game::load(extra_unknown, 1),
+        Err(GameError::InvalidExports)
+    ));
+
+    // 4. >256 KiB module (6 pages = 384 KiB) with immutable .rodata at 327680 (> 256 KiB)
+    //    and 16-byte compact mutable state at 245760.
+    //    `game_frame` folds state[245760] and .rodata[327680] into pixel[0..4].
+    fn compact_big_mem_wasm() -> Vec<u8> {
+        fn sec(id: u8, payload: &[u8], out: &mut Vec<u8>) {
+            out.push(id);
+            out.push(u8::try_from(payload.len()).unwrap());
+            out.extend_from_slice(payload);
+        }
+
+        let mut wasm = vec![0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00];
+        // Type section: 0=() -> i32, 1=(i64) -> (), 2=(i64, i32) -> ()
+        sec(
+            1,
+            &[
+                3, 0x60, 0, 1, 0x7F, 0x60, 1, 0x7E, 0, 0x60, 2, 0x7E, 0x7F, 0,
+            ],
+            &mut wasm,
+        );
+        // Function section: 6 funcs [0, 1, 2, 0, 0, 0]
+        sec(3, &[6, 0, 1, 2, 0, 0, 0], &mut wasm);
+        // Memory section: 1 memory, min=6 pages (384 KiB > MAX_SAVE_BYTES)
+        sec(5, &[1, 0x00, 6], &mut wasm);
+        // Export section
+        let mut exports = vec![7];
+        for (name, kind, idx) in [
+            ("memory", 0x02u8, 0u8),
+            ("game_abi", 0x00, 0),
+            ("game_init", 0x00, 1),
+            ("game_frame", 0x00, 2),
+            ("game_screen", 0x00, 3),
+            ("game_save_ptr", 0x00, 4),
+            ("game_save_len", 0x00, 5),
+        ] {
+            exports.push(u8::try_from(name.len()).unwrap());
+            exports.extend_from_slice(name.as_bytes());
+            exports.push(kind);
+            exports.push(idx);
+        }
+        sec(7, &exports, &mut wasm);
+
+        // Code section:
+        // f0: game_abi() -> 1
+        let f0: &[u8] = &[0, 0x41, 1, 0x0B];
+        // f1: game_init(seed) -> store low 32 bits at 245760 (0x80, 0x80, 0x0F)
+        let f1: &[u8] = &[0, 0x41, 0x80, 0x80, 0x0F, 0x20, 0, 0xA7, 0x36, 2, 0, 0x0B];
+        // f2: game_frame(now, btns) -> state = mem[245760] + btns + 1;
+        //     mem[245760] = state; mem[0] = state ^ mem[327680]
+        let f2: &[u8] = &[
+            0, 0x41, 0x80, 0x80, 0x0F, 0x41, 0x80, 0x80, 0x0F, 0x28, 2, 0, 0x20, 1, 0x6A, 0x41, 1,
+            0x6A, 0x36, 2, 0, 0x41, 0, 0x41, 0x80, 0x80, 0x0F, 0x28, 2, 0, 0x41, 0x80, 0x80, 0x14,
+            0x28, 2, 0, 0x73, 0x36, 2, 0, 0x0B,
+        ];
+        // f3: game_screen() -> 0
+        let f3: &[u8] = &[0, 0x41, 0, 0x0B];
+        // f4: game_save_ptr() -> 245760
+        let f4: &[u8] = &[0, 0x41, 0x80, 0x80, 0x0F, 0x0B];
+        // f5: game_save_len() -> 16
+        let f5: &[u8] = &[0, 0x41, 0x10, 0x0B];
+
+        let mut code = vec![6];
+        for f in [f0, f1, f2, f3, f4, f5] {
+            code.push(u8::try_from(f.len()).unwrap());
+            code.extend_from_slice(f);
+        }
+        sec(10, &code, &mut wasm);
+
+        // Data section: active segment at 327680 (0x80, 0x80, 0x14) = 0xDEADBEEF
+        sec(
+            11,
+            &[
+                1, 0x00, 0x41, 0x80, 0x80, 0x14, 0x0B, 4, 0xDE, 0xAD, 0xBE, 0xEF,
+            ],
+            &mut wasm,
+        );
+        wasm
+    }
+
+    let compact_big_mem = compact_big_mem_wasm();
+    let seed = daily_seed(77);
+    let mut continuous = Game::load(&compact_big_mem, seed).expect("load big mem continuous");
+    let mut split = Game::load(&compact_big_mem, seed).expect("load big mem split");
+
+    for i in 0..40u64 {
+        let btns = if i % 3 == 0 { BUTTON_RIGHT } else { BUTTON_OK };
+        continuous.frame((i + 1) * 16, btns).expect("cont");
+        split.frame((i + 1) * 16, btns).expect("split");
+    }
+
+    let snapshot = split
+        .export_save_state("profile-compact", "breakwater")
+        .expect("compact export succeeds despite >256 KiB memory");
+    assert_eq!(snapshot.bytes.len(), 16);
+
+    // Mismatched byte length must be refused with CorruptedSaveState.
+    let wrong_len = SaveStateSnapshot::new("profile-compact", "breakwater", vec![1u8; 8])
+        .expect("snapshot constructs");
+    let mut bad_restore = Game::load(&compact_big_mem, 0).expect("load fresh");
+    assert!(matches!(
+        bad_restore.import_save_state(&wrong_len, "profile-compact", "breakwater"),
+        Err(GameError::CorruptedSaveState)
+    ));
+
+    // Restoring into a fresh instance preserves .rodata[327680] and yields bit-identical frames.
+    let mut restored = Game::load(&compact_big_mem, 0).expect("load restored");
+    restored
+        .import_save_state(&snapshot, "profile-compact", "breakwater")
+        .expect("compact restore succeeds");
+
+    for i in 40..80u64 {
+        let btns = if i % 2 == 0 { BUTTON_LEFT } else { BUTTON_UP };
+        let d_cont = screen_digest(continuous.frame((i + 1) * 16, btns).expect("cont"));
+        let d_rest = screen_digest(restored.frame((i + 1) * 16, btns).expect("restored"));
+        assert_eq!(
+            d_cont, d_rest,
+            "compact restore frame {i} diverged (high memory clobbered?)"
+        );
+    }
+}
