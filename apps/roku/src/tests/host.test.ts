@@ -592,14 +592,50 @@ describe("where the viewer has been", () => {
 });
 
 describe("a change the viewer made", () => {
-  it("is posted as a batch of one, because there is no core here to queue it", () => {
+  it("is posted as a CommandOp envelope batch with op_id and age_ms", () => {
     const all = running();
     all.host.act({ action: "command", command: { command: "list", in_list: true, title: "movie:1001" } });
     const sent = all.network.asked[all.network.asked.length - 1];
     expect(sent?.call.method).toBe("POST");
     expect(sent?.call.url).toBe("https://streams.example/v1/commands");
     expect(JSON.parse(sent?.call.body ?? "null")).toEqual({
-      ops: [{ command: "list", in_list: true, title: "movie:1001" }],
+      ops: [{ op_id: "rk-1-1", age_ms: 0, command: "list", in_list: true, title: "movie:1001" }],
+    });
+  });
+
+  it("retries a failed command delivery with updated age_ms and preserves position metadata", () => {
+    const all = running();
+    all.host.act({
+      action: "command",
+      command: {
+        command: "position",
+        title: "tv:7",
+        episode: { season: 1, episode: 2 },
+        position_s: 120,
+        duration_s: 1800,
+        watch_session_id: "ws-roku-1",
+        intent: "restart",
+        base_version: 3,
+      },
+    });
+    expect(all.network.nothing("/v1/commands")).toBe(true);
+    all.clock.pass();
+    const retry = all.network.asked[all.network.asked.length - 1];
+    expect(JSON.parse(retry?.call.body ?? "null")).toEqual({
+      ops: [
+        {
+          op_id: "rk-1-1",
+          age_ms: 1000,
+          command: "position",
+          title: "tv:7",
+          episode: { season: 1, episode: 2 },
+          position_s: 120,
+          duration_s: 1800,
+          watch_session_id: "ws-roku-1",
+          intent: "restart",
+          base_version: 3,
+        },
+      ],
     });
   });
 

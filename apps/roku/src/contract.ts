@@ -16,8 +16,11 @@ export { ABI_VERSION, ADDRESS, WIRE_VERSION } from "../../../platform/contract/g
 
 export type {
   Action,
+  Attempt,
   Badge,
   Command,
+  CommandAnswer,
+  CommandBatch,
   CommandOp,
   Cursor,
   DeviceSignInView,
@@ -29,8 +32,10 @@ export type {
   More,
   Nav,
   NavItem,
+  OpAnswer,
   PlayState,
   PlayView,
+  PositionIntent,
   Profile,
   ProfileLimits,
   Rating,

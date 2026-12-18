@@ -26,6 +26,9 @@ import { ROUTE } from "./api";
 import type {
   Action,
   Command,
+  CommandAnswer,
+  CommandBatch,
+  CommandOp,
   Features,
   Hello,
   Nav,
@@ -39,6 +42,7 @@ import type {
 import { ADDRESS } from "./contract";
 import { SERVER_KEY, accountsRequiredOf, encryptionOf, serverFrom, tidy, visitorLanding } from "./door";
 import { ASK_MS, LOST_MS } from "./numbers";
+import { WatchSession, toCommandOp } from "./playback";
 import type { Clock, Launch, Network, Player, Reply, Seen, Shell, Stop, Store } from "./ports";
 import { NOTHING_SEEN } from "./ports";
 import { targetOf } from "./route";
@@ -119,6 +123,18 @@ export class Host implements Shell {
   /** The wait that ends in saying so, and the one in flight. */
   private waiting: Stop | null = null;
 
+  /** Active playback session state, stopped on profile switch (`EnterProfile`). */
+  private readonly playback = new WatchSession();
+  private playerOpen = false;
+
+  /** Lightweight in-flight command queue & retry state, invalidated on profile/server switch. */
+  private commandEpoch = 0;
+  private opSeq = 0;
+  private pendingCommands: { op: CommandOp; ageMs: number; attempts: number }[] = [];
+  private commandInFlight = false;
+  private commandRetryTimer: Stop | null = null;
+  private lastCommandError: string | null = null;
+
   constructor(
     private readonly fittings: Fittings,
     private readonly boundServer: string = "",
@@ -185,6 +201,8 @@ export class Host implements Shell {
     this.brand = "";
     this.features = null;
     this.rawStrings = null;
+    this.stopPlayback();
+    this.resetCommandQueue();
     this.change({
       server: address,
       serverPlain: plain,
@@ -439,14 +457,33 @@ export class Host implements Shell {
   }
 
   /**
-   * Set the active profile and resolve its age tier from `limits` (or load `/v1/profiles/{id}/limits`
-   * when no limits are handed in directly).
+   * Set the active profile (`EnterProfile` gate): stops active playback, clears prior profile
+   * state and pending commands from the previous profile, and resolves the new profile's age tier
+   * from `limits` (or loads `/v1/profiles/{id}/limits`).
    */
   setProfile(profiles: Profile[], active: string | null, limits: ProfileLimits | null = null): void {
+    const switchingProfile = this.state.active !== active;
+    if (switchingProfile) {
+      this.stopPlayback();
+      this.resetCommandQueue();
+      this.generation += 1;
+      this.reading = 0;
+      this.waiting?.stop();
+      this.waiting = null;
+    }
     const selected =
       active === null ? null : (profiles.find((one) => one.id === active) ?? null);
     const tier = tierOfViewer(selected, limits, this.features);
-    this.change({ profiles, active, limits, tier });
+    const patch: Partial<Seen> = { profiles, active, limits, tier };
+    if (switchingProfile) {
+      patch.screen = null;
+      patch.detail = null;
+      patch.audio = [];
+      patch.text = [];
+      patch.reading = false;
+      patch.lost = false;
+    }
+    this.change(patch);
     if (selected !== null && limits === null) {
       const mine = this.connection;
       this.ofServer(ROUTE.profileLimits(selected.id), (text) => {
@@ -460,27 +497,146 @@ export class Host implements Shell {
     }
   }
 
+  /** Starts tracking an active playback session so `EnterProfile` and `Command::Position` know it. */
+  beginPlayback(
+    title: Extract<Command, { command: "position" }>["title"],
+    episode?: Extract<Command, { command: "position" }>["episode"],
+    playId?: string,
+  ): string {
+    this.playerOpen = true;
+    return this.playback.start(title, episode, playId);
+  }
+
+  /** Stops any active playback session and closes the player driver. */
+  stopPlayback(): void {
+    if (this.playerOpen || this.playback.isActive()) {
+      this.playerOpen = false;
+      this.playback.stop();
+      this.fittings.player.command({ op: "close" });
+    }
+  }
+
+  private resetCommandQueue(): void {
+    this.commandEpoch += 1;
+    this.pendingCommands = [];
+    this.commandInFlight = false;
+    this.commandRetryTimer?.stop();
+    this.commandRetryTimer = null;
+    this.lastCommandError = null;
+  }
+
+  commandError(): string | null {
+    return this.lastCommandError;
+  }
+
   // ---- what the viewer changed -------------------------------------------
 
   /**
    * A change the viewer made.
    *
-   * On Android this goes to the core, which queues it, retries it and holds the session token
-   * (`TitlePage.kt:135,140`). There is no core here, so the one kind of action the screens in this
-   * folder send - a `command` - is posted to `POST /v1/commands` as a batch of one, and every
-   * other kind is refused in the open rather than dropped on the floor.
-   *
-   * What is lost by not having the core here, said plainly: the queue. A command sent while the
-   * server is unreachable is gone. The offline layer that would hold it needs somewhere to keep
-   * it, and a Roku's registry is 32 KB for the whole app (`src/ports.ts`, `Store`).
+   * Wraps commands into `CommandOp` envelopes (`op_id`, `age_ms`, plus `watch_session_id` /
+   * `intent` / `base_version` when present on `position` commands) and posts `CommandBatch` to
+   * `POST /v1/commands` with lightweight in-flight retry for transient network / 429 / 5xx errors.
+   * Non-command actions are refused in the open rather than dropped silently.
    */
   act(action: Action): void {
     if (action.action !== "command") {
       this.refuse(action.action);
       return;
     }
-    const ops: Command[] = [action.command];
-    this.send("POST", ROUTE.commands(), JSON.stringify({ ops }), () => {});
+    this.opSeq += 1;
+    const opId = `rk-${this.connection}-${this.opSeq}`;
+    let cmd = action.command;
+    if (cmd.command === "position" && cmd.watch_session_id === undefined) {
+      const ws = this.playback.currentId();
+      if (ws !== null) {
+        cmd = { ...cmd, watch_session_id: ws };
+      }
+    }
+    const op = toCommandOp(opId, cmd, 0);
+    this.pendingCommands.push({ op, ageMs: 0, attempts: 0 });
+    this.flushCommands();
+  }
+
+  private flushCommands(): void {
+    if (this.commandInFlight || this.pendingCommands.length === 0) return;
+    if (this.state.server === "") {
+      this.lastCommandError = "no server configured";
+      this.pendingCommands = [];
+      return;
+    }
+    const batchEntries = this.pendingCommands.slice();
+    const ops: CommandOp[] = batchEntries.map((entry) => ({
+      ...entry.op,
+      age_ms: entry.ageMs,
+    }));
+    const payload: CommandBatch = { ops };
+    const sentIds = new Set(ops.map((op) => op.op_id));
+    const epoch = this.commandEpoch;
+    const conn = this.connection;
+    this.commandInFlight = true;
+    this.send("POST", ROUTE.commands(), JSON.stringify(payload), (status, text) => {
+      if (epoch !== this.commandEpoch || conn !== this.connection) return;
+      this.commandInFlight = false;
+      if (status >= 200 && status <= 299) {
+        this.lastCommandError = null;
+        const settled = new Set<string>();
+        try {
+          const parsed = JSON.parse(text) as Partial<CommandAnswer>;
+          if (Array.isArray(parsed.answers)) {
+            for (const answer of parsed.answers) {
+              if (
+                answer.outcome === "applied" ||
+                answer.outcome === "superseded" ||
+                answer.outcome === "rejected"
+              ) {
+                settled.add(answer.op_id);
+              }
+            }
+          } else {
+            for (const id of sentIds) settled.add(id);
+          }
+        } catch {
+          for (const id of sentIds) settled.add(id);
+        }
+        this.pendingCommands = this.pendingCommands.filter((entry) => !settled.has(entry.op.op_id));
+        if (this.pendingCommands.length > 0) this.flushCommands();
+        return;
+      }
+      const retryable = status === 0 || status === 429 || status >= 500;
+      if (!retryable) {
+        this.lastCommandError = `command rejected (${status})`;
+        this.pendingCommands = this.pendingCommands.filter((entry) => !sentIds.has(entry.op.op_id));
+        if (this.pendingCommands.length > 0) this.flushCommands();
+        return;
+      }
+      const delayMs = 1_000;
+      const keep: { op: CommandOp; ageMs: number; attempts: number }[] = [];
+      for (const entry of this.pendingCommands) {
+        if (!sentIds.has(entry.op.op_id)) {
+          keep.push(entry);
+          continue;
+        }
+        const nextAttempts = entry.attempts + 1;
+        if (nextAttempts < 3) {
+          keep.push({
+            op: entry.op,
+            ageMs: entry.ageMs + delayMs,
+            attempts: nextAttempts,
+          });
+        } else {
+          this.lastCommandError = `command failed after ${nextAttempts} attempts (${status})`;
+        }
+      }
+      this.pendingCommands = keep;
+      if (this.pendingCommands.length > 0 && this.commandRetryTimer === null) {
+        this.commandRetryTimer = this.fittings.clock.after(delayMs, () => {
+          if (epoch !== this.commandEpoch || conn !== this.connection) return;
+          this.commandRetryTimer = null;
+          this.flushCommands();
+        });
+      }
+    });
   }
 
   /**
