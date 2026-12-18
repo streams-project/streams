@@ -487,12 +487,20 @@ fn desktop_games_runner_launches_from_games_screen_steps_input_and_persists_save
         "ttl_s":30,
         "sections":[
             {"id":"game.paddle","kind":"notice","notice":{"label":"games.paddle","text":"Paddle","action_label":"Play","action_address":"/games/paddle"}},
-            {"id":"game.plasma","kind":"notice","notice":{"label":"games.plasma","text":"Plasma","action_label":"Play","action_address":"/games/plasma"}}
+            {"id":"game.plasma","kind":"notice","notice":{"label":"games.plasma","text":"Plasma","action_label":"Play","action_address":"/games/plasma"}},
+            {"id":"game.breakwater","kind":"notice","notice":{"label":"games.breakwater","text":"Signal at Breakwater Point","action_label":"Play","action_address":"/games/breakwater"}}
         ]
     }"#;
     let screen: Screen = serde_json::from_str(games_json).expect("valid games screen json");
     let listed = DesktopGamesRunner::games_on_screen(&screen);
-    assert_eq!(listed, vec![BuiltinGame::Paddle, BuiltinGame::Plasma]);
+    assert_eq!(
+        listed,
+        vec![
+            BuiltinGame::Paddle,
+            BuiltinGame::Plasma,
+            BuiltinGame::Breakwater
+        ]
+    );
 
     // Render screen through Surface and press Play on the first notice card (`Paddle`).
     let mut surface = Surface::new();
@@ -549,6 +557,40 @@ fn desktop_games_runner_launches_from_games_screen_steps_input_and_persists_save
     let frame = plasma.step_keys(16, &[GameKey::Ok]).unwrap();
     assert_eq!(frame.len(), 320 * 180 * 4);
     assert!(plasma.last_frame_fuel() > 0);
+
+    // Signal at Breakwater Point loads, steps into gameplay, validates fuel budget, and supports
+    // compact SaveStateSnapshot export -> FileStore -> import -> deterministic resume.
+    let mut breakwater =
+        DesktopGamesRunner::launch("/games/breakwater", "profile-1", 2026).unwrap();
+    assert_eq!(breakwater.game(), BuiltinGame::Breakwater);
+    let bw_title = breakwater.screen_digest();
+    let bw_frame = breakwater.step_keys(16, &[GameKey::Ok]).unwrap();
+    assert_eq!(bw_frame.len(), 320 * 180 * 4);
+    assert!(breakwater.last_frame_fuel() > 0);
+    assert!(breakwater.last_frame_fuel() < 10_000_000);
+    let _ = breakwater.step_keys(32, &[]).unwrap();
+    let _ = breakwater.step_keys(48, &[GameKey::Ok]).unwrap();
+    assert_ne!(breakwater.screen_digest(), bw_title);
+
+    let bw_snap = breakwater
+        .export_snapshot()
+        .expect("breakwater compact save export");
+    DesktopGamesRunner::save_to_store(&store, &bw_snap).expect("save breakwater snapshot");
+    let bw_loaded =
+        DesktopGamesRunner::load_from_store(&store, "profile-1", BuiltinGame::Breakwater)
+            .expect("load breakwater snapshot")
+            .expect("breakwater snapshot exists");
+    let mut bw_resumed = DesktopGamesRunner::launch("/games/breakwater", "profile-1", 0).unwrap();
+    bw_resumed
+        .import_snapshot(&bw_loaded)
+        .expect("import breakwater snapshot");
+    for step in 0..8u64 {
+        let keys = if step < 4 { &[GameKey::Right][..] } else { &[] };
+        let ms = 64 + step * 16;
+        breakwater.step_keys(ms, keys).unwrap();
+        bw_resumed.step_keys(ms, keys).unwrap();
+    }
+    assert_eq!(breakwater.screen_digest(), bw_resumed.screen_digest());
 
     // SaveStateSnapshot export -> FileStore persistence -> SHA-256 verification -> exact restore
     // on a compact (<= 256 KiB) Wasm game instance.

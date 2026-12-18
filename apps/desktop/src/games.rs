@@ -1,7 +1,7 @@
 //! Native desktop WebAssembly game launcher and save-state runner powered by `game-host`.
 //!
-//! Instantiates built-in zero-import ABI v1 games (`paddle`, `plasma`) inside `wasmi` when a
-//! user selects a game from the opt-in `ScreenName::Games` surface, maps keyboard controls to
+//! Instantiates built-in zero-import ABI v1 games (`paddle`, `plasma`, `breakwater`) inside
+//! `wasmi` when a user selects a game from the opt-in `ScreenName::Games` surface, maps keyboard controls to
 //! `game-host` button masks, and persists SHA-256-verified [`SaveStateSnapshot`]s via [`Store`].
 
 use contract::screen::{Screen, ScreenName};
@@ -15,6 +15,7 @@ use crate::surfaces::Ask;
 
 const PADDLE_WASM: &[u8] = include_bytes!("../../../platform/games/host/tests/paddle.wasm");
 const PLASMA_WASM: &[u8] = include_bytes!("../../../platform/games/host/tests/plasma.wasm");
+const BREAKWATER_WASM: &[u8] = include_bytes!("../../../platform/games/breakwater/breakwater.wasm");
 
 const SAVE_KEY_PREFIX: &str = "games/save/";
 
@@ -23,6 +24,7 @@ const SAVE_KEY_PREFIX: &str = "games/save/";
 pub enum BuiltinGame {
     Paddle,
     Plasma,
+    Breakwater,
 }
 
 impl BuiltinGame {
@@ -31,6 +33,7 @@ impl BuiltinGame {
         match self {
             Self::Paddle => "paddle",
             Self::Plasma => "plasma",
+            Self::Breakwater => "breakwater",
         }
     }
 
@@ -39,6 +42,7 @@ impl BuiltinGame {
         match self {
             Self::Paddle => "Paddle",
             Self::Plasma => "Plasma",
+            Self::Breakwater => "Signal at Breakwater Point",
         }
     }
 
@@ -47,6 +51,7 @@ impl BuiltinGame {
         match self {
             Self::Paddle => "/games/paddle",
             Self::Plasma => "/games/plasma",
+            Self::Breakwater => "/games/breakwater",
         }
     }
 
@@ -55,6 +60,7 @@ impl BuiltinGame {
         match self {
             Self::Paddle => PADDLE_WASM,
             Self::Plasma => PLASMA_WASM,
+            Self::Breakwater => BREAKWATER_WASM,
         }
     }
 
@@ -67,6 +73,8 @@ impl BuiltinGame {
             Some(Self::Paddle)
         } else if id.eq_ignore_ascii_case("plasma") {
             Some(Self::Plasma)
+        } else if id.eq_ignore_ascii_case("breakwater") {
+            Some(Self::Breakwater)
         } else {
             None
         }

@@ -999,6 +999,12 @@ impl Pages {
         let sections = [
             ("game.paddle", "games.paddle", "Paddle", "/games/paddle"),
             ("game.plasma", "games.plasma", "Plasma", "/games/plasma"),
+            (
+                "game.breakwater",
+                "games.breakwater",
+                "Signal at Breakwater Point",
+                "/games/breakwater",
+            ),
         ]
         .into_iter()
         .map(|(id, label, name, address)| {
@@ -1643,17 +1649,24 @@ mod tests {
             .expect("games screen when opted in");
         let wire = screen.wire();
         assert_eq!(wire.name, ScreenName::Games);
-        assert_eq!(wire.sections.len(), 2);
+        assert_eq!(wire.sections.len(), 3);
 
         let ids: Vec<&str> = wire.sections.iter().map(|s| s.id.as_str()).collect();
-        assert_eq!(ids, vec!["game.paddle", "game.plasma"]);
+        assert_eq!(ids, vec!["game.paddle", "game.plasma", "game.breakwater"]);
 
         let addrs: Vec<Option<&str>> = wire
             .sections
             .iter()
             .map(|s| s.notice.as_ref().and_then(|n| n.action_address.as_deref()))
             .collect();
-        assert_eq!(addrs, vec![Some("/games/paddle"), Some("/games/plasma")]);
+        assert_eq!(
+            addrs,
+            vec![
+                Some("/games/paddle"),
+                Some("/games/plasma"),
+                Some("/games/breakwater")
+            ]
+        );
         assert!(wire.sections.iter().all(|s| s.kind == SectionKind::Notice
             && s.notice.as_ref().is_some_and(|n| n.action_label.is_some())));
     }
