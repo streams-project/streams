@@ -1,0 +1,1747 @@
+import { drawCharacterPin } from './characters.js';
+import {
+  ACHIEVEMENTS,
+  ANOMALIES,
+  FIELD_LOGS,
+  OBJECTIVES,
+  PHOTOS,
+  endingSummary,
+  findNode,
+} from './data/story.js';
+import { WORLD_LOCATIONS, sampleWalkY } from './data/world.js';
+import { AssetStore, LETTERBOX_H, STAGE_H, STAGE_W } from './renderer.js';
+import {
+  FLAGS,
+  SPEAKER_COLORS,
+  type AnomalyEntry,
+  type DialogueChoice,
+  type GameState,
+  type LocationId,
+  type StoryNode,
+  type UiHitRect,
+} from './types.js';
+
+export function findMatchingAnomaly(
+  location: LocationId,
+  freqTenths: number,
+  loopCount: number,
+): AnomalyEntry | undefined {
+  return ANOMALIES.find(
+    (a) =>
+      a.location === location &&
+      (!a.ngPlusOnly || loopCount >= 1) &&
+      Math.abs(a.freqTenths - freqTenths) <= 2,
+  );
+}
+
+/**
+ * Authentic vertical-streaked dry-brush white chalk/paint swipe (`u_0095`, `crop_08`, `crop_12`).
+ * Dense soft chalk paint core behind glyphs with jagged organic brush bristles along outer fringe.
+ */
+export function drawDryBrushSwath(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  w: number,
+  h: number,
+  _timeSec: number,
+): void {
+  ctx.save();
+  const span = w + 38;
+  const x0 = cx - span / 2;
+
+  // Dense soft horizontal chalk core so glyph strokes are 100% razor-sharp
+  const coreSpan = w + 10;
+  const coreH = h * 0.72;
+  const horiz = ctx.createLinearGradient(cx - coreSpan / 2, cy, cx + coreSpan / 2, cy);
+  horiz.addColorStop(0, 'rgba(236, 237, 232, 0)');
+  horiz.addColorStop(0.14, 'rgba(236, 237, 232, 0.90)');
+  horiz.addColorStop(0.5, 'rgba(240, 241, 236, 0.94)');
+  horiz.addColorStop(0.86, 'rgba(236, 237, 232, 0.90)');
+  horiz.addColorStop(1, 'rgba(236, 237, 232, 0)');
+  ctx.shadowColor = 'rgba(238, 238, 234, 0.65)';
+  ctx.shadowBlur = 10;
+  ctx.fillStyle = horiz;
+  ctx.fillRect(cx - coreSpan / 2, cy - coreH / 2, coreSpan, coreH);
+  ctx.shadowBlur = 0;
+
+  // Irregular vertical bristle fringe strokes top/bottom/ends (zero barcode gaps inside text!)
+  const count = 74;
+  const step = span / count;
+  for (let i = 0; i < count; i++) {
+    const t = i / (count - 1);
+    const endTaper = Math.pow(Math.sin(t * Math.PI), 0.5);
+    const n1 = Math.sin(i * 2.37 + 0.5) * 0.5 + 0.5;
+    const n2 = Math.cos(i * 4.91 + 1.4) * 0.5 + 0.5;
+    const colH = h * (0.64 + 0.58 * n1) * (0.42 + 0.62 * endTaper);
+    const colW = 3 + ((i * 5) % 4);
+    const offsetY = (n2 - 0.5) * h * 0.16;
+    const x = x0 + i * step - colW * 0.5;
+    const topY = cy - colH * 0.5 + offsetY;
+    const peakAlpha = (0.45 + 0.45 * endTaper) * (0.72 + 0.28 * n2);
+
+    const grad = ctx.createLinearGradient(0, topY, 0, topY + colH);
+    grad.addColorStop(0, 'rgba(236, 237, 232, 0)');
+    grad.addColorStop(0.22, `rgba(238, 238, 234, ${(peakAlpha * 0.92).toFixed(3)})`);
+    grad.addColorStop(0.5, `rgba(240, 241, 236, ${peakAlpha.toFixed(3)})`);
+    grad.addColorStop(0.78, `rgba(238, 238, 234, ${(peakAlpha * 0.92).toFixed(3)})`);
+    grad.addColorStop(1, 'rgba(236, 237, 232, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(x, topY, colW, colH);
+  }
+  ctx.restore();
+}
+
+export function drawTitleScreen(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  hits: UiHitRect[],
+  hoverId: string | null,
+  onStart: () => void,
+): void {
+  // Soft atmospheric dark scrim spanning full canvas so ZERO horizontal seam appears
+  const scrim = ctx.createRadialGradient(STAGE_W / 2, 315, 60, STAGE_W / 2, 315, 620);
+  scrim.addColorStop(0, 'rgba(6, 12, 16, 0.56)');
+  scrim.addColorStop(1, 'rgba(6, 12, 16, 0)');
+  ctx.fillStyle = scrim;
+  ctx.fillRect(0, 0, STAGE_W, STAGE_H);
+
+  // Ultra-thin geometric BREAKWATER wordmark (92px Montserrat 200, 20px tracking)
+  // cleanly bisected across its exact horizontal midline by a 2px white line (`u_0090`)
+  ctx.save();
+  ctx.font = '200 92px "Montserrat", "Helvetica Neue", sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  const letters = 'BREAKWATER'.split('');
+  const tracking = 20;
+  const widths = letters.map((ch) => ctx.measureText(ch).width);
+  const totalW = widths.reduce((a, b) => a + b, 0) + tracking * (letters.length - 1);
+  const titleY = 294;
+  const startX = STAGE_W / 2 - totalW / 2;
+
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
+  let penX = startX;
+  letters.forEach((ch, idx) => {
+    ctx.fillText(ch, penX, titleY);
+    penX += widths[idx] + tracking;
+  });
+
+  // Continuous bisecting white horizontal line extending 30px past both ends
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.96)';
+  ctx.lineWidth = 2.0;
+  ctx.beginPath();
+  ctx.moveTo(startX - 30, titleY - 1);
+  ctx.lineTo(startX + totalW + 30, titleY - 1);
+  ctx.stroke();
+
+  if (state.loopCount >= 1) {
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#E2B448';
+    ctx.font = '700 28px "Amatic SC", sans-serif';
+    ctx.fillText('TIMELINE LOOP ACTIVE', STAGE_W / 2, titleY + 86);
+  }
+
+  // Concentric hand-drawn double rings around START (`u_0092`, radii 36px & 40px)
+  const sx = STAGE_W / 2;
+  const sy = 515;
+  const hovered = hoverId === 'title_start';
+  const pulse = Math.sin(state.timeSec * 2.8) * 1.5;
+  const rInner = hovered ? 38 : 36;
+  const rOuter = rInner + 4;
+
+  drawSketchCircle(ctx, sx, sy, rInner + pulse * 0.4, 'rgba(255,255,255,0.92)', 1.8, 0);
+  drawSketchCircle(ctx, sx, sy, rOuter - pulse * 0.3, 'rgba(255,255,255,0.62)', 1.2, 1.7);
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = hovered ? '#D4E059' : '#FFFFFF';
+  ctx.font = '700 38px "Amatic SC", sans-serif';
+  ctx.fillText('START', sx, sy + 2);
+  ctx.restore();
+
+  hits.push({
+    id: 'title_start',
+    x: sx - 76,
+    y: sy - 76,
+    w: 152,
+    h: 152,
+    action: onStart,
+  });
+}
+
+function drawSketchCircle(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r: number,
+  color: string,
+  lineWidth: number,
+  phase: number,
+): void {
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = lineWidth;
+  ctx.beginPath();
+  const steps = 48;
+  for (let i = 0; i <= steps; i++) {
+    const a = (i / steps) * Math.PI * 2;
+    const wobble = Math.sin(a * 5 + phase) * 1.1 + Math.cos(a * 3 - phase) * 0.8;
+    const px = cx + Math.cos(a) * (r + wobble);
+    const py = cy + Math.sin(a) * (r + wobble);
+    if (i === 0) {
+      ctx.moveTo(px, py);
+    } else {
+      ctx.lineTo(px, py);
+    }
+  }
+  ctx.closePath();
+  ctx.stroke();
+  ctx.restore();
+}
+
+export function drawMainMenu(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  hits: UiHitRect[],
+  onSelect: (idx: number) => void,
+): void {
+  const items = state.hasSaveProgress
+    ? ['CONTINUE', 'NEW GAME', 'OPTIONS', 'ACHIEVEMENTS']
+    : ['NEW GAME', 'OPTIONS', 'ACHIEVEMENTS'];
+
+  const rx = 1045;
+  const startY = state.hasSaveProgress ? 415 : 455;
+  const stepY = 64;
+
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  items.forEach((label, idx) => {
+    const cy = startY + idx * stepY;
+    const selected = state.menuIdx === idx;
+    const bw = Math.max(190, label.length * 22 + 54);
+    if (selected) {
+      drawDryBrushSwath(ctx, rx, cy, bw, 50, state.timeSec);
+      ctx.fillStyle = '#1A1C18';
+    } else {
+      ctx.fillStyle = '#ECECE7';
+      ctx.shadowColor = 'rgba(0,0,0,0.65)';
+      ctx.shadowBlur = 8;
+    }
+    ctx.font = '700 44px "Amatic SC", sans-serif';
+    ctx.fillText(label, rx, cy + 2);
+    ctx.shadowBlur = 0;
+
+    hits.push({
+      id: `menu_${idx}`,
+      x: rx - bw / 2,
+      y: cy - 28,
+      w: bw,
+      h: 56,
+      action: () => onSelect(idx),
+    });
+  });
+
+  ctx.fillStyle = 'rgba(182, 188, 178, 0.72)';
+  ctx.font = '400 22px "Amatic SC", sans-serif';
+  ctx.textAlign = 'right';
+  ctx.fillText('v. 1.0.0', STAGE_W - 44, STAGE_H - LETTERBOX_H - 18);
+  ctx.restore();
+}
+
+export function drawGameplayHud(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  hits: UiHitRect[],
+  hoverId: string | null,
+  callbacks: {
+    onPause: () => void;
+    onToggleRadio: () => void;
+    onPickChoice: (idx: 0 | 1 | 2) => void;
+    onSetFreq: (freqTenths: number) => void;
+    onLockRadio: () => void;
+  },
+): void {
+  const node = state.activeNode >= 0 ? findNode(state.activeNode) : undefined;
+
+  // Top-left hand-sketched double-lined `||` pause icon (`crop_01_signposts_hud.png`)
+  const pauseHovered = hoverId === 'hud_pause';
+  ctx.save();
+  ctx.strokeStyle = pauseHovered || state.radioOpen ? '#3EC6D8' : 'rgba(240, 242, 236, 0.88)';
+  ctx.lineWidth = 2.2;
+  // Twin slightly hand-drawn tall pause rectangles
+  ctx.strokeRect(46, 52, 13, 38);
+  ctx.strokeRect(47.5, 53.5, 11, 35);
+  ctx.strokeRect(68, 52, 13, 38);
+  ctx.strokeRect(69.5, 53.5, 11, 35);
+  ctx.restore();
+
+  hits.push({
+    id: 'hud_pause',
+    x: 38,
+    y: 44,
+    w: 54,
+    h: 54,
+    action: callbacks.onPause,
+  });
+
+  // Whisper-subtle top-right pocket radio toggle icon (alpha=0.45 matching top-left pause icon)
+  const radioHovered = hoverId === 'hud_radio';
+  if (!state.radioOpen) {
+    ctx.save();
+    const rx = STAGE_W - 74;
+    const ry = 56;
+    ctx.strokeStyle = radioHovered ? '#3EC6D8' : 'rgba(240, 242, 236, 0.45)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(rx, ry, 28, 22, 4);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(rx + 6, ry);
+    ctx.lineTo(rx + 18, ry - 11);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(rx + 19, ry + 11, 4.5, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+    hits.push({
+      id: 'hud_radio',
+      x: STAGE_W - 84,
+      y: 42,
+      w: 48,
+      h: 46,
+      action: callbacks.onToggleRadio,
+    });
+  }
+
+  // 3-choice organic hand-drawn speech bubbles (`crop_04_dialogue_bubbles.png`)
+  if (node?.choices) {
+    drawDialogueChoiceBubbles(
+      ctx,
+      state,
+      node.choices,
+      hits,
+      hoverId,
+      callbacks.onPickChoice,
+    );
+  }
+
+  // Mixed-case bottom subtitles (`crop_03_dual_subtitles.png`) + whisper-thin choice countdown on top edge
+  if (node && state.options.subtitles) {
+    const choiceProgress = node.choices
+      ? Math.max(0, Math.min(1, 1 - state.nodeElapsed / Math.max(0.5, state.nodeDuration)))
+      : null;
+    drawMixedCaseSubtitles(ctx, node, choiceProgress);
+  }
+
+  // Diegetic Pocket Shortwave Radio (`radioOpen`)
+  if (state.radioOpen) {
+    drawPocketRadioOverlay(ctx, state, hits, callbacks.onSetFreq, callbacks.onLockRadio, callbacks.onToggleRadio);
+  }
+
+  // Subtle toast notification (log/photo/achievement/locked)
+  if (state.toastTimer > 0 && state.toastText && !state.radioOpen) {
+    ctx.save();
+    const tw = Math.max(240, state.toastText.length * 14 + 48);
+    const tx = STAGE_W - tw - 42;
+    const ty = 52;
+    ctx.fillStyle = 'rgba(13, 21, 26, 0.88)';
+    ctx.strokeStyle = '#3EC6D8';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(tx, ty, tw, 42, 8);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '700 28px "Amatic SC", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(state.toastText, tx + tw / 2, ty + 22);
+    ctx.restore();
+  }
+}
+
+/**
+ * 3-choice organic hand-drawn matte speech bubbles (`crop_04_dialogue_bubbles.png`)
+ * with long curved swooping tails toward Maren.
+ */
+function drawDialogueChoiceBubbles(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  choices: [DialogueChoice, DialogueChoice, DialogueChoice],
+  hits: UiHitRect[],
+  hoverId: string | null,
+  onPickChoice: (idx: 0 | 1 | 2) => void,
+): void {
+  const marenScreenX = Math.max(270, Math.min(STAGE_W - 270, state.playerX - state.camX));
+  const loc = WORLD_LOCATIONS[state.location];
+  const marenGroundY = sampleWalkY(loc, state.playerX);
+  const headY = Math.max(245, marenGroundY - 96);
+
+  const topY = Math.max(88, headY - 152);
+  const sideY = Math.max(176, headY - 72);
+
+  const positions = [
+    { x: Math.max(240, Math.min(STAGE_W - 240, marenScreenX)), y: topY },
+    { x: Math.max(195, Math.min(marenScreenX - 185, STAGE_W / 2 - 140)), y: sideY },
+    { x: Math.min(STAGE_W - 195, Math.max(marenScreenX + 185, STAGE_W / 2 + 140)), y: sideY },
+  ];
+
+  const palette: Record<DialogueChoice['tone'], string> = {
+    olive: '#4E6235',
+    slate: '#3D3E52',
+    brown: '#5F4934',
+  };
+
+  choices.forEach((ch, i) => {
+    const idx = i as 0 | 1 | 2;
+    const pos = positions[idx];
+    const lines = wrapBubbleLines(ch.label.toUpperCase(), 15);
+    ctx.save();
+    ctx.font = '700 38px "Amatic SC", sans-serif';
+    const maxLineW = Math.max(...lines.map((l) => ctx.measureText(l).width), 130);
+    const bw = Math.min(340, Math.max(210, maxLineW + 64));
+    const bh = lines.length > 1 ? 110 : 86;
+    const bx = pos.x - bw / 2;
+    const by = pos.y - bh / 2;
+
+    const hovered = hoverId === `choice_${idx}` || state.choiceCursor === idx;
+    const fill = palette[ch.tone];
+
+    // Long curved swooping tail pointing cleanly toward Maren's head (`headY - 6`, `crop_04`)
+    const tailBaseX = idx === 0 ? pos.x + 8 : idx === 1 ? pos.x + 52 : pos.x - 52;
+    const tailBaseY = by + bh - 6;
+    const tipX = marenScreenX + (idx === 0 ? 4 : idx === 1 ? -18 : 18);
+    const tipY = Math.max(tailBaseY + 12, headY - 6);
+
+    ctx.fillStyle = fill;
+    ctx.globalAlpha = hovered ? 0.96 : 0.91;
+
+    // Soft organic pillow hull + curved tapered tail
+    ctx.beginPath();
+    ctx.moveTo(bx + 28, by + 3);
+    ctx.quadraticCurveTo(pos.x, by - 6, bx + bw - 28, by + 3);
+    ctx.quadraticCurveTo(bx + bw + 8, pos.y, bx + bw - 24, by + bh - 5);
+    ctx.lineTo(tailBaseX + 13, tailBaseY);
+    ctx.quadraticCurveTo(tailBaseX + 4, (tailBaseY + tipY) * 0.55, tipX, tipY);
+    ctx.quadraticCurveTo(tailBaseX - 9, (tailBaseY + tipY) * 0.55, tailBaseX - 9, tailBaseY);
+    ctx.lineTo(bx + 24, by + bh - 5);
+    ctx.quadraticCurveTo(bx - 8, pos.y, bx + 28, by + 3);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = hovered ? '#D4E059' : '#ECECE7';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    if (lines.length === 1) {
+      ctx.fillText(lines[0], pos.x, pos.y + 2);
+    } else {
+      ctx.fillText(lines[0], pos.x, pos.y - 18);
+      ctx.fillText(lines[1], pos.x, pos.y + 18);
+    }
+    ctx.restore();
+
+    hits.push({
+      id: `choice_${idx}`,
+      x: bx,
+      y: by,
+      w: bw,
+      h: bh,
+      action: () => onPickChoice(idx),
+    });
+  });
+}
+
+function wrapBubbleLines(text: string, maxCols: number): string[] {
+  const words = text.split(/\s+/);
+  const lines: string[] = [];
+  let cur = '';
+  for (const w of words) {
+    if (!cur) {
+      cur = w;
+    } else if (cur.length + 1 + w.length <= maxCols) {
+      cur = `${cur} ${w}`;
+    } else {
+      lines.push(cur);
+      cur = w;
+    }
+  }
+  if (cur) {
+    lines.push(cur);
+  }
+  return lines.slice(0, 2);
+}
+
+/** Mixed-case bottom subtitles (`crop_03_dual_subtitles.png`). */
+function drawMixedCaseSubtitles(
+  ctx: CanvasRenderingContext2D,
+  node: StoryNode,
+  choiceProgress: number | null,
+): void {
+  const rows: Array<{ speaker: StoryNode['speaker']; text: string }> = [];
+  if (node.secondarySpeaker && node.secondaryLine) {
+    rows.push({ speaker: node.secondarySpeaker, text: node.secondaryLine });
+  }
+  rows.push({ speaker: node.speaker, text: node.line });
+
+  ctx.save();
+  ctx.font = '400 22px "Inter", sans-serif';
+  const rowH = 38;
+  const baseY = STAGE_H - LETTERBOX_H - (rows.length - 1) * (rowH + 6) - 18;
+
+  rows.forEach((row, idx) => {
+    const label = `${row.speaker.toUpperCase()}: `;
+    ctx.font = '600 21px "Inter", sans-serif';
+    const labelW = ctx.measureText(label).width;
+    ctx.font = '400 21px "Inter", sans-serif';
+    const textW = ctx.measureText(row.text).width;
+
+    const totalW = Math.min(STAGE_W - 120, labelW + textW + 44);
+    const pillX = (STAGE_W - totalW) / 2;
+    const pillY = baseY + idx * (rowH + 6);
+
+    ctx.fillStyle = 'rgba(11, 13, 17, 0.88)';
+    ctx.fillRect(pillX, pillY, totalW, rowH);
+
+    // Whisper-thin 2px countdown hairline along top edge of subtitle pill (zero tail collisions)
+    if (idx === 0 && choiceProgress !== null) {
+      ctx.fillStyle = 'rgba(62, 198, 216, 0.55)';
+      ctx.fillRect(pillX, pillY, totalW * choiceProgress, 2);
+    }
+
+    const startX = pillX + (totalW - (labelW + textW)) / 2;
+    const textY = pillY + rowH / 2 + 1;
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.font = '600 21px "Inter", sans-serif';
+    ctx.fillStyle = SPEAKER_COLORS[row.speaker];
+    ctx.fillText(label, startX, textY);
+
+    ctx.font = '400 21px "Inter", sans-serif';
+    ctx.fillStyle = '#ECECE7';
+    ctx.fillText(row.text, startX + labelW, textY, totalW - labelW - 24);
+  });
+  ctx.restore();
+}
+
+function drawPocketRadioOverlay(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  hits: UiHitRect[],
+  onSetFreq: (freqTenths: number) => void,
+  onLockRadio: () => void,
+  onCloseRadio: () => void,
+): void {
+  const rx = 310;
+  const ry = 46;
+  const rw = 660;
+  const rh = 152;
+
+  let nearestDist = 999;
+  const matched = findMatchingAnomaly(state.location, state.radioFreqTenths, state.loopCount);
+  for (const a of ANOMALIES) {
+    if (a.location === state.location && (!a.ngPlusOnly || state.loopCount >= 1)) {
+      nearestDist = Math.min(nearestDist, Math.abs(a.freqTenths - state.radioFreqTenths));
+    }
+  }
+
+  const bezel = matched ? '#3EC6D8' : nearestDist <= 14 ? '#E2B448' : '#58727B';
+
+  ctx.save();
+  ctx.fillStyle = 'rgba(10, 17, 22, 0.92)';
+  ctx.strokeStyle = bezel;
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.roundRect(rx, ry, rw, rh, 14);
+  ctx.fill();
+  ctx.stroke();
+
+  // Frequency digital display
+  const mhzStr = `${(state.radioFreqTenths / 10).toFixed(1)} MHz`;
+  ctx.fillStyle = matched ? '#3EC6D8' : '#ECECE7';
+  ctx.font = '600 30px "Inter", sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(mhzStr, rx + 26, ry + 36);
+
+  // Live glowing oscilloscope canvas box
+  const ox = rx + 205;
+  const oy = ry + 14;
+  const ow = 360;
+  const oh = 44;
+  ctx.fillStyle = 'rgba(5, 9, 12, 0.95)';
+  ctx.strokeStyle = 'rgba(88, 114, 123, 0.45)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(ox, oy, ow, oh, 6);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.strokeStyle = matched ? '#3EC6D8' : nearestDist <= 14 ? '#E2B448' : '#60B05B';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  for (let px = 0; px <= ow - 12; px += 3) {
+    const carrier = Math.sin(px * 0.08 + state.timeSec * 12) * 14;
+    const noise = (Math.sin(px * 0.9 + state.timeSec * 57) + Math.cos(px * 1.7 - state.timeSec * 41)) * 6;
+    const amp = matched
+      ? carrier
+      : nearestDist <= 14
+        ? carrier * 0.65 + noise * 0.4
+        : noise;
+    const wx = ox + 6 + px;
+    const wy = oy + oh / 2 + Math.max(-16, Math.min(16, amp));
+    if (px === 0) {
+      ctx.moveTo(wx, wy);
+    } else {
+      ctx.lineTo(wx, wy);
+    }
+  }
+  ctx.stroke();
+
+  // Graduated tuning rail (88.0..108.0 MHz)
+  const barX = rx + 28;
+  const barW = rw - 56;
+  const barY = ry + 86;
+  ctx.fillStyle = '#26343A';
+  ctx.fillRect(barX, barY - 2, barW, 4);
+  for (let t = 0; t <= 20; t++) {
+    const tx = barX + (t * barW) / 20;
+    ctx.fillStyle = t % 2 === 0 ? '#798A90' : '#435358';
+    ctx.fillRect(tx, barY - (t % 2 === 0 ? 8 : 5), 1.5, t % 2 === 0 ? 16 : 10);
+  }
+  const norm = Math.max(0, Math.min(1, (state.radioFreqTenths - 880) / 200));
+  const needleX = barX + norm * barW;
+  ctx.fillStyle = '#E02E24';
+  ctx.fillRect(needleX - 3, barY - 14, 6, 28);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(needleX - 1, barY - 10, 2, 20);
+
+  // Status caption & buttons
+  ctx.textAlign = 'center';
+  ctx.font = '700 28px "Amatic SC", sans-serif';
+  if (matched) {
+    ctx.fillStyle = '#3EC6D8';
+    ctx.fillText(`LOCKED: ${matched.title}  —  CLICK OR PRESS ENTER`, rx + rw / 2, ry + 128);
+  } else if (nearestDist <= 14) {
+    ctx.fillStyle = '#E2B448';
+    ctx.fillText('CARRIER NEAR — FINE TUNE A / D OR DRAG DIAL', rx + rw / 2, ry + 128);
+  } else {
+    ctx.fillStyle = '#A4B0AD';
+    ctx.fillText('A / D OR DRAG TO TUNE (88.0 - 108.0 MHZ)  •  R TO CLOSE', rx + rw / 2, ry + 128);
+  }
+
+  // Close `X` pill top-right inside radio
+  ctx.strokeStyle = 'rgba(236,236,231,0.7)';
+  ctx.lineWidth = 2;
+  const cxBtn = rx + rw - 44;
+  const cyBtn = ry + 18;
+  ctx.strokeRect(cxBtn, cyBtn, 26, 26);
+  ctx.beginPath();
+  ctx.moveTo(cxBtn + 6, cyBtn + 6);
+  ctx.lineTo(cxBtn + 20, cyBtn + 20);
+  ctx.moveTo(cxBtn + 20, cyBtn + 6);
+  ctx.lineTo(cxBtn + 6, cyBtn + 20);
+  ctx.stroke();
+  ctx.restore();
+
+  hits.push({
+    id: 'radio_close',
+    x: cxBtn - 4,
+    y: cyBtn - 4,
+    w: 34,
+    h: 34,
+    action: onCloseRadio,
+  });
+
+  // Click anywhere along the tuning rail to jump frequency
+  for (let i = 0; i < 20; i++) {
+    const segW = barW / 20;
+    const f = 880 + i * 10 + 5;
+    hits.push({
+      id: `radio_rail_${i}`,
+      x: barX + i * segW,
+      y: barY - 22,
+      w: segW,
+      h: 44,
+      action: () => onSetFreq(f),
+    });
+  }
+
+  if (matched) {
+    hits.push({
+      id: 'radio_lock_banner',
+      x: rx + 120,
+      y: ry + 108,
+      w: rw - 240,
+      h: 40,
+      action: onLockRadio,
+    });
+  }
+}
+
+/**
+ * Pause Map screen (`s_0053`, `crop_06`, `crop_07`, `crop_08`).
+ */
+export function drawPauseMap(
+  ctx: CanvasRenderingContext2D,
+  assets: AssetStore,
+  state: GameState,
+  hits: UiHitRect[],
+  onMenuAction: (idx: number) => void,
+  onToggleZoom: () => void,
+): void {
+  // Dimmed live world behind vintage paper map (`s_0053`)
+  ctx.save();
+  ctx.fillStyle = 'rgba(7, 13, 17, 0.54)';
+  ctx.fillRect(0, 0, STAGE_W, STAGE_H);
+
+  const zoomed = state.mapZoomed;
+  const mx = zoomed ? 42 : 66;
+  const my = zoomed ? 44 : 114;
+  const mw = zoomed ? 1196 : 856;
+  const mh = zoomed ? 626 : 482;
+
+  // Vintage paper island map
+  ctx.save();
+  ctx.globalAlpha = zoomed ? 0.98 : 0.92;
+  if (assets.mapImage && assets.mapImage.complete && assets.mapImage.naturalWidth > 0) {
+    ctx.drawImage(assets.mapImage, mx, my, mw, mh);
+  } else {
+    ctx.fillStyle = '#D6D2C4';
+    ctx.fillRect(mx, my, mw, mh);
+  }
+  ctx.restore();
+
+  // Thin crisp paper border
+  ctx.strokeStyle = 'rgba(240, 238, 228, 0.78)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(mx, my, mw, mh);
+
+  // Double-bordered BREAKWATER POINT cartouche (`crop_06`)
+  const cx = mx + 22;
+  const cy = my + 18;
+  const cw = zoomed ? 238 : 194;
+  const ch = zoomed ? 112 : 94;
+  ctx.fillStyle = 'rgba(232, 231, 221, 0.86)';
+  ctx.fillRect(cx, cy, cw, ch);
+  ctx.strokeStyle = '#3B423D';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(cx, cy, cw, ch);
+  ctx.lineWidth = 1;
+  ctx.strokeRect(cx + 4, cy + 4, cw - 8, ch - 8);
+
+  ctx.fillStyle = '#1E2C2D';
+  ctx.font = `700 ${zoomed ? 36 : 30}px "Amatic SC", sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('BREAKWATER', cx + cw / 2, cy + ch * 0.34);
+  ctx.fillText('POINT', cx + cw / 2, cy + ch * 0.72);
+
+  ctx.fillStyle = '#1F2625';
+  ctx.font = `700 ${zoomed ? 22 : 18}px "Amatic SC", sans-serif`;
+  ctx.textAlign = 'left';
+  ctx.fillText('FOR GUIDED TOUR, TUNE', cx, cy + ch + 18);
+  ctx.fillText('INTO STATION 102.3', cx, cy + ch + 38);
+
+  // Map landmark pins, green highlight on current location, & character face pins
+  const locList = Object.values(WORLD_LOCATIONS);
+  for (const l of locList) {
+    const px = mx + l.mapPin.x * mw;
+    const py = my + l.mapPin.y * mh;
+    const isCurrent = l.id === state.location;
+
+    if (isCurrent) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(139, 162, 54, 0.46)';
+      ctx.beginPath();
+      ctx.ellipse(px, py, zoomed ? 64 : 48, zoomed ? 34 : 26, -0.08, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Small vintage paper label tag matching `crop_06`
+    ctx.save();
+    ctx.font = `700 ${zoomed ? 26 : 21}px "Amatic SC", sans-serif`;
+    const tw = ctx.measureText(l.mapPin.label).width + 14;
+    ctx.fillStyle = 'rgba(232, 232, 224, 0.85)';
+    ctx.fillRect(px - tw / 2, py + 12, tw, zoomed ? 26 : 22);
+    ctx.fillStyle = '#252A28';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(l.mapPin.label, px, py + (zoomed ? 25 : 23));
+    ctx.restore();
+
+    if (isCurrent) {
+      drawCharacterPin(ctx, 'Maren', px + 10, py - 8, zoomed ? 18 : 14);
+      drawCharacterPin(ctx, 'Toby', px - 14, py - 10, zoomed ? 16 : 12);
+    }
+  }
+
+  // Friend target pins (Theo at Signal Tower, Nadia at Breakwater Bunker)
+  if (!state.flags[FLAGS.THEO_RESCUED]) {
+    const st = WORLD_LOCATIONS.signal_tower;
+    drawCharacterPin(ctx, 'Theo', mx + st.mapPin.x * mw - 22, my + st.mapPin.y * mh - 6, zoomed ? 15 : 12);
+  }
+  if (!state.flags[FLAGS.NADIA_RESOLVED]) {
+    const bb = WORLD_LOCATIONS.breakwater_bunker;
+    drawCharacterPin(ctx, 'Nadia', mx + bb.mapPin.x * mw - 22, my + bb.mapPin.y * mh - 6, zoomed ? 15 : 12);
+  }
+
+  // Handwritten black-marker Caveat objective annotations (`Save Theo!` / `Help Nadia!`)
+  for (const obj of OBJECTIVES) {
+    const lo = obj.id.toLowerCase();
+    const done = Boolean(state.objectivesDone[obj.id] || state.objectivesDone[lo]);
+    const active = Boolean(state.objectivesActive[obj.id] || state.objectivesActive[lo]);
+    if (!done && !active) {
+      continue;
+    }
+    if (obj.id !== 'FIND_THEO' && obj.id !== 'FIND_NADIA' && obj.id !== 'DESCEND_VAULT') {
+      continue;
+    }
+    const targetLoc = WORLD_LOCATIONS[obj.location];
+    const ox = mx + targetLoc.mapPin.x * mw - (obj.id === 'FIND_THEO' ? 112 : 8);
+    const oy = my + targetLoc.mapPin.y * mh - (obj.id === 'FIND_THEO' ? 16 : 68);
+
+    ctx.save();
+    ctx.translate(ox, oy);
+    ctx.rotate(obj.id === 'FIND_THEO' ? -0.22 : 0.14);
+    ctx.fillStyle = '#151817';
+    ctx.font = `700 ${zoomed ? 34 : 27}px "Caveat", cursive`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(obj.mapLabel, 0, 0);
+
+    if (done) {
+      const lw = ctx.measureText(obj.mapLabel).width + 10;
+      ctx.strokeStyle = '#151817';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(-lw / 2, 2);
+      ctx.lineTo(lw / 2, -2);
+      ctx.stroke();
+    } else if (active) {
+      // Curved hand-drawn ink arrow pointing cleanly toward target character pin
+      ctx.strokeStyle = '#151817';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      if (obj.id === 'FIND_THEO') {
+        ctx.moveTo(26, 8);
+        ctx.quadraticCurveTo(54, 14, 72, 12);
+        ctx.lineTo(63, 4);
+        ctx.moveTo(72, 12);
+        ctx.lineTo(64, 20);
+      } else {
+        ctx.moveTo(4, 16);
+        ctx.quadraticCurveTo(-8, 34, -2, 46);
+        ctx.lineTo(-9, 38);
+        ctx.moveTo(-2, 46);
+        ctx.lineTo(7, 40);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Anomalies counter bottom-right of map (`crop_06`)
+  ctx.fillStyle = '#1E2322';
+  ctx.font = `700 ${zoomed ? 30 : 25}px "Amatic SC", sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.fillText('ANOMALIES', mx + mw * 0.85, my + mh - (zoomed ? 64 : 50));
+  ctx.fillText(`${state.anomaliesFound.length}/12`, mx + mw * 0.85, my + mh - (zoomed ? 34 : 26));
+
+  // Square zoom magnifier icon bottom-left (`s_0053`)
+  const zx = 68;
+  const zy = STAGE_H - LETTERBOX_H - 68;
+  ctx.fillStyle = 'rgba(205, 206, 200, 0.85)';
+  ctx.fillRect(zx, zy, 52, 52);
+  ctx.strokeStyle = '#2A2F2C';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(zx + 2, zy + 2, 48, 48);
+  ctx.beginPath();
+  ctx.arc(zx + 28, zy + 23, 10, 0, Math.PI * 2);
+  ctx.moveTo(zx + 21, zy + 30);
+  ctx.lineTo(zx + 13, zy + 39);
+  ctx.stroke();
+  ctx.font = '700 18px "Inter", sans-serif';
+  ctx.fillStyle = '#1D2220';
+  ctx.fillText(zoomed ? '-' : '+', zx + 28, zy + 24);
+
+  hits.push({
+    id: 'map_zoom_btn',
+    x: zx,
+    y: zy,
+    w: 52,
+    h: 52,
+    action: onToggleZoom,
+  });
+
+  // Right-side vertical pause menu (`crop_08_pause_menu_items.png`)
+  if (!zoomed) {
+    const items = ['RESUME', 'PHOTOS', 'LETTERS', 'OPTIONS', 'MAIN MENU'];
+    const rx = 1090;
+    const startY = 172;
+    const stepY = 82;
+    items.forEach((label, idx) => {
+      const cy = startY + idx * stepY;
+      const selected = state.menuIdx === idx;
+      const bw = Math.max(185, label.length * 22 + 54);
+      if (selected) {
+        drawDryBrushSwath(ctx, rx, cy, bw, 56, state.timeSec);
+        ctx.fillStyle = '#4E5E24';
+      } else {
+        ctx.fillStyle = '#ECECE7';
+      }
+      ctx.font = '700 44px "Amatic SC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, rx, cy + 2);
+
+      hits.push({
+        id: `pause_menu_${idx}`,
+        x: rx - bw / 2,
+        y: cy - 30,
+        w: bw,
+        h: 60,
+        action: () => onMenuAction(idx),
+      });
+    });
+
+    // Version tag subtle top-left above map (`s_0053`)
+    ctx.fillStyle = 'rgba(200, 206, 200, 0.45)';
+    ctx.font = '400 18px "Amatic SC", sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('v. 1.0.0', 74, 52);
+  }
+  ctx.restore();
+}
+
+/** `PHOTOS` 3+3+1 Polaroid wall (`crop_11_photos_polaroids.png`). */
+export function drawPausePhotos(
+  ctx: CanvasRenderingContext2D,
+  assets: AssetStore,
+  state: GameState,
+  hits: UiHitRect[],
+  onSelectPhoto: (idx: number) => void,
+  onBack: () => void,
+): void {
+  ctx.save();
+  ctx.fillStyle = 'rgba(10, 18, 22, 0.80)';
+  ctx.fillRect(0, 0, STAGE_W, STAGE_H);
+
+  const sel = Math.max(0, Math.min(PHOTOS.length - 1, state.galleryCursor));
+  const gx0 = 200;
+  const gy0 = 76;
+  const colGap = 232;
+  const rowGap = 198;
+  const cardW = 166;
+  const cardH = 182;
+
+  for (let i = 0; i < PHOTOS.length; i++) {
+    const col = i % 3;
+    const row = Math.floor(i / 3);
+    const cx = gx0 + col * colGap;
+    const cy = gy0 + row * rowGap;
+    const unlocked = state.photosFound.includes(i);
+    const isSel = sel === i;
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+    ctx.shadowBlur = 14;
+    ctx.shadowOffsetY = 6;
+    ctx.fillStyle = unlocked ? '#ECECE7' : '#C9C9C2';
+    ctx.fillRect(cx, cy, cardW, cardH);
+    ctx.restore();
+
+    if (unlocked) {
+      const img = assets.photos[i];
+      if (img && img.complete && img.naturalWidth > 0) {
+        ctx.drawImage(img, cx + 10, cy + 10, cardW - 20, cardH - 46);
+      }
+      ctx.fillStyle = '#1E2526';
+      ctx.font = '700 21px "Caveat", cursive';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(PHOTOS[i].title, cx + cardW / 2, cy + cardH - 18, cardW - 14);
+    } else {
+      ctx.fillStyle = '#0D1012';
+      ctx.fillRect(cx + 10, cy + 10, cardW - 20, cardH - 46);
+      ctx.fillStyle = '#A8AAA4';
+      ctx.font = '700 66px "Amatic SC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('?', cx + cardW / 2, cy + (cardH - 36) / 2 + 8);
+    }
+
+    if (isSel) {
+      ctx.strokeStyle = '#3EC6D8';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(cx - 4, cy - 4, cardW + 8, cardH + 8);
+    }
+
+    hits.push({
+      id: `photo_${i}`,
+      x: cx,
+      y: cy,
+      w: cardW,
+      h: cardH,
+      action: () => onSelectPhoto(i),
+    });
+  }
+
+  // Right caption preview card for selected unlocked photo
+  const chosen = PHOTOS[sel];
+  const chosenUnlocked = state.photosFound.includes(sel);
+  if (chosenUnlocked) {
+    const px = 900;
+    const py = 140;
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+    ctx.shadowBlur = 14;
+    ctx.shadowOffsetY = 6;
+    ctx.fillStyle = '#ECECE7';
+    ctx.fillRect(px, py, 300, 340);
+    ctx.restore();
+    const img = assets.photos[sel];
+    if (img && img.complete && img.naturalWidth > 0) {
+      ctx.drawImage(img, px + 18, py + 18, 264, 240);
+    }
+    ctx.fillStyle = '#1E2526';
+    ctx.font = '700 26px "Caveat", cursive';
+    ctx.textAlign = 'center';
+    ctx.fillText(chosen.title, px + 150, py + 286);
+    ctx.font = '400 18px "Caveat", cursive';
+    ctx.fillText(chosen.caption, px + 150, py + 314, 264);
+  }
+
+  drawBackDryBrush(ctx, hits, 1085, STAGE_H - LETTERBOX_H - 54, onBack, state.timeSec);
+  ctx.restore();
+}
+
+/** `LOGS` (Clara Vance Letters) cream paper sheet + 4x3+1 grid (`crop_10_letters_grid.png`). */
+export function drawPauseLogs(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  hits: UiHitRect[],
+  onSelectLog: (idx: number) => void,
+  onBack: () => void,
+): void {
+  ctx.save();
+  ctx.fillStyle = 'rgba(10, 18, 22, 0.80)';
+  ctx.fillRect(0, 0, STAGE_W, STAGE_H);
+
+  const sel = Math.max(0, Math.min(FIELD_LOGS.length - 1, state.galleryCursor));
+  const selUnlocked = state.logsFound.includes(sel);
+  const log = FIELD_LOGS[sel];
+
+  // Left cream paper sheet (`crop_10`)
+  const px = 64;
+  const py = 86;
+  const pw = 500;
+  const ph = 532;
+  ctx.save();
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+  ctx.shadowBlur = 14;
+  ctx.shadowOffsetY = 6;
+  ctx.fillStyle = '#EDEBE0';
+  ctx.fillRect(px, py, pw, ph);
+  ctx.restore();
+  ctx.strokeStyle = '#9E9B90';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(px + 18, py + 18, pw - 36, ph - 36);
+
+  if (selUnlocked) {
+    ctx.fillStyle = '#172326';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.font = '700 38px "Amatic SC", sans-serif';
+    ctx.fillText(log.title, px + 40, py + 42);
+    ctx.fillStyle = '#4E6A73';
+    ctx.font = '700 28px "Caveat", cursive';
+    ctx.fillText(`${log.year}  —  ${WORLD_LOCATIONS[log.location].name}`, px + 40, py + 92);
+
+    ctx.fillStyle = '#1E2526';
+    ctx.font = '400 24px "Caveat", cursive';
+    drawWrappedCanvasText(ctx, log.excerpt, px + 40, py + 150, pw - 80, 32);
+  } else {
+    // Hand-sketched graphite `?` matching `crop_10`
+    ctx.fillStyle = '#6A6558';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '700 290px "Amatic SC", sans-serif';
+    ctx.fillText('?', px + pw / 2, py + ph / 2 + 12);
+    ctx.font = '700 30px "Amatic SC", sans-serif';
+    ctx.fillText(WORLD_LOCATIONS[log.location].shortName, px + pw / 2, py + ph - 58);
+  }
+
+  // Right 4x3+1 grid (`13` Clara Vance Field Logs)
+  const gx0 = 678;
+  const gy0 = 78;
+  const cellW = 128;
+  const cellH = 104;
+  const colGap = 166;
+  const rowGap = 128;
+
+  for (let i = 0; i < FIELD_LOGS.length; i++) {
+    const col = i % 3;
+    const row = Math.floor(i / 3);
+    const cx = gx0 + col * colGap;
+    const cy = gy0 + row * rowGap;
+    const unlocked = state.logsFound.includes(i);
+    const isSel = sel === i;
+
+    ctx.fillStyle = unlocked ? '#ECEAE0' : '#96938B';
+    ctx.fillRect(cx, cy, cellW, cellH);
+    ctx.strokeStyle = isSel ? '#3EC6D8' : '#64625B';
+    ctx.lineWidth = isSel ? 3 : 1.5;
+    ctx.strokeRect(cx + 4, cy + 4, cellW - 8, cellH - 8);
+
+    ctx.fillStyle = unlocked ? '#1E2A2D' : '#4E4B44';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = unlocked ? '700 24px "Amatic SC", sans-serif' : '700 66px "Amatic SC", sans-serif';
+    ctx.fillText(unlocked ? FIELD_LOGS[i].year : '?', cx + cellW / 2, cy + cellH / 2 + 2);
+
+    hits.push({
+      id: `log_${i}`,
+      x: cx,
+      y: cy,
+      w: cellW,
+      h: cellH,
+      action: () => onSelectLog(i),
+    });
+  }
+
+  drawBackDryBrush(ctx, hits, 1130, STAGE_H - LETTERBOX_H - 54, onBack, state.timeSec);
+  ctx.restore();
+}
+
+/** Right-column OPTIONS panel over dimmed live world (`crop_12_options_panel.png`). */
+export function drawOptionsPanel(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  hits: UiHitRect[],
+  callbacks: {
+    onAchievements: () => void;
+    onToggleSubtitles: () => void;
+    onCycleLang: () => void;
+    onSetVol: (which: 'musicVol' | 'sfxVol' | 'voVol', pct: number) => void;
+    onSupport: () => void;
+    onBack: () => void;
+  },
+): void {
+  ctx.save();
+  ctx.fillStyle = 'rgba(7, 13, 17, 0.62)';
+  ctx.fillRect(0, 0, STAGE_W, STAGE_H);
+
+  // Subtle right column translucent backing
+  const panelX = 690;
+  const labelX = 875;
+  const ctrlX = 945;
+  const ctrlW = 240;
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '700 52px "Amatic SC", sans-serif';
+  ctx.fillText('OPTIONS', 795, 86);
+
+  const rows = [
+    { key: 'ach', label: 'ACHIEVEMENTS', y: 158 },
+    { key: 'sub', label: 'SUBTITLES', y: 222 },
+    { key: 'lang', label: 'LANGUAGE', y: 286 },
+    { key: 'music', label: 'MUSIC VOLUME', y: 356 },
+    { key: 'sfx', label: 'SFX VOLUME', y: 422 },
+    { key: 'vo', label: 'VO VOLUME', y: 488 },
+    { key: 'sup', label: 'SUPPORT', y: 552 },
+  ];
+
+  rows.forEach((r, idx) => {
+    const selected = state.menuIdx === idx;
+    if (selected && (idx === 0 || idx === 6)) {
+      drawDryBrushSwath(ctx, labelX - 55, r.y, 175, 42, state.timeSec);
+      ctx.fillStyle = '#4E5E24';
+    } else {
+      ctx.fillStyle = selected ? '#D4E059' : '#E8E8E2';
+    }
+    ctx.font = '700 34px "Amatic SC", sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(r.label, labelX, r.y);
+  });
+
+  // ACHIEVEMENTS click box
+  hits.push({
+    id: 'opt_ach',
+    x: panelX,
+    y: 136,
+    w: 220,
+    h: 44,
+    action: callbacks.onAchievements,
+  });
+
+  // SUBTITLES checkbox (`crop_12`)
+  const chkX = ctrlX + ctrlW - 36;
+  const chkY = 204;
+  ctx.strokeStyle = '#E8E8E2';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(chkX, chkY, 32, 32);
+  if (state.options.subtitles) {
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(chkX + 6, chkY + 16);
+    ctx.lineTo(chkX + 14, chkY + 25);
+    ctx.lineTo(chkX + 27, chkY + 7);
+    ctx.stroke();
+  }
+  hits.push({
+    id: 'opt_sub',
+    x: panelX,
+    y: 198,
+    w: 520,
+    h: 46,
+    action: callbacks.onToggleSubtitles,
+  });
+
+  // LANGUAGE dropdown (`crop_12`)
+  ctx.fillStyle = '#06090B';
+  ctx.fillRect(ctrlX, 266, ctrlW, 38);
+  ctx.strokeStyle = '#8C928E';
+  ctx.lineWidth = 1.8;
+  ctx.strokeRect(ctrlX, 266, ctrlW, 38);
+  ctx.strokeRect(ctrlX + ctrlW - 38, 266, 38, 38);
+  ctx.fillStyle = '#ECECE7';
+  ctx.font = '700 28px "Amatic SC", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(state.options.language, ctrlX + (ctrlW - 38) / 2, 286);
+  ctx.beginPath();
+  ctx.moveTo(ctrlX + ctrlW - 26, 280);
+  ctx.lineTo(ctrlX + ctrlW - 19, 291);
+  ctx.lineTo(ctrlX + ctrlW - 12, 280);
+  ctx.stroke();
+  hits.push({
+    id: 'opt_lang',
+    x: ctrlX,
+    y: 264,
+    w: ctrlW,
+    h: 42,
+    action: callbacks.onCycleLang,
+  });
+
+  // Volume sliders (`MUSIC`, `SFX`, `VO` matching `crop_12`)
+  const sliders: Array<{ key: 'musicVol' | 'sfxVol' | 'voVol'; y: number; val: number }> = [
+    { key: 'musicVol', y: 356, val: state.options.musicVol },
+    { key: 'sfxVol', y: 422, val: state.options.sfxVol },
+    { key: 'voVol', y: 488, val: state.options.voVol },
+  ];
+  for (const s of sliders) {
+    ctx.fillStyle = '#8C928E';
+    ctx.font = '700 24px "Amatic SC", sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText('0%', ctrlX - 10, s.y);
+    ctx.textAlign = 'left';
+    ctx.fillText('100%', ctrlX + ctrlW + 10, s.y);
+
+    ctx.fillStyle = 'rgba(255,255,255,0.20)';
+    ctx.fillRect(ctrlX, s.y - 10, ctrlW, 20);
+    ctx.fillStyle = '#F2F3EE';
+    const fillW = (s.val / 100) * ctrlW;
+    ctx.fillRect(ctrlX, s.y - 10, fillW, 20);
+    ctx.fillRect(ctrlX + fillW - 3, s.y - 15, 6, 30);
+
+    // 11 clickable segments across 0..100%
+    for (let step = 0; step <= 10; step++) {
+      const segW = ctrlW / 11;
+      hits.push({
+        id: `slider_${s.key}_${step}`,
+        x: ctrlX + step * segW,
+        y: s.y - 18,
+        w: segW,
+        h: 36,
+        action: () => callbacks.onSetVol(s.key, step * 10),
+      });
+    }
+  }
+
+  // SUPPORT click box (`idx === 6`, y=552)
+  hits.push({
+    id: 'opt_support',
+    x: panelX,
+    y: 528,
+    w: 220,
+    h: 46,
+    action: callbacks.onSupport,
+  });
+
+  // BACK button with dry-brush hover swath
+  drawBackDryBrush(ctx, hits, 800, 622, callbacks.onBack, state.timeSec, state.menuIdx === 7);
+
+  ctx.fillStyle = 'rgba(170, 178, 170, 0.72)';
+  ctx.font = '400 22px "Amatic SC", sans-serif';
+  ctx.textAlign = 'right';
+  ctx.fillText('v. 1.0.0', STAGE_W - 44, STAGE_H - LETTERBOX_H - 18);
+  ctx.restore();
+}
+
+/** Support QR & Controls modal opened from `OPTIONS -> SUPPORT` (`slice_04/crop_05`). */
+export function drawSupportModal(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  hits: UiHitRect[],
+  onBack: () => void,
+): void {
+  ctx.save();
+  ctx.fillStyle = 'rgba(7, 13, 17, 0.84)';
+  ctx.fillRect(0, 0, STAGE_W, STAGE_H);
+
+  const mw = 640;
+  const mh = 430;
+  const mx = (STAGE_W - mw) / 2;
+  const my = (STAGE_H - mh) / 2 - 12;
+
+  ctx.fillStyle = '#0F171C';
+  ctx.strokeStyle = 'rgba(236, 236, 231, 0.72)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(mx, my, mw, mh, 12);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '700 46px "Amatic SC", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('SUPPORT & CONTROLS', STAGE_W / 2, my + 44);
+
+  // Deterministic crisp QR code card on left
+  const qx = mx + 52;
+  const qy = my + 92;
+  const qs = 196;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(qx, qy, qs, qs);
+  const cells = 21;
+  const pad = 16;
+  const cellPx = (qs - pad * 2) / cells;
+  ctx.fillStyle = '#111619';
+  const drawFinder = (r0: number, c0: number) => {
+    ctx.fillRect(qx + pad + c0 * cellPx, qy + pad + r0 * cellPx, 7 * cellPx, 7 * cellPx);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(qx + pad + (c0 + 1) * cellPx, qy + pad + (r0 + 1) * cellPx, 5 * cellPx, 5 * cellPx);
+    ctx.fillStyle = '#111619';
+    ctx.fillRect(qx + pad + (c0 + 2) * cellPx, qy + pad + (r0 + 2) * cellPx, 3 * cellPx, 3 * cellPx);
+  };
+  drawFinder(0, 0);
+  drawFinder(0, cells - 7);
+  drawFinder(cells - 7, 0);
+  for (let r = 0; r < cells; r++) {
+    for (let c = 0; c < cells; c++) {
+      const inFinder =
+        (r < 8 && c < 8) || (r < 8 && c >= cells - 8) || (r >= cells - 8 && c < 8);
+      if (!inFinder && ((r * 13 + c * 7 + (r ^ c)) % 3 === 0 || (r + c * 5) % 7 === 0)) {
+        ctx.fillRect(qx + pad + c * cellPx, qy + pad + r * cellPx, Math.ceil(cellPx), Math.ceil(cellPx));
+      }
+    }
+  }
+
+  // Right-side controls cheat sheet
+  const tx = mx + 292;
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#3EC6D8';
+  ctx.font = '600 17px "Inter", sans-serif';
+  ctx.fillText('SCAN QR CODE FOR FIELD GUIDE', tx, qy + 16);
+
+  const lines = [
+    'MOVE: A / D, ARROWS, OR CLICK GROUND',
+    'INTERACT / ADVANCE: E, ENTER, OR CLICK',
+    'DIALOGUE CHOICES: 1 / 2 / 3 OR CLICK',
+    'POCKET RADIO: R / TAB (A/D OR DRAG DIAL)',
+    'PAUSE & ISLAND MAP: ESCAPE OR M',
+    'BUILD: v. 1.0.0  //  STREAMS GAMES',
+  ];
+  ctx.fillStyle = '#DCE2E0';
+  ctx.font = '400 15px "Inter", sans-serif';
+  lines.forEach((ln, idx) => {
+    ctx.fillText(ln, tx, qy + 56 + idx * 27);
+  });
+
+  drawBackDryBrush(ctx, hits, STAGE_W / 2, my + mh - 46, onBack, state.timeSec, true);
+  ctx.restore();
+}
+
+export function drawAchievementsScreen(
+  ctx: CanvasRenderingContext2D,
+  assets: AssetStore,
+  state: GameState,
+  hits: UiHitRect[],
+  onBack: () => void,
+): void {
+  ctx.save();
+  ctx.fillStyle = 'rgba(10, 12, 16, 0.90)';
+  ctx.fillRect(0, 0, STAGE_W, STAGE_H);
+
+  const unlockedCount = Object.keys(state.achievementsUnlocked).length;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '700 48px "Amatic SC", sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(`ACHIEVEMENTS  (${unlockedCount}/${ACHIEVEMENTS.length})`, 66, 76);
+
+  // Progress bar matching `slice_04/crop_06`
+  ctx.fillStyle = '#242228';
+  ctx.beginPath();
+  ctx.roundRect(66, 108, 420, 12, 6);
+  ctx.fill();
+  ctx.fillStyle = '#E02E24';
+  ctx.beginPath();
+  ctx.roundRect(66, 108, Math.max(12, (unlockedCount / ACHIEVEMENTS.length) * 420), 12, 6);
+  ctx.fill();
+
+  const cols = 5;
+  const cw = 216;
+  const ch = 152;
+  const gx = 66;
+  const gy = 142;
+
+  ACHIEVEMENTS.forEach((ach, i) => {
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    const x = gx + col * (cw + 16);
+    const y = gy + row * (ch + 16);
+    const date = state.achievementsUnlocked[ach.id];
+    const unlocked = Boolean(date);
+
+    ctx.fillStyle = unlocked ? '#1A2024' : '#101216';
+    ctx.strokeStyle = unlocked ? '#3EC6D8' : '#2C3036';
+    ctx.lineWidth = unlocked ? 2 : 1;
+    ctx.beginPath();
+    ctx.roundRect(x, y, cw, ch, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    // Small Polaroid thumbnail top of card (`slice_04/crop_07`)
+    const thumbIdx = ach.photoIndex ?? i % PHOTOS.length;
+    const img = assets.photos[thumbIdx];
+    ctx.save();
+    if (!unlocked) {
+      ctx.globalAlpha = 0.25;
+    }
+    ctx.fillStyle = '#ECECE7';
+    ctx.fillRect(x + 12, y + 10, cw - 24, 68);
+    if (img && img.complete && img.naturalWidth > 0) {
+      ctx.drawImage(img, x + 16, y + 14, cw - 32, 54);
+    }
+    ctx.restore();
+
+    ctx.fillStyle = unlocked ? '#FFFFFF' : '#6A7078';
+    ctx.font = '600 13px "Inter", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(ach.title, x + cw / 2, y + 96, cw - 16);
+
+    ctx.fillStyle = unlocked ? '#B6C2C4' : '#535860';
+    ctx.font = '400 11px "Inter", sans-serif';
+    ctx.fillText(ach.description, x + cw / 2, y + 116, cw - 16);
+
+    ctx.fillStyle = unlocked ? '#60B05B' : '#4A4E54';
+    ctx.fillText(unlocked ? date : 'Locked', x + cw / 2, y + 136);
+  });
+
+  drawBackDryBrush(ctx, hits, 1130, STAGE_H - LETTERBOX_H - 50, onBack, state.timeSec);
+  ctx.restore();
+}
+
+export function drawQuitConfirmModal(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  hits: UiHitRect[],
+  onConfirm: () => void,
+  onCancel: () => void,
+): void {
+  ctx.save();
+  ctx.fillStyle = 'rgba(7, 13, 17, 0.72)';
+  ctx.fillRect(0, 0, STAGE_W, STAGE_H);
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '700 46px "Amatic SC", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('ARE YOU SURE YOU WANT TO QUIT TO THE MAIN MENU?', STAGE_W / 2, 260);
+
+  const confirmSel = state.menuIdx === 0;
+  const cxLeft = 420;
+  const cxRight = 860;
+  const cy = 415;
+
+  if (confirmSel) {
+    drawDryBrushSwath(ctx, cxLeft, cy, 195, 62, state.timeSec);
+    ctx.fillStyle = '#4E5E24';
+  } else {
+    ctx.fillStyle = '#ECECE7';
+  }
+  ctx.font = '700 48px "Amatic SC", sans-serif';
+  ctx.fillText('CONFIRM', cxLeft, cy + 2);
+
+  if (!confirmSel) {
+    drawDryBrushSwath(ctx, cxRight, cy, 195, 62, state.timeSec);
+    ctx.fillStyle = '#4E5E24';
+  } else {
+    ctx.fillStyle = '#ECECE7';
+  }
+  ctx.fillText('CANCEL', cxRight, cy + 2);
+
+  hits.push({
+    id: 'quit_confirm',
+    x: cxLeft - 100,
+    y: cy - 34,
+    w: 200,
+    h: 68,
+    action: onConfirm,
+  });
+  hits.push({
+    id: 'quit_cancel',
+    x: cxRight - 100,
+    y: cy - 34,
+    w: 200,
+    h: 68,
+    action: onCancel,
+  });
+  ctx.restore();
+}
+
+export function drawEpilogueScreen(
+  ctx: CanvasRenderingContext2D,
+  assets: AssetStore,
+  state: GameState,
+  hits: UiHitRect[],
+  onContinue: () => void,
+): void {
+  const sum = endingSummary(state.flags, state.affinity, state.loopCount);
+  ctx.save();
+  ctx.fillStyle = '#091014';
+  ctx.fillRect(0, 0, STAGE_W, STAGE_H);
+
+  // Large painted Polaroid (`photo_07.webp` Dawn Ferry) left
+  const px = 96;
+  const py = 110;
+  const pw = 368;
+  const ph = 438;
+  ctx.save();
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+  ctx.shadowBlur = 14;
+  ctx.shadowOffsetY = 6;
+  ctx.fillStyle = '#ECECE7';
+  ctx.fillRect(px, py, pw, ph);
+  ctx.restore();
+  const img = assets.photos[6];
+  if (img && img.complete && img.naturalWidth > 0) {
+    ctx.drawImage(img, px + 22, py + 22, pw - 44, pw - 44);
+  }
+  ctx.fillStyle = '#142125';
+  ctx.font = '700 30px "Caveat", cursive';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  drawWrappedCenteredCanvasText(ctx, sum.title, px + pw / 2, py + pw + 8, pw - 36, 30);
+
+  // Right narrative summary
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = '#3EC6D8';
+  ctx.font = '700 42px "Amatic SC", sans-serif';
+  ctx.fillText('EPILOGUE // SIGNAL AT BREAKWATER POINT', 520, 128);
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '400 26px "Inter", sans-serif';
+  drawWrappedCanvasText(ctx, sum.fates, 520, 206, 660, 38);
+
+  ctx.fillStyle = '#60B05B';
+  ctx.font = '600 22px "Inter", sans-serif';
+  drawWrappedCanvasText(ctx, sum.bonds, 520, 396, 660, 34);
+
+  drawDryBrushSwath(ctx, 840, 588, 280, 56, state.timeSec);
+  ctx.fillStyle = '#242E1C';
+  ctx.font = '700 40px "Amatic SC", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('CONTINUE', 840, 590);
+
+  hits.push({
+    id: 'epilogue_continue',
+    x: 700,
+    y: 556,
+    w: 280,
+    h: 64,
+    action: onContinue,
+  });
+
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, STAGE_W, LETTERBOX_H);
+  ctx.fillRect(0, STAGE_H - LETTERBOX_H, STAGE_W, LETTERBOX_H);
+  ctx.restore();
+}
+
+export function drawLoopTwistScreen(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  hits: UiHitRect[],
+  onNextLoop: () => void,
+): void {
+  ctx.save();
+  ctx.fillStyle = '#040608';
+  ctx.fillRect(0, 0, STAGE_W, STAGE_H);
+
+  // Subtle crimson carrier wave across center
+  ctx.strokeStyle = '#E02E24';
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  for (let x = 180; x <= STAGE_W - 180; x += 6) {
+    const y = 265 + Math.sin(x * 0.04 + state.timeSec * 9) * 18 * Math.cos(x * 0.013);
+    if (x === 180) {
+      ctx.moveTo(x, y);
+    } else {
+      ctx.lineTo(x, y);
+    }
+  }
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#9BA6A4';
+  ctx.font = '700 32px "Amatic SC", sans-serif';
+  ctx.fillText('FERRY DECK // 05:12 AM', STAGE_W / 2, 168);
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '600 30px "Inter", sans-serif';
+  ctx.fillText('THE RADIO CRACKLES BACK ON...', STAGE_W / 2, 344);
+
+  ctx.fillStyle = '#3EC6D8';
+  ctx.font = '400 22px "Inter", sans-serif';
+  ctx.fillText('TUNE 104.7 MHZ ON YOUR NEXT PASS TO BREAK THE LOOP (NG+)', STAGE_W / 2, 398);
+
+  drawDryBrushSwath(ctx, STAGE_W / 2, 520, 310, 58, state.timeSec);
+  ctx.fillStyle = '#1F241C';
+  ctx.font = '700 42px "Amatic SC", sans-serif';
+  ctx.fillText('BEGIN NEXT LOOP', STAGE_W / 2, 522);
+
+  hits.push({
+    id: 'loop_next',
+    x: STAGE_W / 2 - 155,
+    y: 490,
+    w: 310,
+    h: 64,
+    action: onNextLoop,
+  });
+  ctx.restore();
+}
+
+/** Bottom-left `SAVING...` rotating crescent arc (`crop_13_saving_badge.png`). */
+export function drawSavingBadge(ctx: CanvasRenderingContext2D, timeSec: number): void {
+  ctx.save();
+  ctx.fillStyle = '#040506';
+  ctx.fillRect(0, STAGE_H - LETTERBOX_H - 64, 248, 64);
+
+  const cx = 42;
+  const cy = STAGE_H - LETTERBOX_H - 32;
+  const r = 17;
+  const headAngle = timeSec * 4.8;
+
+  for (let i = 0; i < 16; i++) {
+    const a0 = headAngle - i * 0.25;
+    const a1 = a0 - 0.26;
+    const alpha = Math.max(0.05, 1 - i / 16);
+    ctx.strokeStyle = `rgba(232, 232, 228, ${alpha.toFixed(3)})`;
+    ctx.lineWidth = Math.max(1.5, 4.5 * (1 - i / 18));
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, a1, a0);
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = '#E8E8E4';
+  ctx.font = '700 32px "Amatic SC", sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('SAVING...', 76, cy + 2);
+  ctx.restore();
+}
+
+function drawBackDryBrush(
+  ctx: CanvasRenderingContext2D,
+  hits: UiHitRect[],
+  cx: number,
+  cy: number,
+  onBack: () => void,
+  timeSec: number,
+  highlighted = true,
+): void {
+  if (highlighted) {
+    drawDryBrushSwath(ctx, cx, cy, 170, 52, timeSec);
+    ctx.fillStyle = '#4E5E24';
+  } else {
+    ctx.fillStyle = '#ECECE7';
+  }
+  ctx.font = '700 44px "Amatic SC", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('BACK', cx, cy + 2);
+
+  hits.push({
+    id: 'ui_back',
+    x: cx - 90,
+    y: cy - 30,
+    w: 180,
+    h: 60,
+    action: onBack,
+  });
+}
+
+function drawWrappedCanvasText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  maxWidth: number,
+  lineHeight: number,
+): void {
+  const words = text.split(/\s+/);
+  let line = '';
+  let cy = y;
+  for (const w of words) {
+    const test = line ? `${line} ${w}` : w;
+    if (ctx.measureText(test).width > maxWidth && line) {
+      ctx.fillText(line, x, cy);
+      line = w;
+      cy += lineHeight;
+    } else {
+      line = test;
+    }
+  }
+  if (line) {
+    ctx.fillText(line, x, cy);
+  }
+}
+
+function drawWrappedCenteredCanvasText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  cx: number,
+  y: number,
+  maxWidth: number,
+  lineHeight: number,
+): void {
+  const words = text.split(/\s+/);
+  let line = '';
+  let cy = y;
+  for (const w of words) {
+    const test = line ? `${line} ${w}` : w;
+    if (ctx.measureText(test).width > maxWidth && line) {
+      ctx.fillText(line, cx, cy);
+      line = w;
+      cy += lineHeight;
+    } else {
+      line = test;
+    }
+  }
+  if (line) {
+    ctx.fillText(line, cx, cy);
+  }
+}
