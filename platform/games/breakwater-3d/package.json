@@ -1,0 +1,19 @@
+{
+  "name": "breakwater-3d",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "esbuild src/main.ts --bundle --format=esm --sourcemap --outfile=dist/bundle.js --log-level=warning",
+    "dev": "esbuild src/main.ts --bundle --format=esm --sourcemap --outfile=dist/bundle.js --watch"
+  },
+  "dependencies": {
+    "three": "^0.175.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.175.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.8.0"
+  }
+}

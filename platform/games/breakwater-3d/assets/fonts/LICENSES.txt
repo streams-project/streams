@@ -1,0 +1,12 @@
+Signal at Breakwater Point HD — Bundled Fonts (SIL Open Font License 1.1)
+
+- Amatic SC (Regular, Bold) — Vernon Adams, Ben Nathan, Thomas Jockin (OFL-1.1)
+  https://fonts.google.com/specimen/Amatic+SC
+- Montserrat (ExtraLight 200) — Julieta Ulanovsky, Sol Matas, Juan Pablo del Peral, Jacques Le Bailly (OFL-1.1)
+  https://fonts.google.com/specimen/Montserrat
+- Caveat (Regular 400, Bold 700) — Pablo Impallari (OFL-1.1)
+  https://fonts.google.com/specimen/Caveat
+- Inter (Regular 400, SemiBold 600) — Rasmus Andersson (OFL-1.1)
+  https://fonts.google.com/specimen/Inter
+
+Full license text: https://openfontlicense.org/
