@@ -7,9 +7,14 @@ import {
 } from './data/story.js';
 import { WORLD_LOCATIONS, sampleWalkY } from './data/world.js';
 import {
-  AssetStore,
+  ParallaxAssetStore,
+  computePostFxParams,
+  drawMultiPlaneWorld,
+} from './engine/parallax.js';
+import { PostFxPipeline } from './engine/postfx.js';
+import {
+  STAGE_H,
   STAGE_W,
-  drawWorld,
   isHotspotVisible,
   nearestVisibleHotspot,
 } from './renderer.js';
@@ -63,8 +68,12 @@ interface SavedCampaignSnapshot {
 export class BreakwaterGame {
   public state: GameState;
   public audio: AudioEngine;
-  public assets: AssetStore;
+  public assets: ParallaxAssetStore;
+  public readonly postFxBackend: 'webgl2' | 'canvas2d';
   private ctx: CanvasRenderingContext2D;
+  private worldCanvas: HTMLCanvasElement;
+  private worldCtx: CanvasRenderingContext2D;
+  private postFx: PostFxPipeline;
   private hits: UiHitRect[] = [];
   private hoverUiId: string | null = null;
   private hoverHotspotId: string | null = null;
@@ -73,8 +82,18 @@ export class BreakwaterGame {
 
   constructor(ctx: CanvasRenderingContext2D) {
     this.ctx = ctx;
+    this.worldCanvas = document.createElement('canvas');
+    this.worldCanvas.width = STAGE_W;
+    this.worldCanvas.height = STAGE_H;
+    const wc = this.worldCanvas.getContext('2d');
+    if (!wc) {
+      throw new Error('Failed to initialize offscreen world 2D context');
+    }
+    this.worldCtx = wc;
+    this.postFx = new PostFxPipeline(STAGE_W, STAGE_H);
+    this.postFxBackend = this.postFx.backend;
     this.audio = new AudioEngine();
-    this.assets = new AssetStore();
+    this.assets = new ParallaxAssetStore();
     this.assets.preloadAll(PHOTOS.map((p) => p.image));
     this.state = this.createInitialState();
     this.loadSavedMeta();
@@ -221,6 +240,9 @@ export class BreakwaterGame {
     }
     if (this.state.toastTimer > 0) {
       this.state.toastTimer = Math.max(0, this.state.toastTimer - dt);
+    }
+    if (this.state.fadeAlpha > 0) {
+      this.state.fadeAlpha = Math.max(0, this.state.fadeAlpha - dt * 2.4);
     }
 
     if (input) {
@@ -580,7 +602,11 @@ export class BreakwaterGame {
         if (s.activeNode === node.id) {
           s.nodeElapsed += dt;
           if (s.nodeElapsed >= s.nodeDuration) {
-            this.finishNodeAndAdvance(node, node.nextOrSilence);
+            const targetNext =
+              node.choices && typeof node.silenceNode === 'number'
+                ? node.silenceNode
+                : node.nextOrSilence;
+            this.finishNodeAndAdvance(node, targetNext);
           }
         }
       } else {
@@ -588,13 +614,20 @@ export class BreakwaterGame {
       }
     }
 
-    // Radio tuning controls
+    // Radio tuning controls (`walk-and-tune`: A/D or ground clicks STILL walk Maren while Arrow keys / wheel / drag tune!)
+    let tuningWithHorizontalArrows = false;
     if (s.radioOpen) {
-      if (input.left) {
-        s.radioFreqTenths = Math.max(880, s.radioFreqTenths - Math.round(dt * 45) || s.radioFreqTenths - 1);
+      const wheelSteps = input.tuneDelta ?? 0;
+      if (wheelSteps !== 0) {
+        s.radioFreqTenths = Math.max(880, Math.min(1080, s.radioFreqTenths + wheelSteps * 2));
       }
-      if (input.right) {
-        s.radioFreqTenths = Math.min(1080, s.radioFreqTenths + Math.round(dt * 45) || s.radioFreqTenths + 1);
+      if (input.left && !input.walkLeft) {
+        s.radioFreqTenths = Math.max(880, s.radioFreqTenths - (Math.round(dt * 45) || 1));
+        tuningWithHorizontalArrows = true;
+      }
+      if (input.right && !input.walkRight) {
+        s.radioFreqTenths = Math.min(1080, s.radioFreqTenths + (Math.round(dt * 45) || 1));
+        tuningWithHorizontalArrows = true;
       }
       if (input.justUp) {
         s.radioFreqTenths = Math.min(1080, s.radioFreqTenths + 5);
@@ -604,13 +637,13 @@ export class BreakwaterGame {
       }
       if (input.justOk) {
         this.lockCurrentRadioFrequency();
+        return;
       }
-      return;
     }
 
-    // Click-to-walk on scene ground (only if not clicking UI or hotspot directly)
+    // Click-to-walk on scene ground (also works during walk-and-tune!)
     if (input.mouseClicked && this.hoverUiId === null) {
-      if (this.hoverHotspotId) {
+      if (this.hoverHotspotId && !s.radioOpen) {
         const clickedHotspot = loc.hotspots.find((h) => h.id === this.hoverHotspotId);
         if (clickedHotspot) {
           if (Math.abs(s.playerX - clickedHotspot.x) <= clickedHotspot.radius + 20) {
@@ -627,20 +660,22 @@ export class BreakwaterGame {
       }
     }
 
-    // Keyboard walk overrides click-to-walk
+    // Keyboard walk overrides click-to-walk (A/D always walk; ArrowLeft/ArrowRight walk when radio closed)
     let moveDir = 0;
-    if (input.left) {
+    const canWalkLeft = s.radioOpen ? Boolean(input.walkLeft) : input.left;
+    const canWalkRight = s.radioOpen ? Boolean(input.walkRight) : input.right;
+    if (canWalkLeft) {
       moveDir = -1;
       s.walkTargetX = null;
-    } else if (input.right) {
+    } else if (canWalkRight) {
       moveDir = 1;
       s.walkTargetX = null;
-    } else if (s.walkTargetX !== null) {
+    } else if (!tuningWithHorizontalArrows && s.walkTargetX !== null) {
       const diff = s.walkTargetX - s.playerX;
       if (Math.abs(diff) <= 8) {
         s.walkTargetX = null;
         const near = nearestVisibleHotspot(loc, s.playerX, s);
-        if (near && near.id === this.hoverHotspotId) {
+        if (near && !s.radioOpen && near.id === this.hoverHotspotId) {
           this.interactHotspot(near);
         }
       } else {
@@ -665,7 +700,7 @@ export class BreakwaterGame {
         const stepIdx = Math.floor(s.walkPhase / 8.8);
         if (stepIdx !== this.prevWalkStep) {
           this.prevWalkStep = stepIdx;
-          this.audio.playFootstep();
+          this.audio.playFootstep(s.location);
         }
       } else {
         s.walkTargetX = null;
@@ -673,6 +708,19 @@ export class BreakwaterGame {
       }
     } else {
       s.walkPhase = 0;
+    }
+
+    // Ambient walk-and-talk landmarks auto-trigger once when walking past with no active dialogue
+    if (s.activeNode < 0 && !s.radioOpen) {
+      for (const h of loc.hotspots) {
+        if (h.kind.type === 'ambient' && !s.flags[h.kind.flagOnce] && Math.abs(s.playerX - h.x) <= h.radius) {
+          if (h.requiresFlag && !s.flags[h.requiresFlag]) continue;
+          if (h.hideIfFlag && s.flags[h.hideIfFlag]) continue;
+          s.flags[h.kind.flagOnce] = true;
+          this.startNode(h.kind.nodeId);
+          break;
+        }
+      }
     }
 
     // Smooth companion Toby follow
@@ -729,7 +777,11 @@ export class BreakwaterGame {
 
   private finishNodeAndAdvance(node: StoryNode, nextNodeId: number): void {
     const s = this.state;
-    const isSilence = Boolean(node.choices && nextNodeId === node.nextOrSilence);
+    const isSilence = Boolean(
+      node.choices &&
+        (nextNodeId === node.nextOrSilence ||
+          (typeof node.silenceNode === 'number' && nextNodeId === node.silenceNode)),
+    );
     if (isSilence) {
       if (!s.flags[FLAGS.SILENCE_STREAK_1]) {
         s.flags[FLAGS.SILENCE_STREAK_1] = true;
@@ -747,8 +799,20 @@ export class BreakwaterGame {
     s.speakingSpeaker = null;
     this.applyNodeFinish(node);
 
-    if (s.mode === 'playing' && nextNodeId >= 0) {
-      this.startNode(nextNodeId);
+    let resolvedNext = nextNodeId;
+    if (resolvedNext < 0 && node.conditionalNext) {
+      for (const branch of node.conditionalNext) {
+        const reqOk = !branch.requiresFlag || Boolean(s.flags[branch.requiresFlag]);
+        const forbOk = !branch.forbidFlag || !s.flags[branch.forbidFlag];
+        if (reqOk && forbOk) {
+          resolvedNext = branch.nextNode;
+          break;
+        }
+      }
+    }
+
+    if (s.mode === 'playing' && resolvedNext >= 0) {
+      this.startNode(resolvedNext);
     }
   }
 
@@ -799,6 +863,9 @@ export class BreakwaterGame {
   private warpTo(locId: LocationId, spawnX: number): void {
     const s = this.state;
     const loc = WORLD_LOCATIONS[locId];
+    if (s.location !== locId) {
+      s.fadeAlpha = 0.72;
+    }
     s.location = locId;
     s.playerX = Math.max(loc.walkBounds.minX, Math.min(loc.walkBounds.maxX, spawnX));
     s.tobyX = Math.max(loc.walkBounds.minX, s.playerX - 85);
@@ -895,6 +962,12 @@ export class BreakwaterGame {
         this.collectPhoto(h.kind.photoId);
         this.showToast('POLAROID SNAPSHOT CAPTURED');
         this.saveState();
+        break;
+      case 'ambient':
+        if (!s.flags[h.kind.flagOnce]) {
+          s.flags[h.kind.flagOnce] = true;
+          this.startNode(h.kind.nodeId);
+        }
         break;
     }
   }
@@ -1152,7 +1225,8 @@ export class BreakwaterGame {
         this.beginNewCampaign(true);
       });
     } else {
-      drawWorld(this.ctx, this.assets, s, this.hoverHotspotId);
+      drawMultiPlaneWorld(this.worldCtx, this.assets, s, this.hoverHotspotId);
+      this.postFx.renderTo(this.worldCanvas, this.ctx, computePostFxParams(s));
 
       switch (s.mode) {
         case 'title':

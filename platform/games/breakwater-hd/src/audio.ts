@@ -1,4 +1,6 @@
 import { ANOMALIES } from './data/story.js';
+import { LOCATION_SURFACE } from './engine/assets_manifest.js';
+import { SoundtrackEngine } from './engine/soundtrack.js';
 import type { AudioLineCue, LocationId } from './types.js';
 
 export interface AudioEventLogEntry {
@@ -40,6 +42,8 @@ export class AudioEngine {
   private sfxVol = 0.9;
   private voVol = 1.0;
   private simTimeSec = 0;
+  private soundtrack = new SoundtrackEngine();
+  private currentLoc: LocationId = 'foghorn_plaza';
 
   public events: AudioEventLogEntry[] = [];
 
@@ -93,6 +97,9 @@ export class AudioEngine {
     if (!this.ambientStarted) {
       this.ambientStarted = true;
       void this.startAmbientLoop();
+      if (this.ctx && this.musicGain) {
+        this.soundtrack.start(this.ctx, this.musicGain, this.currentLoc);
+      }
     }
   }
 
@@ -186,32 +193,11 @@ export class AudioEngine {
     src.start(0);
   }
 
-  public playFootstep(): void {
+  public playFootstep(location: LocationId = 'foghorn_plaza'): void {
     if (!this.ctx || !this.sfxGain || this.sfxVol <= 0.01) {
       return;
     }
-    // Soft procedural gravel/timber step brush
-    const t = this.ctx.currentTime;
-    const dur = 0.055;
-    const len = Math.floor(this.ctx.sampleRate * dur);
-    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) {
-      const env = Math.pow(1 - i / len, 2.2);
-      data[i] = (Math.random() * 2 - 1) * env * 0.25;
-    }
-    const src = this.ctx.createBufferSource();
-    src.buffer = buf;
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.value = 340 + Math.random() * 140;
-    filter.Q.value = 1.6;
-    const gain = this.ctx.createGain();
-    gain.gain.value = 0.14;
-    src.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.sfxGain);
-    src.start(t);
+    this.soundtrack.playSurfaceFootstep(this.ctx, this.sfxGain, LOCATION_SURFACE[location]);
   }
 
   public stopDialogue(): void {
@@ -302,6 +288,16 @@ export class AudioEngine {
     freqTenths: number,
     loopCount: number,
   ): void {
+    this.currentLoc = location;
+    let minDist = 999;
+    for (const a of ANOMALIES) {
+      if (a.location === location && (!a.ngPlusOnly || loopCount >= 1)) {
+        minDist = Math.min(minDist, Math.abs(a.freqTenths - freqTenths));
+      }
+    }
+    const prox = minDist <= 18 ? Math.max(0, 1 - minDist / 18) : 0;
+    this.soundtrack.update(this.ctx, location, active, prox);
+
     if (!this.ctx || !this.sfxGain) {
       return;
     }
@@ -348,14 +344,6 @@ export class AudioEngine {
         lfoGain,
       };
       void this.attachRadioStaticBuffer();
-    }
-
-    // Distance to nearest anomaly determines carrier pitch & static drop-off
-    let minDist = 999;
-    for (const a of ANOMALIES) {
-      if (a.location === location && (!a.ngPlusOnly || loopCount >= 1)) {
-        minDist = Math.min(minDist, Math.abs(a.freqTenths - freqTenths));
-      }
     }
 
     const t = this.ctx.currentTime;

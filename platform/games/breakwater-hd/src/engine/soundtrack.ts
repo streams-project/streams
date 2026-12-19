@@ -1,0 +1,179 @@
+import type { LocationId } from '../types.js';
+import type { SurfaceKind } from './assets_manifest.js';
+
+interface SynthTheme {
+  notesHz: number[];
+  cutoffHz: number;
+  detuneCents: number;
+  wave: OscillatorType;
+  subGain: number;
+}
+
+const THEMES: Record<LocationId, SynthTheme> = {
+  ferry_cove: { notesHz: [110.0, 164.81, 246.94, 261.63], cutoffHz: 620, detuneCents: 9, wave: 'sawtooth', subGain: 0.14 },
+  sea_caves: { notesHz: [46.25, 92.5, 138.59, 220.0], cutoffHz: 420, detuneCents: 14, wave: 'triangle', subGain: 0.24 },
+  foghorn_plaza: { notesHz: [73.42, 146.83, 220.0, 329.63], cutoffHz: 710, detuneCents: 8, wave: 'sawtooth', subGain: 0.16 },
+  relay_viaduct: { notesHz: [82.41, 164.81, 246.94, 369.99], cutoffHz: 560, detuneCents: 11, wave: 'triangle', subGain: 0.18 },
+  pine_ridge: { notesHz: [98.0, 146.83, 220.0, 293.66], cutoffHz: 590, detuneCents: 10, wave: 'sawtooth', subGain: 0.15 },
+  signal_tower: { notesHz: [65.41, 130.81, 196.0, 311.13], cutoffHz: 840, detuneCents: 16, wave: 'sawtooth', subGain: 0.20 },
+  breakwater_bunker: { notesHz: [61.74, 123.47, 185.0, 293.66], cutoffHz: 480, detuneCents: 12, wave: 'triangle', subGain: 0.22 },
+  keepers_vault: { notesHz: [55.0, 110.0, 220.0, 415.3], cutoffHz: 940, detuneCents: 15, wave: 'sine', subGain: 0.24 },
+};
+
+/**
+ * Adaptive real-time generative Web Audio synth score (Juno/Prophet-style detuned analog pads
+ * with lo-fi tape flutter) + surface-specific synthesized footsteps.
+ */
+export class SoundtrackEngine {
+  private started = false;
+  private currentLoc: LocationId = 'foghorn_plaza';
+  private padFilter: BiquadFilterNode | null = null;
+  private padMaster: GainNode | null = null;
+  private oscA: OscillatorNode[] = [];
+  private oscB: OscillatorNode[] = [];
+
+  public start(ctx: AudioContext, musicBus: GainNode, loc: LocationId): void {
+    if (this.started) {
+      return;
+    }
+    this.started = true;
+    this.currentLoc = loc;
+
+    const theme = THEMES[loc];
+    const master = ctx.createGain();
+    master.gain.value = 0.095;
+    master.connect(musicBus);
+    this.padMaster = master;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = theme.cutoffHz;
+    filter.Q.value = 1.4;
+    filter.connect(master);
+    this.padFilter = filter;
+
+    // Gentle lo-fi analog tape flutter LFO
+    const flutterLfo = ctx.createOscillator();
+    flutterLfo.type = 'sine';
+    flutterLfo.frequency.value = 0.38;
+    const flutterDepth = ctx.createGain();
+    flutterDepth.gain.value = 3.2;
+    flutterLfo.connect(flutterDepth);
+    flutterLfo.start();
+
+    theme.notesHz.forEach((hz, idx) => {
+      const voiceGain = ctx.createGain();
+      voiceGain.gain.value = idx === 0 ? theme.subGain : 0.085;
+      voiceGain.connect(filter);
+
+      const o1 = ctx.createOscillator();
+      o1.type = idx === 0 ? 'triangle' : theme.wave;
+      o1.frequency.value = hz;
+      o1.detune.value = -theme.detuneCents;
+      flutterDepth.connect(o1.detune);
+      o1.connect(voiceGain);
+      o1.start();
+
+      const o2 = ctx.createOscillator();
+      o2.type = idx === 0 ? 'sine' : theme.wave;
+      o2.frequency.value = hz;
+      o2.detune.value = theme.detuneCents;
+      flutterDepth.connect(o2.detune);
+      o2.connect(voiceGain);
+      o2.start();
+
+      this.oscA.push(o1);
+      this.oscB.push(o2);
+    });
+  }
+
+  public update(ctx: AudioContext | null, loc: LocationId, radioOpen: boolean, radioIntensity: number): void {
+    if (!ctx || !this.started || !this.padFilter || !this.padMaster) {
+      return;
+    }
+    const t = ctx.currentTime;
+    if (loc !== this.currentLoc) {
+      this.currentLoc = loc;
+      const theme = THEMES[loc];
+      theme.notesHz.forEach((hz, idx) => {
+        if (this.oscA[idx]) this.oscA[idx].frequency.setTargetAtTime(hz, t, 0.85);
+        if (this.oscB[idx]) this.oscB[idx].frequency.setTargetAtTime(hz, t, 0.85);
+      });
+    }
+    const theme = THEMES[this.currentLoc];
+    const cutoff = theme.cutoffHz + (radioOpen ? 240 * radioIntensity : 0);
+    this.padFilter.frequency.setTargetAtTime(cutoff, t, 0.4);
+    this.padMaster.gain.setTargetAtTime(radioOpen ? 0.07 : 0.095, t, 0.3);
+  }
+
+  public playSurfaceFootstep(ctx: AudioContext, sfxBus: GainNode, surface: SurfaceKind): void {
+    const t = ctx.currentTime;
+    const gain = ctx.createGain();
+    gain.connect(sfxBus);
+
+    // Filtered noise burst shaped per surface texture
+    const dur = surface === 'wet_stone' ? 0.09 : surface === 'gravel' ? 0.08 : 0.055;
+    const len = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const env = Math.pow(1 - i / len, surface === 'gravel' ? 1.4 : 2.3);
+      const grit = surface === 'gravel' && i % 97 < 24 ? 1.5 : 1.0;
+      ch[i] = (Math.random() * 2 - 1) * env * grit * 0.32;
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    switch (surface) {
+      case 'wood':
+        filter.frequency.value = 260 + Math.random() * 70;
+        filter.Q.value = 2.0;
+        gain.gain.value = 0.16;
+        this.addLowBody(ctx, gain, 138, 0.045);
+        break;
+      case 'wet_stone':
+        filter.frequency.value = 1850 + Math.random() * 420;
+        filter.Q.value = 2.4;
+        gain.gain.value = 0.14;
+        this.addLowBody(ctx, gain, 220, 0.03);
+        break;
+      case 'cobble':
+        filter.frequency.value = 680 + Math.random() * 140;
+        filter.Q.value = 1.9;
+        gain.gain.value = 0.15;
+        break;
+      case 'gravel':
+        filter.frequency.value = 1550 + Math.random() * 350;
+        filter.Q.value = 1.2;
+        gain.gain.value = 0.15;
+        break;
+      case 'metal':
+        filter.frequency.value = 980 + Math.random() * 180;
+        filter.Q.value = 3.2;
+        gain.gain.value = 0.14;
+        this.addLowBody(ctx, gain, 415, 0.055);
+        break;
+    }
+
+    noise.connect(filter);
+    filter.connect(gain);
+    noise.start(t);
+  }
+
+  private addLowBody(ctx: AudioContext, dst: GainNode, hz: number, dur: number): void {
+    const t = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const og = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(hz, t);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(45, hz * 0.45), t + dur);
+    og.gain.setValueAtTime(0.18, t);
+    og.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    osc.connect(og);
+    og.connect(dst);
+    osc.start(t);
+    osc.stop(t + dur + 0.01);
+  }
+}

@@ -71,6 +71,9 @@ export function isHotspotVisible(h: WorldHotspot, state: GameState): boolean {
   if (h.hideIfFlag && state.flags[h.hideIfFlag]) {
     return false;
   }
+  if (h.kind.type === 'ambient') {
+    return false;
+  }
   if (h.kind.type === 'log' && state.logsFound.includes(h.kind.logId)) {
     return false;
   }
@@ -469,6 +472,8 @@ function hotspotLabel(h: WorldHotspot): string {
       return h.kind.label || 'PHOTO';
     case 'inspect':
       return h.kind.label || 'INSPECT';
+    case 'ambient':
+      return '';
   }
 }
 

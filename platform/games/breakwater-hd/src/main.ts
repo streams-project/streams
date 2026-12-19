@@ -36,6 +36,7 @@ let mouseX = STAGE_W / 2;
 let mouseY = STAGE_H / 2;
 let mouseDown = false;
 let mouseClicked = false;
+let wheelTuneDelta = 0;
 let prevPadButtons = 0;
 
 function toStageCoords(clientX: number, clientY: number): { x: number; y: number } {
@@ -83,6 +84,17 @@ canvas.addEventListener('mousedown', (e) => {
 window.addEventListener('mouseup', () => {
   mouseDown = false;
 });
+
+canvas.addEventListener(
+  'wheel',
+  (e) => {
+    if (game.state.mode === 'playing' && game.state.radioOpen) {
+      e.preventDefault();
+      wheelTuneDelta += e.deltaY > 0 ? -1 : 1;
+    }
+  },
+  { passive: false },
+);
 
 function hasAny(set: Set<string>, codes: string[]): boolean {
   return codes.some((c) => set.has(c));
@@ -145,6 +157,13 @@ function pollInput(): InputState {
   const clicked = mouseClicked;
   mouseClicked = false;
 
+  const walkLeft = downKeys.has('KeyA') || (padMask & 1) !== 0;
+  const walkRight = downKeys.has('KeyD') || (padMask & 2) !== 0;
+  let tuneDelta = wheelTuneDelta;
+  wheelTuneDelta = 0;
+  if (downKeys.has('BracketRight')) tuneDelta += 1;
+  if (downKeys.has('BracketLeft')) tuneDelta -= 1;
+
   prevKeys.clear();
   for (const k of downKeys) {
     prevKeys.add(k);
@@ -165,6 +184,9 @@ function pollInput(): InputState {
     justOk,
     justBack,
     justRadio,
+    walkLeft,
+    walkRight,
+    tuneDelta,
     choiceKey,
     mouseX,
     mouseY,
@@ -203,6 +225,7 @@ if (typeof document !== 'undefined' && document.fonts) {
 // Deterministic browser automation & QA hook
 interface BreakwaterDebugApi {
   readonly ready: boolean;
+  readonly postFxBackend: 'webgl2' | 'canvas2d';
   stepFrame: (dtSec?: number) => GameState;
   getState: () => GameState;
   setState: (patch: Partial<GameState>) => void;
@@ -222,6 +245,9 @@ declare global {
 window.__BREAKWATER__ = {
   get ready() {
     return game.isReady() && fontsReady;
+  },
+  get postFxBackend() {
+    return game.postFxBackend;
   },
   stepFrame: (dtSec = 1 / 60) => {
     autoStepping = true;

@@ -102,6 +102,8 @@ export interface StoryNode {
   secondaryLine?: string;
   choices?: [DialogueChoice, DialogueChoice, DialogueChoice];
   nextOrSilence: number; // -1 = none
+  silenceNode?: number; // explicit companion silence reaction branch
+  conditionalNext?: Array<{ requiresFlag?: FlagKey; forbidFlag?: FlagKey; nextNode: number }>;
   durationSec: number;
   supernaturalText?: string;
   radioPipSpeaker?: SpeakerId;
@@ -179,7 +181,8 @@ export type HotspotKind =
   | { type: 'talk'; label: string; nodeId: number }
   | { type: 'log'; label: string; logId: number }
   | { type: 'photo'; label: string; photoId: number }
-  | { type: 'inspect'; label: string; nodeId: number; freqHintTenths?: number };
+  | { type: 'inspect'; label: string; nodeId: number; freqHintTenths?: number }
+  | { type: 'ambient'; nodeId: number; flagOnce: FlagKey };
 
 export interface WorldHotspot {
   id: string;
@@ -241,6 +244,9 @@ export interface InputState {
   justOk: boolean;
   justBack: boolean;
   justRadio: boolean;
+  walkLeft?: boolean;
+  walkRight?: boolean;
+  tuneDelta?: number;
   choiceKey: -1 | 0 | 1 | 2;
   mouseX: number; // 0..1280 stage coords
   mouseY: number; // 0..720 stage coords

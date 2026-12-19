@@ -9,7 +9,12 @@ import {
   findNode,
 } from './data/story.js';
 import { WORLD_LOCATIONS, sampleWalkY } from './data/world.js';
-import { AssetStore, LETTERBOX_H, STAGE_H, STAGE_W } from './renderer.js';
+import { LETTERBOX_H, STAGE_H, STAGE_W } from './renderer.js';
+
+export interface UiAssetStore {
+  mapImage: HTMLImageElement | null;
+  photos: HTMLImageElement[];
+}
 import {
   FLAGS,
   SPEAKER_COLORS,
@@ -526,6 +531,11 @@ function drawMixedCaseSubtitles(
   ctx.restore();
 }
 
+/**
+ * Exact Diegetic Over-Head Pocket Shortwave Radio (`walk-and-tune`):
+ * Zero dark box — pure additive glowing linework with scrolling 0.2/1.0 MHz ticks & integer numerals,
+ * angled outer end-brackets, concentric proximity wave ripples, and coral-orange lock glow.
+ */
 function drawPocketRadioOverlay(
   ctx: CanvasRenderingContext2D,
   state: GameState,
@@ -534,10 +544,10 @@ function drawPocketRadioOverlay(
   onLockRadio: () => void,
   onCloseRadio: () => void,
 ): void {
-  const rx = 310;
-  const ry = 46;
-  const rw = 660;
-  const rh = 152;
+  const loc = WORLD_LOCATIONS[state.location];
+  const marenScreenX = Math.max(210, Math.min(STAGE_W - 210, state.playerX - state.camX));
+  const marenGroundY = sampleWalkY(loc, state.playerX);
+  const marenHeadY = Math.max(190, marenGroundY - 108);
 
   let nearestDist = 999;
   const matched = findMatchingAnomaly(state.location, state.radioFreqTenths, state.loopCount);
@@ -546,125 +556,171 @@ function drawPocketRadioOverlay(
       nearestDist = Math.min(nearestDist, Math.abs(a.freqTenths - state.radioFreqTenths));
     }
   }
+  const proximity = nearestDist > 18 ? 0 : Math.max(0, Math.min(1, 1 - nearestDist / 18));
+  const locked = Boolean(matched) || proximity > 0.85;
 
-  const bezel = matched ? '#3EC6D8' : nearestDist <= 14 ? '#E2B448' : '#58727B';
+  // Shallow ~65 deg circular arc directly above Maren's head (`headY - 26`)
+  const apexY = Math.max(82, marenHeadY - 26);
+  const arcR = 230;
+  const arcCx = marenScreenX;
+  const arcCy = apexY + arcR;
+  const halfAngle = (32.5 * Math.PI) / 180;
+  const aStart = -Math.PI / 2 - halfAngle;
+  const aEnd = -Math.PI / 2 + halfAngle;
+  const visibleHalfTenths = 15; // ±1.5 MHz window scrolling across the ~65 deg sector
+
+  const bracketCol = locked ? '#E2F05A' : '#E8D978';
+  const tickBaseCol = '#F0EEE6';
+  const activeCol = locked ? '#FF5A36' : '#F0EEE6';
 
   ctx.save();
-  ctx.fillStyle = 'rgba(10, 17, 22, 0.92)';
-  ctx.strokeStyle = bezel;
-  ctx.lineWidth = 2.5;
+  ctx.globalCompositeOperation = 'lighter';
+
+  // Main faint curved baseline along the 65 deg sector
+  ctx.strokeStyle = locked ? 'rgba(226, 240, 90, 0.42)' : 'rgba(240, 238, 230, 0.28)';
+  ctx.lineWidth = 1.4;
   ctx.beginPath();
-  ctx.roundRect(rx, ry, rw, rh, 14);
-  ctx.fill();
+  ctx.arc(arcCx, arcCy, arcR, aStart, aEnd);
   ctx.stroke();
 
-  // Frequency digital display
-  const mhzStr = `${(state.radioFreqTenths / 10).toFixed(1)} MHz`;
-  ctx.fillStyle = matched ? '#3EC6D8' : '#ECECE7';
-  ctx.font = '600 30px "Inter", sans-serif';
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(mhzStr, rx + 26, ry + 36);
+  // Two angled elongated outer end-brackets (`\` left, `/` right)
+  ctx.strokeStyle = bracketCol;
+  ctx.shadowColor = bracketCol;
+  ctx.shadowBlur = locked ? 12 : 7;
+  ctx.lineWidth = 2.3;
+  for (const endA of [aStart, aEnd]) {
+    const rIn = arcR - 14;
+    const rOut = arcR + 22;
+    ctx.beginPath();
+    ctx.moveTo(arcCx + Math.cos(endA) * rIn, arcCy + Math.sin(endA) * rIn);
+    ctx.lineTo(arcCx + Math.cos(endA) * rOut, arcCy + Math.sin(endA) * rOut);
+    ctx.stroke();
+  }
 
-  // Live glowing oscilloscope canvas box
-  const ox = rx + 205;
-  const oy = ry + 14;
-  const ow = 360;
-  const oh = 44;
-  ctx.fillStyle = 'rgba(5, 9, 12, 0.95)';
-  ctx.strokeStyle = 'rgba(88, 114, 123, 0.45)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.roundRect(ox, oy, ow, oh, 6);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.strokeStyle = matched ? '#3EC6D8' : nearestDist <= 14 ? '#E2B448' : '#60B05B';
-  ctx.lineWidth = 2.2;
-  ctx.beginPath();
-  for (let px = 0; px <= ow - 12; px += 3) {
-    const carrier = Math.sin(px * 0.08 + state.timeSec * 12) * 14;
-    const noise = (Math.sin(px * 0.9 + state.timeSec * 57) + Math.cos(px * 1.7 - state.timeSec * 41)) * 6;
-    const amp = matched
-      ? carrier
-      : nearestDist <= 14
-        ? carrier * 0.65 + noise * 0.4
-        : noise;
-    const wx = ox + 6 + px;
-    const wy = oy + oh / 2 + Math.max(-16, Math.min(16, amp));
-    if (px === 0) {
-      ctx.moveTo(wx, wy);
-    } else {
-      ctx.lineTo(wx, wy);
+  // 2-3 subtle concentric radial wave ripples outside outer brackets when near signal (`proximity > 0.25`)
+  if (proximity > 0.25) {
+    const rippleCount = proximity > 0.7 ? 3 : 2;
+    for (let r = 0; r < rippleCount; r++) {
+      const phase = ((state.timeSec * 1.9 + r / rippleCount) % 1);
+      const offsetA = 0.045 + phase * 0.14;
+      const alpha = (1 - phase) * proximity * 0.72;
+      ctx.strokeStyle = locked
+        ? `rgba(226, 240, 90, ${alpha.toFixed(3)})`
+        : `rgba(232, 217, 120, ${alpha.toFixed(3)})`;
+      ctx.lineWidth = 1.6;
+      // Left wave arc
+      ctx.beginPath();
+      ctx.arc(arcCx, arcCy, arcR + 4, aStart - offsetA - 0.06, aStart - offsetA + 0.02);
+      ctx.stroke();
+      // Right wave arc
+      ctx.beginPath();
+      ctx.arc(arcCx, arcCy, arcR + 4, aEnd + offsetA - 0.02, aEnd + offsetA + 0.06);
+      ctx.stroke();
     }
   }
+
+  // Scrolling radial ticks (major every 1.0 MHz, 4 minor every 0.2 MHz) + crisp integer numerals
+  const minTick = Math.max(880, Math.floor((state.radioFreqTenths - visibleHalfTenths) / 2) * 2);
+  const maxTick = Math.min(1080, Math.ceil((state.radioFreqTenths + visibleHalfTenths) / 2) * 2);
+  ctx.font = '600 14px "Inter", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  for (let f = minTick; f <= maxTick; f += 2) {
+    const delta = f - state.radioFreqTenths;
+    if (Math.abs(delta) > visibleHalfTenths) continue;
+    const normPos = delta / visibleHalfTenths; // -1..+1
+    const a = -Math.PI / 2 + normPos * halfAngle;
+    const edgeFade = Math.max(0.18, 1 - Math.pow(Math.abs(normPos), 2.4) * 0.82);
+    const isMajor = f % 10 === 0;
+    const nearNeedle = Math.abs(delta) <= 4;
+
+    const rInner = isMajor ? arcR - 2 : arcR + 1;
+    const rOuter = isMajor ? arcR + 14 : arcR + 9;
+    const col = locked && nearNeedle ? '#FF5A36' : tickBaseCol;
+
+    ctx.save();
+    ctx.globalAlpha = edgeFade;
+    ctx.strokeStyle = col;
+    ctx.shadowColor = col;
+    ctx.shadowBlur = locked && nearNeedle ? 10 : 4;
+    ctx.lineWidth = isMajor ? 2.0 : 1.25;
+    ctx.beginPath();
+    ctx.moveTo(arcCx + Math.cos(a) * rInner, arcCy + Math.sin(a) * rInner);
+    ctx.lineTo(arcCx + Math.cos(a) * rOuter, arcCy + Math.sin(a) * rOuter);
+    ctx.stroke();
+
+    if (isMajor) {
+      const numR = arcR + 25;
+      ctx.fillStyle = col;
+      ctx.fillText(`${Math.round(f / 10)}`, arcCx + Math.cos(a) * numR, arcCy + Math.sin(a) * numR);
+    }
+    ctx.restore();
+  }
+
+  // Tall fixed center needle at the arc's apex
+  const needleA = -Math.PI / 2;
+  ctx.strokeStyle = activeCol;
+  ctx.shadowColor = activeCol;
+  ctx.shadowBlur = locked ? 14 : 6;
+  ctx.lineWidth = 2.8;
+  ctx.beginPath();
+  ctx.moveTo(arcCx + Math.cos(needleA) * (arcR - 10), arcCy + Math.sin(needleA) * (arcR - 10));
+  ctx.lineTo(arcCx + Math.cos(needleA) * (arcR + 18), arcCy + Math.sin(needleA) * (arcR + 18));
   ctx.stroke();
 
-  // Graduated tuning rail (88.0..108.0 MHz)
-  const barX = rx + 28;
-  const barW = rw - 56;
-  const barY = ry + 86;
-  ctx.fillStyle = '#26343A';
-  ctx.fillRect(barX, barY - 2, barW, 4);
-  for (let t = 0; t <= 20; t++) {
-    const tx = barX + (t * barW) / 20;
-    ctx.fillStyle = t % 2 === 0 ? '#798A90' : '#435358';
-    ctx.fillRect(tx, barY - (t % 2 === 0 ? 8 : 5), 1.5, t % 2 === 0 ? 16 : 10);
-  }
-  const norm = Math.max(0, Math.min(1, (state.radioFreqTenths - 880) / 200));
-  const needleX = barX + norm * barW;
-  ctx.fillStyle = '#E02E24';
-  ctx.fillRect(needleX - 3, barY - 14, 6, 28);
-  ctx.fillStyle = '#FFFFFF';
-  ctx.fillRect(needleX - 1, barY - 10, 2, 20);
-
-  // Status caption & buttons
-  ctx.textAlign = 'center';
-  ctx.font = '700 28px "Amatic SC", sans-serif';
+  // Whisper-thin glowing anomaly lock prompt cleanly ABOVE the arc apex so inner halo stays clear
   if (matched) {
-    ctx.fillStyle = '#3EC6D8';
-    ctx.fillText(`LOCKED: ${matched.title}  —  CLICK OR PRESS ENTER`, rx + rw / 2, ry + 128);
-  } else if (nearestDist <= 14) {
-    ctx.fillStyle = '#E2B448';
-    ctx.fillText('CARRIER NEAR — FINE TUNE A / D OR DRAG DIAL', rx + rw / 2, ry + 128);
-  } else {
-    ctx.fillStyle = '#A4B0AD';
-    ctx.fillText('A / D OR DRAG TO TUNE (88.0 - 108.0 MHZ)  •  R TO CLOSE', rx + rw / 2, ry + 128);
+    ctx.font = '700 24px "Amatic SC", sans-serif';
+    ctx.fillStyle = '#FF5A36';
+    ctx.shadowColor = 'rgba(255, 90, 54, 0.75)';
+    ctx.shadowBlur = 10;
+    ctx.fillText(`${(state.radioFreqTenths / 10).toFixed(1)} MHZ — ${matched.title} (LOCK)`, arcCx, apexY - 44);
+  } else if (proximity > 0.25) {
+    ctx.font = '600 13px "Inter", sans-serif';
+    ctx.fillStyle = 'rgba(232, 217, 120, 0.88)';
+    ctx.shadowBlur = 6;
+    ctx.fillText(`${(state.radioFreqTenths / 10).toFixed(1)} MHz`, arcCx, apexY - 42);
   }
 
-  // Close `X` pill top-right inside radio
-  ctx.strokeStyle = 'rgba(236,236,231,0.7)';
-  ctx.lineWidth = 2;
-  const cxBtn = rx + rw - 44;
-  const cyBtn = ry + 18;
-  ctx.strokeRect(cxBtn, cyBtn, 26, 26);
+  // Subtle ringed close cross tucked right outside the right outer bracket
+  const cxBtn = Math.round(arcCx + Math.cos(aEnd) * (arcR + 14) + 22);
+  const cyBtn = Math.round(arcCy + Math.sin(aEnd) * (arcR + 14) - 4);
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = 'rgba(232, 240, 238, 0.52)';
+  ctx.lineWidth = 1.4;
   ctx.beginPath();
-  ctx.moveTo(cxBtn + 6, cyBtn + 6);
-  ctx.lineTo(cxBtn + 20, cyBtn + 20);
-  ctx.moveTo(cxBtn + 20, cyBtn + 6);
-  ctx.lineTo(cxBtn + 6, cyBtn + 20);
+  ctx.arc(cxBtn, cyBtn, 10, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(cxBtn - 4, cyBtn - 4);
+  ctx.lineTo(cxBtn + 4, cyBtn + 4);
+  ctx.moveTo(cxBtn + 4, cyBtn - 4);
+  ctx.lineTo(cxBtn - 4, cyBtn + 4);
   ctx.stroke();
   ctx.restore();
 
   hits.push({
     id: 'radio_close',
-    x: cxBtn - 4,
-    y: cyBtn - 4,
-    w: 34,
-    h: 34,
+    x: cxBtn - 12,
+    y: cyBtn - 12,
+    w: 24,
+    h: 24,
     action: onCloseRadio,
   });
 
-  // Click anywhere along the tuning rail to jump frequency
+  // Clickable horizontal tuning zones spanning the arc so mouse drag/click works smoothly
+  const railX = arcCx - 130;
+  const railW = 260;
   for (let i = 0; i < 20; i++) {
-    const segW = barW / 20;
+    const segW = railW / 20;
     const f = 880 + i * 10 + 5;
     hits.push({
       id: `radio_rail_${i}`,
-      x: barX + i * segW,
-      y: barY - 22,
+      x: railX + i * segW,
+      y: apexY - 30,
       w: segW,
-      h: 44,
+      h: 48,
       action: () => onSetFreq(f),
     });
   }
@@ -672,10 +728,10 @@ function drawPocketRadioOverlay(
   if (matched) {
     hits.push({
       id: 'radio_lock_banner',
-      x: rx + 120,
-      y: ry + 108,
-      w: rw - 240,
-      h: 40,
+      x: arcCx - 150,
+      y: apexY - 62,
+      w: 300,
+      h: 34,
       action: onLockRadio,
     });
   }
@@ -686,7 +742,7 @@ function drawPocketRadioOverlay(
  */
 export function drawPauseMap(
   ctx: CanvasRenderingContext2D,
-  assets: AssetStore,
+  assets: UiAssetStore,
   state: GameState,
   hits: UiHitRect[],
   onMenuAction: (idx: number) => void,
@@ -920,7 +976,7 @@ export function drawPauseMap(
 /** `PHOTOS` 3+3+1 Polaroid wall (`crop_11_photos_polaroids.png`). */
 export function drawPausePhotos(
   ctx: CanvasRenderingContext2D,
-  assets: AssetStore,
+  assets: UiAssetStore,
   state: GameState,
   hits: UiHitRect[],
   onSelectPhoto: (idx: number) => void,
@@ -1371,7 +1427,7 @@ export function drawSupportModal(
 
 export function drawAchievementsScreen(
   ctx: CanvasRenderingContext2D,
-  assets: AssetStore,
+  assets: UiAssetStore,
   state: GameState,
   hits: UiHitRect[],
   onBack: () => void,
@@ -1510,7 +1566,7 @@ export function drawQuitConfirmModal(
 
 export function drawEpilogueScreen(
   ctx: CanvasRenderingContext2D,
-  assets: AssetStore,
+  assets: UiAssetStore,
   state: GameState,
   hits: UiHitRect[],
   onContinue: () => void,
