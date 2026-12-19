@@ -234,6 +234,13 @@ interface BreakwaterDebugApi {
   getNearestDoorX: () => number | null;
   getAudioEvents: () => typeof game.audio.events;
   clearAudioEvents: () => void;
+  setRiftStage: (stage: 0 | 1 | 2 | 3 | 4) => void;
+  openTapePuzzle: () => void;
+  triggerFlashback: (active?: boolean) => void;
+  triggerTimeLoop: () => void;
+  triggerPossession: (active?: boolean) => void;
+  skipRock: () => void;
+  openEpilogueDesk: (endingId?: 1 | 2 | 3) => void;
 }
 
 declare global {
@@ -269,6 +276,34 @@ window.__BREAKWATER__ = {
   getNearestDoorX: () => game.getNearestDoorX(),
   getAudioEvents: () => [...game.audio.events],
   clearAudioEvents: () => game.audio.clearEvents(),
+  setRiftStage: (stage: 0 | 1 | 2 | 3 | 4) => {
+    autoStepping = true;
+    game.setRiftStage(stage);
+  },
+  openTapePuzzle: () => {
+    autoStepping = true;
+    game.openTapePuzzle();
+  },
+  triggerFlashback: (active = true) => {
+    autoStepping = true;
+    game.triggerFlashback(active);
+  },
+  triggerTimeLoop: () => {
+    autoStepping = true;
+    game.triggerTimeLoop();
+  },
+  triggerPossession: (active = true) => {
+    autoStepping = true;
+    game.triggerPossession(active);
+  },
+  skipRock: () => {
+    autoStepping = true;
+    game.skipRock();
+  },
+  openEpilogueDesk: (endingId: 1 | 2 | 3 = 3) => {
+    autoStepping = true;
+    game.openEpilogueDesk(endingId);
+  },
 };
 
 let lastTs = performance.now();

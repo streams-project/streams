@@ -1,6 +1,7 @@
 import type {
   AchievementEntry,
   AnomalyEntry,
+  EpiloguePolaroidCard,
   FieldLogEntry,
   ObjectiveEntry,
   PhotoEntry,
@@ -3893,6 +3894,493 @@ export const STORY_NODES: StoryNode[] = [
         "speaker": "Maren"
       }
     ]
+  },
+  {
+    "id": 220,
+    "act": "act1_caves",
+    "speaker": "Meridian",
+    "line": "Ninety-four point two. The cavern stone remembers how to split.",
+    "secondarySpeaker": "Toby",
+    "secondaryLine": "Look at that crimson crack pulsing inside the beam \u2014 now sweep up to 96.4!",
+    "nextOrSilence": 221,
+    "durationSec": 9.1,
+    "supernaturalText": "CRACK WIDE",
+    "radioPipSpeaker": "Meridian",
+    "glitch": true,
+    "audioLines": [
+      {
+        "lineIdx": 0,
+        "speaker": "Meridian",
+        "radioFilter": true
+      },
+      {
+        "lineIdx": 1,
+        "speaker": "Toby"
+      }
+    ]
+  },
+  {
+    "id": 221,
+    "act": "act1_caves",
+    "speaker": "Theo",
+    "line": "My compass needle is spinning backward into the puddle! Lock 96.4 MHz right now!",
+    "secondarySpeaker": "Maren",
+    "secondaryLine": "Holding the dial steady \u2014 almost there!",
+    "nextOrSilence": -1,
+    "durationSec": 7.78,
+    "audioLines": [
+      {
+        "lineIdx": 0,
+        "speaker": "Theo"
+      },
+      {
+        "lineIdx": 1,
+        "speaker": "Maren"
+      }
+    ]
+  },
+  {
+    "id": 222,
+    "act": "act1_caves",
+    "speaker": "Maren",
+    "line": "There's a faint pale-gold triangle floating over the water. Try 94.2 MHz first.",
+    "secondarySpeaker": "Theo",
+    "secondaryLine": "Sweep up gently till the crimson crack catches.",
+    "nextOrSilence": -1,
+    "durationSec": 7.78,
+    "audioLines": [
+      {
+        "lineIdx": 0,
+        "speaker": "Maren"
+      },
+      {
+        "lineIdx": 1,
+        "speaker": "Theo"
+      }
+    ]
+  },
+  {
+    "id": 223,
+    "act": "act2_island",
+    "speaker": "Toby",
+    "line": "Wait \u2014 didn't we just walk past that third bridge lamp ten seconds ago?!",
+    "secondarySpeaker": "Maren",
+    "secondaryLine": "The whole viaduct just snapped us backward. Open the radio while we walk.",
+    "nextOrSilence": 224,
+    "durationSec": 9.76,
+    "supernaturalText": "LOOPING",
+    "glitch": true,
+    "audioLines": [
+      {
+        "lineIdx": 0,
+        "speaker": "Toby"
+      },
+      {
+        "lineIdx": 1,
+        "speaker": "Maren"
+      }
+    ]
+  },
+  {
+    "id": 224,
+    "act": "act2_island",
+    "speaker": "Theo",
+    "line": "The frequency anchor is sitting at 98.9 MHz! Hold it live as you cross the span!",
+    "nextOrSilence": -1,
+    "durationSec": 6.13,
+    "audioLines": [
+      {
+        "lineIdx": 0,
+        "speaker": "Theo",
+        "radioFilter": true
+      }
+    ]
+  },
+  {
+    "id": 225,
+    "act": "act2_island",
+    "speaker": "Maren",
+    "line": "Twice in a row! We're stuck inside a tape loop unless we hold 98.9 MHz crossing the gap!",
+    "secondarySpeaker": "Toby",
+    "secondaryLine": "Tune 98.9 on the move \u2014 right over the middle flagstones!",
+    "nextOrSilence": -1,
+    "durationSec": 10.42,
+    "supernaturalText": "REPEAT",
+    "glitch": true,
+    "audioLines": [
+      {
+        "lineIdx": 0,
+        "speaker": "Maren"
+      },
+      {
+        "lineIdx": 1,
+        "speaker": "Toby"
+      }
+    ]
+  },
+  {
+    "id": 226,
+    "act": "act2_island",
+    "speaker": "Toby",
+    "line": "That emerald burst popped it! Wait \u2014 our shadows are pointing forward again!",
+    "secondarySpeaker": "Maren",
+    "secondaryLine": "98.9 broke the viaduct loop cleanly.",
+    "nextOrSilence": 227,
+    "durationSec": 7.12,
+    "finishFlag": "VIADUCT_LOOP_BROKEN",
+    "audioLines": [
+      {
+        "lineIdx": 0,
+        "speaker": "Toby"
+      },
+      {
+        "lineIdx": 1,
+        "speaker": "Maren"
+      }
+    ]
+  },
+  {
+    "id": 227,
+    "act": "act2_island",
+    "speaker": "Maren",
+    "line": "Bunker steel door's just right on the deck, and Pine Ridge climbs past it.",
+    "nextOrSilence": -1,
+    "durationSec": 5.47,
+    "audioLines": [
+      {
+        "lineIdx": 0,
+        "speaker": "Maren"
+      }
+    ]
+  },
+  {
+    "id": 228,
+    "act": "act2_island",
+    "speaker": "Iris",
+    "line": "Clara's 1947 magnetic reel deck is still threaded! Match her anomaly phase around 0.62!",
+    "secondarySpeaker": "Nadia",
+    "secondaryLine": "Scrub left or right until both oscillograph waves lock together.",
+    "nextOrSilence": -1,
+    "durationSec": 8.77,
+    "audioLines": [
+      {
+        "lineIdx": 0,
+        "speaker": "Iris"
+      },
+      {
+        "lineIdx": 1,
+        "speaker": "Nadia"
+      }
+    ]
+  },
+  {
+    "id": 229,
+    "act": "act2_island",
+    "speaker": "Clara",
+    "line": "Phase drift narrowing... steady the left reel just past center.",
+    "nextOrSilence": -1,
+    "durationSec": 4.15,
+    "audioLines": [
+      {
+        "lineIdx": 0,
+        "speaker": "Clara",
+        "radioFilter": true
+      }
+    ]
+  },
+  {
+    "id": 230,
+    "act": "act2_island",
+    "speaker": "Clara",
+    "line": "1947 carrier harmonic aligned. Keepers Vault below Foghorn Plaza is unlatched.",
+    "secondarySpeaker": "Maren",
+    "secondaryLine": "Wait \u2014 did everyone feel that heavy steel bolt drop beneath the island?",
+    "nextOrSilence": -1,
+    "durationSec": 8.77,
+    "finishFlag": "VAULT_UNLOCKED",
+    "audioLines": [
+      {
+        "lineIdx": 0,
+        "speaker": "Clara",
+        "radioFilter": true
+      },
+      {
+        "lineIdx": 1,
+        "speaker": "Maren"
+      }
+    ]
+  },
+  {
+    "id": 231,
+    "act": "act2_island",
+    "speaker": "Iris",
+    "line": "Lost track sync when the reel spun clear. Step back up to the console anytime to retry.",
+    "nextOrSilence": -1,
+    "durationSec": 6.46,
+    "audioLines": [
+      {
+        "lineIdx": 0,
+        "speaker": "Iris"
+      }
+    ]
+  },
+  {
+    "id": 232,
+    "act": "prologue",
+    "speaker": "Toby",
+    "line": "Sparks cleared the sea mist ten feet up! Almost feels like an ordinary beach weekend.",
+    "secondarySpeaker": "Theo",
+    "secondaryLine": "Best three bucks I ever spent on dry cedar kindling.",
+    "nextOrSilence": 233,
+    "durationSec": 9.1,
+    "finishFlag": "BONFIRE_LIT",
+    "audioLines": [
+      {
+        "lineIdx": 0,
+        "speaker": "Toby"
+      },
+      {
+        "lineIdx": 1,
+        "speaker": "Theo"
+      }
+    ]
+  },
+  {
+    "id": 233,
+    "act": "prologue",
+    "speaker": "Maren",
+    "line": "For five quiet seconds, the harbor tide actually sounds peaceful.",
+    "nextOrSilence": -1,
+    "durationSec": 4.15,
+    "audioLines": [
+      {
+        "lineIdx": 0,
+        "speaker": "Maren"
+      }
+    ]
+  },
+  {
+    "id": 234,
+    "act": "prologue",
+    "speaker": "Toby",
+    "line": "Four clean skips across black glass! Beat THAT, Theo!",
+    "secondarySpeaker": "Theo",
+    "secondaryLine": "Mine sank on skip two because somebody handed me a cube-shaped rock!",
+    "nextOrSilence": 235,
+    "durationSec": 7.78,
+    "finishFlag": "ROCK_SKIPPED",
+    "audioLines": [
+      {
+        "lineIdx": 0,
+        "speaker": "Toby"
+      },
+      {
+        "lineIdx": 1,
+        "speaker": "Theo"
+      }
+    ]
+  },
+  {
+    "id": 235,
+    "act": "prologue",
+    "speaker": "Maren",
+    "line": "Five skips straight into the fog bank. Callum taught me the wrist flick.",
+    "nextOrSilence": -1,
+    "durationSec": 5.14,
+    "audioLines": [
+      {
+        "lineIdx": 0,
+        "speaker": "Maren"
+      }
+    ]
+  },
+  {
+    "id": 236,
+    "act": "act2_island",
+    "speaker": "Toby",
+    "line": "Watch your grip on the wet rungs \u2014 salt rust eats iron cleats fast up on this bluff.",
+    "secondarySpeaker": "Maren",
+    "secondaryLine": "Almost at the top shelf. Tower light's right above us.",
+    "nextOrSilence": -1,
+    "durationSec": 10.09,
+    "audioLines": [
+      {
+        "lineIdx": 0,
+        "speaker": "Toby"
+      },
+      {
+        "lineIdx": 1,
+        "speaker": "Maren"
+      }
+    ]
+  },
+  {
+    "id": 237,
+    "act": "act2_island",
+    "speaker": "Nadia",
+    "line": "GET OUT OF MY VOICE! Why are the concrete walls turning blood red?!",
+    "secondarySpeaker": "Iris",
+    "secondaryLine": "Maren, tune 98.9 MHz immediately before the reflection pulls her under!",
+    "nextOrSilence": -1,
+    "durationSec": 8.77,
+    "supernaturalText": "OUR VOICE",
+    "radioPipSpeaker": "Nadia",
+    "glitch": true,
+    "finishFlag": "BUNKER_POSSESSED",
+    "audioLines": [
+      {
+        "lineIdx": 0,
+        "speaker": "Nadia",
+        "radioFilter": true
+      },
+      {
+        "lineIdx": 1,
+        "speaker": "Iris"
+      }
+    ]
+  },
+  {
+    "id": 238,
+    "act": "act3_vault",
+    "speaker": "Clara",
+    "line": "An inverted emerald void floating above the spirit pillars. Dial 102.3 MHz.",
+    "nextOrSilence": -1,
+    "durationSec": 4.81,
+    "audioLines": [
+      {
+        "lineIdx": 0,
+        "speaker": "Clara",
+        "radioFilter": true
+      }
+    ]
+  },
+  {
+    "id": 239,
+    "act": "epilogue",
+    "speaker": "Maren",
+    "line": "Morning sun hits every Polaroid spread across my wooden desk. Looking back at Breakwater Point...",
+    "choices": [
+      {
+        "label": "IT TOOK TOO MUCH.",
+        "tone": "olive",
+        "nextNode": 240,
+        "relDelta": [
+          -1,
+          0,
+          -1,
+          0
+        ],
+        "setFlag": "EPILOGUE_REFLECTED"
+      },
+      {
+        "label": "WE STILL HAVE QUESTIONS.",
+        "tone": "slate",
+        "nextNode": 241,
+        "relDelta": [
+          0,
+          1,
+          0,
+          1
+        ],
+        "setFlag": "EPILOGUE_REFLECTED"
+      },
+      {
+        "label": "WE SURVIVED TOGETHER.",
+        "tone": "brown",
+        "nextNode": 242,
+        "relDelta": [
+          2,
+          2,
+          2,
+          2
+        ],
+        "setFlag": "EPILOGUE_REFLECTED"
+      }
+    ],
+    "nextOrSilence": 243,
+    "silenceNode": 243,
+    "durationSec": 7.1,
+    "audioLines": [
+      {
+        "lineIdx": 0,
+        "speaker": "Maren"
+      }
+    ]
+  },
+  {
+    "id": 240,
+    "act": "epilogue",
+    "speaker": "Maren",
+    "line": "Salt never really washes out of old wool coats. Some doors on that rock should stay bolted.",
+    "nextOrSilence": 244,
+    "durationSec": 6.46,
+    "finishFlag": "EPILOGUE_REFLECTED",
+    "audioLines": [
+      {
+        "lineIdx": 0,
+        "speaker": "Maren"
+      }
+    ]
+  },
+  {
+    "id": 241,
+    "act": "epilogue",
+    "speaker": "Maren",
+    "line": "Forty-one sailors, three carrier bands, and a brother either home or missed. Keep watching the dial.",
+    "nextOrSilence": 244,
+    "durationSec": 6.13,
+    "finishFlag": "EPILOGUE_REFLECTED",
+    "audioLines": [
+      {
+        "lineIdx": 0,
+        "speaker": "Maren"
+      }
+    ]
+  },
+  {
+    "id": 242,
+    "act": "epilogue",
+    "speaker": "Maren",
+    "line": "Maybe surviving a haunted night just means choosing who sits beside you on the boat home.",
+    "nextOrSilence": 244,
+    "durationSec": 6.13,
+    "finishFlag": "EPILOGUE_REFLECTED",
+    "audioLines": [
+      {
+        "lineIdx": 0,
+        "speaker": "Maren"
+      }
+    ]
+  },
+  {
+    "id": 243,
+    "act": "epilogue",
+    "speaker": "Maren",
+    "line": "No grand speech left. Just morning gulls outside and quiet magnetic tape.",
+    "nextOrSilence": 244,
+    "durationSec": 4.81,
+    "finishFlag": "EPILOGUE_REFLECTED",
+    "audioLines": [
+      {
+        "lineIdx": 0,
+        "speaker": "Maren"
+      }
+    ]
+  },
+  {
+    "id": 244,
+    "act": "epilogue",
+    "speaker": "Radio",
+    "line": "Wait... why is my pocket dial still glowing 102.3 MHz inside the desk drawer?",
+    "nextOrSilence": -1,
+    "durationSec": 5.47,
+    "audioLines": [
+      {
+        "lineIdx": 0,
+        "speaker": "Radio",
+        "radioFilter": true
+      }
+    ]
   }
 ];
 
@@ -4284,4 +4772,101 @@ export function endingSummary(
   }
 
   return { title, fates, bonds };
+}
+
+export function buildEpilogueCards(
+  flags: Record<string, boolean>,
+  affinity: [number, number, number, number],
+  loopCount: number,
+): EpiloguePolaroidCard[] {
+  const has = (k: string): boolean => Boolean(flags[k]);
+  const [, theoAff, nadiaAff, irisAff] = affinity;
+
+  const tobyCard: EpiloguePolaroidCard = {
+    speaker: 'Toby',
+    name: 'Toby',
+    title: has('TOBY_TRUSTED')
+      ? 'New Brother, Real Friend'
+      : has('TOBY_FRICTION')
+        ? 'Guarded Peace'
+        : 'Steady Backup',
+    summary: has('ENDING_SACRIFICE_MAREN')
+      ? 'Still keeps Maren’s spare jacket folded by the ferry pier every Sunday.'
+      : has('TOBY_TRUSTED')
+        ? 'Helped unpack Callum’s shelf back home — finally feels like family.'
+        : 'Kept everyone moving across the island even when the silence stung.',
+    photo: 'assets/photos/photo_01.webp',
+    angleDeg: -4.5,
+  };
+
+  const theoCard: EpiloguePolaroidCard = {
+    speaker: 'Theo',
+    name: 'Theo',
+    title: has('THEO_RESCUED') ? 'Out of the 92.7 Loop' : 'Shaken Signal',
+    summary: theoAff >= 2
+      ? 'Dropped his broken watch in the harbor and asked Iris out on the ride home.'
+      : 'Still checks every hallway radio twice before going to sleep.',
+    photo: 'assets/photos/photo_05.webp',
+    angleDeg: 3.2,
+  };
+
+  const nadiaCard: EpiloguePolaroidCard = {
+    speaker: 'Nadia',
+    name: 'Nadia',
+    title: has('ENDING_BARGAIN_NADIA_LOST')
+      ? 'Erased in the Vault'
+      : nadiaAff >= 2
+        ? 'Past the Grief'
+        : 'Long Road Back',
+    summary: has('ENDING_BARGAIN_NADIA_LOST')
+      ? 'Only Maren still sees the missing face along the breakwater railing.'
+      : has('NADIA_DEFENDED')
+        ? 'Handed over Callum’s tide notebook and stayed to rebuild trust.'
+        : 'Made it off the rock safely, though winter memories still ache.',
+    photo: 'assets/photos/photo_04.webp',
+    angleDeg: -2.8,
+  };
+
+  const irisCard: EpiloguePolaroidCard = {
+    speaker: 'Iris',
+    name: 'Iris',
+    title: has('TAPE_SYNCED') ? 'Archive Witness' : 'Sharp Sketchbook',
+    summary: irisAff >= 2
+      ? 'Sketched Clara Vance’s brass rig from memory and kept Theo laughing.'
+      : 'Quietly locked away every coastal frequency chart before leaving port.',
+    photo: 'assets/photos/photo_02.webp',
+    angleDeg: 4.4,
+  };
+
+  const callumCard: EpiloguePolaroidCard = {
+    speaker: 'Callum',
+    name: 'Callum',
+    title: has('CALLUM_SAVED') ? 'Alive — Mainland Fellowship' : 'Echo by the Pier',
+    summary: has('CALLUM_SAVED')
+      ? 'Texted Maren from the inland lab Monday morning before the storm rolled in.'
+      : 'His ferry lantern still flickers faintly whenever fog wraps the point.',
+    photo: 'assets/photos/photo_06.webp',
+    angleDeg: -3.5,
+  };
+
+  const marenCard: EpiloguePolaroidCard = {
+    speaker: 'Maren',
+    name: 'Maren',
+    title: has('LOOP_WARNED_SELF') && loopCount > 0
+      ? 'Cycle Broken'
+      : has('ENDING_SACRIFICE_MAREN')
+        ? 'Vault Keeper'
+        : has('ENDING_RELEASE_ALL_SAVED')
+          ? 'Clear Frequency'
+          : 'The Survivor',
+    summary: has('ENDING_SACRIFICE_MAREN')
+      ? 'Sealed the bulkhead behind them so all of her friends could sail toward dawn.'
+      : has('ENDING_RELEASE_ALL_SAVED')
+        ? 'Set 41 lost Meridian sailors free on 102.3 MHz and caught the morning ferry.'
+        : 'Carried the weight of what happened below the museum onto the morning dock.',
+    photo: 'assets/photos/photo_07.webp',
+    angleDeg: 2.1,
+  };
+
+  return [tobyCard, theoCard, nadiaCard, irisCard, callumCard, marenCard];
 }

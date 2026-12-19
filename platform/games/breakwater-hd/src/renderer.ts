@@ -472,6 +472,14 @@ function hotspotLabel(h: WorldHotspot): string {
       return h.kind.label || 'PHOTO';
     case 'inspect':
       return h.kind.label || 'INSPECT';
+    case 'bonfire':
+      return h.kind.label || 'BONFIRE';
+    case 'rock_skip':
+      return h.kind.label || 'SKIP ROCK';
+    case 'tape_reel':
+      return h.kind.label || 'TAPE DECK';
+    case 'climb':
+      return h.kind.label || 'CLIMB';
     case 'ambient':
       return '';
   }

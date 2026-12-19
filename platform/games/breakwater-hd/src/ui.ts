@@ -5,6 +5,7 @@ import {
   FIELD_LOGS,
   OBJECTIVES,
   PHOTOS,
+  buildEpilogueCards,
   endingSummary,
   findNode,
 } from './data/story.js';
@@ -506,8 +507,10 @@ function drawMixedCaseSubtitles(
     const pillX = (STAGE_W - totalW) / 2;
     const pillY = baseY + idx * (rowH + 6);
 
-    ctx.fillStyle = 'rgba(11, 13, 17, 0.88)';
-    ctx.fillRect(pillX, pillY, totalW, rowH);
+    ctx.fillStyle = 'rgba(8, 10, 14, 0.72)';
+    ctx.beginPath();
+    ctx.roundRect(pillX, pillY, totalW, rowH, 10);
+    ctx.fill();
 
     // Whisper-thin 2px countdown hairline along top edge of subtitle pill (zero tail collisions)
     if (idx === 0 && choiceProgress !== null) {
@@ -670,12 +673,22 @@ function drawPocketRadioOverlay(
   ctx.stroke();
 
   // Whisper-thin glowing anomaly lock prompt cleanly ABOVE the arc apex so inner halo stays clear
+  const inStage2Crack =
+    state.location === 'sea_caves' &&
+    !state.flags[FLAGS.RIFT_OPENED] &&
+    Math.abs(state.radioFreqTenths - 942) <= 2;
   if (matched) {
     ctx.font = '700 24px "Amatic SC", sans-serif';
     ctx.fillStyle = '#FF5A36';
     ctx.shadowColor = 'rgba(255, 90, 54, 0.75)';
     ctx.shadowBlur = 10;
     ctx.fillText(`${(state.radioFreqTenths / 10).toFixed(1)} MHZ — ${matched.title} (LOCK)`, arcCx, apexY - 44);
+  } else if (inStage2Crack) {
+    ctx.font = '700 23px "Amatic SC", sans-serif';
+    ctx.fillStyle = '#E02E24';
+    ctx.shadowColor = 'rgba(224, 46, 36, 0.85)';
+    ctx.shadowBlur = 12;
+    ctx.fillText('94.2 MHZ — CRIMSON FRACTURE (SWEEP TO 96.4)', arcCx, apexY - 44);
   } else if (proximity > 0.25) {
     ctx.font = '600 13px "Inter", sans-serif';
     ctx.fillStyle = 'rgba(232, 217, 120, 0.88)';
@@ -1564,55 +1577,413 @@ export function drawQuitConfirmModal(
   ctx.restore();
 }
 
+/**
+ * Interactive Dual-Reel Analog Magnetic Tape Scrubber (`mode: 'tape_reel'`).
+ * Scrubs 1947 Clara Vance carrier tape toward target phase `0.62 ± 0.035` while matching two CRT waves.
+ */
+export function drawTapeSyncPuzzle(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  hits: UiHitRect[],
+  onScrub: (phase: number) => void,
+  onSolve: () => void,
+  onClose: () => void,
+): void {
+  const target = 0.62;
+  const dist = Math.abs(state.tapePhase - target);
+  const aligned = dist <= 0.035;
+  const waveColor = aligned ? '#38F2C8' : dist < 0.09 ? '#F5D87B' : '#FF5A36';
+
+  ctx.save();
+  ctx.fillStyle = 'rgba(6, 10, 14, 0.76)';
+  ctx.fillRect(0, LETTERBOX_H, STAGE_W, STAGE_H - LETTERBOX_H * 2);
+
+  // Brushed gunmetal steel tape deck bezel
+  const bx = 220;
+  const by = 92;
+  const bw = STAGE_W - 440;
+  const bh = 532;
+  const grad = ctx.createLinearGradient(bx, by, bx, by + bh);
+  grad.addColorStop(0, 'rgba(24, 34, 42, 0.96)');
+  grad.addColorStop(1, 'rgba(12, 18, 24, 0.98)');
+  ctx.fillStyle = grad;
+  ctx.strokeStyle = aligned ? '#38F2C8' : '#3EC6D8';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(bx, by, bw, bh, 14);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#3EC6D8';
+  ctx.font = '700 36px "Amatic SC", sans-serif';
+  ctx.fillText('CLARA VANCE 1947 // MAGNETIC TAPE HARMONIC SYNC', STAGE_W / 2, by + 34);
+
+  // Dual counter-rotating 10" aluminum tape reels
+  const reelY = by + 178;
+  const leftX = STAGE_W / 2 - 210;
+  const rightX = STAGE_W / 2 + 210;
+  const reelR = 88;
+  const baseAngle = state.tapePhase * Math.PI * 10;
+
+  // Threaded magnetic ribbon path across guides
+  ctx.strokeStyle = 'rgba(38, 28, 24, 0.95)';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(leftX - reelR + 12, reelY + 12);
+  ctx.lineTo(leftX - 36, reelY + 104);
+  ctx.lineTo(rightX + 36, reelY + 104);
+  ctx.lineTo(rightX + reelR - 12, reelY + 12);
+  ctx.stroke();
+
+  [leftX, rightX].forEach((rx, idx) => {
+    const rAngle = idx === 0 ? baseAngle : -baseAngle * 0.92;
+    const spoolFill = idx === 0 ? 0.42 + (1 - state.tapePhase) * 0.36 : 0.42 + state.tapePhase * 0.36;
+    ctx.save();
+    ctx.translate(rx, reelY);
+    ctx.fillStyle = '#181E24';
+    ctx.beginPath();
+    ctx.arc(0, 0, reelR * spoolFill, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.rotate(rAngle);
+    ctx.strokeStyle = '#C8D2D4';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(0, 0, reelR, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(180, 194, 198, 0.16)';
+    ctx.fill();
+
+    for (let s = 0; s < 3; s++) {
+      const a = (s * Math.PI * 2) / 3;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * 18, Math.sin(a) * 18);
+      ctx.lineTo(Math.cos(a) * (reelR - 6), Math.sin(a) * (reelR - 6));
+      ctx.strokeStyle = '#D8E0E0';
+      ctx.lineWidth = 7;
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#2A333A';
+    ctx.beginPath();
+    ctx.arc(0, 0, 18, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#3EC6D8';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+  });
+
+  // Central CRT oscillograph window (`target 0.62` vs player scrubbed phase)
+  const crtX = STAGE_W / 2 - 140;
+  const crtY = by + 296;
+  const crtW = 280;
+  const crtH = 88;
+  ctx.fillStyle = '#061113';
+  ctx.strokeStyle = waveColor;
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.roundRect(crtX, crtY, crtW, crtH, 8);
+  ctx.fill();
+  ctx.stroke();
+
+  // Reference carrier wave (amber dashed)
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(crtX + 4, crtY + 4, crtW - 8, crtH - 8);
+  ctx.clip();
+  ctx.strokeStyle = 'rgba(245, 216, 123, 0.62)';
+  ctx.setLineDash([5, 4]);
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  for (let i = 0; i <= 56; i++) {
+    const px = crtX + 8 + (i / 56) * (crtW - 16);
+    const py = crtY + crtH / 2 + Math.sin(i * 0.28 + target * Math.PI * 6 + state.timeSec * 3.5) * 24;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Player phase wave
+  ctx.strokeStyle = waveColor;
+  ctx.shadowColor = waveColor;
+  ctx.shadowBlur = aligned ? 12 : 5;
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  for (let i = 0; i <= 56; i++) {
+    const px = crtX + 8 + (i / 56) * (crtW - 16);
+    const py =
+      crtY + crtH / 2 + Math.sin(i * 0.28 + state.tapePhase * Math.PI * 6 + state.timeSec * 3.5) * 24;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+  ctx.restore();
+
+  // Horizontal phase scrubber rail (0.00 -> 1.00)
+  const railX = STAGE_W / 2 - 240;
+  const railY = by + 422;
+  const railW = 480;
+  ctx.fillStyle = '#0D171C';
+  ctx.beginPath();
+  ctx.roundRect(railX, railY - 6, railW, 12, 6);
+  ctx.fill();
+
+  // Target alignment sweet-spot tick (`0.62`)
+  const sweetX = railX + target * railW;
+  ctx.fillStyle = 'rgba(56, 242, 200, 0.36)';
+  ctx.fillRect(sweetX - 16, railY - 10, 32, 20);
+
+  // Scrubber knob
+  const knobX = railX + Math.max(0, Math.min(1, state.tapePhase)) * railW;
+  ctx.fillStyle = waveColor;
+  ctx.beginPath();
+  ctx.arc(knobX, railY, 12, 0, Math.PI * 2);
+  ctx.fill();
+
+  const segs = 24;
+  for (let i = 0; i < segs; i++) {
+    const sw = railW / segs;
+    const p = (i + 0.5) / segs;
+    hits.push({
+      id: `tape_rail_${i}`,
+      x: railX + i * sw,
+      y: railY - 22,
+      w: sw,
+      h: 44,
+      action: () => onScrub(p),
+    });
+  }
+
+  ctx.fillStyle = '#DCE2E0';
+  ctx.font = '600 18px "Inter", sans-serif';
+  ctx.fillText(
+    aligned
+      ? `HARMONIC LOCKED (${state.tapePhase.toFixed(2)}) — HOLD OR PRESS ENTER`
+      : `SCRUB [A / D] OR DRAG RAIL — PHASE ${state.tapePhase.toFixed(2)} (TARGET 0.62)`,
+    STAGE_W / 2,
+    by + 458,
+  );
+
+  // Bottom buttons: LOCK (when aligned) and BACK
+  if (aligned) {
+    drawDryBrushSwath(ctx, STAGE_W / 2, by + 498, 220, 44, state.timeSec);
+    ctx.fillStyle = '#1E2A1A';
+    ctx.font = '700 32px "Amatic SC", sans-serif';
+    ctx.fillText('SYNC HARMONIC', STAGE_W / 2, by + 500);
+    hits.push({
+      id: 'tape_solve',
+      x: STAGE_W / 2 - 110,
+      y: by + 474,
+      w: 220,
+      h: 48,
+      action: onSolve,
+    });
+  }
+
+  drawBackDryBrush(ctx, hits, bx + bw - 92, by + 498, onClose, state.timeSec, false);
+
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, STAGE_W, LETTERBOX_H);
+  ctx.fillRect(0, STAGE_H - LETTERBOX_H, STAGE_W, LETTERBOX_H);
+  ctx.restore();
+}
+
 export function drawEpilogueScreen(
   ctx: CanvasRenderingContext2D,
   assets: UiAssetStore,
   state: GameState,
   hits: UiHitRect[],
-  onContinue: () => void,
+  callbacks: {
+    onSelectCard: (idx: number) => void;
+    onPickReflection: (idx: 0 | 1 | 2) => void;
+    onContinue: () => void;
+  },
 ): void {
   const sum = endingSummary(state.flags, state.affinity, state.loopCount);
+  const cards = buildEpilogueCards(state.flags, state.affinity, state.loopCount);
+  const selectedIdx = Math.max(0, Math.min(cards.length - 1, state.epilogueCardIdx));
+  const activeCard = cards[selectedIdx];
+
   ctx.save();
-  ctx.fillStyle = '#091014';
+  // Warm sunlit morning wooden oak desk surface
+  const deskGrad = ctx.createLinearGradient(0, LETTERBOX_H, STAGE_W, STAGE_H - LETTERBOX_H);
+  deskGrad.addColorStop(0, '#8A5D36');
+  deskGrad.addColorStop(0.5, '#684124');
+  deskGrad.addColorStop(1, '#3D2413');
+  ctx.fillStyle = deskGrad;
   ctx.fillRect(0, 0, STAGE_W, STAGE_H);
 
-  // Large painted Polaroid (`photo_07.webp` Dawn Ferry) left
-  const px = 96;
-  const py = 110;
-  const pw = 368;
-  const ph = 438;
-  ctx.save();
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
-  ctx.shadowBlur = 14;
-  ctx.shadowOffsetY = 6;
-  ctx.fillStyle = '#ECECE7';
-  ctx.fillRect(px, py, pw, ph);
-  ctx.restore();
-  const img = assets.photos[6];
-  if (img && img.complete && img.naturalWidth > 0) {
-    ctx.drawImage(img, px + 22, py + 22, pw - 44, pw - 44);
+  // Subtle horizontal oak planks & wood grain lines
+  ctx.strokeStyle = 'rgba(28, 14, 6, 0.28)';
+  ctx.lineWidth = 2;
+  for (let py = LETTERBOX_H + 84; py < STAGE_H - LETTERBOX_H; py += 116) {
+    ctx.beginPath();
+    ctx.moveTo(0, py);
+    ctx.lineTo(STAGE_W, py);
+    ctx.stroke();
   }
-  ctx.fillStyle = '#142125';
-  ctx.font = '700 30px "Caveat", cursive';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  drawWrappedCenteredCanvasText(ctx, sum.title, px + pw / 2, py + pw + 8, pw - 36, 30);
 
-  // Right narrative summary
+  // Morning sunlight trapezoid casting warm gold beam across the Polaroid spread
+  const sunBeam = ctx.createRadialGradient(280, 140, 40, 480, 320, 760);
+  sunBeam.addColorStop(0, 'rgba(255, 224, 152, 0.36)');
+  sunBeam.addColorStop(0.55, 'rgba(248, 184, 96, 0.16)');
+  sunBeam.addColorStop(1, 'rgba(20, 12, 6, 0.42)');
+  ctx.fillStyle = sunBeam;
+  ctx.fillRect(0, 0, STAGE_W, STAGE_H);
+
+  // Spread 6 painted Polaroids organically across the left wooden desk (2 rows x 3 cols)
+  const slots = [
+    { cx: 170, cy: 205 },
+    { cx: 356, cy: 198 },
+    { cx: 542, cy: 212 },
+    { cx: 184, cy: 468 },
+    { cx: 372, cy: 478 },
+    { cx: 556, cy: 462 },
+  ];
+  const cw = 166;
+  const ch = 202;
+
+  // Draw non-selected Polaroids first, selected Polaroid on top so it pops cleanly
+  const order = cards.map((_, i) => i).sort((a, b) => (a === selectedIdx ? 1 : b === selectedIdx ? -1 : a - b));
+  for (const idx of order) {
+    const card = cards[idx];
+    const slot = slots[idx];
+    const isSel = idx === selectedIdx;
+    const matchPhoto = card.photo.match(/photo_0?(\d+)/);
+    const photoIdx = matchPhoto ? Number(matchPhoto[1]) - 1 : 6;
+    const img = assets.photos[photoIdx];
+
+    ctx.save();
+    ctx.translate(slot.cx, slot.cy);
+    ctx.rotate((card.angleDeg * Math.PI) / 180);
+    if (isSel) ctx.scale(1.09, 1.09);
+
+    ctx.shadowColor = isSel ? 'rgba(255, 220, 130, 0.42)' : 'rgba(18, 8, 2, 0.56)';
+    ctx.shadowBlur = isSel ? 22 : 12;
+    ctx.shadowOffsetY = 7;
+    ctx.fillStyle = '#F2EFE6';
+    ctx.fillRect(-cw / 2, -ch / 2, cw, ch);
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(slot.cx, slot.cy);
+    ctx.rotate((card.angleDeg * Math.PI) / 180);
+    if (isSel) ctx.scale(1.09, 1.09);
+    if (isSel) {
+      ctx.strokeStyle = '#FFD78E';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(-cw / 2, -ch / 2, cw, ch);
+    }
+    if (img && img.complete && img.naturalWidth > 0) {
+      ctx.drawImage(img, -cw / 2 + 12, -ch / 2 + 12, cw - 24, cw - 24);
+    }
+    ctx.fillStyle = '#1D2528';
+    ctx.font = '700 22px "Caveat", cursive';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(card.name, 0, ch / 2 - 22);
+    ctx.restore();
+
+    hits.push({
+      id: `epilogue_card_${idx}`,
+      x: slot.cx - cw / 2,
+      y: slot.cy - ch / 2,
+      w: cw,
+      h: ch,
+      action: () => callbacks.onSelectCard(idx),
+    });
+  }
+
+  // Right morning desk dossier & selected Polaroid fate card
+  ctx.fillStyle = 'rgba(20, 14, 10, 0.62)';
+  ctx.beginPath();
+  ctx.roundRect(666, 62, 566, 260, 12);
+  ctx.fill();
+
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
-  ctx.fillStyle = '#3EC6D8';
-  ctx.font = '700 42px "Amatic SC", sans-serif';
-  ctx.fillText('EPILOGUE // SIGNAL AT BREAKWATER POINT', 520, 128);
+  ctx.fillStyle = '#FFD78E';
+  ctx.font = '700 34px "Amatic SC", sans-serif';
+  ctx.fillText(`EPILOGUE // ${sum.title.toUpperCase()}`, 690, 78);
 
-  ctx.fillStyle = '#FFFFFF';
-  ctx.font = '400 26px "Inter", sans-serif';
-  drawWrappedCanvasText(ctx, sum.fates, 520, 206, 660, 38);
-
-  ctx.fillStyle = '#60B05B';
+  ctx.fillStyle = SPEAKER_COLORS[activeCard.speaker] || '#FFFFFF';
   ctx.font = '600 22px "Inter", sans-serif';
-  drawWrappedCanvasText(ctx, sum.bonds, 520, 396, 660, 34);
+  ctx.fillText(`${activeCard.name} — ${activeCard.title}`, 690, 126);
 
+  ctx.fillStyle = '#F6F2EA';
+  ctx.font = '400 20px "Inter", sans-serif';
+  drawWrappedCanvasText(ctx, activeCard.summary, 690, 162, 518, 28);
+
+  ctx.fillStyle = '#C9D8B6';
+  ctx.font = '400 16px "Inter", sans-serif';
+  drawWrappedCanvasText(ctx, sum.bonds, 690, 246, 518, 22);
+
+  // Interactive 3-choice Maren final reflection over the right Polaroid spread (well above 840, 588)
+  const reflections: Array<{ label: string; line: string; col: string }> = [
+    {
+      label: 'IT TOOK TOO MUCH.',
+      line: 'Salt never really washes out of old wool coats. Some doors on that rock should stay bolted.',
+      col: '#4E6235',
+    },
+    {
+      label: 'WE STILL HAVE QUESTIONS.',
+      line: 'Forty-one sailors, three carrier bands, and a brother either home or missed. Keep watching.',
+      col: '#3D3E52',
+    },
+    {
+      label: 'WE SURVIVED TOGETHER.',
+      line: 'Whatever waited under the ferry beacon, none of us walked back onto shore alone.',
+      col: '#5F4934',
+    },
+  ];
+  const refChoice = state.epilogueReflectionChoice;
+  if (refChoice >= 0 && reflections[refChoice]) {
+    ctx.fillStyle = 'rgba(8, 10, 14, 0.72)';
+    ctx.beginPath();
+    ctx.roundRect(666, 344, 566, 174, 12);
+    ctx.fill();
+    ctx.fillStyle = '#3EC6D8';
+    ctx.font = '600 19px "Inter", sans-serif';
+    ctx.fillText('MAREN REFLECTION:', 690, 362);
+    ctx.fillStyle = '#F4F1E8';
+    ctx.font = '400 20px "Inter", sans-serif';
+    drawWrappedCanvasText(ctx, reflections[refChoice].line, 690, 398, 518, 28);
+  } else {
+    reflections.forEach((opt, i) => {
+      const idx = i as 0 | 1 | 2;
+      const bx = 678;
+      const by = 344 + idx * 62;
+      const bw = 542;
+      const bh = 52;
+      ctx.fillStyle = opt.col;
+      ctx.strokeStyle = 'rgba(246, 242, 234, 0.78)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, bw, bh, 22);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '700 32px "Amatic SC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(opt.label, bx + bw / 2, by + bh / 2 + 1);
+
+      hits.push({
+        id: `epilogue_reflect_${idx}`,
+        x: bx,
+        y: by,
+        w: bw,
+        h: bh,
+        action: () => callbacks.onPickReflection(idx),
+      });
+    });
+  }
+
+  // Exact CONTINUE button at (840, 588) preserved for campaign continuation & QA
   drawDryBrushSwath(ctx, 840, 588, 280, 56, state.timeSec);
   ctx.fillStyle = '#242E1C';
   ctx.font = '700 40px "Amatic SC", sans-serif';
@@ -1626,7 +1997,7 @@ export function drawEpilogueScreen(
     y: 556,
     w: 280,
     h: 64,
-    action: onContinue,
+    action: callbacks.onContinue,
   });
 
   ctx.fillStyle = '#000';
@@ -1692,12 +2063,12 @@ export function drawLoopTwistScreen(
 /** Bottom-left `SAVING...` rotating crescent arc (`crop_13_saving_badge.png`). */
 export function drawSavingBadge(ctx: CanvasRenderingContext2D, timeSec: number): void {
   ctx.save();
-  ctx.fillStyle = '#040506';
-  ctx.fillRect(0, STAGE_H - LETTERBOX_H - 64, 248, 64);
+  ctx.fillStyle = 'rgba(4, 5, 6, 0.80)';
+  ctx.fillRect(0, STAGE_H - LETTERBOX_H - 52, 168, 52);
 
-  const cx = 42;
-  const cy = STAGE_H - LETTERBOX_H - 32;
-  const r = 17;
+  const cx = 32;
+  const cy = STAGE_H - LETTERBOX_H - 26;
+  const r = 14;
   const headAngle = timeSec * 4.8;
 
   for (let i = 0; i < 16; i++) {
@@ -1705,7 +2076,7 @@ export function drawSavingBadge(ctx: CanvasRenderingContext2D, timeSec: number):
     const a1 = a0 - 0.26;
     const alpha = Math.max(0.05, 1 - i / 16);
     ctx.strokeStyle = `rgba(232, 232, 228, ${alpha.toFixed(3)})`;
-    ctx.lineWidth = Math.max(1.5, 4.5 * (1 - i / 18));
+    ctx.lineWidth = Math.max(1.5, 4.0 * (1 - i / 18));
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.arc(cx, cy, r, a1, a0);
@@ -1713,10 +2084,10 @@ export function drawSavingBadge(ctx: CanvasRenderingContext2D, timeSec: number):
   }
 
   ctx.fillStyle = '#E8E8E4';
-  ctx.font = '700 32px "Amatic SC", sans-serif';
+  ctx.font = '700 28px "Amatic SC", sans-serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText('SAVING...', 76, cy + 2);
+  ctx.fillText('SAVING...', 58, cy + 2);
   ctx.restore();
 }
 
@@ -1773,31 +2144,5 @@ function drawWrappedCanvasText(
   }
   if (line) {
     ctx.fillText(line, x, cy);
-  }
-}
-
-function drawWrappedCenteredCanvasText(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  cx: number,
-  y: number,
-  maxWidth: number,
-  lineHeight: number,
-): void {
-  const words = text.split(/\s+/);
-  let line = '';
-  let cy = y;
-  for (const w of words) {
-    const test = line ? `${line} ${w}` : w;
-    if (ctx.measureText(test).width > maxWidth && line) {
-      ctx.fillText(line, cx, cy);
-      line = w;
-      cy += lineHeight;
-    } else {
-      line = test;
-    }
-  }
-  if (line) {
-    ctx.fillText(line, cx, cy);
   }
 }

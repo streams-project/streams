@@ -40,6 +40,7 @@ import {
   drawQuitConfirmModal,
   drawSavingBadge,
   drawSupportModal,
+  drawTapeSyncPuzzle,
   drawTitleScreen,
   findMatchingAnomaly,
 } from './ui.js';
@@ -78,6 +79,7 @@ export class BreakwaterGame {
   private hoverUiId: string | null = null;
   private hoverHotspotId: string | null = null;
   private prevWalkStep = 0;
+  private tapeWarbleCooldown = 0;
   private savedCampaign: SavedCampaignSnapshot | null = null;
 
   constructor(ctx: CanvasRenderingContext2D) {
@@ -154,6 +156,21 @@ export class BreakwaterGame {
         voVol: 100,
       },
       speakingSpeaker: null,
+      riftStage: 0,
+      riftHoldSec: 0,
+      flashbackActive: false,
+      possessionActive: false,
+      tapePhase: 0.18,
+      timeLoopCount: 0,
+      loopCooldownSec: 0,
+      flashbackMix: 0,
+      tapePhaseHoldSec: 0,
+      sittingAtBonfire: false,
+      skipRockState: null,
+      doorSwing: null,
+      climbProgress: 0,
+      epilogueCardIdx: 5,
+      epilogueReflectionChoice: -1,
     };
   }
 
@@ -214,6 +231,16 @@ export class BreakwaterGame {
       this.state.speakingSpeaker = null;
       return;
     }
+    if (n.act === 'flashback' && !this.state.flashbackActive) {
+      this.audio.playVhsRewind();
+    }
+    this.state.flashbackActive = n.act === 'flashback';
+    if (n.id === 40 || n.id === 41 || n.id === 237) {
+      this.state.possessionActive = true;
+    }
+    if (n.id === 14 || n.id === 15) {
+      this.state.riftStage = 3;
+    }
     this.state.activeNode = n.id;
     this.state.nodeElapsed = 0;
     this.state.nodeDuration = Math.max(1.2, n.durationSec);
@@ -244,6 +271,64 @@ export class BreakwaterGame {
     if (this.state.fadeAlpha > 0) {
       this.state.fadeAlpha = Math.max(0, this.state.fadeAlpha - dt * 2.4);
     }
+    if (this.state.loopCooldownSec > 0) {
+      this.state.loopCooldownSec = Math.max(0, this.state.loopCooldownSec - dt);
+    }
+    if (this.tapeWarbleCooldown > 0) {
+      this.tapeWarbleCooldown = Math.max(0, this.tapeWarbleCooldown - dt);
+    }
+    if (this.state.climbProgress > 0) {
+      this.state.climbProgress = Math.max(0, this.state.climbProgress - dt * 2.2);
+    }
+
+    const wantFlashback =
+      this.state.flashbackActive || this.state.act === 'flashback' ? 1 : 0;
+    this.state.flashbackMix += (wantFlashback - this.state.flashbackMix) * Math.min(1, dt * 2.4);
+
+    if (this.state.skipRockState?.active) {
+      const sr = this.state.skipRockState;
+      sr.t += dt * 1.45;
+      const b = Math.min(4, Math.floor(sr.t * 4));
+      if (b > sr.bounces) {
+        sr.bounces = b;
+        this.audio.playRockPlink(b - 1);
+      }
+      if (sr.t >= 1) {
+        this.state.skipRockState = null;
+      }
+    }
+
+    if (this.state.doorSwing) {
+      this.state.doorSwing.t += dt / 0.4;
+      if (this.state.doorSwing.t >= 1) {
+        const { target, spawnX } = this.state.doorSwing;
+        this.state.doorSwing = null;
+        this.warpTo(target, spawnX);
+        this.saveState();
+      }
+    }
+
+    if (
+      this.state.mode === 'playing' &&
+      this.state.location === 'sea_caves' &&
+      !this.state.flags[FLAGS.RIFT_OPENED]
+    ) {
+      if (this.state.riftStage === 0) {
+        this.state.riftStage = 1;
+      }
+      if (
+        this.state.radioOpen &&
+        Math.abs(this.state.radioFreqTenths - 942) <= 3 &&
+        this.state.riftStage < 2
+      ) {
+        this.state.riftStage = 2;
+        this.state.glitchTimer = 0.55;
+        this.audio.playSfx('rift_tear');
+        if (this.state.activeNode < 0) {
+          this.startNode(220);
+        }
+      }
+    }
 
     if (input) {
       this.updateHover(input);
@@ -256,9 +341,20 @@ export class BreakwaterGame {
       this.stepAmbientSimulation(dt);
     }
 
-    // Smooth camera crane & pan regardless of input
+    // Smooth camera crane, pan, and cinematic emotional/rift telephoto zoom (1.00..1.16)
     const targetCrane = this.state.mode === 'title' || this.state.mode === 'main_menu' ? 120 : 0;
     this.state.camCraneY += (targetCrane - this.state.camCraneY) * Math.min(1, dt * 4.5);
+
+    const isClimaxBeat =
+      (this.state.location === 'sea_caves' &&
+        (this.state.riftStage === 2 || this.state.riftStage === 3)) ||
+      this.state.flashbackActive ||
+      this.state.act === 'flashback' ||
+      this.state.possessionActive ||
+      (this.state.location === 'keepers_vault' && this.state.activeNode >= 0);
+    const targetZoom =
+      this.state.mode === 'playing' ? (isClimaxBeat ? 1.15 : this.state.activeNode >= 0 ? 1.06 : 1) : 1;
+    this.state.camZoom += (targetZoom - this.state.camZoom) * Math.min(1, dt * 2.8);
 
     const loc = WORLD_LOCATIONS[this.state.location];
     const desiredCamX = Math.max(0, Math.min(loc.worldWidth - STAGE_W, this.state.playerX - STAGE_W * 0.5));
@@ -269,6 +365,8 @@ export class BreakwaterGame {
       this.state.location,
       this.state.radioFreqTenths,
       this.state.loopCount,
+      this.state.act,
+      this.state.mode,
     );
 
     this.render();
@@ -436,6 +534,35 @@ export class BreakwaterGame {
       case 'playing':
         this.stepPlaying(dt, input);
         break;
+      case 'tape_reel':
+        if (input.justBack) {
+          this.audio.playSfx('ui_back');
+          s.mode = 'playing';
+        } else {
+          if (input.left || input.walkLeft) {
+            this.scrubTapePhase(s.tapePhase - dt * 0.3);
+          } else if (input.right || input.walkRight) {
+            this.scrubTapePhase(s.tapePhase + dt * 0.3);
+          } else if (
+            input.mouseDown &&
+            input.mouseX >= 400 &&
+            input.mouseX <= 880 &&
+            input.mouseY >= 490 &&
+            input.mouseY <= 540
+          ) {
+            this.scrubTapePhase((input.mouseX - 400) / 480);
+          }
+          const aligned = Math.abs(s.tapePhase - 0.62) <= 0.035;
+          if (aligned) {
+            s.tapePhaseHoldSec += dt;
+            if (s.tapePhaseHoldSec >= 0.55 || input.justOk) {
+              this.completeTapeSync();
+            }
+          } else {
+            s.tapePhaseHoldSec = 0;
+          }
+        }
+        break;
       case 'pause_map':
         if (input.justBack) {
           if (s.mapZoomed) {
@@ -484,7 +611,15 @@ export class BreakwaterGame {
         }
         break;
       case 'epilogue':
-        if (input.justOk || input.justBack) {
+        if (input.justLeft) {
+          s.epilogueCardIdx = (s.epilogueCardIdx + 5) % 6;
+          this.audio.playSfx('ui_move');
+        } else if (input.justRight) {
+          s.epilogueCardIdx = (s.epilogueCardIdx + 1) % 6;
+          this.audio.playSfx('ui_move');
+        } else if (input.choiceKey >= 0) {
+          this.pickEpilogueReflection(input.choiceKey as 0 | 1 | 2);
+        } else if (input.justOk || input.justBack) {
           this.audio.playSfx('ui_select');
           s.mode = 'loop_twist';
         }
@@ -547,6 +682,11 @@ export class BreakwaterGame {
       s.radioOpen = !s.radioOpen;
       this.audio.recordRadioToggle(s.radioOpen, s.radioFreqTenths);
       this.audio.playSfx(s.radioOpen ? 'ui_select' : 'ui_back');
+      return;
+    }
+
+    // Pause movement while 0.40s illuminated doorway swings open
+    if (s.doorSwing) {
       return;
     }
 
@@ -684,6 +824,7 @@ export class BreakwaterGame {
     }
 
     if (moveDir !== 0) {
+      s.sittingAtBonfire = false;
       const speed = 235;
       const nx = Math.max(
         loc.walkBounds.minX,
@@ -719,6 +860,25 @@ export class BreakwaterGame {
           s.flags[h.kind.flagOnce] = true;
           this.startNode(h.kind.nodeId);
           break;
+        }
+      }
+    }
+
+    // Playable Spatial VHS Time-Loop Trap (`relay_viaduct` etc.): whip-rewinds until counter-frequency held live
+    if (loc.timeLoopTrap && !s.flags[loc.timeLoopTrap.clearedFlag] && s.loopCooldownSec <= 0) {
+      const trap = loc.timeLoopTrap;
+      if (s.playerX >= trap.triggerX) {
+        if (s.radioOpen && Math.abs(s.radioFreqTenths - trap.counterFreqTenths) <= 3) {
+          s.flags[trap.clearedFlag] = true;
+          s.glitchTimer = 0.6;
+          s.radioOpen = false;
+          this.audio.recordRadioToggle(false, s.radioFreqTenths);
+          this.audio.playSfx('radio_lock');
+          this.startNode(226);
+          this.saveState();
+        } else {
+          this.triggerTimeLoop();
+          return;
         }
       }
     }
@@ -843,6 +1003,15 @@ export class BreakwaterGame {
         s.objectivesActive.DESCEND_VAULT = true;
       }
     }
+    if (s.flags[FLAGS.RIFT_OPENED] && s.riftStage === 3) {
+      s.riftStage = 4;
+    }
+    if (s.flags[FLAGS.NADIA_RESOLVED]) {
+      s.possessionActive = false;
+    }
+    if (s.flags.FLASHBACK_DONE) {
+      s.flashbackActive = false;
+    }
     if (n.finishWarp) {
       this.warpTo(n.finishWarp.location, n.finishWarp.spawnX);
     }
@@ -853,6 +1022,8 @@ export class BreakwaterGame {
           ? 2
           : 1;
       s.mode = 'epilogue';
+      s.epilogueCardIdx = 5;
+      s.epilogueReflectionChoice = -1;
       s.activeNode = -1;
       s.speakingSpeaker = null;
       this.audio.stopDialogue();
@@ -865,6 +1036,8 @@ export class BreakwaterGame {
     const loc = WORLD_LOCATIONS[locId];
     if (s.location !== locId) {
       s.fadeAlpha = 0.72;
+      s.possessionActive = false;
+      s.sittingAtBonfire = false;
     }
     s.location = locId;
     s.playerX = Math.max(loc.walkBounds.minX, Math.min(loc.walkBounds.maxX, spawnX));
@@ -912,12 +1085,66 @@ export class BreakwaterGame {
 
   private interactHotspot(h: WorldHotspot): void {
     const s = this.state;
+    const loc = WORLD_LOCATIONS[s.location];
     switch (h.kind.type) {
       case 'door':
+        this.audio.playSfx('ui_select');
+        s.doorSwing = { target: h.kind.target, spawnX: h.kind.spawnX, x: h.x, t: 0 };
+        s.walkTargetX = null;
+        break;
       case 'path':
         this.audio.playSfx('ui_select');
         this.warpTo(h.kind.target, h.kind.spawnX);
         this.saveState();
+        break;
+      case 'bonfire':
+        this.audio.playSfx('ui_select');
+        s.sittingAtBonfire = !s.sittingAtBonfire;
+        s.walkTargetX = null;
+        if (!s.flags[FLAGS.BONFIRE_LIT]) {
+          s.flags[FLAGS.BONFIRE_LIT] = true;
+          this.startNode(232);
+        } else if (s.sittingAtBonfire) {
+          this.startNode(233);
+        }
+        this.saveState();
+        break;
+      case 'rock_skip': {
+        const first = !s.flags[FLAGS.ROCK_SKIPPED];
+        s.flags[FLAGS.ROCK_SKIPPED] = true;
+        s.sittingAtBonfire = false;
+        s.skipRockState = {
+          active: true,
+          t: 0,
+          startX: h.x + 12,
+          startY: sampleWalkY(loc, h.x) - 18,
+          bounces: 0,
+        };
+        this.audio.playRockPlink(0);
+        this.startNode(first ? 234 : 235);
+        this.saveState();
+        break;
+      }
+      case 'tape_reel':
+        this.audio.playSfx('ui_select');
+        s.mode = 'tape_reel';
+        s.tapePhase = s.flags[FLAGS.TAPE_SYNCED] ? 0.62 : 0.18;
+        s.tapePhaseHoldSec = 0;
+        if (s.activeNode < 0 && typeof h.kind.nodeId === 'number') {
+          this.startNode(h.kind.nodeId);
+        }
+        break;
+      case 'climb':
+        this.audio.playSfx('ui_select');
+        s.sittingAtBonfire = false;
+        s.playerFacing = h.kind.destX >= s.playerX ? 1 : -1;
+        s.playerX = Math.max(loc.walkBounds.minX, Math.min(loc.walkBounds.maxX, h.kind.destX));
+        s.climbProgress = 1;
+        this.audio.playFootstep(s.location);
+        if (!s.flags.CLIMB_TRAVERSAL_SEEN) {
+          s.flags.CLIMB_TRAVERSAL_SEEN = true;
+          this.startNode(236);
+        }
         break;
       case 'jump':
         this.audio.playSfx('ui_select');
@@ -995,13 +1222,162 @@ export class BreakwaterGame {
 
     if (match.unlockNode >= 0) {
       if (match.id === 1) {
+        s.riftStage = 3;
         this.audio.playSfx('rift_tear');
+      }
+      if (s.location === 'breakwater_bunker' && match.freqTenths === 989) {
+        s.possessionActive = false;
       }
       this.startNode(match.unlockNode);
     } else {
       this.showToast(`ANOMALY TUNED: ${match.title}`);
     }
     this.saveState();
+  }
+
+  private scrubTapePhase(nextPhase: number): void {
+    const s = this.state;
+    const prev = s.tapePhase;
+    s.tapePhase = Math.max(0, Math.min(1, nextPhase));
+    const speed = Math.max(0.4, Math.abs(s.tapePhase - prev) * 40);
+    const match = Math.max(0, 1 - Math.abs(s.tapePhase - 0.62) / 0.14);
+    if (this.tapeWarbleCooldown <= 0) {
+      this.tapeWarbleCooldown = 0.09;
+      this.audio.playTapeWarble(speed, match);
+    }
+  }
+
+  private completeTapeSync(): void {
+    const s = this.state;
+    s.tapePhase = 0.62;
+    s.tapePhaseHoldSec = 0;
+    s.flags[FLAGS.TAPE_SYNCED] = true;
+    s.flags[FLAGS.CLARA_CLUE_FOUND] = true;
+    s.flags[FLAGS.VAULT_UNLOCKED] = true;
+    s.objectivesActive.DESCEND_VAULT = true;
+    s.mode = 'playing';
+    this.audio.playVaultClunk();
+    this.showToast('1947 TAPE ALIGNED — KEEPERS VAULT UNLATCHED');
+    this.startNode(230);
+    this.saveState();
+  }
+
+  private pickEpilogueReflection(choice: 0 | 1 | 2): void {
+    const s = this.state;
+    if (s.epilogueReflectionChoice >= 0) {
+      return;
+    }
+    s.epilogueReflectionChoice = choice;
+    s.flags[FLAGS.EPILOGUE_REFLECTED] = true;
+    if (choice === 0) {
+      s.affinity[0] -= 1;
+      s.affinity[2] -= 1;
+    } else if (choice === 1) {
+      s.affinity[1] += 1;
+      s.affinity[3] += 1;
+    } else {
+      for (let i = 0; i < 4; i++) s.affinity[i] += 2;
+    }
+    this.audio.playSfx('ui_select');
+    this.saveState();
+  }
+
+  // Deterministic Wave 27 test & audit helpers (`window.__BREAKWATER__`)
+  public setRiftStage(stage: 0 | 1 | 2 | 3 | 4): void {
+    this.warpTo('sea_caves', 760);
+    this.state.mode = 'playing';
+    this.state.riftStage = stage;
+    this.state.glitchTimer = stage >= 2 ? 0.45 : 0;
+    this.render();
+  }
+
+  public openTapePuzzle(): void {
+    this.warpTo('breakwater_bunker', 1140);
+    this.state.mode = 'tape_reel';
+    this.state.tapePhase = 0.24;
+    this.state.tapePhaseHoldSec = 0;
+    this.startNode(228);
+    this.render();
+  }
+
+  public triggerFlashback(active = true): void {
+    this.state.mode = 'playing';
+    this.state.toastTimer = 0;
+    this.state.flashbackActive = active;
+    this.state.flashbackMix = active ? 1 : 0;
+    if (active) {
+      if (this.state.location !== 'ferry_cove') {
+        this.warpTo('ferry_cove', 480);
+      }
+      this.state.act = 'flashback';
+      this.audio.playVhsRewind();
+      this.startNode(50);
+    } else {
+      this.state.act = 'act3_vault';
+    }
+    this.render();
+  }
+
+  public triggerTimeLoop(): void {
+    const s = this.state;
+    const loc = WORLD_LOCATIONS[s.location];
+    const trap = loc.timeLoopTrap;
+    s.timeLoopCount++;
+    s.loopCooldownSec = 1.8;
+    s.glitchTimer = 0.72;
+    s.walkTargetX = null;
+    if (trap) {
+      s.playerX = trap.resetX;
+      s.tobyX = Math.max(loc.walkBounds.minX, trap.resetX - 85);
+    }
+    this.audio.playVhsRewind();
+    this.startNode(s.timeLoopCount >= 2 ? 225 : (trap?.loopNodeId ?? 223));
+    this.render();
+  }
+
+  public triggerPossession(active = true): void {
+    this.warpTo('breakwater_bunker', 700);
+    this.state.mode = 'playing';
+    this.state.possessionActive = active;
+    if (active) {
+      this.startNode(237);
+    }
+    this.render();
+  }
+
+  public skipRock(): void {
+    this.warpTo('ferry_cove', 980);
+    this.state.mode = 'playing';
+    const loc = WORLD_LOCATIONS.ferry_cove;
+    this.state.flags[FLAGS.ROCK_SKIPPED] = true;
+    this.state.skipRockState = {
+      active: true,
+      t: 0.2,
+      startX: 1020,
+      startY: sampleWalkY(loc, 1020) - 18,
+      bounces: 0,
+    };
+    this.audio.playRockPlink(0);
+    this.render();
+  }
+
+  public openEpilogueDesk(endingId: 1 | 2 | 3 = 3): void {
+    const s = this.state;
+    s.endingId = endingId;
+    s.flags[FLAGS.THEO_RESCUED] = true;
+    s.flags[FLAGS.NADIA_RESOLVED] = true;
+    s.flags[FLAGS.TAPE_SYNCED] = true;
+    s.flags[FLAGS.CALLUM_SAVED] = endingId === 3;
+    s.flags[FLAGS.ENDING_RELEASE_ALL_SAVED] = endingId === 3;
+    s.flags[FLAGS.ENDING_SACRIFICE_MAREN] = endingId === 2;
+    s.flags[FLAGS.ENDING_BARGAIN_NADIA_LOST] = endingId === 1;
+    s.mode = 'epilogue';
+    s.epilogueCardIdx = 5;
+    s.epilogueReflectionChoice = -1;
+    s.activeNode = -1;
+    s.speakingSpeaker = null;
+    this.audio.stopDialogue();
+    this.render();
   }
 
   private collectPhoto(photoId: number): void {
@@ -1213,9 +1589,16 @@ export class BreakwaterGame {
     const s = this.state;
 
     if (s.mode === 'epilogue') {
-      drawEpilogueScreen(this.ctx, this.assets, s, this.hits, () => {
-        this.audio.playSfx('ui_select');
-        s.mode = 'loop_twist';
+      drawEpilogueScreen(this.ctx, this.assets, s, this.hits, {
+        onSelectCard: (idx) => {
+          s.epilogueCardIdx = idx;
+          this.audio.playSfx('ui_move');
+        },
+        onPickReflection: (idx) => this.pickEpilogueReflection(idx),
+        onContinue: () => {
+          this.audio.playSfx('ui_select');
+          s.mode = 'loop_twist';
+        },
       });
     } else if (s.mode === 'loop_twist') {
       drawLoopTwistScreen(this.ctx, s, this.hits, () => {
@@ -1310,6 +1693,19 @@ export class BreakwaterGame {
             },
             onLockRadio: () => this.lockCurrentRadioFrequency(),
           });
+          break;
+        case 'tape_reel':
+          drawTapeSyncPuzzle(
+            this.ctx,
+            s,
+            this.hits,
+            (phase) => this.scrubTapePhase(phase),
+            () => this.completeTapeSync(),
+            () => {
+              this.audio.playSfx('ui_back');
+              s.mode = 'playing';
+            },
+          );
           break;
         case 'pause_map':
           drawPauseMap(

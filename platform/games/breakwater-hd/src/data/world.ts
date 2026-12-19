@@ -89,7 +89,23 @@ export const WORLD_LOCATIONS: Record<LocationId, WorldLocation> = {
         requiresFlag: 'PROLOGUE_DONE',
         kind: { type: 'ambient', nodeId: 201, flagOnce: 'BANTER_FC_LIGHTHOUSE' },
       },
+      {
+        id: 'fc_bonfire',
+        x: 340,
+        yOffset: -52,
+        radius: 56,
+        kind: { type: 'bonfire', label: 'BONFIRE' },
+      },
+      {
+        id: 'fc_rock_skip',
+        x: 710,
+        yOffset: -46,
+        radius: 56,
+        kind: { type: 'rock_skip', label: 'SKIP ROCK' },
+      },
     ],
+    bonfire: { x: 340, y: 548 },
+    rockSkip: { x: 710, waterX: 930, waterY: 455 },
     mapPin: { x: 0.21, y: 0.65, label: 'FERRY COVE' },
     npcSpawns: [
       { id: 'Theo', x: 450, facing: -1, hideIfFlag: 'RIFT_OPENED' },
@@ -176,7 +192,15 @@ export const WORLD_LOCATIONS: Record<LocationId, WorldLocation> = {
         requiresFlag: 'RIFT_OPENED',
         kind: { type: 'ambient', nodeId: 203, flagOnce: 'BANTER_SC_ECHO' },
       },
+      {
+        id: 'sc_ledge_climb',
+        x: 600,
+        yOffset: -48,
+        radius: 48,
+        kind: { type: 'climb', label: 'CLIMB', destX: 745 },
+      },
     ],
+    climbSegments: [{ x0: 600, y0: 544, x1: 740, y1: 526, kind: 'ledge' }],
     mapPin: { x: 0.36, y: 0.77, label: 'SEA CAVES' },
     npcSpawns: [{ id: 'Theo', x: 640, facing: 1, hideIfFlag: 'RIFT_OPENED' }],
   },
@@ -269,6 +293,7 @@ export const WORLD_LOCATIONS: Record<LocationId, WorldLocation> = {
         kind: { type: 'ambient', nodeId: 205, flagOnce: 'BANTER_FP_RAIN' },
       },
     ],
+    doorLightSpill: { x: 960, y: 562, color: '#FFD78E' },
     mapPin: { x: 0.46, y: 0.56, label: 'FOGHORN PLAZA' },
   },
 
@@ -365,6 +390,15 @@ export const WORLD_LOCATIONS: Record<LocationId, WorldLocation> = {
         kind: { type: 'ambient', nodeId: 207, flagOnce: 'BANTER_RV_DOORWAY' },
       },
     ],
+    timeLoopTrap: {
+      id: 'rv_loop_trap',
+      triggerX: 880,
+      resetX: 430,
+      counterFreqTenths: 989,
+      clearedFlag: 'VIADUCT_LOOP_BROKEN',
+      loopNodeId: 223,
+    },
+    doorLightSpill: { x: 1264, y: 422, color: '#9CEBFF' },
     mapPin: { x: 0.36, y: 0.63, label: 'RELAY VIADUCT' },
   },
 
@@ -453,6 +487,7 @@ export const WORLD_LOCATIONS: Record<LocationId, WorldLocation> = {
         kind: { type: 'ambient', nodeId: 209, flagOnce: 'BANTER_PR_CHASM' },
       },
     ],
+    climbSegments: [{ x0: 1240, y0: 486, x1: 1390, y1: 506, kind: 'ledge' }],
     mapPin: { x: 0.56, y: 0.45, label: 'PINE RIDGE' },
   },
 
@@ -533,7 +568,15 @@ export const WORLD_LOCATIONS: Record<LocationId, WorldLocation> = {
         requiresFlag: 'THEO_RESCUED',
         kind: { type: 'ambient', nodeId: 211, flagOnce: 'BANTER_ST_FROST' },
       },
+      {
+        id: 'st_ladder_climb',
+        x: 845,
+        yOffset: -58,
+        radius: 50,
+        kind: { type: 'climb', label: 'CLIMB', destX: 990 },
+      },
     ],
+    climbSegments: [{ x0: 840, y0: 498, x1: 990, y1: 476, kind: 'ladder' }],
     mapPin: { x: 0.62, y: 0.21, label: 'SIGNAL TOWER' },
     npcSpawns: [
       { id: 'Theo', x: 1030, facing: -1 },
@@ -560,6 +603,7 @@ export const WORLD_LOCATIONS: Record<LocationId, WorldLocation> = {
     ],
     ambientTint: '#11191E',
     fogAlpha: 0.16,
+    waterRect: { x: 260, y: 600, w: 960, h: 110 },
     fireflyZone: { x0: 140, x1: 1400, y0: 260, y1: 590, count: 16 },
     hotspots: [
       {
@@ -605,7 +649,16 @@ export const WORLD_LOCATIONS: Record<LocationId, WorldLocation> = {
         requiresFlag: 'NADIA_RESOLVED',
         kind: { type: 'ambient', nodeId: 213, flagOnce: 'BANTER_BB_TALLIES' },
       },
+      {
+        id: 'bb_tape_reel',
+        x: 1140,
+        yOffset: -64,
+        radius: 66,
+        kind: { type: 'tape_reel', label: 'TAPE DECK', nodeId: 228 },
+      },
     ],
+    doorLightSpill: { x: 145, y: 604, color: '#FFD78E' },
+    tapeReel: { x: 1140, targetPhase: 0.62, tolerance: 0.035 },
     mapPin: { x: 0.73, y: 0.34, label: 'BREAKWATER BUNKER' },
     npcSpawns: [
       { id: 'Nadia', x: 1060, facing: -1 },
@@ -682,6 +735,7 @@ export const WORLD_LOCATIONS: Record<LocationId, WorldLocation> = {
         kind: { type: 'ambient', nodeId: 215, flagOnce: 'BANTER_KV_TUBES' },
       },
     ],
+    doorLightSpill: { x: 220, y: 618, color: '#FFD78E' },
     mapPin: { x: 0.68, y: 0.62, label: 'KEEPERS VAULT' },
     npcSpawns: [
       { id: 'Nadia', x: 640, facing: 1 },

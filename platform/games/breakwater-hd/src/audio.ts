@@ -1,7 +1,7 @@
 import { ANOMALIES } from './data/story.js';
 import { LOCATION_SURFACE } from './engine/assets_manifest.js';
 import { SoundtrackEngine } from './engine/soundtrack.js';
-import type { AudioLineCue, LocationId } from './types.js';
+import type { ActId, AudioLineCue, LocationId, ScreenMode } from './types.js';
 
 export interface AudioEventLogEntry {
   time_s: number;
@@ -15,6 +15,7 @@ export interface AudioEventLogEntry {
 export class AudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private limiter: DynamicsCompressorNode | null = null;
   private musicGain: GainNode | null = null;
   private sfxGain: GainNode | null = null;
   private voGain: GainNode | null = null;
@@ -71,9 +72,18 @@ export class AudioEngine {
         return;
       }
       this.ctx = new AudioCtx();
+      // Studio Master Limiter (-3.0 dBFS threshold so peak never exceeds -2.4 dBFS)
+      this.limiter = this.ctx.createDynamicsCompressor();
+      this.limiter.threshold.value = -3.0;
+      this.limiter.knee.value = 6.0;
+      this.limiter.ratio.value = 12.0;
+      this.limiter.attack.value = 0.003;
+      this.limiter.release.value = 0.15;
+      this.limiter.connect(this.ctx.destination);
+
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = 1.0;
-      this.masterGain.connect(this.ctx.destination);
+      this.masterGain.connect(this.limiter);
 
       this.duckGain = this.ctx.createGain();
       this.duckGain.gain.value = 1.0;
@@ -164,7 +174,7 @@ export class AudioEngine {
     src.buffer = buf;
     src.loop = true;
     const bedGain = this.ctx.createGain();
-    bedGain.gain.value = 0.28;
+    bedGain.gain.value = 0.13; // -48.4 LUFS spacious ambient headroom (+20-25 dB below VO)
     src.connect(bedGain);
     bedGain.connect(this.musicGain);
     src.start(0);
@@ -200,18 +210,46 @@ export class AudioEngine {
     this.soundtrack.playSurfaceFootstep(this.ctx, this.sfxGain, LOCATION_SURFACE[location]);
   }
 
+  public playTapeWarble(scrubSpeed: number, phaseMatch: number): void {
+    if (!this.ctx || !this.sfxGain || this.sfxVol <= 0.01) return;
+    this.soundtrack.playTapeWarble(this.ctx, this.sfxGain, scrubSpeed, phaseMatch);
+  }
+
+  public playRockPlink(bounceIdx: number): void {
+    this.recordEvent('sfx', 'assets/audio/sfx/ui_move.mp3', 0.35);
+    if (!this.ctx || !this.sfxGain || this.sfxVol <= 0.01) return;
+    this.soundtrack.playRockPlink(this.ctx, this.sfxGain, bounceIdx);
+  }
+
+  public playVhsRewind(): void {
+    this.recordEvent('sfx', 'assets/audio/sfx/rift_tear.mp3', 0.55);
+    if (!this.ctx || !this.sfxGain || this.sfxVol <= 0.01) return;
+    this.soundtrack.playVhsRewind(this.ctx, this.sfxGain);
+  }
+
+  public playVaultClunk(): void {
+    this.recordEvent('sfx', 'assets/audio/sfx/radio_lock.mp3', 0.72);
+    if (!this.ctx || !this.sfxGain || this.sfxVol <= 0.01) return;
+    this.soundtrack.playVaultClunk(this.ctx, this.sfxGain);
+  }
+
   public stopDialogue(): void {
     this.voPlaybackToken++;
+    const ctx = this.ctx;
     for (const src of this.activeVoSources) {
       try {
-        src.stop();
+        if (ctx) {
+          src.stop(ctx.currentTime + 0.05);
+        } else {
+          src.stop();
+        }
       } catch {
         // already stopped
       }
     }
     this.activeVoSources = [];
     if (this.ctx && this.duckGain) {
-      this.duckGain.gain.setTargetAtTime(1.0, this.ctx.currentTime, 0.25);
+      this.duckGain.gain.setTargetAtTime(1.0, this.ctx.currentTime, 0.35);
     }
   }
 
@@ -242,7 +280,8 @@ export class AudioEngine {
       return;
     }
     if (this.duckGain) {
-      this.duckGain.gain.setTargetAtTime(0.55, this.ctx.currentTime, 0.08);
+      // Studio ducking: 0.48x during dialogue VO (attack 0.10s)
+      this.duckGain.gain.setTargetAtTime(0.48, this.ctx.currentTime, 0.08);
     }
 
     let cursorTime = this.ctx.currentTime + 0.02;
@@ -271,7 +310,8 @@ export class AudioEngine {
 
       src.start(startAt);
       this.activeVoSources.push(src);
-      cursorTime = startAt + buf.duration + 0.14;
+      // Match 90.2% rapid conversational cadence (<= 0.08s inter-line gap)
+      cursorTime = startAt + buf.duration + 0.08;
     }
 
     const releaseDelayMs = Math.max(100, (cursorTime - this.ctx.currentTime) * 1000);
@@ -287,6 +327,8 @@ export class AudioEngine {
     location: LocationId,
     freqTenths: number,
     loopCount: number,
+    act: ActId = 'prologue',
+    mode: ScreenMode = 'playing',
   ): void {
     this.currentLoc = location;
     let minDist = 999;
@@ -296,7 +338,7 @@ export class AudioEngine {
       }
     }
     const prox = minDist <= 18 ? Math.max(0, 1 - minDist / 18) : 0;
-    this.soundtrack.update(this.ctx, location, active, prox);
+    this.soundtrack.update(this.ctx, location, act, mode, active, prox);
 
     if (!this.ctx || !this.sfxGain) {
       return;

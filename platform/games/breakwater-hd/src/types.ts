@@ -26,6 +26,7 @@ export type ScreenMode =
   | 'pause_map'
   | 'pause_photos'
   | 'pause_logs'
+  | 'tape_reel'
   | 'quit_confirm'
   | 'epilogue'
   | 'loop_twist';
@@ -60,6 +61,12 @@ export const FLAGS = {
   ENDING_SACRIFICE_MAREN: 'ENDING_SACRIFICE_MAREN',
   ENDING_RELEASE_ALL_SAVED: 'ENDING_RELEASE_ALL_SAVED',
   ENDING_BARGAIN_NADIA_LOST: 'ENDING_BARGAIN_NADIA_LOST',
+  VIADUCT_LOOP_BROKEN: 'VIADUCT_LOOP_BROKEN',
+  BUNKER_POSSESSED: 'BUNKER_POSSESSED',
+  BONFIRE_LIT: 'BONFIRE_LIT',
+  ROCK_SKIPPED: 'ROCK_SKIPPED',
+  TAPE_SYNCED: 'TAPE_SYNCED',
+  EPILOGUE_REFLECTED: 'EPILOGUE_REFLECTED',
 } as const;
 
 export type FlagKey = (typeof FLAGS)[keyof typeof FLAGS] | string;
@@ -182,7 +189,20 @@ export type HotspotKind =
   | { type: 'log'; label: string; logId: number }
   | { type: 'photo'; label: string; photoId: number }
   | { type: 'inspect'; label: string; nodeId: number; freqHintTenths?: number }
-  | { type: 'ambient'; nodeId: number; flagOnce: FlagKey };
+  | { type: 'ambient'; nodeId: number; flagOnce: FlagKey }
+  | { type: 'bonfire'; label: string }
+  | { type: 'rock_skip'; label: string }
+  | { type: 'tape_reel'; label: string; nodeId?: number }
+  | { type: 'climb'; label: string; destX: number };
+
+export interface EpiloguePolaroidCard {
+  speaker: SpeakerId;
+  name: string;
+  title: string;
+  summary: string;
+  photo: string;
+  angleDeg: number;
+}
 
 export interface WorldHotspot {
   id: string;
@@ -206,6 +226,23 @@ export interface WorldSignpost {
   plates: SignpostPlate[];
 }
 
+export interface SpatialLoopZone {
+  id: string;
+  triggerX: number;
+  resetX: number;
+  counterFreqTenths: number;
+  clearedFlag: FlagKey;
+  loopNodeId?: number;
+}
+
+export interface ClimbSegment {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  kind: 'ladder' | 'ledge';
+}
+
 export interface WorldLocation {
   id: LocationId;
   name: string;
@@ -227,6 +264,12 @@ export interface WorldLocation {
   hotspots: WorldHotspot[];
   mapPin: { x: number; y: number; label: string };
   npcSpawns?: Array<{ id: SpeakerId; x: number; facing: -1 | 1; hideIfFlag?: FlagKey }>;
+  timeLoopTrap?: SpatialLoopZone;
+  climbSegments?: ClimbSegment[];
+  doorLightSpill?: { x: number; y: number; color?: string };
+  bonfire?: { x: number; y: number };
+  rockSkip?: { x: number; waterX: number; waterY: number };
+  tapeReel?: { x: number; targetPhase: number; tolerance: number };
 }
 
 export interface InputState {
@@ -308,6 +351,21 @@ export interface GameState {
     voVol: number;
   };
   speakingSpeaker: SpeakerId | null;
+  riftStage: 0 | 1 | 2 | 3 | 4;
+  riftHoldSec: number;
+  flashbackActive: boolean;
+  possessionActive: boolean;
+  tapePhase: number;
+  timeLoopCount: number;
+  loopCooldownSec: number;
+  flashbackMix: number;
+  tapePhaseHoldSec: number;
+  sittingAtBonfire: boolean;
+  skipRockState: { active: boolean; t: number; startX: number; startY: number; bounces: number } | null;
+  doorSwing: { target: LocationId; spawnX: number; x: number; t: number } | null;
+  climbProgress: number;
+  epilogueCardIdx: number;
+  epilogueReflectionChoice: -1 | 0 | 1 | 2;
 }
 
 export interface UiHitRect {

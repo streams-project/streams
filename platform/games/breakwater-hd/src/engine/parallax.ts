@@ -132,7 +132,13 @@ export function computePostFxParams(state: GameState): PostFxParams {
     state.mode === 'playing' && state.radioOpen
       ? 0.28 + 0.72 * computeRadioProximity(state.location, state.radioFreqTenths, state.loopCount)
       : 0;
-  const glitch = Math.min(1, state.glitchTimer);
+  const isPossessed =
+    state.possessionActive ||
+    (state.location === 'breakwater_bunker' &&
+      Boolean(state.flags[FLAGS.BUNKER_POSSESSED]) &&
+      !Boolean(state.flags[FLAGS.NADIA_RESOLVED]));
+  const flashback = Math.max(0, Math.min(1, state.flashbackMix));
+  const glitch = Math.min(1, Math.max(state.glitchTimer, isPossessed ? 0.22 : 0));
 
   let waterRect: [number, number, number, number] = [0, 0, 0, 0];
   if (loc.waterRect) {
@@ -143,17 +149,39 @@ export function computePostFxParams(state: GameState): PostFxParams {
     if (u1 > u0 && v1 > v0) {
       waterRect = [u0, v0, u1, v1];
     }
+  } else if (isPossessed) {
+    // Spectral mirror reflection puddle across lower Breakwater Bunker floor
+    waterRect = [0.05, 0.72, 0.95, 0.94];
   }
+
+  const baseTint = GRADE_TINTS[state.location];
+  const gradeTint: [number, number, number] = isPossessed
+    ? [1.55, 0.28, 0.25]
+    : flashback > 0.05
+      ? [
+          baseTint[0] + (1.38 - baseTint[0]) * flashback,
+          baseTint[1] + (1.12 - baseTint[1]) * flashback,
+          baseTint[2] + (0.78 - baseTint[2]) * flashback,
+        ]
+      : baseTint;
+
+  const bloomStrength =
+    flashback > 0.05
+      ? 0.92 * flashback + 0.36 * (1 - flashback)
+      : state.location === 'sea_caves' || state.location === 'keepers_vault'
+        ? 0.58 + (state.riftStage >= 3 ? 0.22 : 0)
+        : 0.36;
 
   return {
     timeSec: state.timeSec,
     radioIntensity: radioProx,
     glitch,
-    bloomStrength: state.location === 'sea_caves' || state.location === 'keepers_vault' ? 0.55 : 0.36,
-    gradeTint: GRADE_TINTS[state.location],
+    bloomStrength,
+    gradeTint,
     waterRect,
-    vignette: 0.36,
-    grain: 0.032,
+    vignette: isPossessed ? 0.58 : flashback > 0.05 ? 0.16 : 0.36,
+    grain: flashback > 0.05 ? 0.015 : 0.032,
+    flashback,
   };
 }
 
@@ -256,6 +284,9 @@ export function drawMultiPlaneWorld(
   ctx.restore();
 
   drawLocationAccents(ctx, loc, state);
+  drawClimbSegments(ctx, loc);
+  drawDoorLightSpill(ctx, loc, state);
+  drawBonfireAndSkipRock(ctx, loc, state);
 
   if (state.mode === 'playing' && !state.radioOpen && loc.signposts && (!node || !node.choices)) {
     drawSignposts(ctx, loc, state.timeSec);
@@ -320,6 +351,8 @@ function drawPlane2Characters(
     const footY = sampleWalkY(loc, x);
     const depthScale = Math.max(0.90, Math.min(1.06, 0.96 + (footY - 430) * 0.00035));
     const isSpeaking = state.speakingSpeaker === speaker;
+    const isSitting = speaker === 'Maren' && state.sittingAtBonfire;
+    const isClimbing = speaker === 'Maren' && state.climbProgress > 0;
     const pose: SpritePose =
       speaker === 'Maren' && state.radioOpen
         ? 'radio'
@@ -332,7 +365,7 @@ function drawPlane2Characters(
             : 'idle';
 
     const sprite = assets.getSprite(speaker, pose);
-    if (sprite) {
+    if (sprite && !isSitting && !isClimbing) {
       drawPaintedSpriteCharacter(
         ctx,
         sprite,
@@ -364,6 +397,7 @@ function drawPlane2Characters(
       isSpeaking,
       rim,
       jumpArc,
+      isSitting ? 'sit' : isClimbing ? 'climb' : 'normal',
     );
     ctx.restore();
   };
@@ -544,49 +578,103 @@ function drawLocationAccents(ctx: CanvasRenderingContext2D, loc: WorldLocation, 
     const rx = 860;
     const ry = 355;
     const opened = Boolean(state.flags[FLAGS.RIFT_OPENED]);
-    const activeGlow = opened || state.glitchTimer > 0 || radioHarmonic > 0.3;
-    const pulse = Math.sin(state.timeSec * 4.2) * 5;
-    const topPt = { x: rx, y: ry - 94 - pulse };
-    const leftPt = { x: rx - 68, y: ry + 54 };
-    const rightPt = { x: rx + 68, y: ry + 54 };
+    const stage: 0 | 1 | 2 | 3 | 4 = opened ? 3 : state.riftStage === 0 ? 1 : state.riftStage;
+    const pulse = Math.sin(state.timeSec * (4.2 + radioHarmonic * 2.6)) * (5 + radioHarmonic * 4);
 
     ctx.save();
-    // Soft emerald environmental light spill onto cave floor & characters beneath the rift
     ctx.globalCompositeOperation = 'lighter';
-    const spill = ctx.createRadialGradient(rx, ry + 75, 16, rx, ry + 75, activeGlow ? 270 : 145);
-    spill.addColorStop(0, activeGlow ? 'rgba(72, 245, 178, 0.28)' : 'rgba(62, 198, 216, 0.20)');
-    spill.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = spill;
-    ctx.beginPath();
-    ctx.arc(rx, ry + 75, activeGlow ? 270 : 145, 0, Math.PI * 2);
-    ctx.fill();
 
-    // Translucent neon-emerald / mint-green energy triangle + bright white-green blooming edges
-    ctx.beginPath();
-    ctx.moveTo(topPt.x, topPt.y);
-    ctx.lineTo(leftPt.x, leftPt.y);
-    ctx.lineTo(rightPt.x, rightPt.y);
-    ctx.closePath();
-
-    if (activeGlow) {
-      ctx.fillStyle = 'rgba(72, 245, 178, 0.34)';
+    if (stage <= 1) {
+      // Stage 1: Dormant pale-yellow micro-triangle casting a thin leftward golden ray
+      const ray = ctx.createLinearGradient(rx, ry, rx - 340, ry);
+      ray.addColorStop(0, 'rgba(226, 180, 72, 0.34)');
+      ray.addColorStop(1, 'rgba(226, 180, 72, 0)');
+      ctx.fillStyle = ray;
+      ctx.beginPath();
+      ctx.moveTo(rx - 14, ry - 6);
+      ctx.lineTo(rx - 340, ry - 28);
+      ctx.lineTo(rx - 340, ry + 28);
+      ctx.lineTo(rx - 14, ry + 6);
+      ctx.closePath();
       ctx.fill();
-      // Subtle peach-orange core distortion inside triangle
+
+      ctx.strokeStyle = '#E2B448';
+      ctx.shadowColor = '#E2B448';
+      ctx.shadowBlur = 10;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(rx, ry - 28 - pulse * 0.4);
+      ctx.lineTo(rx - 22, ry + 16);
+      ctx.lineTo(rx + 22, ry + 16);
+      ctx.closePath();
+      ctx.stroke();
+    } else if (stage === 2) {
+      // Stage 2 (94.2 MHz locked): Expanding emerald cone + crimson oscillating vertical crack
+      const cone = ctx.createRadialGradient(rx, ry, 10, rx, ry, 195);
+      cone.addColorStop(0, 'rgba(25, 216, 122, 0.34)');
+      cone.addColorStop(0.6, 'rgba(224, 46, 36, 0.16)');
+      cone.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = cone;
+      ctx.beginPath();
+      ctx.arc(rx, ry, 195, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = '#E02E24';
+      ctx.shadowColor = '#E02E24';
+      ctx.shadowBlur = 14;
+      ctx.lineWidth = 3.0;
+      ctx.beginPath();
+      for (let step = 0; step <= 16; step++) {
+        const f = step / 16;
+        const wy = ry - 72 + f * 124;
+        const wx = rx + Math.sin(f * 16 + state.timeSec * 24) * 14 * Math.sin(f * Math.PI);
+        if (step === 0) ctx.moveTo(wx, wy);
+        else ctx.lineTo(wx, wy);
+      }
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(72, 245, 178, 0.68)';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.moveTo(rx, ry - 64 - pulse * 0.5);
+      ctx.lineTo(rx - 44, ry + 36);
+      ctx.lineTo(rx + 44, ry + 36);
+      ctx.closePath();
+      ctx.stroke();
+    } else {
+      // Stage 3 & 4 (96.4 MHz / Open): Blazing neon-emerald plane + 3 amber corner micro-triangles + crimson cracks
+      const topPt = { x: rx, y: ry - 94 - pulse };
+      const leftPt = { x: rx - 68, y: ry + 54 };
+      const rightPt = { x: rx + 68, y: ry + 54 };
+
+      const spill = ctx.createRadialGradient(rx, ry + 75, 16, rx, ry + 75, 290);
+      spill.addColorStop(0, 'rgba(25, 216, 122, 0.36)');
+      spill.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = spill;
+      ctx.beginPath();
+      ctx.arc(rx, ry + 75, 290, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.moveTo(topPt.x, topPt.y);
+      ctx.lineTo(leftPt.x, leftPt.y);
+      ctx.lineTo(rightPt.x, rightPt.y);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(25, 216, 122, 0.36)';
+      ctx.fill();
+
       const core = ctx.createRadialGradient(rx, ry - 4, 4, rx, ry - 4, 46);
-      core.addColorStop(0, 'rgba(255, 184, 128, 0.38)');
-      core.addColorStop(1, 'rgba(72, 245, 178, 0)');
+      core.addColorStop(0, 'rgba(255, 184, 128, 0.42)');
+      core.addColorStop(1, 'rgba(25, 216, 122, 0)');
       ctx.fillStyle = core;
       ctx.fill();
-    }
 
-    ctx.shadowColor = activeGlow ? '#48F5B2' : '#3EC6D8';
-    ctx.shadowBlur = activeGlow ? 20 : 10;
-    ctx.strokeStyle = activeGlow ? '#C8FFE8' : '#3EC6D8';
-    ctx.lineWidth = activeGlow ? 3.0 : 2.1;
-    ctx.stroke();
+      ctx.shadowColor = '#19D87A';
+      ctx.shadowBlur = 22;
+      ctx.strokeStyle = '#B8FFE2';
+      ctx.lineWidth = 3.2;
+      ctx.stroke();
 
-    if (activeGlow) {
-      // Crimson / red-orange oscillating central waveform crack threads inside the rift
       ctx.shadowColor = '#FF4E2E';
       ctx.shadowBlur = 8;
       ctx.strokeStyle = '#FF4E2E';
@@ -604,13 +692,12 @@ function drawLocationAccents(ctx: CanvasRenderingContext2D, loc: WorldLocation, 
         ctx.stroke();
       }
 
-      // 3 amber-orange wireframe corner micro-triangles anchoring the 3 vertices
-      ctx.shadowColor = '#FF9B3D';
-      ctx.shadowBlur = 8;
-      ctx.strokeStyle = '#FF9B3D';
-      ctx.lineWidth = 1.6;
+      ctx.shadowColor = '#F0A830';
+      ctx.shadowBlur = 10;
+      ctx.strokeStyle = '#F0A830';
+      ctx.lineWidth = 1.8;
       for (const v of [topPt, leftPt, rightPt]) {
-        const s = 9;
+        const s = 10;
         ctx.beginPath();
         ctx.moveTo(v.x, v.y - s);
         ctx.lineTo(v.x - s * 0.85, v.y + s * 0.65);
@@ -629,19 +716,170 @@ function drawLocationAccents(ctx: CanvasRenderingContext2D, loc: WorldLocation, 
     ctx.fill();
     ctx.restore();
   } else if (loc.id === 'keepers_vault') {
-    const rx = 805;
-    const ry = 355;
-    const r = 82 + Math.sin(state.timeSec * 2.8) * 7 + radioHarmonic * 24;
+    // Inverted neon-emerald floating void-triangle (`▽`) + volumetric rays + flickering crimson spirit pillars
+    const rx = 790;
+    const ry = 250 + Math.sin(state.timeSec * 2.2) * 8;
+    const halfW = 148;
+    const h = 112;
     ctx.save();
-    ctx.strokeStyle = 'rgba(62, 198, 216, 0.58)';
-    ctx.lineWidth = 2.4;
+    ctx.globalCompositeOperation = 'lighter';
+
+    // Volumetric downward emerald light cone
+    const beam = ctx.createLinearGradient(rx, ry, rx, ry + 340);
+    beam.addColorStop(0, 'rgba(25, 216, 122, 0.34)');
+    beam.addColorStop(1, 'rgba(25, 216, 122, 0)');
+    ctx.fillStyle = beam;
     ctx.beginPath();
-    ctx.arc(rx, ry, r, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(197, 155, 255, 0.38)';
+    ctx.moveTo(rx - halfW * 0.7, ry);
+    ctx.lineTo(rx + halfW * 0.7, ry);
+    ctx.lineTo(rx + halfW * 1.45, ry + 340);
+    ctx.lineTo(rx - halfW * 1.45, ry + 340);
+    ctx.closePath();
+    ctx.fill();
+
+    // Inverted void-triangle (`▽`)
+    ctx.fillStyle = 'rgba(25, 216, 122, 0.36)';
+    ctx.strokeStyle = '#B8FFE2';
+    ctx.shadowColor = '#19D87A';
+    ctx.shadowBlur = 24;
+    ctx.lineWidth = 3.4;
     ctx.beginPath();
-    ctx.arc(rx, ry, r * 0.65, 0, Math.PI * 2);
+    ctx.moveTo(rx - halfW, ry - h * 0.35);
+    ctx.lineTo(rx + halfW, ry - h * 0.35);
+    ctx.lineTo(rx, ry + h * 0.72);
+    ctx.closePath();
+    ctx.fill();
     ctx.stroke();
+
+    // Flickering crimson-red spirit pillars flanking floor beneath vault triangle
+    for (const px of [rx - 220, rx + 210]) {
+      const py = 595;
+      const flick = 0.8 + 0.25 * Math.sin(state.timeSec * 9.5 + px);
+      const pillar = ctx.createRadialGradient(px, py - 42, 6, px, py - 42, 85 * flick);
+      pillar.addColorStop(0, 'rgba(255, 75, 58, 0.82)');
+      pillar.addColorStop(0.5, 'rgba(224, 46, 36, 0.36)');
+      pillar.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = pillar;
+      ctx.beginPath();
+      ctx.arc(px, py - 42, 85 * flick, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(255, 110, 88, 0.78)';
+      ctx.beginPath();
+      ctx.moveTo(px - 10, py);
+      ctx.quadraticCurveTo(px - 6, py - 68 * flick, px, py - 96 * flick);
+      ctx.quadraticCurveTo(px + 6, py - 68 * flick, px + 10, py);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+}
+
+function drawClimbSegments(ctx: CanvasRenderingContext2D, loc: WorldLocation): void {
+  if (!loc.climbSegments) return;
+  ctx.save();
+  ctx.strokeStyle = 'rgba(210, 218, 212, 0.55)';
+  ctx.lineWidth = 2.2;
+  for (const seg of loc.climbSegments) {
+    if (seg.kind === 'ladder') {
+      ctx.beginPath();
+      ctx.moveTo(seg.x0 - 10, seg.y0);
+      ctx.lineTo(seg.x1 - 10, seg.y1);
+      ctx.moveTo(seg.x0 + 10, seg.y0);
+      ctx.lineTo(seg.x1 + 10, seg.y1);
+      for (let i = 1; i <= 7; i++) {
+        const t = i / 8;
+        const rx = seg.x0 + (seg.x1 - seg.x0) * t;
+        const ry = seg.y0 + (seg.y1 - seg.y0) * t;
+        ctx.moveTo(rx - 10, ry);
+        ctx.lineTo(rx + 10, ry);
+      }
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+function drawDoorLightSpill(ctx: CanvasRenderingContext2D, loc: WorldLocation, state: GameState): void {
+  if (!state.doorSwing) return;
+  const ds = state.doorSwing;
+  const p = Math.max(0, Math.min(1, ds.t / 0.4));
+  const dy = sampleWalkY(loc, ds.x);
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const spillCol = loc.doorLightSpill?.color ?? '#FFD78E';
+  ctx.fillStyle = hexWithAlpha(spillCol, 0.42 * p);
+  ctx.beginPath();
+  ctx.moveTo(ds.x - 16, dy - 105);
+  ctx.lineTo(ds.x + 18, dy - 105);
+  ctx.lineTo(ds.x + 64 * p, dy + 8);
+  ctx.lineTo(ds.x - 52 * p, dy + 8);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawBonfireAndSkipRock(ctx: CanvasRenderingContext2D, loc: WorldLocation, state: GameState): void {
+  const bf = loc.bonfire ?? (loc.id === 'ferry_cove' ? { x: 680, y: 554 } : undefined);
+  if (bf) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const flick = 0.85 + 0.2 * Math.sin(state.timeSec * 11.3);
+    const glow = ctx.createRadialGradient(bf.x, bf.y - 12, 4, bf.x, bf.y - 12, 115 * flick);
+    glow.addColorStop(0, 'rgba(255, 122, 40, 0.65)');
+    glow.addColorStop(0.5, 'rgba(255, 122, 40, 0.22)');
+    glow.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(bf.x, bf.y - 12, 115 * flick, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Flame tongues + rising sparks
+    ctx.fillStyle = 'rgba(255, 152, 64, 0.86)';
+    for (let f = -1; f <= 1; f++) {
+      const h = (20 + (f === 0 ? 10 : 0)) * flick;
+      ctx.beginPath();
+      ctx.moveTo(bf.x + f * 7 - 5, bf.y);
+      ctx.quadraticCurveTo(bf.x + f * 9, bf.y - h, bf.x + f * 4, bf.y - h - 4);
+      ctx.quadraticCurveTo(bf.x + f * 7 + 5, bf.y - h * 0.4, bf.x + f * 7 + 5, bf.y);
+      ctx.fill();
+    }
+    for (let s = 0; s < 5; s++) {
+      const phase = (state.timeSec * 1.4 + s * 0.23) % 1;
+      const sx = bf.x + Math.sin(phase * 8 + s) * 14;
+      const sy = bf.y - 12 - phase * 65;
+      ctx.fillStyle = `rgba(255, 200, 110, ${(1 - phase).toFixed(3)})`;
+      ctx.fillRect(sx, sy, 2.5, 2.5);
+    }
+    ctx.restore();
+  }
+
+  if (state.skipRockState?.active) {
+    const sr = state.skipRockState;
+    const prog = sr.t / 1.35;
+    const rx = sr.startX + prog * 260;
+    const bounceWave = Math.abs(Math.sin(prog * Math.PI * 4));
+    const ry = sr.startY - bounceWave * 36 * (1 - prog * 0.6);
+    ctx.save();
+    ctx.fillStyle = '#D8E2E0';
+    ctx.beginPath();
+    ctx.arc(rx, ry, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Expanding water ripple rings at bounce spots
+    for (let b = 0; b < sr.bounces; b++) {
+      const bx = sr.startX + ((b + 1) / 4) * 260;
+      const age = Math.max(0, prog - (b + 1) / 4);
+      if (age > 0 && age < 0.55) {
+        const rad = 6 + age * 80;
+        ctx.strokeStyle = `rgba(56, 242, 200, ${(1 - age / 0.55).toFixed(3)})`;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.ellipse(bx, sr.startY + 2, rad, rad * 0.35, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
     ctx.restore();
   }
 }
@@ -740,6 +978,30 @@ function drawWorldHotspots(
 
     if (isFocused) {
       drawFocusedHotspotBox(ctx, h.x, floorY - 146, hotspotLabel(h), state.timeSec);
+    } else if (
+      h.kind.type === 'path' ||
+      h.kind.type === 'climb' ||
+      h.kind.type === 'bonfire' ||
+      h.kind.type === 'rock_skip' ||
+      h.kind.type === 'tape_reel'
+    ) {
+      // Glowing cyan/mint inverted triangle interactive waymarker (`▽`, `#38F2C8`)
+      const wy = hy - 8 + Math.sin(state.timeSec * 2.8 + h.x) * 4;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = '#38F2C8';
+      ctx.fillStyle = 'rgba(56, 242, 200, 0.25)';
+      ctx.shadowColor = '#38F2C8';
+      ctx.shadowBlur = 8;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(h.x - 8, wy - 7);
+      ctx.lineTo(h.x + 8, wy - 7);
+      ctx.lineTo(h.x, wy + 5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
     } else {
       const col =
         h.kind.type === 'log'
@@ -778,6 +1040,14 @@ function hotspotLabel(h: WorldHotspot): string {
       return h.kind.label || 'INSPECT';
     case 'ambient':
       return '';
+    case 'bonfire':
+      return h.kind.label || 'BONFIRE';
+    case 'rock_skip':
+      return h.kind.label || 'SKIP ROCK';
+    case 'tape_reel':
+      return h.kind.label || 'TAPE DECK';
+    case 'climb':
+      return h.kind.label || 'CLIMB';
   }
 }
 

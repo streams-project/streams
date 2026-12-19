@@ -156,11 +156,13 @@ export function drawPainterlyCharacter(
   isSpeaking: boolean,
   rimColor: string | null,
   jumpArcY = 0,
+  poseMode: 'normal' | 'sit' | 'climb' = 'normal',
 ): void {
   const app = APPEARANCES[speaker];
   const isWalking = walkPhase > 0;
   const hScale = app.heightScale;
 
+  const sitOffsetY = poseMode === 'sit' ? 20 : 0;
   // Ground contact elliptical shadow (even when jumping, stays grounded on spline!)
   ctx.save();
   const shadowAlpha = Math.max(0.18, 0.56 - jumpArcY * 0.004);
@@ -171,14 +173,14 @@ export function drawPainterlyCharacter(
   ctx.fill();
   ctx.restore();
 
-  const stride = isWalking ? Math.sin(walkPhase * 0.28) : 0;
-  const strideOpp = isWalking ? Math.sin(walkPhase * 0.28 + Math.PI) : 0;
-  const kneeLiftF = isWalking ? Math.max(0, Math.cos(walkPhase * 0.28)) * 5 : 0;
-  const kneeLiftB = isWalking ? Math.max(0, Math.cos(walkPhase * 0.28 + Math.PI)) * 5 : 0;
+  const stride = poseMode === 'climb' ? Math.sin(timeSec * 11) * 0.8 : isWalking ? Math.sin(walkPhase * 0.28) : 0;
+  const strideOpp = poseMode === 'climb' ? -stride : isWalking ? Math.sin(walkPhase * 0.28 + Math.PI) : 0;
+  const kneeLiftF = poseMode === 'climb' ? Math.max(0, Math.cos(timeSec * 11)) * 12 : isWalking ? Math.max(0, Math.cos(walkPhase * 0.28)) * 5 : 0;
+  const kneeLiftB = poseMode === 'climb' ? Math.max(0, -Math.cos(timeSec * 11)) * 12 : isWalking ? Math.max(0, Math.cos(walkPhase * 0.28 + Math.PI)) * 5 : 0;
   const idleBob = isWalking ? Math.abs(Math.sin(walkPhase * 0.28)) * 2.5 : Math.sin(timeSec * 2.1 + worldX * 0.05) * 1.1;
 
   const footY = worldY - jumpArcY;
-  const hipY = footY - 40 * hScale - idleBob;
+  const hipY = footY - 40 * hScale - idleBob + sitOffsetY;
   const shoulderY = hipY - 31 * hScale;
   const headY = shoulderY - 12 * hScale;
 
@@ -187,7 +189,11 @@ export function drawPainterlyCharacter(
   ctx.scale(facing, 1);
 
   // 1. Back leg (slightly darker trousers)
-  drawLeg(ctx, -2 + strideOpp * 9, hipY, footY - kneeLiftB * 0.8, strideOpp * 13, app.pants, app.boots, true);
+  if (poseMode === 'sit') {
+    drawLeg(ctx, 10, hipY, footY - 6, 15, app.pants, app.boots, true);
+  } else {
+    drawLeg(ctx, -2 + strideOpp * 9, hipY, footY - kneeLiftB * 0.8, strideOpp * 13, app.pants, app.boots, true);
+  }
 
   // 2. Optional backpack (worn behind back shoulder)
   if (app.backpack) {
@@ -202,7 +208,11 @@ export function drawPainterlyCharacter(
   }
 
   // 3. Front leg
-  drawLeg(ctx, 2 + stride * 9, hipY, footY - kneeLiftF * 0.8, stride * 13, app.pants, app.boots, false);
+  if (poseMode === 'sit') {
+    drawLeg(ctx, 12, hipY, footY - 4, 17, app.pants, app.boots, false);
+  } else {
+    drawLeg(ctx, 2 + stride * 9, hipY, footY - kneeLiftF * 0.8, stride * 13, app.pants, app.boots, false);
+  }
 
   // 4. Coat / hoodie torso (organic painterly silhouette with collar & shaded back)
   ctx.fillStyle = app.coatShade;

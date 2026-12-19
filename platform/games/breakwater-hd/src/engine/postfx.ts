@@ -7,6 +7,7 @@ export interface PostFxParams {
   waterRect: [number, number, number, number]; // normalized [u0, v0, u1, v1], all 0 if none
   vignette: number;
   grain: number;
+  flashback?: number; // 0..1 warm sunlit Callum memory flashback
 }
 
 const VERT_SRC = `#version 300 es
@@ -33,6 +34,7 @@ uniform vec3 uGradeTint;
 uniform vec4 uWaterRect;
 uniform float uVignette;
 uniform float uGrain;
+uniform float uFlashback;
 
 in vec2 vUv;
 out vec4 fragColor;
@@ -102,8 +104,14 @@ void main() {
   }
   col += bloom * (0.24 * uBloomStrength * (1.0 + uRadioIntensity * 0.35));
 
-  // 5. Nocturnal & supernatural color grading (whisper-subtle radio scan shimmer)
-  vec3 graded = mix(col, col * uGradeTint * 1.16, 0.22 + uRadioIntensity * 0.14);
+  // 5. Nocturnal, possession & golden memory flashback color grading
+  vec3 graded = mix(col, col * uGradeTint * 1.16, 0.22 + uRadioIntensity * 0.14 + uFlashback * 0.42);
+  if (uFlashback > 0.01) {
+    // Warm sunlit sepia-apricot overexposure + soft dreamy edge bloom
+    vec3 sunLift = vec3(0.11, 0.065, 0.022) * uFlashback;
+    float edgeGlow = smoothstep(0.32, 0.88, dist) * uFlashback;
+    graded = graded + sunLift + vec3(0.30, 0.20, 0.09) * edgeGlow;
+  }
   if (uRadioIntensity > 0.05) {
     float scan = sin(uv.y * uRes.y * 0.35 + uTime * 8.0) * 0.008 * uRadioIntensity;
     graded += vec3(-0.008, 0.024, 0.036) * uRadioIntensity + scan;
@@ -222,6 +230,7 @@ export class PostFxPipeline {
       'uWaterRect',
       'uVignette',
       'uGrain',
+      'uFlashback',
     ];
     for (const n of names) {
       this.uniforms[n] = gl.getUniformLocation(prog, n);
@@ -265,6 +274,7 @@ export class PostFxPipeline {
       );
       gl.uniform1f(this.uniforms.uVignette, params.vignette);
       gl.uniform1f(this.uniforms.uGrain, params.grain);
+      gl.uniform1f(this.uniforms.uFlashback, params.flashback ?? 0);
 
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       outCtx.drawImage(this.glCanvas, 0, 0, this.width, this.height);

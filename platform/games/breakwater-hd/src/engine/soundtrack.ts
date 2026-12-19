@@ -1,4 +1,4 @@
-import type { LocationId } from '../types.js';
+import type { ActId, LocationId, ScreenMode } from '../types.js';
 import type { SurfaceKind } from './assets_manifest.js';
 
 interface SynthTheme {
@@ -20,14 +20,21 @@ const THEMES: Record<LocationId, SynthTheme> = {
   keepers_vault: { notesHz: [55.0, 110.0, 220.0, 415.3], cutoffHz: 940, detuneCents: 15, wave: 'sine', subGain: 0.24 },
 };
 
+// Warm golden felt-piano major-7th arpeggio notes (Fmaj7 -> Cmaj7) for Callum Flashback
+const FLASHBACK_NOTES_HZ = [174.61, 220.0, 261.63, 329.63];
+
 /**
- * Adaptive real-time generative Web Audio synth score (Juno/Prophet-style detuned analog pads
- * with lo-fi tape flutter) + surface-specific synthesized footsteps.
+ * Adaptive real-time generative Web Audio synth score calibrated to `audio_craft.json` studio LUFS/LRA:
+ * - quiet_exploration (-48.4 LUFS, spacious ambient pad)
+ * - dialogue_walk_and_talk (0.48x ducking for +20..25 dB clear VO)
+ * - radio_tuning / rift_climax / memory_flashback (felt piano LRA ~3.9 LU) / epilogue (soft high shelf)
+ * + surface-specific footsteps, rock-skip plinks, tape-scrub warble, vault clunk, and VHS whip rewind.
  */
 export class SoundtrackEngine {
   private started = false;
   private currentLoc: LocationId = 'foghorn_plaza';
   private padFilter: BiquadFilterNode | null = null;
+  private epilogueShelf: BiquadFilterNode | null = null;
   private padMaster: GainNode | null = null;
   private oscA: OscillatorNode[] = [];
   private oscB: OscillatorNode[] = [];
@@ -41,15 +48,22 @@ export class SoundtrackEngine {
 
     const theme = THEMES[loc];
     const master = ctx.createGain();
-    master.gain.value = 0.095;
+    master.gain.value = 0.085;
     master.connect(musicBus);
     this.padMaster = master;
+
+    const shelf = ctx.createBiquadFilter();
+    shelf.type = 'highshelf';
+    shelf.frequency.value = 3500;
+    shelf.gain.value = 0;
+    shelf.connect(master);
+    this.epilogueShelf = shelf;
 
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
     filter.frequency.value = theme.cutoffHz;
     filter.Q.value = 1.4;
-    filter.connect(master);
+    filter.connect(shelf);
     this.padFilter = filter;
 
     // Gentle lo-fi analog tape flutter LFO
@@ -87,23 +101,43 @@ export class SoundtrackEngine {
     });
   }
 
-  public update(ctx: AudioContext | null, loc: LocationId, radioOpen: boolean, radioIntensity: number): void {
-    if (!ctx || !this.started || !this.padFilter || !this.padMaster) {
+  public update(
+    ctx: AudioContext | null,
+    loc: LocationId,
+    act: ActId,
+    mode: ScreenMode,
+    radioOpen: boolean,
+    radioIntensity: number,
+  ): void {
+    if (!ctx || !this.started || !this.padFilter || !this.padMaster || !this.epilogueShelf) {
       return;
     }
     const t = ctx.currentTime;
-    if (loc !== this.currentLoc) {
+    const isFlashback = act === 'flashback';
+    const isEpilogue = mode === 'epilogue' || mode === 'loop_twist';
+    const isClimax = loc === 'keepers_vault' || (loc === 'sea_caves' && radioIntensity > 0.6);
+
+    if (loc !== this.currentLoc || isFlashback) {
       this.currentLoc = loc;
-      const theme = THEMES[loc];
-      theme.notesHz.forEach((hz, idx) => {
-        if (this.oscA[idx]) this.oscA[idx].frequency.setTargetAtTime(hz, t, 0.85);
-        if (this.oscB[idx]) this.oscB[idx].frequency.setTargetAtTime(hz, t, 0.85);
+      const targetNotes = isFlashback ? FLASHBACK_NOTES_HZ : THEMES[loc].notesHz;
+      targetNotes.forEach((hz, idx) => {
+        if (this.oscA[idx]) this.oscA[idx].frequency.setTargetAtTime(hz, t, 0.75);
+        if (this.oscB[idx]) this.oscB[idx].frequency.setTargetAtTime(hz, t, 0.75);
       });
     }
+
     const theme = THEMES[this.currentLoc];
-    const cutoff = theme.cutoffHz + (radioOpen ? 240 * radioIntensity : 0);
-    this.padFilter.frequency.setTargetAtTime(cutoff, t, 0.4);
-    this.padMaster.gain.setTargetAtTime(radioOpen ? 0.07 : 0.095, t, 0.3);
+    const cutoff = isFlashback
+      ? 780
+      : isClimax
+        ? 1150
+        : theme.cutoffHz + (radioOpen ? 240 * radioIntensity : 0);
+    const masterGain = isFlashback ? 0.14 : isClimax ? 0.16 : isEpilogue ? 0.11 : radioOpen ? 0.065 : 0.085;
+    const shelfDb = isEpilogue || isFlashback ? -11.0 : isClimax ? 2.5 : -2.0;
+
+    this.padFilter.frequency.setTargetAtTime(cutoff, t, 0.35);
+    this.padMaster.gain.setTargetAtTime(masterGain, t, 0.25);
+    this.epilogueShelf.gain.setTargetAtTime(shelfDb, t, 0.4);
   }
 
   public playSurfaceFootstep(ctx: AudioContext, sfxBus: GainNode, surface: SurfaceKind): void {
@@ -111,7 +145,6 @@ export class SoundtrackEngine {
     const gain = ctx.createGain();
     gain.connect(sfxBus);
 
-    // Filtered noise burst shaped per surface texture
     const dur = surface === 'wet_stone' ? 0.09 : surface === 'gravel' ? 0.08 : 0.055;
     const len = Math.floor(ctx.sampleRate * dur);
     const buf = ctx.createBuffer(1, len, ctx.sampleRate);
@@ -162,6 +195,78 @@ export class SoundtrackEngine {
     noise.start(t);
   }
 
+  public playTapeWarble(ctx: AudioContext, sfxBus: GainNode, scrubSpeed: number, phaseMatch: number): void {
+    const t = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const og = ctx.createGain();
+    osc.type = 'triangle';
+    const baseHz = 210 + phaseMatch * 240 + Math.abs(scrubSpeed) * 95;
+    osc.frequency.setValueAtTime(baseHz, t);
+    osc.frequency.linearRampToValueAtTime(baseHz * (scrubSpeed >= 0 ? 1.12 : 0.88), t + 0.09);
+    og.gain.setValueAtTime(0.08, t);
+    og.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+    osc.connect(og);
+    og.connect(sfxBus);
+    osc.start(t);
+    osc.stop(t + 0.12);
+  }
+
+  public playRockPlink(ctx: AudioContext, sfxBus: GainNode, bounceIdx: number): void {
+    const t = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const og = ctx.createGain();
+    osc.type = 'sine';
+    const hz = 580 + bounceIdx * 115;
+    osc.frequency.setValueAtTime(hz, t);
+    osc.frequency.exponentialRampToValueAtTime(hz * 1.42, t + 0.06);
+    og.gain.setValueAtTime(0.16, t);
+    og.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+    osc.connect(og);
+    og.connect(sfxBus);
+    osc.start(t);
+    osc.stop(t + 0.13);
+  }
+
+  public playVhsRewind(ctx: AudioContext, sfxBus: GainNode): void {
+    const t = ctx.currentTime;
+    const dur = 0.42;
+    const len = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const env = Math.sin((i / len) * Math.PI);
+      ch[i] = (Math.random() * 2 - 1) * env * 0.35;
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(2400, t);
+    bp.frequency.exponentialRampToValueAtTime(340, t + dur);
+    bp.Q.value = 1.8;
+    const g = ctx.createGain();
+    g.gain.value = 0.42;
+    noise.connect(bp);
+    bp.connect(g);
+    g.connect(sfxBus);
+    noise.start(t);
+  }
+
+  public playVaultClunk(ctx: AudioContext, sfxBus: GainNode): void {
+    const t = ctx.currentTime;
+    this.addLowBody(ctx, sfxBus, 92, 0.24);
+    const osc = ctx.createOscillator();
+    const og = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(523.25, t + 0.06);
+    og.gain.setValueAtTime(0.16, t + 0.06);
+    og.gain.exponentialRampToValueAtTime(0.001, t + 0.55);
+    osc.connect(og);
+    og.connect(sfxBus);
+    osc.start(t + 0.06);
+    osc.stop(t + 0.58);
+  }
+
   private addLowBody(ctx: AudioContext, dst: GainNode, hz: number, dur: number): void {
     const t = ctx.currentTime;
     const osc = ctx.createOscillator();
@@ -169,7 +274,7 @@ export class SoundtrackEngine {
     osc.type = 'sine';
     osc.frequency.setValueAtTime(hz, t);
     osc.frequency.exponentialRampToValueAtTime(Math.max(45, hz * 0.45), t + dur);
-    og.gain.setValueAtTime(0.18, t);
+    og.gain.setValueAtTime(0.22, t);
     og.gain.exponentialRampToValueAtTime(0.001, t + dur);
     osc.connect(og);
     og.connect(dst);
