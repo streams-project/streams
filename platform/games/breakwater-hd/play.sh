@@ -3,11 +3,11 @@ set -euo pipefail
 
 PORT="${1:-8787}"
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-URL="http://127.0.0.1:${PORT}"
+URL="http://localhost:${PORT}"
 
 echo "Serving Signal at Breakwater Point HD at ${URL}"
 if command -v open >/dev/null 2>&1; then
   (sleep 0.5 && open "${URL}") >/dev/null 2>&1 &
 fi
 
-exec python3 -m http.server "${PORT}" --bind 127.0.0.1 --directory "${DIR}"
+exec python3 -m http.server "${PORT}" --bind localhost --directory "${DIR}"

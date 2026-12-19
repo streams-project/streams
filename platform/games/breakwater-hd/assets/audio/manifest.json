@@ -20,3367 +20,3061 @@
       "node_id": 0,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "LAST FERRY JUST CLEARED THE POINT. ONLY US AND THE GULLS TILL DAWN.",
       "path": "lines/0_0.mp3",
-      "duration_ms": 4368,
-      "bytes": 53333
+      "duration_ms": 4258,
+      "bytes": 68589
     },
     {
       "node_id": 0,
       "line_idx": 1,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "AND TWO CASES OF SODA WE FORGOT TO ICE.",
       "path": "lines/0_1.mp3",
-      "duration_ms": 3264,
-      "bytes": 39854
+      "duration_ms": 2847,
+      "bytes": 46019
     },
     {
       "node_id": 1,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "HEY, YOUR MOM ASKED ME TO WATCH OUT FOR YOU OUT HERE.",
       "path": "lines/1_0.mp3",
-      "duration_ms": 2928,
-      "bytes": 36093
+      "duration_ms": 3239,
+      "bytes": 52288
     },
     {
       "node_id": 1,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "CALLUM WAS THE ONE WHO PROMISED WE'D COME BACK.",
       "path": "lines/1_1.mp3",
-      "duration_ms": 2976,
-      "bytes": 36406
-    },
-    {
-      "node_id": 2,
-      "line_idx": 0,
-      "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
-      "radio_filter": false,
-      "text": "LOCAL KIDS SAY OLD CLARA VANCE USED TO BOUNCE RADIO OFF THE CLIFFS HERE.",
-      "path": "lines/2_0.mp3",
-      "duration_ms": 4368,
-      "bytes": 53333
-    },
-    {
-      "node_id": 2,
-      "line_idx": 1,
-      "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
-      "radio_filter": false,
-      "text": "MY GRANDDAD SWORE THE WHOLE SHORE HUMMED IN 1947.",
-      "path": "lines/2_1.mp3",
-      "duration_ms": 3984,
-      "bytes": 48631
-    },
-    {
-      "node_id": 3,
-      "line_idx": 0,
-      "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
-      "radio_filter": false,
-      "text": "NEW STEPBROTHER DUTY ONE: KEEP FIREWOOD DRY. BAR'S LOW, MAREN.",
-      "path": "lines/3_0.mp3",
-      "duration_ms": 4128,
-      "bytes": 50512
-    },
-    {
-      "node_id": 3,
-      "line_idx": 1,
-      "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
-      "radio_filter": false,
-      "text": "HE ALREADY DROPPED HALF THE MATCHES IN THE SURF.",
-      "path": "lines/3_1.mp3",
-      "duration_ms": 3240,
-      "bytes": 39854
-    },
-    {
-      "node_id": 4,
-      "line_idx": 0,
-      "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
-      "radio_filter": false,
-      "text": "IRIS TEXTED FROM THE BLUFF. SHE BROUGHT NADIA ALONG AFTER ALL.",
-      "path": "lines/4_0.mp3",
-      "duration_ms": 5304,
-      "bytes": 64618
-    },
-    {
-      "node_id": 4,
-      "line_idx": 1,
-      "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
-      "radio_filter": false,
-      "text": "I THOUGHT YOU AND NADIA HADN'T SPOKEN SINCE CALLUM'S SERVICE.",
-      "path": "lines/4_1.mp3",
-      "duration_ms": 3552,
-      "bytes": 43302
-    },
-    {
-      "node_id": 5,
-      "line_idx": 0,
-      "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
-      "radio_filter": false,
-      "text": "SHE WALKED OUT WHEN THINGS GOT HARD. AN ISLAND TRIP WON'T FIX THAT.",
-      "path": "lines/5_0.mp3",
-      "duration_ms": 4440,
-      "bytes": 53960
-    },
-    {
-      "node_id": 5,
-      "line_idx": 1,
-      "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
-      "radio_filter": false,
-      "text": "LET'S JUST HIKE THE TIDE CAVES BEFORE THEY GET DOWN HERE.",
-      "path": "lines/5_1.mp3",
-      "duration_ms": 3600,
-      "bytes": 43929
-    },
-    {
-      "node_id": 6,
-      "line_idx": 0,
-      "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
-      "radio_filter": false,
-      "text": "SAID SHE KEPT A POCKET LOGBOOK OF CALLUM'S AND WANTED TO RETURN IT.",
-      "path": "lines/6_0.mp3",
-      "duration_ms": 4224,
+      "duration_ms": 3187,
       "bytes": 51453
     },
     {
+      "node_id": 2,
+      "line_idx": 0,
+      "speaker": "Toby",
+      "voice": "kokoro:am_puck",
+      "radio_filter": false,
+      "path": "lines/2_0.mp3",
+      "duration_ms": 4833,
+      "bytes": 77784
+    },
+    {
+      "node_id": 2,
+      "line_idx": 1,
+      "speaker": "Theo",
+      "voice": "kokoro:am_fenrir",
+      "radio_filter": false,
+      "path": "lines/2_1.mp3",
+      "duration_ms": 4101,
+      "bytes": 66081
+    },
+    {
+      "node_id": 3,
+      "line_idx": 0,
+      "speaker": "Toby",
+      "voice": "kokoro:am_puck",
+      "radio_filter": false,
+      "path": "lines/3_0.mp3",
+      "duration_ms": 4519,
+      "bytes": 72768
+    },
+    {
+      "node_id": 3,
+      "line_idx": 1,
+      "speaker": "Theo",
+      "voice": "kokoro:am_fenrir",
+      "radio_filter": false,
+      "path": "lines/3_1.mp3",
+      "duration_ms": 2926,
+      "bytes": 47273
+    },
+    {
+      "node_id": 4,
+      "line_idx": 0,
+      "speaker": "Theo",
+      "voice": "kokoro:am_fenrir",
+      "radio_filter": false,
+      "path": "lines/4_0.mp3",
+      "duration_ms": 4127,
+      "bytes": 66499
+    },
+    {
+      "node_id": 4,
+      "line_idx": 1,
+      "speaker": "Toby",
+      "voice": "kokoro:am_puck",
+      "radio_filter": false,
+      "path": "lines/4_1.mp3",
+      "duration_ms": 3866,
+      "bytes": 62319
+    },
+    {
+      "node_id": 5,
+      "line_idx": 0,
+      "speaker": "Maren",
+      "voice": "kokoro:af_heart",
+      "radio_filter": false,
+      "path": "lines/5_0.mp3",
+      "duration_ms": 4310,
+      "bytes": 69425
+    },
+    {
+      "node_id": 5,
+      "line_idx": 1,
+      "speaker": "Theo",
+      "voice": "kokoro:am_fenrir",
+      "radio_filter": false,
+      "path": "lines/5_1.mp3",
+      "duration_ms": 3474,
+      "bytes": 56050
+    },
+    {
+      "node_id": 6,
+      "line_idx": 0,
+      "speaker": "Theo",
+      "voice": "kokoro:am_fenrir",
+      "radio_filter": false,
+      "path": "lines/6_0.mp3",
+      "duration_ms": 4258,
+      "bytes": 68589
+    },
+    {
       "node_id": 6,
       "line_idx": 1,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "MAYBE GIVE HER FIVE MINUTES AFTER WE CHECK THE NORTH CAVES.",
       "path": "lines/6_1.mp3",
-      "duration_ms": 3120,
-      "bytes": 38287
+      "duration_ms": 3736,
+      "bytes": 60230
     },
     {
       "node_id": 7,
       "line_idx": 0,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "CALLUM LOVED THIS OLD COASTLINE. NADIA BELONGS HERE AS MUCH AS WE DO.",
       "path": "lines/7_0.mp3",
-      "duration_ms": 5208,
-      "bytes": 63364
+      "duration_ms": 5146,
+      "bytes": 82799
     },
     {
       "node_id": 7,
       "line_idx": 1,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "WE'LL CATCH UP WITH THEM AT THE PLAZA RIGHT AFTER THE CAVES.",
       "path": "lines/7_1.mp3",
-      "duration_ms": 3048,
-      "bytes": 37346
+      "duration_ms": 3605,
+      "bytes": 58140
     },
     {
       "node_id": 8,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "MAREN? SILENT TREATMENT? ALRIGHT - LET'S WALK IT OFF UP THE SHORE.",
       "path": "lines/8_0.mp3",
-      "duration_ms": 4512,
-      "bytes": 54901
+      "duration_ms": 4075,
+      "bytes": 65663
     },
     {
       "node_id": 8,
       "line_idx": 1,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "THE SEA CAVES ARE JUST PAST THE DRIFTWOOD MARKER.",
       "path": "lines/8_1.mp3",
-      "duration_ms": 3408,
-      "bytes": 41735
+      "duration_ms": 2952,
+      "bytes": 47691
     },
     {
       "node_id": 9,
       "line_idx": 0,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "BRING YOUR POCKET RADIO, MAREN. FOLKS SAY DEAD STATIONS STILL CARRY IN THE STONE.",
       "path": "lines/9_0.mp3",
-      "duration_ms": 6096,
-      "bytes": 74022
+      "duration_ms": 5224,
+      "bytes": 84053
     },
     {
       "node_id": 10,
       "line_idx": 0,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "LOOK AT THAT TEAL VEIN IN THE SLATE. MY COMPASS NEEDLE WON'T STOP SPINNING.",
       "path": "lines/10_0.mp3",
-      "duration_ms": 5376,
-      "bytes": 65245
+      "duration_ms": 4728,
+      "bytes": 76112
     },
     {
       "node_id": 10,
       "line_idx": 1,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "TRY YOUR RADIO NEAR THE DEEP WALL - PRESS UP AND DIAL 96.4 MHZ.",
       "path": "lines/10_1.mp3",
-      "duration_ms": 5208,
-      "bytes": 63364
+      "duration_ms": 5825,
+      "bytes": 93666
     },
     {
       "node_id": 11,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "MINERALS DON'T FREEZE SEA SPRAY IN MID-AIR. OPEN THE RADIO, MAREN.",
       "path": "lines/11_0.mp3",
-      "duration_ms": 3936,
-      "bytes": 48004
+      "duration_ms": 4493,
+      "bytes": 72351
     },
     {
       "node_id": 12,
       "line_idx": 0,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "CLARA VANCE WROTE IT ON THE BOAT DOCK PLAQUE. HIT UP AND LOCK 96.4 MHZ.",
       "path": "lines/12_0.mp3",
-      "duration_ms": 6360,
-      "bytes": 77157
+      "duration_ms": 6269,
+      "bytes": 100772
     },
     {
       "node_id": 13,
       "line_idx": 0,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "SOMETHING'S HUMMING BEHIND THE ROCK. LET ME SWEEP 96.4 ON THE DIAL.",
       "path": "lines/13_0.mp3",
-      "duration_ms": 5160,
-      "bytes": 62737
+      "duration_ms": 5329,
+      "bytes": 85725
     },
     {
       "node_id": 14,
       "line_idx": 0,
       "speaker": "Meridian",
-      "voice": "en-US-ChristopherNeural",
+      "voice": "kokoro:bm_george",
       "radio_filter": true,
-      "text": "IS. EXIT. POSSIBLE? CARRIER LOCKED ON 96.4.",
       "path": "lines/14_0.mp3",
-      "duration_ms": 7536,
-      "bytes": 91263
+      "duration_ms": 5224,
+      "bytes": 84053
     },
     {
       "node_id": 14,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
-      "radio_filter": false,
-      "text": "THE AIR JUST TORE IN HALF - TOBY, COVER YOUR EYES!",
+      "voice": "kokoro:af_heart",
+      "radio_filter": true,
       "path": "lines/14_1.mp3",
-      "duration_ms": 3168,
-      "bytes": 38914
+      "duration_ms": 3370,
+      "bytes": 54378
     },
     {
       "node_id": 15,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
-      "radio_filter": false,
-      "text": "THE DIAL'S FROZEN! A TRIANGLE OF WHITE STATIC IS PULLING US UP!",
+      "voice": "kokoro:am_puck",
+      "radio_filter": true,
       "path": "lines/15_0.mp3",
-      "duration_ms": 4200,
-      "bytes": 51139
+      "duration_ms": 4493,
+      "bytes": 72351
     },
     {
       "node_id": 16,
       "line_idx": 0,
       "speaker": "Meridian",
-      "voice": "en-US-ChristopherNeural",
+      "voice": "kokoro:bm_george",
       "radio_filter": true,
-      "text": "FORTY-ONE CREW. SS MERIDIAN. NO LAND IN SIGHT SINCE FORTY-SEVEN.",
       "path": "lines/16_0.mp3",
-      "duration_ms": 8040,
-      "bytes": 97219
+      "duration_ms": 5904,
+      "bytes": 94920
     },
     {
       "node_id": 16,
       "line_idx": 1,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
-      "radio_filter": false,
-      "text": "WAIT - THE FLOOR IS GONE!",
+      "voice": "kokoro:am_fenrir",
+      "radio_filter": true,
       "path": "lines/16_1.mp3",
-      "duration_ms": 2304,
-      "bytes": 28569
+      "duration_ms": 1776,
+      "bytes": 28883
     },
     {
       "node_id": 17,
       "line_idx": 0,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
-      "radio_filter": false,
-      "text": "IT SOUNDED LIKE MY BROTHER'S CADENCE UNDER ALL THAT STATIC!",
+      "voice": "kokoro:af_heart",
+      "radio_filter": true,
       "path": "lines/17_0.mp3",
-      "duration_ms": 3624,
-      "bytes": 44243
+      "duration_ms": 3605,
+      "bytes": 58140
     },
     {
       "node_id": 17,
       "line_idx": 1,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
-      "radio_filter": false,
-      "text": "MAREN, WATCH OUT - THE CAVERN IS SPLITTING!",
+      "voice": "kokoro:am_fenrir",
+      "radio_filter": true,
       "path": "lines/17_1.mp3",
-      "duration_ms": 3216,
-      "bytes": 39541
+      "duration_ms": 2508,
+      "bytes": 40586
     },
     {
       "node_id": 18,
       "line_idx": 0,
       "speaker": "Meridian",
-      "voice": "en-US-ChristopherNeural",
+      "voice": "kokoro:bm_george",
       "radio_filter": true,
-      "text": "CAN. WE. CROSS. BACK? SEE YOU AT THE MUSEUM.",
       "path": "lines/18_0.mp3",
-      "duration_ms": 7584,
-      "bytes": 91890
+      "duration_ms": 3918,
+      "bytes": 63155
     },
     {
       "node_id": 18,
       "line_idx": 1,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
-      "radio_filter": false,
-      "text": "HOLD ON, MAREN - EVERYTHING JUST RESET!",
+      "voice": "kokoro:am_puck",
+      "radio_filter": true,
       "path": "lines/18_1.mp3",
-      "duration_ms": 2424,
-      "bytes": 29823
+      "duration_ms": 2586,
+      "bytes": 41839
     },
     {
       "node_id": 20,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "MY WATCH JUMPED TWO HOURS FORWARD, AND THEO'S GONE FROM BESIDE US.",
       "path": "lines/20_0.mp3",
-      "duration_ms": 3984,
-      "bytes": 48631
+      "duration_ms": 4310,
+      "bytes": 69425
     },
     {
       "node_id": 20,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "WE'RE OUTSIDE THE MARITIME MUSEUM. NO SIGN OF IRIS OR NADIA EITHER.",
       "path": "lines/20_1.mp3",
-      "duration_ms": 4944,
-      "bytes": 60230
+      "duration_ms": 4859,
+      "bytes": 78202
     },
     {
       "node_id": 21,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "THE VIADUCT TRAIL IS RIGHT OVER THERE. MAYBE THE RELAY TOWER CAN PICK THEM UP.",
       "path": "lines/21_0.mp3",
-      "duration_ms": 4584,
-      "bytes": 55841
+      "duration_ms": 5068,
+      "bytes": 81546
     },
     {
       "node_id": 22,
       "line_idx": 0,
       "speaker": "Nadia",
-      "voice": "en-US-MichelleNeural",
+      "voice": "kokoro:af_bella",
       "radio_filter": true,
-      "text": "MAREN? IF YOU HEAR THE RELAY - THE CONCRETE BELOW ME IS FOLDING INWARD!",
       "path": "lines/22_0.mp3",
-      "duration_ms": 5976,
-      "bytes": 72455
+      "duration_ms": 5094,
+      "bytes": 81964
     },
     {
       "node_id": 22,
       "line_idx": 1,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
-      "radio_filter": false,
-      "text": "LOOK AT THAT CRIMSON BEACON - HER CALL'S BOUNCING OFF THE TOWER!",
+      "voice": "kokoro:am_puck",
+      "radio_filter": true,
       "path": "lines/22_1.mp3",
-      "duration_ms": 3192,
-      "bytes": 39227
+      "duration_ms": 3944,
+      "bytes": 63573
     },
     {
       "node_id": 23,
       "line_idx": 0,
       "speaker": "Nadia",
-      "voice": "en-US-MichelleNeural",
+      "voice": "kokoro:af_bella",
       "radio_filter": true,
-      "text": "WATER IN THE BUNKER HALL IS RISING UPWARD! PLEASE DON'T LEAVE ME IN HERE!",
       "path": "lines/23_0.mp3",
-      "duration_ms": 5640,
-      "bytes": 68380
+      "duration_ms": 5042,
+      "bytes": 81128
     },
     {
       "node_id": 23,
       "line_idx": 1,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
-      "radio_filter": false,
-      "text": "SHE SOUNDS HALF-PHASED OUT ON THE BRIDGE SPEAKER.",
+      "voice": "kokoro:am_puck",
+      "radio_filter": true,
       "path": "lines/23_1.mp3",
-      "duration_ms": 2640,
-      "bytes": 32644
+      "duration_ms": 2978,
+      "bytes": 48109
     },
     {
       "node_id": 24,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
-      "radio_filter": false,
-      "text": "NOBODY FAKES A RADIO ECHO LIKE THAT, MAREN. LISTEN TO THE ROOM STATIC.",
+      "voice": "kokoro:am_puck",
+      "radio_filter": true,
       "path": "lines/24_0.mp3",
-      "duration_ms": 4128,
-      "bytes": 50512
+      "duration_ms": 5016,
+      "bytes": 80710
     },
     {
       "node_id": 24,
       "line_idx": 1,
       "speaker": "Nadia",
-      "voice": "en-US-MichelleNeural",
+      "voice": "kokoro:af_bella",
       "radio_filter": true,
-      "text": "PLEASE - THE BUNKER DOOR WON'T BUDGE FROM INSIDE!",
       "path": "lines/24_1.mp3",
-      "duration_ms": 3864,
-      "bytes": 47064
+      "duration_ms": 3631,
+      "bytes": 58558
     },
     {
       "node_id": 25,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
-      "radio_filter": false,
-      "text": "TWO PATHS SPLIT PAST THIS ARCH: THE BUNKER RIGHT BELOW, AND PINE RIDGE UP NORTH.",
+      "voice": "kokoro:am_puck",
+      "radio_filter": true,
       "path": "lines/25_0.mp3",
-      "duration_ms": 4584,
-      "bytes": 55841
+      "duration_ms": 5303,
+      "bytes": 85307
     },
     {
       "node_id": 25,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
-      "radio_filter": false,
-      "text": "NADIA'S INSIDE THE BUNKER. THEO WAS HEADED TOWARD SIGNAL TOWER.",
+      "voice": "kokoro:af_heart",
+      "radio_filter": true,
       "path": "lines/25_1.mp3",
-      "duration_ms": 4704,
-      "bytes": 57408
+      "duration_ms": 4519,
+      "bytes": 72768
     },
     {
       "node_id": 26,
       "line_idx": 0,
       "speaker": "Nadia",
-      "voice": "en-US-MichelleNeural",
+      "voice": "kokoro:af_bella",
       "radio_filter": true,
-      "text": "THANK GOD - YOUR VOICE ACTUALLY CAME THROUGH! THE BUNKER DOOR IS ON THE VIADUCT!",
       "path": "lines/26_0.mp3",
-      "duration_ms": 6456,
-      "bytes": 78411
+      "duration_ms": 5642,
+      "bytes": 90741
     },
     {
       "node_id": 26,
       "line_idx": 1,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
-      "radio_filter": false,
-      "text": "WE CAN REACH BOTH HER AND THEO FROM HERE, EITHER ORDER.",
+      "voice": "kokoro:am_puck",
+      "radio_filter": true,
       "path": "lines/26_1.mp3",
-      "duration_ms": 3192,
-      "bytes": 39227
+      "duration_ms": 3370,
+      "bytes": 54378
     },
     {
       "node_id": 27,
       "line_idx": 0,
       "speaker": "Nadia",
-      "voice": "en-US-MichelleNeural",
+      "voice": "kokoro:af_bella",
       "radio_filter": true,
-      "text": "MAREN? ARE YOU THERE? THE LINE JUST WENT DEAD SILENT...",
       "path": "lines/27_0.mp3",
-      "duration_ms": 5712,
-      "bytes": 69320
+      "duration_ms": 4127,
+      "bytes": 66499
     },
     {
       "node_id": 27,
       "line_idx": 1,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
-      "radio_filter": false,
-      "text": "SHE'S LOCKED IN THE BUNKER, AND THEO'S UP BY THE TOWER. YOUR CALL WHICH FIRST.",
+      "voice": "kokoro:am_puck",
+      "radio_filter": true,
       "path": "lines/27_1.mp3",
-      "duration_ms": 4344,
-      "bytes": 53020
+      "duration_ms": 4728,
+      "bytes": 76112
     },
     {
       "node_id": 28,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "DOOR TO BREAKWATER BUNKER'S ON THE RIGHT; PINE RIDGE TRAIL LEADS TO THE TOWER.",
       "path": "lines/28_0.mp3",
-      "duration_ms": 4296,
-      "bytes": 52393
+      "duration_ms": 4702,
+      "bytes": 75694
     },
     {
       "node_id": 29,
       "line_idx": 0,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "WE'RE NOT LEAVING ANYONE ON THIS ROCK ALONE. LET'S MOVE.",
       "path": "lines/29_0.mp3",
-      "duration_ms": 3984,
-      "bytes": 48631
+      "duration_ms": 3736,
+      "bytes": 60230
     },
     {
       "node_id": 30,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "YOU CLEARED SIX FEET OVER BLACK SURF WITHOUT EVEN BLINKING!",
       "path": "lines/30_0.mp3",
-      "duration_ms": 3600,
-      "bytes": 43929
+      "duration_ms": 3892,
+      "bytes": 62737
     },
     {
       "node_id": 30,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "LOOK - THE SIGNAL TOWER BEACON IS JUST PAST THOSE PINES.",
       "path": "lines/30_1.mp3",
-      "duration_ms": 4176,
-      "bytes": 50826
+      "duration_ms": 3918,
+      "bytes": 63155
     },
     {
       "node_id": 31,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "EVERY PINE CONE UP HERE IS BUZZING LIKE A POWER LINE. STAY SHARP.",
       "path": "lines/31_0.mp3",
-      "duration_ms": 4200,
-      "bytes": 51139
+      "duration_ms": 4493,
+      "bytes": 72351
     },
     {
       "node_id": 32,
       "line_idx": 0,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
-      "radio_filter": false,
-      "text": "DON'T STEP ON THE GRATE - DON'T STEP ON THE GRATE - DON'T STEP ON THE GRATE -",
+      "voice": "kokoro:am_fenrir",
+      "radio_filter": true,
       "path": "lines/32_0.mp3",
-      "duration_ms": 4176,
-      "bytes": 50826
+      "duration_ms": 4023,
+      "bytes": 64827
     },
     {
       "node_id": 32,
       "line_idx": 1,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
-      "radio_filter": false,
-      "text": "HIS EYES ARE STUCK ON A TAPE LOOP! DIAL 92.7 MHZ ON YOUR RADIO!",
+      "voice": "kokoro:am_puck",
+      "radio_filter": true,
       "path": "lines/32_1.mp3",
-      "duration_ms": 5304,
-      "bytes": 64618
+      "duration_ms": 5851,
+      "bytes": 94084
     },
     {
       "node_id": 33,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
-      "radio_filter": false,
-      "text": "PRESS UP TO OPEN THE POCKET RADIO AND LOCK 92.7 MHZ TO BREAK HIS SIGNAL!",
+      "voice": "kokoro:am_puck",
+      "radio_filter": true,
       "path": "lines/33_0.mp3",
-      "duration_ms": 5520,
-      "bytes": 67126
+      "duration_ms": 6400,
+      "bytes": 102862
     },
     {
       "node_id": 35,
       "line_idx": 0,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "IRIS FOUND CLARA'S VAULT KEY BEFORE THEY GOT SEPARATED. CHECK KEEPERS VAULT NEXT!",
       "path": "lines/35_0.mp3",
-      "duration_ms": 6024,
-      "bytes": 73082
+      "duration_ms": 5564,
+      "bytes": 89487
     },
     {
       "node_id": 36,
       "line_idx": 0,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "WHOA - IT FELT LIKE TWENTY MINUTES OF FALLING THROUGH WHITE NOISE!",
       "path": "lines/36_0.mp3",
-      "duration_ms": 3936,
-      "bytes": 48004
+      "duration_ms": 3579,
+      "bytes": 57722
     },
     {
       "node_id": 36,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "YOU'RE BACK, THEO. BREATHE FOR A SECOND.",
       "path": "lines/36_1.mp3",
-      "duration_ms": 3168,
-      "bytes": 38914
+      "duration_ms": 2873,
+      "bytes": 46437
     },
     {
       "node_id": 37,
       "line_idx": 0,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "RIGHT. NO SITTING STILL WHEN THE SKY'S REWINDING ITSELF.",
       "path": "lines/37_0.mp3",
-      "duration_ms": 4872,
-      "bytes": 59289
+      "duration_ms": 3370,
+      "bytes": 54378
     },
     {
       "node_id": 38,
       "line_idx": 0,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "A STEEL HULL UNDER GREEN WATER. CREW CALLING OUT FREQUENCY 102.3 OVER AND OVER.",
       "path": "lines/38_0.mp3",
-      "duration_ms": 6864,
-      "bytes": 83113
+      "duration_ms": 6896,
+      "bytes": 110803
     },
     {
       "node_id": 39,
       "line_idx": 0,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "THANKS, MAREN. WHATEVER IS ON THIS ISLAND, IT DOESN'T LET GO WITHOUT A FIGHT.",
       "path": "lines/39_0.mp3",
-      "duration_ms": 5856,
-      "bytes": 71201
+      "duration_ms": 4780,
+      "bytes": 76948
     },
     {
       "node_id": 40,
       "line_idx": 0,
       "speaker": "Nadia",
-      "voice": "en-US-MichelleNeural",
+      "voice": "kokoro:af_bella",
       "radio_filter": true,
-      "text": "STOP AT THE DOORWAY! SOMETHING INSIDE THESE RACKS IS SPEAKING THROUGH MY THROAT!",
       "path": "lines/40_0.mp3",
-      "duration_ms": 5976,
-      "bytes": 72455
+      "duration_ms": 4911,
+      "bytes": 79038
     },
     {
       "node_id": 40,
       "line_idx": 1,
       "speaker": "Iris",
-      "voice": "en-US-EmmaNeural",
-      "radio_filter": false,
-      "text": "MAREN, DIAL 98.9 MHZ ON YOUR RADIO TO SEVER THE BUNKER FEED!",
+      "voice": "kokoro:bf_emma",
+      "radio_filter": true,
       "path": "lines/40_1.mp3",
-      "duration_ms": 5016,
-      "bytes": 61170
+      "duration_ms": 5616,
+      "bytes": 90323
     },
     {
       "node_id": 41,
       "line_idx": 0,
       "speaker": "Iris",
-      "voice": "en-US-EmmaNeural",
-      "radio_filter": false,
-      "text": "NOT THE TIME, MAREN! HIT UP AND TUNE TO 98.9 MHZ BEFORE SHE COLLAPSES!",
+      "voice": "kokoro:bf_emma",
+      "radio_filter": true,
       "path": "lines/41_0.mp3",
-      "duration_ms": 5880,
-      "bytes": 71515
+      "duration_ms": 6269,
+      "bytes": 100772
     },
     {
       "node_id": 42,
       "line_idx": 0,
       "speaker": "Iris",
-      "voice": "en-US-EmmaNeural",
-      "radio_filter": false,
-      "text": "I FOUND THE RECEIVER COIL - PRESS UP AND HOLD 98.9 MHZ TO CLEAR HER!",
+      "voice": "kokoro:bf_emma",
+      "radio_filter": true,
       "path": "lines/42_0.mp3",
-      "duration_ms": 5328,
-      "bytes": 64618
+      "duration_ms": 5642,
+      "bytes": 90741
     },
     {
       "node_id": 43,
       "line_idx": 0,
       "speaker": "Nadia",
-      "voice": "en-US-MichelleNeural",
+      "voice": "kokoro:af_bella",
       "radio_filter": true,
-      "text": "I TRIED TO KEEP HIS LOGBOOK SAFE, MAREN... NOW TUNE 98.9 AND PULL THIS THING OFF ME!",
       "path": "lines/43_0.mp3",
-      "duration_ms": 6792,
-      "bytes": 82486
+      "duration_ms": 6713,
+      "bytes": 107877
     },
     {
       "node_id": 44,
       "line_idx": 0,
       "speaker": "Meridian",
-      "voice": "en-US-ChristopherNeural",
+      "voice": "kokoro:bm_george",
       "radio_filter": true,
-      "text": "OCTOBER 1947. OUR SOS HIT THIS BATTERY. COASTAL SHELLS CRACKED OUR HULL.",
       "path": "lines/44_0.mp3",
-      "duration_ms": 9216,
-      "bytes": 111325
+      "duration_ms": 7576,
+      "bytes": 121670
     },
     {
       "node_id": 44,
       "line_idx": 1,
       "speaker": "Nadia",
-      "voice": "en-US-MichelleNeural",
+      "voice": "kokoro:af_bella",
       "radio_filter": true,
-      "text": "THEY THINK WE'RE PART OF THE COVER-UP - ALL FORTY-ONE ARE STILL ON THE BAND!",
       "path": "lines/44_1.mp3",
-      "duration_ms": 4704,
-      "bytes": 57408
+      "duration_ms": 4467,
+      "bytes": 71933
     },
     {
       "node_id": 46,
       "line_idx": 0,
       "speaker": "Meridian",
-      "voice": "en-US-ChristopherNeural",
+      "voice": "kokoro:bm_george",
       "radio_filter": true,
-      "text": "TIME HAS NO SHORE DOWN HERE, DAUGHTER OF THE POINT.",
       "path": "lines/46_0.mp3",
-      "duration_ms": 4296,
-      "bytes": 52393
+      "duration_ms": 4284,
+      "bytes": 69007
     },
     {
       "node_id": 46,
       "line_idx": 1,
       "speaker": "Nadia",
-      "voice": "en-US-MichelleNeural",
+      "voice": "kokoro:af_bella",
       "radio_filter": true,
-      "text": "THE WALLS ARE MELTING BACK TO FERRY COVE - HANG ON!",
       "path": "lines/46_1.mp3",
-      "duration_ms": 4080,
-      "bytes": 49885
+      "duration_ms": 3840,
+      "bytes": 61902
     },
     {
       "node_id": 47,
       "line_idx": 0,
       "speaker": "Iris",
-      "voice": "en-US-EmmaNeural",
+      "voice": "kokoro:bf_emma",
       "radio_filter": false,
-      "text": "CLARA VANCE BUILT A COUNTER-TRANSMITTER IN KEEPERS VAULT BELOW THE MUSEUM!",
       "path": "lines/47_0.mp3",
-      "duration_ms": 4296,
-      "bytes": 52393
+      "duration_ms": 4911,
+      "bytes": 79038
     },
     {
       "node_id": 47,
       "line_idx": 1,
       "speaker": "Nadia",
-      "voice": "en-US-MichelleNeural",
-      "radio_filter": true,
-      "text": "THE STATIC IS REWINDING US - MAREN, DON'T LET GO!",
+      "voice": "kokoro:af_bella",
+      "radio_filter": false,
       "path": "lines/47_1.mp3",
-      "duration_ms": 4416,
-      "bytes": 53960
+      "duration_ms": 3709,
+      "bytes": 59812
     },
     {
       "node_id": 48,
       "line_idx": 0,
       "speaker": "Nadia",
-      "voice": "en-US-MichelleNeural",
+      "voice": "kokoro:af_bella",
       "radio_filter": false,
-      "text": "I RAN AFTER CALLUM'S ACCIDENT BECAUSE EVERY WAVE SOUNDED LIKE HIS NAME.",
       "path": "lines/48_0.mp3",
-      "duration_ms": 4776,
-      "bytes": 58035
+      "duration_ms": 5460,
+      "bytes": 87815
     },
     {
       "node_id": 48,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "WE'RE NOT RUNNING TONIGHT. HOLD ON - THE ROOM IS SLIPPING!",
       "path": "lines/48_1.mp3",
-      "duration_ms": 3864,
-      "bytes": 47064
+      "duration_ms": 3683,
+      "bytes": 59394
     },
     {
       "node_id": 49,
       "line_idx": 0,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
-      "radio_filter": false,
-      "text": "SUNLIGHT? NO... THIS IS LAST AUTUMN AT THE DOCK.",
+      "voice": "kokoro:af_heart",
+      "radio_filter": true,
       "path": "lines/49_0.mp3",
-      "duration_ms": 4056,
-      "bytes": 49572
+      "duration_ms": 3448,
+      "bytes": 55632
     },
     {
       "node_id": 50,
       "line_idx": 0,
       "speaker": "Callum",
-      "voice": "en-US-AndrewNeural",
+      "voice": "kokoro:am_adam",
       "radio_filter": false,
-      "text": "HEY, LITTLE SIS. GOT THE MAINLAND COASTAL FELLOWSHIP LETTER THIS MORNING.",
       "path": "lines/50_0.mp3",
-      "duration_ms": 5064,
-      "bytes": 61484
+      "duration_ms": 5224,
+      "bytes": 84053
     },
     {
       "node_id": 50,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "CALLUM... YOU'RE SUPPOSED TO TAKE THE LATE CROSSING NEXT FRIDAY.",
       "path": "lines/50_1.mp3",
-      "duration_ms": 3696,
-      "bytes": 45183
+      "duration_ms": 3918,
+      "bytes": 63155
     },
     {
       "node_id": 51,
       "line_idx": 0,
       "speaker": "Callum",
-      "voice": "en-US-AndrewNeural",
+      "voice": "kokoro:am_adam",
       "radio_filter": false,
-      "text": "IF I GO INLAND, I MISS THE WINTER FERRY RUNS. SHOULD I TAKE IT OR STAY HERE?",
       "path": "lines/51_0.mp3",
-      "duration_ms": 5064,
-      "bytes": 61484
+      "duration_ms": 5355,
+      "bytes": 86143
     },
     {
       "node_id": 52,
       "line_idx": 0,
       "speaker": "Callum",
-      "voice": "en-US-AndrewNeural",
+      "voice": "kokoro:am_adam",
       "radio_filter": false,
-      "text": "ALRIGHT. HOME IT IS. WE'LL WATCH THE LIGHTHOUSE TOGETHER EVERY WINTER.",
       "path": "lines/52_0.mp3",
-      "duration_ms": 4392,
-      "bytes": 53647
+      "duration_ms": 4754,
+      "bytes": 76530
     },
     {
       "node_id": 52,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "NO - WAIT - THE FERRY BELL IS RINGING BACKWARD!",
       "path": "lines/52_1.mp3",
-      "duration_ms": 3408,
-      "bytes": 41735
+      "duration_ms": 3265,
+      "bytes": 52706
     },
     {
       "node_id": 53,
       "line_idx": 0,
       "speaker": "Callum",
-      "voice": "en-US-AndrewNeural",
+      "voice": "kokoro:am_adam",
       "radio_filter": false,
-      "text": "BECAUSE YOU ALWAYS TELL THE TRUTH, EVEN WHEN IT STINGS. SEE YOU AROUND, MAREN.",
       "path": "lines/53_0.mp3",
-      "duration_ms": 4920,
-      "bytes": 59916
+      "duration_ms": 5198,
+      "bytes": 83635
     },
     {
       "node_id": 54,
       "line_idx": 0,
       "speaker": "Callum",
-      "voice": "en-US-AndrewNeural",
+      "voice": "kokoro:am_adam",
       "radio_filter": false,
-      "text": "GOOD CALL. I'LL DRIVE INLAND MONDAY BEFORE THE SQUALL HITS. TAKE CARE OF NADIA.",
       "path": "lines/54_0.mp3",
-      "duration_ms": 5256,
-      "bytes": 63991
+      "duration_ms": 5460,
+      "bytes": 87815
     },
     {
       "node_id": 54,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "JUST DON'T GET ON THAT BOAT, CALLUM. PROMISE ME.",
       "path": "lines/54_1.mp3",
-      "duration_ms": 3408,
-      "bytes": 41735
+      "duration_ms": 3239,
+      "bytes": 52288
     },
     {
       "node_id": 55,
       "line_idx": 0,
       "speaker": "Callum",
-      "voice": "en-US-AndrewNeural",
+      "voice": "kokoro:am_adam",
       "radio_filter": false,
-      "text": "QUIET AS EVER. GUESS THE TIDE ALREADY DECIDED FOR ME.",
       "path": "lines/55_0.mp3",
-      "duration_ms": 3672,
-      "bytes": 44870
+      "duration_ms": 4206,
+      "bytes": 67753
     },
     {
       "node_id": 56,
       "line_idx": 0,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "MAREN, WAKE UP! THE VAULT HATCH BELOW THE MUSEUM JUST UNLOCKED!",
       "path": "lines/56_0.mp3",
-      "duration_ms": 5328,
-      "bytes": 64618
+      "duration_ms": 4127,
+      "bytes": 66499
     },
     {
       "node_id": 60,
       "line_idx": 0,
       "speaker": "Clara",
-      "voice": "en-CA-ClaraNeural",
+      "voice": "kokoro:bf_isabella",
       "radio_filter": true,
-      "text": "LOG 13 WAS RIGHT: 102.3 MHZ IS THE COUNTER-CARRIER WAVE.",
       "path": "lines/60_0.mp3",
-      "duration_ms": 6648,
-      "bytes": 80605
+      "duration_ms": 6191,
+      "bytes": 99518
     },
     {
       "node_id": 60,
       "line_idx": 1,
       "speaker": "Meridian",
-      "voice": "en-US-ChristopherNeural",
+      "voice": "kokoro:bm_george",
       "radio_filter": true,
-      "text": "LEAVE ONE HOST IN THE VAULT, AND THE FOUR OF YOU WALK OUT NOW.",
       "path": "lines/60_1.mp3",
-      "duration_ms": 4824,
-      "bytes": 58662
+      "duration_ms": 4937,
+      "bytes": 79456
     },
     {
       "node_id": 61,
       "line_idx": 0,
       "speaker": "Nadia",
-      "voice": "en-US-MichelleNeural",
+      "voice": "kokoro:af_bella",
       "radio_filter": true,
-      "text": "IT'S HOLDING MY SHADOW TO THE CONSOLE - WHATEVER YOU DO, DO IT NOW!",
       "path": "lines/61_0.mp3",
-      "duration_ms": 4848,
-      "bytes": 58976
+      "duration_ms": 4780,
+      "bytes": 76948
     },
     {
       "node_id": 61,
       "line_idx": 1,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
-      "radio_filter": false,
-      "text": "MAREN! THE VACUUM RIG CAN STILL BROADCAST ON 102.3 MHZ!",
+      "voice": "kokoro:am_puck",
+      "radio_filter": true,
       "path": "lines/61_1.mp3",
-      "duration_ms": 5496,
-      "bytes": 66813
+      "duration_ms": 5538,
+      "bytes": 89069
     },
     {
       "node_id": 62,
       "line_idx": 0,
       "speaker": "Meridian",
-      "voice": "en-US-ChristopherNeural",
+      "voice": "kokoro:bm_george",
       "radio_filter": true,
-      "text": "NAMED IN THE STATIC: ONE VOICE STAYS, OR NONE OF YOU LEAVE.",
       "path": "lines/62_0.mp3",
-      "duration_ms": 5328,
-      "bytes": 64618
+      "duration_ms": 5016,
+      "bytes": 80710
     },
     {
       "node_id": 62,
       "line_idx": 1,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
-      "radio_filter": false,
-      "text": "CHOOSE THE BARGAIN, SACRIFICE, OR TUNE 102.3 MHZ!",
+      "voice": "kokoro:am_fenrir",
+      "radio_filter": true,
       "path": "lines/62_1.mp3",
-      "duration_ms": 4872,
-      "bytes": 59289
+      "duration_ms": 4859,
+      "bytes": 78202
     },
     {
       "node_id": 63,
       "line_idx": 0,
       "speaker": "Nadia",
-      "voice": "en-US-MichelleNeural",
+      "voice": "kokoro:af_bella",
       "radio_filter": true,
-      "text": "MAREN? WAIT - WHY CAN'T ANYONE SEE MY HANDS?!",
       "path": "lines/63_0.mp3",
-      "duration_ms": 4848,
+      "duration_ms": 3657,
       "bytes": 58976
     },
     {
       "node_id": 63,
       "line_idx": 1,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
-      "radio_filter": false,
-      "text": "WHO ARE YOU TALKING TO, MAREN? THERE'S ONLY FOUR OF US HERE...",
+      "voice": "kokoro:am_puck",
+      "radio_filter": true,
       "path": "lines/63_1.mp3",
-      "duration_ms": 3888,
-      "bytes": 47377
+      "duration_ms": 3683,
+      "bytes": 59394
     },
     {
       "node_id": 64,
       "line_idx": 0,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "THE VAULT DOORS SWING OPEN TO EMPTY FOG. I ALONE REMEMBER HER NAME.",
       "path": "lines/64_0.mp3",
-      "duration_ms": 4944,
-      "bytes": 60230
+      "duration_ms": 4702,
+      "bytes": 75694
     },
     {
       "node_id": 65,
       "line_idx": 0,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
-      "radio_filter": false,
-      "text": "RUN UP THE STAIRS, ALL OF YOU! I'M LATCHING THE BULKHEAD FROM INSIDE!",
+      "voice": "kokoro:af_heart",
+      "radio_filter": true,
       "path": "lines/65_0.mp3",
-      "duration_ms": 4584,
-      "bytes": 55841
+      "duration_ms": 4362,
+      "bytes": 70261
     },
     {
       "node_id": 65,
       "line_idx": 1,
       "speaker": "Nadia",
-      "voice": "en-US-MichelleNeural",
+      "voice": "kokoro:af_bella",
       "radio_filter": true,
-      "text": "NO, MAREN - DON'T LOCK US OUT! YOU SAVED CALLUM AND ME BOTH!",
       "path": "lines/65_1.mp3",
-      "duration_ms": 6120,
-      "bytes": 74336
+      "duration_ms": 4310,
+      "bytes": 69425
     },
     {
       "node_id": 66,
       "line_idx": 0,
       "speaker": "Meridian",
-      "voice": "en-US-ChristopherNeural",
+      "voice": "kokoro:bm_george",
       "radio_filter": true,
-      "text": "ONE KEEPER REMAINS AT THE CONSOLE. THE REST CROSS THE DAWN.",
       "path": "lines/66_0.mp3",
-      "duration_ms": 6048,
-      "bytes": 73395
+      "duration_ms": 4963,
+      "bytes": 79874
     },
     {
       "node_id": 67,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
-      "radio_filter": false,
-      "text": "OPEN THE RADIO NOW AND HOLD 102.3 MHZ AGAINST THE VAULT TRANSMITTER!",
+      "voice": "kokoro:am_puck",
+      "radio_filter": true,
       "path": "lines/67_0.mp3",
-      "duration_ms": 5568,
-      "bytes": 67753
+      "duration_ms": 6034,
+      "bytes": 97010
     },
     {
       "node_id": 67,
       "line_idx": 1,
       "speaker": "Clara",
-      "voice": "en-CA-ClaraNeural",
+      "voice": "kokoro:bf_isabella",
       "radio_filter": true,
-      "text": "MATCH THE HARMONIC - DO NOT LET THE NEEDLE DRIFT!",
       "path": "lines/67_1.mp3",
-      "duration_ms": 3984,
-      "bytes": 48631
+      "duration_ms": 3579,
+      "bytes": 57722
     },
     {
       "node_id": 68,
       "line_idx": 0,
       "speaker": "Meridian",
-      "voice": "en-US-ChristopherNeural",
+      "voice": "kokoro:bm_george",
       "radio_filter": true,
-      "text": "CARRIER HARMONIC LOCKED. THE WATER ABOVE IS CLEAR. WE REMEMBER HOME.",
       "path": "lines/68_0.mp3",
-      "duration_ms": 7752,
-      "bytes": 93771
+      "duration_ms": 5616,
+      "bytes": 90323
     },
     {
       "node_id": 68,
       "line_idx": 1,
       "speaker": "Clara",
-      "voice": "en-CA-ClaraNeural",
+      "voice": "kokoro:bf_isabella",
       "radio_filter": true,
-      "text": "FORTY-ONE CREW SIGNALS DISSOLVING INTO FIRST LIGHT.",
       "path": "lines/68_1.mp3",
-      "duration_ms": 4032,
-      "bytes": 49258
+      "duration_ms": 4153,
+      "bytes": 66917
     },
     {
       "node_id": 69,
       "line_idx": 0,
       "speaker": "Nadia",
-      "voice": "en-US-MichelleNeural",
+      "voice": "kokoro:af_bella",
       "radio_filter": false,
-      "text": "THE STATIC'S GONE! TOBY, THEO, IRIS - EVERYONE MADE IT OUT!",
       "path": "lines/69_0.mp3",
-      "duration_ms": 6240,
-      "bytes": 75590
+      "duration_ms": 4493,
+      "bytes": 72351
     },
     {
       "node_id": 69,
       "line_idx": 1,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "LOOK THROUGH THE HATCH - SUNRISE OVER BREAKWATER POINT!",
       "path": "lines/69_1.mp3",
-      "duration_ms": 3072,
-      "bytes": 37660
+      "duration_ms": 3344,
+      "bytes": 53960
     },
     {
       "node_id": 70,
       "line_idx": 0,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "NO MORE GHOSTS ON THE BAND. JUST US, THE MORNING FERRY, AND WHAT COMES NEXT.",
       "path": "lines/70_0.mp3",
-      "duration_ms": 5592,
-      "bytes": 68066
+      "duration_ms": 5042,
+      "bytes": 81128
     },
     {
       "node_id": 72,
       "line_idx": 0,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
-      "radio_filter": false,
-      "text": "[104.7 LOOP SIGNAL] MAREN, LISTEN: DON'T DIAL 96.4 IN THE CAVES. TAKE THE FERRY HOME.",
+      "voice": "kokoro:af_heart",
+      "radio_filter": true,
       "path": "lines/72_0.mp3",
-      "duration_ms": 8496,
-      "bytes": 102862
+      "duration_ms": 8255,
+      "bytes": 132537
     },
     {
       "node_id": 72,
       "line_idx": 1,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
-      "radio_filter": false,
-      "text": "WAIT - WHY DID THAT TAPE HAVE YOUR EXACT VOICE ON IT?!",
+      "voice": "kokoro:am_puck",
+      "radio_filter": true,
       "path": "lines/72_1.mp3",
-      "duration_ms": 2808,
-      "bytes": 34525
+      "duration_ms": 3265,
+      "bytes": 52706
     },
     {
       "node_id": 74,
       "line_idx": 0,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "WHATEVER SENT THAT MESSAGE FROM TOMORROW - WE HEARD IT IN TIME.",
       "path": "lines/74_0.mp3",
-      "duration_ms": 3888,
-      "bytes": 47377
+      "duration_ms": 3971,
+      "bytes": 63991
     },
     {
       "node_id": 100,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "Okay, silence works too. You've been doing that stare since the ferry ramp.",
       "path": "lines/100_0.mp3",
-      "duration_ms": 4632,
-      "bytes": 56468
+      "duration_ms": 4807,
+      "bytes": 77366
     },
     {
       "node_id": 100,
       "line_idx": 1,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "Cut her some slack, man, the harbor diesel smells like burnt toast.",
       "path": "lines/100_1.mp3",
-      "duration_ms": 4704,
-      "bytes": 57408
+      "duration_ms": 4441,
+      "bytes": 71515
     },
     {
       "node_id": 101,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "Look, I know I showed up right after things fell apart. I'm not trying to replace Callum.",
       "path": "lines/101_0.mp3",
-      "duration_ms": 5040,
-      "bytes": 61170
+      "duration_ms": 5564,
+      "bytes": 89487
     },
     {
       "node_id": 101,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "Good. Nobody touches his old green parka in the hall closet either.",
       "path": "lines/101_1.mp3",
-      "duration_ms": 4848,
-      "bytes": 58976
+      "duration_ms": 4493,
+      "bytes": 72351
     },
     {
       "node_id": 102,
       "line_idx": 0,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "Can we please not fight before the embers even catch? Look out at the buoy.",
       "path": "lines/102_0.mp3",
-      "duration_ms": 5760,
-      "bytes": 69947
+      "duration_ms": 4807,
+      "bytes": 77366
     },
     {
       "node_id": 102,
       "line_idx": 1,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "Wait, why is the channel marker blinking twice as fast as ten minutes ago?",
       "path": "lines/102_1.mp3",
-      "duration_ms": 4440,
-      "bytes": 53960
+      "duration_ms": 5094,
+      "bytes": 81964
     },
     {
       "node_id": 103,
       "line_idx": 0,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "Callum swore you could bounce shortwave clear to the mainland on calm autumn nights.",
       "path": "lines/103_0.mp3",
-      "duration_ms": 5208,
-      "bytes": 63364
+      "duration_ms": 4989,
+      "bytes": 80292
     },
     {
       "node_id": 103,
       "line_idx": 1,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "Well, wait till we test this pocket receiver inside the tide caves.",
       "path": "lines/103_1.mp3",
-      "duration_ms": 4536,
-      "bytes": 55214
+      "duration_ms": 4206,
+      "bytes": 67753
     },
     {
       "node_id": 104,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "Honestly, moving into your mom's house felt like walking onto someone else's stage. Thanks for tonight.",
       "path": "lines/104_0.mp3",
-      "duration_ms": 5640,
-      "bytes": 68380
+      "duration_ms": 6478,
+      "bytes": 104115
     },
     {
       "node_id": 104,
       "line_idx": 1,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "Don't get mushy, you still owe me twenty bucks for ferry fries.",
       "path": "lines/104_1.mp3",
-      "duration_ms": 4200,
-      "bytes": 51139
+      "duration_ms": 4023,
+      "bytes": 64827
     },
     {
       "node_id": 105,
       "line_idx": 0,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "Maren, she texted three times from the parking lot. She sounded shaken.",
       "path": "lines/105_0.mp3",
-      "duration_ms": 5928,
-      "bytes": 71828
+      "duration_ms": 4807,
+      "bytes": 77366
     },
     {
       "node_id": 105,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "She packed up and disappeared the week after the service, Theo.",
       "path": "lines/105_1.mp3",
-      "duration_ms": 3744,
-      "bytes": 45810
+      "duration_ms": 3918,
+      "bytes": 63155
     },
     {
       "node_id": 106,
       "line_idx": 0,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "Said she found his old tide charts tucked inside a radio manual and wants to hand them over.",
       "path": "lines/106_0.mp3",
-      "duration_ms": 5640,
-      "bytes": 68380
+      "duration_ms": 6113,
+      "bytes": 98264
     },
     {
       "node_id": 106,
       "line_idx": 1,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "Five minutes by the museum won't hurt once we stretch our legs.",
       "path": "lines/106_1.mp3",
-      "duration_ms": 3792,
-      "bytes": 46437
-    },
-    {
-      "node_id": 107,
-      "line_idx": 0,
-      "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
-      "radio_filter": false,
-      "text": "Then let's treat tonight like a truce. Campfire first, awkward catch-ups later.",
-      "path": "lines/107_0.mp3",
-      "duration_ms": 4944,
-      "bytes": 60230
-    },
-    {
-      "node_id": 107,
-      "line_idx": 1,
-      "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
-      "radio_filter": false,
-      "text": "Deal. Nobody tells Nadia I burned half a bag of marshmallows.",
-      "path": "lines/107_1.mp3",
-      "duration_ms": 5496,
-      "bytes": 66813
-    },
-    {
-      "node_id": 108,
-      "line_idx": 0,
-      "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
-      "radio_filter": false,
-      "text": "Right. Say nothing and glare at the driftwood. Classic Maren.",
-      "path": "lines/108_0.mp3",
-      "duration_ms": 6288,
-      "bytes": 76217
-    },
-    {
-      "node_id": 108,
-      "line_idx": 1,
-      "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
-      "radio_filter": false,
-      "text": "Come on, let's hike before high water reaches the boards.",
-      "path": "lines/108_1.mp3",
-      "duration_ms": 3312,
-      "bytes": 40481
-    },
-    {
-      "node_id": 109,
-      "line_idx": 0,
-      "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
-      "radio_filter": false,
-      "text": "Before we duck into the caves - campfire check-in. One honest answer, no dodging.",
-      "path": "lines/109_0.mp3",
-      "duration_ms": 6336,
-      "bytes": 76844
-    },
-    {
-      "node_id": 109,
-      "line_idx": 1,
-      "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
-      "radio_filter": false,
-      "text": "Oh boy, Theo's breaking out midnight group therapy already.",
-      "path": "lines/109_1.mp3",
-      "duration_ms": 3720,
-      "bytes": 45497
-    },
-    {
-      "node_id": 110,
-      "line_idx": 0,
-      "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
-      "radio_filter": false,
-      "text": "Fair enough, buzzkill. Watch the wet moss past the headland.",
-      "path": "lines/110_0.mp3",
-      "duration_ms": 5376,
+      "duration_ms": 4049,
       "bytes": 65245
     },
     {
+      "node_id": 107,
+      "line_idx": 0,
+      "speaker": "Toby",
+      "voice": "kokoro:am_puck",
+      "radio_filter": false,
+      "path": "lines/107_0.mp3",
+      "duration_ms": 5407,
+      "bytes": 86979
+    },
+    {
+      "node_id": 107,
+      "line_idx": 1,
+      "speaker": "Theo",
+      "voice": "kokoro:am_fenrir",
+      "radio_filter": false,
+      "path": "lines/107_1.mp3",
+      "duration_ms": 4232,
+      "bytes": 68171
+    },
+    {
+      "node_id": 108,
+      "line_idx": 0,
+      "speaker": "Theo",
+      "voice": "kokoro:am_fenrir",
+      "radio_filter": false,
+      "path": "lines/108_0.mp3",
+      "duration_ms": 3918,
+      "bytes": 63155
+    },
+    {
+      "node_id": 108,
+      "line_idx": 1,
+      "speaker": "Toby",
+      "voice": "kokoro:am_puck",
+      "radio_filter": false,
+      "path": "lines/108_1.mp3",
+      "duration_ms": 3683,
+      "bytes": 59394
+    },
+    {
+      "node_id": 109,
+      "line_idx": 0,
+      "speaker": "Theo",
+      "voice": "kokoro:am_fenrir",
+      "radio_filter": false,
+      "path": "lines/109_0.mp3",
+      "duration_ms": 5538,
+      "bytes": 89069
+    },
+    {
+      "node_id": 109,
+      "line_idx": 1,
+      "speaker": "Toby",
+      "voice": "kokoro:am_puck",
+      "radio_filter": false,
+      "path": "lines/109_1.mp3",
+      "duration_ms": 3971,
+      "bytes": 63991
+    },
+    {
+      "node_id": 110,
+      "line_idx": 0,
+      "speaker": "Theo",
+      "voice": "kokoro:am_fenrir",
+      "radio_filter": false,
+      "path": "lines/110_0.mp3",
+      "duration_ms": 3683,
+      "bytes": 59394
+    },
+    {
       "node_id": 110,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "Lead the way, Captain Buzzkill.",
       "path": "lines/110_1.mp3",
-      "duration_ms": 2184,
-      "bytes": 27002
+      "duration_ms": 2351,
+      "bytes": 38078
     },
     {
       "node_id": 111,
       "line_idx": 0,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "She glanced at my sweater on the ferry and asked if I washed it in seawater, so... thriving.",
       "path": "lines/111_0.mp3",
-      "duration_ms": 5544,
-      "bytes": 67439
+      "duration_ms": 5851,
+      "bytes": 94084
     },
     {
       "node_id": 111,
       "line_idx": 1,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "Absolute poetry, Romeo.",
       "path": "lines/111_1.mp3",
-      "duration_ms": 2016,
-      "bytes": 25121
+      "duration_ms": 2142,
+      "bytes": 34734
     },
     {
       "node_id": 112,
       "line_idx": 0,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "Callum used to dare me to hold my breath through the whole sea cave arch. Never beat his record.",
       "path": "lines/112_0.mp3",
-      "duration_ms": 6000,
-      "bytes": 72768
+      "duration_ms": 5904,
+      "bytes": 94920
     },
     {
       "node_id": 112,
       "line_idx": 1,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "Maybe tonight we finally see what's on the far side of it.",
       "path": "lines/112_1.mp3",
-      "duration_ms": 3144,
-      "bytes": 38600
+      "duration_ms": 3527,
+      "bytes": 56886
     },
     {
       "node_id": 113,
       "line_idx": 0,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "Maren? Why did you freeze by the tide shelf? Do you feel that hum in your teeth too?",
       "path": "lines/113_0.mp3",
-      "duration_ms": 7200,
-      "bytes": 87188
+      "duration_ms": 5042,
+      "bytes": 81128
     },
     {
       "node_id": 113,
       "line_idx": 1,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "My fillings are practically buzzing. Open the pocket radio and sweep 96.4.",
       "path": "lines/113_1.mp3",
-      "duration_ms": 5736,
-      "bytes": 69634
+      "duration_ms": 6296,
+      "bytes": 101190
     },
     {
       "node_id": 114,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "Look at my watch glass \u2014 salt spray froze into fern shapes in two seconds flat.",
       "path": "lines/114_0.mp3",
-      "duration_ms": 5184,
-      "bytes": 63051
+      "duration_ms": 5172,
+      "bytes": 83217
     },
     {
       "node_id": 114,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "Okay... yeah. Press R and dial 96.4 MHz. Something's humming behind this rock.",
       "path": "lines/114_1.mp3",
-      "duration_ms": 7032,
-      "bytes": 85307
+      "duration_ms": 7158,
+      "bytes": 114982
     },
     {
       "node_id": 115,
       "line_idx": 0,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "Clara Vance underlined 96.4 three times on the dock chart. Just sweep the needle there.",
       "path": "lines/115_0.mp3",
-      "duration_ms": 7032,
-      "bytes": 85307
+      "duration_ms": 6949,
+      "bytes": 111639
     },
     {
       "node_id": 115,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "Alright. Pocket radio up \u2014 let's hear what's hiding inside the wall.",
       "path": "lines/115_1.mp3",
-      "duration_ms": 4512,
-      "bytes": 54901
+      "duration_ms": 4415,
+      "bytes": 71097
     },
     {
       "node_id": 116,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "Wait, step back from the crack. The puddle at our boots just rippled backward.",
       "path": "lines/116_0.mp3",
-      "duration_ms": 4416,
-      "bytes": 53960
+      "duration_ms": 4859,
+      "bytes": 78202
     },
     {
       "node_id": 116,
       "line_idx": 1,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "Lock 96.4 MHz, Maren! Right there in the teal glow!",
       "path": "lines/116_1.mp3",
-      "duration_ms": 5905,
-      "bytes": 71828
+      "duration_ms": 4676,
+      "bytes": 75276
     },
     {
       "node_id": 117,
       "line_idx": 0,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
-      "radio_filter": false,
-      "text": "The dial won't click off! The needle's rattling right inside the casing!",
+      "voice": "kokoro:af_heart",
+      "radio_filter": true,
       "path": "lines/117_0.mp3",
-      "duration_ms": 5017,
-      "bytes": 61170
+      "duration_ms": 4728,
+      "bytes": 76112
     },
     {
       "node_id": 117,
       "line_idx": 1,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
-      "radio_filter": false,
-      "text": "Cover your eyes! Blue lightning is peeling off the rock!",
+      "voice": "kokoro:am_puck",
+      "radio_filter": true,
       "path": "lines/117_1.mp3",
-      "duration_ms": 3480,
-      "bytes": 42675
+      "duration_ms": 3291,
+      "bytes": 53124
     },
     {
       "node_id": 118,
       "line_idx": 0,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
-      "radio_filter": false,
-      "text": "Wait \u2014 seventy fathoms?! Breakwater Trench isn't even forty on harbor charts!",
+      "voice": "kokoro:am_fenrir",
+      "radio_filter": true,
       "path": "lines/118_0.mp3",
-      "duration_ms": 6264,
-      "bytes": 75903
+      "duration_ms": 5120,
+      "bytes": 82382
     },
     {
       "node_id": 118,
       "line_idx": 1,
       "speaker": "Meridian",
-      "voice": "en-US-ChristopherNeural",
+      "voice": "kokoro:bm_george",
       "radio_filter": true,
-      "text": "THE WATER REMEMBERS US EVEN WHEN YOU DO NOT.",
       "path": "lines/118_1.mp3",
-      "duration_ms": 3573,
-      "bytes": 43616
+      "duration_ms": 4415,
+      "bytes": 71097
     },
     {
       "node_id": 119,
       "line_idx": 0,
       "speaker": "Meridian",
-      "voice": "en-US-ChristopherNeural",
+      "voice": "kokoro:bm_george",
       "radio_filter": true,
-      "text": "Come down to the pier, little sis. Didn't you miss your brother?",
       "path": "lines/119_0.mp3",
-      "duration_ms": 5133,
-      "bytes": 62424
+      "duration_ms": 4754,
+      "bytes": 76530
     },
     {
       "node_id": 119,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
-      "radio_filter": false,
-      "text": "Stop using his cadence! You're NOT Callum!",
+      "voice": "kokoro:af_heart",
+      "radio_filter": true,
       "path": "lines/119_1.mp3",
-      "duration_ms": 3312,
-      "bytes": 40481
+      "duration_ms": 2978,
+      "bytes": 48109
     },
     {
       "node_id": 120,
       "line_idx": 0,
       "speaker": "Meridian",
-      "voice": "en-US-ChristopherNeural",
+      "voice": "kokoro:bm_george",
       "radio_filter": true,
-      "text": "She listens without words. That makes the door easier to unlatch.",
       "path": "lines/120_0.mp3",
-      "duration_ms": 5733,
-      "bytes": 69634
+      "duration_ms": 5329,
+      "bytes": 85725
     },
     {
       "node_id": 120,
       "line_idx": 1,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
-      "radio_filter": false,
-      "text": "Maren, grab my sleeve \u2014 the whole cave just dropped out from under us!",
+      "voice": "kokoro:am_puck",
+      "radio_filter": true,
       "path": "lines/120_1.mp3",
-      "duration_ms": 3960,
-      "bytes": 48318
+      "duration_ms": 4336,
+      "bytes": 69843
     },
     {
       "node_id": 121,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "Seriously, my watch jumped two full hours. And that foghorn wasn't running when we landed.",
       "path": "lines/121_0.mp3",
-      "duration_ms": 5352,
-      "bytes": 64932
+      "duration_ms": 6034,
+      "bytes": 97010
     },
     {
       "node_id": 121,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "Keep your voice low. Look around the plaza stone.",
       "path": "lines/121_1.mp3",
-      "duration_ms": 3288,
-      "bytes": 40168
-    },
-    {
-      "node_id": 122,
-      "line_idx": 0,
-      "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
-      "radio_filter": false,
-      "text": "Hey, I didn't ask a glowing triangle to drop us on a cliff terrace, Maren!",
-      "path": "lines/122_0.mp3",
-      "duration_ms": 4440,
+      "duration_ms": 3344,
       "bytes": 53960
     },
     {
       "node_id": 122,
+      "line_idx": 0,
+      "speaker": "Toby",
+      "voice": "kokoro:am_puck",
+      "radio_filter": false,
+      "path": "lines/122_0.mp3",
+      "duration_ms": 5042,
+      "bytes": 81128
+    },
+    {
+      "node_id": 122,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "Right. Sorry. Let's cross Relay Viaduct and find Theo and Nadia.",
       "path": "lines/122_1.mp3",
-      "duration_ms": 5448,
-      "bytes": 66186
+      "duration_ms": 4676,
+      "bytes": 75276
     },
     {
       "node_id": 123,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "Three empty wooden frames leaning against the stone wall. Earlier tonight those had ferry paintings in them.",
       "path": "lines/123_0.mp3",
-      "duration_ms": 6000,
-      "bytes": 72768
+      "duration_ms": 6949,
+      "bytes": 111639
     },
     {
       "node_id": 123,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "Let's push east over Relay Viaduct before the mist chokes the lanterns.",
       "path": "lines/123_1.mp3",
-      "duration_ms": 4392,
-      "bytes": 53647
+      "duration_ms": 4728,
+      "bytes": 76112
     },
     {
       "node_id": 124,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "Deal. Radio in one hand, eyes on the trail. Viaduct bridge starts just right of the plaza.",
       "path": "lines/124_0.mp3",
-      "duration_ms": 6072,
-      "bytes": 73709
+      "duration_ms": 6557,
+      "bytes": 105369
     },
     {
       "node_id": 125,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "Stop and listen to that wet echo behind her voice. Nobody sets up reverb like that in an empty bunker.",
       "path": "lines/125_0.mp3",
-      "duration_ms": 6120,
-      "bytes": 74336
+      "duration_ms": 7419,
+      "bytes": 119162
     },
     {
       "node_id": 125,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "Fine \u2014 either way she's panicked. Let's figure out how to reach her.",
       "path": "lines/125_1.mp3",
-      "duration_ms": 4320,
-      "bytes": 52706
+      "duration_ms": 4232,
+      "bytes": 68171
     },
     {
       "node_id": 126,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "That steel relay tower on the headland bounces straight down into the bunker hall and north to Pine Ridge.",
       "path": "lines/126_0.mp3",
-      "duration_ms": 6000,
+      "duration_ms": 6504,
+      "bytes": 104533
+    },
+    {
+      "node_id": 126,
+      "line_idx": 1,
+      "speaker": "Maren",
+      "voice": "kokoro:af_heart",
+      "radio_filter": false,
+      "path": "lines/126_1.mp3",
+      "duration_ms": 5277,
+      "bytes": 84889
+    },
+    {
+      "node_id": 127,
+      "line_idx": 0,
+      "speaker": "Nadia",
+      "voice": "kokoro:af_bella",
+      "radio_filter": false,
+      "path": "lines/127_0.mp3",
+      "duration_ms": 4519,
       "bytes": 72768
     },
     {
-      "node_id": 126,
+      "node_id": 127,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "So Nadia's trapped in the concrete room below, and Theo's somewhere past the chasm.",
-      "path": "lines/126_1.mp3",
-      "duration_ms": 5568,
+      "path": "lines/127_1.mp3",
+      "duration_ms": 4101,
+      "bytes": 66081
+    },
+    {
+      "node_id": 128,
+      "line_idx": 0,
+      "speaker": "Toby",
+      "voice": "kokoro:am_puck",
+      "radio_filter": false,
+      "path": "lines/128_0.mp3",
+      "duration_ms": 4206,
       "bytes": 67753
     },
     {
-      "node_id": 127,
-      "line_idx": 0,
-      "speaker": "Nadia",
-      "voice": "en-US-MichelleNeural",
-      "radio_filter": true,
-      "text": "Maren \u2014 please hurry, the floor keeps breathing like cold iron!",
-      "path": "lines/127_0.mp3",
-      "duration_ms": 4749,
-      "bytes": 57722
-    },
-    {
-      "node_id": 127,
-      "line_idx": 1,
-      "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
-      "radio_filter": false,
-      "text": "Hold on, Nadia! Stay near the heavy steel hatch \u2014 we're coming!",
-      "path": "lines/127_1.mp3",
-      "duration_ms": 4536,
-      "bytes": 55214
-    },
-    {
-      "node_id": 128,
-      "line_idx": 0,
-      "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
-      "radio_filter": false,
-      "text": "Why didn't you say anything?! She's yelling right through the bridge speaker!",
-      "path": "lines/128_0.mp3",
-      "duration_ms": 3816,
-      "bytes": 46750
-    },
-    {
       "node_id": 128,
       "line_idx": 1,
       "speaker": "Nadia",
-      "voice": "en-US-MichelleNeural",
-      "radio_filter": true,
-      "text": "Maren... please... don't walk past the door!",
+      "voice": "kokoro:af_bella",
+      "radio_filter": false,
       "path": "lines/128_1.mp3",
-      "duration_ms": 3741,
-      "bytes": 45810
+      "duration_ms": 3527,
+      "bytes": 56886
     },
     {
       "node_id": 129,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "You do this with everyone, Maren \u2014 push away before anyone gets close enough to hurt you.",
       "path": "lines/129_0.mp3",
-      "duration_ms": 4704,
-      "bytes": 57408
+      "duration_ms": 5695,
+      "bytes": 91577
     },
     {
       "node_id": 129,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "You weren't here last winter, Toby. Drop it and keep walking.",
       "path": "lines/129_1.mp3",
-      "duration_ms": 4032,
-      "bytes": 49258
+      "duration_ms": 4049,
+      "bytes": 65245
     },
     {
       "node_id": 130,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "Hey, look at me. I know she hurt you after the service, just... don't write her off tonight.",
       "path": "lines/130_0.mp3",
-      "duration_ms": 4968,
-      "bytes": 60543
+      "duration_ms": 5303,
+      "bytes": 85307
     },
     {
       "node_id": 130,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "...Yeah. Okay. Nobody gets left inside that room.",
       "path": "lines/130_1.mp3",
-      "duration_ms": 4056,
-      "bytes": 49572
+      "duration_ms": 3918,
+      "bytes": 63155
     },
     {
       "node_id": 131,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "One minute you let me in by the fire, next minute you ice out a friend screaming on a radio.",
       "path": "lines/131_0.mp3",
-      "duration_ms": 4968,
-      "bytes": 60543
+      "duration_ms": 5878,
+      "bytes": 94502
     },
     {
       "node_id": 131,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "I'm still walking toward the door, aren't I? Let's move.",
       "path": "lines/131_1.mp3",
-      "duration_ms": 3792,
-      "bytes": 46437
+      "duration_ms": 3631,
+      "bytes": 58558
     },
     {
       "node_id": 132,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "You didn't even test the cliff lip! Half that shale crumbled right behind your boots!",
       "path": "lines/132_0.mp3",
-      "duration_ms": 4632,
-      "bytes": 56468
+      "duration_ms": 5224,
+      "bytes": 84053
     },
     {
       "node_id": 132,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "Yet here we both are on solid pine needles. Keep moving.",
       "path": "lines/132_1.mp3",
-      "duration_ms": 4104,
-      "bytes": 50199
+      "duration_ms": 4101,
+      "bytes": 66081
     },
     {
       "node_id": 133,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "Somebody carved '1947' and three dial notches right into the weathered fence rail.",
       "path": "lines/133_0.mp3",
-      "duration_ms": 5448,
-      "bytes": 66186
+      "duration_ms": 6374,
+      "bytes": 102444
     },
     {
       "node_id": 133,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "Clara Vance marked frequencies all over this island. Tower's straight ahead.",
       "path": "lines/133_1.mp3",
-      "duration_ms": 5328,
-      "bytes": 64618
+      "duration_ms": 4937,
+      "bytes": 79456
     },
     {
       "node_id": 134,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "Okay, silent broad jump over sixty feet of churning surf. Totally normal Friday.",
       "path": "lines/134_0.mp3",
-      "duration_ms": 5256,
-      "bytes": 63991
+      "duration_ms": 6139,
+      "bytes": 98682
     },
     {
       "node_id": 135,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "Shouting at a haunted speaker won't break a loop! Open the radio and lock 92.7 MHz!",
       "path": "lines/135_0.mp3",
-      "duration_ms": 6312,
-      "bytes": 76530
+      "duration_ms": 7027,
+      "bytes": 112893
     },
     {
       "node_id": 136,
       "line_idx": 0,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "...don't step on\u2014 wait... Maren? Keep talking\u2014 92.7...",
       "path": "lines/136_0.mp3",
-      "duration_ms": 6576,
-      "bytes": 79665
+      "duration_ms": 3971,
+      "bytes": 63991
     },
     {
       "node_id": 136,
       "line_idx": 1,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "He heard your voice through the static! Tune 92.7 MHz now!",
       "path": "lines/136_1.mp3",
-      "duration_ms": 4584,
-      "bytes": 55841
+      "duration_ms": 5277,
+      "bytes": 84889
     },
     {
       "node_id": 137,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "Maren, say something! His breathing is slowing down to match the tower clicks!",
       "path": "lines/137_0.mp3",
-      "duration_ms": 4752,
-      "bytes": 57722
+      "duration_ms": 4807,
+      "bytes": 77366
     },
     {
       "node_id": 138,
       "line_idx": 0,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "Wait \u2014 let me catch my breath. Where's Nadia? Did you guys open the bunker already?",
       "path": "lines/138_0.mp3",
-      "duration_ms": 7248,
-      "bytes": 87815
+      "duration_ms": 4989,
+      "bytes": 80292
     },
     {
       "node_id": 138,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "Easy, Theo. Your watch is still spinning.",
       "path": "lines/138_1.mp3",
-      "duration_ms": 3048,
-      "bytes": 37346
+      "duration_ms": 3082,
+      "bytes": 49781
     },
     {
       "node_id": 139,
       "line_idx": 0,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "Right... well, thanks for pulling me out before that five-second tape chewed up my whole night.",
       "path": "lines/139_0.mp3",
-      "duration_ms": 5376,
-      "bytes": 65245
+      "duration_ms": 5251,
+      "bytes": 84471
     },
     {
       "node_id": 139,
       "line_idx": 1,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "Least we can do. Watch the wet roots going back down.",
       "path": "lines/139_1.mp3",
-      "duration_ms": 3480,
-      "bytes": 42675
+      "duration_ms": 3631,
+      "bytes": 58558
     },
     {
       "node_id": 140,
       "line_idx": 0,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "Plus Clara Vance's ink notes were floating in black water \u2014 102.3 MHz breaks their carrier.",
       "path": "lines/140_0.mp3",
-      "duration_ms": 6648,
-      "bytes": 80605
+      "duration_ms": 7576,
+      "bytes": 121670
     },
     {
       "node_id": 140,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "Keepers Vault. Below Foghorn Plaza.",
       "path": "lines/140_1.mp3",
-      "duration_ms": 3192,
-      "bytes": 39227
+      "duration_ms": 3082,
+      "bytes": 49781
     },
     {
       "node_id": 141,
       "line_idx": 0,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "Having you back beside me makes this half-bearable, Maren.",
       "path": "lines/141_0.mp3",
-      "duration_ms": 4008,
-      "bytes": 48945
+      "duration_ms": 3631,
+      "bytes": 58558
     },
     {
       "node_id": 141,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "Always, Theo. We're sticking together till the ferry docks.",
       "path": "lines/141_1.mp3",
-      "duration_ms": 4008,
-      "bytes": 48945
+      "duration_ms": 3866,
+      "bytes": 62319
     },
     {
       "node_id": 142,
       "line_idx": 0,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "Hold on... you broke into a bunker, rescued Nadia, and THEN hiked across a chasm for me?",
       "path": "lines/142_0.mp3",
-      "duration_ms": 5856,
-      "bytes": 71201
+      "duration_ms": 5669,
+      "bytes": 91159
     },
     {
       "node_id": 142,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "She was screaming through the viaduct speakers right beneath us, Theo!",
       "path": "lines/142_1.mp3",
-      "duration_ms": 4032,
-      "bytes": 49258
+      "duration_ms": 4101,
+      "bytes": 66081
     },
     {
       "node_id": 143,
       "line_idx": 0,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "Yeah, sure. Two hundred yards away while I looped forty times on a steel ridge. Cool.",
       "path": "lines/143_0.mp3",
-      "duration_ms": 7800,
-      "bytes": 94398
+      "duration_ms": 5616,
+      "bytes": 90323
     },
     {
       "node_id": 144,
       "line_idx": 0,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "Wait \u2014 Iris is down there safe? Okay, fine, excuse accepted. Let's get back to her fast.",
       "path": "lines/144_0.mp3",
-      "duration_ms": 8424,
-      "bytes": 101921
+      "duration_ms": 6191,
+      "bytes": 99518
     },
     {
       "node_id": 145,
       "line_idx": 0,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "I know, I know... my ears are still ringing from 92.7. Thanks for coming up here, Maren.",
       "path": "lines/145_0.mp3",
-      "duration_ms": 7176,
-      "bytes": 86875
+      "duration_ms": 6557,
+      "bytes": 105369
     },
     {
       "node_id": 146,
       "line_idx": 0,
       "speaker": "Nadia",
-      "voice": "en-US-MichelleNeural",
-      "radio_filter": true,
-      "text": "Please stop judging me for five seconds and dial 98.9! My teeth taste like copper wire!",
+      "voice": "kokoro:af_bella",
+      "radio_filter": false,
       "path": "lines/146_0.mp3",
-      "duration_ms": 7749,
-      "bytes": 93771
+      "duration_ms": 7184,
+      "bytes": 115400
     },
     {
       "node_id": 147,
       "line_idx": 0,
       "speaker": "Iris",
-      "voice": "en-US-EmmaNeural",
+      "voice": "kokoro:bf_emma",
       "radio_filter": false,
-      "text": "The needle catches right on 98.9 MHz \u2014 hold it steady till the rack speakers pop!",
       "path": "lines/147_0.mp3",
-      "duration_ms": 5880,
-      "bytes": 71515
+      "duration_ms": 6504,
+      "bytes": 104533
     },
     {
       "node_id": 148,
       "line_idx": 0,
       "speaker": "Nadia",
-      "voice": "en-US-MichelleNeural",
-      "radio_filter": true,
-      "text": "Callum kept every postcard you ever sent him in his duffel, Maren... please, 98.9!",
+      "voice": "kokoro:af_bella",
+      "radio_filter": false,
       "path": "lines/148_0.mp3",
-      "duration_ms": 6669,
-      "bytes": 80919
+      "duration_ms": 7079,
+      "bytes": 113728
     },
     {
       "node_id": 149,
       "line_idx": 0,
       "speaker": "Iris",
-      "voice": "en-US-EmmaNeural",
+      "voice": "kokoro:bf_emma",
       "radio_filter": false,
-      "text": "Maren! Don't freeze in the doorway \u2014 open the radio and lock 98.9 MHz!",
       "path": "lines/149_0.mp3",
-      "duration_ms": 5952,
-      "bytes": 72142
+      "duration_ms": 6008,
+      "bytes": 96592
     },
     {
       "node_id": 150,
       "line_idx": 0,
       "speaker": "Nadia",
-      "voice": "en-US-MichelleNeural",
+      "voice": "kokoro:af_bella",
       "radio_filter": false,
-      "text": "You hiked clear up Signal Tower before opening a bunker door two hundred yards from the bridge?",
       "path": "lines/150_0.mp3",
-      "duration_ms": 5664,
-      "bytes": 68693
+      "duration_ms": 6008,
+      "bytes": 96592
     },
     {
       "node_id": 150,
       "line_idx": 1,
       "speaker": "Iris",
-      "voice": "en-US-EmmaNeural",
+      "voice": "kokoro:bf_emma",
       "radio_filter": false,
-      "text": "She saved Theo first and came straight back, Nadia \u2014 look around, the walls are shifting!",
       "path": "lines/150_1.mp3",
-      "duration_ms": 5496,
-      "bytes": 66813
+      "duration_ms": 5538,
+      "bytes": 89069
     },
     {
       "node_id": 151,
       "line_idx": 0,
       "speaker": "Nadia",
-      "voice": "en-US-MichelleNeural",
+      "voice": "kokoro:af_bella",
       "radio_filter": false,
-      "text": "Wait \u2014 on the viaduct I heard you tell Toby I was faking it. Look at these wet walls, Maren!",
       "path": "lines/151_0.mp3",
-      "duration_ms": 7152,
-      "bytes": 86561
+      "duration_ms": 6609,
+      "bytes": 106205
     },
     {
       "node_id": 151,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "I was wrong, alright?! I'm standing right beside you now!",
       "path": "lines/151_1.mp3",
-      "duration_ms": 3840,
-      "bytes": 46750
+      "duration_ms": 3736,
+      "bytes": 60230
     },
     {
       "node_id": 152,
       "line_idx": 0,
       "speaker": "Nadia",
-      "voice": "en-US-MichelleNeural",
+      "voice": "kokoro:af_bella",
       "radio_filter": false,
-      "text": "When you told me to hang on over the bridge radio, your voice kept them from pulling me under.",
       "path": "lines/152_0.mp3",
-      "duration_ms": 5496,
-      "bytes": 66813
+      "duration_ms": 5956,
+      "bytes": 95756
     },
     {
       "node_id": 152,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "Hold onto my arm. Nobody stays behind tonight.",
       "path": "lines/152_1.mp3",
-      "duration_ms": 3696,
-      "bytes": 45183
+      "duration_ms": 3657,
+      "bytes": 58976
     },
     {
       "node_id": 153,
       "line_idx": 0,
       "speaker": "Meridian",
-      "voice": "en-US-ChristopherNeural",
+      "voice": "kokoro:bm_george",
       "radio_filter": true,
-      "text": "Silence from the sister too. Like coastal fog swallowing a harbor bell.",
       "path": "lines/153_0.mp3",
-      "duration_ms": 6021,
-      "bytes": 73082
+      "duration_ms": 5669,
+      "bytes": 91159
     },
     {
       "node_id": 153,
       "line_idx": 1,
       "speaker": "Nadia",
-      "voice": "en-US-MichelleNeural",
-      "radio_filter": false,
-      "text": "Maren, the floor's dissolving \u2014 grab my sleeve!",
+      "voice": "kokoro:af_bella",
+      "radio_filter": true,
       "path": "lines/153_1.mp3",
-      "duration_ms": 4080,
-      "bytes": 49885
+      "duration_ms": 3736,
+      "bytes": 60230
     },
     {
       "node_id": 154,
       "line_idx": 0,
       "speaker": "Nadia",
-      "voice": "en-US-MichelleNeural",
-      "radio_filter": false,
-      "text": "Tell them we aren't their enemy! They're terrified radio boys from a sunken patrol hull!",
+      "voice": "kokoro:af_bella",
+      "radio_filter": true,
       "path": "lines/154_0.mp3",
-      "duration_ms": 6288,
-      "bytes": 76217
+      "duration_ms": 5930,
+      "bytes": 95338
     },
     {
       "node_id": 154,
       "line_idx": 1,
       "speaker": "Meridian",
-      "voice": "en-US-ChristopherNeural",
+      "voice": "kokoro:bm_george",
       "radio_filter": true,
-      "text": "FORTY-ONE NAMES. DO NOT FORGET US.",
       "path": "lines/154_1.mp3",
-      "duration_ms": 4533,
-      "bytes": 55214
+      "duration_ms": 4545,
+      "bytes": 73186
     },
     {
       "node_id": 155,
       "line_idx": 0,
       "speaker": "Nadia",
-      "voice": "en-US-MichelleNeural",
-      "radio_filter": false,
-      "text": "Clara Vance built a counter-harmonic below Foghorn Plaza \u2014 102.3 MHz breaks the anchor!",
+      "voice": "kokoro:af_bella",
+      "radio_filter": true,
       "path": "lines/155_0.mp3",
-      "duration_ms": 7152,
-      "bytes": 86561
+      "duration_ms": 7889,
+      "bytes": 126685
     },
     {
       "node_id": 155,
       "line_idx": 1,
       "speaker": "Iris",
-      "voice": "en-US-EmmaNeural",
-      "radio_filter": false,
-      "text": "Hold onto my coat \u2014 the room is folding backward!",
+      "voice": "kokoro:bf_emma",
+      "radio_filter": true,
       "path": "lines/155_1.mp3",
-      "duration_ms": 3192,
-      "bytes": 39227
+      "duration_ms": 3605,
+      "bytes": 58140
     },
     {
       "node_id": 156,
       "line_idx": 0,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
-      "radio_filter": false,
-      "text": "I couldn't stand seeing you at the service because it meant Callum wasn't coming back.",
+      "voice": "kokoro:af_heart",
+      "radio_filter": true,
       "path": "lines/156_0.mp3",
-      "duration_ms": 4632,
-      "bytes": 56468
+      "duration_ms": 5251,
+      "bytes": 84471
     },
     {
       "node_id": 156,
       "line_idx": 1,
       "speaker": "Nadia",
-      "voice": "en-US-MichelleNeural",
-      "radio_filter": false,
-      "text": "Wait \u2014 why does this concrete room suddenly smell like pine and warm salt?!",
+      "voice": "kokoro:af_bella",
+      "radio_filter": true,
       "path": "lines/156_1.mp3",
-      "duration_ms": 5232,
-      "bytes": 63678
+      "duration_ms": 5094,
+      "bytes": 81964
     },
     {
       "node_id": 160,
       "line_idx": 0,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "Stay close this time. Don't leave Mom and me to pack up an empty bedroom.",
       "path": "lines/160_0.mp3",
-      "duration_ms": 5112,
-      "bytes": 62110
+      "duration_ms": 4833,
+      "bytes": 77784
     },
     {
       "node_id": 160,
       "line_idx": 1,
       "speaker": "Callum",
-      "voice": "en-US-AndrewNeural",
+      "voice": "kokoro:am_adam",
       "radio_filter": false,
-      "text": "Hey... why does your voice sound like you're calling across open water?",
       "path": "lines/160_1.mp3",
-      "duration_ms": 3816,
-      "bytes": 46750
+      "duration_ms": 4232,
+      "bytes": 68171
     },
     {
       "node_id": 161,
       "line_idx": 0,
       "speaker": "Callum",
-      "voice": "en-US-AndrewNeural",
+      "voice": "kokoro:am_adam",
       "radio_filter": false,
-      "text": "Remember sneaking onto the shingles with Dad's shortwave to catch freighters at midnight?",
       "path": "lines/161_0.mp3",
-      "duration_ms": 4416,
-      "bytes": 53960
+      "duration_ms": 5721,
+      "bytes": 91995
     },
     {
       "node_id": 161,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "You always said the night band sounded lonelier than the ocean.",
       "path": "lines/161_1.mp3",
-      "duration_ms": 3912,
-      "bytes": 47691
+      "duration_ms": 4101,
+      "bytes": 66081
     },
     {
       "node_id": 162,
       "line_idx": 0,
       "speaker": "Callum",
-      "voice": "en-US-AndrewNeural",
+      "voice": "kokoro:am_adam",
       "radio_filter": false,
-      "text": "Tell me straight, Maren \u2014 is it selfish if I leave the island behind?",
       "path": "lines/162_0.mp3",
-      "duration_ms": 4248,
-      "bytes": 51766
+      "duration_ms": 4807,
+      "bytes": 77366
     },
     {
       "node_id": 163,
       "line_idx": 0,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "And promise me you'll call Nadia before she catches that morning train south.",
       "path": "lines/163_0.mp3",
-      "duration_ms": 4536,
-      "bytes": 55214
+      "duration_ms": 4780,
+      "bytes": 76948
     },
     {
       "node_id": 163,
       "line_idx": 1,
       "speaker": "Callum",
-      "voice": "en-US-AndrewNeural",
+      "voice": "kokoro:am_adam",
       "radio_filter": false,
-      "text": "I promise. Look out for each other, okay? Even when life gets static.",
       "path": "lines/163_1.mp3",
-      "duration_ms": 4968,
-      "bytes": 60543
+      "duration_ms": 4833,
+      "bytes": 77784
     },
     {
       "node_id": 164,
       "line_idx": 0,
       "speaker": "Callum",
-      "voice": "en-US-AndrewNeural",
-      "radio_filter": false,
-      "text": "Just promise you won't stop talking to people who care about you, alright?",
+      "voice": "kokoro:am_adam",
+      "radio_filter": true,
       "path": "lines/164_0.mp3",
-      "duration_ms": 3912,
-      "bytes": 47691
+      "duration_ms": 4650,
+      "bytes": 74858
     },
     {
       "node_id": 164,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
-      "radio_filter": false,
-      "text": "...Callum? No, wait, just one more minute\u2014",
+      "voice": "kokoro:af_heart",
+      "radio_filter": true,
       "path": "lines/164_1.mp3",
-      "duration_ms": 3672,
-      "bytes": 44870
+      "duration_ms": 2900,
+      "bytes": 46855
     },
     {
       "node_id": 168,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "Look at that brass wheel humming. Whatever choice you make here, Maren, I'm backing your play.",
       "path": "lines/168_0.mp3",
-      "duration_ms": 4848,
-      "bytes": 58976
+      "duration_ms": 5747,
+      "bytes": 92413
     },
     {
       "node_id": 168,
       "line_idx": 1,
       "speaker": "Iris",
-      "voice": "en-US-EmmaNeural",
+      "voice": "kokoro:bf_emma",
       "radio_filter": false,
-      "text": "Clara's main rig is live! Look at the vacuum needles!",
       "path": "lines/168_1.mp3",
-      "duration_ms": 3792,
-      "bytes": 46437
+      "duration_ms": 4023,
+      "bytes": 64827
     },
     {
       "node_id": 169,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "Don't shut us out right now, Maren. Not with Nadia pinned straight against that console.",
       "path": "lines/169_0.mp3",
-      "duration_ms": 4824,
-      "bytes": 58662
+      "duration_ms": 5564,
+      "bytes": 89487
     },
     {
       "node_id": 169,
       "line_idx": 1,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "Guys, the pressure dial is pegging past red!",
       "path": "lines/169_1.mp3",
-      "duration_ms": 3624,
-      "bytes": 44243
+      "duration_ms": 2926,
+      "bytes": 47273
     },
     {
       "node_id": 170,
       "line_idx": 0,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "Toby asked why I paid for an extra seat on the morning boat. Nobody else remembered her name.",
       "path": "lines/170_0.mp3",
-      "duration_ms": 5905,
-      "bytes": 71828
+      "duration_ms": 6243,
+      "bytes": 100354
     },
     {
       "node_id": 170,
       "line_idx": 1,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "Wait, why is there an extra scarf folded on my bench?",
       "path": "lines/170_1.mp3",
-      "duration_ms": 4032,
-      "bytes": 49258
+      "duration_ms": 3422,
+      "bytes": 55214
     },
     {
       "node_id": 171,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "Maren, spin the wheel back! You promised we weren't leaving anyone behind tonight!",
       "path": "lines/171_0.mp3",
-      "duration_ms": 4584,
-      "bytes": 55841
+      "duration_ms": 4807,
+      "bytes": 77366
     },
     {
       "node_id": 171,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "Get on the dawn ferry, Toby. Watch the lighthouse sweep for me.",
       "path": "lines/171_1.mp3",
-      "duration_ms": 4032,
-      "bytes": 49258
+      "duration_ms": 3997,
+      "bytes": 64409
     },
     {
       "node_id": 175,
       "line_idx": 0,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "Wait \u2014 my phone just buzzed from the ferry landing. A text from Callum.",
       "path": "lines/175_0.mp3",
-      "duration_ms": 5352,
-      "bytes": 64932
+      "duration_ms": 4754,
+      "bytes": 76530
     },
     {
       "node_id": 175,
       "line_idx": 1,
       "speaker": "Nadia",
-      "voice": "en-US-MichelleNeural",
+      "voice": "kokoro:af_bella",
       "radio_filter": false,
-      "text": "No way... he actually took the mainland fellowship! Look at the morning water!",
       "path": "lines/175_1.mp3",
-      "duration_ms": 6072,
-      "bytes": 73709
+      "duration_ms": 5407,
+      "bytes": 86979
     },
     {
       "node_id": 176,
       "line_idx": 0,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "Sounds like station bleed playing tricks with my own throat. Let's not lose our nerve.",
       "path": "lines/176_0.mp3",
-      "duration_ms": 5232,
-      "bytes": 63678
+      "duration_ms": 5329,
+      "bytes": 85725
     },
     {
       "node_id": 176,
       "line_idx": 1,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "Still gave me goosebumps straight up both arms, though.",
       "path": "lines/176_1.mp3",
-      "duration_ms": 2928,
-      "bytes": 36093
+      "duration_ms": 3265,
+      "bytes": 52706
     },
     {
       "node_id": 177,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "Hold on \u2014 how could tomorrow's you broadcast onto a dead receiver at Ferry Cove?!",
       "path": "lines/177_0.mp3",
-      "duration_ms": 4680,
-      "bytes": 57095
+      "duration_ms": 5251,
+      "bytes": 84471
     },
     {
       "node_id": 177,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "Because I already lived tonight once... and we don't have to walk into 96.4 again.",
       "path": "lines/177_1.mp3",
-      "duration_ms": 5400,
-      "bytes": 65559
+      "duration_ms": 5851,
+      "bytes": 94084
     },
     {
       "node_id": 178,
       "line_idx": 0,
       "speaker": "Nadia",
-      "voice": "en-US-MichelleNeural",
+      "voice": "kokoro:af_bella",
       "radio_filter": false,
-      "text": "Maren? Wait, I just stepped off the pier \u2014 why did my phone play your voice saying don't land?",
       "path": "lines/178_0.mp3",
-      "duration_ms": 6936,
-      "bytes": 84053
+      "duration_ms": 6113,
+      "bytes": 98264
     },
     {
       "node_id": 178,
       "line_idx": 1,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "Maybe tonight we actually listen to the warning and walk straight back onto the boat.",
       "path": "lines/178_1.mp3",
-      "duration_ms": 4488,
-      "bytes": 54587
+      "duration_ms": 4911,
+      "bytes": 79038
     },
     {
       "node_id": 179,
       "line_idx": 0,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "Nobody's going to comment on Maren's ghost warning at 104.7? Okay. Great. Totally normal.",
       "path": "lines/179_0.mp3",
-      "duration_ms": 9960,
-      "bytes": 120416
+      "duration_ms": 7680,
+      "bytes": 123342
     },
     {
       "node_id": 200,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "Funny how quiet a harbor gets once the ferry wakes roll out.",
       "path": "lines/200_0.mp3",
-      "duration_ms": 3600,
-      "bytes": 43929
+      "duration_ms": 3866,
+      "bytes": 62319
     },
     {
       "node_id": 200,
       "line_idx": 1,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "Feels like the whole mainland is on another planet tonight.",
       "path": "lines/200_1.mp3",
-      "duration_ms": 3888,
-      "bytes": 47377
-    },
-    {
-      "node_id": 201,
-      "line_idx": 0,
-      "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
-      "radio_filter": false,
-      "text": "Watch that old lighthouse lens sweep through the fog. Throws light three miles.",
-      "path": "lines/201_0.mp3",
-      "duration_ms": 5808,
-      "bytes": 70574
-    },
-    {
-      "node_id": 201,
-      "line_idx": 1,
-      "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
-      "radio_filter": false,
-      "text": "Callum used to time his pier sprints by every fourth sweep.",
-      "path": "lines/201_1.mp3",
-      "duration_ms": 3912,
-      "bytes": 47691
-    },
-    {
-      "node_id": 202,
-      "line_idx": 0,
-      "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
-      "radio_filter": false,
-      "text": "Watch the wet slate \u2014 these tide pools look shallow till your boot vanishes.",
-      "path": "lines/202_0.mp3",
-      "duration_ms": 4152,
-      "bytes": 50512
-    },
-    {
-      "node_id": 202,
-      "line_idx": 1,
-      "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
-      "radio_filter": false,
-      "text": "If anyone drops my flashlight, we're living down here as cave crabs.",
-      "path": "lines/202_1.mp3",
-      "duration_ms": 4632,
-      "bytes": 56468
-    },
-    {
-      "node_id": 203,
-      "line_idx": 0,
-      "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
-      "radio_filter": false,
-      "text": "Hear how long a clap echoes off that vault arch? Weird acoustics.",
-      "path": "lines/203_0.mp3",
-      "duration_ms": 5208,
-      "bytes": 63364
-    },
-    {
-      "node_id": 203,
-      "line_idx": 1,
-      "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
-      "radio_filter": false,
-      "text": "Almost sounds like someone clapping half a beat too late.",
-      "path": "lines/203_1.mp3",
-      "duration_ms": 3216,
-      "bytes": 39541
-    },
-    {
-      "node_id": 204,
-      "line_idx": 0,
-      "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
-      "radio_filter": false,
-      "text": "Those leaning picture frames outside the museum \u2014 weren't there ferries painted on them earlier?",
-      "path": "lines/204_0.mp3",
-      "duration_ms": 4944,
+      "duration_ms": 3736,
       "bytes": 60230
     },
     {
-      "node_id": 204,
-      "line_idx": 1,
-      "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "node_id": 201,
+      "line_idx": 0,
+      "speaker": "Theo",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "Yeah. Every canvas just bleached clean white.",
-      "path": "lines/204_1.mp3",
-      "duration_ms": 3768,
-      "bytes": 46124
+      "path": "lines/201_0.mp3",
+      "duration_ms": 4989,
+      "bytes": 80292
     },
     {
-      "node_id": 205,
+      "node_id": 201,
+      "line_idx": 1,
+      "speaker": "Maren",
+      "voice": "kokoro:af_heart",
+      "radio_filter": false,
+      "path": "lines/201_1.mp3",
+      "duration_ms": 3814,
+      "bytes": 61484
+    },
+    {
+      "node_id": 202,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "Foghorn Plaza smells like copper rain and burnt coffee. Anyone even live out here anymore?",
-      "path": "lines/205_0.mp3",
-      "duration_ms": 5592,
-      "bytes": 68066
+      "path": "lines/202_0.mp3",
+      "duration_ms": 4493,
+      "bytes": 72351
     },
     {
-      "node_id": 205,
+      "node_id": 202,
       "line_idx": 1,
-      "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "speaker": "Theo",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "Off-season population drops to twelve right after Labor Day.",
-      "path": "lines/205_1.mp3",
-      "duration_ms": 3720,
-      "bytes": 45497
+      "path": "lines/202_1.mp3",
+      "duration_ms": 4624,
+      "bytes": 74440
     },
     {
-      "node_id": 206,
+      "node_id": 203,
       "line_idx": 0,
-      "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "speaker": "Theo",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "Eleven stone arches over fifty feet of mist. Whoever built this bridge hated railings.",
-      "path": "lines/206_0.mp3",
-      "duration_ms": 5352,
-      "bytes": 64932
+      "path": "lines/203_0.mp3",
+      "duration_ms": 4258,
+      "bytes": 68589
     },
     {
-      "node_id": 206,
+      "node_id": 203,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "Keep near the middle flagstones. The curb stones shift in wet frost.",
-      "path": "lines/206_1.mp3",
-      "duration_ms": 4848,
+      "path": "lines/203_1.mp3",
+      "duration_ms": 3657,
       "bytes": 58976
     },
     {
+      "node_id": 204,
+      "line_idx": 0,
+      "speaker": "Toby",
+      "voice": "kokoro:am_puck",
+      "radio_filter": false,
+      "path": "lines/204_0.mp3",
+      "duration_ms": 5721,
+      "bytes": 91995
+    },
+    {
+      "node_id": 204,
+      "line_idx": 1,
+      "speaker": "Maren",
+      "voice": "kokoro:af_heart",
+      "radio_filter": false,
+      "path": "lines/204_1.mp3",
+      "duration_ms": 3187,
+      "bytes": 51453
+    },
+    {
+      "node_id": 205,
+      "line_idx": 0,
+      "speaker": "Toby",
+      "voice": "kokoro:am_puck",
+      "radio_filter": false,
+      "path": "lines/205_0.mp3",
+      "duration_ms": 6426,
+      "bytes": 103279
+    },
+    {
+      "node_id": 205,
+      "line_idx": 1,
+      "speaker": "Maren",
+      "voice": "kokoro:af_heart",
+      "radio_filter": false,
+      "path": "lines/205_1.mp3",
+      "duration_ms": 4545,
+      "bytes": 73186
+    },
+    {
+      "node_id": 206,
+      "line_idx": 0,
+      "speaker": "Toby",
+      "voice": "kokoro:am_puck",
+      "radio_filter": false,
+      "path": "lines/206_0.mp3",
+      "duration_ms": 5930,
+      "bytes": 95338
+    },
+    {
+      "node_id": 206,
+      "line_idx": 1,
+      "speaker": "Maren",
+      "voice": "kokoro:af_heart",
+      "radio_filter": false,
+      "path": "lines/206_1.mp3",
+      "duration_ms": 4702,
+      "bytes": 75694
+    },
+    {
       "node_id": 207,
       "line_idx": 0,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "Look at that open bunker doorway spilling blue light across the concrete deck.",
       "path": "lines/207_0.mp3",
-      "duration_ms": 4656,
-      "bytes": 56782
+      "duration_ms": 5042,
+      "bytes": 81128
     },
     {
       "node_id": 207,
       "line_idx": 1,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "Feels like walking into an old toothache.",
       "path": "lines/207_1.mp3",
-      "duration_ms": 2400,
-      "bytes": 29510
+      "duration_ms": 2664,
+      "bytes": 43093
     },
     {
       "node_id": 208,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "Pine needles up here smell twice as sharp as down by the pier.",
       "path": "lines/208_0.mp3",
-      "duration_ms": 3864,
-      "bytes": 47064
+      "duration_ms": 4075,
+      "bytes": 65663
     },
     {
       "node_id": 208,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "Salt wind's kicking up off the north shelf too.",
       "path": "lines/208_1.mp3",
-      "duration_ms": 2976,
-      "bytes": 36406
+      "duration_ms": 3161,
+      "bytes": 51035
     },
     {
       "node_id": 209,
       "line_idx": 0,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "Look down into that chasm \u2014 white mist swallowing the surf straight below.",
       "path": "lines/209_0.mp3",
-      "duration_ms": 4752,
-      "bytes": 57722
+      "duration_ms": 4754,
+      "bytes": 76530
     },
     {
       "node_id": 209,
       "line_idx": 1,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "Tell me we aren't seriously eyeing a running jump over six feet of drop.",
       "path": "lines/209_1.mp3",
-      "duration_ms": 4032,
-      "bytes": 49258
+      "duration_ms": 4519,
+      "bytes": 72768
     },
     {
       "node_id": 210,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "Steel lattice tower swaying in salt wind... totally meets modern safety code.",
       "path": "lines/210_0.mp3",
-      "duration_ms": 4728,
-      "bytes": 57408
+      "duration_ms": 5616,
+      "bytes": 90323
     },
     {
       "node_id": 210,
       "line_idx": 1,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "Wait until you hear the guy wires hum in B-flat.",
       "path": "lines/210_1.mp3",
-      "duration_ms": 3600,
-      "bytes": 43929
+      "duration_ms": 3161,
+      "bytes": 51035
     },
     {
       "node_id": 211,
       "line_idx": 0,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "My backpack strap's crusted with rime frost from the ridge trail.",
       "path": "lines/211_0.mp3",
-      "duration_ms": 4248,
-      "bytes": 51766
+      "duration_ms": 3944,
+      "bytes": 63573
     },
     {
       "node_id": 211,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "Means the tower transmitter is pulling heat straight out of the air.",
       "path": "lines/211_1.mp3",
-      "duration_ms": 3744,
-      "bytes": 45810
+      "duration_ms": 4101,
+      "bytes": 66081
     },
     {
       "node_id": 212,
       "line_idx": 0,
       "speaker": "Iris",
-      "voice": "en-US-EmmaNeural",
+      "voice": "kokoro:bf_emma",
       "radio_filter": false,
-      "text": "Look through those tall bunker windows \u2014 every wave outside is frozen mid-crest.",
       "path": "lines/212_0.mp3",
-      "duration_ms": 4464,
-      "bytes": 54274
+      "duration_ms": 5669,
+      "bytes": 91159
     },
     {
       "node_id": 212,
       "line_idx": 1,
       "speaker": "Nadia",
-      "voice": "en-US-MichelleNeural",
+      "voice": "kokoro:af_bella",
       "radio_filter": false,
-      "text": "Don't stare at the horizon too long. You start counting frequencies.",
       "path": "lines/212_1.mp3",
-      "duration_ms": 5616,
-      "bytes": 68066
+      "duration_ms": 4702,
+      "bytes": 75694
     },
     {
       "node_id": 213,
       "line_idx": 0,
       "speaker": "Nadia",
-      "voice": "en-US-MichelleNeural",
+      "voice": "kokoro:af_bella",
       "radio_filter": false,
-      "text": "Clara Vance left tally marks scratched into the brass console legs.",
       "path": "lines/213_0.mp3",
-      "duration_ms": 4608,
-      "bytes": 56155
+      "duration_ms": 4650,
+      "bytes": 74858
     },
     {
       "node_id": 213,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "Forty-one notches. One for every name on the Meridian manifest.",
       "path": "lines/213_1.mp3",
-      "duration_ms": 4560,
-      "bytes": 55528
+      "duration_ms": 4571,
+      "bytes": 73604
     },
     {
       "node_id": 214,
       "line_idx": 0,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "Look at that circular steel vault door. Two tons of riveted iron.",
       "path": "lines/214_0.mp3",
-      "duration_ms": 5616,
-      "bytes": 68066
+      "duration_ms": 4676,
+      "bytes": 75276
     },
     {
       "node_id": 214,
       "line_idx": 1,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "And it swung wide open the second your memory ended.",
       "path": "lines/214_1.mp3",
-      "duration_ms": 2928,
-      "bytes": 36093
+      "duration_ms": 3500,
+      "bytes": 56468
     },
     {
       "node_id": 215,
       "line_idx": 0,
       "speaker": "Nadia",
-      "voice": "en-US-MichelleNeural",
+      "voice": "kokoro:af_bella",
       "radio_filter": false,
-      "text": "Those vacuum tubes haven't seen grid power since 1978, yet every filament's glowing.",
       "path": "lines/215_0.mp3",
-      "duration_ms": 6360,
-      "bytes": 77157
+      "duration_ms": 6949,
+      "bytes": 111639
     },
     {
       "node_id": 215,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "Clara's counter-carrier rig was waiting for 102.3 MHz.",
       "path": "lines/215_1.mp3",
-      "duration_ms": 5328,
-      "bytes": 64618
+      "duration_ms": 5277,
+      "bytes": 84889
     },
     {
       "node_id": 220,
       "line_idx": 0,
       "speaker": "Meridian",
-      "voice": "en-US-ChristopherNeural",
+      "voice": "kokoro:bm_george",
       "radio_filter": true,
-      "text": "Ninety-four point two. The cavern stone remembers how to split.",
       "path": "lines/220_0.mp3",
-      "duration_ms": 5469,
-      "bytes": 66499
+      "duration_ms": 5094,
+      "bytes": 81964
     },
     {
       "node_id": 220,
       "line_idx": 1,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
-      "radio_filter": false,
-      "text": "Look at that crimson crack pulsing inside the beam \u2014 now sweep up to 96.4!",
+      "voice": "kokoro:am_puck",
+      "radio_filter": true,
       "path": "lines/220_1.mp3",
-      "duration_ms": 5328,
-      "bytes": 64618
+      "duration_ms": 6113,
+      "bytes": 98264
     },
     {
       "node_id": 221,
       "line_idx": 0,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "My compass needle is spinning backward into the puddle! Lock 96.4 MHz right now!",
       "path": "lines/221_0.mp3",
-      "duration_ms": 7008,
-      "bytes": 84994
+      "duration_ms": 6870,
+      "bytes": 110385
     },
     {
       "node_id": 221,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "Holding the dial steady \u2014 almost there!",
       "path": "lines/221_1.mp3",
-      "duration_ms": 2520,
-      "bytes": 31077
+      "duration_ms": 2821,
+      "bytes": 45601
     },
     {
       "node_id": 222,
       "line_idx": 0,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "There's a faint pale-gold triangle floating over the water. Try 94.2 MHz first.",
       "path": "lines/222_0.mp3",
-      "duration_ms": 6408,
-      "bytes": 77784
+      "duration_ms": 6635,
+      "bytes": 106623
     },
     {
       "node_id": 222,
       "line_idx": 1,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "Sweep up gently till the crimson crack catches.",
       "path": "lines/222_1.mp3",
-      "duration_ms": 3504,
-      "bytes": 42989
+      "duration_ms": 3056,
+      "bytes": 49363
     },
     {
       "node_id": 223,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
-      "radio_filter": false,
-      "text": "Wait \u2014 didn't we just walk past that third bridge lamp ten seconds ago?!",
+      "voice": "kokoro:am_puck",
+      "radio_filter": true,
       "path": "lines/223_0.mp3",
-      "duration_ms": 4200,
-      "bytes": 51139
+      "duration_ms": 4702,
+      "bytes": 75694
     },
     {
       "node_id": 223,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
-      "radio_filter": false,
-      "text": "The whole viaduct just snapped us backward. Open the radio while we walk.",
+      "voice": "kokoro:af_heart",
+      "radio_filter": true,
       "path": "lines/223_1.mp3",
-      "duration_ms": 4920,
-      "bytes": 59916
+      "duration_ms": 4754,
+      "bytes": 76530
     },
     {
       "node_id": 224,
       "line_idx": 0,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
-      "radio_filter": true,
-      "text": "The frequency anchor is sitting at 98.9 MHz! Hold it live as you cross the span!",
+      "voice": "kokoro:am_fenrir",
+      "radio_filter": false,
       "path": "lines/224_0.mp3",
-      "duration_ms": 7197,
-      "bytes": 87188
+      "duration_ms": 6975,
+      "bytes": 112057
     },
     {
       "node_id": 225,
       "line_idx": 0,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
-      "radio_filter": false,
-      "text": "Twice in a row! We're stuck inside a tape loop unless we hold 98.9 MHz crossing the gap!",
+      "voice": "kokoro:af_heart",
+      "radio_filter": true,
       "path": "lines/225_0.mp3",
-      "duration_ms": 7248,
-      "bytes": 87815
+      "duration_ms": 7210,
+      "bytes": 115818
     },
     {
       "node_id": 225,
       "line_idx": 1,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
-      "radio_filter": false,
-      "text": "Tune 98.9 on the move \u2014 right over the middle flagstones!",
+      "voice": "kokoro:am_puck",
+      "radio_filter": true,
       "path": "lines/225_1.mp3",
-      "duration_ms": 4368,
-      "bytes": 53333
+      "duration_ms": 4441,
+      "bytes": 71515
     },
     {
       "node_id": 226,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "That emerald burst popped it! Wait \u2014 our shadows are pointing forward again!",
       "path": "lines/226_0.mp3",
-      "duration_ms": 4344,
-      "bytes": 53020
+      "duration_ms": 4624,
+      "bytes": 74440
     },
     {
       "node_id": 226,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "98.9 broke the viaduct loop cleanly.",
       "path": "lines/226_1.mp3",
-      "duration_ms": 3216,
-      "bytes": 39541
+      "duration_ms": 3788,
+      "bytes": 61066
     },
     {
       "node_id": 227,
       "line_idx": 0,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "Bunker steel door's just right on the deck, and Pine Ridge climbs past it.",
       "path": "lines/227_0.mp3",
-      "duration_ms": 4656,
-      "bytes": 56782
+      "duration_ms": 4833,
+      "bytes": 77784
     },
     {
       "node_id": 228,
       "line_idx": 0,
       "speaker": "Iris",
-      "voice": "en-US-EmmaNeural",
+      "voice": "kokoro:bf_emma",
       "radio_filter": false,
-      "text": "Clara's 1947 magnetic reel deck is still threaded! Match her anomaly phase around 0.62!",
       "path": "lines/228_0.mp3",
-      "duration_ms": 7608,
-      "bytes": 92204
+      "duration_ms": 8176,
+      "bytes": 131283
     },
     {
       "node_id": 228,
       "line_idx": 1,
       "speaker": "Nadia",
-      "voice": "en-US-MichelleNeural",
+      "voice": "kokoro:af_bella",
       "radio_filter": false,
-      "text": "Scrub left or right until both oscillograph waves lock together.",
       "path": "lines/228_1.mp3",
-      "duration_ms": 4488,
-      "bytes": 54587
+      "duration_ms": 4728,
+      "bytes": 76112
     },
     {
       "node_id": 229,
       "line_idx": 0,
       "speaker": "Clara",
-      "voice": "en-CA-ClaraNeural",
+      "voice": "kokoro:bf_isabella",
       "radio_filter": true,
-      "text": "Phase drift narrowing... steady the left reel just past center.",
       "path": "lines/229_0.mp3",
-      "duration_ms": 4509,
-      "bytes": 54901
+      "duration_ms": 4780,
+      "bytes": 76948
     },
     {
       "node_id": 230,
       "line_idx": 0,
       "speaker": "Clara",
-      "voice": "en-CA-ClaraNeural",
+      "voice": "kokoro:bf_isabella",
       "radio_filter": true,
-      "text": "1947 carrier harmonic aligned. Keepers Vault below Foghorn Plaza is unlatched.",
       "path": "lines/230_0.mp3",
-      "duration_ms": 7629,
-      "bytes": 92517
+      "duration_ms": 7079,
+      "bytes": 113728
     },
     {
       "node_id": 230,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
-      "radio_filter": false,
-      "text": "Wait \u2014 did everyone feel that heavy steel bolt drop beneath the island?",
+      "voice": "kokoro:af_heart",
+      "radio_filter": true,
       "path": "lines/230_1.mp3",
-      "duration_ms": 4272,
-      "bytes": 52079
+      "duration_ms": 4389,
+      "bytes": 70679
     },
     {
       "node_id": 231,
       "line_idx": 0,
       "speaker": "Iris",
-      "voice": "en-US-EmmaNeural",
+      "voice": "kokoro:bf_emma",
       "radio_filter": false,
-      "text": "Lost track sync when the reel spun clear. Step back up to the console anytime to retry.",
       "path": "lines/231_0.mp3",
-      "duration_ms": 5496,
-      "bytes": 66813
+      "duration_ms": 5982,
+      "bytes": 96174
     },
     {
       "node_id": 232,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "Sparks cleared the sea mist ten feet up! Almost feels like an ordinary beach weekend.",
       "path": "lines/232_0.mp3",
-      "duration_ms": 5017,
-      "bytes": 61170
+      "duration_ms": 5799,
+      "bytes": 93248
     },
     {
       "node_id": 232,
       "line_idx": 1,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "Best three bucks I ever spent on dry cedar kindling.",
       "path": "lines/232_1.mp3",
-      "duration_ms": 3768,
-      "bytes": 46124
+      "duration_ms": 3605,
+      "bytes": 58140
     },
     {
       "node_id": 233,
       "line_idx": 0,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "For five quiet seconds, the harbor tide actually sounds peaceful.",
       "path": "lines/233_0.mp3",
-      "duration_ms": 4824,
-      "bytes": 58662
+      "duration_ms": 4493,
+      "bytes": 72351
     },
     {
       "node_id": 234,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "Four clean skips across black glass! Beat THAT, Theo!",
       "path": "lines/234_0.mp3",
-      "duration_ms": 3528,
-      "bytes": 43302
+      "duration_ms": 3736,
+      "bytes": 60230
     },
     {
       "node_id": 234,
       "line_idx": 1,
       "speaker": "Theo",
-      "voice": "en-US-GuyNeural",
+      "voice": "kokoro:am_fenrir",
       "radio_filter": false,
-      "text": "Mine sank on skip two because somebody handed me a cube-shaped rock!",
       "path": "lines/234_1.mp3",
-      "duration_ms": 4536,
-      "bytes": 55214
+      "duration_ms": 4441,
+      "bytes": 71515
     },
     {
       "node_id": 235,
       "line_idx": 0,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "Five skips straight into the fog bank. Callum taught me the wrist flick.",
       "path": "lines/235_0.mp3",
-      "duration_ms": 4656,
-      "bytes": 56782
+      "duration_ms": 4598,
+      "bytes": 74022
     },
     {
       "node_id": 236,
       "line_idx": 0,
       "speaker": "Toby",
-      "voice": "en-US-BrianNeural",
+      "voice": "kokoro:am_puck",
       "radio_filter": false,
-      "text": "Watch your grip on the wet rungs \u2014 salt rust eats iron cleats fast up on this bluff.",
       "path": "lines/236_0.mp3",
-      "duration_ms": 4944,
-      "bytes": 60230
+      "duration_ms": 5407,
+      "bytes": 86979
     },
     {
       "node_id": 236,
       "line_idx": 1,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "Almost at the top shelf. Tower light's right above us.",
       "path": "lines/236_1.mp3",
-      "duration_ms": 3936,
-      "bytes": 48004
+      "duration_ms": 3762,
+      "bytes": 60648
     },
     {
       "node_id": 237,
       "line_idx": 0,
       "speaker": "Nadia",
-      "voice": "en-US-MichelleNeural",
+      "voice": "kokoro:af_bella",
       "radio_filter": true,
-      "text": "GET OUT OF MY VOICE! Why are the concrete walls turning blood red?!",
       "path": "lines/237_0.mp3",
-      "duration_ms": 5421,
-      "bytes": 65872
+      "duration_ms": 4989,
+      "bytes": 80292
     },
     {
       "node_id": 237,
       "line_idx": 1,
       "speaker": "Iris",
-      "voice": "en-US-EmmaNeural",
-      "radio_filter": false,
-      "text": "Maren, tune 98.9 MHz immediately before the reflection pulls her under!",
+      "voice": "kokoro:bf_emma",
+      "radio_filter": true,
       "path": "lines/237_1.mp3",
-      "duration_ms": 5256,
-      "bytes": 63991
+      "duration_ms": 6322,
+      "bytes": 101608
     },
     {
       "node_id": 238,
       "line_idx": 0,
       "speaker": "Clara",
-      "voice": "en-CA-ClaraNeural",
+      "voice": "kokoro:bf_isabella",
       "radio_filter": true,
-      "text": "An inverted emerald void floating above the spirit pillars. Dial 102.3 MHz.",
       "path": "lines/238_0.mp3",
-      "duration_ms": 7557,
-      "bytes": 91577
+      "duration_ms": 7105,
+      "bytes": 114146
     },
     {
       "node_id": 239,
       "line_idx": 0,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "Morning sun hits every Polaroid spread across my wooden desk. Looking back at Breakwater Point...",
       "path": "lines/239_0.mp3",
-      "duration_ms": 6336,
-      "bytes": 76844
+      "duration_ms": 6217,
+      "bytes": 99936
     },
     {
       "node_id": 240,
       "line_idx": 0,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "Salt never really washes out of old wool coats. Some doors on that rock should stay bolted.",
       "path": "lines/240_0.mp3",
-      "duration_ms": 5592,
-      "bytes": 68066
+      "duration_ms": 6139,
+      "bytes": 98682
     },
     {
       "node_id": 241,
       "line_idx": 0,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "Forty-one sailors, three carrier bands, and a brother either home or missed. Keep watching the dial.",
       "path": "lines/241_0.mp3",
-      "duration_ms": 7032,
-      "bytes": 85307
+      "duration_ms": 6609,
+      "bytes": 106205
     },
     {
       "node_id": 242,
       "line_idx": 0,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "Maybe surviving a haunted night just means choosing who sits beside you on the boat home.",
       "path": "lines/242_0.mp3",
-      "duration_ms": 4776,
-      "bytes": 58035
+      "duration_ms": 5825,
+      "bytes": 93666
     },
     {
       "node_id": 243,
       "line_idx": 0,
       "speaker": "Maren",
-      "voice": "en-US-AvaNeural",
+      "voice": "kokoro:af_heart",
       "radio_filter": false,
-      "text": "No grand speech left. Just morning gulls outside and quiet magnetic tape.",
       "path": "lines/243_0.mp3",
-      "duration_ms": 5760,
-      "bytes": 69947
+      "duration_ms": 5407,
+      "bytes": 86979
     },
     {
       "node_id": 244,
       "line_idx": 0,
       "speaker": "Radio",
-      "voice": "en-US-ChristopherNeural",
-      "radio_filter": true,
-      "text": "Wait... why is my pocket dial still glowing 102.3 MHz inside the desk drawer?",
+      "voice": "kokoro:af_heart",
+      "radio_filter": false,
       "path": "lines/244_0.mp3",
-      "duration_ms": 6933,
-      "bytes": 84053
+      "duration_ms": 6583,
+      "bytes": 105787
     }
   ],
   "sfx": [
@@ -3426,5 +3120,8 @@
       "duration_ms": 12000,
       "bytes": 193140
     }
-  ]
+  ],
+  "engine": "kokoro-82m-cuda-l4",
+  "sample_rate": 44100,
+  "bitrate": "128k"
 }
