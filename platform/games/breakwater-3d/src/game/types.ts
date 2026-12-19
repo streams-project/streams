@@ -1,8 +1,10 @@
 import type { AudioEvent3D, SurfaceType } from '../engine/audio.js';
 import type { CharacterId } from '../engine/rig.js';
-import type { Interactable3D, SurfaceKind, ZoneId } from '../engine/world3d.js';
+import type { DioramaZoneId, Interactable3D, SurfaceKind } from '../engine/world3d.js';
 
-export type { AudioEvent3D, CharacterId, Interactable3D, SurfaceKind, SurfaceType, ZoneId };
+export type ZoneId = DioramaZoneId | 'bonfire_beach' | 'viaduct_bunker';
+
+export type { AudioEvent3D, CharacterId, DioramaZoneId, Interactable3D, SurfaceKind, SurfaceType };
 
 export type ScreenMode3D =
   | 'title'
@@ -196,6 +198,7 @@ export interface GameState3D {
   mode: ScreenMode3D;
   returnMode: ScreenMode3D;
   playerX: number;
+  playerU: number;
   playerZ: number;
   playerY: number;
   playerFacing: -1 | 1;
@@ -203,7 +206,8 @@ export interface GameState3D {
   tobyX: number;
   tobyZ: number;
   surface: SurfaceKind;
-  zone: ZoneId;
+  zone: DioramaZoneId;
+  transitionAlpha: number;
   craneLift: number;
   zoomBias: number;
   shake: number;

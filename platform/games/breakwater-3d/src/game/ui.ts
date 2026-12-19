@@ -13,14 +13,33 @@ import {
   type AnomalyEntry,
   type ControlUsageState,
   type DialogueChoice3D,
+  type DioramaZoneId,
   type GameState3D,
   type Interactable3D,
   type ProjectedUiAnchors,
   type StoryNode3D,
   type UiHitRect,
+  type ZoneId,
 } from './types.js';
 
 const LETTERBOX_H = 22;
+
+export const DIORAMA_ZONE_ORDER: DioramaZoneId[] = [
+  'ferry_cove',
+  'pine_trail',
+  'sea_caves',
+  'relay_viaduct',
+  'bunker_interior',
+];
+
+export function storyZoneMatches(entryZone: ZoneId, activeZone: DioramaZoneId): boolean {
+  if (entryZone === activeZone) return true;
+  if (entryZone === 'bonfire_beach' && activeZone === 'ferry_cove') return true;
+  if (entryZone === 'viaduct_bunker' && (activeZone === 'relay_viaduct' || activeZone === 'bunker_interior')) {
+    return true;
+  }
+  return false;
+}
 
 export interface UiAssetStore3D {
   mapImage: HTMLImageElement | null;
@@ -42,9 +61,7 @@ export function createUiAssetStore3D(): UiAssetStore3D {
 export function findMatchingAnomaly3D(state: GameState3D): AnomalyEntry | undefined {
   return ANOMALIES.find(
     (a) =>
-      a.zone === state.zone &&
-      state.playerX >= a.minX - 2 &&
-      state.playerX <= a.maxX + 2 &&
+      storyZoneMatches(a.zone, state.zone) &&
       (!a.ngPlusOnly || state.loopCount >= 1) &&
       Math.abs(a.freqTenths - state.radioFreqTenths) <= 3,
   );
@@ -196,6 +213,14 @@ export class HudRenderer3D {
       case 'loop_twist':
         this.drawLoopTwist(state, cb);
         break;
+    }
+
+    // Atmospheric dark-mist crossfade veil during zone transitions
+    if (state.mode === 'playing' && state.transitionAlpha > 0.004) {
+      ctx.save();
+      ctx.fillStyle = `rgba(6, 12, 18, ${Math.min(1, state.transitionAlpha).toFixed(3)})`;
+      ctx.fillRect(0, 0, STAGE_W, STAGE_H);
+      ctx.restore();
     }
   }
 
@@ -420,8 +445,13 @@ export class HudRenderer3D {
       );
     }
 
-    // 5. Top bar: Zone readout + clickable Radio & Map quick buttons
+    // 5. Top bar: Cinema corner icons + subtle top-center Whisper Objective
     this.drawCornerPills(state, cb);
+    const matchedRadio = state.radioOpen ? findMatchingAnomaly3D(state) : undefined;
+    const hideWhisperForRadio = state.radioOpen && (Boolean(matchedRadio) || state.radioProximity > 0.25);
+    if (!node && !hideWhisperForRadio && !(state.toastTimer > 0 && state.toastText)) {
+      this.drawWhisperObjective(state);
+    }
 
     // 6. Mixed-case Inter subtitles (with choice countdown hairline)
     if (state.options.subtitles && node) {
@@ -516,12 +546,12 @@ export class HudRenderer3D {
     const fadeT = Math.max(0, Math.min(1, (zoneAge - 3.6) / 1.2));
     const leftAlpha = 0.95 - fadeT * 0.5; // 0.95 -> 0.45 after ~4s
 
-    const zoneNames: Record<GameState3D['zone'], string> = {
-      ferry_cove: 'Ferry Cove',
-      bonfire_beach: 'Bonfire Beach',
+    const zoneNames: Record<DioramaZoneId, string> = {
+      ferry_cove: 'Ferry Cove Pier',
       pine_trail: 'Pine Ridge Trail',
-      sea_caves: 'Sea Caves',
-      viaduct_bunker: 'Relay Viaduct & Bunker',
+      sea_caves: 'Basalt Sea Caves',
+      relay_viaduct: 'Relay Viaduct',
+      bunker_interior: 'Breakwater Bunker',
     };
 
     ctx.save();
@@ -556,16 +586,31 @@ export class HudRenderer3D {
       action: cb.onTogglePauseMap,
     });
 
-    // Top-right hand-sketched pocket radio outline icon + tiny `R` glyph beneath (no heavy box)
+    // Top-right hand-sketched pocket radio outline icon + tiny `R` glyph beneath + pulsing signal ring
     const rx = STAGE_W - 42;
     const ry = 48;
-    const nearAnomaly = state.radioProximity > 0.25 || (state.zone === 'sea_caves' && !state.flags[FLAGS.RIFT_OPENED]);
+    const unsolvedAnomaly =
+      (state.zone === 'sea_caves' && !state.flags[FLAGS.RIFT_OPENED]) ||
+      (state.zone === 'relay_viaduct' && !state.flags[FLAGS.VIADUCT_LOOP_BROKEN]);
+    const nearAnomaly = state.radioProximity > 0.25 || unsolvedAnomaly;
     const pulse = nearAnomaly ? 0.65 + 0.35 * Math.sin(state.timeSec * 4.2) : 0.85;
     const radioColor = state.radioOpen
       ? '#4DE0EE'
       : nearAnomaly
         ? `rgba(240, 212, 118, ${pulse.toFixed(3)})`
         : '#E6ECE8';
+
+    if (nearAnomaly && !state.radioOpen) {
+      const ringPhase = (state.timeSec * 1.1) % 1;
+      const ringR = 17 + ringPhase * 11;
+      const ringAlpha = (1 - ringPhase) * 0.65;
+      ctx.globalAlpha = ringAlpha;
+      ctx.strokeStyle = state.zone === 'sea_caves' ? '#4DE0EE' : '#F0D476';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(rx, ry, ringR, 0, Math.PI * 2);
+      ctx.stroke();
+    }
 
     ctx.globalAlpha = state.radioOpen ? 0.98 : 0.84;
     ctx.strokeStyle = radioColor;
@@ -610,6 +655,46 @@ export class HudRenderer3D {
       action: cb.onToggleRadio,
     });
 
+    ctx.restore();
+  }
+
+  private drawWhisperObjective(state: GameState3D): void {
+    let text = '';
+    switch (state.zone) {
+      case 'ferry_cove':
+        text = 'Talk to Toby on the pier, light the shore bonfire, or head east to Pine Ridge';
+        break;
+      case 'pine_trail':
+        text = 'Follow Pine Ridge east — press [E] or click at the cliff edge to leap the chasm';
+        break;
+      case 'sea_caves':
+        text = state.flags[FLAGS.RIFT_OPENED]
+          ? 'Emerald meridian open — climb east onto the Relay Viaduct'
+          : 'Signal rift echoing in the cavern — press [R] and tune 94.2 → 96.4 MHz';
+        break;
+      case 'relay_viaduct':
+        text = state.flags[FLAGS.VIADUCT_LOOP_BROKEN]
+          ? 'The viaduct loop shattered — head east to enter Breakwater Bunker'
+          : 'Chronal distortion on the viaduct — press [R] and tune to 98.9 MHz';
+        break;
+      case 'bunker_interior':
+        text = state.flags[FLAGS.TAPE_SYNCED]
+          ? '1947 carrier synced — inspect the bunker windows or finish the signal'
+          : "Inspect Clara's glowing 1947 tape console on the right [E / CLICK]";
+        break;
+    }
+    if (!text) return;
+
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.globalAlpha = 0.86;
+    ctx.font = 'italic 400 14px "Inter", sans-serif';
+    ctx.fillStyle = '#CFE6E2';
+    ctx.shadowColor = 'rgba(4, 8, 12, 0.85)';
+    ctx.shadowBlur = 8;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, STAGE_W / 2, 46);
     ctx.restore();
   }
 
@@ -1028,8 +1113,9 @@ export class HudRenderer3D {
     }
     ctx.shadowBlur = 0;
 
-    // Live player pin across map width (`playerX` -24..88)
-    const normX = Math.max(0, Math.min(1, (state.playerX + 24) / 112));
+    // Live player pin mapped smoothly across the 5 painted diorama zones
+    const zIdx = Math.max(0, DIORAMA_ZONE_ORDER.indexOf(state.zone));
+    const normX = Math.max(0, Math.min(1, (zIdx + state.playerU) / DIORAMA_ZONE_ORDER.length));
     const pinX = mx + mw * (0.14 + normX * 0.72);
     const pinY = my + mh * (0.64 - Math.sin(normX * Math.PI * 0.9) * 0.28);
 

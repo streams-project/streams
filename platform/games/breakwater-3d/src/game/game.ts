@@ -1,9 +1,15 @@
 import * as THREE from 'three';
 import { AudioEngine3D, type ZoneId as AudioZoneId } from '../engine/audio.js';
 import { CameraRig } from '../engine/camera.js';
+import {
+  DIORAMA_ZONES,
+  sampleFloorPoint,
+  uToWorldX,
+  worldXToU,
+} from '../engine/dioramas.js';
 import { PostFx3D } from '../engine/postfx.js';
 import { CharacterRig } from '../engine/rig.js';
-import { World3D, sampleWorldTerrain } from '../engine/world3d.js';
+import { World3D, type DioramaZoneId } from '../engine/world3d.js';
 import { InputManager3D, STAGE_H, STAGE_W } from './controls.js';
 import { ANOMALIES, FIELD_LOGS, PHOTOS, findNode } from './story.js';
 import {
@@ -20,13 +26,16 @@ import {
   HudRenderer3D,
   createUiAssetStore3D,
   findMatchingAnomaly3D,
+  storyZoneMatches,
   type HudCallbacks3D,
 } from './ui.js';
 
-const STORAGE_KEY = 'breakwater3d.save.v1';
+const STORAGE_KEY = 'breakwater3d.save.v2';
+const CHAR_Z = 0.72;
 
 interface PersistedSave3D {
-  playerX: number;
+  zone: DioramaZoneId;
+  playerU: number;
   loopCount: number;
   radioFreqTenths: number;
   riftStage: 0 | 1 | 2 | 3 | 4;
@@ -42,22 +51,48 @@ interface PersistedSave3D {
   options: GameState3D['options'];
 }
 
+interface ZoneTransitionState {
+  nextZone: DioramaZoneId;
+  arrivalU: number;
+  elapsed: number;
+  duration: number;
+  swapped: boolean;
+}
+
+interface ChasmJumpState {
+  startX: number;
+  endX: number;
+  startY: number;
+  endY: number;
+  elapsed: number;
+  duration: number;
+}
+
 export interface Breakwater3DDebugApi {
   ready: boolean;
   readonly postFxBackend: 'webgl2' | 'canvas2d';
+  readonly zone: DioramaZoneId;
+  readonly playerX: number;
+  readonly playerU: number;
+  readonly state: GameState3D;
   stepFrame: (dtSec?: number) => void;
   getState: () => GameState3D;
+  setZone: (zoneId: DioramaZoneId, u?: number) => void;
   setCamera: (opts?: { x?: number; craneLift?: number; zoomBias?: number; snap?: boolean }) => void;
   walkTo: (x: number) => void;
   teleport: (x: number) => void;
   openRadio: (open?: boolean) => void;
   tuneFreq: (freqTenths: number) => void;
+  setRadioFreq: (freqTenths: number) => void;
+  setRiftStage: (stage: 0 | 1 | 2 | 3) => void;
+  setMode: (mode: ScreenMode3D) => void;
   pickChoice: (idx: 0 | 1 | 2) => void;
   triggerInteract: (id?: string) => boolean;
   triggerNode: (nodeId: number) => void;
   triggerFlashback: () => void;
   openTapePuzzle: () => void;
   openEpilogueDesk: (endingId?: 1 | 2 | 3) => void;
+  save: () => void;
   getAudioEvents: () => ReturnType<AudioEngine3D['getAudioEvents']>;
   clearAudioEvents: () => void;
 }
@@ -108,6 +143,12 @@ export class Breakwater3DGame {
   private manualCameraOverride: { x?: number; zoomBias?: number } | null = null;
   private marenInteractPulse = 0;
 
+  private transition: ZoneTransitionState | null = null;
+  private transitionCooldownSec = 0;
+  private chasmJump: ChasmJumpState | null = null;
+  private bunkerFlashbackTriggered = false;
+  private pineAnomalyUnlocked = false;
+
   private readonly hudCallbacks: HudCallbacks3D;
 
   constructor(worldCanvas: HTMLCanvasElement, hudCanvas: HTMLCanvasElement) {
@@ -136,6 +177,7 @@ export class Breakwater3DGame {
 
     const saved = this.loadSave();
     this.state = this.createInitialState(saved);
+    this.applyZoneImmediate(this.state.zone, this.state.playerU, this.state.craneLift);
     this.applySavedEnvironmentState();
 
     this.hudCallbacks = {
@@ -199,42 +241,37 @@ export class Breakwater3DGame {
       },
     };
 
-    const startTerrain = sampleWorldTerrain(this.state.playerX);
-    this.cameraRig.snapTo(
-      startTerrain.x,
-      startTerrain.y,
-      startTerrain.z,
-      this.state.craneLift,
-    );
-
     this.installDebugApi();
   }
 
   private createInitialState(saved: PersistedSave3D | null): GameState3D {
-    const startX = -19.5;
-    const t = sampleWorldTerrain(startX);
+    const startU = 0.2;
+    const spec = DIORAMA_ZONES.ferry_cove;
+    const fl = sampleFloorPoint(spec, startU);
     return {
       tick: 0,
       timeSec: 0,
       mode: 'title',
       returnMode: 'main_menu',
-      playerX: startX,
-      playerZ: t.z,
-      playerY: t.y,
+      playerX: fl.x,
+      playerU: startU,
+      playerZ: CHAR_Z + 0.02,
+      playerY: fl.y,
       playerFacing: 1,
       walkTargetX: null,
-      tobyX: -14.5,
-      tobyZ: sampleWorldTerrain(-14.5).z,
-      surface: t.surface,
-      zone: t.zone,
+      tobyX: uToWorldX(0.26),
+      tobyZ: CHAR_Z - 0.08,
+      surface: spec.surface,
+      zone: 'ferry_cove',
+      transitionAlpha: 0,
       craneLift: 1.0,
       zoomBias: 0,
       shake: 0,
       vhsIntensity: 0,
-      caStrength: 0,
+      caStrength: 0.004,
       flashbackMix: 0,
       possessionMix: 0,
-      vignette: 0.25,
+      vignette: 0.24,
       menuIdx: 0,
       galleryCursor: 0,
       mapZoomed: false,
@@ -282,14 +319,69 @@ export class Breakwater3DGame {
 
   private applySavedEnvironmentState(): void {
     this.world.setBonfireLit(Boolean(this.state.flags[FLAGS.BONFIRE_LIT]));
-    this.world.setRiftStage(this.state.riftStage);
+    this.world.setRiftStage(this.state.riftStage === 4 ? 3 : this.state.riftStage);
     this.world.setBunkerDoorOpen(this.state.bunkerDoorOpen);
-    this.world.setLoopAnomalyActive(!this.state.flags[FLAGS.VIADUCT_LOOP_BROKEN]);
+    this.world.setViaductLoopActive(!this.state.flags[FLAGS.VIADUCT_LOOP_BROKEN]);
     this.audio.setVolumes(
       this.state.options.musicVol,
       this.state.options.sfxVol,
       this.state.options.voVol,
     );
+  }
+
+  private applyZoneImmediate(zoneId: DioramaZoneId, arrivalU: number, craneLift = 0): void {
+    const spec = DIORAMA_ZONES[zoneId];
+    const safeU = clamp(arrivalU, spec.walkSpan[0], spec.walkSpan[1]);
+    const fl = sampleFloorPoint(spec, safeU);
+
+    this.state.zone = zoneId;
+    this.state.playerU = safeU;
+    this.state.playerX = fl.x;
+    this.state.playerY = fl.y;
+    this.state.playerZ = CHAR_Z + 0.02;
+    this.state.surface = spec.surface;
+    this.state.walkTargetX = null;
+    this.pendingInteractId = null;
+    this.chasmJump = null;
+    this.groundCursorWorld = null;
+    this.manualCameraOverride = null;
+
+    this.world.setActiveZone(zoneId);
+    if (zoneId === 'sea_caves') {
+      const stage: 0 | 1 | 2 | 3 = this.state.flags[FLAGS.RIFT_OPENED]
+        ? 3
+        : this.state.flags[FLAGS.RIFT_STAGE_2]
+          ? 2
+          : Math.max(1, this.state.riftStage === 4 ? 3 : this.state.riftStage) as 1 | 2 | 3;
+      this.state.riftStage = stage;
+      this.world.setRiftStage(stage);
+    }
+
+    // Place Toby neatly beside Maren on arrival with >= 1.9m separation
+    const minX = uToWorldX(spec.walkSpan[0]);
+    const maxX = uToWorldX(spec.walkSpan[1]);
+    if (zoneId === 'ferry_cove' && !this.state.flags[FLAGS.PROLOGUE_DONE]) {
+      this.state.tobyX = uToWorldX(0.26);
+    } else {
+      const offset = safeU < 0.5 ? 2.1 : -2.1;
+      this.state.tobyX = clamp(fl.x + offset, minX, maxX);
+    }
+
+    const t = this.world.getTerrainPoint(fl.x);
+    this.cameraRig.snapTo(t.x, t.y, t.z, craneLift);
+  }
+
+  private beginZoneTransition(nextZone: DioramaZoneId, arrivalU: number): void {
+    if (this.transition || this.transitionCooldownSec > 0) return;
+    this.state.walkTargetX = null;
+    this.pendingInteractId = null;
+    this.transition = {
+      nextZone,
+      arrivalU,
+      elapsed: 0,
+      duration: 0.45,
+      swapped: false,
+    };
   }
 
   public start(): void {
@@ -340,23 +432,14 @@ export class Breakwater3DGame {
     if (this.state.loopCooldownSec > 0) {
       this.state.loopCooldownSec = Math.max(0, this.state.loopCooldownSec - dt);
     }
+    if (this.transitionCooldownSec > 0) {
+      this.transitionCooldownSec = Math.max(0, this.transitionCooldownSec - dt);
+    }
     this.marenInteractPulse = Math.max(0, this.marenInteractPulse - dt * 2.5);
 
-    // 1. Raycast 3D world under pointer in playing mode
+    // 1. Pick 3D interactables under mouse / proximity in active diorama
     if (this.state.mode === 'playing') {
-      const pick = this.input.pickWorld(
-        this.cameraRig.camera,
-        this.world.interactables,
-        this.world.walkableMeshes,
-      );
-      this.hoveredInteractable = pick.hoveredInteractable;
-      if (pick.groundPoint && this.state.walkTargetX === null) {
-        this.groundCursorWorld = new THREE.Vector3(
-          pick.groundPoint.x,
-          pick.groundPoint.y,
-          pick.groundPoint.z,
-        );
-      }
+      this.hoveredInteractable = this.pickHoveredInteractable();
       this.updateNearestInteractable();
       const highlight = this.hoveredInteractable ?? this.nearestInteractable;
       this.state.hoveredInteractableId = this.hoveredInteractable?.id ?? null;
@@ -372,19 +455,27 @@ export class Breakwater3DGame {
 
     // 2. Sample input & handle state transitions
     const inp = this.input.sampleFrame(this.state.radioOpen && this.state.mode === 'playing');
-    this.handleModeInput(inp, dt);
+    if (!this.transition) {
+      this.handleModeInput(inp, dt);
+    } else {
+      this.input.consumeDragDeltaX();
+    }
 
-    // 3. Update simulation, NPCs, dialogue, radio, and postfx
+    // 3. Zone mist transition or active simulation
     let marenVx = 0;
     if (this.state.mode === 'playing') {
-      marenVx = this.updatePlayingSimulation(inp, dt);
+      if (this.transition) {
+        this.updateZoneTransition(dt);
+      } else {
+        marenVx = this.updatePlayingSimulation(inp, dt);
+      }
     } else if (this.state.mode === 'tape_reel') {
       this.updateTapeReelSimulation(inp, dt);
     } else if (this.state.mode === 'epilogue') {
       this.updateActiveNodeTimer(dt);
     }
 
-    // Smooth camera crane lift when entering gameplay from title/menu
+    // Smooth camera crane zoom-in from title/menu
     const targetCrane = this.state.mode === 'title' || this.state.mode === 'main_menu' ? 1.0 : 0.0;
     this.state.craneLift += (targetCrane - this.state.craneLift) * Math.min(1, dt * 2.4);
 
@@ -403,39 +494,28 @@ export class Breakwater3DGame {
 
     const glitchTarget =
       activeNode?.glitch || (this.state.radioOpen && this.state.radioProximity > 0.4)
-        ? 0.018 + this.state.radioProximity * 0.038
+        ? 0.018 + this.state.radioProximity * 0.036
         : 0.004;
     this.state.caStrength += (glitchTarget - this.state.caStrength) * Math.min(1, dt * 4.5);
 
-    // 4. Update all 3D character rigs along terrain
-    const marenTerrain = sampleWorldTerrain(this.state.playerX);
-    this.state.playerY = marenTerrain.y;
-    this.state.playerZ = marenTerrain.z;
-    this.state.surface = marenTerrain.surface;
-    this.state.zone = marenTerrain.zone;
+    // 4. Sync Maren position to active diorama floor curve (or chasm jump arc)
+    const spec = this.world.getActiveZoneSpec();
+    if (!this.chasmJump) {
+      const fl = sampleFloorPoint(spec, worldXToU(this.state.playerX));
+      this.state.playerX = fl.x;
+      this.state.playerY = fl.y;
+      this.state.playerU = clamp(worldXToU(fl.x), spec.walkSpan[0], spec.walkSpan[1]);
+    } else {
+      this.state.playerU = clamp(worldXToU(this.state.playerX), spec.walkSpan[0], spec.walkSpan[1]);
+    }
+    this.state.playerZ = CHAR_Z + 0.02;
+    this.state.surface = spec.surface;
+    this.state.zone = spec.id;
 
     const speakingSpeaker = activeNode?.speaker ?? null;
     this.state.speakingSpeaker = speakingSpeaker;
 
-    this.marenRig.setWorldPos(this.state.playerX, marenTerrain.y, marenTerrain.z);
-    const marenRes = this.marenRig.update({
-      dt,
-      vx: marenVx,
-      facing: this.state.playerFacing,
-      lookTarget: this.nearestInteractable?.worldPos ?? null,
-      speaking: speakingSpeaker === 'Maren',
-      holdingRadio: this.state.radioOpen,
-      interacting: this.marenInteractPulse > 0,
-      radioFreqNorm: (this.state.radioFreqTenths - 880) / 200,
-      surface: marenTerrain.surface,
-    });
-    if (marenRes.footstepTriggered && this.state.mode === 'playing') {
-      this.audio.playFootstep(marenRes.surface);
-    }
-
-    this.updateCompanionRigs(dt, speakingSpeaker);
-
-    // 5. Update World3D, Audio zone, and CameraRig
+    // 5. Update World3D dynamic lights before relighting characters
     this.world.update(
       dt,
       this.state.timeSec,
@@ -446,6 +526,36 @@ export class Breakwater3DGame {
       this.state.flashbackMix,
     );
 
+    const dynLights = this.world.getActiveDynamicLights();
+    const amb = this.world.getAmbientLightSpec();
+
+    this.marenRig.setVisualScale(spec.charWorldScale);
+    this.marenRig.setDynamicLights(dynLights, amb.color, amb.intensity);
+    this.marenRig.setWorldPos(this.state.playerX, this.state.playerY, this.state.playerZ);
+    const marenRes = this.marenRig.update({
+      dt,
+      vx: marenVx,
+      facing: this.state.playerFacing,
+      lookTarget: this.nearestInteractable?.worldPos ?? null,
+      speaking: speakingSpeaker === 'Maren',
+      holdingRadio: this.state.radioOpen,
+      interacting: this.marenInteractPulse > 0,
+      radioFreqNorm: (this.state.radioFreqTenths - 880) / 200,
+      surface: spec.surface,
+    });
+    if (marenRes.footstepTriggered && this.state.mode === 'playing' && !this.chasmJump) {
+      this.audio.playFootstep(marenRes.surface);
+    }
+
+    this.world.setRadioGlow(
+      this.state.radioOpen && this.state.mode === 'playing',
+      marenRes.radioWorldPos,
+      this.state.radioLocked ? 0xff5a36 : 0x38f2c8,
+    );
+
+    this.updateCompanionRigs(dt, speakingSpeaker, dynLights, amb);
+
+    // 6. Audio zone & CameraRig update
     const audioZone = this.resolveAudioZone();
     this.audio.updateZone(audioZone, this.state.timeSec);
     this.audio.updateRadio(
@@ -455,12 +565,12 @@ export class Breakwater3DGame {
       this.state.radioLocked,
     );
 
-    const camX = this.manualCameraOverride?.x ?? marenTerrain.x;
-    const camTerrain = sampleWorldTerrain(camX);
+    const camX = this.manualCameraOverride?.x ?? this.state.playerX;
+    const camTerrain = this.world.getTerrainPoint(camX);
     this.cameraRig.update(dt, {
       x: camTerrain.x,
-      y: camTerrain.y,
-      z: camTerrain.z,
+      y: this.state.playerY,
+      z: CHAR_Z,
       facing: this.state.playerFacing,
       camTargetY: camTerrain.camTargetY,
       camDist: camTerrain.camDist,
@@ -469,7 +579,7 @@ export class Breakwater3DGame {
       craneLift: this.state.craneLift,
     });
 
-    // 6. Render WebGL2 World + PostFX onto #world-canvas
+    // 7. Render WebGL2 Diorama + Characters + PostFX onto #world-canvas
     this.postfx.render({
       timeSec: this.state.timeSec,
       caStrength: this.state.caStrength,
@@ -479,16 +589,12 @@ export class Breakwater3DGame {
       vignette: this.state.vignette,
     });
 
-    // 7. Project 3D head, interactable, and ground marker to 1280x720 HUD
+    // 8. Project 3D head, interactable badgePos, and ground marker to 1280x720 HUD
     const activeInteractable = this.hoveredInteractable ?? this.nearestInteractable;
     const anchors: ProjectedUiAnchors = {
       headScreen: this.cameraRig.projectToScreen(marenRes.headWorldPos, STAGE_W, STAGE_H),
       interactScreen: activeInteractable
-        ? this.cameraRig.projectToScreen(
-            activeInteractable.worldPos.clone().add(new THREE.Vector3(0, 1.35, 0)),
-            STAGE_W,
-            STAGE_H,
-          )
+        ? this.cameraRig.projectToScreen(activeInteractable.badgePos, STAGE_W, STAGE_H)
         : null,
       groundCursorScreen: this.groundCursorWorld
         ? this.cameraRig.projectToScreen(this.groundCursorWorld, STAGE_W, STAGE_H)
@@ -500,8 +606,7 @@ export class Breakwater3DGame {
       (this.usage.usedInteract ? 1 : 0) +
       (this.usage.usedRadio ? 1 : 0) +
       (this.usage.usedChoice ? 1 : 0);
-    const targetFade = usedCount / 4;
-    this.usage.fadeProgress += (targetFade - this.usage.fadeProgress) * Math.min(1, dt * 1.5);
+    this.usage.fadeProgress += (usedCount / 4 - this.usage.fadeProgress) * Math.min(1, dt * 1.5);
 
     this.hud.render(
       this.state,
@@ -514,6 +619,26 @@ export class Breakwater3DGame {
     );
   }
 
+  private updateZoneTransition(dt: number): void {
+    const tr = this.transition;
+    if (!tr) return;
+    tr.elapsed += dt;
+    const half = tr.duration * 0.5;
+    if (!tr.swapped && tr.elapsed >= half) {
+      tr.swapped = true;
+      this.applyZoneImmediate(tr.nextZone, tr.arrivalU, 0);
+      this.transitionCooldownSec = 0.85;
+    }
+    if (tr.elapsed < half) {
+      this.state.transitionAlpha = clamp(tr.elapsed / half, 0, 1);
+    } else if (tr.elapsed < tr.duration) {
+      this.state.transitionAlpha = clamp(1 - (tr.elapsed - half) / half, 0, 1);
+    } else {
+      this.state.transitionAlpha = 0;
+      this.transition = null;
+    }
+  }
+
   private resolveAudioZone(): AudioZoneId {
     if (this.state.mode === 'epilogue' || this.state.mode === 'loop_twist') {
       return 'epilogue';
@@ -521,25 +646,49 @@ export class Breakwater3DGame {
     if (this.state.flashbackMix > 0.35) {
       return 'flashback';
     }
-    if (this.state.zone === 'viaduct_bunker') {
-      return 'relay_viaduct';
+    if (this.state.zone === 'ferry_cove' && this.state.playerU < 0.16) {
+      return 'bonfire_beach';
+    }
+    if (this.state.zone === 'bunker_interior') {
+      return 'keepers_vault';
     }
     return this.state.zone;
+  }
+
+  private pickHoveredInteractable(): Interactable3D | null {
+    let best: Interactable3D | null = null;
+    let bestDist = Infinity;
+    for (const item of this.world.interactables) {
+      const pFoot = this.cameraRig.projectToScreen(item.worldPos, STAGE_W, STAGE_H);
+      const pBadge = this.cameraRig.projectToScreen(item.badgePos, STAGE_W, STAGE_H);
+      const dFoot = pFoot.visible
+        ? Math.hypot(this.input.mouseX - pFoot.x, this.input.mouseY - (pFoot.y - 45))
+        : Infinity;
+      const dBadge = pBadge.visible
+        ? Math.hypot(this.input.mouseX - pBadge.x, this.input.mouseY - pBadge.y)
+        : Infinity;
+      const d = Math.min(dFoot, dBadge);
+      if (d <= 54 && d < bestDist) {
+        bestDist = d;
+        best = item;
+      }
+    }
+    return best;
   }
 
   private enforceMinSpacing(
     rawX: number,
     occupiedXs: number[],
     minGap = 1.9,
-    minBound = -22.5,
-    maxBound = 86.8,
+    minBound = -11,
+    maxBound = 11,
   ): number {
     let x = clamp(rawX, minBound, maxBound);
     for (let pass = 0; pass < 3; pass++) {
       for (const ox of occupiedXs) {
         const diff = x - ox;
         if (Math.abs(diff) < minGap) {
-          const dir = diff === 0 ? (x >= 40 ? -1 : 1) : Math.sign(diff);
+          const dir = diff === 0 ? (x >= 0 ? -1 : 1) : Math.sign(diff);
           let candidate = ox + dir * minGap;
           if (candidate < minBound || candidate > maxBound) {
             candidate = ox - dir * minGap;
@@ -551,26 +700,48 @@ export class Breakwater3DGame {
     return x;
   }
 
-  private updateCompanionRigs(dt: number, speakingSpeaker: SpeakerId | null): void {
+  private updateCompanionRigs(
+    dt: number,
+    speakingSpeaker: SpeakerId | null,
+    dynLights: ReturnType<World3D['getActiveDynamicLights']>,
+    amb: ReturnType<World3D['getAmbientLightSpec']>,
+  ): void {
+    const spec = this.world.getActiveZoneSpec();
+    const minX = uToWorldX(spec.walkSpan[0]);
+    const maxX = uToWorldX(spec.walkSpan[1]);
     const occupied: number[] = [this.state.playerX];
 
-    // Toby follows Maren across ferry_cove -> sea_caves / viaduct with >= 1.9m separation
-    const rawTobyTarget = this.state.flags[FLAGS.PROLOGUE_DONE]
-      ? this.state.playerX - this.state.playerFacing * 2.35
-      : -14.5;
-    const desiredTobyX = this.enforceMinSpacing(rawTobyTarget, occupied, 2.0, -22.5, 86.2);
+    // 1. Toby follows Maren across all zones (`>= 1.85m` horizontal clearance)
+    let rawTobyTarget =
+      this.state.zone === 'ferry_cove' && !this.state.flags[FLAGS.PROLOGUE_DONE]
+        ? uToWorldX(0.26)
+        : this.state.playerX - this.state.playerFacing * 2.25;
+
+    // Keep Toby on Maren's side of Pine Ridge chasm
+    if (spec.chasmGap) {
+      const [gL, gR] = spec.chasmGap;
+      if (this.state.playerU <= gL) {
+        rawTobyTarget = Math.min(rawTobyTarget, uToWorldX(gL - 0.015));
+      } else if (this.state.playerU >= gR) {
+        rawTobyTarget = Math.max(rawTobyTarget, uToWorldX(gR + 0.015));
+      }
+    }
+
+    const desiredTobyX = this.enforceMinSpacing(rawTobyTarget, occupied, 1.9, minX, maxX);
     const tobyDx = desiredTobyX - this.state.tobyX;
     let tobyVx = 0;
-    if (Math.abs(tobyDx) > 0.22) {
+    if (Math.abs(tobyDx) > 0.18) {
       const spd = Math.min(Math.abs(tobyDx) * 2.6, 4.4);
       tobyVx = Math.sign(tobyDx) * spd;
       this.state.tobyX += tobyVx * dt;
     }
-    this.state.tobyX = this.enforceMinSpacing(this.state.tobyX, occupied, 1.85, -22.5, 86.2);
+    this.state.tobyX = this.enforceMinSpacing(this.state.tobyX, occupied, 1.85, minX, maxX);
     occupied.push(this.state.tobyX);
-    const tobyT = sampleWorldTerrain(this.state.tobyX);
-    this.state.tobyZ = tobyT.z - 0.32;
-    this.tobyRig.setWorldPos(this.state.tobyX, tobyT.y, this.state.tobyZ);
+    const tobyFl = sampleFloorPoint(spec, worldXToU(this.state.tobyX));
+    this.state.tobyZ = CHAR_Z - 0.08;
+    this.tobyRig.setVisualScale(spec.charWorldScale);
+    this.tobyRig.setDynamicLights(dynLights, amb.color, amb.intensity);
+    this.tobyRig.setWorldPos(this.state.tobyX, tobyFl.y, this.state.tobyZ);
     this.tobyRig.update({
       dt,
       vx: tobyVx,
@@ -578,76 +749,104 @@ export class Breakwater3DGame {
       lookTarget: this.marenRig.root.position,
       speaking: speakingSpeaker === 'Toby',
       holdingRadio: false,
-      surface: tobyT.surface,
+      surface: spec.surface,
     });
 
-    // Nadia: bonfire beach -> viaduct/bunker once rift opened
-    const rawNadiaX = this.state.flags[FLAGS.RIFT_OPENED] ? 75.5 : 12.2;
-    const nadiaX = this.enforceMinSpacing(rawNadiaX, occupied, 1.9);
-    occupied.push(nadiaX);
-    const nadiaT = sampleWorldTerrain(nadiaX);
-    this.nadiaRig.root.visible = !this.state.flags[FLAGS.ENDING_BARGAIN_NADIA_LOST];
-    this.nadiaRig.setWorldPos(nadiaX, nadiaT.y, nadiaT.z + 0.28);
-    this.nadiaRig.update({
-      dt,
-      vx: 0,
-      facing: this.state.playerX >= nadiaX ? 1 : -1,
-      speaking: speakingSpeaker === 'Nadia',
-      holdingRadio: false,
-      sitting: !this.state.flags[FLAGS.RIFT_OPENED],
-      surface: nadiaT.surface,
-    });
+    // 2. Nadia: Ferry Cove bonfire -> Relay Viaduct -> Bunker Interior
+    const showNadia =
+      !this.state.flags[FLAGS.ENDING_BARGAIN_NADIA_LOST] &&
+      (this.state.zone === 'ferry_cove' ||
+        this.state.zone === 'relay_viaduct' ||
+        this.state.zone === 'bunker_interior');
+    this.nadiaRig.root.visible = showNadia;
+    if (showNadia) {
+      const anchorU =
+        this.state.zone === 'ferry_cove'
+          ? 0.105
+          : this.state.zone === 'relay_viaduct'
+            ? 0.65
+            : 0.25;
+      const nadiaX = this.enforceMinSpacing(uToWorldX(anchorU), occupied, 1.9, minX, maxX);
+      occupied.push(nadiaX);
+      const nadiaFl = sampleFloorPoint(spec, worldXToU(nadiaX));
+      this.nadiaRig.setVisualScale(spec.charWorldScale);
+      this.nadiaRig.setDynamicLights(dynLights, amb.color, amb.intensity);
+      this.nadiaRig.setWorldPos(nadiaX, nadiaFl.y, CHAR_Z - 0.05);
+      this.nadiaRig.update({
+        dt,
+        vx: 0,
+        facing: this.state.playerX >= nadiaX ? 1 : -1,
+        speaking: speakingSpeaker === 'Nadia',
+        holdingRadio: false,
+        sitting: false,
+        surface: spec.surface,
+      });
+    }
 
-    // Iris at bonfire beach -> bunker interior (right of Clara's tape console so VU meters stay unobstructed)
-    const rawIrisX = this.state.flags[FLAGS.DOOR_OPENED] ? 83.95 : 7.8;
-    const irisX = this.enforceMinSpacing(rawIrisX, occupied, 1.9);
-    occupied.push(irisX);
-    const irisT = sampleWorldTerrain(irisX);
-    this.irisRig.setWorldPos(irisX, irisT.y, irisT.z - 0.26);
-    this.irisRig.update({
-      dt,
-      vx: 0,
-      facing: this.state.playerX >= irisX ? 1 : -1,
-      speaking: speakingSpeaker === 'Iris',
-      holdingRadio: false,
-      sitting: !this.state.flags[FLAGS.DOOR_OPENED],
-      surface: irisT.surface,
-    });
+    // 3. Iris: Ferry Cove shore or Bunker Interior (left of console so console glow stays visible)
+    const showIris = this.state.zone === 'ferry_cove' || this.state.zone === 'bunker_interior';
+    this.irisRig.root.visible = showIris;
+    if (showIris) {
+      const anchorU = this.state.zone === 'ferry_cove' ? 0.155 : 0.68;
+      const irisX = this.enforceMinSpacing(uToWorldX(anchorU), occupied, 1.9, minX, maxX);
+      occupied.push(irisX);
+      const irisFl = sampleFloorPoint(spec, worldXToU(irisX));
+      this.irisRig.setVisualScale(spec.charWorldScale);
+      this.irisRig.setDynamicLights(dynLights, amb.color, amb.intensity);
+      this.irisRig.setWorldPos(irisX, irisFl.y, CHAR_Z - 0.1);
+      this.irisRig.update({
+        dt,
+        vx: 0,
+        facing: this.state.playerX >= irisX ? 1 : -1,
+        speaking: speakingSpeaker === 'Iris',
+        holdingRadio: false,
+        sitting: false,
+        surface: spec.surface,
+      });
+    }
 
-    // Theo by red signal tower (`x = 86.0`)
-    const theoX = this.enforceMinSpacing(86.0, occupied, 1.9);
-    occupied.push(theoX);
-    const theoT = sampleWorldTerrain(theoX);
-    this.theoRig.setWorldPos(theoX, theoT.y, theoT.z + 0.32);
-    this.theoRig.update({
-      dt,
-      vx: 0,
-      facing: -1,
-      speaking: speakingSpeaker === 'Theo',
-      holdingRadio: false,
-      surface: theoT.surface,
-    });
+    // 4. Theo: Relay Viaduct open bunker plaza or Bunker Interior
+    const showTheo = this.state.zone === 'relay_viaduct' || this.state.zone === 'bunker_interior';
+    this.theoRig.root.visible = showTheo;
+    if (showTheo) {
+      const anchorU = this.state.zone === 'relay_viaduct' ? 0.70 : 0.54;
+      const theoX = this.enforceMinSpacing(uToWorldX(anchorU), occupied, 1.9, minX, maxX);
+      occupied.push(theoX);
+      const theoFl = sampleFloorPoint(spec, worldXToU(theoX));
+      this.theoRig.setVisualScale(spec.charWorldScale);
+      this.theoRig.setDynamicLights(dynLights, amb.color, amb.intensity);
+      this.theoRig.setWorldPos(theoX, theoFl.y, CHAR_Z - 0.04);
+      this.theoRig.update({
+        dt,
+        vx: 0,
+        facing: this.state.playerX >= theoX ? 1 : -1,
+        speaking: speakingSpeaker === 'Theo',
+        holdingRadio: false,
+        surface: spec.surface,
+      });
+    }
 
-    // Callum only appears during golden harbor flashback
+    // 5. Callum: Appears during golden harbor flashback
     const showCallum = this.state.flashbackMix > 0.06;
     this.callumRig.root.visible = showCallum;
     if (showCallum) {
-      const calX = this.enforceMinSpacing(this.state.playerX + 2.5, occupied, 2.0);
-      const calT = sampleWorldTerrain(calX);
-      this.callumRig.setWorldPos(calX, calT.y, calT.z + 0.22);
+      const calX = this.enforceMinSpacing(this.state.playerX + 2.4, occupied, 2.0, minX, maxX);
+      const calFl = sampleFloorPoint(spec, worldXToU(calX));
+      this.callumRig.setVisualScale(spec.charWorldScale);
+      this.callumRig.setDynamicLights(dynLights, amb.color, amb.intensity);
+      this.callumRig.setWorldPos(calX, calFl.y, CHAR_Z - 0.02);
       this.callumRig.update({
         dt,
         vx: 0,
         facing: -1,
         speaking: speakingSpeaker === 'Callum',
         holdingRadio: false,
-        surface: calT.surface,
+        surface: spec.surface,
       });
     }
   }
 
   private handleModeInput(inp: InputState3D, _dt: number): void {
-    // Check HUD hits on click first
     if (inp.mouseClicked) {
       this.audio.unlock();
       for (let i = this.hud.hits.length - 1; i >= 0; i--) {
@@ -750,7 +949,6 @@ export class Breakwater3DGame {
       return;
     }
 
-    // Playing mode global actions (when HUD hit didn't intercept click)
     if (this.state.mode === 'playing') {
       if (inp.backJust) {
         this.togglePauseMap();
@@ -792,36 +990,59 @@ export class Breakwater3DGame {
         }
       }
 
-      // Click on 3D world when not hitting a HUD element
+      // Click on painted diorama floor or interactable
       if (inp.mouseClicked) {
         if (this.hoveredInteractable) {
           this.activateOrApproachInteractable(this.hoveredInteractable);
           return;
         }
-        const pick = this.input.pickWorld(
-          this.cameraRig.camera,
-          this.world.interactables,
-          this.world.walkableMeshes,
-        );
-        if (pick.groundPoint) {
-          const maxWalkX = this.state.bunkerDoorOpen ? 87.2 : 80.1;
-          const tx = clamp(pick.groundPoint.x, -23.5, maxWalkX);
+        const ndcX = (inp.mouseX / STAGE_W) * 2 - 1;
+        const ndcY = -(inp.mouseY / STAGE_H) * 2 + 1;
+        const hitX = this.world.raycastGroundX(ndcX, ndcY, this.cameraRig.camera);
+        if (hitX !== null) {
+          const spec = this.world.getActiveZoneSpec();
+          const tx = clamp(hitX, uToWorldX(spec.walkSpan[0]), uToWorldX(spec.walkSpan[1]));
           this.state.walkTargetX = tx;
           this.pendingInteractId = null;
-          this.groundCursorWorld = new THREE.Vector3(
-            tx,
-            sampleWorldTerrain(tx).y + 0.04,
-            sampleWorldTerrain(tx).z,
-          );
+          const fl = sampleFloorPoint(spec, worldXToU(tx));
+          this.groundCursorWorld = new THREE.Vector3(tx, fl.y + 0.04, CHAR_Z);
           this.usage.usedWalk = true;
         }
       }
     }
   }
 
+  private startChasmJump(dir: -1 | 1): void {
+    const spec = this.world.getActiveZoneSpec();
+    if (!spec.chasmGap || this.chasmJump) return;
+    const [gL, gR] = spec.chasmGap;
+    const targetU = dir > 0 ? gR + 0.025 : gL - 0.025;
+    const endFl = sampleFloorPoint(spec, targetU);
+    this.chasmJump = {
+      startX: this.state.playerX,
+      endX: endFl.x,
+      startY: this.state.playerY,
+      endY: endFl.y,
+      elapsed: 0,
+      duration: 0.62,
+    };
+    this.state.playerFacing = dir;
+    this.state.walkTargetX = null;
+    this.groundCursorWorld = null;
+    this.audio.playSfx('ui_move');
+  }
+
   private updatePlayingSimulation(inp: InputState3D, dt: number): number {
+    const spec = this.world.getActiveZoneSpec();
+    const minWalkX = uToWorldX(spec.walkSpan[0]);
+    const maxWalkX = uToWorldX(spec.walkSpan[1]);
+
     // 1. Prologue auto-trigger after initial 1.5s scenic Pier hold
-    if (!this.state.prologueTriggered && !this.state.flags[FLAGS.PROLOGUE_DONE]) {
+    if (
+      this.state.zone === 'ferry_cove' &&
+      !this.state.prologueTriggered &&
+      !this.state.flags[FLAGS.PROLOGUE_DONE]
+    ) {
       this.state.prologueDelaySec = Math.max(0, this.state.prologueDelaySec - dt);
       if (this.state.prologueDelaySec <= 0) {
         this.state.prologueTriggered = true;
@@ -829,24 +1050,76 @@ export class Breakwater3DGame {
       }
     }
 
+    // 1b. Golden Callum flashback when entering / walking toward center of Bunker Interior
+    if (
+      this.state.zone === 'bunker_interior' &&
+      !this.bunkerFlashbackTriggered &&
+      !this.state.flags[FLAGS.CALLUM_SAVED] &&
+      this.state.playerU >= 0.36 &&
+      this.state.activeNode < 0
+    ) {
+      this.bunkerFlashbackTriggered = true;
+      this.startNode(50);
+    }
+
     // 2. Active dialogue node progression
     this.updateActiveNodeTimer(dt);
 
-    // 3. Player walking (keyboard overrides click-to-walk target)
-    const maxWalkX = this.state.bunkerDoorOpen ? 87.2 : 80.1;
+    // 3. Parabolic chasm jump update or normal walking
     let vx = 0;
+    if (this.chasmJump) {
+      const jmp = this.chasmJump;
+      jmp.elapsed += dt;
+      const t = clamp(jmp.elapsed / jmp.duration, 0, 1);
+      this.state.playerX = THREE.MathUtils.lerp(jmp.startX, jmp.endX, t);
+      this.state.playerY = THREE.MathUtils.lerp(jmp.startY, jmp.endY, t) + Math.sin(t * Math.PI) * 1.15;
+      vx = (jmp.endX - jmp.startX) / jmp.duration;
+      if (t >= 1) {
+        this.chasmJump = null;
+        this.audio.playFootstep(spec.surface);
+      }
+      return vx;
+    }
+
+    const moveAlongFloor = (rawNextX: number): number => {
+      if (!spec.chasmGap) {
+        return clamp(rawNextX, minWalkX, maxWalkX);
+      }
+      const [gL, gR] = spec.chasmGap;
+      const curU = worldXToU(this.state.playerX);
+      const nextU = worldXToU(rawNextX);
+      if (curU <= gL + 0.002 && nextU >= gL - 0.002) {
+        // Walking into chasm lip: jump cleanly if ground-clicking across, otherwise guard lip
+        if (this.state.walkTargetX !== null && worldXToU(this.state.walkTargetX) > gR) {
+          this.startChasmJump(1);
+          return this.state.playerX;
+        }
+        return uToWorldX(gL - 0.004);
+      }
+      if (curU >= gR - 0.002 && nextU <= gR + 0.002) {
+        if (this.state.walkTargetX !== null && worldXToU(this.state.walkTargetX) < gL) {
+          this.startChasmJump(-1);
+          return this.state.playerX;
+        }
+        return uToWorldX(gR + 0.004);
+      }
+      return clamp(rawNextX, minWalkX, maxWalkX);
+    };
+
     if (inp.walkAxis !== 0) {
       this.state.walkTargetX = null;
       this.pendingInteractId = null;
-      const speed = inp.sprint ? 6.4 : 3.9;
+      this.groundCursorWorld = null;
+      const speed = inp.sprint ? 5.6 : 3.5;
       vx = inp.walkAxis * speed;
       this.state.playerFacing = inp.walkAxis;
-      this.state.playerX = clamp(this.state.playerX + vx * dt, -23.5, maxWalkX);
+      this.state.playerX = moveAlongFloor(this.state.playerX + vx * dt);
       this.usage.usedWalk = true;
     } else if (this.state.walkTargetX !== null) {
       const dx = this.state.walkTargetX - this.state.playerX;
-      if (Math.abs(dx) <= 0.2) {
+      if (Math.abs(dx) <= 0.18) {
         this.state.walkTargetX = null;
+        this.groundCursorWorld = null;
         if (this.pendingInteractId) {
           const id = this.pendingInteractId;
           this.pendingInteractId = null;
@@ -856,33 +1129,37 @@ export class Breakwater3DGame {
       } else {
         const dir = dx > 0 ? 1 : -1;
         this.state.playerFacing = dir;
-        vx = dir * 4.2;
-        this.state.playerX = clamp(this.state.playerX + vx * dt, -23.5, maxWalkX);
+        vx = dir * 3.8;
+        this.state.playerX = moveAlongFloor(this.state.playerX + vx * dt);
       }
     }
 
-    // 4. Sea Cave 0->1->2->3 progressive rift sync (`96.4 MHz` / RIFT_OPENED locks stage 3 emerald plasma)
-    let desiredRiftStage: 0 | 1 | 2 | 3 = this.state.riftStage === 4 ? 3 : this.state.riftStage;
-    if (
-      this.state.flags[FLAGS.RIFT_OPENED] ||
-      (this.state.zone === 'sea_caves' &&
-        this.state.radioOpen &&
-        Math.abs(this.state.radioFreqTenths - 964) <= 3)
-    ) {
-      desiredRiftStage = 3;
-    } else if (this.state.flags[FLAGS.RIFT_STAGE_2] && desiredRiftStage < 2) {
-      desiredRiftStage = 2;
-    } else if (this.state.playerX >= 44 && desiredRiftStage === 0) {
-      desiredRiftStage = 1;
-    }
-    if (desiredRiftStage !== this.state.riftStage) {
-      this.state.riftStage = desiredRiftStage;
-      this.world.setRiftStage(desiredRiftStage);
+    const curU = clamp(worldXToU(this.state.playerX), spec.walkSpan[0], spec.walkSpan[1]);
+    this.state.playerU = curU;
+
+    // 4. Sea Cave rift stage sync (`0 -> 1 -> 2 -> 3`, stays 3 when RIFT_OPENED or 96.4 MHz tuned)
+    if (this.state.zone === 'sea_caves') {
+      let desiredStage: 0 | 1 | 2 | 3 = this.state.riftStage === 4 ? 3 : this.state.riftStage;
+      if (
+        this.state.flags[FLAGS.RIFT_OPENED] ||
+        (this.state.radioOpen && Math.abs(this.state.radioFreqTenths - 964) <= 3)
+      ) {
+        desiredStage = 3;
+      } else if (this.state.flags[FLAGS.RIFT_STAGE_2] && desiredStage < 2) {
+        desiredStage = 2;
+      } else if (desiredStage === 0) {
+        desiredStage = 1;
+      }
+      if (desiredStage !== this.state.riftStage) {
+        this.state.riftStage = desiredStage;
+        this.world.setRiftStage(desiredStage);
+      }
     }
 
-    // 5. Spatial VHS time-loop trap across Viaduct (`x >= 72.5`)
+    // 5. Spatial VHS time-loop trap on Relay Viaduct (`u >= 0.45`)
     if (
-      this.state.playerX >= 72.5 &&
+      this.state.zone === 'relay_viaduct' &&
+      curU >= 0.45 &&
       !this.state.flags[FLAGS.VIADUCT_LOOP_BROKEN] &&
       this.state.loopCooldownSec <= 0
     ) {
@@ -893,7 +1170,24 @@ export class Breakwater3DGame {
       }
     }
 
-    // 6. Radio tuning via Q/E, wheel, or horizontal drag while walking
+    // 6. Edge-walk automatic seamless zone transitions
+    if (this.transitionCooldownSec <= 0 && !this.transition && this.state.activeNode < 0) {
+      if (this.state.zone === 'ferry_cove' && curU >= 0.872 && vx > 0) {
+        this.beginZoneTransition('pine_trail', 0.06);
+      } else if (this.state.zone === 'pine_trail' && curU <= 0.026 && vx < 0) {
+        this.beginZoneTransition('ferry_cove', 0.83);
+      } else if (this.state.zone === 'pine_trail' && curU >= 0.968 && vx > 0) {
+        this.beginZoneTransition('sea_caves', 0.11);
+      } else if (this.state.zone === 'sea_caves' && curU <= 0.066 && vx < 0) {
+        this.beginZoneTransition('pine_trail', 0.92);
+      } else if (this.state.zone === 'sea_caves' && curU >= 0.872 && vx > 0) {
+        this.beginZoneTransition('relay_viaduct', 0.06);
+      } else if (this.state.zone === 'relay_viaduct' && curU <= 0.026 && vx < 0) {
+        this.beginZoneTransition('sea_caves', 0.82);
+      }
+    }
+
+    // 7. Radio tuning via Q/E, wheel, or horizontal drag while walking
     if (this.state.radioOpen) {
       let stepFreq = 0;
       if (inp.tuneDelta !== 0) {
@@ -924,12 +1218,28 @@ export class Breakwater3DGame {
     const zone = this.state.zone;
     let nearestDist = 999;
     for (const a of ANOMALIES) {
-      if (a.zone === zone && (!a.ngPlusOnly || this.state.loopCount >= 1)) {
+      if (storyZoneMatches(a.zone, zone) && (!a.ngPlusOnly || this.state.loopCount >= 1)) {
         nearestDist = Math.min(nearestDist, Math.abs(a.freqTenths - this.state.radioFreqTenths));
       }
     }
+    if (zone === 'pine_trail') {
+      nearestDist = Math.min(nearestDist, Math.abs(905 - this.state.radioFreqTenths));
+    }
     const prox = nearestDist > 18 ? 0 : clamp(1 - nearestDist / 18, 0, 1);
     this.state.radioProximity = prox;
+
+    // Pine Trail 90.5 MHz hidden static node
+    if (zone === 'pine_trail' && Math.abs(this.state.radioFreqTenths - 905) <= 3) {
+      this.state.radioLocked = true;
+      this.state.radioLockHoldSec += dt;
+      if (this.state.radioLockHoldSec >= 0.45 && !this.pineAnomalyUnlocked) {
+        this.pineAnomalyUnlocked = true;
+        this.audio.playSfx('radio_lock');
+        this.unlockLogId(2);
+        this.showToast('90.5 MHz — RIDGE BEACON STATIC DECODED');
+      }
+      return;
+    }
 
     const matched = findMatchingAnomaly3D(this.state);
     if (!matched) {
@@ -942,16 +1252,14 @@ export class Breakwater3DGame {
     this.state.radioLockHoldSec += dt;
     if (this.state.radioLockHoldSec < 0.45) return;
 
-    // Unlock anomaly once
     if (!this.state.anomaliesFound.includes(matched.id)) {
       this.state.anomaliesFound.push(matched.id);
       this.audio.playSfx('radio_lock');
-      this.unlockNextLogForZone(matched.zone);
+      this.unlockNextLogForZone(zone);
       this.showToast(`${(matched.freqTenths / 10).toFixed(1)} MHz — ${matched.title.toUpperCase()}`);
       this.saveProgress();
     }
 
-    // Specific story signal locks
     if (matched.freqTenths === 942 && !this.state.flags[FLAGS.RIFT_STAGE_2]) {
       this.state.flags[FLAGS.RIFT_STAGE_2] = true;
       this.state.riftStage = 2;
@@ -996,7 +1304,7 @@ export class Breakwater3DGame {
 
   private breakViaductLoop(): void {
     this.state.flags[FLAGS.VIADUCT_LOOP_BROKEN] = true;
-    this.world.setLoopAnomalyActive(false);
+    this.world.setViaductLoopActive(false);
     this.audio.playSfx('radio_lock');
     this.showToast('98.9 MHz — VIADUCT LOOP SHATTERED');
     this.startNode(31);
@@ -1006,12 +1314,13 @@ export class Breakwater3DGame {
   private triggerViaductRewind(): void {
     this.state.vhsIntensity = 1.0;
     this.state.shake = 0.65;
-    this.state.playerX = 63.5;
+    this.state.playerU = 0.14;
+    this.state.playerX = uToWorldX(0.14);
     this.state.walkTargetX = null;
     this.state.timeLoopCount += 1;
     this.state.loopCooldownSec = 2.8;
     this.audio.playVhsRewind();
-    this.showToast('SPATIAL LOOP — TUNE 98.9 MHz TO CROSS VIADUCT');
+    this.showToast('CHRONAL LOOP — TUNE 98.9 MHz TO CROSS VIADUCT');
     this.startNode(30);
   }
 
@@ -1031,8 +1340,8 @@ export class Breakwater3DGame {
         this.state.possessionMix = 0;
         this.state.mode = 'playing';
         this.audio.playSfx('radio_lock');
-        this.showToast('TAPE SYNCED AT 0.62 — SIGNAL TOWER RELAY OPEN');
-        this.startNode(41);
+        this.showToast('TAPE SYNCED AT 0.62 — SS MERIDIAN COUNTER-HARMONIC LOCKED');
+        this.startNode(63);
         this.saveProgress();
       }
     } else {
@@ -1065,13 +1374,13 @@ export class Breakwater3DGame {
   private activateOrApproachInteractable(item: Interactable3D): void {
     this.usage.usedInteract = true;
     const dist = Math.abs(this.state.playerX - item.targetX);
-    if (dist <= item.radius + 0.6) {
+    if (dist <= item.radius + 0.65) {
       this.executeInteractable(item);
       return;
     }
     this.pendingInteractId = item.id;
-    const maxWalkX = this.state.bunkerDoorOpen ? 87.2 : 80.1;
-    this.state.walkTargetX = clamp(item.targetX, -23.5, maxWalkX);
+    const spec = this.world.getActiveZoneSpec();
+    this.state.walkTargetX = clamp(item.targetX, uToWorldX(spec.walkSpan[0]), uToWorldX(spec.walkSpan[1]));
   }
 
   private executeInteractable(item: Interactable3D): void {
@@ -1094,9 +1403,38 @@ export class Breakwater3DGame {
         this.state.flags[FLAGS.ROCK_SKIPPED] = true;
         this.startNode(11);
         break;
+      case 'field_log_0':
+      case 'field_log_1': {
+        const nextId = FIELD_LOGS.find((l) => !this.state.logsFound.includes(l.id))?.id ?? 2;
+        this.unlockLogId(nextId);
+        break;
+      }
+      case 'exit_pine_trail':
+        this.beginZoneTransition(
+          'pine_trail',
+          this.state.zone === 'sea_caves' ? 0.92 : 0.06,
+        );
+        break;
       case 'signpost':
         this.unlockLogId(1);
         this.startNode(12);
+        break;
+      case 'chasm_jump':
+        this.startChasmJump(this.state.playerU <= 0.5 ? 1 : -1);
+        break;
+      case 'overlook_fence':
+        this.startNode(13);
+        break;
+      case 'anomaly_stump':
+        this.state.radioOpen = true;
+        this.usage.usedRadio = true;
+        this.showToast('TUNE POCKET RADIO TO 90.5 MHz');
+        break;
+      case 'exit_sea_caves':
+        this.beginZoneTransition(
+          'sea_caves',
+          this.state.zone === 'relay_viaduct' ? 0.82 : 0.11,
+        );
         break;
       case 'sea_cave_rift':
         this.state.radioOpen = true;
@@ -1106,25 +1444,34 @@ export class Breakwater3DGame {
         } else if (!this.state.flags[FLAGS.RIFT_OPENED]) {
           this.showToast('SWEEP DIAL TO 96.4 MHz');
         } else {
-          this.showToast('HARMONIC SEAM STABILIZED — CROSS EAST TO VIADUCT');
+          this.showToast('EMERALD MERIDIAN STABILIZED — HEAD EAST TO VIADUCT');
         }
         break;
-      case 'field_log_1': {
-        const nextId = FIELD_LOGS.find((l) => !this.state.logsFound.includes(l.id))?.id ?? 2;
-        this.unlockLogId(nextId);
+      case 'exit_viaduct':
+        this.beginZoneTransition('relay_viaduct', 0.06);
         break;
-      }
+      case 'signal_tower':
+        if (!this.state.flags[FLAGS.THEO_RESCUED]) {
+          this.state.radioOpen = true;
+          this.showToast('TUNE 92.7 MHz TO PULL THEO FREE');
+        } else {
+          this.state.radioOpen = true;
+          this.showToast('TUNE 102.3 MHz OR ENTER BREAKWATER BUNKER');
+        }
+        break;
       case 'bunker_door':
-        if (!this.state.flags[FLAGS.RIFT_OPENED]) {
-          this.showToast('OPEN SEA CAVE RIFT FIRST (94.2 -> 96.4 MHz)');
-          return;
-        }
         this.state.bunkerDoorOpen = true;
         this.state.flags[FLAGS.DOOR_OPENED] = true;
         this.world.setBunkerDoorOpen(true);
         this.audio.playSfx('vault_clunk');
-        this.startNode(40);
+        this.beginZoneTransition('bunker_interior', 0.18);
         this.saveProgress();
+        break;
+      case 'bunker_exit_door':
+        this.beginZoneTransition('relay_viaduct', 0.85);
+        break;
+      case 'moonlit_windows':
+        this.startNode(40);
         break;
       case 'tape_deck':
         if (!this.state.flags[FLAGS.TAPE_SYNCED]) {
@@ -1132,19 +1479,6 @@ export class Breakwater3DGame {
           this.state.tapeSyncHold = 0;
         } else {
           this.startNode(41);
-        }
-        break;
-      case 'signal_tower':
-        if (!this.state.flags[FLAGS.TAPE_SYNCED]) {
-          this.showToast('SYNC CLARA TAPE DECK AT 0.62 FIRST');
-          return;
-        }
-        if (!this.state.flags[FLAGS.THEO_RESCUED]) {
-          this.state.radioOpen = true;
-          this.showToast('TUNE 92.7 MHz TO PULL THEO FREE');
-        } else if (this.state.endingId === 0) {
-          this.state.radioOpen = true;
-          this.showToast('TUNE 102.3 MHz TO FACE SS MERIDIAN');
         }
         break;
       default:
@@ -1247,32 +1581,21 @@ export class Breakwater3DGame {
     for (let i = 0; i < 4; i++) {
       this.state.affinity[i] += ch.relDelta[i];
     }
-    if (ch.setFlag) {
-      this.state.flags[ch.setFlag] = true;
-    }
-    if (ch.doneObjective) {
-      this.state.objectivesDone[ch.doneObjective] = true;
-    }
-    if (ch.nextObjective) {
-      this.state.objectivesActive[ch.nextObjective] = true;
-    }
+    if (ch.setFlag) this.state.flags[ch.setFlag] = true;
+    if (ch.doneObjective) this.state.objectivesDone[ch.doneObjective] = true;
+    if (ch.nextObjective) this.state.objectivesActive[ch.nextObjective] = true;
 
-    if (node.finishFlag) {
-      this.state.flags[node.finishFlag] = true;
-    }
-    if (node.doneObjective) {
-      this.state.objectivesDone[node.doneObjective] = true;
-    }
-    if (node.nextObjective) {
-      this.state.objectivesActive[node.nextObjective] = true;
-    }
+    if (node.finishFlag) this.state.flags[node.finishFlag] = true;
+    if (node.doneObjective) this.state.objectivesDone[node.doneObjective] = true;
+    if (node.nextObjective) this.state.objectivesActive[node.nextObjective] = true;
 
     this.saveProgress();
     this.startNode(ch.nextNode);
   }
 
-  private setRadioFrequency(freqTenths: number): void {
-    this.state.radioFreqTenths = clamp(Math.round(freqTenths), 880, 1080);
+  private setRadioFrequency(freqOrTenths: number): void {
+    const tenths = freqOrTenths < 200 ? Math.round(freqOrTenths * 10) : Math.round(freqOrTenths);
+    this.state.radioFreqTenths = clamp(tenths, 880, 1080);
     this.state.radioLockHoldSec = 0;
   }
 
@@ -1371,10 +1694,10 @@ export class Breakwater3DGame {
       prologueDelaySec: 1.5,
       prologueTriggered: false,
     });
-    this.state.tobyX = -14.5;
+    this.bunkerFlashbackTriggered = false;
+    this.pineAnomalyUnlocked = false;
+    this.applyZoneImmediate('ferry_cove', 0.2, 1.0);
     this.applySavedEnvironmentState();
-    const t = sampleWorldTerrain(this.state.playerX);
-    this.cameraRig.snapTo(t.x, t.y, t.z, 1.0);
     this.saveProgress();
   }
 
@@ -1390,9 +1713,9 @@ export class Breakwater3DGame {
     this.saveProgress();
   }
 
-  private unlockNextLogForZone(zone: GameState3D['zone']): void {
+  private unlockNextLogForZone(zone: DioramaZoneId): void {
     const found = FIELD_LOGS.find(
-      (l) => l.zone === zone && !this.state.logsFound.includes(l.id),
+      (l) => storyZoneMatches(l.zone, zone) && !this.state.logsFound.includes(l.id),
     );
     if (found) {
       this.unlockLogId(found.id);
@@ -1418,7 +1741,8 @@ export class Breakwater3DGame {
   private saveProgress(): void {
     try {
       const payload: PersistedSave3D = {
-        playerX: this.state.playerX,
+        zone: this.state.zone,
+        playerU: this.state.playerU,
         loopCount: this.state.loopCount,
         radioFreqTenths: this.state.radioFreqTenths,
         riftStage: this.state.riftStage,
@@ -1436,7 +1760,7 @@ export class Breakwater3DGame {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
       this.state.hasSaveProgress = true;
     } catch {
-      // Ignore storage failures in restricted contexts
+      // Ignore storage errors in sandboxed contexts
     }
   }
 
@@ -1451,7 +1775,8 @@ export class Breakwater3DGame {
   }
 
   private applyPersistedSave(s: PersistedSave3D): void {
-    this.state.playerX = clamp(s.playerX ?? -19.5, -23.5, 87.2);
+    const validZone: DioramaZoneId =
+      s.zone && DIORAMA_ZONES[s.zone] ? s.zone : 'ferry_cove';
     this.state.loopCount = s.loopCount ?? 0;
     this.state.radioFreqTenths = s.radioFreqTenths ?? 893;
     this.state.riftStage = s.riftStage ?? 0;
@@ -1463,101 +1788,131 @@ export class Breakwater3DGame {
     this.state.logsFound = Array.isArray(s.logsFound) ? [...s.logsFound] : [0];
     this.state.photosFound = Array.isArray(s.photosFound) ? [...s.photosFound] : [0];
     this.state.anomaliesFound = Array.isArray(s.anomaliesFound) ? [...s.anomaliesFound] : [];
-    this.state.affinity = Array.isArray(s.affinity) ? ([...s.affinity] as [number, number, number, number]) : [0, 0, 0, 0];
+    this.state.affinity = Array.isArray(s.affinity)
+      ? ([...s.affinity] as [number, number, number, number])
+      : [0, 0, 0, 0];
     if (s.options) this.state.options = { ...s.options };
+    this.applyZoneImmediate(validZone, s.playerU ?? 0.2, 0);
     this.applySavedEnvironmentState();
-    const t = sampleWorldTerrain(this.state.playerX);
-    this.cameraRig.snapTo(t.x, t.y, t.z, 0);
   }
 
   private installDebugApi(): void {
+    const self = this;
     window.__BREAKWATER3D__ = {
       ready: true,
       postFxBackend: this.postfx.backend,
-      stepFrame: (dtSec = 1 / 60) => this.stepFrame(dtSec),
-      getState: () => structuredClone(this.state),
+      get zone(): DioramaZoneId {
+        return self.state.zone;
+      },
+      get playerX(): number {
+        return self.state.playerX;
+      },
+      get playerU(): number {
+        return self.state.playerU;
+      },
+      get state(): GameState3D {
+        return structuredClone(self.state);
+      },
+      stepFrame: (dtSec = 1 / 60) => self.stepFrame(dtSec),
+      getState: () => structuredClone(self.state),
+      setZone: (zoneId, u) => {
+        self.transition = null;
+        self.state.transitionAlpha = 0;
+        self.state.mode = 'playing';
+        self.state.prologueTriggered = true;
+        const spec = DIORAMA_ZONES[zoneId];
+        const targetU = u ?? clamp(0.24, spec.walkSpan[0] + 0.04, spec.walkSpan[1] - 0.04);
+        self.applyZoneImmediate(zoneId, targetU, 0);
+      },
       setCamera: (opts) => {
         if (!opts) {
-          this.manualCameraOverride = null;
+          self.manualCameraOverride = null;
           return;
         }
-        this.manualCameraOverride = { x: opts.x, zoomBias: opts.zoomBias };
-        if (opts.craneLift !== undefined) {
-          this.state.craneLift = opts.craneLift;
-        }
-        if (opts.zoomBias !== undefined) {
-          this.state.zoomBias = opts.zoomBias;
-        }
+        self.manualCameraOverride = { x: opts.x, zoomBias: opts.zoomBias };
+        if (opts.craneLift !== undefined) self.state.craneLift = opts.craneLift;
+        if (opts.zoomBias !== undefined) self.state.zoomBias = opts.zoomBias;
         if (opts.snap) {
-          const t = sampleWorldTerrain(opts.x ?? this.state.playerX);
-          this.cameraRig.snapTo(t.x, t.y, t.z, this.state.craneLift);
+          const t = self.world.getTerrainPoint(opts.x ?? self.state.playerX);
+          self.cameraRig.snapTo(t.x, self.state.playerY, CHAR_Z, self.state.craneLift);
         }
       },
       walkTo: (x) => {
-        this.state.mode = 'playing';
-        this.state.prologueTriggered = true;
-        this.state.walkTargetX = clamp(x, -23.5, 87.2);
+        const spec = self.world.getActiveZoneSpec();
+        self.state.mode = 'playing';
+        self.state.prologueTriggered = true;
+        self.state.walkTargetX = clamp(x, uToWorldX(spec.walkSpan[0]), uToWorldX(spec.walkSpan[1]));
       },
       teleport: (x) => {
-        this.state.mode = 'playing';
-        this.state.prologueTriggered = true;
-        this.state.walkTargetX = null;
-        this.state.playerX = clamp(x, -23.5, 87.2);
-        if (this.state.playerX >= 74) {
-          this.state.flags[FLAGS.VIADUCT_LOOP_BROKEN] = true;
-          this.world.setLoopAnomalyActive(false);
-          this.state.loopCooldownSec = 2.5;
+        const spec = self.world.getActiveZoneSpec();
+        self.state.mode = 'playing';
+        self.state.prologueTriggered = true;
+        self.state.walkTargetX = null;
+        const clampedX = clamp(x, uToWorldX(spec.walkSpan[0]), uToWorldX(spec.walkSpan[1]));
+        const u = worldXToU(clampedX);
+        if (self.state.zone === 'relay_viaduct' && u >= 0.44) {
+          self.state.flags[FLAGS.VIADUCT_LOOP_BROKEN] = true;
+          self.world.setViaductLoopActive(false);
+          self.state.loopCooldownSec = 2.5;
         }
-        if (this.state.playerX >= 80.5) {
-          this.state.bunkerDoorOpen = true;
-          this.state.flags[FLAGS.DOOR_OPENED] = true;
-          this.world.setBunkerDoorOpen(true);
-        }
-        const t = sampleWorldTerrain(this.state.playerX);
-        this.state.playerY = t.y;
-        this.state.playerZ = t.z;
-        this.state.surface = t.surface;
-        this.state.zone = t.zone;
-        this.cameraRig.snapTo(t.x, t.y, t.z, 0);
+        const fl = sampleFloorPoint(spec, u);
+        self.state.playerX = fl.x;
+        self.state.playerY = fl.y;
+        self.state.playerU = clamp(worldXToU(fl.x), spec.walkSpan[0], spec.walkSpan[1]);
+        self.cameraRig.snapTo(fl.x, fl.y, CHAR_Z, 0);
       },
       openRadio: (open = true) => {
-        this.state.mode = 'playing';
-        this.state.radioOpen = open;
-        this.usage.usedRadio = true;
+        self.state.mode = 'playing';
+        self.state.radioOpen = open;
+        self.usage.usedRadio = true;
       },
       tuneFreq: (freqOrTenths) => {
-        const tenths = freqOrTenths < 200 ? Math.round(freqOrTenths * 10) : Math.round(freqOrTenths);
-        this.state.mode = 'playing';
-        this.state.radioOpen = true;
-        this.setRadioFrequency(tenths);
-        this.state.radioLockHoldSec = 0.5;
-        this.updateRadioSignalLock(0.1);
+        self.state.mode = 'playing';
+        self.state.radioOpen = true;
+        self.setRadioFrequency(freqOrTenths);
+        self.state.radioLockHoldSec = 0.5;
+        self.updateRadioSignalLock(0.1);
       },
-      pickChoice: (idx) => this.pickChoice(idx),
+      setRadioFreq: (freqOrTenths) => {
+        self.state.mode = 'playing';
+        self.state.radioOpen = true;
+        self.setRadioFrequency(freqOrTenths);
+        self.state.radioLockHoldSec = 0.5;
+        self.updateRadioSignalLock(0.1);
+      },
+      setRiftStage: (stage) => {
+        self.state.riftStage = stage;
+        self.world.setRiftStage(stage);
+      },
+      setMode: (mode) => {
+        self.state.mode = mode;
+      },
+      pickChoice: (idx) => self.pickChoice(idx),
       triggerInteract: (id) => {
         const target = id
-          ? this.world.interactables.find((i) => i.id === id)
-          : (this.hoveredInteractable ?? this.nearestInteractable);
+          ? self.world.interactables.find((i) => i.id === id)
+          : (self.hoveredInteractable ?? self.nearestInteractable);
         if (!target) return false;
-        this.executeInteractable(target);
+        self.executeInteractable(target);
         return true;
       },
       triggerNode: (nodeId) => {
-        this.state.mode = 'playing';
-        this.startNode(nodeId);
+        self.state.mode = 'playing';
+        self.startNode(nodeId);
       },
       triggerFlashback: () => {
-        this.state.mode = 'playing';
-        this.state.flashbackMix = 1.0;
-        this.startNode(50);
+        self.state.mode = 'playing';
+        self.state.flashbackMix = 1.0;
+        self.startNode(50);
       },
       openTapePuzzle: () => {
-        this.state.mode = 'tape_reel';
-        this.state.tapeSyncHold = 0;
+        self.state.mode = 'tape_reel';
+        self.state.tapeSyncHold = 0;
       },
-      openEpilogueDesk: (endingId = 3) => this.openEpilogueDesk(endingId),
-      getAudioEvents: () => this.audio.getAudioEvents(),
-      clearAudioEvents: () => this.audio.clearAudioEvents(),
+      openEpilogueDesk: (endingId = 3) => self.openEpilogueDesk(endingId),
+      save: () => self.saveProgress(),
+      getAudioEvents: () => self.audio.getAudioEvents(),
+      clearAudioEvents: () => self.audio.clearAudioEvents(),
     };
   }
 }

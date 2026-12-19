@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { createPainterlyFabricTexture, createPainterlyMaterial } from './textures.js';
 import type { SurfaceKind } from './world3d.js';
 
 export type CharacterId = 'Maren' | 'Toby' | 'Theo' | 'Nadia' | 'Iris' | 'Callum';
@@ -24,98 +23,247 @@ export interface RigUpdateResult {
   radioWorldPos: THREE.Vector3;
 }
 
-type HairStyle = 'bob' | 'tousled' | 'beanie' | 'ponytail';
-type CollarType = 'parka' | 'scarf' | 'folded' | 'shirt';
-
-interface CharacterAppearance {
-  coat: string;
-  pants: string;
-  skin: string;
-  hair: string;
-  boots: string;
-  accent: string;
-  heightScale: number;
-  hairStyle: HairStyle;
-  collarType: CollarType;
-  daypack?: boolean;
-  crossbody?: boolean;
-  ghostly?: boolean;
+export interface DynamicLight3D {
+  position: THREE.Vector3;
+  color: THREE.Color | string | number;
+  intensity: number;
+  radius: number;
 }
 
-const APPEARANCES: Record<CharacterId, CharacterAppearance> = {
+interface CharacterSpriteManifest {
+  idle: string;
+  walk1?: string;
+  walk2?: string;
+  radio?: string;
+  talk?: string;
+  heightScale: number;
+  headYRatio: number;
+  ghost?: boolean;
+}
+
+const SPRITE_ASPECT = 256 / 384; // 0.6667
+const BASE_WORLD_HEIGHT = 2.15; // Tuned to 2.5D coastal architecture proportions
+const BOOT_BOTTOM_PAD_UV = 14.5 / 384; // Exact transparent pad beneath painted boot soles
+
+const SPRITE_MANIFESTS: Record<CharacterId, CharacterSpriteManifest> = {
   Maren: {
-    coat: '#235e6b',
-    pants: '#283644',
-    skin: '#e2ba9b',
-    hair: '#183f4d',
-    boots: '#462c1e',
-    accent: '#3e8494',
+    idle: 'assets/sprites/maren_idle.webp',
+    walk1: 'assets/sprites/maren_walk1.webp',
+    walk2: 'assets/sprites/maren_walk2.webp',
+    radio: 'assets/sprites/maren_radio.webp',
     heightScale: 1.0,
-    hairStyle: 'bob',
-    collarType: 'parka',
+    headYRatio: 0.91,
   },
   Toby: {
-    coat: '#7d3430',
-    pants: '#26303d',
-    skin: '#daab88',
-    hair: '#452c1e',
-    boots: '#2d231d',
-    accent: '#ded5c1',
+    idle: 'assets/sprites/toby_idle.webp',
+    walk1: 'assets/sprites/toby_walk1.webp',
+    walk2: 'assets/sprites/toby_walk2.webp',
+    talk: 'assets/sprites/toby_talk.webp',
     heightScale: 1.03,
-    hairStyle: 'tousled',
-    collarType: 'shirt',
-    daypack: true,
+    headYRatio: 0.91,
   },
   Theo: {
-    coat: '#48593d',
-    pants: '#242930',
-    skin: '#e2bc9d',
-    hair: '#3a2920',
-    boots: '#2c221b',
-    accent: '#b46b28',
-    heightScale: 1.06,
-    hairStyle: 'beanie',
-    collarType: 'folded',
+    idle: 'assets/sprites/theo_idle.webp',
+    heightScale: 1.05,
+    headYRatio: 0.90,
   },
   Nadia: {
-    coat: '#2b303a',
-    pants: '#1e2128',
-    skin: '#cfa284',
-    hair: '#34192b',
-    boots: '#19171c',
-    accent: '#6a3246',
+    idle: 'assets/sprites/nadia_idle.webp',
     heightScale: 0.98,
-    hairStyle: 'bob',
-    collarType: 'scarf',
+    headYRatio: 0.89,
   },
   Iris: {
-    coat: '#4d6653',
-    pants: '#2a2f35',
-    skin: '#e2baa0',
-    hair: '#783c24',
-    boots: '#33251d',
-    accent: '#8a6b4e',
+    idle: 'assets/sprites/iris_idle.webp',
     heightScale: 0.96,
-    hairStyle: 'ponytail',
-    collarType: 'folded',
-    crossbody: true,
+    headYRatio: 0.89,
   },
   Callum: {
-    coat: '#7ba7b6',
-    pants: '#3a5464',
-    skin: '#e0cca6',
-    hair: '#3d5e70',
-    boots: '#3a4a54',
-    accent: '#f0c878',
-    heightScale: 1.07,
-    hairStyle: 'tousled',
-    collarType: 'shirt',
-    ghostly: true,
+    idle: 'assets/sprites/callum_idle.webp',
+    heightScale: 1.06,
+    headYRatio: 0.91,
+    ghost: true,
   },
 };
 
+const SPRITE_VERT_SHADER = /* glsl */ `
+  uniform float uStridePhase;
+  uniform float uSpeedNorm;
+  uniform float uIdleTime;
+  uniform float uSpeakPulse;
+  uniform float uLean;
+  uniform float uHasWalkSprites;
+  uniform float uSitBlend;
+  uniform float uInteractBlend;
+  uniform float uFacing;
+  uniform float uLookTilt;
+
+  varying vec2 vUv;
+  varying vec3 vWorldPos;
+  varying vec2 vScreenUv;
+
+  void main() {
+    vUv = uv;
+    vec3 pos = position;
+
+    // Height-normalized mask from boot soles (0.04) up to hair crown (0.95)
+    float hNorm = clamp((uv.y - 0.04) / 0.90, 0.0, 1.0);
+    float upperBody = smoothstep(0.42, 0.85, hNorm);
+    float headMask = smoothstep(0.72, 0.94, hNorm);
+    float lowerBody = 1.0 - smoothstep(0.06, 0.44, hNorm);
+
+    // Subtle idle breathing expansion around chest
+    float breath = sin(uIdleTime * 2.15) * 0.014;
+    float torsoMask = smoothstep(0.35, 0.58, hNorm) * (1.0 - smoothstep(0.68, 0.88, hNorm));
+    pos.x *= 1.0 + breath * torsoMask;
+    pos.y += breath * 0.35 * upperBody;
+
+    // Soft coastal wind sway on hair & coat hem
+    float wind = sin(uIdleTime * 2.7 + hNorm * 4.8) * 0.016 * upperBody;
+    pos.x += wind;
+
+    // Velocity-proportional forward lean & speech cadence bob
+    pos.x += uFacing * hNorm * uLean * 0.14;
+    pos.y += uSpeakPulse * upperBody * 0.022;
+    pos.x += uLookTilt * headMask * 0.032;
+
+    // Interact crouch reach & sit blend
+    pos.y -= uInteractBlend * upperBody * 0.09;
+    pos.x += uFacing * uInteractBlend * upperBody * 0.08;
+    pos.y -= uSitBlend * smoothstep(0.15, 0.75, hNorm) * 0.36;
+
+    // Procedural smooth 60fps leg swing for single-sprite NPCs when walking
+    if (uHasWalkSprites < 0.5 && uSpeedNorm > 0.02) {
+      float sideBias = uv.x < 0.5 ? 1.0 : -1.0;
+      float swing = sin(uStridePhase) * sideBias * lowerBody * uSpeedNorm;
+      pos.x += swing * 0.16;
+      pos.y += abs(cos(uStridePhase)) * lowerBody * uSpeedNorm * 0.04;
+    }
+
+    vec4 worldPosition = modelMatrix * vec4(pos, 1.0);
+    vWorldPos = worldPosition.xyz;
+    vScreenUv = uv;
+    gl_Position = projectionMatrix * viewMatrix * worldPosition;
+  }
+`;
+
+const SPRITE_FRAG_SHADER = /* glsl */ `
+  uniform sampler2D uTexA;
+  uniform sampler2D uTexB;
+  uniform float uBlend;
+  uniform float uFacing;
+  uniform float uFacingSmooth;
+  uniform vec2 uTexelSize;
+
+  uniform vec3 uAmbientColor;
+  uniform float uAmbientIntensity;
+  uniform vec3 uLightPos[4];
+  uniform vec3 uLightColor[4];
+  uniform float uLightRadius[4];
+
+  uniform float uGhost;
+  uniform float uRadioGlow;
+  uniform float uRadioLocked;
+  uniform float uIdleTime;
+
+  varying vec2 vUv;
+  varying vec3 vWorldPos;
+  varying vec2 vScreenUv;
+
+  vec4 sampleCrossfade(vec2 sampleUv) {
+    vec4 colA = texture2D(uTexA, sampleUv);
+    vec4 colB = texture2D(uTexB, sampleUv);
+    float aMix = mix(colA.a, colB.a, uBlend);
+    vec3 rgbPremix = mix(colA.rgb * colA.a, colB.rgb * colB.a, uBlend);
+    vec3 rgb = rgbPremix / max(aMix, 0.001);
+    return vec4(rgb, aMix);
+  }
+
+  float sampleAlphaOnly(vec2 sampleUv) {
+    float aA = texture2D(uTexA, clamp(sampleUv, 0.002, 0.998)).a;
+    float aB = texture2D(uTexB, clamp(sampleUv, 0.002, 0.998)).a;
+    return mix(aA, aB, uBlend);
+  }
+
+  void main() {
+    // Flip horizontal UV cleanly for left-facing turns (uFacing < 0)
+    vec2 uv = vec2(uFacing < 0.0 ? 1.0 - vUv.x : vUv.x, vUv.y);
+    vec4 tex = sampleCrossfade(uv);
+    if (tex.a < 0.03) discard;
+
+    // Soft cylindrical normal across painted sprite silhouette
+    float horiz = (vUv.x - 0.5) * 1.15;
+    vec3 N = normalize(vec3(horiz, 0.14, 1.0));
+
+    // Twilight ambient base so sprite integrates cleanly into painted night scenes
+    vec3 ambientTerm = max(uAmbientColor * uAmbientIntensity, vec3(0.42, 0.48, 0.54));
+    vec3 lightAccum = vec3(0.0);
+    vec3 rimAccum = vec3(0.0);
+
+    for (int i = 0; i < 4; i++) {
+      float rad = uLightRadius[i];
+      if (rad <= 0.01) continue;
+      vec3 toLight = uLightPos[i] - vWorldPos;
+      float dist = length(toLight);
+      float att = pow(clamp(1.0 - dist / rad, 0.0, 1.0), 1.55);
+      if (att <= 0.001) continue;
+
+      vec3 L = toLight / max(dist, 0.001);
+      float ndl = clamp(dot(N, L) * 0.62 + 0.38, 0.15, 1.0);
+      lightAccum += uLightColor[i] * att * ndl * 0.92;
+
+      // Crisp alpha-edge environmental rim lighting facing light source
+      float dirSignX = uFacing < 0.0 ? -sign(L.x) : sign(L.x);
+      vec2 edgeStep = vec2(dirSignX * 2.2 * uTexelSize.x, sign(L.y) * 1.4 * uTexelSize.y);
+      float innerAlpha = sampleAlphaOnly(uv + edgeStep);
+      float edgeMask = clamp((tex.a - innerAlpha) * 2.4, 0.0, 1.0);
+      // Secondary silhouette boost on light-facing side
+      float sideBias = smoothstep(-0.15, 0.42, (vUv.x - 0.5) * sign(L.x));
+      rimAccum += uLightColor[i] * att * (edgeMask * 0.85 + sideBias * 0.12);
+    }
+
+    // Subtle boot contact darkening right near floor
+    float footAo = mix(0.76, 1.0, smoothstep(0.035, 0.16, vUv.y));
+    vec3 lit = tex.rgb * (ambientTerm + lightAccum) * footAo + rimAccum;
+
+    // Physical radio screen glow around Maren's outstretched right hand
+    if (uRadioGlow > 0.02) {
+      vec2 handAnchor = vec2(uFacing < 0.0 ? 0.31 : 0.69, 0.54);
+      float dHand = length((vUv - handAnchor) * vec2(1.0, 1.5));
+      float glowMask = exp(-dHand * 14.0) * uRadioGlow;
+      vec3 radioCol = mix(vec3(0.24, 0.95, 0.82), vec3(1.0, 0.40, 0.24), uRadioLocked);
+      lit += radioCol * glowMask * (0.72 + 0.22 * sin(uIdleTime * 6.0));
+    }
+
+    float outAlpha = tex.a;
+    // Callum translucent luminous amber-cyan memory treatment
+    if (uGhost > 0.5) {
+      float inner = sampleAlphaOnly(uv + vec2(2.5 * uTexelSize.x, 0.0));
+      float innerL = sampleAlphaOnly(uv - vec2(2.5 * uTexelSize.x, 0.0));
+      float rim = clamp((tex.a - min(inner, innerL)) * 2.8, 0.0, 1.0);
+      float shimmer = 0.85 + 0.15 * sin(uIdleTime * 3.2 + vUv.y * 8.0);
+      lit = mix(lit, vec3(0.58, 0.88, 0.98) * shimmer, 0.34);
+      lit += vec3(0.96, 0.82, 0.48) * rim * 0.72;
+      outAlpha *= 0.70;
+    }
+
+    // Clamp peak highlight gently so bloom stays cinematic
+    lit = min(lit, vec3(1.65));
+
+    gl_FragColor = vec4(lit, outAlpha);
+    #include <colorspace_fragment>
+  }
+`;
+
 function damp(current: number, target: number, lambda: number, dt: number): number {
   return THREE.MathUtils.lerp(current, target, 1 - Math.exp(-lambda * dt));
+}
+
+function createPlaceholderTexture(): THREE.DataTexture {
+  const data = new Uint8Array([0, 0, 0, 0]);
+  const tex = new THREE.DataTexture(data, 1, 1, THREE.RGBAFormat);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 function createContactShadowTexture(): THREE.CanvasTexture {
@@ -123,10 +271,10 @@ function createContactShadowTexture(): THREE.CanvasTexture {
   c.width = 64;
   c.height = 64;
   const ctx = c.getContext('2d')!;
-  const grad = ctx.createRadialGradient(32, 32, 4, 32, 32, 30);
-  grad.addColorStop(0, 'rgba(6, 10, 14, 0.56)');
-  grad.addColorStop(0.55, 'rgba(6, 10, 14, 0.24)');
-  grad.addColorStop(1, 'rgba(6, 10, 14, 0)');
+  const grad = ctx.createRadialGradient(32, 32, 3, 32, 32, 30);
+  grad.addColorStop(0, 'rgba(6, 10, 16, 0.62)');
+  grad.addColorStop(0.55, 'rgba(6, 10, 16, 0.28)');
+  grad.addColorStop(1, 'rgba(6, 10, 16, 0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 64, 64);
   const tex = new THREE.CanvasTexture(c);
@@ -134,167 +282,208 @@ function createContactShadowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+function toColor(val: THREE.Color | string | number): THREE.Color {
+  return val instanceof THREE.Color ? val.clone() : new THREE.Color(val);
+}
+
 /**
- * Stylized Indie 3D Hierarchical Skeletal Rigged Character (`pelvis -> spine -> chest -> neck -> head`,
- * sculpted multi-part hair/headgear, subtle facial features, articulated arms & legs, contact shadow,
- * and physical glowing 3D pocket radio).
+ * Smooth 60fps GPU Vertex-Animated & Dynamically Relit 2.5D Illustrated Character Rig.
+ * Preserves full compatibility with `Breakwater3DGame` (`root`, `setWorldPos`, `setHighlighted`,
+ * `update`, `dispose`) while upgrading visuals to hand-painted gouache sprites + real-time 3D relighting.
  */
 export class CharacterRig {
   public readonly id: CharacterId;
   public readonly root = new THREE.Group();
+  public onFootstep?: (surface: SurfaceKind) => void;
 
-  private pelvis = new THREE.Group();
-  private spine = new THREE.Group();
-  private chest = new THREE.Group();
-  private neck = new THREE.Group();
-  private head = new THREE.Group();
+  private readonly manifest: CharacterSpriteManifest;
+  private readonly spriteMesh: THREE.Mesh;
+  private readonly shadowMesh: THREE.Mesh;
+  private readonly selectRing: THREE.Mesh;
+  private readonly radioLight: THREE.PointLight;
+  private readonly shaderMat: THREE.ShaderMaterial;
 
-  private shoulderL = new THREE.Group();
-  private forearmL = new THREE.Group();
-  private shoulderR = new THREE.Group();
-  private forearmR = new THREE.Group();
-  private handR = new THREE.Group();
+  private readonly placeholderTex: THREE.DataTexture;
+  private texIdle: THREE.Texture;
+  private texWalk1: THREE.Texture | null = null;
+  private texWalk2: THREE.Texture | null = null;
+  private texRadio: THREE.Texture | null = null;
+  private texTalk: THREE.Texture | null = null;
 
-  private hipL = new THREE.Group();
-  private kneeL = new THREE.Group();
-  private footL = new THREE.Group();
-  private hipR = new THREE.Group();
-  private kneeR = new THREE.Group();
-  private footR = new THREE.Group();
+  private readonly geometries: THREE.BufferGeometry[] = [];
+  private readonly materials: THREE.Material[] = [];
+  private readonly textures: THREE.Texture[] = [];
 
-  private radioGroup = new THREE.Group();
-  private radioScreenMat: THREE.MeshStandardMaterial;
-  private radioLight: THREE.PointLight;
-  private selectRing: THREE.Mesh;
-
+  private visualScale = 1.0;
   private stridePhase = 0;
   private prevStepSin = 0;
   private idleTime = Math.random() * 10;
   private smoothSpeed = 0;
-  private turnYaw = Math.PI * 0.42;
-  private lookYaw = 0;
-  private lookPitch = 0;
+  private facingSign: -1 | 1 = 1;
+  private smoothTurn = 1;
+  private lookTilt = 0;
   private radioLift = 0;
   private sitBlend = 0;
   private interactBlend = 0;
-  private materials: THREE.Material[] = [];
-  private geometries: THREE.BufferGeometry[] = [];
-  private textures: THREE.Texture[] = [];
+
+  private readonly uniforms: {
+    uTexA: { value: THREE.Texture };
+    uTexB: { value: THREE.Texture };
+    uBlend: { value: number };
+    uFacing: { value: number };
+    uFacingSmooth: { value: number };
+    uTexelSize: { value: THREE.Vector2 };
+    uStridePhase: { value: number };
+    uSpeedNorm: { value: number };
+    uIdleTime: { value: number };
+    uSpeakPulse: { value: number };
+    uLean: { value: number };
+    uHasWalkSprites: { value: number };
+    uSitBlend: { value: number };
+    uInteractBlend: { value: number };
+    uLookTilt: { value: number };
+    uAmbientColor: { value: THREE.Color };
+    uAmbientIntensity: { value: number };
+    uLightPos: { value: THREE.Vector3[] };
+    uLightColor: { value: THREE.Color[] };
+    uLightRadius: { value: number[] };
+    uGhost: { value: number };
+    uRadioGlow: { value: number };
+    uRadioLocked: { value: number };
+  };
 
   constructor(id: CharacterId) {
     this.id = id;
-    const app = APPEARANCES[id];
-    const seed = id.charCodeAt(0) * 131;
+    this.manifest = SPRITE_MANIFESTS[id];
 
-    const coatTex = createPainterlyFabricTexture(app.coat, seed + 1);
-    const pantsTex = createPainterlyFabricTexture(app.pants, seed + 2);
-    const accentTex = createPainterlyFabricTexture(app.accent, seed + 3);
+    this.placeholderTex = createPlaceholderTexture();
+    this.textures.push(this.placeholderTex);
+
+    const loader = new THREE.TextureLoader();
+    const loadSprite = (url: string, onReady: (tex: THREE.Texture) => void): void => {
+      loader.load(url, (tex) => {
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.minFilter = THREE.LinearMipmapLinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        tex.wrapS = THREE.ClampToEdgeWrapping;
+        tex.wrapT = THREE.ClampToEdgeWrapping;
+        tex.needsUpdate = true;
+        this.textures.push(tex);
+        onReady(tex);
+      });
+    };
+
+    this.texIdle = this.placeholderTex;
+    loadSprite(this.manifest.idle, (t) => {
+      this.texIdle = t;
+    });
+    if (this.manifest.walk1) {
+      this.texWalk1 = this.placeholderTex;
+      loadSprite(this.manifest.walk1, (t) => {
+        this.texWalk1 = t;
+      });
+    }
+    if (this.manifest.walk2) {
+      this.texWalk2 = this.placeholderTex;
+      loadSprite(this.manifest.walk2, (t) => {
+        this.texWalk2 = t;
+      });
+    }
+    if (this.manifest.radio) {
+      this.texRadio = this.placeholderTex;
+      loadSprite(this.manifest.radio, (t) => {
+        this.texRadio = t;
+      });
+    }
+    if (this.manifest.talk) {
+      this.texTalk = this.placeholderTex;
+      loadSprite(this.manifest.talk, (t) => {
+        this.texTalk = t;
+      });
+    }
+
+    this.uniforms = {
+      uTexA: { value: this.texIdle },
+      uTexB: { value: this.texIdle },
+      uBlend: { value: 0 },
+      uFacing: { value: 1 },
+      uFacingSmooth: { value: 1 },
+      uTexelSize: { value: new THREE.Vector2(1 / 256, 1 / 384) },
+      uStridePhase: { value: 0 },
+      uSpeedNorm: { value: 0 },
+      uIdleTime: { value: this.idleTime },
+      uSpeakPulse: { value: 0 },
+      uLean: { value: 0 },
+      uHasWalkSprites: { value: this.texWalk1 && this.texWalk2 ? 1.0 : 0.0 },
+      uSitBlend: { value: 0 },
+      uInteractBlend: { value: 0 },
+      uLookTilt: { value: 0 },
+      uAmbientColor: { value: new THREE.Color(0x506a7c) },
+      uAmbientIntensity: { value: 0.92 },
+      uLightPos: {
+        value: [
+          new THREE.Vector3(),
+          new THREE.Vector3(),
+          new THREE.Vector3(),
+          new THREE.Vector3(),
+        ],
+      },
+      uLightColor: {
+        value: [
+          new THREE.Color(0x000000),
+          new THREE.Color(0x000000),
+          new THREE.Color(0x000000),
+          new THREE.Color(0x000000),
+        ],
+      },
+      uLightRadius: { value: [0, 0, 0, 0] },
+      uGhost: { value: this.manifest.ghost ? 1.0 : 0.0 },
+      uRadioGlow: { value: 0 },
+      uRadioLocked: { value: 0 },
+    };
+
+    const h = BASE_WORLD_HEIGHT * this.manifest.heightScale;
+    const w = h * SPRITE_ASPECT;
+    const spriteGeo = new THREE.PlaneGeometry(w, h, 20, 40);
+    // Shift geometry up so exact boot sole (`uv.y = 14.5 / 384`) rests cleanly on `y = 0`
+    spriteGeo.translate(0, h * (0.5 - BOOT_BOTTOM_PAD_UV), 0);
+    this.geometries.push(spriteGeo);
+
+    this.shaderMat = new THREE.ShaderMaterial({
+      uniforms: this.uniforms,
+      vertexShader: SPRITE_VERT_SHADER,
+      fragmentShader: SPRITE_FRAG_SHADER,
+      transparent: true,
+      depthWrite: false,
+      alphaTest: 0.02,
+      side: THREE.DoubleSide,
+    });
+    this.materials.push(this.shaderMat);
+
+    this.spriteMesh = new THREE.Mesh(spriteGeo, this.shaderMat);
+    this.spriteMesh.castShadow = false;
+    this.spriteMesh.receiveShadow = false;
+    this.root.add(this.spriteMesh);
+
+    // Grounded soft elliptical contact shadow right beneath boot soles
     const shadowTex = createContactShadowTexture();
-    this.textures.push(coatTex, pantsTex, accentTex, shadowTex);
-
-    const makeMat = (opts: Parameters<typeof createPainterlyMaterial>[0]): THREE.Material => {
-      const m = createPainterlyMaterial(opts);
-      if (app.ghostly) {
-        m.transparent = true;
-        m.opacity = 0.68;
-        m.emissive.setHex(0x88d4e8);
-        m.emissiveIntensity = 0.45;
-      }
-      this.materials.push(m);
-      return m;
-    };
-
-    const coatMat = makeMat({
-      map: coatTex,
-      roughness: 0.84,
-      rimColor: app.ghostly ? 0xffd78e : 0x72b6ca,
-      rimStrength: app.ghostly ? 0.65 : 0.28,
-    });
-    const pantsMat = makeMat({
-      map: pantsTex,
-      roughness: 0.9,
-      rimColor: 0x5c8fa3,
-      rimStrength: 0.18,
-    });
-    const skinMat = makeMat({
-      color: app.skin,
-      roughness: 0.72,
-      rimColor: 0xffd0aa,
-      rimStrength: 0.15,
-    });
-    const hairMat = makeMat({
-      color: app.hair,
-      roughness: 0.78,
-      rimColor: 0x7ac2d6,
-      rimStrength: 0.18,
-    });
-    const bootMat = makeMat({
-      color: app.boots,
-      roughness: 0.82,
-      rimStrength: 0.1,
-    });
-    const accentMat = makeMat({
-      map: accentTex,
-      roughness: 0.8,
-      rimColor: 0xffe4a0,
-      rimStrength: 0.2,
-    });
-    const trimMat = makeMat({
-      color: '#171e24',
-      roughness: 0.7,
-      rimStrength: 0.1,
-    });
-
-    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x161d24 });
-    const eyeSpecMat = new THREE.MeshBasicMaterial({ color: 0xe8f4f8 });
-    this.radioScreenMat = new THREE.MeshStandardMaterial({
-      color: 0x38f2c8,
-      emissive: 0x38f2c8,
-      emissiveIntensity: 2.2,
-      roughness: 0.25,
-    });
-    const radioBodyMat = createPainterlyMaterial({ color: 0x222a30, roughness: 0.45, metalness: 0.55 });
-    this.materials.push(eyeMat, eyeSpecMat, this.radioScreenMat, radioBodyMat);
-
-    const addPart = (geo: THREE.BufferGeometry, mat: THREE.Material): THREE.Mesh => {
-      this.geometries.push(geo);
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.castShadow = !app.ghostly;
-      mesh.receiveShadow = true;
-      return mesh;
-    };
-
-    const makeTapered = (
-      rTop: number,
-      rBot: number,
-      len: number,
-      mat: THREE.Material,
-      originAtTop = true,
-    ): THREE.Mesh => {
-      const geo = new THREE.CylinderGeometry(rTop, rBot, len, 12);
-      if (originAtTop) geo.translate(0, -len * 0.5, 0);
-      return addPart(geo, mat);
-    };
-
-    this.root.scale.setScalar(app.heightScale);
-
-    // Grounded soft contact shadow disc right beneath feet
-    const contactGeo = new THREE.PlaneGeometry(0.96, 0.96);
-    contactGeo.rotateX(-Math.PI / 2);
-    const contactMat = new THREE.MeshBasicMaterial({
+    this.textures.push(shadowTex);
+    const shadowGeo = new THREE.PlaneGeometry(0.95, 0.36);
+    shadowGeo.rotateX(-Math.PI / 2);
+    const shadowMat = new THREE.MeshBasicMaterial({
       map: shadowTex,
       transparent: true,
       depthWrite: false,
-      opacity: app.ghostly ? 0.25 : 0.85,
+      opacity: this.manifest.ghost ? 0.3 : 0.84,
     });
-    this.geometries.push(contactGeo);
-    this.materials.push(contactMat);
-    const contactDisc = new THREE.Mesh(contactGeo, contactMat);
-    contactDisc.position.y = 0.018;
-    this.root.add(contactDisc);
+    this.geometries.push(shadowGeo);
+    this.materials.push(shadowMat);
+    this.shadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
+    this.shadowMesh.position.y = 0.012;
+    this.root.add(this.shadowMesh);
 
     // Subtle ground highlight ring when hovered/focused as interactable
-    const ringGeo = new THREE.RingGeometry(0.42, 0.52, 28);
+    const ringGeo = new THREE.RingGeometry(0.38, 0.46, 28);
     ringGeo.rotateX(-Math.PI / 2);
     const ringMat = new THREE.MeshBasicMaterial({
       color: 0x38f2c8,
@@ -303,296 +492,60 @@ export class CharacterRig {
       side: THREE.DoubleSide,
       depthWrite: false,
     });
-    this.selectRing = new THREE.Mesh(ringGeo, ringMat);
-    this.selectRing.position.y = 0.03;
-    this.root.add(this.selectRing);
     this.geometries.push(ringGeo);
     this.materials.push(ringMat);
+    this.selectRing = new THREE.Mesh(ringGeo, ringMat);
+    this.selectRing.position.y = 0.018;
+    this.root.add(this.selectRing);
 
-    // Pelvis (`0.84m` standing hip pivot) + flared coat skirt hem
-    this.pelvis.position.set(0, 0.84, 0);
-    this.root.add(this.pelvis);
-
-    const pelvisMesh = makeTapered(0.13, 0.14, 0.16, pantsMat, false);
-    pelvisMesh.scale.set(1.12, 1, 0.82);
-    this.pelvis.add(pelvisMesh);
-
-    const coatHem = makeTapered(0.145, 0.182, 0.17, coatMat, false);
-    coatHem.position.y = 0.025;
-    coatHem.scale.set(1.18, 1, 0.86);
-    this.pelvis.add(coatHem);
-
-    // Spine -> Chest -> Neck -> Head
-    this.spine.position.set(0, 0.08, 0);
-    this.pelvis.add(this.spine);
-
-    const torso = makeTapered(0.145, 0.138, 0.24, coatMat, false);
-    torso.position.y = 0.11;
-    torso.scale.set(1.16, 1, 0.82);
-    this.spine.add(torso);
-
-    // Front zipper / jacket placket + pocket trim
-    const zipper = addPart(new THREE.BoxGeometry(0.022, 0.36, 0.015), trimMat);
-    zipper.position.set(0, 0.17, 0.118);
-    this.spine.add(zipper);
-
-    this.chest.position.set(0, 0.23, 0);
-    this.spine.add(this.chest);
-
-    const chestMesh = makeTapered(0.168, 0.148, 0.23, coatMat, false);
-    chestMesh.position.y = 0.1;
-    chestMesh.scale.set(1.18, 1, 0.84);
-    this.chest.add(chestMesh);
-
-    // Collar style by character
-    if (app.collarType === 'parka') {
-      const collarBack = addPart(
-        new THREE.CylinderGeometry(0.125, 0.135, 0.09, 12, 1, true, Math.PI * 0.45, Math.PI * 1.1),
-        coatMat,
-      );
-      collarBack.position.set(0, 0.24, -0.01);
-      collarBack.rotation.y = Math.PI;
-      this.chest.add(collarBack);
-      const collarTrim = addPart(new THREE.TorusGeometry(0.105, 0.026, 8, 16), accentMat);
-      collarTrim.rotation.x = Math.PI / 2;
-      collarTrim.position.set(0, 0.215, 0.008);
-      this.chest.add(collarTrim);
-    } else if (app.collarType === 'scarf') {
-      const scarf = addPart(new THREE.TorusGeometry(0.115, 0.042, 10, 18), accentMat);
-      scarf.rotation.x = Math.PI / 2;
-      scarf.position.set(0, 0.22, 0.01);
-      this.chest.add(scarf);
-      const scarfTail = addPart(new THREE.BoxGeometry(0.068, 0.17, 0.03), accentMat);
-      scarfTail.position.set(-0.055, 0.12, 0.125);
-      scarfTail.rotation.z = 0.14;
-      this.chest.add(scarfTail);
-    } else if (app.collarType === 'shirt') {
-      const tee = addPart(new THREE.CylinderGeometry(0.088, 0.095, 0.11, 10), accentMat);
-      tee.position.set(0, 0.18, 0.048);
-      this.chest.add(tee);
-      const lapel = addPart(new THREE.TorusGeometry(0.105, 0.026, 8, 14), coatMat);
-      lapel.rotation.x = Math.PI / 2;
-      lapel.position.set(0, 0.215, 0.005);
-      this.chest.add(lapel);
-    } else {
-      const collar = addPart(new THREE.TorusGeometry(0.108, 0.03, 8, 14), coatMat);
-      collar.rotation.x = Math.PI / 2;
-      collar.position.set(0, 0.218, 0.01);
-      this.chest.add(collar);
-    }
-
-    // Backpacks / satchels
-    if (app.daypack) {
-      const pack = addPart(new THREE.BoxGeometry(0.22, 0.27, 0.12), accentMat);
-      pack.position.set(0, 0.11, -0.155);
-      this.chest.add(pack);
-      const flap = addPart(new THREE.BoxGeometry(0.23, 0.08, 0.13), coatMat);
-      flap.position.set(0, 0.21, -0.155);
-      this.chest.add(flap);
-    }
-    if (app.crossbody) {
-      const strap = addPart(new THREE.BoxGeometry(0.036, 0.34, 0.24), accentMat);
-      strap.position.set(0, 0.11, 0);
-      strap.rotation.z = -0.62;
-      this.chest.add(strap);
-      const pouch = addPart(new THREE.BoxGeometry(0.09, 0.16, 0.18), accentMat);
-      pouch.position.set(0.18, -0.08, 0.02);
-      this.pelvis.add(pouch);
-    }
-
-    // Neck & Head
-    this.neck.position.set(0, 0.235, 0);
-    this.chest.add(this.neck);
-    const neckMesh = makeTapered(0.052, 0.062, 0.085, skinMat, false);
-    neckMesh.position.y = 0.03;
-    this.neck.add(neckMesh);
-
-    this.head.position.set(0, 0.075, 0);
-    this.neck.add(this.head);
-
-    const cranium = addPart(new THREE.SphereGeometry(0.132, 16, 14), skinMat);
-    cranium.scale.set(0.92, 1.08, 0.98);
-    cranium.position.y = 0.12;
-    this.head.add(cranium);
-
-    // Subtle facial features (+Z faces forward)
-    const nose = addPart(new THREE.ConeGeometry(0.02, 0.048, 6), skinMat);
-    nose.rotation.x = Math.PI * 0.46;
-    nose.position.set(0, 0.112, 0.128);
-    this.head.add(nose);
-
-    for (const side of [-1, 1]) {
-      const eye = addPart(new THREE.SphereGeometry(0.015, 8, 8), eyeMat);
-      eye.scale.set(0.95, 1.15, 0.7);
-      eye.position.set(side * 0.042, 0.134, 0.114);
-      this.head.add(eye);
-
-      const spec = addPart(new THREE.SphereGeometry(0.0045, 6, 6), eyeSpecMat);
-      spec.position.set(side * 0.045 + 0.004, 0.139, 0.124);
-      this.head.add(spec);
-
-      const brow = addPart(new THREE.BoxGeometry(0.036, 0.009, 0.012), hairMat);
-      brow.position.set(side * 0.042, 0.16, 0.114);
-      brow.rotation.z = side * -0.08;
-      this.head.add(brow);
-    }
-
-    // Character-specific natural sculpted hair & headgear
-    this.buildHair(app, addPart, makeTapered, hairMat, accentMat);
-
-    // Arms (`shoulder -> upperArm -> forearm -> hand`) with subtle jacket cuffs
-    const buildArm = (shoulder: THREE.Group, forearm: THREE.Group, hand: THREE.Group | null, side: -1 | 1) => {
-      shoulder.position.set(side * 0.2, 0.195, 0);
-      this.chest.add(shoulder);
-      shoulder.add(makeTapered(0.052, 0.043, 0.24, coatMat, true));
-      forearm.position.set(0, -0.23, 0);
-      shoulder.add(forearm);
-      forearm.add(makeTapered(0.042, 0.035, 0.22, coatMat, true));
-      const cuff = makeTapered(0.039, 0.041, 0.04, accentMat, true);
-      cuff.position.set(0, -0.19, 0);
-      forearm.add(cuff);
-      const fist = addPart(new THREE.SphereGeometry(0.036, 8, 8), skinMat);
-      fist.position.set(0, -0.235, 0);
-      forearm.add(fist);
-      if (hand) {
-        hand.position.set(0, -0.235, 0);
-        forearm.add(hand);
-      }
-    };
-    buildArm(this.shoulderL, this.forearmL, null, -1);
-    buildArm(this.shoulderR, this.forearmR, this.handR, 1);
-
-    // Physical 3D Pocket Radio tucked into right hand
-    const radioBody = addPart(new THREE.BoxGeometry(0.08, 0.125, 0.04), radioBodyMat);
-    radioBody.position.set(0, 0.02, 0.05);
-    this.radioGroup.add(radioBody);
-
-    const screen = addPart(new THREE.PlaneGeometry(0.06, 0.036), this.radioScreenMat);
-    screen.position.set(0, 0.045, 0.072);
-    this.radioGroup.add(screen);
-
-    const antenna = makeTapered(0.004, 0.007, 0.22, trimMat, false);
-    antenna.position.set(0.028, 0.18, 0.045);
-    this.radioGroup.add(antenna);
-
-    this.radioLight = new THREE.PointLight(0x38f2c8, 0, 2.8, 2);
-    this.radioLight.position.set(0, 0.08, 0.15);
-    this.radioGroup.add(this.radioLight);
-
-    this.radioGroup.visible = false;
-    this.handR.add(this.radioGroup);
-
-    // Legs (`hip -> thigh -> knee -> shin -> boot`)
-    const buildLeg = (hip: THREE.Group, knee: THREE.Group, foot: THREE.Group, side: -1 | 1) => {
-      hip.position.set(side * 0.09, -0.02, 0);
-      this.pelvis.add(hip);
-      hip.add(makeTapered(0.068, 0.053, 0.39, pantsMat, true));
-      knee.position.set(0, -0.38, 0);
-      hip.add(knee);
-      knee.add(makeTapered(0.051, 0.042, 0.37, pantsMat, true));
-      foot.position.set(0, -0.36, 0);
-      knee.add(foot);
-      const bootAnkle = makeTapered(0.048, 0.052, 0.09, bootMat, false);
-      bootAnkle.position.set(0, 0.015, 0);
-      foot.add(bootAnkle);
-      const boot = addPart(new THREE.BoxGeometry(0.092, 0.082, 0.19), bootMat);
-      boot.position.set(0, -0.036, 0.042);
-      foot.add(boot);
-    };
-    buildLeg(this.hipL, this.kneeL, this.footL, -1);
-    buildLeg(this.hipR, this.kneeR, this.footR, 1);
-  }
-
-  private buildHair(
-    app: CharacterAppearance,
-    addPart: (geo: THREE.BufferGeometry, mat: THREE.Material) => THREE.Mesh,
-    makeTapered: (rTop: number, rBot: number, len: number, mat: THREE.Material, originAtTop?: boolean) => THREE.Mesh,
-    hairMat: THREE.Material,
-    accentMat: THREE.Material,
-  ): void {
-    const cap = addPart(
-      new THREE.SphereGeometry(0.138, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.62),
-      hairMat,
-    );
-    cap.position.set(0, 0.132, -0.012);
-    cap.rotation.x = -0.22;
-    this.head.add(cap);
-
-    if (app.hairStyle === 'bob') {
-      // Windswept bob: side cheek panels + layered back nape + side-swept fringe
-      for (const side of [-1, 1]) {
-        const panel = addPart(new THREE.SphereGeometry(0.068, 10, 10), hairMat);
-        panel.scale.set(0.68, 1.55, 1.12);
-        panel.position.set(side * 0.098, 0.082, -0.025);
-        panel.rotation.z = side * 0.12;
-        this.head.add(panel);
-      }
-      const backBob = addPart(new THREE.SphereGeometry(0.125, 12, 10), hairMat);
-      backBob.scale.set(1.02, 1.15, 0.72);
-      backBob.position.set(0, 0.082, -0.075);
-      this.head.add(backBob);
-
-      const fringe = addPart(new THREE.SphereGeometry(0.078, 10, 8), hairMat);
-      fringe.scale.set(1.25, 0.45, 0.62);
-      fringe.position.set(0.028, 0.215, 0.082);
-      fringe.rotation.set(0.28, 0, -0.22);
-      this.head.add(fringe);
-    } else if (app.hairStyle === 'tousled') {
-      // Layered organic hair tufts sweeping across forehead & nape (no helmet ball)
-      const tufts = [
-        { x: -0.055, y: 0.225, z: 0.068, sx: 0.75, sy: 0.55, sz: 0.85, rz: 0.28 },
-        { x: 0.032, y: 0.242, z: 0.055, sx: 0.92, sy: 0.65, sz: 0.85, rz: -0.22 },
-        { x: 0.082, y: 0.205, z: 0.015, sx: 0.68, sy: 0.75, sz: 0.82, rz: -0.4 },
-        { x: -0.088, y: 0.195, z: -0.025, sx: 0.68, sy: 0.82, sz: 0.85, rz: 0.35 },
-        { x: 0, y: 0.125, z: -0.105, sx: 1.05, sy: 0.92, sz: 0.65, rz: 0 },
-      ];
-      for (const tf of tufts) {
-        const puff = addPart(new THREE.SphereGeometry(0.062, 10, 8), hairMat);
-        puff.scale.set(tf.sx, tf.sy, tf.sz);
-        puff.position.set(tf.x, tf.y, tf.z);
-        puff.rotation.z = tf.rz;
-        this.head.add(puff);
-      }
-    } else if (app.hairStyle === 'ponytail') {
-      const back = addPart(new THREE.SphereGeometry(0.118, 12, 10), hairMat);
-      back.scale.set(0.95, 0.95, 0.72);
-      back.position.set(0, 0.105, -0.072);
-      this.head.add(back);
-
-      const tail = makeTapered(0.044, 0.02, 0.18, hairMat, true);
-      tail.position.set(0, 0.12, -0.145);
-      tail.rotation.x = -0.34;
-      this.head.add(tail);
-
-      const fringe = addPart(new THREE.SphereGeometry(0.068, 10, 8), hairMat);
-      fringe.scale.set(1.18, 0.42, 0.6);
-      fringe.position.set(-0.025, 0.215, 0.08);
-      fringe.rotation.z = 0.2;
-      this.head.add(fringe);
-    } else if (app.hairStyle === 'beanie') {
-      // Warm burnt-amber knit beanie with folded ribbed cuff + dark hair tufts beneath
-      const beanie = addPart(
-        new THREE.SphereGeometry(0.142, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.54),
-        accentMat,
-      );
-      beanie.position.set(0, 0.158, -0.015);
-      beanie.rotation.x = -0.26;
-      this.head.add(beanie);
-
-      const cuff = addPart(new THREE.TorusGeometry(0.126, 0.026, 8, 18), accentMat);
-      cuff.rotation.x = Math.PI / 2 - 0.26;
-      cuff.position.set(0, 0.168, 0.002);
-      this.head.add(cuff);
-    }
+    // Dynamic PointLight emitted from Maren's pocket radio onto surrounding diorama
+    this.radioLight = new THREE.PointLight(0x38f2c8, 0, 3.2, 2);
+    this.radioLight.position.set(0.35, h * 0.56, 0.35);
+    this.root.add(this.radioLight);
   }
 
   public setWorldPos(x: number, y: number, z: number): void {
     this.root.position.set(x, y, z);
   }
 
+  public setVisualScale(scale: number): void {
+    this.visualScale = Math.max(0.25, Math.min(3.0, scale));
+    this.root.scale.setScalar(this.visualScale);
+  }
+
+  public setDynamicLights(
+    lights: DynamicLight3D[],
+    ambientColor?: THREE.Color | string | number,
+    ambientIntensity?: number,
+  ): void {
+    if (ambientColor !== undefined) {
+      this.uniforms.uAmbientColor.value.copy(toColor(ambientColor));
+    }
+    if (ambientIntensity !== undefined) {
+      this.uniforms.uAmbientIntensity.value = ambientIntensity;
+    }
+    for (let i = 0; i < 4; i++) {
+      const src = lights[i];
+      if (src) {
+        this.uniforms.uLightPos.value[i].copy(src.position);
+        this.uniforms.uLightColor.value[i].copy(toColor(src.color)).multiplyScalar(src.intensity);
+        this.uniforms.uLightRadius.value[i] = src.radius;
+      } else {
+        this.uniforms.uLightRadius.value[i] = 0;
+      }
+    }
+  }
+
   public setHighlighted(on: boolean): void {
     const mat = this.selectRing.material as THREE.MeshBasicMaterial;
-    mat.opacity = on ? 0.72 : 0;
+    mat.opacity = on ? 0.68 : 0;
+  }
+
+  public getHeadWorldPos(target = new THREE.Vector3()): THREE.Vector3 {
+    const h = BASE_WORLD_HEIGHT * this.manifest.heightScale * this.visualScale;
+    this.root.updateMatrixWorld(true);
+    target.set(0, h * this.manifest.headYRatio, 0);
+    return target.applyMatrix4(this.root.matrixWorld);
   }
 
   public update(input: RigUpdateInput): RigUpdateResult {
@@ -600,23 +553,29 @@ export class CharacterRig {
     this.idleTime += dt;
 
     const absVx = Math.abs(input.vx);
-    this.smoothSpeed = damp(this.smoothSpeed, absVx, 11, dt);
+    this.smoothSpeed = damp(this.smoothSpeed, absVx, 12, dt);
     const speedNorm = Math.min(1.35, this.smoothSpeed / 3.8);
 
-    const desiredYaw = input.facing > 0 ? Math.PI * 0.42 : -Math.PI * 0.42;
-    this.turnYaw = damp(this.turnYaw, desiredYaw, 10, dt);
-    this.root.rotation.y = this.turnYaw;
+    // Smooth turn easing with gentle visual squeeze through center flip
+    this.facingSign = input.facing;
+    this.smoothTurn = damp(this.smoothTurn, input.facing, 15, dt);
+    const absTurn = Math.max(0.28, Math.abs(this.smoothTurn));
+    this.spriteMesh.scale.x = absTurn;
 
     this.sitBlend = damp(this.sitBlend, input.sitting ? 1 : 0, 7, dt);
     this.interactBlend = damp(this.interactBlend, input.interacting ? 1 : 0, 12, dt);
-    this.radioLift = damp(this.radioLift, input.holdingRadio ? 1 : 0, 9, dt);
+    this.radioLift = damp(this.radioLift, input.holdingRadio ? 1 : 0, 10, dt);
 
+    // Real 60fps walk stride & exact heel-strike footstep trigger
     let footstepTriggered = false;
     if (speedNorm > 0.06 && this.sitBlend < 0.3) {
-      this.stridePhase += dt * (4.8 + speedNorm * 4.4);
+      this.stridePhase += dt * (5.2 + speedNorm * 4.4);
       const stepSin = Math.sin(this.stridePhase);
       if ((this.prevStepSin <= 0 && stepSin > 0) || (this.prevStepSin >= 0 && stepSin < 0)) {
         footstepTriggered = true;
+        if (this.onFootstep) {
+          this.onFootstep(input.surface);
+        }
       }
       this.prevStepSin = stepSin;
     } else {
@@ -625,91 +584,103 @@ export class CharacterRig {
       this.prevStepSin = Math.sin(this.stridePhase);
     }
 
-    const s = Math.sin(this.stridePhase) * Math.min(1, speedNorm);
-    const c = Math.cos(this.stridePhase) * Math.min(1, speedNorm);
-    const breath = Math.sin(this.idleTime * 2.1);
+    // 4-beat cross-blended sprite selection when actively walking; crisp single sprite when idle
+    let texA: THREE.Texture = this.texIdle;
+    let texB: THREE.Texture = this.texIdle;
+    let blend = 0;
 
-    const walkBob = Math.abs(Math.sin(this.stridePhase)) * 0.048 * Math.min(1, speedNorm);
-    this.pelvis.position.y =
-      0.84 + walkBob - this.sitBlend * 0.34 - this.interactBlend * 0.14 + breath * 0.008;
-    this.pelvis.rotation.z = s * 0.045;
-    this.pelvis.rotation.y = c * 0.09;
-
-    const speakPulse = input.speaking ? Math.sin(this.idleTime * 8.5) * 0.045 : 0;
-    this.spine.rotation.x =
-      0.05 * speedNorm + this.interactBlend * 0.24 - this.sitBlend * 0.1 + speakPulse * 0.4;
-    this.chest.rotation.x = breath * 0.018;
-    this.chest.rotation.y = -c * 0.11 + (input.speaking ? Math.sin(this.idleTime * 3.7) * 0.07 : 0);
-
-    const legAmp = 0.62;
-    this.hipL.rotation.x = THREE.MathUtils.lerp(s * legAmp, -1.35, this.sitBlend);
-    this.hipR.rotation.x = THREE.MathUtils.lerp(-s * legAmp, -1.35, this.sitBlend);
-
-    const kneeFlexL = Math.max(0, -c) * 0.72 + Math.max(0, s) * 0.12;
-    const kneeFlexR = Math.max(0, c) * 0.72 + Math.max(0, -s) * 0.12;
-    this.kneeL.rotation.x = THREE.MathUtils.lerp(kneeFlexL, 1.38, this.sitBlend);
-    this.kneeR.rotation.x = THREE.MathUtils.lerp(kneeFlexR, 1.38, this.sitBlend);
-
-    this.footL.rotation.x = -this.hipL.rotation.x * 0.35 - kneeFlexL * 0.25;
-    this.footR.rotation.x = -this.hipR.rotation.x * 0.35 - kneeFlexR * 0.25;
-
-    const armAmp = 0.48;
-    const speakArmL = input.speaking ? -0.22 + Math.sin(this.idleTime * 6.4) * 0.18 : 0;
-    this.shoulderL.rotation.x = THREE.MathUtils.lerp(
-      -s * armAmp + speakArmL - this.interactBlend * 0.65,
-      -0.65,
-      this.sitBlend,
-    );
-    this.forearmL.rotation.x = THREE.MathUtils.lerp(
-      -0.18 - Math.max(0, s) * 0.28 + (input.speaking ? -0.45 : 0),
-      -0.72,
-      this.sitBlend,
-    );
-    this.shoulderL.rotation.z = -0.07;
-
-    const swingShoulderR = s * armAmp + (input.speaking ? Math.cos(this.idleTime * 5.8) * 0.14 : 0);
-    const swingForearmR = -0.18 - Math.max(0, -s) * 0.28;
-    this.shoulderR.rotation.x = THREE.MathUtils.lerp(swingShoulderR, -0.78, this.radioLift);
-    this.forearmR.rotation.x = THREE.MathUtils.lerp(swingForearmR, -1.18, this.radioLift);
-    this.shoulderR.rotation.z = THREE.MathUtils.lerp(0.07, -0.16, this.radioLift);
-
-    this.radioGroup.visible = this.radioLift > 0.18;
-    this.radioLight.intensity = this.radioLift * 1.45;
-    if (this.radioGroup.visible) {
-      const fNorm = input.radioFreqNorm ?? 0.3;
-      const lockedTone = fNorm > 0.72;
-      this.radioScreenMat.color.setHex(lockedTone ? 0xff5a36 : 0x38f2c8);
-      this.radioScreenMat.emissive.setHex(lockedTone ? 0xff5a36 : 0x38f2c8);
-      this.radioLight.color.setHex(lockedTone ? 0xff7048 : 0x38f2c8);
+    if (this.texRadio && this.radioLift > 0.15 && speedNorm < 0.08) {
+      if (this.radioLift >= 0.88) {
+        texA = this.texRadio;
+        texB = this.texRadio;
+        blend = 0;
+      } else {
+        texA = this.texIdle;
+        texB = this.texRadio;
+        blend = THREE.MathUtils.smoothstep(this.radioLift, 0.15, 0.88);
+      }
+    } else if (this.texWalk1 && this.texWalk2 && speedNorm >= 0.08 && this.sitBlend < 0.3) {
+      const twoPi = Math.PI * 2;
+      const p = ((this.stridePhase % twoPi) + twoPi) % twoPi;
+      const q = Math.PI * 0.5;
+      if (p < q) {
+        texA = this.texIdle;
+        texB = this.texWalk1;
+        blend = THREE.MathUtils.smoothstep(p / q, 0, 1);
+      } else if (p < q * 2) {
+        texA = this.texWalk1;
+        texB = this.texIdle;
+        blend = THREE.MathUtils.smoothstep((p - q) / q, 0, 1);
+      } else if (p < q * 3) {
+        texA = this.texIdle;
+        texB = this.texWalk2;
+        blend = THREE.MathUtils.smoothstep((p - q * 2) / q, 0, 1);
+      } else {
+        texA = this.texWalk2;
+        texB = this.texIdle;
+        blend = THREE.MathUtils.smoothstep((p - q * 3) / q, 0, 1);
+      }
+      if (this.texRadio && this.radioLift > 0.4) {
+        texB = this.texRadio;
+        blend = Math.max(blend, this.radioLift * 0.72);
+      }
+    } else if (this.texTalk && input.speaking) {
+      // Crisp talk pose without sustained 50/50 arm ghosting
+      texA = this.texTalk;
+      texB = this.texTalk;
+      blend = 0;
+    } else {
+      // Settled idle: lock sharply onto idleTex with zero leftover walk/talk blend
+      texA = this.texIdle;
+      texB = this.texIdle;
+      blend = 0;
+      if (speedNorm < 0.08) {
+        this.smoothSpeed = Math.min(this.smoothSpeed, 0.15);
+      }
     }
 
-    let targetYaw = 0;
-    let targetPitch = 0;
+    // Continuous 60fps vertical stride bounce & shadow compression
+    const walkBob = Math.abs(Math.sin(this.stridePhase)) * 0.042 * Math.min(1, speedNorm);
+    this.spriteMesh.position.y = walkBob;
+    this.shadowMesh.scale.set(1.0 - walkBob * 1.6, 1, 1.0 - walkBob * 1.2);
+
+    // Subtle head look tilt toward lookTarget
+    let targetTilt = 0;
     if (input.lookTarget) {
-      const worldHead = new THREE.Vector3();
-      this.head.getWorldPosition(worldHead);
-      const dx = input.lookTarget.x - worldHead.x;
-      const dy = input.lookTarget.y - worldHead.y;
-      const dz = input.lookTarget.z - worldHead.z;
-      const worldAngle = Math.atan2(dx, dz);
-      let relYaw = worldAngle - this.root.rotation.y;
-      while (relYaw > Math.PI) relYaw -= Math.PI * 2;
-      while (relYaw < -Math.PI) relYaw += Math.PI * 2;
-      targetYaw = THREE.MathUtils.clamp(relYaw, -0.82, 0.82);
-      targetPitch = THREE.MathUtils.clamp(-Math.atan2(dy, Math.hypot(dx, dz)), -0.35, 0.35);
+      const dx = input.lookTarget.x - this.root.position.x;
+      targetTilt = THREE.MathUtils.clamp(dx * 0.14, -0.65, 0.65);
     }
-    this.lookYaw = damp(this.lookYaw, targetYaw, 8, dt);
-    this.lookPitch = damp(this.lookPitch, targetPitch, 8, dt);
-    this.head.rotation.y = this.lookYaw;
-    this.head.rotation.x = this.lookPitch + (input.speaking ? Math.sin(this.idleTime * 9.2) * 0.04 : 0);
+    this.lookTilt = damp(this.lookTilt, targetTilt, 8, dt);
 
-    this.root.updateMatrixWorld(true);
-    const headWorldPos = new THREE.Vector3();
-    this.head.getWorldPosition(headWorldPos);
-    headWorldPos.y += 0.28;
+    // Radio hand light glow
+    const fNorm = input.radioFreqNorm ?? 0.3;
+    const lockedTone = fNorm > 0.72;
+    this.radioLight.intensity = this.radioLift * 1.35;
+    this.radioLight.color.setHex(lockedTone ? 0xff5a36 : 0x38f2c8);
+    this.radioLight.position.x = this.facingSign * 0.38;
+
+    // Push shader uniforms
+    this.uniforms.uTexA.value = texA;
+    this.uniforms.uTexB.value = texB;
+    this.uniforms.uBlend.value = blend;
+    this.uniforms.uFacing.value = this.facingSign;
+    this.uniforms.uFacingSmooth.value = this.smoothTurn;
+    this.uniforms.uStridePhase.value = this.stridePhase;
+    this.uniforms.uSpeedNorm.value = speedNorm;
+    this.uniforms.uIdleTime.value = this.idleTime;
+    this.uniforms.uSpeakPulse.value = input.speaking ? Math.sin(this.idleTime * 9.0) : 0;
+    this.uniforms.uLean.value = damp(this.uniforms.uLean.value, Math.min(1, speedNorm), 10, dt);
+    this.uniforms.uSitBlend.value = this.sitBlend;
+    this.uniforms.uInteractBlend.value = this.interactBlend;
+    this.uniforms.uLookTilt.value = this.lookTilt;
+    this.uniforms.uRadioGlow.value = this.radioLift;
+    this.uniforms.uRadioLocked.value = lockedTone ? 1.0 : 0.0;
+
+    const headWorldPos = this.getHeadWorldPos();
+    headWorldPos.y += walkBob * this.visualScale;
 
     const radioWorldPos = new THREE.Vector3();
-    this.radioGroup.getWorldPosition(radioWorldPos);
+    this.radioLight.getWorldPosition(radioWorldPos);
 
     return {
       footstepTriggered,
