@@ -74,6 +74,9 @@ export interface Breakwater3DDebugApi {
   readonly zone: DioramaZoneId;
   readonly playerX: number;
   readonly playerU: number;
+  readonly using3DModelsCount: number;
+  readonly isMultiLayerZoneActive: () => boolean;
+  readonly activeLayerCount: () => number;
   readonly state: GameState3D;
   stepFrame: (dtSec?: number) => void;
   getState: () => GameState3D;
@@ -148,6 +151,7 @@ export class Breakwater3DGame {
   private chasmJump: ChasmJumpState | null = null;
   private bunkerFlashbackTriggered = false;
   private pineAnomalyUnlocked = false;
+  private playerJogging = false;
 
   private readonly hudCallbacks: HudCallbacks3D;
 
@@ -436,6 +440,7 @@ export class Breakwater3DGame {
       this.transitionCooldownSec = Math.max(0, this.transitionCooldownSec - dt);
     }
     this.marenInteractPulse = Math.max(0, this.marenInteractPulse - dt * 2.5);
+    this.playerJogging = false;
 
     // 1. Pick 3D interactables under mouse / proximity in active diorama
     if (this.state.mode === 'playing') {
@@ -539,6 +544,7 @@ export class Breakwater3DGame {
       lookTarget: this.nearestInteractable?.worldPos ?? null,
       speaking: speakingSpeaker === 'Maren',
       holdingRadio: this.state.radioOpen,
+      jogging: this.playerJogging,
       interacting: this.marenInteractPulse > 0,
       radioFreqNorm: (this.state.radioFreqTenths - 880) / 200,
       surface: spec.surface,
@@ -731,7 +737,7 @@ export class Breakwater3DGame {
     const tobyDx = desiredTobyX - this.state.tobyX;
     let tobyVx = 0;
     if (Math.abs(tobyDx) > 0.18) {
-      const spd = Math.min(Math.abs(tobyDx) * 2.6, 4.4);
+      const spd = Math.min(Math.abs(tobyDx) * 2.2, 3.5);
       tobyVx = Math.sign(tobyDx) * spd;
       this.state.tobyX += tobyVx * dt;
     }
@@ -749,6 +755,7 @@ export class Breakwater3DGame {
       lookTarget: this.marenRig.root.position,
       speaking: speakingSpeaker === 'Toby',
       holdingRadio: false,
+      jogging: false,
       surface: spec.surface,
     });
 
@@ -1112,6 +1119,7 @@ export class Breakwater3DGame {
       this.groundCursorWorld = null;
       const speed = inp.sprint ? 5.6 : 3.5;
       vx = inp.walkAxis * speed;
+      this.playerJogging = inp.sprint;
       this.state.playerFacing = inp.walkAxis;
       this.state.playerX = moveAlongFloor(this.state.playerX + vx * dt);
       this.usage.usedWalk = true;
@@ -1810,6 +1818,16 @@ export class Breakwater3DGame {
       get playerU(): number {
         return self.state.playerU;
       },
+      get using3DModelsCount(): number {
+        return [
+          self.marenRig,
+          self.tobyRig,
+          self.nadiaRig,
+          self.irisRig,
+          self.theoRig,
+          self.callumRig,
+        ].filter((r) => r.isUsing3DModel()).length;
+      },
       get state(): GameState3D {
         return structuredClone(self.state);
       },
@@ -1910,6 +1928,8 @@ export class Breakwater3DGame {
         self.state.tapeSyncHold = 0;
       },
       openEpilogueDesk: (endingId = 3) => self.openEpilogueDesk(endingId),
+      isMultiLayerZoneActive: () => self.world.isMultiLayerZoneActive(),
+      activeLayerCount: () => self.world.getActiveLayerCount(),
       save: () => self.saveProgress(),
       getAudioEvents: () => self.audio.getAudioEvents(),
       clearAudioEvents: () => self.audio.clearAudioEvents(),

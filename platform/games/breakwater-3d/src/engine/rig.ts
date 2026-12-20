@@ -1,4 +1,9 @@
 import * as THREE from 'three';
+import {
+  loadCharacter3D,
+  type Character3DInstance,
+  type CharacterClipName,
+} from './character_3d.js';
 import type { SurfaceKind } from './world3d.js';
 
 export type CharacterId = 'Maren' | 'Toby' | 'Theo' | 'Nadia' | 'Iris' | 'Callum';
@@ -10,6 +15,7 @@ export interface RigUpdateInput {
   lookTarget?: THREE.Vector3 | null;
   speaking: boolean;
   holdingRadio: boolean;
+  jogging?: boolean;
   sitting?: boolean;
   interacting?: boolean;
   radioFreqNorm?: number;
@@ -314,6 +320,17 @@ export class CharacterRig {
   private readonly materials: THREE.Material[] = [];
   private readonly textures: THREE.Texture[] = [];
 
+  private model3d: Character3DInstance | null = null;
+  private disposed = false;
+  private turn3DYaw = Math.PI * 0.44;
+  private look3DYaw = 0;
+  private look3DPitch = 0;
+  private readonly radio3DGroup = new THREE.Group();
+  private readonly radio3DScreenMat: THREE.MeshBasicMaterial;
+  private lastDynLights: DynamicLight3D[] = [];
+  private lastAmbientColor = new THREE.Color(0x506a7c);
+  private lastAmbientIntensity = 0.92;
+
   private visualScale = 1.0;
   private stridePhase = 0;
   private prevStepSin = 0;
@@ -502,6 +519,53 @@ export class CharacterRig {
     this.radioLight = new THREE.PointLight(0x38f2c8, 0, 3.2, 2);
     this.radioLight.position.set(0.35, h * 0.56, 0.35);
     this.root.add(this.radioLight);
+
+    // Compact 3D Pocket Radio mesh for rigged `.glb` characters (`rightHandBone`)
+    const rBodyGeo = new THREE.BoxGeometry(0.085, 0.135, 0.045);
+    const rBodyMat = new THREE.MeshToonMaterial({ color: 0x202830 });
+    const rScreenGeo = new THREE.PlaneGeometry(0.062, 0.036);
+    this.radio3DScreenMat = new THREE.MeshBasicMaterial({ color: 0x38f2c8 });
+    const rAntGeo = new THREE.CylinderGeometry(0.004, 0.007, 0.22, 6);
+    const rAntMat = new THREE.MeshBasicMaterial({ color: 0x9aa8b0 });
+    this.geometries.push(rBodyGeo, rScreenGeo, rAntGeo);
+    this.materials.push(rBodyMat, this.radio3DScreenMat, rAntMat);
+
+    const rBody = new THREE.Mesh(rBodyGeo, rBodyMat);
+    const rScreen = new THREE.Mesh(rScreenGeo, this.radio3DScreenMat);
+    rScreen.position.set(0, 0.028, 0.024);
+    const rAnt = new THREE.Mesh(rAntGeo, rAntMat);
+    rAnt.position.set(0.026, 0.16, 0);
+    this.radio3DGroup.add(rBody, rScreen, rAnt);
+    this.radio3DGroup.visible = false;
+    this.root.add(this.radio3DGroup);
+
+    // Asynchronously upgrade to real rigged `.glb` 3D character if staged in `assets/models/`
+    void loadCharacter3D(id, BASE_WORLD_HEIGHT * this.manifest.heightScale).then((inst) => {
+      if (!inst || this.disposed) {
+        inst?.dispose();
+        return;
+      }
+      this.model3d = inst;
+      inst.root.rotation.y = this.turn3DYaw;
+      this.root.add(inst.root);
+      this.spriteMesh.visible = false;
+      if (inst.rightHandBone) {
+        inst.root.updateMatrixWorld(true);
+        const ws = new THREE.Vector3();
+        inst.rightHandBone.getWorldScale(ws);
+        const inv = ws.y > 0.001 ? 1 / ws.y : 1;
+        this.radio3DGroup.scale.setScalar(inv);
+        this.radio3DGroup.position.set(0, 0, 0);
+        inst.rightHandBone.add(this.radio3DGroup);
+      } else {
+        this.radio3DGroup.position.set(0.28, h * 0.56, 0.24);
+        inst.root.add(this.radio3DGroup);
+      }
+    });
+  }
+
+  public isUsing3DModel(): boolean {
+    return this.model3d !== null;
   }
 
   public setWorldPos(x: number, y: number, z: number): void {
@@ -518,10 +582,14 @@ export class CharacterRig {
     ambientColor?: THREE.Color | string | number,
     ambientIntensity?: number,
   ): void {
+    this.lastDynLights = lights;
     if (ambientColor !== undefined) {
-      this.uniforms.uAmbientColor.value.copy(toColor(ambientColor));
+      const c = toColor(ambientColor);
+      this.lastAmbientColor.copy(c);
+      this.uniforms.uAmbientColor.value.copy(c);
     }
     if (ambientIntensity !== undefined) {
+      this.lastAmbientIntensity = ambientIntensity;
       this.uniforms.uAmbientIntensity.value = ambientIntensity;
     }
     for (let i = 0; i < 4; i++) {
@@ -534,6 +602,13 @@ export class CharacterRig {
         this.uniforms.uLightRadius.value[i] = 0;
       }
     }
+    if (this.model3d) {
+      this.model3d.updateLighting(
+        this.lastDynLights,
+        this.lastAmbientColor,
+        this.lastAmbientIntensity,
+      );
+    }
   }
 
   public setHighlighted(on: boolean): void {
@@ -542,8 +617,13 @@ export class CharacterRig {
   }
 
   public getHeadWorldPos(target = new THREE.Vector3()): THREE.Vector3 {
-    const h = BASE_WORLD_HEIGHT * this.manifest.heightScale * this.visualScale;
     this.root.updateMatrixWorld(true);
+    if (this.model3d?.headBone) {
+      this.model3d.headBone.getWorldPosition(target);
+      target.y += 0.3 * this.visualScale;
+      return target;
+    }
+    const h = BASE_WORLD_HEIGHT * this.manifest.heightScale * this.visualScale;
     target.set(0, h * this.manifest.headYRatio, 0);
     return target.applyMatrix4(this.root.matrixWorld);
   }
@@ -659,7 +739,61 @@ export class CharacterRig {
     this.radioLight.color.setHex(lockedTone ? 0xff5a36 : 0x38f2c8);
     this.radioLight.position.x = this.facingSign * 0.38;
 
-    // Push shader uniforms
+    if (this.model3d) {
+      // Smooth 3D character turn (`+Math.PI*0.44` right <-> `-Math.PI*0.44` left)
+      const desiredYaw = input.facing > 0 ? Math.PI * 0.44 : -Math.PI * 0.44;
+      this.turn3DYaw = damp(this.turn3DYaw, desiredYaw, 10, dt);
+      this.model3d.root.rotation.y = this.turn3DYaw;
+
+      let clip: CharacterClipName = 'idle';
+      let ts = 1.0;
+      if (input.jogging && speedNorm >= 0.08) {
+        clip = 'jog';
+        ts = THREE.MathUtils.clamp(speedNorm * 0.95, 0.85, 1.3);
+      } else if (speedNorm >= 0.08) {
+        clip = 'walk';
+        ts = THREE.MathUtils.clamp(speedNorm * 1.05, 0.72, 1.25);
+      } else if (input.holdingRadio) {
+        clip = 'radio';
+      } else if (input.speaking) {
+        clip = 'talk';
+      }
+      this.model3d.playClip(clip, ts);
+      this.model3d.mixer.update(dt);
+      this.model3d.updateLighting(
+        this.lastDynLights,
+        this.lastAmbientColor,
+        this.lastAmbientIntensity,
+      );
+
+      // Head-bone look-at toward active speaker / interactable
+      if (this.model3d.headBone) {
+        let tgtYaw = 0;
+        let tgtPitch = 0;
+        if (input.lookTarget) {
+          const headPos = new THREE.Vector3();
+          this.model3d.headBone.getWorldPosition(headPos);
+          const dx = input.lookTarget.x - headPos.x;
+          const dy = input.lookTarget.y - headPos.y;
+          const dz = input.lookTarget.z - headPos.z;
+          let relYaw = Math.atan2(dx, dz) - this.turn3DYaw;
+          while (relYaw > Math.PI) relYaw -= Math.PI * 2;
+          while (relYaw < -Math.PI) relYaw += Math.PI * 2;
+          tgtYaw = THREE.MathUtils.clamp(relYaw, -0.55, 0.55);
+          tgtPitch = THREE.MathUtils.clamp(-Math.atan2(dy, Math.hypot(dx, dz)), -0.28, 0.28);
+        }
+        this.look3DYaw = damp(this.look3DYaw, tgtYaw, 8, dt);
+        this.look3DPitch = damp(this.look3DPitch, tgtPitch, 8, dt);
+        const speakNod = input.speaking ? Math.sin(this.idleTime * 6.5) * 0.075 : 0;
+        this.model3d.headBone.rotation.y = this.look3DYaw;
+        this.model3d.headBone.rotation.x = this.look3DPitch + speakNod;
+      }
+
+      this.radio3DGroup.visible = this.radioLift > 0.2;
+      this.radio3DScreenMat.color.setHex(lockedTone ? 0xff5a36 : 0x38f2c8);
+    }
+
+    // Push 2.5D fallback shader uniforms
     this.uniforms.uTexA.value = texA;
     this.uniforms.uTexB.value = texB;
     this.uniforms.uBlend.value = blend;
@@ -677,10 +811,16 @@ export class CharacterRig {
     this.uniforms.uRadioLocked.value = lockedTone ? 1.0 : 0.0;
 
     const headWorldPos = this.getHeadWorldPos();
-    headWorldPos.y += walkBob * this.visualScale;
+    if (!this.model3d) {
+      headWorldPos.y += walkBob * this.visualScale;
+    }
 
     const radioWorldPos = new THREE.Vector3();
-    this.radioLight.getWorldPosition(radioWorldPos);
+    if (this.model3d && this.radio3DGroup.visible) {
+      this.radio3DGroup.getWorldPosition(radioWorldPos);
+    } else {
+      this.radioLight.getWorldPosition(radioWorldPos);
+    }
 
     return {
       footstepTriggered,
@@ -691,6 +831,8 @@ export class CharacterRig {
   }
 
   public dispose(): void {
+    this.disposed = true;
+    this.model3d?.dispose();
     for (const g of this.geometries) g.dispose();
     for (const m of this.materials) m.dispose();
     for (const t of this.textures) t.dispose();

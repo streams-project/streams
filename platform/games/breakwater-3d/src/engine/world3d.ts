@@ -1,7 +1,5 @@
 import * as THREE from 'three';
 import {
-  DIORAMA_HEIGHT,
-  DIORAMA_WIDTH,
   DIORAMA_ZONES,
   sampleFloorPoint,
   uToWorldX,
@@ -11,6 +9,7 @@ import {
   type DioramaZoneSpec,
   type SurfaceKind,
 } from './dioramas.js';
+import { CHARACTER_PLANE_Z, LayerStage, STAGE_CAMERA_Z } from './layer_stage.js';
 import type { DynamicLight3D } from './rig.js';
 import { createRadialSpriteTexture } from './textures.js';
 
@@ -51,113 +50,7 @@ export interface Interactable3D {
 }
 
 const MAX_LIGHTS = 6;
-const CHAR_Z = 0.72;
-
-const DioramaVertexShader = /* glsl */ `
-  uniform sampler2D uDepth;
-  uniform float uDispScale;
-  varying vec2 vImgUv;
-  varying vec3 vWorldPos;
-
-  void main() {
-    // Core painting maps [-12..+12] x [-6.75..+6.75] cleanly to UV [0..1];
-    // outer 10% overscan border clamps smoothly so parallax never exposes edges.
-    vec2 imgUv = position.xy / vec2(${DIORAMA_WIDTH.toFixed(1)}, ${DIORAMA_HEIGHT.toFixed(1)}) + 0.5;
-    vec2 cUv = clamp(imgUv, 0.0, 1.0);
-    vImgUv = imgUv;
-
-    float edgeFade = smoothstep(0.0, 0.04, min(min(cUv.x, 1.0 - cUv.x), min(cUv.y, 1.0 - cUv.y)));
-    float d = texture2D(uDepth, cUv).r;
-    float disp = (d - 0.45) * uDispScale * edgeFade;
-    // Keep relief cleanly behind character boot corridor (CHAR_Z = 0.72)
-    disp = min(disp, 0.52);
-
-    vec3 displaced = position + vec3(0.0, 0.0, disp);
-    vec4 wp = modelMatrix * vec4(displaced, 1.0);
-    vWorldPos = wp.xyz;
-    gl_Position = projectionMatrix * viewMatrix * wp;
-  }
-`;
-
-const DioramaFragmentShader = /* glsl */ `
-  uniform sampler2D uAlbedo;
-  uniform sampler2D uNormal;
-  uniform float uTime;
-  uniform vec3 uAmbientColor;
-  uniform float uAmbientIntensity;
-  uniform vec3 uLightPos[${MAX_LIGHTS}];
-  uniform vec3 uLightColor[${MAX_LIGHTS}];
-  uniform float uLightRadius[${MAX_LIGHTS}];
-  uniform vec4 uWaterRect;
-  uniform vec3 uWaterTint;
-  uniform float uWaterShimmer;
-  uniform float uFlashback;
-  uniform float uPossession;
-
-  varying vec2 vImgUv;
-  varying vec3 vWorldPos;
-
-  void main() {
-    vec2 cUv = clamp(vImgUv, 0.0, 1.0);
-    float vTop = 1.0 - cUv.y;
-
-    // Silky horizontal water shimmer striations inside zone waterRect (u0, v0, u1, v1)
-    float wMask = 0.0;
-    vec2 sampleUv = cUv;
-    float shimmer = 0.0;
-    if (uWaterRect.z > uWaterRect.x && uWaterRect.w > uWaterRect.y) {
-      float mx = smoothstep(uWaterRect.x, uWaterRect.x + 0.06, cUv.x)
-               * smoothstep(uWaterRect.z, uWaterRect.z - 0.06, cUv.x);
-      float my = smoothstep(uWaterRect.y, uWaterRect.y + 0.06, vTop)
-               * smoothstep(uWaterRect.w, uWaterRect.w - 0.06, vTop);
-      wMask = mx * my;
-      if (wMask > 0.005) {
-        float waveA = sin(vTop * 165.0 + sin(cUv.x * 14.0 + uTime * 1.1) * 2.4 - uTime * 1.8);
-        float waveB = sin(vTop * 95.0 - sin(cUv.x * 9.0 - uTime * 0.85) * 1.8 + uTime * 1.2);
-        shimmer = smoothstep(0.45, 0.98, waveA * 0.55 + waveB * 0.45) * wMask;
-        sampleUv += vec2((waveA * 0.55 + waveB * 0.45) * 0.0007, waveB * 0.0004) * wMask;
-      }
-    }
-
-    vec3 albedo = texture2D(uAlbedo, clamp(sampleUv, 0.0, 1.0)).rgb;
-    vec3 n = normalize(texture2D(uNormal, cUv).xyz * 2.0 - 1.0);
-
-    // Base painterly lighting preserves original gouache values while adding real 3D normal relief
-    vec3 accumLight = mix(vec3(0.84), uAmbientColor * (0.95 + uAmbientIntensity * 0.35), 0.38);
-
-    for (int i = 0; i < ${MAX_LIGHTS}; i++) {
-      float rad = uLightRadius[i];
-      if (rad > 0.01) {
-        vec3 toL = uLightPos[i] - vWorldPos;
-        float dist = length(toL);
-        if (dist < rad) {
-          vec3 lDir = toL / max(0.001, dist);
-          float atten = pow(1.0 - dist / rad, 1.6);
-          float ndotl = max(0.18, dot(n, lDir));
-          accumLight += uLightColor[i] * atten * ndotl * 0.72;
-        }
-      }
-    }
-
-    vec3 col = albedo * accumLight;
-
-    // Subtle moonlight / anomaly horizontal shimmer over animated water
-    if (wMask > 0.005) {
-      col += uWaterTint * shimmer * uWaterShimmer * 0.14;
-    }
-
-    if (uFlashback > 0.01) {
-      vec3 warm = col * vec3(1.22, 1.04, 0.78) + vec3(0.05, 0.032, 0.01);
-      col = mix(col, warm, uFlashback * 0.72);
-    }
-    if (uPossession > 0.01) {
-      vec3 crim = col * vec3(1.38, 0.44, 0.42);
-      col = mix(col, crim, uPossession * 0.72);
-    }
-
-    gl_FragColor = vec4(col, 1.0);
-  }
-`;
+const CHAR_Z = CHARACTER_PLANE_Z;
 
 const VolumetricBeamShader = {
   vertexShader: /* glsl */ `
@@ -288,48 +181,6 @@ const ViaductHazeShader = {
   `,
 };
 
-const FeatheredFgShader = {
-  vertexShader: /* glsl */ `
-    varying vec2 vUv;
-    void main() {
-      vUv = uv;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }
-  `,
-  fragmentShader: /* glsl */ `
-    uniform sampler2D uMap;
-    uniform vec3 uTint;
-    uniform float uOpacity;
-    varying vec2 vUv;
-
-    void main() {
-      vec4 tex = texture2D(uMap, vUv);
-      float edgeMask = smoothstep(0.0, 0.28, vUv.x)
-                     * smoothstep(1.0, 0.68, vUv.x)
-                     * smoothstep(1.0, 0.58, vUv.y);
-      float alpha = tex.a * edgeMask * uOpacity;
-      if (alpha < 0.01) discard;
-      gl_FragColor = vec4(tex.rgb * uTint, alpha);
-    }
-  `,
-};
-
-interface ZoneTexBundle {
-  albedo: THREE.Texture;
-  depth: THREE.Texture;
-  normal: THREE.Texture;
-  fg: THREE.Texture | null;
-}
-
-function makeFlatTexture(r: number, g: number, b: number, a: number, srgb: boolean): THREE.DataTexture {
-  const tex = new THREE.DataTexture(new Uint8Array([r, g, b, a]), 1, 1, THREE.RGBAFormat);
-  tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  tex.wrapS = THREE.ClampToEdgeWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.needsUpdate = true;
-  return tex;
-}
-
 function normalizeZoneId(id: string): DioramaZoneId {
   if (id === 'bonfire_beach') return 'ferry_cove';
   if (id === 'viaduct_bunker') return 'relay_viaduct';
@@ -349,33 +200,28 @@ export function sampleWorldTerrain(x: number, zoneId: DioramaZoneId = 'ferry_cov
     surface: spec.surface,
     zone: spec.id,
     camTargetY: 0,
-    camDist: 17.8,
+    camDist: STAGE_CAMERA_Z,
     fogDensity: 0,
   };
 }
 
 /**
- * Depth-Displaced, Normal-Mapped Painted 3D Diorama Engine (`World3D`).
- * Renders all 5 gouache coastal zones with real-time normal-mapped point lighting,
- * GLSL water ripples, 3-stage Sea Caves rift, volumetric light shafts, and foreground silhouettes.
+ * Multi-Layer 2.5D Z-Plane & Painted Diorama World (`World3D`).
+ * Coordinates `LayerStage`, real PCFSoftShadowMap character shadow light,
+ * real-time dynamic point lights, and bespoke atmospheric 3D overlays across all 5 zones.
  */
 export class World3D {
   public readonly scene = new THREE.Scene();
-  public readonly walkableMeshes: THREE.Object3D[] = [];
+  public readonly walkableMeshes: THREE.Object3D[];
   public readonly interactables: Interactable3D[] = [];
 
-  private activeZoneId: DioramaZoneId = 'ferry_cove';
-  private zoneBundles = new Map<DioramaZoneId, ZoneTexBundle>();
-  private fallbackAlbedo = makeFlatTexture(18, 34, 42, 255, true);
-  private fallbackDepth = makeFlatTexture(115, 115, 115, 255, false);
-  private fallbackNormal = makeFlatTexture(128, 128, 255, 255, false);
-  private spriteTex: THREE.Texture;
+  private readonly layerStage: LayerStage;
+  private readonly shadowSun: THREE.DirectionalLight;
+  private readonly hemiLight: THREE.HemisphereLight;
+  private readonly spriteTex: THREE.Texture;
+  private readonly rayPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -CHAR_Z);
 
-  private dioramaMat: THREE.ShaderMaterial;
-  private dioramaMesh: THREE.Mesh;
-  private fgMesh: THREE.Mesh;
-  private fgMat: THREE.ShaderMaterial;
-  private rayPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -CHAR_Z);
+  private activeZoneId: DioramaZoneId = 'ferry_cove';
 
   // Bespoke Zone Atmospheric Overlays
   private ferryGroup = new THREE.Group();
@@ -429,68 +275,30 @@ export class World3D {
   constructor() {
     this.scene.background = new THREE.Color(0x09161d);
     this.spriteTex = createRadialSpriteTexture();
-    this.disposables.push(
-      this.spriteTex,
-      this.fallbackAlbedo,
-      this.fallbackDepth,
-      this.fallbackNormal,
-    );
+    this.disposables.push(this.spriteTex);
 
-    this.preloadAllZones();
+    // Real 3D Shadow-Casting Moon/Zone DirectionalLight (`2048x2048` PCFSoftShadowMap) + Hemisphere Fill
+    this.hemiLight = new THREE.HemisphereLight(0x88bdd6, 0x1d2e36, 1.15);
+    this.scene.add(this.hemiLight);
 
-    // Primary Depth-Displaced, Normal-Mapped Diorama Surface (10% overscan `26.4 × 14.85`)
-    const lightPosArr = Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector3());
-    const lightColArr = Array.from({ length: MAX_LIGHTS }, () => new THREE.Color());
-    const lightRadArr = new Array<number>(MAX_LIGHTS).fill(0);
+    this.shadowSun = new THREE.DirectionalLight(0xc8e8f8, 1.65);
+    this.shadowSun.position.set(4, 14, 8);
+    this.shadowSun.castShadow = true;
+    this.shadowSun.shadow.mapSize.set(2048, 2048);
+    this.shadowSun.shadow.camera.near = 1;
+    this.shadowSun.shadow.camera.far = 42;
+    this.shadowSun.shadow.camera.left = -14;
+    this.shadowSun.shadow.camera.right = 14;
+    this.shadowSun.shadow.camera.top = 9;
+    this.shadowSun.shadow.camera.bottom = -9;
+    this.shadowSun.shadow.bias = -0.0004;
+    this.scene.add(this.shadowSun);
+    this.scene.add(this.shadowSun.target);
 
-    this.dioramaMat = new THREE.ShaderMaterial({
-      uniforms: {
-        uAlbedo: { value: this.fallbackAlbedo },
-        uDepth: { value: this.fallbackDepth },
-        uNormal: { value: this.fallbackNormal },
-        uDispScale: { value: 2.8 },
-        uTime: { value: 0 },
-        uAmbientColor: { value: new THREE.Color(0x6b94ad) },
-        uAmbientIntensity: { value: 0.72 },
-        uLightPos: { value: lightPosArr },
-        uLightColor: { value: lightColArr },
-        uLightRadius: { value: lightRadArr },
-        uWaterRect: { value: new THREE.Vector4(0, 0, 0, 0) },
-        uWaterTint: { value: new THREE.Color(0xa6dce8) },
-        uWaterShimmer: { value: 0.7 },
-        uFlashback: { value: 0 },
-        uPossession: { value: 0 },
-      },
-      vertexShader: DioramaVertexShader,
-      fragmentShader: DioramaFragmentShader,
-    });
-    const dGeo = new THREE.PlaneGeometry(DIORAMA_WIDTH * 1.1, DIORAMA_HEIGHT * 1.1, 192, 108);
-    this.dioramaMesh = new THREE.Mesh(dGeo, this.dioramaMat);
-    this.dioramaMesh.name = 'diorama_stage';
-    this.scene.add(this.dioramaMesh);
-    this.walkableMeshes.push(this.dioramaMesh);
-    this.disposables.push(dGeo, this.dioramaMat);
+    this.layerStage = new LayerStage();
+    this.scene.add(this.layerStage.root);
+    this.walkableMeshes = this.layerStage.walkableMeshes;
 
-    // Foreground Edge-Feathered Parallax Silhouette Plane (`z = +2.35`, outer corner framing only)
-    this.fgMat = new THREE.ShaderMaterial({
-      uniforms: {
-        uMap: { value: this.fallbackAlbedo },
-        uTint: { value: new THREE.Color(0x0b161d) },
-        uOpacity: { value: 0.55 },
-      },
-      vertexShader: FeatheredFgShader.vertexShader,
-      fragmentShader: FeatheredFgShader.fragmentShader,
-      transparent: true,
-      depthWrite: false,
-    });
-    const fgGeo = new THREE.PlaneGeometry(11.5, 5.8);
-    this.fgMesh = new THREE.Mesh(fgGeo, this.fgMat);
-    this.fgMesh.position.set(-7.6, -4.1, 2.35);
-    this.fgMesh.renderOrder = 20;
-    this.scene.add(this.fgMesh);
-    this.disposables.push(fgGeo, this.fgMat);
-
-    // Build Atmospheric Zone Overlay Groups
     const fc = this.buildFerryCoveOverlays();
     this.lighthouseHalo = fc.lighthouseHalo;
     this.bonfireEmbers = fc.embers;
@@ -523,74 +331,6 @@ export class World3D {
     this.setRiftStage(1);
   }
 
-  private preloadAllZones(): void {
-    const loader = new THREE.TextureLoader();
-    const setupTex = (tex: THREE.Texture, srgb: boolean): THREE.Texture => {
-      tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-      tex.wrapS = THREE.ClampToEdgeWrapping;
-      tex.wrapT = THREE.ClampToEdgeWrapping;
-      tex.anisotropy = 4;
-      return tex;
-    };
-
-    (Object.keys(DIORAMA_ZONES) as DioramaZoneId[]).forEach((zId) => {
-      const spec = DIORAMA_ZONES[zId];
-      const bundle: ZoneTexBundle = {
-        albedo: this.fallbackAlbedo,
-        depth: this.fallbackDepth,
-        normal: this.fallbackNormal,
-        fg: null,
-      };
-      this.zoneBundles.set(zId, bundle);
-
-      loader.load(spec.bgPath, (t) => {
-        bundle.albedo = setupTex(t, true);
-        if (this.activeZoneId === zId) this.applyZoneTextures(zId);
-      });
-      loader.load(spec.depthPath, (t) => {
-        bundle.depth = setupTex(t, false);
-        if (this.activeZoneId === zId) this.applyZoneTextures(zId);
-      });
-      loader.load(spec.normalPath, (t) => {
-        bundle.normal = setupTex(t, false);
-        if (this.activeZoneId === zId) this.applyZoneTextures(zId);
-      });
-      if (spec.fgPath) {
-        loader.load(spec.fgPath, (t) => {
-          bundle.fg = setupTex(t, true);
-          if (this.activeZoneId === zId) this.applyZoneTextures(zId);
-        });
-      }
-    });
-  }
-
-  private applyZoneTextures(zId: DioramaZoneId): void {
-    const bundle = this.zoneBundles.get(zId);
-    const spec = DIORAMA_ZONES[zId];
-    if (!bundle) return;
-
-    this.dioramaMat.uniforms.uAlbedo.value = bundle.albedo;
-    this.dioramaMat.uniforms.uDepth.value = bundle.depth;
-    this.dioramaMat.uniforms.uNormal.value = bundle.normal;
-    this.dioramaMat.uniforms.uAmbientColor.value.set(spec.ambientColor);
-    this.dioramaMat.uniforms.uAmbientIntensity.value = spec.ambientIntensity;
-    this.dioramaMat.uniforms.uWaterRect.value.set(...spec.waterRect);
-
-    if (spec.fgPath && bundle.fg) {
-      this.fgMesh.visible = true;
-      this.fgMat.uniforms.uMap.value = bundle.fg;
-      if (spec.fgAnchor === 'bottom') {
-        this.fgMesh.scale.set(1.25, 0.92, 1);
-        this.fgMesh.position.set(5.4, -4.45, 2.35);
-      } else {
-        this.fgMesh.scale.set(0.92, 0.92, 1);
-        this.fgMesh.position.set(-7.9, -4.2, 2.35);
-      }
-    } else {
-      this.fgMesh.visible = false;
-    }
-  }
-
   private buildFerryCoveOverlays(): {
     lighthouseHalo: THREE.Sprite;
     embers: THREE.Points;
@@ -599,7 +339,6 @@ export class World3D {
   } {
     this.scene.add(this.ferryGroup);
 
-    // Lighthouse volumetric sweep beam anchored right at painted lighthouse lantern `(0.618, 0.320)`
     const lh = uvToWorld(0.618, 0.32);
     const lighthouseHalo = new THREE.Sprite(
       new THREE.SpriteMaterial({
@@ -639,7 +378,6 @@ export class World3D {
     this.lighthousePivot.add(beamMesh);
     this.disposables.push(beamGeo, beamMat);
 
-    // Left-shore bonfire embers & warm glow anchored at `(0.065, 0.695)`
     const bf = uvToWorld(0.065, 0.695);
     const bonfireGlow = new THREE.Sprite(
       new THREE.SpriteMaterial({
@@ -680,7 +418,6 @@ export class World3D {
     this.ferryGroup.add(embers);
     this.disposables.push(eGeo, eMat);
 
-    // Rock-skipping stone + expanding bay ripples at `(0.505, 0.690) -> (0.56, 0.56)`
     const skipStone = new THREE.Mesh(
       new THREE.SphereGeometry(0.08, 8, 6),
       new THREE.MeshBasicMaterial({ color: 0xb6c6cc }),
@@ -753,7 +490,6 @@ export class World3D {
   } {
     this.scene.add(this.cavesGroup);
 
-    // Anchor 3-stage rift directly over painted central cavern arch `(0.54, 0.47)`
     const rc = uvToWorld(0.54, 0.47);
     this.riftGroup.position.set(rc.x, rc.y, CHAR_Z - 0.12);
     this.cavesGroup.add(this.riftGroup);
@@ -870,7 +606,6 @@ export class World3D {
     this.scene.add(this.viaductGroup);
     const spec = DIORAMA_ZONES.relay_viaduct;
 
-    // Soft warm flickering halos directly on the 5 painted wrought-iron streetlamps
     spec.lights.forEach((l, idx) => {
       if (!l.id.startsWith('lamp_')) return;
       const w = uvToWorld(l.u, l.v);
@@ -892,7 +627,6 @@ export class World3D {
       this.lampHalos.push({ sprite: sp, phase: idx * 1.4 });
     });
 
-    // Subtle eerie chronal VHS refraction haze hovering over central arch `(0.46, 0.50)`
     const lc = uvToWorld(0.46, 0.48);
     const loopHazeMat = new THREE.ShaderMaterial({
       uniforms: { uTime: { value: 0 }, uLocked: { value: 0 } },
@@ -908,7 +642,6 @@ export class World3D {
     this.viaductGroup.add(loopHazeMesh);
     this.disposables.push(loopHazeMat);
 
-    // Radio tower blinking crimson aircraft beacon `(0.838, 0.055)` & doorway glow `(0.892, 0.518)`
     const tb = uvToWorld(0.838, 0.055);
     const beaconHalo = new THREE.Sprite(
       new THREE.SpriteMaterial({
@@ -945,7 +678,6 @@ export class World3D {
   private buildBunkerOverlays(): { tubeHalo: THREE.Sprite } {
     this.scene.add(this.bunkerGroup);
 
-    // Soft diagonal volumetric moonlit dust shafts from the 7 tall steel windows
     const shaftUs = [0.242, 0.338, 0.454, 0.545, 0.662, 0.756, 0.86];
     const shaftGeo = new THREE.CylinderGeometry(0.45, 1.15, 5.2, 12, 1, true);
     shaftGeo.translate(0, -2.6, 0);
@@ -972,7 +704,6 @@ export class World3D {
     }
     this.disposables.push(shaftGeo, shaftMat);
 
-    // Warm amber vacuum-tube & CRT glow directly on painted 1947 radio console `(0.790, 0.705)`
     const tv = uvToWorld(0.79, 0.705);
     const tubeHalo = new THREE.Sprite(
       new THREE.SpriteMaterial({
@@ -1011,17 +742,54 @@ export class World3D {
     }
   }
 
+  private syncZoneShadowLight(zoneId: DioramaZoneId): void {
+    if (zoneId === 'ferry_cove') {
+      this.shadowSun.position.set(4.5, 13, 9);
+      this.shadowSun.color.setHex(0xd4ebf7);
+      this.shadowSun.intensity = 1.6;
+    } else if (zoneId === 'pine_trail') {
+      this.shadowSun.position.set(1.5, 14, 8);
+      this.shadowSun.color.setHex(0x9fd0e3);
+      this.shadowSun.intensity = 1.45;
+    } else if (zoneId === 'sea_caves') {
+      this.shadowSun.position.set(5, 11, 7);
+      this.shadowSun.color.setHex(this.riftStage >= 3 ? 0x6bffc6 : 0x7ecae0);
+      this.shadowSun.intensity = 1.5;
+    } else if (zoneId === 'relay_viaduct') {
+      this.shadowSun.position.set(-2, 13, 8);
+      this.shadowSun.color.setHex(0xf6c484);
+      this.shadowSun.intensity = 1.55;
+    } else {
+      this.shadowSun.position.set(0, 10, 8.5);
+      this.shadowSun.color.setHex(0x9ccbe0);
+      this.shadowSun.intensity = 1.4;
+    }
+  }
+
   public setActiveZone(zoneId: DioramaZoneId | string): void {
     const norm = normalizeZoneId(zoneId);
     this.activeZoneId = norm;
-    this.applyZoneTextures(norm);
+    this.layerStage.setActiveZone(norm);
     this.rebuildInteractables();
+    this.syncZoneShadowLight(norm);
 
     this.ferryGroup.visible = norm === 'ferry_cove';
     this.pineGroup.visible = norm === 'pine_trail';
     this.cavesGroup.visible = norm === 'sea_caves';
     this.viaductGroup.visible = norm === 'relay_viaduct';
     this.bunkerGroup.visible = norm === 'bunker_interior';
+  }
+
+  public isMultiLayerZoneActive(): boolean {
+    return this.layerStage.isMultiLayerActive();
+  }
+
+  public getActiveLayerCount(): number {
+    return this.layerStage.getActiveLayerCount();
+  }
+
+  public getLayerStage(): LayerStage {
+    return this.layerStage;
   }
 
   public getActiveZoneId(): DioramaZoneId {
@@ -1052,7 +820,7 @@ export class World3D {
       surface: spec.surface,
       zone: spec.id,
       camTargetY: 0,
-      camDist: 17.8,
+      camDist: STAGE_CAMERA_Z,
       fogDensity: 0,
     };
   }
@@ -1091,6 +859,9 @@ export class World3D {
 
   public setRiftStage(stage: 0 | 1 | 2 | 3 | 4): void {
     this.riftStage = stage;
+    if (this.activeZoneId === 'sea_caves') {
+      this.syncZoneShadowLight('sea_caves');
+    }
   }
 
   public setBonfireLit(lit: boolean): void {
@@ -1134,7 +905,7 @@ export class World3D {
   public update(
     dt: number,
     elapsed: number,
-    _playerX: number,
+    playerX: number,
     radioOpen: boolean,
     radioFreqTenths: number,
     possession: number,
@@ -1145,23 +916,23 @@ export class World3D {
     this.flashbackMix = flashback;
 
     const spec = DIORAMA_ZONES[this.activeZoneId];
-    this.dioramaMat.uniforms.uTime.value = elapsed;
-    this.dioramaMat.uniforms.uFlashback.value = flashback;
-    this.dioramaMat.uniforms.uPossession.value = possession;
+    const py = this.getGroundY(playerX);
+    this.shadowSun.target.position.set(playerX, py, CHAR_Z);
+    this.shadowSun.target.updateMatrixWorld();
 
-    // Possession switches Bunker floor water puddle ripple on
+    let activeWaterRect = spec.waterRect;
+    let waterTint = 0xa6dce8;
+    let waterShimmer = 0.72;
     if (this.activeZoneId === 'bunker_interior' && spec.possessionWaterRect && possession > 0.05) {
-      this.dioramaMat.uniforms.uWaterRect.value.set(...spec.possessionWaterRect);
-      this.dioramaMat.uniforms.uWaterTint.value.setHex(0xe83b42);
-      this.dioramaMat.uniforms.uWaterShimmer.value = 1.2 * possession;
-    } else {
-      this.dioramaMat.uniforms.uWaterRect.value.set(...spec.waterRect);
-      const riftGreen = this.activeZoneId === 'sea_caves' && this.riftStage >= 3;
-      this.dioramaMat.uniforms.uWaterTint.value.setHex(riftGreen ? 0x29ffb2 : 0xa6dce8);
-      this.dioramaMat.uniforms.uWaterShimmer.value = riftGreen ? 1.35 : 0.72;
+      activeWaterRect = spec.possessionWaterRect;
+      waterTint = 0xe83b42;
+      waterShimmer = 1.2 * possession;
+    } else if (this.activeZoneId === 'sea_caves' && this.riftStage >= 3) {
+      waterTint = 0x29ffb2;
+      waterShimmer = 1.35;
     }
 
-    // Build up to 6 live dynamic lights for BOTH relief shader & character relighting
+    // Build up to 6 live dynamic lights for stage shaders & character relighting
     const collected: DynamicLight3D[] = [];
     for (let i = 0; i < spec.lights.length; i++) {
       const l = spec.lights[i];
@@ -1178,7 +949,6 @@ export class World3D {
       });
     }
 
-    // Dynamic Sea Caves Rift spill light (crimson Stage 2 -> neon-emerald Stage 3!)
     if (this.activeZoneId === 'sea_caves') {
       const rc = uvToWorld(0.54, 0.47);
       const st = this.riftStage;
@@ -1192,7 +962,6 @@ export class World3D {
       });
     }
 
-    // Pocket Radio hand glow illuminates Maren & nearby stone/wood relief
     if (this.radioGlowActive) {
       collected.unshift({
         position: this.radioGlowPos.clone(),
@@ -1203,21 +972,16 @@ export class World3D {
     }
 
     this.liveLights = collected.slice(0, MAX_LIGHTS);
-    const posArr = this.dioramaMat.uniforms.uLightPos.value as THREE.Vector3[];
-    const colArr = this.dioramaMat.uniforms.uLightColor.value as THREE.Color[];
-    const radArr = this.dioramaMat.uniforms.uLightRadius.value as number[];
-    for (let i = 0; i < MAX_LIGHTS; i++) {
-      const dl = this.liveLights[i];
-      if (dl) {
-        posArr[i].copy(dl.position);
-        colArr[i].copy(dl.color as THREE.Color).multiplyScalar(dl.intensity);
-        radArr[i] = dl.radius;
-      } else {
-        radArr[i] = 0;
-      }
-    }
+    this.layerStage.update(
+      elapsed,
+      this.liveLights,
+      activeWaterRect,
+      waterTint,
+      waterShimmer,
+      flashback,
+      possession,
+    );
 
-    // Zone-specific animations
     if (this.activeZoneId === 'ferry_cove') {
       const sweepAngle = Math.sin(elapsed * 0.55) * 0.28 - 0.12;
       this.lighthousePivot.rotation.z = sweepAngle;
@@ -1339,6 +1103,7 @@ export class World3D {
   }
 
   public dispose(): void {
+    this.layerStage.dispose();
     for (const d of this.disposables) d.dispose();
   }
 }

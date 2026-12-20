@@ -1,0 +1,35 @@
+{
+  "zone": "relay_viaduct",
+  "width": 1344,
+  "height": 756,
+  "layers": [
+    {
+      "id": "far",
+      "file": "00_far.webp",
+      "z": -18.0,
+      "alphaTest": 0.0,
+      "occluder": false
+    },
+    {
+      "id": "mid",
+      "file": "01_mid.webp",
+      "z": -7.5,
+      "alphaTest": 0.05,
+      "occluder": false
+    },
+    {
+      "id": "walk",
+      "file": "02_walk.webp",
+      "z": -0.8,
+      "alphaTest": 0.05,
+      "occluder": false
+    },
+    {
+      "id": "front_occluders",
+      "file": "03_front_occluders.webp",
+      "z": 0.85,
+      "alphaTest": 0.42,
+      "occluder": true
+    }
+  ]
+}

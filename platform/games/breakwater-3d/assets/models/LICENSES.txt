@@ -1,0 +1,3 @@
+3D Character Base Models: Quaternius (Animated Men / Animated Women packs)
+License: CC0-1.0 (Public Domain)
+Source: https://quaternius.com (mirrored via codepawl/quaternius-glb)
