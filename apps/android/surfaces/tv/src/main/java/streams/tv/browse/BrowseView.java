@@ -191,7 +191,12 @@ public class BrowseView extends RemoteHost implements Words.Bound {
         int wasRow = place.row();
         Place.Where wasWhere = place.where();
         if (place.press(word)) {
+            boolean alreadyShowingFirstRow = place.feed().hero == null
+                    && wasWhere == Place.Where.TOP
+                    && place.where() == Place.Where.ROW
+                    && place.row() == 0;
             boolean rowChanged = place.where() == Place.Where.ROW
+                    && !alreadyShowingFirstRow
                     && (wasWhere != Place.Where.ROW || wasRow != place.row());
             // Which way the rise goes is which way the focus went, which is what
             // `targetState > initialState` answers at `Browse.kt:273`. Arriving in a row from above
@@ -259,6 +264,7 @@ public class BrowseView extends RemoteHost implements Words.Bound {
         // `Browse.kt:289-295`: the words in the middle only when there is no hero and no row.
         empty.setVisibility(!inRow && feed.hero == null && feed.rows.isEmpty() ? VISIBLE : GONE);
 
+        boolean showFirstRowWithoutHero = !inRow && feed.hero == null && !feed.rows.isEmpty();
         if (inRow) {
             Feed.Row row = feed.row(place.row());
             if (rose) {
@@ -268,16 +274,21 @@ public class BrowseView extends RemoteHost implements Words.Bound {
                 held().show(row, place.columnOf(place.row()), true);
                 held().tell(story);
             }
+        } else if (showFirstRowWithoutHero) {
+            spare().setVisibility(GONE);
+            held().setVisibility(VISIBLE);
+            held().show(feed.row(0), place.columnOf(0), false);
+            held().tell(null);
         } else {
             open.setVisibility(GONE);
             rising.setVisibility(GONE);
         }
 
         // `Browse.kt:297-298`: the dim row below is the next one when the viewer is in a row, and
-        // the first one when they are above the rows. It shows where it was left, which is the
-        // second half of note 187's "a page keeps the line or card it opened".
-        int below = inRow ? place.row() + 1 : 0;
-        next.show(feed.row(below), !inRow, place.columnOf(below));
+        // the first one when they are above the rows (or the second one when a hero-less page
+        // already displays row 0 in the upper band).
+        int below = inRow ? place.row() + 1 : (showFirstRowWithoutHero ? 1 : 0);
+        next.show(feed.row(below), !inRow && !showFirstRowWithoutHero, place.columnOf(below));
 
         // What a person hears as the remote moves. A television draws its own focus, so without
         // this nothing announces where the remote has arrived (`tv/app/Spoken.kt:26-32`).

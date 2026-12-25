@@ -4,6 +4,7 @@ import android.content.Context;
 import android.graphics.Color;
 import android.view.View;
 import android.widget.TextView;
+import java.util.Arrays;
 import streams.shared.Ink;
 import streams.shared.Says;
 import streams.shared.Shade;
@@ -46,6 +47,7 @@ final class Cards {
 
         private final Art art;
         private View chips;
+        private String[] lastBadges;
 
         Poster(Context context, Art.Source pictures) {
             super(context);
@@ -64,16 +66,20 @@ final class Cards {
         void show(Feed.Card card) {
             art.show(card == null ? "" : card.tall, WIDE, HIGH);
             Says.onto(this, Says.says(card == null ? "" : card.name));
-            if (chips != null) {
-                removeView(chips);
-                chips = null;
-            }
-            if (card != null && card.badges.length > 0) {
-                chips = Parts.badges(getContext(), card.badges);
-                // `Rows.kt:64`: bottom left of the tile, inset 12. Compose aligns it to the bottom
-                // and pads; here the inset is a coordinate, and the y is the tile's height less the
-                // inset, measured after the row has laid itself out.
-                addView(chips, RefLayout.at(12, 0));
+            String[] nextBadges = card == null ? null : card.badges;
+            if (!Arrays.equals(nextBadges, lastBadges)) {
+                lastBadges = nextBadges == null ? null : Arrays.copyOf(nextBadges, nextBadges.length);
+                if (chips != null) {
+                    removeView(chips);
+                    chips = null;
+                }
+                if (nextBadges != null && nextBadges.length > 0) {
+                    chips = Parts.badges(getContext(), nextBadges);
+                    // `Rows.kt:64`: bottom left of the tile, inset 12. Compose aligns it to the bottom
+                    // and pads; here the inset is a coordinate, and the y is the tile's height less the
+                    // inset, measured after the row has laid itself out.
+                    addView(chips, RefLayout.at(12, 0));
+                }
             }
         }
 
@@ -135,6 +141,7 @@ final class Cards {
         private final TextView name;
         private final View edge;
         private View chips;
+        private String[] lastBadges;
         private String showing = "";
 
         Open(Context context, Art.Source pictures) {
@@ -185,13 +192,17 @@ final class Cards {
         void show(Feed.Card card, boolean fade, int slideMs) {
             String wanted = card == null ? "" : card.wide;
             name.setText(card == null ? "" : card.name);
-            if (chips != null) {
-                removeView(chips);
-                chips = null;
-            }
-            if (card != null && card.badges.length > 0) {
-                chips = Parts.badges(getContext(), card.badges);
-                addView(chips, RefLayout.at(INSET, 0));
+            String[] nextBadges = card == null ? null : card.badges;
+            if (!Arrays.equals(nextBadges, lastBadges)) {
+                lastBadges = nextBadges == null ? null : Arrays.copyOf(nextBadges, nextBadges.length);
+                if (chips != null) {
+                    removeView(chips);
+                    chips = null;
+                }
+                if (nextBadges != null && nextBadges.length > 0) {
+                    chips = Parts.badges(getContext(), nextBadges);
+                    addView(chips, RefLayout.at(INSET, 0));
+                }
             }
             if (wanted.equals(showing)) {
                 return;
@@ -204,11 +215,14 @@ final class Cards {
                 art.animate().cancel();
                 art.animate().alpha(1f).setDuration(slideMs).start();
                 fading.animate().cancel();
-                fading.animate().alpha(0f).setDuration(slideMs).start();
+                fading.animate().alpha(0f).setDuration(slideMs)
+                        .withEndAction(() -> fading.setImageDrawable(null)).start();
             } else {
                 art.animate().cancel();
                 art.setAlpha(1f);
+                fading.animate().cancel();
                 fading.setAlpha(0f);
+                fading.setImageDrawable(null);
                 art.show(wanted, WIDE, HIGH);
             }
             showing = wanted;

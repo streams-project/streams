@@ -41,7 +41,11 @@ class Media3Reel : Reel {
 
             override fun onVideoSizeChanged(size: VideoSize) = fill(view, size)
 
-            override fun onPlayerError(error: PlaybackException) = ended()
+            override fun onPlayerError(error: PlaybackException) {
+                engine.stop()
+                engine.clearMediaItems()
+                ended()
+            }
         })
         view.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fill(view, engine.videoSize) }
         engine.setMediaItem(MediaItem.fromUri(url))
@@ -71,6 +75,9 @@ class Media3Reel : Reel {
         val view = picture as TextureView
         val engine = view.tag as? ExoPlayer ?: return
         wanted.remove(engine)
+        engine.setVideoTextureView(null)
+        engine.stop()
+        engine.clearMediaItems()
         engine.release()
         view.tag = null
     }
@@ -81,7 +88,12 @@ class Media3Reel : Reel {
     }
 
     override fun releaseAll() {
-        wanted.keys.toList().forEach { it.release() }
+        wanted.keys.toList().forEach { engine ->
+            engine.setVideoTextureView(null)
+            engine.stop()
+            engine.clearMediaItems()
+            engine.release()
+        }
         wanted.clear()
     }
 }

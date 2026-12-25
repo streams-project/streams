@@ -6,6 +6,7 @@ import android.graphics.Color;
 import android.view.View;
 import android.view.animation.PathInterpolator;
 import android.widget.TextView;
+import java.util.Arrays;
 import streams.shared.Ink;
 import streams.shared.Says;
 import streams.shared.Type;
@@ -83,6 +84,7 @@ final class RowsView {
         private final Cards.Open card;
         private final TextView story;
         private View facts;
+        private String[] lastFacts;
 
         /** Where the row's posters are now, in tiles. The thing {@code animateFloatAsState} held. */
         private float moved;
@@ -162,18 +164,26 @@ final class RowsView {
 
         /** What is known about the open title, faded in as {@code Rows.kt:124} and {@code :142} do. */
         void tell(Feed.Story told) {
-            if (facts != null) {
-                removeView(facts);
-                facts = null;
-            }
             if (told == null) {
+                if (facts != null) {
+                    removeView(facts);
+                    facts = null;
+                }
+                lastFacts = null;
                 fade(0f);
                 story.setText("");
                 return;
             }
-            facts = Parts.facts(getContext(), told.facts);
-            facts.setAlpha(0f);
-            addView(facts, RefLayout.at(Round.PAGE_EDGE, 728));
+            if (!Arrays.equals(told.facts, lastFacts)) {
+                lastFacts = Arrays.copyOf(told.facts, told.facts.length);
+                if (facts != null) {
+                    removeView(facts);
+                    facts = null;
+                }
+                facts = Parts.facts(getContext(), told.facts);
+                facts.setAlpha(0f);
+                addView(facts, RefLayout.at(Round.PAGE_EDGE, 728));
+            }
             story.setText(told.overview);
             fade(1f);
         }

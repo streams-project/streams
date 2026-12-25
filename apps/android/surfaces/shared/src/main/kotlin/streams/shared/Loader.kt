@@ -29,14 +29,13 @@ import okio.Path.Companion.toOkioPath
  * serves tiles from (`server/crates/server-rules/src/answer.rs`). What one of those posters weighs
  * has not been measured here, so this budget is a round 64 MB and not an arithmetic result.
  */
-private const val DISK_BYTES = 64L * 1024 * 1024
+private const val DISK_BYTES = 48L * 1024 * 1024
 
 /**
- * What they may keep in memory: a quarter of the app's heap, which is the toolkit's own habit for a
- * screen that scrolls through artwork. The decoded weight of a 119 x 166.6 dp tile has not been
- * measured here either; the share is a budget, not a calculation.
+ * What they may keep in memory: capped at 15% of app heap so modest Android TV hardware keeps
+ * graphics/bitmap pressure low while retaining the active viewport and adjacent rows.
  */
-private const val MEMORY_SHARE = 0.25
+private const val MEMORY_SHARE = 0.15
 
 /**
  * Points every picture on the phone at one loader, once per process.

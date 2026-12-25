@@ -9,7 +9,7 @@ import streams.shared.OPENING_SECOND
 import streams.shared.OpeningArt
 import streams.shared.Stage
 import streams.shared.lockupAtRest
-import streams.shared.openingArt
+import streams.shared.openingArtAt
 import streams.shared.openingFirst
 import streams.shared.openingSecond
 import streams.shared.ref
@@ -117,7 +117,8 @@ class OpeningState {
     var roll by mutableStateOf(false)
     /** The landing's showreel can play. */
     var landingReady by mutableStateOf(false)
-    var soundsOver by mutableStateOf(false)
+    var chimeDone by mutableStateOf(false)
+    var swellDone by mutableStateOf(false)
 
     /** Ends the opening, however it ends: the screens show, take keys, and the showreel may play. */
     fun over() {
@@ -133,13 +134,20 @@ val LocalCovered = compositionLocalOf { false }
 /**
  * The opening, over whatever the first screen is: the landing for a visitor, profiles or home for a
  * member. It waits until that screen has what it needs, and on the landing for the showreel too.
+ *
+ * Opening audio cues mount lazily only when their moment arrives and tear down individually on end
+ * or error so cold start pays zero media reel allocation before frame 1.
  */
 @Composable
 fun OpeningLayer(shell: Shell, seen: Seen, state: OpeningState) {
-    if (!state.soundsOver) {
-        Film(shell, "${seen.server}/tv/opening-chime.m4a", false, state.notes, Modifier.size(0.dp)) {}
-        Film(shell, "${seen.server}/tv/opening-swell.m4a", false, state.swell, Modifier.size(0.dp)) {
-            state.soundsOver = true
+    if (state.notes && !state.chimeDone) {
+        Film(shell, "${seen.server}/tv/opening-chime.m4a", false, true, Modifier.size(0.dp)) {
+            state.chimeDone = true
+        }
+    }
+    if (state.swell && !state.swellDone) {
+        Film(shell, "${seen.server}/tv/opening-swell.m4a", false, true, Modifier.size(0.dp)) {
+            state.swellDone = true
         }
     }
     if (state.opened) return
@@ -171,8 +179,11 @@ fun BrandLockup(markHigh: Float, modifier: Modifier = Modifier) {
     }
 }
 
-/** The pictures are made once for the run of the app and shared by the opening and the lockup. */
-private fun artOf(resources: Resources): OpeningArt = openingArt(resources)
+/** The pictures are made once at the display's actual pixel scale so 720p TVs avoid 1080p over-baking. */
+private fun artOf(resources: Resources): OpeningArt {
+    val pxPerUnit = resources.displayMetrics.widthPixels / WIDE
+    return openingArtAt(resources, pxPerUnit)
+}
 
 /** The opening itself. `ready` turns true when the screen under it can show; the rest waits for it. */
 @Composable

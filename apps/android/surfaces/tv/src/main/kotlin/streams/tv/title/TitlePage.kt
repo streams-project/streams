@@ -73,7 +73,7 @@ private fun TitleDetail.path() = title.value.replace(':', '/')
  */
 @Composable
 fun TitleBackdrop(data: TitleDetail) {
-    Art(wide(data.images), Modifier.fillMaxSize().decoration())
+    Art(wide(data.images), Modifier.fillMaxSize().decoration(), 1920.ref, 1080.ref)
     Box(Modifier.fillMaxSize().background(fromStart(*Side)).decoration())
     Box(Modifier.fillMaxSize().background(Foot).decoration())
 }
@@ -240,14 +240,16 @@ private fun Summary(
     Box(Modifier.fillMaxSize().remote(here, @DontMemoize { press(it) })) {
         TitleBackdrop(data)
         val logo = data.images?.firstOrNull { it.role == ImageRole.LOGO }?.url
+        var logoFailed by remember(logo) { mutableStateOf(false) }
         Box(Modifier.offset(PAGE_EDGE.ref, 26.ref).size(900.ref, 200.ref), contentAlignment = Alignment.BottomStart) {
-            if (logo != null) {
+            if (logo != null && !logoFailed) {
                 AsyncImage(
                     logo,
                     data.name,
                     Modifier.sizeIn(maxWidth = 600.ref, maxHeight = 200.ref),
                     alignment = Alignment.BottomStart,
                     contentScale = ContentScale.Fit,
+                    onError = { logoFailed = true },
                 )
             } else {
                 Text(

@@ -45,21 +45,18 @@ private val Sizes = listOf(0.8f, 1f, 1.3f)
 
 private data class Look(val size: Int, val color: String, val background: String)
 
-/** The player port, on Media3. It reports facts, and the core picks every next step. */
+/**
+ * The player port, on Media3. It reports facts, and the core picks every next step.
+ *
+ * The underlying [ExoPlayer] is constructed lazily on [DriverCommandOpen] and fully released on
+ * [DriverCommandClose] so cold start pays zero decoder/Media3 initialization cost and exiting Watch
+ * immediately returns hardware video codecs and Graphics buffers to the OS.
+ */
 class Media3Player(context: Context) : Player {
+    private val app = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private val http = DefaultHttpDataSource.Factory()
-    private val engine = ExoPlayer.Builder(context)
-        .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(http))
-        .setAudioAttributes(
-            AudioAttributes.Builder()
-                .setUsage(C.USAGE_MEDIA)
-                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
-                .build(),
-            /* handleAudioFocus = */ true,
-        )
-        .setHandleAudioBecomingNoisy(true)
-        .build()
+    private var engine: ExoPlayer? = null
     private var report: (Long, DriverEvent) -> Unit = { _, _ -> }
     private var generation = 0L
     private var firstFrame = false
@@ -69,55 +66,89 @@ class Media3Player(context: Context) : Player {
 
     private val tick = object : Runnable {
         override fun run() {
-            if (released || !engine.isPlaying) return
-            val length = engine.duration.takeIf { it > 0 }
-            report(generation, DriverEventPosition(timeMs = engine.currentPosition, durationMs = length))
+            val active = engine ?: return
+            if (released || !active.isPlaying) return
+            val length = active.duration.takeIf { it > 0 }
+            report(generation, DriverEventPosition(timeMs = active.currentPosition, durationMs = length))
             main.postDelayed(this, 1000)
         }
     }
 
-    init {
-        engine.addListener(object : Media.Listener {
-            override fun onRenderedFirstFrame() {
-                if (firstFrame) return
-                firstFrame = true
-                report(generation, DriverEventFirstFrame)
-            }
+    private val listener = object : Media.Listener {
+        override fun onRenderedFirstFrame() {
+            if (firstFrame) return
+            firstFrame = true
+            report(generation, DriverEventFirstFrame)
+        }
 
-            override fun onIsPlayingChanged(isPlaying: Boolean) {
-                view?.keepScreenOn = isPlaying
-                main.removeCallbacks(tick)
-                if (isPlaying && !released) main.postDelayed(tick, 1000)
-            }
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            view?.keepScreenOn = isPlaying
+            main.removeCallbacks(tick)
+            if (isPlaying && !released && engine != null) main.postDelayed(tick, 1000)
+        }
 
-            override fun onTracksChanged(tracks: Tracks) {
-                report(generation, DriverEventTracks(audio = listed(tracks, C.TRACK_TYPE_AUDIO), text = listed(tracks, C.TRACK_TYPE_TEXT)))
-            }
+        override fun onTracksChanged(tracks: Tracks) {
+            report(generation, DriverEventTracks(audio = listed(tracks, C.TRACK_TYPE_AUDIO), text = listed(tracks, C.TRACK_TYPE_TEXT)))
+        }
 
-            // A paused picture reports no time, so a finished seek says where it landed.
-            override fun onPositionDiscontinuity(old: Media.PositionInfo, new: Media.PositionInfo, reason: Int) {
-                if (reason == Media.DISCONTINUITY_REASON_SEEK) {
-                    report(generation, DriverEventPosition(timeMs = engine.currentPosition, durationMs = engine.duration.takeIf { it > 0 }))
-                }
+        // A paused picture reports no time, so a finished seek says where it landed.
+        override fun onPositionDiscontinuity(old: Media.PositionInfo, new: Media.PositionInfo, reason: Int) {
+            if (reason == Media.DISCONTINUITY_REASON_SEEK) {
+                val active = engine ?: return
+                report(generation, DriverEventPosition(timeMs = active.currentPosition, durationMs = active.duration.takeIf { it > 0 }))
             }
+        }
 
-            override fun onPlaybackStateChanged(state: Int) {
-                when (state) {
-                    Media.STATE_BUFFERING -> report(generation, DriverEventStalled)
-                    Media.STATE_ENDED -> report(generation, DriverEventEnded)
-                    else -> Unit
-                }
+        override fun onPlaybackStateChanged(state: Int) {
+            when (state) {
+                Media.STATE_BUFFERING -> report(generation, DriverEventStalled)
+                Media.STATE_ENDED -> report(generation, DriverEventEnded)
+                else -> Unit
             }
+        }
 
-            override fun onPlayerError(error: PlaybackException) {
-                val kind = when (error.errorCode) {
-                    PlaybackException.ERROR_CODE_DECODING_FAILED -> ErrorClass.DECODE
-                    PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED -> ErrorClass.MANIFEST
-                    else -> ErrorClass.NETWORK
-                }
-                report(generation, DriverEventError(`class` = kind))
+        override fun onPlayerError(error: PlaybackException) {
+            val kind = when (error.errorCode) {
+                PlaybackException.ERROR_CODE_DECODING_FAILED -> ErrorClass.DECODE
+                PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED -> ErrorClass.MANIFEST
+                else -> ErrorClass.NETWORK
             }
-        })
+            report(generation, DriverEventError(`class` = kind))
+        }
+    }
+
+    private fun ensureEngine(): ExoPlayer {
+        engine?.let { return it }
+        val built = ExoPlayer.Builder(app)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(app).setDataSourceFactory(http))
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                    .build(),
+                /* handleAudioFocus = */ true,
+            )
+            .setHandleAudioBecomingNoisy(true)
+            .build()
+        built.addListener(listener)
+        engine = built
+        view?.let { pv ->
+            pv.player = built
+            dress(pv)
+        }
+        return built
+    }
+
+    private fun teardownEngine() {
+        main.removeCallbacks(tick)
+        view?.keepScreenOn = false
+        view?.player = null
+        val active = engine ?: return
+        engine = null
+        active.removeListener(listener)
+        active.stop()
+        active.clearMediaItems()
+        active.release()
     }
 
     override fun listen(report: (Long, DriverEvent) -> Unit) {
@@ -128,7 +159,7 @@ class Media3Player(context: Context) : Player {
         PlayerView(context as Context).apply {
             player = engine
             useController = false
-            keepScreenOn = engine.isPlaying
+            keepScreenOn = engine?.isPlaying == true
             view = this
             dress(this)
         }
@@ -156,7 +187,7 @@ class Media3Player(context: Context) : Player {
         )
     }
 
-    override fun now(): Long = engine.currentPosition
+    override fun now(): Long = engine?.currentPosition ?: 0L
 
     override fun lift(share: Float) {
         val words = view?.subtitleView ?: return
@@ -168,18 +199,14 @@ class Media3Player(context: Context) : Player {
             if (released) return@post
             when (given) {
                 is DriverCommandOpen -> open(given)
-                DriverCommandPlay -> engine.play()
-                DriverCommandPause -> engine.pause()
-                is DriverCommandSeek -> engine.seekTo(given.toMs)
-                is DriverCommandVolume -> engine.volume = given.percent / 100f
-                is DriverCommandRate -> engine.setPlaybackSpeed(given.percent / 100f)
+                DriverCommandPlay -> engine?.play()
+                DriverCommandPause -> engine?.pause()
+                is DriverCommandSeek -> engine?.seekTo(given.toMs)
+                is DriverCommandVolume -> engine?.volume = given.percent / 100f
+                is DriverCommandRate -> engine?.setPlaybackSpeed(given.percent / 100f)
                 is DriverCommandSelectAudio -> choose(C.TRACK_TYPE_AUDIO, given.track)
                 is DriverCommandSelectText -> choose(C.TRACK_TYPE_TEXT, given.track)
-                DriverCommandClose -> {
-                    main.removeCallbacks(tick)
-                    view?.keepScreenOn = false
-                    engine.stop()
-                }
+                DriverCommandClose -> teardownEngine()
                 else -> Unit
             }
         }
@@ -189,11 +216,8 @@ class Media3Player(context: Context) : Player {
         main.post {
             if (released) return@post
             released = true
-            main.removeCallbacks(tick)
-            view?.keepScreenOn = false
-            view?.player = null
+            teardownEngine()
             view = null
-            engine.release()
         }
     }
 
@@ -208,22 +232,24 @@ class Media3Player(context: Context) : Player {
         }
 
     private fun choose(type: Int, id: String?) {
-        val change = engine.trackSelectionParameters.buildUpon().clearOverridesOfType(type)
+        val active = engine ?: return
+        val change = active.trackSelectionParameters.buildUpon().clearOverridesOfType(type)
         change.setTrackTypeDisabled(type, id == null)
         if (id != null) {
             val (group, index) = id.split(':').map(String::toInt)
-            val found = engine.currentTracks.groups.getOrNull(group) ?: return
+            val found = active.currentTracks.groups.getOrNull(group) ?: return
             change.setOverrideForType(TrackSelectionOverride(found.mediaTrackGroup, index))
         }
-        engine.trackSelectionParameters = change.build()
+        active.trackSelectionParameters = change.build()
     }
 
     private fun open(given: DriverCommandOpen) {
         generation = given.generation
         firstFrame = false
+        val active = ensureEngine()
         http.setDefaultRequestProperties(given.headers)
-        engine.setMediaItem(MediaItem.fromUri(given.url), given.startAtMs)
-        engine.prepare()
-        engine.play()
+        active.setMediaItem(MediaItem.fromUri(given.url), given.startAtMs)
+        active.prepare()
+        active.play()
     }
 }

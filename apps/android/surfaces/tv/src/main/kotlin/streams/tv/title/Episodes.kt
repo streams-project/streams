@@ -69,7 +69,7 @@ private fun EpisodeCard(words: Map<String, String>, episode: Episode, label: Str
     Box(modifier.fillMaxWidth().height(256.ref).saysItsWords(on)) {
         Box(Modifier.offset(CARD_X.ref, 0.ref).size(456.ref, 256.ref).clip(shape).background(Raised)) {
             // The still is the episode that is named and described beside it.
-            Art(wide(episode.images), Modifier.fillMaxSize().decoration())
+            Art(wide(episode.images), Modifier.fillMaxSize().decoration(), 456.ref, 256.ref)
             Box(Modifier.fillMaxSize().background(CardFoot).decoration())
             Text(
                 label,

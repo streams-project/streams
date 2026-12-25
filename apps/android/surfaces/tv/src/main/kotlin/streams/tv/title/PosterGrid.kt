@@ -60,7 +60,7 @@ fun PosterGrid(tiles: List<Tile>, focus: Int, left: Int, top: Int) {
                         .background(Raised)
                         .says(tile.name, index == focus),
                 ) {
-                    Art(tall(tile.images), Modifier.fillMaxSize())
+                    Art(tall(tile.images), Modifier.fillMaxSize(), WIDE.ref, HIGH.ref)
                     TileBadges(tile, Modifier.align(Alignment.BottomStart).padding(12.ref))
                     if (index == focus) Box(Modifier.fillMaxSize().border(4.ref, Color.White, shape))
                 }

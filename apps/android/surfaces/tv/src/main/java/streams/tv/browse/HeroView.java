@@ -1,12 +1,14 @@
 package streams.tv.browse;
 
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import java.util.Arrays;
 import streams.shared.Ink;
 import streams.shared.R;
 import streams.shared.Says;
@@ -49,6 +51,7 @@ final class HeroView extends RefLayout implements Words.Bound {
     /** And they are this wide. The same line. */
     static final int COLUMN = 760;
 
+    private final Art.Source pictures;
     private final Art art;
     private final View side;
     private final View shade;
@@ -60,9 +63,14 @@ final class HeroView extends RefLayout implements Words.Bound {
     private final Parts.Pill play;
     private final Parts.Pill more;
     private View facts;
+    private String[] lastFacts;
+    private String logoUrl = "";
+    private boolean logoLoaded;
+    private Art.Stop logoReading;
 
     HeroView(Context context, Art.Source pictures) {
         super(context);
+        this.pictures = pictures;
         setClipChildren(true);
         setClipToOutline(true);
         // `HeroCard.kt:56-57`: the plate, and a white border at a quarter strength on the panel's
@@ -142,29 +150,87 @@ final class HeroView extends RefLayout implements Words.Bound {
      */
     void show(Feed.Card lead, Feed.Story told, int button) {
         art.show(lead == null ? "" : lead.wide, Ref.W - 2 * Round.PAGE_EDGE, HIGH);
-        String picture = told == null ? "" : told.logo;
-        // `HeroCard.kt:68-79`: the logo is the title's name drawn as a picture, so it says the name
-        // and the written name is not drawn as well. Without one, the name is text.
-        boolean hasLogo = !picture.isEmpty();
-        logo.setVisibility(hasLogo ? VISIBLE : GONE);
-        name.setVisibility(hasLogo ? GONE : VISIBLE);
-        name.setText(lead == null ? "" : lead.name);
-        if (hasLogo) {
-            Says.onto(logo, Says.says(lead == null ? "" : lead.name));
+        final String titleName = lead == null ? "" : lead.name;
+        final String picture = told == null ? "" : told.logo;
+        name.setText(titleName);
+        if (!picture.isEmpty()) {
+            Says.onto(logo, Says.says(titleName));
         }
-        if (facts != null) {
-            column.removeView(facts);
-            facts = null;
+        // Keep the written title visible while a logo is absent, loading, or failed (404/offline),
+        // and swap to the logo only once its bitmap actually arrives.
+        if (!picture.equals(logoUrl)) {
+            abandonLogo();
+            logoUrl = picture;
+            logoLoaded = false;
+            logo.setImageBitmap(null);
+            logo.setVisibility(GONE);
+            name.setVisibility(VISIBLE);
+            if (!picture.isEmpty() && pictures != null) {
+                final String asked = picture;
+                logoReading = pictures.fetch(
+                        picture,
+                        Ref.px(getContext(), 600),
+                        Ref.px(getContext(), 200),
+                        new Art.Done() {
+                            @Override
+                            public void painted(Bitmap bitmap) {
+                                if (!asked.equals(logoUrl)) {
+                                    return;
+                                }
+                                if (bitmap != null) {
+                                    logoLoaded = true;
+                                    logo.setImageBitmap(bitmap);
+                                    logo.setVisibility(VISIBLE);
+                                    name.setVisibility(GONE);
+                                } else {
+                                    logoLoaded = false;
+                                    logo.setVisibility(GONE);
+                                    name.setVisibility(VISIBLE);
+                                }
+                            }
+                        });
+            }
+        } else if (logoLoaded) {
+            logo.setVisibility(VISIBLE);
+            name.setVisibility(GONE);
+        } else {
+            logo.setVisibility(GONE);
+            name.setVisibility(VISIBLE);
         }
-        if (told != null && told.facts.length > 0) {
-            facts = Parts.facts(getContext(), told.facts);
-            // `HeroCard.kt:80-81`: 16 above the facts, and `:82` another 16 below them, which is
-            // the gap already on the story.
-            column.addView(facts, 2, gap(getContext(), 16));
+
+        String[] nextFacts = told == null ? null : told.facts;
+        if (!Arrays.equals(nextFacts, lastFacts)) {
+            lastFacts = nextFacts == null ? null : Arrays.copyOf(nextFacts, nextFacts.length);
+            if (facts != null) {
+                column.removeView(facts);
+                facts = null;
+            }
+            if (nextFacts != null && nextFacts.length > 0) {
+                facts = Parts.facts(getContext(), nextFacts);
+                // `HeroCard.kt:80-81`: 16 above the facts, and `:82` another 16 below them, which is
+                // the gap already on the story.
+                column.addView(facts, 2, gap(getContext(), 16));
+            }
         }
         story.setText(told == null ? "" : told.overview);
         play.lit(button == 0);
         more.lit(button == 1);
+    }
+
+    private void abandonLogo() {
+        if (logoReading != null) {
+            logoReading.stop();
+            logoReading = null;
+        }
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        abandonLogo();
+        logoLoaded = false;
+        logoUrl = "";
+        logo.setImageBitmap(null);
+        super.onDetachedFromWindow();
     }
 
     /** The two buttons' words, read again when the language changes. */

@@ -69,6 +69,8 @@ public final class Art extends ImageView {
 
     private final Source source;
     private String url = "";
+    private int lastRefWide;
+    private int lastRefHigh;
     private Stop reading;
 
     /**
@@ -97,13 +99,18 @@ public final class Art extends ImageView {
             return;
         }
         this.url = wanted;
+        this.lastRefWide = refWide;
+        this.lastRefHigh = refHigh;
         abandon();
         setImageBitmap(null);
         if (wanted.isEmpty() || source == null) {
             return;
         }
-        final String asked = wanted;
-        reading = source.fetch(wanted, Ref.px(getContext(), refWide), Ref.px(getContext(), refHigh),
+        startFetch(wanted, refWide, refHigh);
+    }
+
+    private void startFetch(final String asked, int refWide, int refHigh) {
+        reading = source.fetch(asked, Ref.px(getContext(), refWide), Ref.px(getContext(), refHigh),
                 new Done() {
                     @Override
                     public void painted(Bitmap picture) {
@@ -126,8 +133,17 @@ public final class Art extends ImageView {
     }
 
     @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        if (!url.isEmpty() && getDrawable() == null && reading == null && source != null) {
+            startFetch(url, lastRefWide, lastRefHigh);
+        }
+    }
+
+    @Override
     protected void onDetachedFromWindow() {
         abandon();
+        setImageBitmap(null);
         super.onDetachedFromWindow();
     }
 }
