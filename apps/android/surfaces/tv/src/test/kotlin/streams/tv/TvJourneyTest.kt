@@ -1,7 +1,11 @@
 package streams.tv
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.view.KeyEvent
+import android.view.View
 import androidx.activity.ComponentActivity
+import java.io.FileOutputStream
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -343,5 +347,49 @@ class TvJourneyTest {
         ok()
         assertEquals(listOf(ActionStop), failedShell.acted)
         assertEquals(listOf("back"), failedShell.went)
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w960dp-h540dp-xhdpi")
+    fun `tv 1080p watch controls and settings render cleanly for visual inspection`() {
+        val dir = File(repoRoot(), ".notes/streams-client-readiness/screenshots").apply { mkdirs() }
+        val seen = Seen(
+            words = book,
+            language = "en",
+            server = "http://box",
+            active = "p1",
+            play = PlayView(state = PlayState.PAUSED, title = TitleKey("movie:12")),
+            detail = TitleDetail(name = "Signal at Breakwater", title = TitleKey("movie:12")),
+            positionMs = 1_240_000,
+            lengthMs = 5_400_000,
+            audio = listOf(Track(id = "a1", label = "English", lang = "en", selected = true)),
+            text = listOf(Track(id = "t1", label = "English", lang = "en", selected = true)),
+        )
+        val showSettings = mutableStateOf(false)
+        compose.setContent {
+            streams.shared.Brand {
+                if (showSettings.value) Settings(Watching(seen), seen) else Watch(Watching(seen), seen)
+            }
+        }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            val view: View = compose.activity.window.decorView.rootView
+            val bmp = Bitmap.createBitmap(view.width.coerceAtLeast(1), view.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(bmp))
+            FileOutputStream(File(dir, "tv-watch-1920x1080.png")).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            bmp.recycle()
+        }
+        compose.runOnIdle { showSettings.value = true }
+        compose.waitForIdle()
+        down()
+        down()
+        right()
+        compose.runOnIdle {
+            val view: View = compose.activity.window.decorView.rootView
+            val bmp = Bitmap.createBitmap(view.width.coerceAtLeast(1), view.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(bmp))
+            FileOutputStream(File(dir, "tv-settings-1920x1080.png")).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            bmp.recycle()
+        }
     }
 }

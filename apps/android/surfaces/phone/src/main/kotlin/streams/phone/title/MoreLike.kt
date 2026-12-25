@@ -32,12 +32,14 @@ import streams.shared.titleAddress
 @Composable
 fun MoreLike(shell: Shell, seen: Seen, data: TitleDetail) {
     val tiles = data.moreLikeThis.orEmpty()
-    val chunked = tiles.chunked(3)
+    val cols = searchColumns()
+    val edge = pageEdge().dp
+    val chunked = tiles.chunked(cols)
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 12.dp),
+            .padding(horizontal = edge, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         chunked.forEach { rowTiles ->
@@ -61,7 +63,7 @@ fun MoreLike(shell: Shell, seen: Seen, data: TitleDetail) {
                         Art(tall(tile.images), Modifier.fillMaxSize())
                     }
                 }
-                repeat(3 - rowTiles.size) {
+                repeat(cols - rowTiles.size) {
                     Spacer(modifier = Modifier.weight(1f))
                 }
             }

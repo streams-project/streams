@@ -1,11 +1,13 @@
 package streams.phone
 
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,7 +18,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -125,12 +129,16 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false) {
     var synopsisExpanded by remember { mutableStateOf(false) }
     var castExpanded by remember { mutableStateOf(false) }
 
+    val expanded = widthClass() == WidthClass.EXPANDED
+    val edge = pageEdge().dp
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Back),
+            .background(Back)
+            .statusBarsPadding(),
     ) {
-        // Pinned 52 dp top bar with back arrow and cast/close buttons
+        // Pinned 52 dp top bar with back arrow and close button
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -157,20 +165,6 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false) {
             Box(
                 modifier = Modifier
                     .size(48.dp)
-                    .clickable { /* cast action */ }
-                    .says(words["say.cast"].orEmpty()),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.icon_cast),
-                    contentDescription = null,
-                    modifier = Modifier.size(24.dp),
-                    tint = Color.White,
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
                     .clickable(onClick = { shell.back() })
                     // Two lines on a canvas: nothing here for a reader to gather.
                     .says(words["say.close"].orEmpty()),
@@ -184,28 +178,35 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false) {
             }
         }
 
-        // Scrollable content
-        Column(
+        // Scrollable content (centered max width on tablets)
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
                 .verticalScroll(rememberScrollState()),
+            contentAlignment = Alignment.TopCenter,
         ) {
-            // Top: 16:9 backdrop art
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
-                    .background(Plate),
-            ) {
-                Art(wide(data.images), Modifier.fillMaxSize())
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = if (expanded) 1120.dp else 720.dp),
+        ) {
+            val backdrop: @Composable () -> Unit = {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 9f)
+                        .clip(RoundedCornerShape(if (expanded) Corner.CARD.dp else 0.dp))
+                        .background(Plate),
+                ) {
+                    Art(wide(data.images), Modifier.fillMaxSize())
+                }
             }
-
-            // Body content with 10 dp margins
+            val detailsBody: @Composable () -> Unit = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                    .padding(horizontal = if (expanded) 0.dp else edge, vertical = 10.dp),
             ) {
                 // Title / logo
                 val logoUrl = data.images?.firstOrNull { it.role == ImageRole.LOGO }?.url
@@ -574,11 +575,18 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false) {
                         }
                     }
 
-                    // Share
+                    // Share via Android system share sheet
                     Column(
                         modifier = Modifier
                             .width(96.dp)
-                            .clickable { /* share */ }
+                            .clickable {
+                                val send = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_SUBJECT, data.name)
+                                    putExtra(Intent.EXTRA_TEXT, data.name)
+                                }
+                                runCatching { context.startActivity(Intent.createChooser(send, data.name)) }
+                            }
                             .saysItsWords()
                             .padding(vertical = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -599,6 +607,23 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false) {
                     }
                 }
             }
+            }
+
+            if (expanded) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = edge, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(28.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Box(Modifier.weight(0.48f)) { backdrop() }
+                    Box(Modifier.weight(0.52f)) { detailsBody() }
+                }
+            } else {
+                backdrop()
+                detailsBody()
+            }
 
             // Divider
             Box(
@@ -614,7 +639,7 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
-                    .padding(horizontal = 10.dp),
+                    .padding(horizontal = edge),
                 horizontalArrangement = Arrangement.Start,
             ) {
                 if (isSeries) {
@@ -622,6 +647,7 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false) {
                     Box(
                         modifier = Modifier
                             .height(48.dp)
+                            .width(IntrinsicSize.Max)
                             .clickable { selectedTab = TitleTab.EPISODES }
                             .saysItsWords()
                             .padding(horizontal = 12.dp),
@@ -649,6 +675,7 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false) {
                 Box(
                     modifier = Modifier
                         .height(48.dp)
+                        .width(IntrinsicSize.Max)
                         .clickable { selectedTab = TitleTab.MORE_LIKE_THIS }
                         .saysItsWords()
                         .padding(horizontal = 12.dp),
@@ -681,6 +708,7 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false) {
 
             // Bottom space for floating bottom bar
             Spacer(modifier = Modifier.height(96.dp))
+        }
         }
     }
 }

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -96,7 +97,9 @@ fun SignIn(shell: Shell, seen: Seen) {
             .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 32.dp, vertical = 48.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        Column(Modifier.fillMaxWidth().widthIn(max = 480.dp)) {
         Text(seen.words["door.sign_in"].orEmpty(), fontSize = 32.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(24.dp))
         OutlinedTextField(
@@ -128,6 +131,7 @@ fun SignIn(shell: Shell, seen: Seen) {
         seen.notice?.let {
             Spacer(Modifier.height(16.dp))
             Text(it, color = Join)
+        }
         }
     }
 }

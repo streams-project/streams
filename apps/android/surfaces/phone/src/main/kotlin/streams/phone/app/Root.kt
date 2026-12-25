@@ -45,6 +45,7 @@ import streams.shared.Plate
 import streams.shared.R
 import streams.shared.installLoader
 import streams.shared.Speaking
+import streams.phone.mine.MineScreen
 import streams.phone.notifications.NotificationsScreen
 import streams.phone.profiles.Gate
 import streams.phone.search.SearchScreen
@@ -103,6 +104,8 @@ fun Root(shell: Shell, tv: Boolean) {
                     NotificationsScreen(shell, seen)
                 target == Target.SCREEN && seen.route?.screen?.value == "search" ->
                     SearchScreen(shell, seen, search)
+                target == Target.SCREEN && seen.route?.screen?.value == "mine" ->
+                    MineScreen(shell, seen, openDownloads)
                 target == Target.HOME || target == Target.KIDS_HOME || target == Target.SCREEN ->
                     Home(shell, seen, openDownloads)
                 else -> Text(seen.words["error.not_found"].orEmpty(), Modifier.align(Alignment.Center))

@@ -77,6 +77,8 @@ import streams.phone.TOP_BAR
 import streams.phone.TileGap
 import streams.phone.TileHigh
 import streams.phone.TileWide
+import streams.phone.pageEdge
+import streams.phone.searchColumns
 import streams.ports.Seen
 import streams.ports.Shell
 import streams.shared.Accent
@@ -96,7 +98,6 @@ import streams.shared.titleAddress
 
 internal const val SUGGEST_DEBOUNCE_MS = 200L
 private const val OFFERED = 12
-private const val GRID_COLUMNS = 3
 private const val TILE_ASPECT = 119f / 166.6f
 
 /** Search state kept across title visits so Back returns to the query and results as left. */
@@ -335,11 +336,12 @@ fun SearchScreen(
             )
         }
 
+        val edge = pageEdge().dp
         val fieldShape = RoundedCornerShape(Corner.FIELD.dp)
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = RowStart)
+                .padding(horizontal = edge)
                 .height(48.dp)
                 .clip(fieldShape)
                 .background(Raised)
@@ -431,7 +433,7 @@ fun SearchScreen(
                 Modifier
                     .fillMaxWidth()
                     .padding(top = 12.dp),
-                contentPadding = PaddingValues(horizontal = RowStart),
+                contentPadding = PaddingValues(horizontal = edge),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(state.suggestions, key = { it }) { item ->
@@ -467,7 +469,7 @@ fun SearchScreen(
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = RowStart, end = RowStart, top = 16.dp, bottom = 8.dp),
+                modifier = Modifier.padding(start = edge, end = edge, top = 16.dp, bottom = 8.dp),
             )
         } else {
             Spacer(Modifier.height(8.dp))
@@ -502,10 +504,11 @@ fun SearchScreen(
                 }
             }
             else -> {
+                val columns = searchColumns()
                 LazyVerticalGrid(
-                    columns = GridCells.Fixed(GRID_COLUMNS),
+                    columns = GridCells.Fixed(columns),
                     state = gridState,
-                    contentPadding = PaddingValues(horizontal = RowStart, vertical = 8.dp),
+                    contentPadding = PaddingValues(horizontal = edge, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(TileGap),
                     verticalArrangement = Arrangement.spacedBy(TileGap),
                     modifier = Modifier.fillMaxSize(),

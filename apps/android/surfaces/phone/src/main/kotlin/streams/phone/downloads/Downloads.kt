@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import streams.phone.pageEdge
 import streams.ports.SavedDownload
 import streams.ports.Seen
 import streams.ports.Shell
@@ -169,9 +171,11 @@ fun DownloadsScreen(shell: Shell, seen: Seen, onBack: () -> Unit) {
                 }
             }
             else -> {
+                val edge = pageEdge().dp
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    modifier = Modifier.fillMaxSize().widthIn(max = 760.dp),
+                    contentPadding = PaddingValues(horizontal = edge, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(items, key = { "${it.title.value}:${it.episode?.season}:${it.episode?.episode}" }) { item ->
@@ -251,6 +255,7 @@ fun DownloadsScreen(shell: Shell, seen: Seen, onBack: () -> Unit) {
                             }
                         }
                     }
+                }
                 }
             }
         }

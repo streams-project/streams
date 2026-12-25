@@ -28,3 +28,11 @@ fun pageEdge(): Int = when (widthClass()) {
     WidthClass.MEDIUM -> 24
     WidthClass.EXPANDED -> 40
 }
+
+/** Responsive poster grid columns for search and catalog grids. */
+@Composable
+fun searchColumns(): Int = when (widthClass()) {
+    WidthClass.COMPACT -> 3
+    WidthClass.MEDIUM -> 4
+    WidthClass.EXPANDED -> 6
+}

@@ -275,7 +275,7 @@ fun Home(shell: Shell, seen: Seen, openDownloads: (() -> Unit)? = null) {
             }
         }
         BottomBar(
-            bar(shell, seen, onHome, openDownloads),
+            phoneBottomBar(shell, seen, activeScreen = if (onHome) "home" else here, openDownloads = openDownloads),
             Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 9.dp),
         )
 
@@ -378,10 +378,15 @@ private fun chips(
 }
 
 /** The bar: Home, Clips when the server offers it, Search, Downloads when available, and the personal tab. */
-private fun bar(shell: Shell, seen: Seen, onHome: Boolean, openDownloads: (() -> Unit)?): List<BarItem> = buildList {
-    add(BarItem(R.drawable.icon_home, seen.nav.firstOrNull { it.screen.value == "home" }?.label.orEmpty(), onHome) { shell.go(Address.HOME) })
-    seen.nav.firstOrNull { it.screen.value == "clips" }?.let { add(BarItem(R.drawable.icon_clips, it.label, false) { shell.go(Address.CLIPS) }) }
-    add(BarItem(R.drawable.icon_search, seen.words["nav.search"].orEmpty(), false) { shell.go(Address.SEARCH) })
+internal fun phoneBottomBar(
+    shell: Shell,
+    seen: Seen,
+    activeScreen: String,
+    openDownloads: (() -> Unit)?,
+): List<BarItem> = buildList {
+    add(BarItem(R.drawable.icon_home, seen.nav.firstOrNull { it.screen.value == "home" }?.label.orEmpty(), activeScreen == "home") { shell.go(Address.HOME) })
+    seen.nav.firstOrNull { it.screen.value == "clips" }?.let { add(BarItem(R.drawable.icon_clips, it.label, activeScreen == "clips") { shell.go(Address.CLIPS) }) }
+    add(BarItem(R.drawable.icon_search, seen.words["nav.search"].orEmpty(), activeScreen == "search") { shell.go(Address.SEARCH) })
     if (openDownloads != null) {
         val label = seen.words["downloads.title"]?.takeIf { it.isNotBlank() }
             ?: seen.offlineWords["downloads.title"].orEmpty()
@@ -389,6 +394,6 @@ private fun bar(shell: Shell, seen: Seen, onHome: Boolean, openDownloads: (() ->
     }
     val person = seen.profiles.firstOrNull { it.id == seen.active } ?: seen.profiles.firstOrNull()
     seen.nav.firstOrNull { it.screen.value == "mine" }?.let {
-        add(BarItem(R.drawable.icon_user, it.label, false, face = person, server = seen.server) { shell.go(Address.MINE) })
+        add(BarItem(R.drawable.icon_user, it.label, activeScreen == "mine", face = person, server = seen.server) { shell.go(Address.MINE) })
     }
 }
