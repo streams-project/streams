@@ -50,7 +50,9 @@ private const val MEMORY_SHARE = 0.25
  * whatever recomposes.
  */
 fun installLoader() {
-    if (installed.compareAndSet(false, true)) SingletonImageLoader.setSafe { context -> loader(context) }
+    if (installed.compareAndSet(false, true)) {
+        runCatching { SingletonImageLoader.setSafe { context -> loader(context) } }
+    }
 }
 
 private val installed = AtomicBoolean(false)
