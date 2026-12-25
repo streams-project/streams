@@ -13,7 +13,9 @@ use leptos::prelude::*;
 use super::door::Logo;
 use super::search::SearchBox;
 use super::words::{fill, filled, number};
-use super::{empty, image, label_text, maybe_text, notifications, title_address, watch_address};
+use super::{
+    empty, focus, image, label_text, maybe_text, notifications, title, title_address, watch_address,
+};
 use crate::host;
 use crate::state::Shared;
 
@@ -363,14 +365,16 @@ fn Card(tile: Tile, #[prop(default = None)] rank: Option<u32>) -> impl IntoView 
     let percent = tile.percent;
     let name = tile.name.clone();
     let new = tile.badges.iter().any(|badge| badge.kind == BadgeKind::New);
-    let style = picture
-        .as_ref()
-        .map(|url| format!("background-image:url('{url}')"));
     let says = tile_says(shared, &tile, rank);
     view! {
         <div class="tile">
-            <button class="card" style=style on:click=move |_| host::go(&address) aria-label=says>
-                {picture.is_none().then(|| view! { <span class="card-name">{name.clone()}</span> })}
+            <button class="card" on:click=move |_| host::go(&address) aria-label=says>
+                {match picture {
+                    Some(url) => view! {
+                        <img class="card-img" src=url alt="" loading="lazy" decoding="async"/>
+                    }.into_any(),
+                    None => view! { <span class="card-name">{name.clone()}</span> }.into_any(),
+                }}
                 {percent.map(|percent| view! {
                     <span class="progress" aria-hidden="true">
                         <span style=format!("width:{percent}%")></span>
@@ -449,16 +453,25 @@ fn Hero(section: Section) -> impl IntoView {
         &tile.images,
         &[ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster],
     );
-    let style = picture.map(|url| format!("background-image:url('{url}')"));
-    let watch = watch_address(tile.title, None);
-    let details = title_address(tile.title);
+    let key = tile.title;
+    let details = title_address(key);
+    let play_hero = move |_| {
+        if key.kind() == contract::TitleKind::Tv {
+            title::play_first(key, 1);
+        } else {
+            host::go(&watch_address(key, None));
+        }
+    };
     view! {
-        <section class="hero" style=style>
+        <section class="hero">
+            {picture.map(|url| view! {
+                <img class="hero-img" src=url alt="" fetchpriority="high" decoding="async"/>
+            })}
             <div class="hero-text">
                 <h1>{tile.name.clone()}</h1>
                 <p class="tags">{tile.tags.join(" · ")}</p>
                 <div class="row-of-buttons">
-                    <button class="solid" on:click=move |_| host::go(&watch)>
+                    <button class="solid" on:click=play_hero>
                         {move || label_text(shared, "common.play")}
                     </button>
                     <button class="glass" on:click=move |_| host::go(&details)>
@@ -479,6 +492,8 @@ fn Hero(section: Section) -> impl IntoView {
 #[component]
 fn WholeRow(section: Section, depth: Depth, close: Callback<()>) -> impl IntoView {
     let shared = expect_context::<Shared>();
+    let sheet = NodeRef::<leptos::html::Div>::new();
+    focus::trap_modal(sheet);
     let name = section.title.clone().unwrap_or_default();
     let watched = section.clone();
     let _keys = window_event_listener(leptos::ev::keydown, move |event| {
@@ -487,7 +502,13 @@ fn WholeRow(section: Section, depth: Depth, close: Callback<()>) -> impl IntoVie
         }
     });
     view! {
-        <div class="sheet whole-row" role="dialog" aria-modal="true" aria-label=name.clone()>
+        <div
+            class="sheet whole-row"
+            node_ref=sheet
+            role="dialog"
+            aria-modal="true"
+            aria-label=name.clone()
+        >
             <header class="sheet-top">
                 <button
                     class="plain"
@@ -831,16 +852,24 @@ fn stamp_of(here: &str, screen: Option<&Screen>) -> String {
 fn NothingFound(asked: RwSignal<String>) -> impl IntoView {
     let shared = expect_context::<Shared>();
     move || {
-        let text = maybe_text(shared, NOTHING_FOUND)?;
-        let (paragraphs, items) = lines_of(&text, &asked.get());
-        Some(view! {
-            <div class="empty">
-                {paragraphs.into_iter().map(|line| view! { <p>{line}</p> }).collect_view()}
-                {(!items.is_empty()).then(|| view! {
-                    <ul>{items.into_iter().map(|item| view! { <li>{item}</li> }).collect_view()}</ul>
-                })}
+        if let Some(text) = maybe_text(shared, NOTHING_FOUND) {
+            let (paragraphs, items) = lines_of(&text, &asked.get());
+            return view! {
+                <div class="empty" role="status">
+                    {paragraphs.into_iter().map(|line| view! { <p>{line}</p> }).collect_view()}
+                    {(!items.is_empty()).then(|| view! {
+                        <ul>{items.into_iter().map(|item| view! { <li>{item}</li> }).collect_view()}</ul>
+                    })}
+                </div>
+            }
+            .into_any();
+        }
+        view! {
+            <div class="empty" role="status">
+                <p>{label_text(shared, "error.not_found")}</p>
             </div>
-        })
+        }
+        .into_any()
     }
 }
 
@@ -888,8 +917,9 @@ pub fn Browse() -> impl IntoView {
     };
     let asked = RwSignal::new(String::new());
     view! {
+        <a class="skip-link" href="#main-content">"Skip to content"</a>
         <Top/>
-        <main class="page">
+        <main id="main-content" class="page" tabindex="-1">
             {move || searching().then(|| view! { <SearchBox asked=asked/> })}
             {move || match shared.screen.get() {
                 None if searching() => ().into_any(),

@@ -6,12 +6,22 @@ const { runInNewContext } = require("node:vm");
 
 const playerSource = readFileSync(join(__dirname, "../player.js"), "utf8");
 
-function harness(frameCallbacks, Hls) {
+function harness(frameCallbacks, Hls, options = {}) {
   const listeners = new Map();
   const frames = [];
   const cancelled = [];
   const reports = [];
+  const injected = [];
   const video = {
+    readyState: options.readyState ?? 0,
+    currentTime: 0,
+    duration: options.duration ?? NaN,
+    volume: 1,
+    playbackRate: 1,
+    muted: false,
+    audioTracks: options.audioTracks,
+    textTracks: options.textTracks,
+    canPlayType: options.canPlayType || (() => "maybe"),
     addEventListener(name, listener) { listeners.set(name, listener); },
     load() {},
     pause() {},
@@ -22,60 +32,82 @@ function harness(frameCallbacks, Hls) {
     video.requestVideoFrameCallback = callback => frames.push(callback);
     video.cancelVideoFrameCallback = id => cancelled.push(id);
   }
-  const window = { Hls };
-  const document = { createElement: () => video, addEventListener() {} };
-  runInNewContext(playerSource, { window, document });
+  const window = {
+    Hls,
+    MediaSource: options.mediaSource === false ? undefined : function MediaSource() {},
+  };
+  const head = {
+    appendChild(node) {
+      injected.push(node);
+      if (options.onInject) options.onInject(node, window);
+    },
+  };
+  const document = {
+    head,
+    createElement(tag) {
+      if (tag === "video") return video;
+      return { tag, src: "", async: false, onload: null, onerror: null };
+    },
+    addEventListener() {},
+  };
+  runInNewContext(playerSource, { window, document, Promise });
   const player = window.webPlayer;
   player.attach({ appendChild: element => equal(element, video) }, (generation, body) => {
-    reports.push([generation, JSON.parse(body).kind]);
+    reports.push([generation, JSON.parse(body)]);
   });
-  const playing = () => listeners.get("playing")();
-  return { player, frames, cancelled, reports, playing };
+  const emit = name => {
+    const fn = listeners.get(name);
+    if (fn) fn();
+  };
+  const playing = () => emit("playing");
+  const kinds = () => reports.map(([generation, event]) => [generation, event.kind]);
+  return { player, video, frames, cancelled, reports, kinds, injected, emit, playing };
 }
 
 test("the first composed frame is reported once per source", () => {
-  const { player, frames, reports, playing } = harness(true);
+  const { player, frames, kinds, playing } = harness(true);
   player.open("clip.webm", 0, 7);
   playing();
-  deepEqual(reports, []);
+  deepEqual(kinds(), []);
   equal(frames.length, 1);
   frames[0]();
   frames[0]();
   playing();
-  deepEqual(reports, [[7, "first_frame"]]);
+  deepEqual(kinds(), [[7, "first_frame"]]);
 });
 
 test("a queued frame from a closed source cannot mark its replacement ready", () => {
-  const { player, frames, reports, cancelled } = harness(true);
+  const { player, frames, kinds, cancelled } = harness(true);
   player.open("old.webm", 0, 1);
   player.open("next.webm", 0, 2);
   deepEqual(cancelled, [1]);
   frames[0]();
-  deepEqual(reports, []);
+  deepEqual(kinds(), []);
   frames[1]();
-  deepEqual(reports, [[2, "first_frame"]]);
+  deepEqual(kinds(), [[2, "first_frame"]]);
 
   player.open("third.webm", 0, 3);
   player.close();
   frames[2]();
-  deepEqual(reports, [[2, "first_frame"]]);
+  deepEqual(kinds(), [[2, "first_frame"]]);
 });
 
 test("an older browser reports playback start through the fallback", () => {
-  const { player, reports, playing } = harness(false);
+  const { player, kinds, playing } = harness(false);
   playing();
   player.open("clip.webm", 0, 9);
   playing();
   playing();
   player.close();
   playing();
-  deepEqual(reports, [[9, "first_frame"]]);
+  deepEqual(kinds(), [[9, "first_frame"]]);
 });
 
 test("events from a destroyed HLS instance do not reach its replacement", () => {
   const instances = [];
   class Hls {
     static Events = { ERROR: "error", MANIFEST_PARSED: "manifest" };
+    static ErrorTypes = { NETWORK_ERROR: "networkError", MEDIA_ERROR: "mediaError" };
     static isSupported() { return true; }
 
     constructor() {
@@ -88,18 +120,169 @@ test("events from a destroyed HLS instance do not reach its replacement", () => 
     on(event, callback) { this.events[event] = callback; }
     loadSource() {}
     attachMedia() {}
+    startLoad() {}
+    recoverMediaError() {}
     destroy() { this.fail(); }
     fail() { this.events.error(null, { fatal: true, details: "frag" }); }
   }
-  const { player, reports } = harness(true, Hls);
+  const { player, kinds } = harness(true, Hls);
   player.open("old.m3u8", 0, 1);
   player.open("replacement.m3u8", 0, 2);
   instances[0].fail();
   instances[0].events.manifest();
-  deepEqual(reports, []);
+  deepEqual(kinds(), []);
   instances[1].events.manifest();
   instances[1].fail();
-  deepEqual(reports, [[2, "tracks"], [2, "error"]]);
+  deepEqual(kinds(), [[2, "tracks"], [2, "error"]]);
   player.close();
-  deepEqual(reports, [[2, "tracks"], [2, "error"]]);
+  deepEqual(kinds(), [[2, "tracks"], [2, "error"]]);
+});
+
+test("resume seek waits for loadedmetadata on direct playback and cancels on close", () => {
+  const { player, video, emit } = harness(true, undefined, { readyState: 0, duration: 120 });
+  player.open("clip.mp4", 45000, 3);
+  equal(video.currentTime, 0);
+  emit("loadedmetadata");
+  equal(video.currentTime, 45);
+
+  video.currentTime = 0;
+  player.open("other.mp4", 60000, 4);
+  player.close();
+  emit("loadedmetadata");
+  equal(video.currentTime, 0);
+});
+
+test("native HLS exposes and switches audio and subtitle tracks when hls.js is absent", () => {
+  const audioTracks = [
+    { id: "a0", language: "en", label: "English", enabled: true },
+    { id: "a1", language: "es", label: "Spanish", enabled: false },
+  ];
+  const textTracks = [
+    { kind: "metadata", language: "xx", label: "Skip", mode: "hidden" },
+    { kind: "subtitles", language: "en", label: "English CC", mode: "disabled" },
+    { kind: "captions", language: "fr", label: "French", mode: "disabled" },
+  ];
+  const { player, reports, emit } = harness(true, undefined, {
+    mediaSource: false,
+    audioTracks,
+    textTracks,
+  });
+  player.open("native.m3u8", 0, 5);
+  return Promise.resolve().then(() => {
+    emit("loadedmetadata");
+    const trackEvent = reports.find(([, event]) => event.kind === "tracks");
+    deepEqual(trackEvent[1], {
+      kind: "tracks",
+      audio: [
+        { id: "0", lang: "en", label: "English" },
+        { id: "1", lang: "es", label: "Spanish" },
+      ],
+      text: [
+        { id: "1", lang: "en", label: "English CC" },
+        { id: "2", lang: "fr", label: "French" },
+      ],
+    });
+    player.audio("1");
+    equal(audioTracks[0].enabled, false);
+    equal(audioTracks[1].enabled, true);
+    player.text("2");
+    equal(textTracks[1].mode, "disabled");
+    equal(textTracks[2].mode, "showing");
+    player.text(null);
+    equal(textTracks[2].mode, "disabled");
+  });
+});
+
+test("HLS recovers from network and media errors up to two times each before failing", () => {
+  const instances = [];
+  class Hls {
+    static Events = { ERROR: "error", MANIFEST_PARSED: "manifest" };
+    static ErrorTypes = { NETWORK_ERROR: "networkError", MEDIA_ERROR: "mediaError" };
+    static isSupported() { return true; }
+
+    constructor() {
+      this.events = {};
+      this.audioTracks = [];
+      this.subtitleTracks = [];
+      this.networkRetries = 0;
+      this.mediaRetries = 0;
+      instances.push(this);
+    }
+
+    on(event, callback) { this.events[event] = callback; }
+    loadSource() {}
+    attachMedia() {}
+    startLoad() { this.networkRetries += 1; }
+    recoverMediaError() { this.mediaRetries += 1; }
+    destroy() {}
+  }
+  const { player, kinds } = harness(true, Hls);
+  player.open("stream.m3u8", 0, 8);
+  const inst = instances[0];
+  inst.events.error(null, { fatal: true, type: "networkError", details: "fragLoadError" });
+  inst.events.error(null, { fatal: true, type: "networkError", details: "fragLoadError" });
+  equal(inst.networkRetries, 2);
+  deepEqual(kinds(), []);
+  inst.events.error(null, { fatal: true, type: "networkError", details: "fragLoadError" });
+  deepEqual(kinds(), [[8, "error"]]);
+
+  inst.events.error(null, { fatal: true, type: "mediaError", details: "bufferAppendError" });
+  inst.events.error(null, { fatal: true, type: "mediaError", details: "bufferAppendError" });
+  equal(inst.mediaRetries, 2);
+  deepEqual(kinds(), [[8, "error"]]);
+  inst.events.error(null, { fatal: true, type: "mediaError", details: "bufferAppendError" });
+  deepEqual(kinds(), [[8, "error"], [8, "error"]]);
+});
+
+test("lazy-loads hls.light.min.js and drops stale open after close", async () => {
+  const instances = [];
+  class Hls {
+    static Events = { ERROR: "error", MANIFEST_PARSED: "manifest" };
+    static ErrorTypes = { NETWORK_ERROR: "networkError", MEDIA_ERROR: "mediaError" };
+    static isSupported() { return true; }
+    constructor() {
+      this.audioTracks = [];
+      this.subtitleTracks = [];
+      instances.push(this);
+    }
+    on() {}
+    loadSource() {}
+    attachMedia() {}
+    destroy() {}
+  }
+  const { player, injected } = harness(true, undefined, {
+    onInject(node, win) {
+      win.Hls = Hls;
+      node.onload();
+    },
+  });
+  player.open("lazy.m3u8", 0, 10);
+  player.close();
+  await Promise.resolve();
+  equal(injected.length, 1);
+  equal(injected[0].src, "/hls.light.min.js");
+  equal(instances.length, 0);
+
+  player.open("lazy2.m3u8", 0, 11);
+  await Promise.resolve();
+  equal(injected.length, 1);
+  equal(instances.length, 1);
+});
+
+test("live streams with non-finite duration omit duration_ms", () => {
+  const { player, video, reports, emit } = harness(true, undefined, { duration: Infinity });
+  player.open("live.webm", 0, 12);
+  video.currentTime = 12.4;
+  emit("timeupdate");
+  const pos = reports.find(([, event]) => event.kind === "position");
+  equal(pos[1].time_ms, 12400);
+  equal("duration_ms" in pos[1], false);
+});
+
+test("detach silences subsequent callbacks", () => {
+  const { player, kinds, playing } = harness(false);
+  player.open("clip.webm", 0, 13);
+  player.detach();
+  playing();
+  deepEqual(kinds(), []);
 });

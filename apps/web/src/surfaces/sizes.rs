@@ -135,6 +135,13 @@ mod tests {
             "the phone's breakpoints",
         );
         assert_eq!(breaks, vec![COMPACT_UNDER, MEDIUM_UNDER]);
+        let page_edge_body = kotlin
+            .split_once("fun pageEdge()")
+            .expect("pageEdge is still in Sizes.kt")
+            .1
+            .split_once("\n}")
+            .expect("end of pageEdge")
+            .0;
         let margins = numbers(
             &[
                 "WidthClass.COMPACT -> ",
@@ -142,7 +149,7 @@ mod tests {
                 " WidthClass.EXPANDED -> ",
                 "",
             ],
-            &kotlin,
+            page_edge_body,
             "the phone's page margins",
         );
         assert_eq!(

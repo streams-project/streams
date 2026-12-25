@@ -3,6 +3,7 @@
 mod browse;
 mod door;
 mod empty;
+mod focus;
 mod notifications;
 mod ops;
 mod search;
@@ -42,13 +43,34 @@ pub fn watch_address(title: TitleKey, episode: Option<&EpisodeRef>) -> String {
     }
 }
 
-/// The first image of the first role that has one.
+/// Allow only relative site paths and http(s) URLs without control characters or quote injection.
+#[must_use]
+pub fn safe_image_url(url: &str) -> Option<&str> {
+    let trimmed = url.trim();
+    if trimmed.is_empty()
+        || trimmed
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '\'' | '"' | '\\' | '<' | '>'))
+    {
+        return None;
+    }
+    if trimmed.starts_with('/') && !trimmed.starts_with("//") {
+        return Some(trimmed);
+    }
+    if trimmed.starts_with("https://") || trimmed.starts_with("http://") {
+        return Some(trimmed);
+    }
+    None
+}
+
+/// The first safe image URL of the first role that has one.
 pub fn image(images: &[Image], roles: &[ImageRole]) -> Option<String> {
     roles.iter().find_map(|role| {
         images
             .iter()
             .find(|image| image.role == *role)
-            .map(|image| image.url.clone())
+            .and_then(|image| safe_image_url(&image.url))
+            .map(str::to_owned)
     })
 }
 
@@ -575,5 +597,44 @@ mod tests {
         ] {
             assert!(book.contains_key(label), "strings/en.json has no {label}");
         }
+    }
+
+    #[test]
+    fn safe_image_url_allows_only_safe_relative_and_http_urls() {
+        assert_eq!(
+            super::safe_image_url("/img/poster.jpg"),
+            Some("/img/poster.jpg")
+        );
+        assert_eq!(
+            super::safe_image_url("https://cdn.example/a.webp"),
+            Some("https://cdn.example/a.webp")
+        );
+        assert_eq!(
+            super::safe_image_url("http://127.0.0.1:8080/a.png"),
+            Some("http://127.0.0.1:8080/a.png")
+        );
+        assert_eq!(super::safe_image_url("javascript:alert(1)"), None);
+        assert_eq!(super::safe_image_url("data:image/svg+xml,<svg/>"), None);
+        assert_eq!(super::safe_image_url("//evil.example/a.jpg"), None);
+        assert_eq!(
+            super::safe_image_url("https://a.example/x');color:red"),
+            None
+        );
+        assert_eq!(super::safe_image_url("   "), None);
+    }
+
+    #[test]
+    fn no_surface_builds_raw_css_background_image_urls() {
+        let mut offenders = Vec::new();
+        for path in super::words::tests::rust_files(&repo_root().join("apps/web/src/surfaces")) {
+            let text = std::fs::read_to_string(&path).expect("a surface reads");
+            let prod = text
+                .split_once("#[cfg(test)]")
+                .map_or(text.as_str(), |p| p.0);
+            if prod.contains("background-image:url(") || prod.contains("background-image: url(") {
+                offenders.push(path.display().to_string());
+            }
+        }
+        assert_eq!(offenders, Vec::<String>::new());
     }
 }

@@ -8,9 +8,11 @@ use contract::core_msg::{Action, HttpMethod, PlayState, PlayView, SessionState};
 use contract::play::{TimeWindow, WindowKind};
 use leptos::html::Div;
 use leptos::prelude::*;
+use wasm_bindgen::JsCast;
+use wasm_bindgen::prelude::Closure;
 
 use super::words::{fill, in_digits};
-use super::{label_text, maybe_text, watch_address};
+use super::{focus, label_text, maybe_text, watch_address};
 use crate::host;
 use crate::ports::{address, player};
 use crate::state::Shared;
@@ -20,6 +22,15 @@ const CONTROLS_STAY_MS: i32 = 3000;
 /// How far a key moves the film. The phone's `SEEK_MS` (`watch/Watch.kt:43`), which is the only
 /// surface in this project that states one.
 const SEEK_MS: u64 = 10_000;
+
+const RATE_STEPS: [(u16, &str); 6] = [
+    (50, "0.5×"),
+    (75, "0.75×"),
+    (100, "1×"),
+    (125, "1.25×"),
+    (150, "1.5×"),
+    (200, "2×"),
+];
 
 /// A position as a clock, in this language's digits.
 fn clock_text(ms: u64, digits: &str) -> String {
@@ -36,6 +47,69 @@ fn clock_text(ms: u64, digits: &str) -> String {
 fn leave() {
     host::act(Action::Stop);
     address::back();
+}
+
+/// Decide whether a global keydown event on the Watch page should trigger a player shortcut.
+/// Keeps native interaction intact on form fields, sliders, buttons, and links.
+fn should_handle_player_key(
+    tag: &str,
+    input_type: &str,
+    content_editable: bool,
+    key: &str,
+    has_modifier: bool,
+) -> bool {
+    if has_modifier {
+        return false;
+    }
+    if key == "Escape" {
+        return true;
+    }
+    if content_editable {
+        return false;
+    }
+    let upper = tag.to_ascii_uppercase();
+    if upper == "TEXTAREA" || upper == "SELECT" {
+        return false;
+    }
+    if upper == "INPUT" {
+        if !input_type.eq_ignore_ascii_case("range") {
+            return false;
+        }
+        return !matches!(
+            key,
+            "ArrowLeft"
+                | "ArrowRight"
+                | "ArrowUp"
+                | "ArrowDown"
+                | "Home"
+                | "End"
+                | "PageUp"
+                | "PageDown"
+        );
+    }
+    if (upper == "BUTTON" || upper == "A") && matches!(key, " " | "Enter") {
+        return false;
+    }
+    true
+}
+
+fn key_target_allows(event: &web_sys::KeyboardEvent, key: &str) -> bool {
+    let has_modifier = event.ctrl_key() || event.meta_key() || event.alt_key();
+    let Some(target) = event.target() else {
+        return !has_modifier;
+    };
+    let Ok(element) = target.dyn_into::<web_sys::Element>() else {
+        return !has_modifier;
+    };
+    let tag = element.tag_name();
+    let input_type = element
+        .dyn_ref::<web_sys::HtmlInputElement>()
+        .map(|input| input.type_())
+        .unwrap_or_default();
+    let editable = element
+        .dyn_ref::<web_sys::HtmlElement>()
+        .is_some_and(|html| html.is_content_editable());
+    should_handle_player_key(&tag, &input_type, editable, key, has_modifier)
 }
 
 /// What a skip control does when pressed: jump ahead in this video, or open the next episode.
@@ -259,16 +333,166 @@ impl CaptionStyle {
 }
 
 #[component]
+fn CaptionsPopover(
+    caption_style: RwSignal<CaptionStyle>,
+    apply_style: Callback<CaptionStyle>,
+    close: Callback<()>,
+) -> impl IntoView {
+    let shared = expect_context::<Shared>();
+    let panel = NodeRef::<Div>::new();
+    focus::trap_modal(panel);
+    view! {
+        <div
+            id="watch-captions"
+            node_ref=panel
+            class="watch-popover"
+            role="dialog"
+            aria-modal="true"
+            aria-label=move || label_text(shared, "settings.subtitles")
+        >
+            <div class="watch-popover-head">
+                <h2>{move || label_text(shared, "settings.subtitles")}</h2>
+                <button
+                    class="plain"
+                    aria-label=move || label_text(shared, "say.close")
+                    on:click=move |_| close.run(())
+                >
+                    {move || label_text(shared, "say.close")}
+                </button>
+            </div>
+            <div class="caption-preview">
+                <span>{move || label_text(shared, "settings.subtitle_preview")}</span>
+            </div>
+            <div class="caption-group">
+                <span class="caption-label">{move || label_text(shared, "settings.subtitle_size")}</span>
+                <div class="caption-options">
+                    {[CaptionSize::Small, CaptionSize::Medium, CaptionSize::Large].into_iter().map(|size| {
+                        let selected = move || caption_style.get().size == size;
+                        view! {
+                            <button
+                                type="button"
+                                class="caption-option"
+                                class:chosen=selected
+                                aria-pressed=move || if selected() { "true" } else { "false" }
+                                on:click=move |_| {
+                                    let mut next = caption_style.get_untracked();
+                                    next.size = size;
+                                    apply_style.run(next);
+                                }
+                            >
+                                {move || label_text(shared, size.label())}
+                            </button>
+                        }
+                    }).collect_view()}
+                </div>
+            </div>
+            <div class="caption-group">
+                <span class="caption-label">{move || label_text(shared, "settings.subtitle_color")}</span>
+                <div class="caption-options">
+                    {[CaptionColor::White, CaptionColor::Yellow].into_iter().map(|color| {
+                        let selected = move || caption_style.get().color == color;
+                        view! {
+                            <button
+                                type="button"
+                                class="caption-option"
+                                class:chosen=selected
+                                aria-pressed=move || if selected() { "true" } else { "false" }
+                                on:click=move |_| {
+                                    let mut next = caption_style.get_untracked();
+                                    next.color = color;
+                                    apply_style.run(next);
+                                }
+                            >
+                                {move || label_text(shared, color.label())}
+                            </button>
+                        }
+                    }).collect_view()}
+                </div>
+            </div>
+            <div class="caption-group">
+                <span class="caption-label">{move || label_text(shared, "settings.subtitle_background")}</span>
+                <div class="caption-options">
+                    {[CaptionBg::None, CaptionBg::Black].into_iter().map(|background| {
+                        let selected = move || caption_style.get().background == background;
+                        view! {
+                            <button
+                                type="button"
+                                class="caption-option"
+                                class:chosen=selected
+                                aria-pressed=move || if selected() { "true" } else { "false" }
+                                on:click=move |_| {
+                                    let mut next = caption_style.get_untracked();
+                                    next.background = background;
+                                    apply_style.run(next);
+                                }
+                            >
+                                {move || label_text(shared, background.label())}
+                            </button>
+                        }
+                    }).collect_view()}
+                </div>
+            </div>
+        </div>
+    }
+}
+
+#[component]
+fn StillWatching() -> impl IntoView {
+    let shared = expect_context::<Shared>();
+    let panel = NodeRef::<Div>::new();
+    focus::trap_modal(panel);
+    view! {
+        <div class="watch-still-scrim">
+            <div
+                class="watch-popover watch-still"
+                node_ref=panel
+                role="dialog"
+                aria-modal="true"
+                aria-label=move || label_text(shared, "player.still")
+            >
+                <h2>{move || label_text(shared, "player.still")}</h2>
+                <div class="row-of-buttons">
+                    <button
+                        class="solid"
+                        on:click=move |_| host::act(Action::Unpause)
+                    >
+                        {move || label_text(shared, "player.still.yes")}
+                    </button>
+                    <button class="glass" on:click=move |_| leave()>
+                        {move || label_text(shared, "player.still.no")}
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+}
+
+#[component]
 pub fn Watch() -> impl IntoView {
     let shared = expect_context::<Shared>();
     let stage = NodeRef::<Div>::new();
     let silent = RwSignal::new(false);
+    let volume = RwSignal::new(100_u8);
+    let rate = RwSignal::new(100_u16);
     let shown = RwSignal::new(true);
     let idle = RwSignal::new(0_u32);
+    let idle_timer = RwSignal::new(None::<i32>);
     let caption_style = RwSignal::new(CaptionStyle::default());
     let captions_open = RwSignal::new(false);
     let caption_edited = RwSignal::new(false);
     let loaded_profile = RwSignal::new(None::<String>);
+
+    let clear_idle = move || {
+        if let Some(handle) = idle_timer.try_update(Option::take).flatten() {
+            host::window().clear_timeout_with_handle(handle);
+        }
+    };
+
+    on_cleanup(move || {
+        clear_idle();
+        player::detach();
+    });
+
     stage.on_load(move |element| {
         player::attach(&element, shared);
         let style = caption_style.get_untracked();
@@ -325,7 +549,14 @@ pub fn Watch() -> impl IntoView {
             .play
             .with(|play| play.as_ref().map(|play| play.state))
     });
+    let still_asking = Memo::new(move |_| {
+        shared
+            .play
+            .with(|play| play.as_ref().is_some_and(|play| play.still_asking))
+    });
     let playing = move || state.get() == Some(PlayState::Playing);
+    let failed = move || state.get() == Some(PlayState::Failed);
+    let is_live = move || shared.clock.get().duration_ms == 0;
     let flip = move || {
         if playing() {
             host::act(Action::Pause);
@@ -333,20 +564,50 @@ pub fn Watch() -> impl IntoView {
             host::act(Action::Unpause);
         }
     };
+    let toggle_mute = move || {
+        if silent.get_untracked() {
+            player::unmute();
+            silent.set(false);
+            if volume.get_untracked() == 0 {
+                volume.set(100);
+                player::set_volume(100);
+            }
+        } else {
+            player::set_muted(true);
+            silent.set(true);
+        }
+    };
+    let set_vol = move |next: u8| {
+        let clamped = next.min(100);
+        volume.set(clamped);
+        player::set_volume(clamped);
+        let muted = clamped == 0;
+        player::set_muted(muted);
+        silent.set(muted);
+    };
     let wake = move || {
         shown.set(true);
-        let count = idle.get_untracked() + 1;
+        let count = idle.get_untracked().wrapping_add(1);
         idle.set(count);
-        set_timeout(
-            move || {
-                if idle.get_untracked() == count && playing() && !captions_open.get_untracked() {
-                    shown.set(false);
-                }
-            },
-            std::time::Duration::from_millis(CONTROLS_STAY_MS as u64),
-        );
+        clear_idle();
+        let hide = Closure::once_into_js(move || {
+            idle_timer.try_set(None);
+            if idle.try_get_untracked() == Some(count)
+                && state.try_get_untracked() == Some(Some(PlayState::Playing))
+                && !captions_open.try_get_untracked().unwrap_or(false)
+            {
+                shown.try_set(false);
+            }
+        });
+        let handle = host::window()
+            .set_timeout_with_callback_and_timeout_and_arguments_0(
+                hide.unchecked_ref(),
+                CONTROLS_STAY_MS,
+            )
+            .ok();
+        idle_timer.set(handle);
     };
-    let apply_style = move |next: CaptionStyle| {
+    let apply_style = Callback::new(move |next: CaptionStyle| {
         caption_edited.set(true);
         caption_style.set(next);
         wake();
@@ -356,34 +617,76 @@ pub fn Watch() -> impl IntoView {
                 value: next.to_setting_json(),
             },
         });
-    };
+    });
     let seek = move |event: leptos::ev::Event| {
         if let Ok(to_ms) = event_target_value(&event).parse() {
             host::act(Action::Seek { to_ms });
         }
     };
-    // The keys the phone's player answers (`watch/Watch.kt:69-79`): play and pause, and ten seconds
-    // either way. A page that answered a tap and no key at all was a player a keyboard could start
-    // and never pause, which is what this was: the whole surface was one `div` with a click
-    // handler, reachable by no key and announced to no reader.
+    let seek_by = move |delta: i64| {
+        let clock = shared.clock.get_untracked();
+        if clock.duration_ms == 0 {
+            return;
+        }
+        let next = if delta < 0 {
+            clock.time_ms.saturating_sub(delta.unsigned_abs())
+        } else {
+            clock
+                .time_ms
+                .saturating_add(delta as u64)
+                .min(clock.duration_ms)
+        };
+        host::act(Action::Seek { to_ms: next });
+        wake();
+    };
+    let retry = move |_| {
+        let target = shared
+            .play
+            .with_untracked(|play| play.as_ref().map(|play| (play.title, play.episode.clone())));
+        if let Some((title, episode)) = target {
+            host::act(Action::Play { title, episode });
+            wake();
+        }
+    };
+    // Scoped player keyboard shortcuts: leave form fields, sliders, buttons, and links to native
+    // handling so Space/Enter/Arrow keys never hijack interactive controls.
     let _keys = window_event_listener(leptos::ev::keydown, move |event| {
+        let key = event.key();
         if captions_open.get_untracked() {
-            if event.key() == "Escape" {
+            if key == "Escape" {
                 captions_open.set(false);
                 event.prevent_default();
                 wake();
             }
             return;
         }
-        let at = shared.clock.get_untracked().time_ms;
-        match event.key().as_str() {
-            " " | "Enter" | "MediaPlayPause" | "k" => flip(),
-            "ArrowLeft" => host::act(Action::Seek {
-                to_ms: at.saturating_sub(SEEK_MS),
-            }),
-            "ArrowRight" => host::act(Action::Seek {
-                to_ms: at.saturating_add(SEEK_MS),
-            }),
+        if !key_target_allows(&event, &key) {
+            return;
+        }
+        let clock = shared.clock.get_untracked();
+        match key.as_str() {
+            " " | "k" | "MediaPlayPause" => flip(),
+            "ArrowLeft" | "j" => {
+                if clock.duration_ms == 0 {
+                    return;
+                }
+                host::act(Action::Seek {
+                    to_ms: clock.time_ms.saturating_sub(SEEK_MS),
+                });
+            }
+            "ArrowRight" | "l" => {
+                if clock.duration_ms == 0 {
+                    return;
+                }
+                host::act(Action::Seek {
+                    to_ms: clock.time_ms.saturating_add(SEEK_MS).min(clock.duration_ms),
+                });
+            }
+            "ArrowUp" => set_vol(volume.get_untracked().saturating_add(10)),
+            "ArrowDown" => set_vol(volume.get_untracked().saturating_sub(10)),
+            "m" => toggle_mute(),
+            "f" => player::fullscreen(),
+            "c" => captions_open.update(|open| *open = !*open),
             "Escape" => leave(),
             _ => return,
         }
@@ -401,6 +704,9 @@ pub fn Watch() -> impl IntoView {
     let position_says = move || {
         let clock = shared.clock.get();
         let digits = shared.digits.get();
+        if clock.duration_ms == 0 {
+            return Some(clock_text(clock.time_ms, &digits));
+        }
         let said = maybe_text(shared, "say.position")?;
         let said = fill(&said, "at", &clock_text(clock.time_ms, &digits));
         Some(fill(
@@ -409,10 +715,28 @@ pub fn Watch() -> impl IntoView {
             &clock_text(clock.duration_ms, &digits),
         ))
     };
+    let last_pointer = RwSignal::new(String::new());
+    let on_stage_tap = move |_event: leptos::ev::MouseEvent| {
+        if last_pointer.get_untracked() == "touch" {
+            let next_shown = !shown.get_untracked();
+            shown.set(next_shown);
+            if next_shown {
+                wake();
+            } else {
+                clear_idle();
+            }
+        } else {
+            flip();
+            wake();
+        }
+    };
+    let controls_hidden = move || {
+        !shown.get() && playing() && !failed() && !captions_open.get() && !still_asking.get()
+    };
     view! {
         <div
             class="watch"
-            class:bare=move || !shown.get() && !captions_open.get()
+            class:bare=controls_hidden
             style=move || {
                 let style = caption_style.get();
                 format!(
@@ -422,17 +746,31 @@ pub fn Watch() -> impl IntoView {
                     style.background.css()
                 )
             }
-            on:mousemove=move |_| wake()
+            on:pointermove=move |_| wake()
+            on:pointerdown=move |event| {
+                last_pointer.set(event.pointer_type());
+                wake();
+            }
+            on:touchstart=move |_| wake()
+            on:focusin=move |_| wake()
         >
-            // The picture is the film, and the film is not words. The controls below are what a
-            // reader reaches, so the stage is marked rather than left as a silent stop.
-            <div class="stage" node_ref=stage aria-hidden="true"></div>
+            <div class="stage" node_ref=stage aria-hidden="true" on:click=on_stage_tap></div>
             {move || matches!(state.get(), None | Some(PlayState::Resolving | PlayState::Starting | PlayState::Stalled | PlayState::Switching))
                 .then(|| view! {
                     <div class="ring" role="status" aria-label=move || label_text(shared, "say.loading")></div>
                 })}
-            {move || (state.get() == Some(PlayState::Failed)).then(|| view! {
-                <p class="watch-fail" role="alert">{label_text(shared, "error.no_source")}</p>
+            {move || failed().then(|| view! {
+                <div class="watch-fail-box" role="alert">
+                    <p class="watch-fail">{move || label_text(shared, "error.no_source")}</p>
+                    <div class="row-of-buttons">
+                        <button class="solid" on:click=retry>
+                            {move || label_text(shared, "problem.retry")}
+                        </button>
+                        <button class="glass" on:click=move |_| leave()>
+                            {move || label_text(shared, "player.back")}
+                        </button>
+                    </div>
+                </div>
             })}
             <div class="watch-top">
                 <button
@@ -452,109 +790,38 @@ pub fn Watch() -> impl IntoView {
                 </button>
             })}
             {move || captions_open.get().then(|| view! {
-                <div
-                    id="watch-captions"
-                    class="watch-popover"
-                    role="dialog"
-                    aria-label=move || label_text(shared, "settings.subtitles")
-                >
-                    <div class="watch-popover-head">
-                        <h2>{move || label_text(shared, "settings.subtitles")}</h2>
-                        <button
-                            class="plain"
-                            aria-label=move || label_text(shared, "say.close")
-                            on:click=move |_| {
-                                captions_open.set(false);
-                                wake();
-                            }
-                        >
-                            {move || label_text(shared, "say.close")}
-                        </button>
-                    </div>
-                    <div class="caption-preview">
-                        <span>{move || label_text(shared, "settings.subtitle_preview")}</span>
-                    </div>
-                    <div class="caption-group">
-                        <span class="caption-label">{move || label_text(shared, "settings.subtitle_size")}</span>
-                        <div class="caption-options">
-                            {[CaptionSize::Small, CaptionSize::Medium, CaptionSize::Large].into_iter().map(|size| {
-                                let selected = move || caption_style.get().size == size;
-                                view! {
-                                    <button
-                                        type="button"
-                                        class="caption-option"
-                                        class:chosen=selected
-                                        aria-pressed=move || if selected() { "true" } else { "false" }
-                                        on:click=move |_| {
-                                            let mut next = caption_style.get_untracked();
-                                            next.size = size;
-                                            apply_style(next);
-                                        }
-                                    >
-                                        {move || label_text(shared, size.label())}
-                                    </button>
-                                }
-                            }).collect_view()}
-                        </div>
-                    </div>
-                    <div class="caption-group">
-                        <span class="caption-label">{move || label_text(shared, "settings.subtitle_color")}</span>
-                        <div class="caption-options">
-                            {[CaptionColor::White, CaptionColor::Yellow].into_iter().map(|color| {
-                                let selected = move || caption_style.get().color == color;
-                                view! {
-                                    <button
-                                        type="button"
-                                        class="caption-option"
-                                        class:chosen=selected
-                                        aria-pressed=move || if selected() { "true" } else { "false" }
-                                        on:click=move |_| {
-                                            let mut next = caption_style.get_untracked();
-                                            next.color = color;
-                                            apply_style(next);
-                                        }
-                                    >
-                                        {move || label_text(shared, color.label())}
-                                    </button>
-                                }
-                            }).collect_view()}
-                        </div>
-                    </div>
-                    <div class="caption-group">
-                        <span class="caption-label">{move || label_text(shared, "settings.subtitle_background")}</span>
-                        <div class="caption-options">
-                            {[CaptionBg::None, CaptionBg::Black].into_iter().map(|background| {
-                                let selected = move || caption_style.get().background == background;
-                                view! {
-                                    <button
-                                        type="button"
-                                        class="caption-option"
-                                        class:chosen=selected
-                                        aria-pressed=move || if selected() { "true" } else { "false" }
-                                        on:click=move |_| {
-                                            let mut next = caption_style.get_untracked();
-                                            next.background = background;
-                                            apply_style(next);
-                                        }
-                                    >
-                                        {move || label_text(shared, background.label())}
-                                    </button>
-                                }
-                            }).collect_view()}
-                        </div>
-                    </div>
-                </div>
+                <CaptionsPopover
+                    caption_style=caption_style
+                    apply_style=apply_style
+                    close=Callback::new(move |()| {
+                        captions_open.set(false);
+                        wake();
+                    })
+                />
             })}
+            {move || still_asking.get().then(|| view! { <StillWatching/> })}
             <div class="watch-bottom">
-                // The bar is a slider, and a slider has to say where it is: a reader hears a bare
-                // number from a range otherwise, with no idea what of.
-                <input type="range" min="0" step="1000"
+                <input
+                    type="range"
+                    min="0"
+                    step="1000"
                     aria-label=move || label_text(shared, "say.position")
                     aria-valuetext=position_says
+                    aria-disabled=move || if is_live() { "true" } else { "false" }
+                    disabled=is_live
                     prop:max=move || shared.clock.get().duration_ms.to_string()
                     prop:value=move || shared.clock.get().time_ms.to_string()
-                    on:change=seek/>
+                    on:change=seek
+                />
                 <div class="watch-row">
+                    <button
+                        class="plain"
+                        aria-label=move || label_text(shared, "player.back_10")
+                        disabled=is_live
+                        on:click=move |_| seek_by(-(SEEK_MS as i64))
+                    >
+                        "−10s"
+                    </button>
                     <button
                         class="plain"
                         aria-label=move || label_text(shared, if playing() { "say.pause" } else { "common.play" })
@@ -562,20 +829,59 @@ pub fn Watch() -> impl IntoView {
                     >
                         {move || label_text(shared, if playing() { "say.pause" } else { "common.play" })}
                     </button>
-                    <span>{position_says}</span>
+                    <button
+                        class="plain"
+                        aria-label=move || label_text(shared, "player.forward_10")
+                        disabled=is_live
+                        on:click=move |_| seek_by(SEEK_MS as i64)
+                    >
+                        "+10s"
+                    </button>
+                    <span class="watch-clock">{position_says}</span>
+                    {move || is_live().then(|| view! { <span class="watch-live">"LIVE"</span> })}
                     <span class="grow"></span>
-                    {move || silent.get().then(|| view! {
+                    <div class="watch-volume">
                         <button
                             class="plain"
-                            aria-label=move || label_text(shared, "player.unmute")
+                            aria-label=move || if silent.get() { label_text(shared, "player.unmute") } else { String::from("Mute") }
                             on:click=move |_| {
-                                player::unmute();
-                                silent.set(false);
+                                toggle_mute();
+                                wake();
                             }
                         >
-                            {move || label_text(shared, "player.unmute")}
+                            {move || if silent.get() { label_text(shared, "player.unmute") } else { String::from("Mute") }}
                         </button>
-                    })}
+                        <input
+                            type="range"
+                            min="0"
+                            max="100"
+                            step="5"
+                            aria-label="Volume"
+                            prop:value=move || if silent.get() { "0".to_owned() } else { volume.get().to_string() }
+                            on:input=move |event| {
+                                if let Ok(next) = event_target_value(&event).parse::<u8>() {
+                                    set_vol(next);
+                                    wake();
+                                }
+                            }
+                        />
+                    </div>
+                    <select
+                        class="watch-rate"
+                        aria-label="Playback speed"
+                        prop:value=move || rate.get().to_string()
+                        on:change=move |event| {
+                            if let Ok(next) = event_target_value(&event).parse::<u16>() {
+                                rate.set(next);
+                                player::set_rate(next);
+                                wake();
+                            }
+                        }
+                    >
+                        {RATE_STEPS.into_iter().map(|(percent, label)| view! {
+                            <option value=percent.to_string()>{label}</option>
+                        }).collect_view()}
+                    </select>
                     {move || (shared.audio.with(Vec::len) > 1).then(|| view! {
                         <select aria-label=move || label_text(shared, "player.audio") on:change=move |event| {
                             host::act(Action::SelectAudio { track: event_target_value(&event) });
@@ -636,9 +942,78 @@ mod tests {
     use contract::{EpisodeRef, TitleKey, TitleKind};
     use leptos::prelude::{Owner, Set};
 
-    use super::{SEEK_MS, SkipOffer, SkipTarget, active_skip, clock_text, skip_offer};
+    use super::{
+        SEEK_MS, SkipOffer, SkipTarget, active_skip, clock_text, should_handle_player_key,
+        skip_offer,
+    };
     use crate::state::{Clock, Shared};
     use crate::surfaces::tests_support::{english, numbers, source};
+
+    #[test]
+    fn player_keyboard_shortcuts_do_not_hijack_interactive_targets() {
+        // Plain body/stage accepts shortcuts.
+        assert!(should_handle_player_key("DIV", "", false, " ", false));
+        assert!(should_handle_player_key(
+            "DIV",
+            "",
+            false,
+            "ArrowLeft",
+            false
+        ));
+        assert!(should_handle_player_key("DIV", "", false, "m", false));
+        // Modifiers bypass player shortcuts.
+        assert!(!should_handle_player_key("DIV", "", false, "f", true));
+        assert!(!should_handle_player_key("DIV", "", false, "k", true));
+        // Text fields, selects, and contentEditable ignore shortcuts except Escape.
+        assert!(!should_handle_player_key(
+            "INPUT", "text", false, " ", false
+        ));
+        assert!(!should_handle_player_key("TEXTAREA", "", false, "k", false));
+        assert!(!should_handle_player_key(
+            "SELECT",
+            "",
+            false,
+            "ArrowDown",
+            false
+        ));
+        assert!(!should_handle_player_key("DIV", "", true, " ", false));
+        assert!(should_handle_player_key(
+            "INPUT", "text", false, "Escape", false
+        ));
+        // Range sliders keep native arrows/Home/End/Page keys.
+        assert!(!should_handle_player_key(
+            "INPUT",
+            "range",
+            false,
+            "ArrowLeft",
+            false
+        ));
+        assert!(!should_handle_player_key(
+            "INPUT",
+            "range",
+            false,
+            "ArrowRight",
+            false
+        ));
+        assert!(!should_handle_player_key(
+            "INPUT", "range", false, "ArrowUp", false
+        ));
+        assert!(!should_handle_player_key(
+            "INPUT", "range", false, "Home", false
+        ));
+        assert!(should_handle_player_key(
+            "INPUT", "range", false, " ", false
+        ));
+        // Buttons and links keep native Space and Enter activation.
+        assert!(!should_handle_player_key("BUTTON", "", false, " ", false));
+        assert!(!should_handle_player_key(
+            "BUTTON", "", false, "Enter", false
+        ));
+        assert!(!should_handle_player_key("A", "", false, "Enter", false));
+        assert!(should_handle_player_key(
+            "BUTTON", "", false, "Escape", false
+        ));
+    }
 
     #[test]
     fn a_position_reads_as_a_clock_in_the_language_s_own_digits() {
@@ -804,13 +1179,19 @@ mod tests {
             "error.no_source",
             "player.audio",
             "player.back",
+            "player.back_10",
+            "player.forward_10",
             "player.full_screen",
             "player.next",
             "player.skip_intro",
             "player.skip_recap",
+            "player.still",
+            "player.still.no",
+            "player.still.yes",
             "player.subtitles",
             "player.subtitles_off",
             "player.unmute",
+            "problem.retry",
             "say.close",
             "say.loading",
             "say.pause",

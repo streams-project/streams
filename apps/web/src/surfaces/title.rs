@@ -6,14 +6,16 @@
 //! (`apps/android/surfaces/phone/src/main/kotlin/streams/phone/title/Title.kt`), and what is taken
 //! from it here is the facts and their words, not its layout.
 
+use contract::Rating;
 use contract::TitleKey;
 use contract::command::Command;
 use contract::core_msg::{Action, HttpMethod};
 use contract::screen::{AgeTone, ImageRole, Season, Tile, TitleDetail};
+use leptos::html::Article;
 use leptos::prelude::*;
 
 use super::words::{counted, filled, number};
-use super::{image, label_text, maybe_text, title_address, watch_address};
+use super::{focus, image, label_text, maybe_text, title_address, watch_address};
 use crate::host;
 use crate::ports::address;
 use crate::state::Shared;
@@ -44,7 +46,7 @@ fn play_from(detail: &TitleDetail) -> Option<String> {
 
 /// Play a series nothing is known about yet: ask for its first season and open its first episode.
 /// `Title.kt:95-103`.
-fn play_first(title: TitleKey, season: u32) {
+pub(super) fn play_first(title: TitleKey, season: u32) {
     let path = format!(
         "/v1/titles/{}/{}/seasons/{season}",
         title.kind().word(),
@@ -190,145 +192,202 @@ fn like_this(tile: Tile) -> impl IntoView {
         &tile.images,
         &[ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster],
     );
-    let style = picture
-        .as_ref()
-        .map(|url| format!("background-image:url('{url}')"));
     let address = title_address(tile.title);
     let name = tile.name;
     let says = name.clone();
     view! {
-        <button class="card" style=style aria-label=says on:click=move |_| host::go(&address)>
-            {picture.is_none().then(|| view! { <span class="card-name">{name.clone()}</span> })}
+        <button class="card" aria-label=says on:click=move |_| host::go(&address)>
+            {match picture {
+                Some(url) => view! {
+                    <img class="card-img" src=url alt="" loading="lazy" decoding="async"/>
+                }.into_any(),
+                None => view! { <span class="card-name">{name.clone()}</span> }.into_any(),
+            }}
         </button>
+    }
+}
+
+#[component]
+fn RatingButtons(title: TitleKey, initial: Option<Rating>) -> impl IntoView {
+    let shared = expect_context::<Shared>();
+    let chosen = RwSignal::new(initial);
+    let set_rating = move |target: Rating| {
+        let next = if chosen.get_untracked() == Some(target) {
+            None
+        } else {
+            Some(target)
+        };
+        chosen.set(next);
+        host::act(Action::Command {
+            command: Command::Rate {
+                title,
+                rating: next,
+            },
+        });
+    };
+    view! {
+        <div class="rating-group" role="group" aria-label=move || label_text(shared, "player.hint")>
+            {[
+                (Rating::Down, "player.down"),
+                (Rating::Up, "player.up"),
+                (Rating::Love, "player.love"),
+            ]
+            .into_iter()
+            .map(|(rating, label)| {
+                let active = move || chosen.get() == Some(rating);
+                view! {
+                    <button
+                        type="button"
+                        class="glass rating-btn"
+                        class:chosen=active
+                        aria-pressed=move || if active() { "true" } else { "false" }
+                        on:click=move |_| set_rating(rating)
+                    >
+                        {move || label_text(shared, label)}
+                    </button>
+                }
+            })
+            .collect_view()}
+        </div>
     }
 }
 
 /// The details panel, over the page it was opened from.
 ///
 /// It is a dialog, and it says so: `role="dialog"` with `aria-modal`, named by the title's own
-/// name, closed by Escape as well as by the scrim and the cross. A panel a keyboard cannot leave is
-/// a trap, and that is what this was - the scrim was a `div` with a click handler and nothing else.
+/// name, closed by Escape as well as by the scrim and the cross, with focus trapped inside and
+/// restored on close.
+#[component]
+fn DetailsPanel(detail: contract::screen::TitleDetail) -> impl IntoView {
+    let shared = expect_context::<Shared>();
+    let panel = NodeRef::<Article>::new();
+    focus::trap_modal(panel);
+    let listed = RwSignal::new(detail.in_list);
+    let reminded = RwSignal::new(detail.reminder_set);
+    let picture = image(
+        &detail.images,
+        &[ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster],
+    );
+    let title = detail.title;
+    let rating = detail.rating;
+    let seasons: Vec<u32> = detail.seasons.iter().map(|season| season.number).collect();
+    let first_season = seasons.first().copied().unwrap_or(1);
+    let play_at = play_from(&detail);
+    let resuming = detail
+        .resume
+        .as_ref()
+        .is_some_and(|resume| resume.position_s > 0);
+    let coming = detail.available_from.clone();
+    let age = detail.age.clone();
+    let line = facts(shared, &detail);
+    let play = move |_| match &play_at {
+        Some(address) => host::go(address),
+        None => play_first(title, first_season),
+    };
+    let toggle = move |_| {
+        let in_list = !listed.get();
+        listed.set(in_list);
+        host::act(Action::Command {
+            command: Command::List { title, in_list },
+        });
+    };
+    let remind = move |_| {
+        let on = !reminded.get();
+        reminded.set(on);
+        host::act(Action::Command {
+            command: Command::Remind { title, on },
+        });
+    };
+    let name = detail.name.clone();
+    view! {
+        <div class="scrim" on:click=move |_| close()>
+            <article
+                class="panel"
+                node_ref=panel
+                role="dialog"
+                aria-modal="true"
+                aria-label=name.clone()
+                on:click=|event| event.stop_propagation()
+            >
+                <button
+                    class="close plain"
+                    aria-label=move || label_text(shared, "say.close")
+                    on:click=move |_| close()
+                >
+                    <span aria-hidden="true">"×"</span>
+                </button>
+                <div class="panel-art">
+                    {picture.map(|url| view! {
+                        <img class="panel-art-img" src=url alt="" decoding="async"/>
+                    })}
+                    <div class="panel-title">
+                        <h1>{detail.name.clone()}</h1>
+                        <div class="row-of-buttons">
+                            {match coming.clone() {
+                                Some(day) => view! {
+                                    <button class="solid" aria-pressed=move || if reminded.get() { "true" } else { "false" } on:click=remind>
+                                        {move || label_text(shared, if reminded.get() { "remind.set" } else { "remind.me" })}
+                                    </button>
+                                    <p class="tags">
+                                        {move || filled(shared, "gate.coming", "date",
+                                            &shared.digits.with(|digits| super::words::in_digits(day.as_str(), digits)))}
+                                    </p>
+                                }.into_any(),
+                                None => view! {
+                                    <button class="solid" on:click=play>
+                                        {move || label_text(shared, if resuming { "title.resume" } else { "common.play" })}
+                                    </button>
+                                }.into_any(),
+                            }}
+                            <button
+                                class="glass"
+                                aria-pressed=move || if listed.get() { "true" } else { "false" }
+                                on:click=toggle
+                            >
+                                {move || label_text(shared, if listed.get() { "list.added" } else { "list.add" })}
+                            </button>
+                        </div>
+                        <RatingButtons title=title initial=rating/>
+                    </div>
+                </div>
+                <div class="panel-body">
+                    <p class="tags">
+                        {age.map(|age| view! {
+                            <span class=format!("age {}", age_tone(age.tone))>{age.label}</span>
+                        })}
+                        {line.join(" · ")}
+                    </p>
+                    <p>{detail.overview.clone().unwrap_or_default()}</p>
+                    <p class="tags">{detail.genres.join(" · ")}</p>
+                    {(!seasons.is_empty()).then(|| view! {
+                        <Episodes title=title seasons=seasons.clone()/>
+                    })}
+                    {(!detail.more_like_this.is_empty()).then(|| view! {
+                        <h2>{label_text(shared, "title.more_like")}</h2>
+                        <div class="grid">
+                            {detail.more_like_this.iter().cloned()
+                                .map(like_this).collect_view()}
+                        </div>
+                    })}
+                </div>
+            </article>
+        </div>
+    }
+}
+
 #[component]
 pub fn Details() -> impl IntoView {
     let shared = expect_context::<Shared>();
-    let listed = RwSignal::new(false);
-    let reminded = RwSignal::new(false);
     let _keys = window_event_listener(leptos::ev::keydown, move |event| {
         if event.key() == "Escape" && shared.detail.with(Option::is_some) {
             close();
         }
     });
     move || {
-        let detail = shared.detail.get()?;
-        listed.set(detail.in_list);
-        reminded.set(detail.reminder_set);
-        let picture = image(
-            &detail.images,
-            &[ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster],
-        );
-        let style = picture.map(|url| format!("background-image:url('{url}')"));
-        let title = detail.title;
-        let seasons: Vec<u32> = detail.seasons.iter().map(|season| season.number).collect();
-        let first_season = seasons.first().copied().unwrap_or(1);
-        let play_at = play_from(&detail);
-        let resuming = detail
-            .resume
-            .as_ref()
-            .is_some_and(|resume| resume.position_s > 0);
-        let coming = detail.available_from.clone();
-        let age = detail.age.clone();
-        let line = facts(shared, &detail);
-        let play = move |_| match &play_at {
-            Some(address) => host::go(address),
-            None => play_first(title, first_season),
-        };
-        let toggle = move |_| {
-            let in_list = !listed.get();
-            listed.set(in_list);
-            host::act(Action::Command {
-                command: Command::List { title, in_list },
-            });
-        };
-        let remind = move |_| {
-            let on = !reminded.get();
-            reminded.set(on);
-            host::act(Action::Command {
-                command: Command::Remind { title, on },
-            });
-        };
-        let name = detail.name.clone();
-        Some(view! {
-            <div class="scrim" on:click=move |_| close()>
-                <article
-                    class="panel"
-                    role="dialog"
-                    aria-modal="true"
-                    aria-label=name.clone()
-                    on:click=|event| event.stop_propagation()
-                >
-                    <button
-                        class="close plain"
-                        aria-label=move || label_text(shared, "say.close")
-                        on:click=move |_| close()
-                    >
-                        // The cross is a mark and not words; the control above carries them.
-                        <span aria-hidden="true">"×"</span>
-                    </button>
-                    <div class="panel-art" style=style>
-                        <div class="panel-title">
-                            <h1>{detail.name.clone()}</h1>
-                            <div class="row-of-buttons">
-                                {match coming.clone() {
-                                    // A title that is not out yet is not played; a reminder is set
-                                    // for the day it arrives (`Title.kt:300-349`).
-                                    Some(day) => view! {
-                                        <button class="solid" aria-pressed=move || if reminded.get() { "true" } else { "false" } on:click=remind>
-                                            {move || label_text(shared, if reminded.get() { "remind.set" } else { "remind.me" })}
-                                        </button>
-                                        <p class="tags">
-                                            {move || filled(shared, "gate.coming", "date",
-                                                &shared.digits.with(|digits| super::words::in_digits(day.as_str(), digits)))}
-                                        </p>
-                                    }.into_any(),
-                                    None => view! {
-                                        <button class="solid" on:click=play>
-                                            {move || label_text(shared, if resuming { "title.resume" } else { "common.play" })}
-                                        </button>
-                                    }.into_any(),
-                                }}
-                                <button
-                                    class="glass"
-                                    aria-pressed=move || if listed.get() { "true" } else { "false" }
-                                    on:click=toggle
-                                >
-                                    {move || label_text(shared, if listed.get() { "list.added" } else { "list.add" })}
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="panel-body">
-                        <p class="tags">
-                            {age.map(|age| view! {
-                                <span class=format!("age {}", age_tone(age.tone))>{age.label}</span>
-                            })}
-                            {line.join(" · ")}
-                        </p>
-                        <p>{detail.overview.clone().unwrap_or_default()}</p>
-                        <p class="tags">{detail.genres.join(" · ")}</p>
-                        {(!seasons.is_empty()).then(|| view! {
-                            <Episodes title=title seasons=seasons.clone()/>
-                        })}
-                        {(!detail.more_like_this.is_empty()).then(|| view! {
-                            <h2>{label_text(shared, "title.more_like")}</h2>
-                            <div class="grid">
-                                {detail.more_like_this.iter().cloned()
-                                    .map(like_this).collect_view()}
-                            </div>
-                        })}
-                    </div>
-                </article>
-            </div>
-        })
+        shared
+            .detail
+            .get()
+            .map(|detail| view! { <DetailsPanel detail=detail/> })
     }
 }
 

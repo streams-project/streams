@@ -1,5 +1,7 @@
 //! Calls into `player.js` by name, so all the JavaScript stays in that one small file.
 
+use std::cell::RefCell;
+
 use contract::driver::{DriverCommand, DriverEvent};
 use js_sys::{Array, Function, Reflect};
 use leptos::prelude::*;
@@ -9,6 +11,12 @@ use wasm_bindgen::prelude::Closure;
 
 use crate::host;
 use crate::state::{Clock, Shared};
+
+type ReportClosure = Closure<dyn FnMut(u32, String)>;
+
+thread_local! {
+    static REPORT: RefCell<Option<ReportClosure>> = const { RefCell::new(None) };
+}
 
 fn call(name: &str, arguments: &[JsValue]) {
     let Some(window) = web_sys::window() else {
@@ -54,7 +62,17 @@ pub fn attach(stage: &web_sys::HtmlElement, shared: Shared) {
         host::driver(generation, event);
     });
     call("attach", &[stage.clone().into(), report.as_ref().clone()]);
-    report.forget();
+    REPORT.with_borrow_mut(|slot| {
+        *slot = Some(report);
+    });
+}
+
+/// Silence callbacks from `player.js` and drop the stored Rust closure on Watch unmount.
+pub fn detach() {
+    call("detach", &[]);
+    REPORT.with_borrow_mut(|slot| {
+        *slot = None;
+    });
 }
 
 /// The core's command, as the browser does it.
@@ -108,6 +126,21 @@ pub fn muted() -> bool {
 /// Turn the sound on, from a press.
 pub fn unmute() {
     call("unmute", &[]);
+}
+
+/// Mute or unmute the video element.
+pub fn set_muted(muted: bool) {
+    call("setMuted", &[muted.into()]);
+}
+
+/// Set volume from 0 to 100.
+pub fn set_volume(percent: u8) {
+    call("volume", &[u32::from(percent.min(100)).into()]);
+}
+
+/// Set playback rate as a percentage (e.g. 100 = 1.0x).
+pub fn set_rate(percent: u16) {
+    call("rate", &[u32::from(percent).into()]);
 }
 
 /// Toggle fullscreen.

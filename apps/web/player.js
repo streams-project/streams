@@ -2,7 +2,9 @@
 // the core picks every next step. The Rust host calls these functions by name.
 (function () {
   "use strict";
+  const MAX_RECOVERIES = 2;
   let hls = null;
+  let hlsPromise = null;
   // One element for the life of the page. Browsers let a video start by itself only once a press
   // has touched it, and a play starts after a network answer, so a new element would stay paused.
   const video = document.createElement("video");
@@ -12,6 +14,9 @@
   let firstFrame = false;
   let frameRequest = null;
   let loaded = false;
+  let pendingSeek = null;
+  let networkRecoveries = 0;
+  let mediaRecoveries = 0;
   // A playing event can precede the first frame submitted for composition.
   const observesFrames = typeof video.requestVideoFrameCallback === "function";
   // True from an open or a play until the film moves, so a start the browser dropped is tried
@@ -31,14 +36,76 @@
     return "network";
   }
 
+  function isSubtitleTrack(track) {
+    return track && (track.kind === "subtitles" || track.kind === "captions");
+  }
+
+  function nativeAudioTracks() {
+    const list = video.audioTracks;
+    if (!list || !list.length) return [];
+    const out = [];
+    for (let i = 0; i < list.length; i += 1) {
+      const track = list[i];
+      out.push({
+        id: String(i),
+        lang: track.language || undefined,
+        label: track.label || undefined,
+      });
+    }
+    return out;
+  }
+
+  function nativeTextTracks() {
+    const list = video.textTracks;
+    if (!list || !list.length) return [];
+    const out = [];
+    for (let i = 0; i < list.length; i += 1) {
+      const track = list[i];
+      if (!isSubtitleTrack(track)) continue;
+      out.push({
+        id: String(i),
+        lang: track.language || undefined,
+        label: track.label || undefined,
+      });
+    }
+    return out;
+  }
+
   function tracks() {
-    const audio = hls ? hls.audioTracks.map(function (track, index) {
-      return { id: String(index), lang: track.lang || undefined, label: track.name || undefined };
-    }) : [];
-    const text = hls ? hls.subtitleTracks.map(function (track, index) {
-      return { id: String(index), lang: track.lang || undefined, label: track.name || undefined };
-    }) : [];
+    const audio = hls
+      ? hls.audioTracks.map(function (track, index) {
+          return { id: String(index), lang: track.lang || undefined, label: track.name || undefined };
+        })
+      : nativeAudioTracks();
+    const text = hls
+      ? hls.subtitleTracks.map(function (track, index) {
+          return { id: String(index), lang: track.lang || undefined, label: track.name || undefined };
+        })
+      : nativeTextTracks();
     say({ kind: "tracks", audio: audio, text: text });
+  }
+
+  function emitPosition(force) {
+    if (!loaded) return;
+    const current = Number.isFinite(video.currentTime) ? Math.max(0, video.currentTime) : 0;
+    const seconds = Math.floor(current);
+    if (!force && seconds === lastPosition) return;
+    lastPosition = seconds;
+    const position = { kind: "position", time_ms: Math.floor(current * 1000) };
+    if (Number.isFinite(video.duration) && video.duration > 0) {
+      position.duration_ms = Math.floor(video.duration * 1000);
+    }
+    if (video.videoWidth) position.video_width = video.videoWidth;
+    say(position);
+  }
+
+  function applySeek(seconds) {
+    if (!Number.isFinite(seconds)) return;
+    let target = Math.max(0, seconds);
+    if (Number.isFinite(video.duration) && video.duration > 0) {
+      target = Math.min(target, video.duration);
+    }
+    video.currentTime = target;
   }
 
   function reportFirstFrame() {
@@ -58,7 +125,57 @@
     });
   }
 
+  function canUseMse() {
+    return Boolean(window.MediaSource || window.ManagedMediaSource);
+  }
+
+  function loadHls() {
+    if (window.Hls) return Promise.resolve(window.Hls);
+    if (!canUseMse()) return Promise.resolve(null);
+    if (hlsPromise) return hlsPromise;
+    hlsPromise = new Promise(function (resolve) {
+      const head = document.head || document.documentElement;
+      if (!head || typeof document.createElement !== "function") {
+        resolve(null);
+        return;
+      }
+      const script = document.createElement("script");
+      script.src = "/hls.light.min.js";
+      script.async = true;
+      script.onload = function () { resolve(window.Hls || null); };
+      script.onerror = function () {
+        hlsPromise = null;
+        resolve(null);
+      };
+      head.appendChild(script);
+    });
+    return hlsPromise;
+  }
+
+  function attachNativeTrackListeners(list) {
+    if (!list || typeof list.addEventListener !== "function") return;
+    const changed = function () {
+      if (loaded && !hls) tracks();
+    };
+    list.addEventListener("addtrack", changed);
+    list.addEventListener("removetrack", changed);
+    list.addEventListener("change", changed);
+  }
+
   function listen(element) {
+    element.addEventListener("loadedmetadata", function () {
+      if (!loaded) return;
+      if (pendingSeek !== null) {
+        const target = pendingSeek;
+        pendingSeek = null;
+        applySeek(target);
+      }
+      if (!hls) tracks();
+      emitPosition(true);
+    });
+    element.addEventListener("durationchange", function () {
+      emitPosition(true);
+    });
     element.addEventListener("canplay", function () {
       if (wanted && element.paused) start();
     });
@@ -69,24 +186,22 @@
     });
     element.addEventListener("waiting", function () { say({ kind: "stalled" }); });
     element.addEventListener("ended", function () { say({ kind: "ended" }); });
-    element.addEventListener("timeupdate", function () {
-      const seconds = Math.floor(element.currentTime);
-      if (seconds === lastPosition) return;
-      lastPosition = seconds;
-      const position = { kind: "position", time_ms: Math.floor(element.currentTime * 1000) };
-      if (isFinite(element.duration)) position.duration_ms = Math.floor(element.duration * 1000);
-      if (element.videoWidth) position.video_width = element.videoWidth;
-      say(position);
-    });
+    element.addEventListener("timeupdate", function () { emitPosition(false); });
     element.addEventListener("error", function () {
+      if (!loaded) return;
       const code = element.error ? element.error.code : 0;
       say({ kind: "error", class: code === 3 ? "decode" : code === 4 ? "format" : "network" });
     });
+    attachNativeTrackListeners(element.audioTracks);
+    attachNativeTrackListeners(element.textTracks);
   }
 
   function close() {
     loaded = false;
     wanted = false;
+    pendingSeek = null;
+    networkRecoveries = 0;
+    mediaRecoveries = 0;
     const request = frameRequest;
     frameRequest = null;
     if (request && typeof video.cancelVideoFrameCallback === "function") {
@@ -119,6 +234,43 @@
     });
   }
 
+  function openDirect(url, from) {
+    video.src = url;
+    if (from > 0) {
+      if (video.readyState >= 1) applySeek(from);
+      else pendingSeek = from;
+    }
+    observeFirstFrame();
+    start();
+  }
+
+  function attachHls(Hls, url, from) {
+    const instance = new Hls({ startPosition: from > 0 ? from : -1, maxBufferLength: 30 });
+    hls = instance;
+    instance.on(Hls.Events.MANIFEST_PARSED, function () {
+      if (hls === instance) tracks();
+    });
+    instance.on(Hls.Events.ERROR, function (_, data) {
+      if (hls !== instance || !data || !data.fatal) return;
+      const types = Hls.ErrorTypes || {};
+      if (types.NETWORK_ERROR && data.type === types.NETWORK_ERROR && networkRecoveries < MAX_RECOVERIES) {
+        networkRecoveries += 1;
+        instance.startLoad();
+        return;
+      }
+      if (types.MEDIA_ERROR && data.type === types.MEDIA_ERROR && mediaRecoveries < MAX_RECOVERIES) {
+        mediaRecoveries += 1;
+        instance.recoverMediaError();
+        return;
+      }
+      say({ kind: "error", class: classOf(data.details) });
+    });
+    instance.loadSource(url);
+    instance.attachMedia(video);
+    observeFirstFrame();
+    start();
+  }
+
   listen(video);
 
   window.webPlayer = {
@@ -126,44 +278,86 @@
       stage.appendChild(video);
       report = callback;
     },
-    muted: function () { return video.muted; },
+    detach: function () {
+      report = function () {};
+    },
+    muted: function () { return Boolean(video.muted); },
+    setMuted: function (flag) { video.muted = Boolean(flag); },
     unmute: function () { video.muted = false; },
+    getVolume: function () { return Math.round((Number.isFinite(video.volume) ? video.volume : 1) * 100); },
+    getRate: function () { return Math.round((Number.isFinite(video.playbackRate) ? video.playbackRate : 1) * 100); },
     open: function (url, startMs, stamp) {
       close();
       generation = stamp;
       firstFrame = false;
       loaded = true;
       lastPosition = -1;
-      const from = startMs / 1000;
+      networkRecoveries = 0;
+      mediaRecoveries = 0;
+      const from = Number.isFinite(startMs) && startMs > 0 ? startMs / 1000 : 0;
       const streamed = url.split("?")[0].endsWith(".m3u8") || url.indexOf("m3u8") >= 0;
-      if (streamed && window.Hls && window.Hls.isSupported()) {
-        const instance = new window.Hls({ startPosition: from > 0 ? from : -1, maxBufferLength: 30 });
-        hls = instance;
-        instance.on(window.Hls.Events.MANIFEST_PARSED, function () {
-          if (hls === instance) tracks();
+      if (streamed) {
+        if (window.Hls) {
+          if (window.Hls.isSupported()) {
+            attachHls(window.Hls, url, from);
+          } else {
+            openDirect(url, from);
+          }
+          return;
+        }
+        loadHls().then(function (Hls) {
+          if (generation !== stamp || !loaded) return;
+          if (Hls && Hls.isSupported()) {
+            attachHls(Hls, url, from);
+          } else if (typeof video.canPlayType !== "function" || video.canPlayType("application/vnd.apple.mpegurl")) {
+            openDirect(url, from);
+          } else {
+            say({ kind: "error", class: "network" });
+          }
         });
-        instance.on(window.Hls.Events.ERROR, function (_, data) {
-          if (hls === instance && data.fatal) say({ kind: "error", class: classOf(data.details) });
-        });
-        instance.loadSource(url);
-        instance.attachMedia(video);
       } else {
-        video.src = url;
-        if (from > 0) video.currentTime = from;
+        openDirect(url, from);
       }
-      observeFirstFrame();
-      start();
     },
     play: start,
     pause: function () {
       wanted = false;
       video.pause();
     },
-    seek: function (ms) { video.currentTime = ms / 1000; },
-    rate: function (percent) { video.playbackRate = percent / 100; },
-    volume: function (percent) { video.volume = percent / 100; },
-    audio: function (track) { if (hls) hls.audioTrack = Number(track); },
-    text: function (track) { if (hls) hls.subtitleTrack = track === null ? -1 : Number(track); },
+    seek: function (ms) { applySeek(ms / 1000); },
+    rate: function (percent) {
+      const value = Number(percent) / 100;
+      if (Number.isFinite(value)) video.playbackRate = Math.max(0.25, Math.min(4, value));
+    },
+    volume: function (percent) {
+      const value = Number(percent) / 100;
+      if (Number.isFinite(value)) video.volume = Math.max(0, Math.min(1, value));
+    },
+    audio: function (track) {
+      if (hls) {
+        hls.audioTrack = Number(track);
+        return;
+      }
+      const list = video.audioTracks;
+      if (!list || !list.length) return;
+      const wanted = String(track);
+      for (let i = 0; i < list.length; i += 1) {
+        list[i].enabled = String(i) === wanted || String(list[i].id) === wanted;
+      }
+    },
+    text: function (track) {
+      if (hls) {
+        hls.subtitleTrack = track === null ? -1 : Number(track);
+        return;
+      }
+      const list = video.textTracks;
+      if (!list || !list.length) return;
+      const wanted = track === null ? null : String(track);
+      for (let i = 0; i < list.length; i += 1) {
+        if (!isSubtitleTrack(list[i])) continue;
+        list[i].mode = wanted !== null && String(i) === wanted ? "showing" : "disabled";
+      }
+    },
     cueStyle: function (size, color, background) {
       const sizeWord = String(size || "").toLowerCase();
       const fontSize = (sizeWord === "0" || sizeWord === "small")

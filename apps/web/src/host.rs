@@ -61,6 +61,12 @@ fn mono_ms() -> u64 {
 }
 
 fn seed() -> String {
+    let mut bytes = [0_u8; 16];
+    if let Some(crypto) = web_sys::window().and_then(|w| w.crypto().ok())
+        && crypto.get_random_values_with_u8_array(&mut bytes).is_ok()
+    {
+        return bytes.iter().map(|b| format!("{b:02x}")).collect();
+    }
     (0..32)
         .map(|_| {
             let digit = (Math::random() * 16.0) as u32;
@@ -430,13 +436,43 @@ fn show(view: View, shared: Shared) {
         .session
         .with_untracked(|session| is_signed_in(session.as_ref()));
     let fetch_notices = should_count_notices(was_signed_in, view.session.as_ref());
+    let signed_out =
+        view.session.as_ref().is_some() && was_signed_in && !is_signed_in(view.session.as_ref());
+    if signed_out {
+        shared.unread.set(0);
+        shared.detail.set(None);
+        shared.screen.set(None);
+        shared.play.set(None);
+        shared.audio.set(Vec::new());
+        shared.text.set(Vec::new());
+        shared.clock.set(crate::state::Clock::default());
+        HOST.with_borrow_mut(|host| {
+            if let Some(host) = host.as_mut() {
+                host.matched = None;
+            }
+        });
+    }
     if let Some(session) = view.session {
         shared.session.set(Some(session));
     }
     if let Some(route) = view.route {
+        let prev_route = shared.route.get_untracked();
         // Search starts empty, and the last page stays up elsewhere until the next one arrives.
         if route.screen == Some(ScreenName::Search) {
             shared.screen.set(None);
+        }
+        if route.target != contract::core_msg::Target::Title {
+            shared.detail.set(None);
+        }
+        let watch_changed = route.target != contract::core_msg::Target::Watch
+            || prev_route.as_ref().is_some_and(|prev| {
+                prev.target == contract::core_msg::Target::Watch
+                    && (prev.title != route.title || prev.episode != route.episode)
+            });
+        if watch_changed {
+            shared.clock.set(crate::state::Clock::default());
+            shared.audio.set(Vec::new());
+            shared.text.set(Vec::new());
         }
         shared.route.set(Some(route));
     }

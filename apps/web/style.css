@@ -628,3 +628,169 @@ video::cue {
   }
   & th { color: var(--muted); font-weight: 500; }
 }
+
+/* Safe image rendering replacing raw inline CSS background-image URLs. */
+.card-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  pointer-events: none;
+}
+.hero-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+  display: block;
+  pointer-events: none;
+  z-index: -1;
+}
+.hero { isolation: isolate; }
+.panel-art-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  pointer-events: none;
+}
+.panel-art::before { z-index: 1; }
+.panel-title { z-index: 2; }
+
+/* Modal scroll containment. */
+.scrim, .panel, .whole-row, .gate { overscroll-behavior: contain; }
+
+/* Skip-to-content link for keyboard navigation. */
+.skip-link {
+  position: fixed;
+  top: 8px;
+  inset-inline-start: 8px;
+  z-index: 60;
+  padding: calc(var(--unit) * 2) calc(var(--unit) * 4);
+  border-radius: var(--radius-button);
+  background: var(--text);
+  color: var(--background);
+  font-weight: 600;
+  transform: translateY(-200%);
+  &:focus-visible { transform: translateY(0); }
+}
+
+/* Title ratings row. */
+.rating-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--unit) * 2);
+  margin-top: calc(var(--unit) * 3);
+}
+.rating-btn {
+  padding: calc(var(--unit) * 1.5) calc(var(--unit) * 3.5);
+  font-size: 13px;
+  &.chosen { background: var(--accent); color: var(--accent-text); }
+}
+
+/* Watch player enhanced controls, live badge, failure recovery, and Still Watching dialog. */
+.watch-fail-box {
+  position: relative;
+  z-index: 5;
+  display: grid;
+  gap: calc(var(--unit) * 4);
+  justify-items: center;
+  max-width: min(460px, calc(100vw - var(--edge) * 2));
+  padding: calc(var(--unit) * 6);
+  border-radius: var(--radius-panel);
+  border: 1px solid var(--glass-strong);
+  background: rgb(11 11 16 / 92%);
+  text-align: center;
+}
+.watch-still-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 72%);
+}
+.watch-still {
+  position: static;
+  width: min(400px, calc(100vw - var(--edge) * 2));
+}
+.watch-live {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px calc(var(--unit) * 2);
+  border-radius: var(--radius-chip);
+  background: var(--join);
+  color: var(--join-text);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.watch-volume {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--unit) * 2);
+  & input[type="range"] { width: 84px; accent-color: var(--text); }
+}
+.watch-clock { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.watch-row button, .watch-top button, .close {
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.watch.bare .watch-top, .watch.bare .watch-bottom { pointer-events: none; }
+.watch.bare .watch-popover { opacity: 1; pointer-events: auto; }
+.watch-popover { bottom: calc(var(--unit) * 26); }
+body:has(.watch) .notice { bottom: calc(var(--unit) * 28); }
+
+/* Fallback scrim tint for older embedded/TV browsers without relative color syntax. */
+@supports not (background: rgb(from red r g b / 50%)) {
+  .strip-step { background: rgb(11 11 16 / 55%); }
+}
+
+/* RTL chevrons (U+2039 / U+203A) are bidi-mirrored by browsers natively; do not double-flip. */
+
+/* Reduced motion support without removing focus indicators or final visual states. */
+@media (prefers-reduced-motion: reduce) {
+  .ring { animation-duration: 3.6s; }
+  .tile, .card { transition: none; }
+  .tile:has(.card:hover), .tile:has(.card:focus-visible),
+  .card:hover, .card:focus-visible { transform: none; }
+  .watch-top, .watch-bottom, .top, .solid, .glass, .join, .caption-option {
+    transition-duration: 0ms;
+  }
+}
+
+/* Responsive Watch refinements for narrow viewports. */
+@media (max-width: 720px) {
+  .watch-row { gap: calc(var(--unit) * 1.5); }
+  .watch-volume input[type="range"] { width: 64px; }
+  .panel-title { padding: calc(var(--unit) * 5); }
+  .panel-body { padding: 0 calc(var(--unit) * 5) calc(var(--unit) * 6); }
+}
+
+/* Compact header polish so nav items never clip harshly next to actions on narrow phones. */
+@media (max-width: 600px) {
+  .top {
+    gap: calc(var(--unit) * 2.5);
+    & .logo img { height: 24px; }
+    & nav {
+      gap: calc(var(--unit) * 3);
+      min-width: 0;
+      padding-inline-end: calc(var(--unit) * 4);
+      mask-image: linear-gradient(to right, #000 82%, transparent);
+    }
+  }
+  [dir="rtl"] .top nav {
+    mask-image: linear-gradient(to left, #000 82%, transparent);
+  }
+  .top-end { gap: calc(var(--unit) * 2.5); }
+  .link { font-size: 14px; }
+}

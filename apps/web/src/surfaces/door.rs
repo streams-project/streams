@@ -12,7 +12,7 @@ use contract::core_msg::{Action, HttpMethod};
 use contract::error::ErrorBody;
 use leptos::prelude::*;
 
-use super::{brand_name, label_text, maybe_text};
+use super::{brand_name, focus, label_text, maybe_text};
 use crate::host;
 use crate::state::Shared;
 
@@ -392,6 +392,8 @@ pub fn Activate() -> impl IntoView {
 #[component]
 pub fn Profiles() -> impl IntoView {
     let shared = expect_context::<Shared>();
+    let gate = NodeRef::<leptos::html::Div>::new();
+    focus::trap_modal(gate);
     let pin_for = RwSignal::new(None::<String>);
     let pin = RwSignal::new(String::new());
     let enter = move |profile: &Profile| {
@@ -414,7 +416,7 @@ pub fn Profiles() -> impl IntoView {
         }
     };
     view! {
-        <div class="gate">
+        <div class="gate" node_ref=gate role="dialog" aria-modal="true" aria-label=move || label_text(shared, "profiles.choose")>
             <h1>{move || label_text(shared, "profiles.choose")}</h1>
             <div class="people">
                 {move || shared.profiles.get().into_iter().map(|profile| {
