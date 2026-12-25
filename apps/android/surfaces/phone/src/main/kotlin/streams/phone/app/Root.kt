@@ -2,10 +2,17 @@ package streams.phone
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -15,9 +22,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import contract.ActionStop
 import contract.Target
@@ -28,6 +40,9 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import streams.shared.Back
 import streams.shared.Brand
+import streams.shared.Corner
+import streams.shared.Plate
+import streams.shared.R
 import streams.shared.installLoader
 import streams.shared.Speaking
 import streams.phone.notifications.NotificationsScreen
@@ -68,6 +83,8 @@ fun Root(shell: Shell, tv: Boolean) {
                 return@Box
             }
             val target = seen.route?.target
+            val canBrowseDownloads = !tv && !seen.active.isNullOrBlank() && !seen.sessionScope.isNullOrBlank() && shell.downloads != null
+            val openDownloads: (() -> Unit)? = if (canBrowseDownloads) ({ downloadsOpen = true }) else null
             val run = thisRun
             // Under the opening the first screen is built and loading, and drawn under its cover once
             // the lockup rests; the cover lifts as the opening hands over.
@@ -87,7 +104,7 @@ fun Root(shell: Shell, tv: Boolean) {
                 target == Target.SCREEN && seen.route?.screen?.value == "search" ->
                     SearchScreen(shell, seen, search)
                 target == Target.HOME || target == Target.KIDS_HOME || target == Target.SCREEN ->
-                    Home(shell, seen)
+                    Home(shell, seen, openDownloads)
                 else -> Text(seen.words["error.not_found"].orEmpty(), Modifier.align(Alignment.Center))
             }
             if (target == Target.TITLE) BackHandler { shell.back() }
@@ -99,12 +116,31 @@ fun Root(shell: Shell, tv: Boolean) {
             }
             }
             if (!run.over) Opening(seen, run)
-            if (!tv && !seen.active.isNullOrBlank() && !seen.sessionScope.isNullOrBlank() && shell.downloads != null) {
-                Text(
-                    seen.words["downloads.title"]?.takeIf { it.isNotBlank() } ?: seen.offlineWords["downloads.title"].orEmpty(),
-                    Modifier.align(Alignment.BottomEnd).padding(20.dp).clickable { downloadsOpen = true }.saysItsWords().padding(12.dp),
-                    color = androidx.compose.ui.graphics.Color.White,
-                )
+            // Cold-start offline entry point: reachable while waiting for an unreachable server or at
+            // the door without overlapping Watch, Title, or Home's floating BottomBar.
+            val showOfflinePill = canBrowseDownloads && run.over &&
+                (target == null || target == Target.WAIT || target == Target.START)
+            if (showOfflinePill) {
+                val shape = RoundedCornerShape(Corner.BUTTON.dp)
+                val label = seen.words["downloads.title"]?.takeIf { it.isNotBlank() }
+                    ?: seen.offlineWords["downloads.title"].orEmpty()
+                Row(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 24.dp)
+                        .clip(shape)
+                        .background(Plate)
+                        .border(1.dp, Color.White.copy(alpha = 0.18f), shape)
+                        .clickable { downloadsOpen = true }
+                        .saysItsWords()
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(painterResource(R.drawable.icon_download), null, Modifier.size(20.dp), tint = Color.White)
+                    Text(label, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
         }

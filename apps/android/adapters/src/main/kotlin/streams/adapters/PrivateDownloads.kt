@@ -82,6 +82,23 @@ class PrivateDownloads internal constructor(
                 if (offset == 0L) { tmp.delete(); resumeFile.delete() } else if (tmp.length() > offset) RandomAccessFile(tmp, "rw").use { it.setLength(offset); it.fd.sync() }
                 var conn: HttpURLConnection? = null
                 var publishing = false
+                var etag: String? = null
+                var count = offset
+                var lastCheckpoint = offset
+                fun checkpointPartial() {
+                    val tag = etag
+                    if (!publishing && count in (lastCheckpoint + 1) until grant.totalBytes &&
+                        tag != null && strongEtag(tag) && System.currentTimeMillis() < grant.expiresAtMs &&
+                        tmp.isFile && tmp.length() >= count
+                    ) {
+                        runCatching {
+                            if (tmp.length() > count) RandomAccessFile(tmp, "rw").use { it.setLength(count); it.fd.sync() }
+                            else FileOutputStream(tmp, true).use { it.fd.sync() }
+                            writeResume(resumeFile, grant, scope, tag, count)
+                            lastCheckpoint = count
+                        }
+                    }
+                }
                 try {
                     conn = openConnection(URL(grant.url))
                     conn.instanceFollowRedirects = false
@@ -101,9 +118,10 @@ class PrivateDownloads internal constructor(
                         if (offset > 0) { tmp.delete(); resumeFile.delete() }
                         return@synchronized false
                     }
-                    val etag = conn.getHeaderField("ETag")
-                    if (offset > 0 && (etag == null || !strongEtag(etag) || etag != resume!!.etag)) { tmp.delete(); resumeFile.delete(); return@synchronized false }
-                    if (etag != null && !strongEtag(etag)) { if (offset > 0) { tmp.delete(); resumeFile.delete(); return@synchronized false } }
+                    val responseEtag = conn.getHeaderField("ETag")
+                    etag = responseEtag
+                    if (offset > 0 && (responseEtag == null || !strongEtag(responseEtag) || responseEtag != resume!!.etag)) { tmp.delete(); resumeFile.delete(); return@synchronized false }
+                    if (responseEtag != null && !strongEtag(responseEtag)) { if (offset > 0) { tmp.delete(); resumeFile.delete(); return@synchronized false } }
                     val expectedLength = grant.totalBytes - offset
                     if (conn.contentLengthLong >= 0 && conn.contentLengthLong != expectedLength) {
                         if (offset > 0) { tmp.delete(); resumeFile.delete() }
@@ -112,14 +130,12 @@ class PrivateDownloads internal constructor(
                     if (offset > 0 && conn.getHeaderField("Content-Range") != "bytes $offset-${grant.totalBytes - 1}/${grant.totalBytes}") { tmp.delete(); resumeFile.delete(); return@synchronized false }
 
                     val digest = MessageDigest.getInstance("SHA-256")
-                    var count = offset
-                    var lastCheckpoint = offset
                     if (offset > 0) tmp.inputStream().buffered().use { prior ->
                         val buf = ByteArray(64 * 1024); var seen = 0L
                         while (true) { val n = prior.read(buf); if (n < 0) break; seen += n; digest.update(buf, 0, n) }
                         if (seen != offset) { tmp.delete(); resumeFile.delete(); return@synchronized false }
                     }
-                    if (offset == 0L && etag != null && strongEtag(etag)) writeResume(resumeFile, grant, scope, etag, 0L)
+                    if (offset == 0L && responseEtag != null && strongEtag(responseEtag)) writeResume(resumeFile, grant, scope, responseEtag, 0L)
                     conn.inputStream.use { input ->
                         FileOutputStream(tmp, offset > 0).buffered().use { output ->
                             val buffer = ByteArray(64 * 1024)
@@ -131,16 +147,17 @@ class PrivateDownloads internal constructor(
                                 if (count > grant.totalBytes || count > MAX_FILE_BYTES) throw IllegalStateException("download exceeds grant")
                                 digest.update(buffer, 0, n)
                                 output.write(buffer, 0, n)
-                                if (count - lastCheckpoint >= CHECKPOINT_BYTES && etag != null && strongEtag(etag)) {
+                                if (count - lastCheckpoint >= CHECKPOINT_BYTES && responseEtag != null && strongEtag(responseEtag)) {
                                     output.flush()
                                     FileOutputStream(tmp, true).use { it.fd.sync() }
-                                    writeResume(resumeFile, grant, scope, etag, count)
+                                    writeResume(resumeFile, grant, scope, responseEtag, count)
                                     lastCheckpoint = count
                                 }
                             }
                         }
                     }
                     FileOutputStream(tmp, true).use { it.fd.sync() }
+                    checkpointPartial()
                     val actual = digest.digest().joinToString("") { "%02x".format(it) }
                     if (count != grant.totalBytes || actual != grant.sha256 || System.currentTimeMillis() >= grant.expiresAtMs) {
                         if (count == grant.totalBytes && actual != grant.sha256) {
@@ -169,6 +186,8 @@ class PrivateDownloads internal constructor(
                         meta.delete()
                         forgetIntegrity(key)
                         runCatching { syncDir(folder) }
+                    } else {
+                        checkpointPartial()
                     }
                     false
                 } finally {

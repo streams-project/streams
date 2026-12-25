@@ -150,7 +150,18 @@ abstract class PrepareOfflineWords : DefaultTask() {
 
     @TaskAction
     fun generate() {
-        val keys = setOf("downloads.title", "downloads.empty", "downloads.open_error")
+        val keys = setOf(
+            "downloads.title",
+            "downloads.empty",
+            "downloads.open_error",
+            "common.back",
+            "common.cancel",
+            "player.open_download",
+            "player.delete_download",
+            "say.loading",
+            "say.close",
+            "problem.retry",
+        )
         val output = outputDir.get().asFile.resolve("offline-words")
         output.mkdirs()
         localeFiles.files.filter { it.isFile && it.extension == "json" }.sortedBy { it.name }.forEach { file ->

@@ -528,4 +528,48 @@ class PrivateDownloadsFaultTest {
             server.stop(0)
         }
     }
+
+    @Test
+    fun subCheckpointCleanEofPersistsResumeAndCompletes() {
+        val folder = tempFolder.newFolder("sub-checkpoint-eof")
+        val payload = deterministicBytes(320 * 1024, seed = 88) // < 1 MiB checkpoint
+        val firstCut = 180 * 1024
+        val calls = AtomicInteger(0)
+        val (server, requests) = startServer { exchange, rec ->
+            val attempt = calls.incrementAndGet()
+            exchange.responseHeaders.add("ETag", "\"sub-v1\"")
+            if (attempt == 1) {
+                exchange.sendResponseHeaders(200, payload.size.toLong())
+                runCatching {
+                    exchange.responseBody.write(payload, 0, firstCut)
+                    exchange.responseBody.flush()
+                }
+                exchange.close()
+            } else {
+                val offset = parseRangeStart(rec.range)
+                assertEquals("sub-checkpoint clean EOF must resume from exact synced bytes", firstCut, offset)
+                assertEquals("\"sub-v1\"", rec.ifMatch)
+                val remaining = payload.size - offset
+                exchange.responseHeaders.add("Content-Range", "bytes $offset-${payload.size - 1}/${payload.size}")
+                exchange.sendResponseHeaders(206, remaining.toLong())
+                exchange.responseBody.use { it.write(payload, offset, remaining) }
+            }
+        }
+        try {
+            val dl = newDownloads(folder, server.address.port)
+            val title = TitleKey("movie:701")
+            val grant = grantFor(title, payload, "/short.mp4")
+
+            assertFalse(dl.download("p1", grant, "Short Film"))
+            assertNull(dl.ready("p1", title, null))
+            assertTrue(dl.download("p1", grant, "Short Film"))
+            assertEquals(2, requests.size)
+            val uri = dl.ready("p1", title, null)
+            assertNotNull(uri)
+            assertEquals(sha256Hex(payload), sha256Hex(File(URI(uri!!)).readBytes()))
+            assertEquals(listOf(title), dl.list("p1").map { it.title })
+        } finally {
+            server.stop(0)
+        }
+    }
 }

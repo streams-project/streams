@@ -116,6 +116,7 @@ class Host(
     private val trail = ArrayDeque<String>()
     private var here = "/"
     private var savedPlayback: SavedDownload? = null
+    private var localPlaybackError: (() -> Unit)? = null
     private val wake = Runnable { send(emptyList()) }
     private val localPlaybackCheck = object : Runnable {
         override fun run() {
@@ -317,8 +318,35 @@ class Host(
                     localPlaybackGeneration.incrementAndGet()
                     deliver(listOf(EventAction(action = ActionPause)))
                     savedPlayback = item
+                    localPlaybackError = onError
                     state.update { it.copy(localPlayback = path) }
                     loop.postDelayed(localPlaybackCheck, LOCAL_PLAYBACK_CHECK_MS)
+                }
+            }
+        }
+    }
+
+    override fun removeSavedDownload(item: SavedDownload, onDone: (Boolean) -> Unit) {
+        loop.post {
+            val current = state.value
+            val scope = current.sessionScope
+            val serverNow = current.server.trimEnd('/')
+            val active = current.active
+            if (scope.isNullOrBlank() || serverNow.isBlank() || active.isNullOrBlank() || downloads == null) {
+                onDone(false)
+                return@post
+            }
+            localIo.execute {
+                val removed = downloads.remove("$serverNow/$scope", item.title, item.episode)
+                loop.post {
+                    val latest = state.value
+                    if (removed && latest.server.trimEnd('/') == serverNow && latest.active == active && latest.sessionScope == scope) {
+                        val playingSame = savedPlayback?.let { it.title == item.title && it.episode == item.episode } == true
+                        if (playingSame) {
+                            closeLocalPlayback()
+                        }
+                    }
+                    onDone(removed)
                 }
             }
         }
@@ -327,7 +355,17 @@ class Host(
     override fun closeLocalPlayback() {
         localPlaybackGeneration.incrementAndGet()
         loop.removeCallbacks(localPlaybackCheck)
+        savedPlayback = null
+        localPlaybackError = null
         state.update { it.copy(localPlayback = null) }
+    }
+
+    override fun onLocalPlaybackError() {
+        loop.post {
+            val callback = localPlaybackError
+            closeLocalPlayback()
+            callback?.invoke()
+        }
     }
 
     private fun send(events: List<Event>) {

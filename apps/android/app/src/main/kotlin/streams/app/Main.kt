@@ -65,12 +65,16 @@ class Main : ComponentActivity() {
             if (tv) Television(host) else {
                 Root(host, false)
                 val seen by host.seen.collectAsState()
-                seen.localPlayback?.let { address -> LocalFile(address, host::closeLocalPlayback) }
+                seen.localPlayback?.let { address ->
+                    val closeLabel = seen.words["say.close"]?.takeIf { it.isNotBlank() }
+                        ?: seen.offlineWords["say.close"]
+                    LocalFile(address, closeLabel, host::closeLocalPlayback, host::onLocalPlaybackError)
+                }
             }
         }
     }
 
-    /** These three labels are bundled for each supported locale so the saved library survives a restart offline. */
+    /** Bundled offline labels per supported locale so the saved library survives a restart offline. */
     private fun readOfflineWords(): Map<String, Map<String, String>> =
         runCatching {
             assets.list("offline-words").orEmpty().associate { filename ->
@@ -103,14 +107,19 @@ class Main : ComponentActivity() {
 }
 
 @Composable
-private fun LocalFile(address: String, close: () -> Unit) {
+private fun LocalFile(
+    address: String,
+    closeLabel: String?,
+    close: () -> Unit,
+    onError: () -> Unit,
+) {
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val context = LocalContext.current
         var playback by remember(address) { mutableStateOf<LocalMediaPlayback?>(null) }
         DisposableEffect(context, address) {
-            val local = LocalMediaPlayback.open(context, address, close)
+            val local = LocalMediaPlayback.open(context, address, close, closeLabel, onError)
             playback = local
-            if (local == null) close()
+            if (local == null) onError()
             onDispose { local?.release() }
         }
         playback?.let { local ->

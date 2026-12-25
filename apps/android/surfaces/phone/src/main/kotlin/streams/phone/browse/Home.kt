@@ -91,7 +91,7 @@ private val ChipScreens = listOf("series", "films", "games", "new")
  * and come back as soon as it scrolls up.
  */
 @Composable
-fun Home(shell: Shell, seen: Seen) {
+fun Home(shell: Shell, seen: Seen, openDownloads: (() -> Unit)? = null) {
     val words = seen.words
     val here = seen.route?.screen?.value ?: "home"
     val onHome = here == "home" || here == "kids"
@@ -275,7 +275,7 @@ fun Home(shell: Shell, seen: Seen) {
             }
         }
         BottomBar(
-            bar(shell, seen, onHome),
+            bar(shell, seen, onHome, openDownloads),
             Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 9.dp),
         )
 
@@ -377,11 +377,16 @@ private fun chips(
     return listOf(Chip(label, chosen = false, drops = true, go = openCategories))
 }
 
-/** The bar: Home, Clips when the server offers it, Search and the personal tab with the profile's face. */
-private fun bar(shell: Shell, seen: Seen, onHome: Boolean): List<BarItem> = buildList {
+/** The bar: Home, Clips when the server offers it, Search, Downloads when available, and the personal tab. */
+private fun bar(shell: Shell, seen: Seen, onHome: Boolean, openDownloads: (() -> Unit)?): List<BarItem> = buildList {
     add(BarItem(R.drawable.icon_home, seen.nav.firstOrNull { it.screen.value == "home" }?.label.orEmpty(), onHome) { shell.go(Address.HOME) })
     seen.nav.firstOrNull { it.screen.value == "clips" }?.let { add(BarItem(R.drawable.icon_clips, it.label, false) { shell.go(Address.CLIPS) }) }
     add(BarItem(R.drawable.icon_search, seen.words["nav.search"].orEmpty(), false) { shell.go(Address.SEARCH) })
+    if (openDownloads != null) {
+        val label = seen.words["downloads.title"]?.takeIf { it.isNotBlank() }
+            ?: seen.offlineWords["downloads.title"].orEmpty()
+        add(BarItem(R.drawable.icon_download, label, false, go = openDownloads))
+    }
     val person = seen.profiles.firstOrNull { it.id == seen.active } ?: seen.profiles.firstOrNull()
     seen.nav.firstOrNull { it.screen.value == "mine" }?.let {
         add(BarItem(R.drawable.icon_user, it.label, false, face = person, server = seen.server) { shell.go(Address.MINE) })

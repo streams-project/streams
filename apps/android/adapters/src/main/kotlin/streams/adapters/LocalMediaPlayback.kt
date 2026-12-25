@@ -1,11 +1,15 @@
 package streams.adapters
 
 import android.content.Context
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.WindowInsets
 import android.widget.Button
 import android.widget.FrameLayout
 import androidx.media3.common.MediaItem
@@ -25,7 +29,13 @@ class LocalMediaPlayback private constructor(
     fun release() = engine.release()
 
     companion object {
-        fun open(context: Context, address: String, close: () -> Unit): LocalMediaPlayback? {
+        fun open(
+            context: Context,
+            address: String,
+            close: () -> Unit,
+            closeLabel: String? = null,
+            onError: () -> Unit = close,
+        ): LocalMediaPlayback? {
             val uri = Uri.parse(address)
             if (uri.scheme != "file" || !uri.authority.isNullOrEmpty()) return null
             val path = uri.path ?: return null
@@ -36,16 +46,56 @@ class LocalMediaPlayback private constructor(
 
             val engine = ExoPlayer.Builder(context).build()
             engine.addListener(object : Player.Listener {
-                override fun onPlayerError(error: PlaybackException) = close()
+                override fun onPlayerError(error: PlaybackException) = onError()
             })
-            val picture = PlayerView(context).apply { player = engine }
+            val density = context.resources.displayMetrics.density
+            fun dp(value: Int) = (value * density).toInt()
+            val picture = PlayerView(context).apply {
+                player = engine
+                keepScreenOn = true
+                setBackgroundColor(Color.BLACK)
+            }
             val view = FrameLayout(context).apply {
+                setBackgroundColor(Color.BLACK)
                 addView(picture, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
                 val done = Button(context).apply {
-                    setText(android.R.string.cancel)
+                    text = closeLabel?.takeIf { it.isNotBlank() } ?: context.getString(android.R.string.cancel)
+                    isAllCaps = false
+                    setTextColor(Color.WHITE)
+                    minHeight = dp(48)
+                    minWidth = dp(48)
+                    setPadding(dp(18), dp(10), dp(18), dp(10))
+                    background = GradientDrawable().apply {
+                        setColor(Color.argb(204, 20, 20, 24))
+                        cornerRadius = dp(24).toFloat()
+                        setStroke(dp(1), Color.argb(140, 255, 255, 255))
+                    }
                     setOnClickListener { close() }
                 }
-                addView(done, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.END))
+                val baseMargin = dp(16)
+                val params = FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.END).apply {
+                    topMargin = baseMargin
+                    marginEnd = baseMargin
+                }
+                addView(done, params)
+                setOnApplyWindowInsetsListener { _, insets ->
+                    val topInset = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout()).top
+                    } else {
+                        @Suppress("DEPRECATION")
+                        insets.systemWindowInsetTop
+                    }
+                    val rightInset = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        insets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()).right
+                    } else {
+                        @Suppress("DEPRECATION")
+                        insets.systemWindowInsetRight
+                    }
+                    params.topMargin = baseMargin + topInset
+                    params.marginEnd = baseMargin + rightInset
+                    done.layoutParams = params
+                    insets
+                }
             }
             // The media source uses the file extractor and cannot resolve HTTP manifests.
             val source = ProgressiveMediaSource.Factory { FileDataSource() }

@@ -278,6 +278,10 @@ interface Shell {
     fun openLocalPlayback(path: String) = Unit
     /** Revalidates and opens a saved item under the current opaque profile scope. */
     fun openSavedDownload(item: SavedDownload, onError: () -> Unit = {}) = Unit
+    /** Removes a saved item under the current opaque profile scope and closes it if currently open. */
+    fun removeSavedDownload(item: SavedDownload, onDone: (Boolean) -> Unit = {}) = Unit
     /** Closes the app-owned local playback overlay. */
     fun closeLocalPlayback() = Unit
+    /** Reports a local media decode/playback error so the caller can show an honest failure state. */
+    fun onLocalPlaybackError() = Unit
 }
