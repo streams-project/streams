@@ -33,9 +33,24 @@ public struct Window: SwiftUI.View {
     public var body: some SwiftUI.View {
         Group {
             switch seen.route?.target {
-            case .watch: Watch(shell: shell, seen: seen)
-            case .title: TitlePage(shell: shell, seen: seen)
-            default: Browse(shell: shell, seen: seen)
+            case .start:
+                DoorView(shell: shell, seen: seen)
+            case .signIn:
+                SignInView(shell: shell, seen: seen)
+            case .profiles:
+                ProfileGateView(shell: shell, seen: seen)
+            case .watch:
+                Watch(shell: shell, seen: seen)
+            case .title:
+                TitlePage(shell: shell, seen: seen)
+            case .screen where seen.route?.screen == .search:
+                SearchView(shell: shell, seen: seen)
+            case .screen where seen.route?.screen == .notifications:
+                NotificationsView(shell: shell, seen: seen)
+            case .screen where seen.route?.screen == .settings:
+                SettingsView(shell: shell, seen: seen)
+            default:
+                Browse(shell: shell, seen: seen)
             }
         }
         // A floor and no ceiling. The floor is where `across(_:)` still answers more than one tile

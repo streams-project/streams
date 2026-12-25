@@ -16,9 +16,14 @@ struct Pages: View {
     }
 
     var body: some View {
-        if seen.route?.screen == .search {
+        switch seen.route?.screen {
+        case .search:
             SearchView(shell: shell, seen: seen, state: search ?? ownedSearch)
-        } else {
+        case .settings:
+            SettingsView(shell: shell, seen: seen)
+        case .help:
+            HelpView(shell: shell, seen: seen)
+        default:
             Home(shell: shell, seen: seen)
         }
     }

@@ -1,7 +1,9 @@
 import Contract
 import Ports
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// Watching a film in a window in space.
 ///
@@ -49,6 +51,7 @@ import UIKit
 /// worked for eye-and-pinch and for nothing else.
 
 /// The picture of what plays, from the player port. Nothing here knows what decodes it.
+#if canImport(UIKit)
 private struct Picture: UIViewRepresentable {
     let player: Player
 
@@ -58,6 +61,12 @@ private struct Picture: UIViewRepresentable {
 
     func updateUIView(_ view: UIView, context: Context) {}
 }
+#else
+private struct Picture: SwiftUI.View {
+    let player: Player
+    var body: some SwiftUI.View { Color.black }
+}
+#endif
 
 /// A time as a clock reads it, in the interface language's digits.
 func clock(_ ms: Int64) -> String {
@@ -121,11 +130,11 @@ struct PositionBar: SwiftUI.View {
     }
 }
 
-/// The player: the picture, and the presses that drive it.
+/// The player: the picture, and the discrete presses that drive it via the core (`shell.act`).
 public struct Watch: SwiftUI.View {
     let shell: Shell
     let seen: Seen
-    @State private var playing = true
+    @State private var showTracks = false
 
     public init(shell: Shell, seen: Seen) {
         self.shell = shell
@@ -134,31 +143,52 @@ public struct Watch: SwiftUI.View {
 
     public var body: some SwiftUI.View {
         let words = seen.words
+        let playing = seen.play?.state == .playing
         return ZStack {
             Picture(player: shell.player)
-                // The picture is what is being watched and names nothing: the title is named on the
-                // page that opened it and by the controls below, and a reader stopping on the film
-                // itself would hear the same words again with nothing to do about them.
                 .accessibilityHidden(true)
+
+            if seen.play?.state == .resolving || seen.play?.state == .starting || seen.play?.state == .stalled {
+                ProgressView().tint(.white)
+            } else if seen.play?.state == .failed {
+                VStack(spacing: 16) {
+                    Text(words["error.offline"] ?? "")
+                        .brand(18, 600)
+                        .foregroundStyle(Ink)
+                    Button { shell.retry() } label: {
+                        WordButton(word: words["common.retry"] ?? "", icon: "icon_restart", dark: true)
+                    }
+                    .buttonStyle(.plain)
+                    .reachable(corner: Round.field)
+                }
+                .padding(24)
+                .plate(Round.panel)
+                .forward(Depth.panel)
+            }
+
             VStack {
                 Spacer(minLength: 0)
-                controls(words)
+                if showTracks {
+                    tracksPanel(words)
+                        .padding(20)
+                        .plate(Round.panel)
+                        .forward(Depth.panel)
+                        .padding(.horizontal, 24)
+                }
+                controls(words, playing: playing)
                     .padding(20)
                     .plate(Round.panel)
-                    // Forward of the picture, so the controls read as being in front of the film
-                    // rather than printed on it. On a television this is a gradient scrim; here it
-                    // is the z axis, and it costs none of the picture.
                     .forward(Depth.controls)
                     .padding(24)
             }
         }
     }
 
-    private func controls(_ words: [String: String]) -> some SwiftUI.View {
+    private func controls(_ words: [String: String], playing: Bool) -> some SwiftUI.View {
         VStack(spacing: 14) {
             PositionBar(
                 words: words, atMs: seen.positionMs, lengthMs: seen.lengthMs, playing: playing,
-                flip: flip
+                flip: { flip(playing: playing) }
             )
             HStack(spacing: 12) {
                 Button { shell.back() } label: {
@@ -166,12 +196,23 @@ public struct Watch: SwiftUI.View {
                 }
                 .buttonStyle(.plain)
                 .reachable(corner: Round.field)
-                Button { shell.player.command(.seek(DriverCommandSeek(toMs: 0))) } label: {
+
+                Button { shell.act(.seek(ActionSeek(toMs: 0))) } label: {
                     WordButton(word: words["player.restart"] ?? "", icon: "icon_restart", dark: false)
                 }
                 .buttonStyle(.plain)
                 .reachable(corner: Round.field)
-                Button(action: flip) {
+
+                Button {
+                    let target = max(0, Int(seen.positionMs) - 10_000)
+                    shell.act(.seek(ActionSeek(toMs: target)))
+                } label: {
+                    WordButton(word: words["player.back_10"] ?? "", icon: "icon_back_10", dark: false)
+                }
+                .buttonStyle(.plain)
+                .reachable(corner: Round.field)
+
+                Button { flip(playing: playing) } label: {
                     WordButton(
                         word: words[playing ? "say.pause" : "common.play"] ?? "",
                         icon: playing ? "icon_pause" : "icon_play",
@@ -180,12 +221,74 @@ public struct Watch: SwiftUI.View {
                 }
                 .buttonStyle(.plain)
                 .reachable(corner: Round.field)
+
+                Button {
+                    let raw = Int(seen.positionMs) + 10_000
+                    let target = seen.lengthMs > 0 ? min(Int(seen.lengthMs), raw) : raw
+                    shell.act(.seek(ActionSeek(toMs: target)))
+                } label: {
+                    WordButton(word: words["player.forward_10"] ?? "", icon: "icon_forward_10", dark: false)
+                }
+                .buttonStyle(.plain)
+                .reachable(corner: Round.field)
+
+                Button { showTracks.toggle() } label: {
+                    WordButton(word: words["player.subtitles"] ?? "", icon: "icon_subtitles", dark: false)
+                }
+                .buttonStyle(.plain)
+                .reachable(corner: Round.field)
             }
         }
     }
 
-    private func flip() {
-        playing.toggle()
-        shell.player.command(playing ? .play(DriverCommandPlay()) : .pause(DriverCommandPause()))
+    private func tracksPanel(_ words: [String: String]) -> some SwiftUI.View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text(words["player.audio"] ?? "").brand(16, 700).foregroundStyle(Ink)
+                Spacer()
+                Button { showTracks = false } label: {
+                    Text(words["common.done"] ?? "").brand(14, 700).foregroundStyle(Ink)
+                }
+                .buttonStyle(.plain)
+                .reachable(corner: Round.field)
+            }
+
+            HStack(spacing: 12) {
+                ForEach(seen.audio, id: \.id) { track in
+                    Button {
+                        shell.act(.selectAudio(ActionSelectAudio(track: track.id)))
+                    } label: {
+                        WordButton(word: track.label ?? track.lang ?? track.id, icon: track.selected == true ? "icon_check" : "icon_speaker", dark: track.selected == true)
+                    }
+                    .buttonStyle(.plain)
+                    .reachable(corner: Round.field)
+                }
+            }
+
+            Text(words["player.subtitles"] ?? "").brand(16, 700).foregroundStyle(Ink)
+            HStack(spacing: 12) {
+                Button {
+                    shell.act(.selectText(ActionSelectText(track: nil)))
+                } label: {
+                    WordButton(word: words["player.subtitles.off"] ?? "", icon: "icon_subtitles", dark: false)
+                }
+                .buttonStyle(.plain)
+                .reachable(corner: Round.field)
+
+                ForEach(seen.text, id: \.id) { track in
+                    Button {
+                        shell.act(.selectText(ActionSelectText(track: track.id)))
+                    } label: {
+                        WordButton(word: track.label ?? track.lang ?? track.id, icon: track.selected == true ? "icon_check" : "icon_subtitles", dark: track.selected == true)
+                    }
+                    .buttonStyle(.plain)
+                    .reachable(corner: Round.field)
+                }
+            }
+        }
+    }
+
+    private func flip(playing: Bool) {
+        shell.act(playing ? .pause(ActionPause()) : .unpause(ActionUnpause()))
     }
 }

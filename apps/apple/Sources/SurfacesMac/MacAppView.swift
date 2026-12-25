@@ -1,0 +1,112 @@
+import Contract
+import Ports
+@_exported import SurfacesShared
+import SwiftUI
+
+/// Root view for the native macOS Streams client. Zero UIKit dependencies.
+public struct MacAppView: SwiftUI.View {
+    let shell: Shell
+    @State private var toastVisible = false
+
+    public init(shell: Shell) {
+        self.shell = shell
+    }
+
+    public var body: some SwiftUI.View {
+        let seen = shell.seen
+        BrandFont.scale = min(max(CGFloat(Double(seen.words["language.text_scale"] ?? "") ?? 1), 0.8), 1.4)
+        Speaking.digits = seen.words["language.digits"] ?? "latn"
+        Speaking.code = seen.language.isEmpty ? "en" : seen.language
+
+        return ZStack(alignment: .bottom) {
+            Back.ignoresSafeArea()
+            routeView(seen)
+
+            if let notice = seen.notice, !notice.isEmpty, toastVisible {
+                HStack(spacing: 10) {
+                    Image(systemName: "info.circle.fill")
+                        .foregroundStyle(Accent)
+                    Text(notice)
+                        .brand(13, 500)
+                        .foregroundStyle(.white)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(Raised.opacity(0.96), in: RoundedRectangle(cornerRadius: Corner.button))
+                .overlay(RoundedRectangle(cornerRadius: Corner.button).stroke(Color.white.opacity(0.12), lineWidth: 1))
+                .padding(.bottom, 24)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .frame(minWidth: 820, minHeight: 560)
+        .environment(\.layoutDirection, seen.rtl ? .rightToLeft : .leftToRight)
+        .preferredColorScheme(.dark)
+        .onChange(of: seen.notices) { _, _ in
+            guard let notice = seen.notice, !notice.isEmpty else { return }
+            withAnimation(.easeOut(duration: 0.2)) { toastVisible = true }
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                withAnimation(.easeIn(duration: 0.2)) { toastVisible = false }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func routeView(_ seen: Seen) -> some SwiftUI.View {
+        switch seen.route?.target {
+        case .start:
+            MacDoorView(shell: shell, seen: seen)
+        case .signIn:
+            MacSignInView(shell: shell, seen: seen)
+        case .profiles:
+            MacProfilesView(shell: shell, seen: seen)
+        case .title:
+            MacShellScaffold(shell: shell, seen: seen) {
+                MacTitleView(shell: shell, seen: seen)
+            }
+        case .watch:
+            MacWatchView(shell: shell, seen: seen)
+        case .home, .kidsHome, .screen:
+            MacShellScaffold(shell: shell, seen: seen) {
+                switch seen.route?.screen {
+                case .search:
+                    MacSearchView(shell: shell, seen: seen)
+                case .notifications:
+                    MacNotificationsView(shell: shell, seen: seen)
+                case .settings:
+                    MacSettingsView(shell: shell, seen: seen)
+                default:
+                    MacBrowseView(shell: shell, seen: seen)
+                }
+            }
+        default:
+            VStack(spacing: 16) {
+                Mark(64)
+                ProgressView().tint(.white)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+
+func macTitlePath(_ key: TitleKey) -> String {
+    key.rawValue.replacingOccurrences(of: ":", with: "/")
+}
+
+func macIsSeries(_ key: TitleKey) -> Bool {
+    key.rawValue.hasPrefix("tv:")
+}
+
+func macClock(_ ms: Int64) -> String {
+    let seconds = max(0, ms / 1000)
+    if seconds >= 3600 {
+        return number(String(format: "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60))
+    }
+    return number(String(format: "%d:%02d", seconds / 60 % 60, seconds % 60))
+}
+
+@MainActor
+func macFallbackWord(_ seen: Seen, _ key: String, _ fallback: String) -> String {
+    let value = seen.say(key)
+    return value.isEmpty ? fallback : value
+}

@@ -220,6 +220,43 @@ write(
     + "\n",
 )
 
+# iOS / iPadOS universal AppIcon
+ios_icon = catalog / "AppIcon.appiconset"
+mark_inner = mark_svg.split("<svg", 1)[-1].split(">", 1)[-1].rsplit("</svg>", 1)[0] if "<svg" in mark_svg else mark_svg
+ios_icon_svg = f"""<svg width="1024" height="1024" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
+<defs>
+  <linearGradient id="iosbg" x1="0%" y1="0%" x2="100%" y2="100%">
+    <stop offset="0%" stop-color="{surface_color}"/>
+    <stop offset="100%" stop-color="{bg_color}"/>
+  </linearGradient>
+</defs>
+<rect width="1024" height="1024" fill="url(#iosbg)"/>
+<circle cx="512" cy="512" r="280" fill="{accent_color}" opacity="0.16"/>
+<g transform="translate(312, 312) scale(4)">
+{mark_inner}
+</g>
+</svg>"""
+write(ios_icon / "appicon.svg", ios_icon_svg)
+write(
+    ios_icon / "Contents.json",
+    json.dumps(
+        {
+            "images": [
+                {
+                    "filename": "appicon.svg",
+                    "idiom": "universal",
+                    "platform": "ios",
+                    "size": "1024x1024",
+                }
+            ],
+            "info": {"author": "xcode", "version": 1},
+            "properties": {"preserves-vector-representation": True},
+        },
+        indent=2,
+    )
+    + "\n",
+)
+
 shape = brand["shape"]
 write(
     HERE / "Sources/SurfacesShared/BrandShape.swift",

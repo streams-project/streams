@@ -172,7 +172,7 @@ private struct Lit<S: Shape>: ViewModifier {
     let shape: S
 
     func body(content: Content) -> some SwiftUI.View {
-        #if os(tvOS)
+        #if os(tvOS) || os(macOS)
         content
         #else
         content.contentShape(.hoverEffect, shape).hoverEffect()

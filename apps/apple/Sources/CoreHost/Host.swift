@@ -191,7 +191,9 @@ public final class Host: Shell, @unchecked Sendable {
 
     public func shown(_ visible: Bool) {
         reel.hold(!visible)
-        let pause: [Event] = visible ? [] : [Event(id: nil, body: .action(EventAction(action: .pause(ActionPause()))))]
+        // Do not pause active Picture-in-Picture when backgrounded so playback continues seamlessly.
+        let keepPlaying = !visible && player.isPictureInPictureActive
+        let pause: [Event] = (visible || keepPlaying) ? [] : [Event(id: nil, body: .action(EventAction(action: .pause(ActionPause()))))]
         sendEvents(pause + [Event(id: nil, body: .visibility(EventVisibility(visible: visible)))])
     }
 
@@ -386,7 +388,20 @@ public final class Host: Shell, @unchecked Sendable {
                 if let r = view.route { self.seen.route = r }
                 if let d = view.deviceSignIn { self.seen.device = d }
                 if let p = view.profiles?.profiles { self.seen.profiles = p }
-                if let pl = view.play { self.seen.play = pl }
+                if let pl = view.play {
+                    self.seen.play = pl
+                    if let title = self.seen.detail?.name, !title.isEmpty {
+                        let subtitle = pl.episode.map { "S\($0.season) E\($0.episode)" }
+                        let isPlaying = pl.state == .playing
+                        self.player.updateNowPlaying(
+                            title: title,
+                            subtitle: subtitle,
+                            durationMs: self.seen.lengthMs,
+                            positionMs: self.seen.positionMs,
+                            isPlaying: isPlaying
+                        )
+                    }
+                }
                 if let hello = view.hello {
                     self.seen.take(hello)
                 }

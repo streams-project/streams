@@ -1,7 +1,11 @@
 import Contract
 import Ports
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 private func find(_ images: [Contract.Image]?, _ role: ImageRole) -> String? {
     images?.first(where: { $0.role == role })?.url
@@ -53,8 +57,15 @@ public func wanted(_ url: String, _ box: CGSize, _ scale: CGFloat, pixels: Bool 
 /// (`Adapters/Pictures.swift`), which is a fact about the adapter and not about the port, so a
 /// picture that is anything else is read as no picture at all rather than as a crash.
 public func drawn(_ picture: Ports.Picture?) -> SwiftUI.Image? {
+    #if canImport(UIKit)
     guard case .painted(let held) = picture, let image = held as? UIImage else { return nil }
     return SwiftUI.Image(uiImage: image)
+    #elseif canImport(AppKit)
+    guard case .painted(let held) = picture, let image = held as? NSImage else { return nil }
+    return SwiftUI.Image(nsImage: image)
+    #else
+    return nil
+    #endif
 }
 
 /// A picture filling its box, or fitting it.
@@ -209,7 +220,7 @@ public struct Icon: SwiftUI.View {
     }
 
     public var body: some SwiftUI.View {
-        SwiftUI.Image(name, bundle: .module)
+        iconImage(name)
             .renderingMode(.template)
             .resizable()
             .aspectRatio(contentMode: .fit)
@@ -218,6 +229,27 @@ public struct Icon: SwiftUI.View {
             .flipsForRightToLeftLayoutDirection(name == "icon_back" || name == "icon_leave")
             .modifier(Says(words: says))
     }
+}
+
+private func iconImage(_ name: String) -> SwiftUI.Image {
+    #if canImport(AppKit)
+    if let url = Bundle.module.url(forResource: name, withExtension: "svg", subdirectory: "Icons.xcassets/\(name).imageset"),
+       let ns = NSImage(contentsOf: url) {
+        ns.isTemplate = true
+        return SwiftUI.Image(nsImage: ns)
+    }
+    #endif
+    return SwiftUI.Image(name, bundle: .module)
+}
+
+private func markImage() -> SwiftUI.Image {
+    #if canImport(AppKit)
+    if let url = Bundle.module.url(forResource: "mark", withExtension: "svg", subdirectory: "Brand.xcassets/mark.imageset"),
+       let ns = NSImage(contentsOf: url) {
+        return SwiftUI.Image(nsImage: ns)
+    }
+    #endif
+    return SwiftUI.Image("mark", bundle: .module)
 }
 
 /// The brand's mark, from brand.json at build time.
@@ -233,7 +265,7 @@ public struct Mark: SwiftUI.View {
     }
 
     public var body: some SwiftUI.View {
-        SwiftUI.Image("mark", bundle: .module)
+        markImage()
             .resizable()
             .aspectRatio(contentMode: .fit)
             .frame(width: size.ref, height: size.ref)

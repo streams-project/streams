@@ -37,7 +37,6 @@ private func scheduleNotification(titleKey: TitleKey, titleName: String, dateYmd
         let trigger = UNCalendarNotificationTrigger(dateMatching: dateComponents, repeats: false)
         let content = UNMutableNotificationContent()
         content.title = titleName
-        content.body = "Now available to watch"
         content.sound = .default
 
         let request = UNNotificationRequest(identifier: titleKey.rawValue, content: content, trigger: trigger)

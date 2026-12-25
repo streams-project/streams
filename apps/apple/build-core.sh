@@ -10,6 +10,11 @@ mkdir -p "$HERE/Sources/CoreBridge/include" "$HERE/Sources/Contract" "$HERE/targ
 cp "$ROOT/platform/bridges/c/core.h" "$HERE/Sources/CoreBridge/include/core.h"
 cp "$ROOT/platform/contract/generated/types/Contract.swift" "$HERE/Sources/Contract/Contract.swift"
 
+if [ "${1:-}" = "--sync-only" ]; then
+    echo "synced ABI 1 core.h and Contract.swift (skipped cargo build)"
+    exit 0
+fi
+
 RAW_ARCHS="${ARCHS:-$(uname -m)}"
 if [ "${CURRENT_ARCH:-}" != "undefined_arch" ] && [ -n "${CURRENT_ARCH:-}" ]; then
     RAW_ARCHS="$CURRENT_ARCH"
@@ -23,6 +28,7 @@ case "$PLAT" in
     iphonesimulator) KIND="ios" ;;
     xros) KIND="visionos" ;;
     xrsimulator) KIND="visionos" ;;
+    macosx) KIND="macos" ;;
     *) echo "unknown platform ${PLAT:-}" >&2; exit 1 ;;
 esac
 
@@ -55,12 +61,14 @@ for a in $RAW_ARCHS; do
                 appletvsimulator) T="aarch64-apple-tvos-sim"; S="-Z build-std=std,panic_unwind" ;;
                 xros) T="aarch64-apple-visionos"; S="-Z build-std=std,panic_unwind" ;;
                 xrsimulator) T="aarch64-apple-visionos-sim"; S="-Z build-std=std,panic_unwind" ;;
+                macosx) T="aarch64-apple-darwin"; S="" ;;
             esac
             ;;
         x86_64)
             case "$PLAT" in
                 iphoneos|iphonesimulator) T="x86_64-apple-ios"; S="" ;;
                 appletvos|appletvsimulator) T="x86_64-apple-tvos"; S="-Z build-std=std,panic_unwind" ;;
+                macosx) T="x86_64-apple-darwin"; S="" ;;
                 xros|xrsimulator)
                     # Said out loud and not skipped. A `continue` here would leave ARCHIVES empty
                     # and this script would exit 0 having written no library, which is the shape of
@@ -88,9 +96,13 @@ for a in $RAW_ARCHS; do
     ARCHIVES+=("$ARCHIVE")
 
     cd "$ROOT"
+    CARGO_CMD=(cargo)
+    if ! cargo --version >/dev/null 2>&1; then
+        CARGO_CMD=(cargo +stable)
+    fi
     # shellcheck disable=SC2086
     RUSTC_BOOTSTRAP=1 CARGO_TARGET_DIR="$OUT_DIR" CARGO_BUILD_JOBS=3 \
-        nice -n 10 cargo build --locked --profile native -p bridge-c \
+        nice -n 10 "${CARGO_CMD[@]}" build --locked --profile native -p bridge-c \
         --target "$T" $S
 done
 

@@ -48,7 +48,7 @@ struct SignIn: View {
             // Two fields, one of them with a placeholder drawn in English from the code and the
             // other with nothing drawn at all. The placeholder is visible text and is left alone;
             // the words a person hears come from `strings/`, which has a key for each.
-            TextField("", text: $email, prompt: Text(verbatim: "Email"))
+            TextField("", text: $email, prompt: Text(seen.say("signin.email")))
                 .keyboardType(.emailAddress).textContentType(.username)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 .padding(14).background(Raised, in: RoundedRectangle(cornerRadius: Corner.field))

@@ -5,6 +5,8 @@ import SurfacesShared
 import SwiftUI
 import UIKit
 
+extension Profile: Identifiable {}
+
 // MARK: - Safe Collection Access
 
 private extension Collection {
@@ -156,6 +158,8 @@ public struct GateView: View {
     @State private var isManaging: Bool = false
     @State private var selectedProfileForPin: Profile?
     @State private var showPinSheet: Bool = false
+    @State private var editingProfile: Profile?
+    @State private var showAddProfile: Bool = false
     @State private var zoomScale: CGFloat = 1.0
     @State private var tintState: GateTint = .neutral
     @State private var carouselTask: Task<Void, Never>?
@@ -171,8 +175,9 @@ public struct GateView: View {
             let totalH = geo.size.height
             let bottomInset = geo.safeAreaInsets.bottom
 
-            // Layout computations matching Pixel 8 / iPhone measurements
-            let defaultRow1Top: CGFloat = 669.7
+            let wc = widthClass(totalW)
+            let isTablet = wc != .compact
+            let defaultRow1Top: CGFloat = isTablet ? totalH * 0.56 : 669.7
             let maxRow1Top = max(340.0, totalH - bottomInset - 48.0 - 72.0 - 121.4)
             let row1Top = min(defaultRow1Top, maxRow1Top)
             let sheetApex = row1Top + 15.9
@@ -196,7 +201,7 @@ public struct GateView: View {
                 arcSheet(width: totalW, height: totalH, apexY: sheetApex)
 
                 // Profile Grid
-                profileGrid(width: totalW, row1Top: row1Top)
+                profileGrid(width: totalW, row1Top: row1Top, widthClass: wc)
             }
             .frame(width: totalW, height: totalH, alignment: .top)
         }
@@ -214,6 +219,20 @@ public struct GateView: View {
                 .presentationDetents([.height(340)])
                 .presentationDragIndicator(.visible)
             }
+        }
+        .sheet(item: $editingProfile) { profile in
+            ProfileEditorSheet(shell: shell, seen: seen, existing: profile) {
+                editingProfile = nil
+            }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showAddProfile) {
+            ProfileEditorSheet(shell: shell, seen: seen, existing: nil) {
+                showAddProfile = false
+            }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
         }
         .task {
             await loadGateData()
@@ -306,8 +325,7 @@ public struct GateView: View {
 
     @ViewBuilder
     private func labelBlock(width: CGFloat, row1Top: CGFloat) -> some View {
-        let text = isManaging ? seen.say("profiles.manage") : seen.say("profiles.choose.phone")
-        let displayText = text.isEmpty ? (isManaging ? "Manage Profiles" : "Choose your profile") : text
+        let displayText = isManaging ? seen.say("profiles.manage") : seen.say("profiles.choose.phone")
 
         Text(displayText)
             .brand(14, 400)
@@ -339,12 +357,20 @@ public struct GateView: View {
     // MARK: - Profile Grid
 
     @ViewBuilder
-    private func profileGrid(width: CGFloat, row1Top: CGFloat) -> some View {
-        let columns = [
-            GridItem(.fixed(72), spacing: 40),
-            GridItem(.fixed(72), spacing: 40),
-            GridItem(.fixed(72), spacing: 40)
-        ]
+    private func profileGrid(width: CGFloat, row1Top: CGFloat, widthClass wc: WidthClass) -> some View {
+        let columns: [GridItem] = switch wc {
+        case .compact:
+            Array(repeating: GridItem(.fixed(72), spacing: 40), count: 3)
+        case .medium:
+            Array(repeating: GridItem(.fixed(88), spacing: 36), count: 4)
+        case .expanded:
+            Array(repeating: GridItem(.fixed(96), spacing: 40), count: 5)
+        }
+        let gridWidth: CGFloat = switch wc {
+        case .compact: 296
+        case .medium: min(520, width - 48)
+        case .expanded: min(680, width - 80)
+        }
 
         LazyVGrid(columns: columns, spacing: 20) {
             // Normal profiles
@@ -361,7 +387,7 @@ public struct GateView: View {
             // Edit tile / Done button
             actionCell()
         }
-        .frame(width: 296)
+        .frame(width: gridWidth)
         .position(x: width / 2.0, y: row1Top + 80.0)
     }
 
@@ -371,7 +397,7 @@ public struct GateView: View {
     private func profileCell(_ profile: Profile) -> some View {
         Button {
             if isManaging {
-                // Tapping in manage mode
+                editingProfile = profile
             } else if profile.hasPin {
                 selectedProfileForPin = profile
                 showPinSheet = true
@@ -406,8 +432,7 @@ public struct GateView: View {
 
                     // Kids badge
                     if profile.kids {
-                        let kidsText = seen.say("profile.badge.kids")
-                        Text(kidsText.isEmpty ? "kids" : kidsText)
+                        Text(seen.say("profile.badge.kids"))
                             .brand(8, 700)
                             .foregroundStyle(.white)
                             .padding(.horizontal, 4)
@@ -457,7 +482,7 @@ public struct GateView: View {
     @ViewBuilder
     private func addProfileCell() -> some View {
         Button {
-            // Action to add profile
+            showAddProfile = true
         } label: {
             VStack(spacing: 6) {
                 ZStack {
@@ -467,8 +492,7 @@ public struct GateView: View {
                 .frame(width: 72, height: 72)
                 .clipShape(RoundedRectangle(cornerRadius: Corner.card * 100.0 / 130.0))
 
-                let addText = seen.say("profile.add")
-                Text(addText.isEmpty ? "Add Profile" : addText)
+                Text(seen.say("profile.add"))
                     .brand(14, 400)
                     .foregroundStyle(.white)
                     .lineLimit(1)
@@ -506,8 +530,7 @@ public struct GateView: View {
                 .clipShape(RoundedRectangle(cornerRadius: Corner.card * 100.0 / 130.0))
 
                 let editLabel = isManaging ? seen.say("common.done") : seen.say("profiles.edit")
-                let fallback = isManaging ? "Done" : "Edit"
-                Text(editLabel.isEmpty ? fallback : editLabel)
+                Text(editLabel)
                     .brand(14, isManaging ? 700 : 400)
                     .foregroundStyle(.white)
                     .lineLimit(1)
@@ -616,19 +639,19 @@ private func makeLineText(_ line: GateLine, _ seen: Seen) -> String? {
         guard let day = line.date?.rawValue else { return nil }
         let dateText = formatGateDate(day, Speaking.code)
         let pattern = seen.say("gate.coming")
-        return pattern.isEmpty ? "Coming on \(dateText)" : pattern.fill("date", dateText)
+        return pattern.isEmpty ? nil : pattern.fill("date", dateText)
     case .seasonsComing:
         guard let day = line.date?.rawValue else { return nil }
         let dateText = formatGateDate(day, Speaking.code)
         let pattern = seen.say("gate.seasons_coming")
-        return pattern.isEmpty ? "Seasons coming on \(dateText)" : pattern.fill("date", dateText)
+        return pattern.isEmpty ? nil : pattern.fill("date", dateText)
     case .ranked:
         guard let rank = line.rank else { return nil }
         let rankStr = number(rank)
         let isTV = line.media == .tv
         let key = isTV ? "gate.ranked.series" : "gate.ranked.films"
         let pattern = seen.say(key)
-        return pattern.isEmpty ? (isTV ? "No. \(rankStr) in Series Today" : "No. \(rankStr) in Films Today") : pattern.fill("rank", rankStr)
+        return pattern.isEmpty ? nil : pattern.fill("rank", rankStr)
     case .none:
         return nil
     default:
@@ -677,8 +700,7 @@ public struct PinSheet: View {
             .padding(.top, 12)
 
             // Header text
-            let enterPrompt = seen.say("profile.pin.enter")
-            Text(enterPrompt.isEmpty ? "Enter your PIN to access this profile." : enterPrompt)
+            Text(seen.say("profile.pin.enter"))
                 .brand(17, 700)
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.center)
@@ -755,7 +777,6 @@ public struct PinSheet: View {
 
             // Error notice
             let wrongPinStr = seen.say("error.pin_wrong")
-            let fallbackError = wrongPinStr.isEmpty ? "That PIN is not right." : wrongPinStr
             if let error = errorMessage {
                 Text(error)
                     .brand(13, 400)
@@ -763,7 +784,7 @@ public struct PinSheet: View {
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 20)
             } else if let before = noticesAtSubmit, seen.notices > before {
-                Text((seen.notice ?? "").isEmpty ? fallbackError : (seen.notice ?? ""))
+                Text((seen.notice ?? "").isEmpty ? wrongPinStr : (seen.notice ?? ""))
                     .brand(13, 400)
                     .foregroundStyle(Join)
                     .multilineTextAlignment(.center)

@@ -60,6 +60,21 @@ public protocol Player: AnyObject {
     func now() -> Int64
     func lift(_ share: Float)
     func wordsLook(size: Int, color: String, background: String)
+    var isPictureInPictureSupported: Bool { get }
+    var isPictureInPictureActive: Bool { get }
+    func togglePictureInPicture()
+    func updateNowPlaying(title: String, subtitle: String?, durationMs: Int64, positionMs: Int64, isPlaying: Bool)
+    func setRemoteHandler(_ handler: @escaping (Action) -> Void)
+    func airPlayPicker() -> Any?
+}
+
+extension Player {
+    public var isPictureInPictureSupported: Bool { false }
+    public var isPictureInPictureActive: Bool { false }
+    public func togglePictureInPicture() {}
+    public func updateNowPlaying(title: String, subtitle: String?, durationMs: Int64, positionMs: Int64, isPlaying: Bool) {}
+    public func setRemoteHandler(_ handler: @escaping (Action) -> Void) {}
+    public func airPlayPicker() -> Any? { nil }
 }
 
 public protocol Reel: AnyObject {

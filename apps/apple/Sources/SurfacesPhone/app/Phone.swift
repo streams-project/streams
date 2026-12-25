@@ -41,6 +41,10 @@ public struct Phone: View {
             Title(shell: shell, seen: seen)
         } else if target == .screen && seen.route?.screen == .notifications {
             NotificationsView(shell: shell, seen: seen)
+        } else if target == .screen && seen.route?.screen == .settings {
+            SettingsView(shell: shell, seen: seen)
+        } else if target == .screen && seen.route?.screen == .help {
+            HelpView(shell: shell, seen: seen)
         } else if target == .watch {
             Watch(shell: shell, seen: seen)
         } else if target == .home || target == .kidsHome || target == .screen {

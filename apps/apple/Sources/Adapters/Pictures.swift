@@ -2,7 +2,13 @@
 import Foundation
 import ImageIO
 import Ports
+#if canImport(UIKit)
 import UIKit
+public typealias PlatformImage = UIImage
+#elseif canImport(AppKit)
+import AppKit
+public typealias PlatformImage = NSImage
+#endif
 
 /// The ``Pictures`` port over URLSession and ImageIO.
 ///
@@ -28,7 +34,7 @@ public final class UrlPictures: Pictures, @unchecked Sendable {
     private let most: Int
 
     private let lock = NSLock()
-    private var pictures: [Want: UIImage] = [:]
+    private var pictures: [Want: PlatformImage] = [:]
     private var order: [Want] = []
 
     /// - Parameters:
@@ -45,7 +51,7 @@ public final class UrlPictures: Pictures, @unchecked Sendable {
         self.most = most
     }
 
-    public func kept(_ want: Want) -> Picture? {
+    public func kept(_ want: Want) -> Ports.Picture? {
         remembered(want).map { .painted($0) }
     }
 
@@ -85,7 +91,7 @@ public final class UrlPictures: Pictures, @unchecked Sendable {
         return Want(url: want.url, wide: side, high: side)
     }
 
-    public func fetch(_ want: Want, done: @escaping (Picture) -> Void) -> Stop {
+    public func fetch(_ want: Want, done: @escaping (Ports.Picture) -> Void) -> Stop {
         if let picture = remembered(want) {
             answer(.painted(picture), done)
             return Stop {}
@@ -97,7 +103,7 @@ public final class UrlPictures: Pictures, @unchecked Sendable {
         let once = Once()
         let task = session.dataTask(with: address) { [weak self] data, response, error in
             guard once.raise() else { return }
-            let answered: Picture
+            let answered: Ports.Picture
             if let error {
                 answered = .unpainted(reason: (error as? URLError)?.code == .timedOut ? "timeout" : "offline")
             } else if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
@@ -130,10 +136,10 @@ public final class UrlPictures: Pictures, @unchecked Sendable {
     /// in memory at 1000 by 1500. The largest side
     /// of the box is what is asked for: the shape is the picture's and the box's shorter side would
     /// decode a picture too small to fill it.
-    static func decode(_ data: Data, _ want: Want) -> UIImage? {
+    static func decode(_ data: Data, _ want: Want) -> PlatformImage? {
         let box = max(want.wide, want.high)
         guard box > 0, let source = CGImageSourceCreateWithData(data as CFData, nil) else {
-            return UIImage(data: data)
+            return PlatformImage(data: data)
         }
         let asked: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -141,19 +147,23 @@ public final class UrlPictures: Pictures, @unchecked Sendable {
             kCGImageSourceThumbnailMaxPixelSize: box,
         ]
         guard let smaller = CGImageSourceCreateThumbnailAtIndex(source, 0, asked as CFDictionary) else {
-            return UIImage(data: data)
+            return PlatformImage(data: data)
         }
+        #if canImport(UIKit)
         return UIImage(cgImage: smaller)
+        #elseif canImport(AppKit)
+        return NSImage(cgImage: smaller, size: NSSize(width: smaller.width, height: smaller.height))
+        #endif
     }
 
-    func remembered(_ want: Want) -> UIImage? {
+    func remembered(_ want: Want) -> PlatformImage? {
         lock.lock()
         defer { lock.unlock() }
         return pictures[Self.key(want)]
     }
 
     /// Keeps a picture, and forgets the one longest unasked for once there are more than `most`.
-    func remember(_ want: Want, _ picture: UIImage) {
+    func remember(_ want: Want, _ picture: PlatformImage) {
         let key = Self.key(want)
         lock.lock()
         defer { lock.unlock() }
@@ -167,7 +177,7 @@ public final class UrlPictures: Pictures, @unchecked Sendable {
     /// Every answer reaches the caller the same way, on the main queue, whether it came from the
     /// network or from memory: a port that answers in place sometimes and later other times makes
     /// the order a surface's own state changes in depend on a cache hit.
-    private func answer(_ picture: Picture, _ done: @escaping (Picture) -> Void) {
+    private func answer(_ picture: Ports.Picture, _ done: @escaping (Ports.Picture) -> Void) {
         DispatchQueue.main.async { done(picture) }
     }
 }

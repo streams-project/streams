@@ -2,7 +2,11 @@
 import CoreText
 import Ports
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 public let Back = Color(red: 0x0B / 255.0, green: 0x0B / 255.0, blue: 0x10 / 255.0)
 public let Plate = Color(red: 0x16 / 255.0, green: 0x16 / 255.0, blue: 0x1D / 255.0)
@@ -20,7 +24,11 @@ public enum BrandFont {
         let found = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor]
         return found?.first
     }()
+    #if canImport(UIKit)
     nonisolated(unsafe) private static var made: [Int: UIFont] = [:]
+    #elseif canImport(AppKit)
+    nonisolated(unsafe) private static var made: [Int: NSFont] = [:]
+    #endif
 
     /// How much larger this language's text is drawn (`language.text_scale`; Arabic reads small
     /// beside Latin at one size). Set from the words as they arrive.
@@ -36,7 +44,11 @@ public enum BrandFont {
             face,
             [kCTFontVariationAttribute: [wght: weight]] as CFDictionary
         )
+        #if canImport(UIKit)
         let font = CTFontCreateWithFontDescriptor(set, size, nil) as UIFont
+        #elseif canImport(AppKit)
+        let font = CTFontCreateWithFontDescriptor(set, size, nil) as NSFont
+        #endif
         made[key] = font
         return Font(font)
     }

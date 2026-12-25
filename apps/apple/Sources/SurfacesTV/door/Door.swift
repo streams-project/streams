@@ -277,14 +277,28 @@ private struct Landing: View {
     /// 24,883,200 of the same 74,649,600, and the slideshow's later stills would be read when their
     /// card is the one in view, 4.5 seconds before the first of them is shown. That is a change to
     /// what the landing does on a slow link, so it is not made here.
+    /// Warm only the first slide of each trending title upfront so launch memory scales with the
+    /// number of titles rather than titles * slides (~25 MB vs ~75 MB for 3x3 1080p backdrops).
+    /// Later slides are warmed lazily when a card becomes active.
     private func readAhead(_ titles: [TitleDetail]) {
-        for (which, url) in titles.flatMap(slidesOf).enumerated() {
-            shell.pictures.warm(wanted(url, cardBox, scale)) {
+        for (which, title) in titles.enumerated() {
+            guard let firstUrl = slidesOf(title).first else { continue }
+            shell.pictures.warm(wanted(firstUrl, cardBox, scale)) {
                 if which == 0 && !peekReady {
                     peekReady = true
                     tell()
                 }
             }
+        }
+        if titles.isEmpty && !peekReady {
+            peekReady = true
+            tell()
+        }
+    }
+
+    private func warmSlides(for title: TitleDetail) {
+        for url in slidesOf(title).dropFirst() {
+            shell.pictures.warm(wanted(url, cardBox, scale))
         }
     }
 
@@ -316,6 +330,9 @@ private struct Landing: View {
         func show(_ card: Int) {
             page = card
             at = cardStop()
+            if card > 0, let title = titles[safe: card - 1] {
+                warmSlides(for: title)
+            }
         }
 
         func press(_ word: Word) -> Bool {

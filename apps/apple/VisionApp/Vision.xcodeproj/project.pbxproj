@@ -1,0 +1,330 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		V10000010000000000000001 /* Main.swift in Sources */ = {isa = PBXBuildFile; fileRef = V10000020000000000000001 /* Main.swift */; };
+		V10000030000000000000001 /* CoreBridge in Frameworks */ = {isa = PBXBuildFile; productRef = V10000100000000000000001 /* CoreBridge */; };
+		V10000040000000000000001 /* Contract in Frameworks */ = {isa = PBXBuildFile; productRef = V10000110000000000000001 /* Contract */; };
+		V10000050000000000000001 /* Ports in Frameworks */ = {isa = PBXBuildFile; productRef = V10000120000000000000001 /* Ports */; };
+		V10000060000000000000001 /* CoreHost in Frameworks */ = {isa = PBXBuildFile; productRef = V10000130000000000000001 /* CoreHost */; };
+		V10000070000000000000001 /* Adapters in Frameworks */ = {isa = PBXBuildFile; productRef = V10000140000000000000001 /* Adapters */; };
+		V10000080000000000000001 /* SurfacesVision in Frameworks */ = {isa = PBXBuildFile; productRef = V10000150000000000000001 /* SurfacesVision */; };
+		V10000090000000000000001 /* Icons.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = V10000160000000000000001 /* Icons.xcassets */; };
+		V10000350000000000000001 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = V10000360000000000000001 /* PrivacyInfo.xcprivacy */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		V10000020000000000000001 /* Main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Main.swift; sourceTree = "<group>"; };
+		V10000160000000000000001 /* Icons.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = Icons.xcassets; path = ../Sources/SurfacesShared/Resources/Icons.xcassets; sourceTree = "<group>"; };
+		V10000170000000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		V10000180000000000000001 /* Brand.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Brand.xcconfig; path = ../Brand.xcconfig; sourceTree = "<group>"; };
+		V10000190000000000000001 /* VisionApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = VisionApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		V10000360000000000000001 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		V10000200000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				V10000030000000000000001 /* CoreBridge in Frameworks */,
+				V10000040000000000000001 /* Contract in Frameworks */,
+				V10000050000000000000001 /* Ports in Frameworks */,
+				V10000060000000000000001 /* CoreHost in Frameworks */,
+				V10000070000000000000001 /* Adapters in Frameworks */,
+				V10000080000000000000001 /* SurfacesVision in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		V10000210000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				V10000020000000000000001 /* Main.swift */,
+				V10000170000000000000001 /* Info.plist */,
+				V10000360000000000000001 /* PrivacyInfo.xcprivacy */,
+				V10000180000000000000001 /* Brand.xcconfig */,
+				V10000160000000000000001 /* Icons.xcassets */,
+				V10000220000000000000001 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		V10000220000000000000001 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				V10000190000000000000001 /* VisionApp.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		V10000230000000000000001 /* VisionApp */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = V10000270000000000000001 /* Build configuration list for PBXNativeTarget "VisionApp" */;
+			buildPhases = (
+				V10000240000000000000001 /* Prepare Core and Brand */,
+				V10000250000000000000001 /* Sources */,
+				V10000200000000000000001 /* Frameworks */,
+				V10000260000000000000001 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = VisionApp;
+			packageProductDependencies = (
+				V10000100000000000000001 /* CoreBridge */,
+				V10000110000000000000001 /* Contract */,
+				V10000120000000000000001 /* Ports */,
+				V10000130000000000000001 /* CoreHost */,
+				V10000140000000000000001 /* Adapters */,
+				V10000150000000000000001 /* SurfacesVision */,
+			);
+			productName = VisionApp;
+			productReference = V10000190000000000000001 /* VisionApp.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		V10000280000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+			};
+			buildConfigurationList = V10000290000000000000001 /* Build configuration list for PBXProject "VisionApp" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = V10000210000000000000001;
+			packageReferences = (
+				V10000300000000000000001 /* XCLocalSwiftPackageReference ".." */,
+			);
+			productRefGroup = V10000220000000000000001 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				V10000230000000000000001 /* VisionApp */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		V10000260000000000000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				V10000090000000000000001 /* Icons.xcassets in Resources */,
+				V10000350000000000000001 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		V10000240000000000000001 /* Prepare Core and Brand */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Prepare Core and Brand";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"$PROJECT_DIR/../build-core.sh\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		V10000250000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				V10000010000000000000001 /* Main.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		V10000310000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = V10000180000000000000001 /* Brand.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_IDENTITY = "";
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGNING_REQUIRED = NO;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = xros;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				VISIONOS_DEPLOYMENT_TARGET = 1.0;
+			};
+			name = Debug;
+		};
+		V10000320000000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = V10000180000000000000001 /* Brand.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_IDENTITY = "";
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGNING_REQUIRED = NO;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_NO_COMMON_BLOCKS = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				SDKROOT = xros;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				VISIONOS_DEPLOYMENT_TARGET = 1.0;
+			};
+			name = Release;
+		};
+		V10000330000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = V10000180000000000000001 /* Brand.xcconfig */;
+			buildSettings = {
+				INFOPLIST_FILE = Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-L$(PROJECT_DIR)/../target/visionos",
+					"-lbridge_c",
+				);
+				SDKROOT = xros;
+				SUPPORTED_PLATFORMS = "xros xrsimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 7;
+				VISIONOS_DEPLOYMENT_TARGET = 1.0;
+			};
+			name = Debug;
+		};
+		V10000340000000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = V10000180000000000000001 /* Brand.xcconfig */;
+			buildSettings = {
+				INFOPLIST_FILE = Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-L$(PROJECT_DIR)/../target/visionos",
+					"-lbridge_c",
+				);
+				SDKROOT = xros;
+				SUPPORTED_PLATFORMS = "xros xrsimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 7;
+				VISIONOS_DEPLOYMENT_TARGET = 1.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		V10000270000000000000001 /* Build configuration list for PBXNativeTarget "VisionApp" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				V10000330000000000000001 /* Debug */,
+				V10000340000000000000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		V10000290000000000000001 /* Build configuration list for PBXProject "VisionApp" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				V10000310000000000000001 /* Debug */,
+				V10000320000000000000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		V10000300000000000000001 /* XCLocalSwiftPackageReference ".." */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ..;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		V10000100000000000000001 /* CoreBridge */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = V10000300000000000000001 /* XCLocalSwiftPackageReference ".." */;
+			productName = CoreBridge;
+		};
+		V10000110000000000000001 /* Contract */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = V10000300000000000000001 /* XCLocalSwiftPackageReference ".." */;
+			productName = Contract;
+		};
+		V10000120000000000000001 /* Ports */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = V10000300000000000000001 /* XCLocalSwiftPackageReference ".." */;
+			productName = Ports;
+		};
+		V10000130000000000000001 /* CoreHost */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = V10000300000000000000001 /* XCLocalSwiftPackageReference ".." */;
+			productName = CoreHost;
+		};
+		V10000140000000000000001 /* Adapters */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = V10000300000000000000001 /* XCLocalSwiftPackageReference ".." */;
+			productName = Adapters;
+		};
+		V10000150000000000000001 /* SurfacesVision */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = V10000300000000000000001 /* XCLocalSwiftPackageReference ".." */;
+			productName = SurfacesVision;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = V10000280000000000000001 /* Project object */;
+}

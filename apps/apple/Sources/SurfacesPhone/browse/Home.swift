@@ -58,15 +58,20 @@ struct Home: View {
 
         GeometryReader { proxy in
             let topInset = proxy.safeAreaInsets.top
-            // The page rests with its first pixel under the chip row, as the reference's does
-            // (phone/00-netflix-phone-measurements.md section 3: billboard y 453 = status bar 132 +
-            // header expanded 321, which is 125.3 dp and is this header's own 52 + 73). Only the
-            // header's own height is held back here, because the safe area is already in the scroll
-            // view's insets: the rig read the content resting at 62 before this margin and at 187
-            // after it, 62 + 125.
+            let isExpanded = widthClass(proxy.size.width) == .expanded
+            let edge = pageEdge(proxy.size.width)
             let headerHigh = topBarHeight + chipRowHeight
 
-            ZStack(alignment: .top) {
+            HStack(spacing: 0) {
+                if isExpanded {
+                    PadSidebar(
+                        shell: shell,
+                        seen: seen,
+                        here: here
+                    )
+                }
+
+                ZStack(alignment: .top) {
                 // Background: billboard tint fading to Back
                 VStack(spacing: 0) {
                     LinearGradient(
@@ -151,8 +156,9 @@ struct Home: View {
                             }
 
                             // Bottom spacing for bar
-                            Color.clear.frame(height: 120)
+                            Color.clear.frame(height: isExpanded ? 48 : 120)
                         }
+                        .padding(.horizontal, isExpanded ? edge - 12 : 0)
                     }
                 }
                 .coordinateSpace(name: "homeScroll")
@@ -199,11 +205,13 @@ struct Home: View {
                 .animation(.easeInOut(duration: 0.22), value: chipsHidden)
                 .ignoresSafeArea(edges: .top)
 
-                // Floating bottom bar
-                VStack {
-                    Spacer()
-                    BottomBar(pictures: shell.pictures, items: makeBarItems(shell: shell, seen: seen, here: here))
-                        .padding(.bottom, 9)
+                // Floating bottom bar on compact/medium widths; expanded iPad uses PadSidebar.
+                if !isExpanded {
+                    VStack {
+                        Spacer()
+                        BottomBar(pictures: shell.pictures, items: makeBarItems(shell: shell, seen: seen, here: here))
+                            .padding(.bottom, 9)
+                    }
                 }
 
                 // Categories full-screen overlay (replacing DropdownMenu)
@@ -283,6 +291,7 @@ struct Home: View {
                     .zIndex(10)
                 }
             }
+            }
         }
     }
 
@@ -347,14 +356,14 @@ struct Home: View {
                 }
             }
             chips.append(Chip(
-                word: seen.words["nav.categories"] ?? "Categories",
+                word: seen.say("nav.categories"),
                 chosen: false,
                 drops: true,
                 go: openCategories
             ))
             return chips
         }
-        let label = pickedGenre ?? seen.words["nav.categories"] ?? "Categories"
+        let label = pickedGenre ?? seen.say("nav.categories")
         return [
             Chip(
                 word: label,

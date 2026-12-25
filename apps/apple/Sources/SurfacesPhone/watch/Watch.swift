@@ -3,6 +3,16 @@ import Ports
 import SwiftUI
 import UIKit
 
+private struct AirPlayPicker: UIViewRepresentable {
+    let player: Player
+
+    func makeUIView(context: Context) -> UIView {
+        player.airPlayPicker() as? UIView ?? UIView()
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {}
+}
+
 private let controlsFor = 3.0
 private let endedWait = 0.8
 let phoneSeekStepMs: Int64 = 10_000
@@ -675,6 +685,25 @@ public struct Watch: View {
                                     }
                                     .buttonStyle(.plain)
                                     .buttonSays(sayBoth(seen.say("player.audio"), seen.say("player.subtitles")))
+
+                                    if shell.player.isPictureInPictureSupported {
+                                        Button {
+                                            woke += 1
+                                            shell.player.togglePictureInPicture()
+                                        } label: {
+                                            Image(systemName: shell.player.isPictureInPictureActive ? "pip.exit" : "pip.enter")
+                                                .font(.system(size: 16, weight: .semibold))
+                                                .foregroundStyle(.white)
+                                                .frame(width: 40, height: 40)
+                                                .contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(.plain)
+                                        .buttonSays(seen.say("player.pip"))
+                                    }
+
+                                    AirPlayPicker(player: shell.player)
+                                        .frame(width: 36, height: 36)
+                                        .accessibilityLabel(seen.say("player.cast"))
                                 }
                             }
                         }

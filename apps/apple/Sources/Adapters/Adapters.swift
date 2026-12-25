@@ -1,12 +1,20 @@
 import AVFoundation
+#if canImport(AVKit)
+import AVKit
+#endif
 import CoreMedia
 import Contract
 import CryptoKit
 import Foundation
+import MediaPlayer
 import Network
 import Ports
 import Security
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// What this build and this device are. One place reads it, because three core policies key on
 /// exactly these fields: the client version floor, the per class start deadline and how long a
@@ -17,12 +25,19 @@ public enum ThisDevice {
     public static var os: String {
         #if os(tvOS)
         return "tvos"
+        #elseif os(visionOS)
+        return "visionos"
+        #elseif os(macOS)
+        return "macos"
         #else
         return "ios"
         #endif
     }
 
     public static var deviceClass: DeviceClass {
+        #if os(macOS)
+        return .desktop
+        #elseif canImport(UIKit)
         switch UIDevice.current.userInterfaceIdiom {
         case .phone: return .phone
         case .pad: return .tablet
@@ -31,15 +46,24 @@ public enum ThisDevice {
         // nobody's television, so it takes the desktop rules rather than the television's.
         default: return .desktop
         }
+        #else
+        return .desktop
+        #endif
     }
 
     public static var form: Form {
+        #if os(macOS)
+        return .desktop
+        #elseif canImport(UIKit)
         switch UIDevice.current.userInterfaceIdiom {
         case .phone: return .phone
         case .pad: return .tablet
         case .tv: return .tv
         default: return .desktop
         }
+        #else
+        return .desktop
+        #endif
     }
 
     /// The version this build was stamped with. A build with none cannot be told apart from an old
@@ -244,15 +268,37 @@ public final class AvPlayer: Player, @unchecked Sendable {
     private var textGroup: AVMediaSelectionGroup?
     private var look = (size: 1, color: "#ffffff", background: "none")
     private var lifted: Float = 0
+    private var remoteHandler: ((Action) -> Void)?
+    private var sessionNotes: [NSObjectProtocol] = []
+    private var wasPlayingBeforeInterruption = false
+    private var nowPlayingTitle: String = ""
+    private var nowPlayingSubtitle: String?
+    #if canImport(AVKit) && (os(iOS) || os(tvOS) || os(macOS) || os(visionOS))
+    private var pipController: AVPictureInPictureController?
+    private var pipDelegate: PipObserver?
+    #endif
 
     public init() {
+        configureAudioSession()
+        installRemoteCommands()
         tick = engine.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 1), queue: .main) { [weak self] time in
             guard let self, self.engine.timeControlStatus == .playing else { return }
             let length = self.engine.currentItem?.duration.seconds ?? .nan
+            let durationMs = length.isFinite ? Int(length * 1000) : nil
+            let timeMs = Int(time.seconds * 1000)
             self.report(self.generation, .position(DriverEventPosition(
-                durationMs: length.isFinite ? Int(length * 1000) : nil,
-                timeMs: Int(time.seconds * 1000)
+                durationMs: durationMs,
+                timeMs: timeMs
             )))
+            if !self.nowPlayingTitle.isEmpty {
+                self.updateNowPlaying(
+                    title: self.nowPlayingTitle,
+                    subtitle: self.nowPlayingSubtitle,
+                    durationMs: Int64(durationMs ?? 0),
+                    positionMs: Int64(timeMs),
+                    isPlaying: true
+                )
+            }
         }
         watching.append(engine.observe(\.timeControlStatus) { [weak self] player, _ in
             DispatchQueue.main.async {
@@ -267,6 +313,187 @@ public final class AvPlayer: Player, @unchecked Sendable {
                 }
             }
         })
+    }
+
+    deinit {
+        sessionNotes.forEach(NotificationCenter.default.removeObserver)
+    }
+
+    public func setRemoteHandler(_ handler: @escaping (Action) -> Void) {
+        self.remoteHandler = handler
+    }
+
+    public func airPlayPicker() -> Any? {
+        #if canImport(AVKit) && canImport(UIKit) && !os(visionOS)
+        let picker = AVRoutePickerView()
+        picker.activeTintColor = .white
+        picker.tintColor = .white
+        return picker
+        #else
+        return nil
+        #endif
+    }
+
+    public var isPictureInPictureSupported: Bool {
+        #if canImport(AVKit) && (os(iOS) || os(tvOS) || os(macOS) || os(visionOS))
+        return AVPictureInPictureController.isPictureInPictureSupported()
+        #else
+        return false
+        #endif
+    }
+
+    public var isPictureInPictureActive: Bool {
+        #if canImport(AVKit) && (os(iOS) || os(tvOS) || os(macOS) || os(visionOS))
+        return pipController?.isPictureInPictureActive ?? false
+        #else
+        return false
+        #endif
+    }
+
+    public func togglePictureInPicture() {
+        #if canImport(AVKit) && (os(iOS) || os(tvOS) || os(macOS) || os(visionOS))
+        DispatchQueue.main.async {
+            guard let pip = self.pipController else { return }
+            if pip.isPictureInPictureActive {
+                pip.stopPictureInPicture()
+            } else if pip.isPictureInPicturePossible {
+                pip.startPictureInPicture()
+            }
+        }
+        #endif
+    }
+
+    public func updateNowPlaying(title: String, subtitle: String?, durationMs: Int64, positionMs: Int64, isPlaying: Bool) {
+        self.nowPlayingTitle = title
+        self.nowPlayingSubtitle = subtitle
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: title,
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: Double(max(0, positionMs)) / 1000.0,
+            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? Double(max(engine.rate, 1.0)) : 0.0,
+        ]
+        if let subtitle, !subtitle.isEmpty {
+            info[MPMediaItemPropertyAlbumTitle] = subtitle
+        }
+        if durationMs > 0 {
+            info[MPMediaItemPropertyPlaybackDuration] = Double(durationMs) / 1000.0
+        }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+
+    private func clearNowPlaying() {
+        nowPlayingTitle = ""
+        nowPlayingSubtitle = nil
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+    }
+
+    private func configureAudioSession() {
+        #if os(iOS) || os(tvOS) || os(visionOS)
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .moviePlayback)
+        sessionNotes.append(NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification, object: session, queue: .main
+        ) { [weak self] note in
+            guard let self,
+                  let info = note.userInfo,
+                  let rawType = info[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  let type = AVAudioSession.InterruptionType(rawValue: rawType) else { return }
+            switch type {
+            case .began:
+                self.wasPlayingBeforeInterruption = self.engine.timeControlStatus == .playing
+                self.engine.pause()
+            case .ended:
+                let rawOpts = info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+                let opts = AVAudioSession.InterruptionOptions(rawValue: rawOpts)
+                if self.wasPlayingBeforeInterruption && opts.contains(.shouldResume) {
+                    self.engine.play()
+                }
+                self.wasPlayingBeforeInterruption = false
+            @unknown default:
+                break
+            }
+        })
+        sessionNotes.append(NotificationCenter.default.addObserver(
+            forName: AVAudioSession.routeChangeNotification, object: session, queue: .main
+        ) { [weak self] note in
+            guard let self,
+                  let info = note.userInfo,
+                  let rawReason = info[AVAudioSessionRouteChangeReasonKey] as? UInt,
+                  let reason = AVAudioSession.RouteChangeReason(rawValue: rawReason) else { return }
+            if reason == .oldDeviceUnavailable {
+                self.engine.pause()
+            }
+        })
+        #endif
+    }
+
+    private func installRemoteCommands() {
+        let center = MPRemoteCommandCenter.shared()
+        center.playCommand.isEnabled = true
+        center.pauseCommand.isEnabled = true
+        center.togglePlayPauseCommand.isEnabled = true
+        center.changePlaybackPositionCommand.isEnabled = true
+        center.skipForwardCommand.isEnabled = true
+        center.skipForwardCommand.preferredIntervals = [10]
+        center.skipBackwardCommand.isEnabled = true
+        center.skipBackwardCommand.preferredIntervals = [10]
+
+        center.playCommand.addTarget { [weak self] _ in
+            guard let self else { return .commandFailed }
+            if let handler = self.remoteHandler {
+                handler(.unpause(ActionUnpause()))
+            } else {
+                self.engine.play()
+            }
+            return .success
+        }
+        center.pauseCommand.addTarget { [weak self] _ in
+            guard let self else { return .commandFailed }
+            if let handler = self.remoteHandler {
+                handler(.pause(ActionPause()))
+            } else {
+                self.engine.pause()
+            }
+            return .success
+        }
+        center.togglePlayPauseCommand.addTarget { [weak self] _ in
+            guard let self else { return .commandFailed }
+            if self.engine.timeControlStatus == .playing {
+                if let handler = self.remoteHandler { handler(.pause(ActionPause())) } else { self.engine.pause() }
+            } else {
+                if let handler = self.remoteHandler { handler(.unpause(ActionUnpause())) } else { self.engine.play() }
+            }
+            return .success
+        }
+        center.changePlaybackPositionCommand.addTarget { [weak self] event in
+            guard let self, let event = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
+            let targetMs = Int(max(0, event.positionTime) * 1000)
+            if let handler = self.remoteHandler {
+                handler(.seek(ActionSeek(toMs: targetMs)))
+            } else {
+                self.command(.seek(DriverCommandSeek(toMs: targetMs)))
+            }
+            return .success
+        }
+        center.skipForwardCommand.addTarget { [weak self] _ in
+            guard let self else { return .commandFailed }
+            let targetMs = Int(self.now() + 10_000)
+            if let handler = self.remoteHandler {
+                handler(.seek(ActionSeek(toMs: targetMs)))
+            } else {
+                self.command(.seek(DriverCommandSeek(toMs: targetMs)))
+            }
+            return .success
+        }
+        center.skipBackwardCommand.addTarget { [weak self] _ in
+            guard let self else { return .commandFailed }
+            let targetMs = Int(max(0, self.now() - 10_000))
+            if let handler = self.remoteHandler {
+                handler(.seek(ActionSeek(toMs: targetMs)))
+            } else {
+                self.command(.seek(DriverCommandSeek(toMs: targetMs)))
+            }
+            return .success
+        }
     }
 
     private func landed() {
@@ -293,6 +520,15 @@ public final class AvPlayer: Player, @unchecked Sendable {
         view.ready = view.screen.observe(\.isReadyForDisplay) { [weak self] layer, _ in
             if layer.isReadyForDisplay { DispatchQueue.main.async { self?.saw() } }
         }
+        #if canImport(AVKit) && (os(iOS) || os(tvOS) || os(macOS) || os(visionOS))
+        if AVPictureInPictureController.isPictureInPictureSupported() {
+            let controller = AVPictureInPictureController(playerLayer: view.screen)
+            let delegate = PipObserver()
+            controller?.delegate = delegate
+            self.pipController = controller
+            self.pipDelegate = delegate
+        }
+        #endif
         screen = view
         return view
     }
@@ -350,6 +586,7 @@ public final class AvPlayer: Player, @unchecked Sendable {
             case .close:
                 self.engine.pause()
                 self.forget()
+                self.clearNowPlaying()
                 self.engine.replaceCurrentItem(with: nil)
             default: break
             }
@@ -396,6 +633,9 @@ public final class AvPlayer: Player, @unchecked Sendable {
             let error = note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
             self?.report(run, .error(DriverEventError(class: Self.kind(of: error))))
         })
+        #if os(iOS) || os(tvOS) || os(visionOS)
+        try? AVAudioSession.sharedInstance().setActive(true)
+        #endif
         engine.replaceCurrentItem(with: item)
         dress()
         if given.startAtMs > 0 {
@@ -453,11 +693,36 @@ public final class AvPlayer: Player, @unchecked Sendable {
 }
 
 /// The picture of what plays.
+#if canImport(UIKit)
 public final class PlayerScreen: UIView {
     public override class var layerClass: AnyClass { AVPlayerLayer.self }
     var screen: AVPlayerLayer { layer as! AVPlayerLayer }
     var ready: NSKeyValueObservation?
 }
+#elseif canImport(AppKit)
+public final class PlayerScreen: NSView {
+    let screen = AVPlayerLayer()
+    var ready: NSKeyValueObservation?
+
+    public override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer = screen
+        screen.videoGravity = .resizeAspect
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        wantsLayer = true
+        layer = screen
+        screen.videoGravity = .resizeAspect
+    }
+}
+#endif
+
+#if canImport(AVKit) && (os(iOS) || os(tvOS) || os(macOS) || os(visionOS))
+private final class PipObserver: NSObject, AVPictureInPictureControllerDelegate {}
+#endif
 
 private extension Array {
     subscript(safe index: Int) -> Element? { indices.contains(index) ? self[index] : nil }
@@ -544,6 +809,7 @@ public final class AvReel: Reel {
 }
 
 /// A film's picture. Until the first frame, what is behind it shows through.
+#if canImport(UIKit)
 public final class ReelView: UIView {
     public override class var layerClass: AnyClass { AVPlayerLayer.self }
     var screen: AVPlayerLayer { layer as! AVPlayerLayer }
@@ -552,3 +818,26 @@ public final class ReelView: UIView {
     var status: NSKeyValueObservation?
     var wanted = false
 }
+#elseif canImport(AppKit)
+public final class ReelView: NSView {
+    let screen = AVPlayerLayer()
+    var looper: AVPlayerLooper?
+    var watch: [NSObjectProtocol] = []
+    var status: NSKeyValueObservation?
+    var wanted = false
+
+    public override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer = screen
+        screen.videoGravity = .resizeAspectFill
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        wantsLayer = true
+        layer = screen
+        screen.videoGravity = .resizeAspectFill
+    }
+}
+#endif

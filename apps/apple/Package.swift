@@ -23,6 +23,8 @@ let package = Package(
         .library(name: "SurfacesTV", targets: ["SurfacesTV"]),
         .library(name: "SurfacesPhone", targets: ["SurfacesPhone"]),
         .library(name: "SurfacesVision", targets: ["SurfacesVision"]),
+        .library(name: "SurfacesMac", targets: ["SurfacesMac"]),
+        .executable(name: "StreamsMac", targets: ["StreamsMac"]),
     ],
     targets: [
         .target(
@@ -34,11 +36,14 @@ let package = Package(
                 .unsafeFlags(["-L\(Context.packageDirectory)/target/tvos", "-lbridge_c"], .when(platforms: [.tvOS])),
                 .unsafeFlags(["-L\(Context.packageDirectory)/target/ios", "-lbridge_c"], .when(platforms: [.iOS])),
                 .unsafeFlags(["-L\(Context.packageDirectory)/target/visionos", "-lbridge_c"], .when(platforms: [.visionOS])),
+                .unsafeFlags(["-L\(Context.packageDirectory)/target/macos", "-lbridge_c"], .when(platforms: [.macOS])),
             ]
         ),
         .target(
             name: "Contract",
-            path: "Sources/Contract"
+            path: "Sources/Contract",
+            // Preserve untracked ABI 2 migration artifacts untouched while `main` exports ABI 1 JSON.
+            exclude: ["ContractMetadata.swift", "ContractWords.swift"]
         ),
         .target(
             name: "Ports",
@@ -81,6 +86,16 @@ let package = Package(
             exclude: ["README.md"],
             resources: [.process("Resources")]
         ),
+        .target(
+            name: "SurfacesMac",
+            dependencies: ["Contract", "Ports", "SurfacesShared"],
+            path: "Sources/SurfacesMac"
+        ),
+        .executableTarget(
+            name: "StreamsMac",
+            dependencies: ["CoreBridge", "Contract", "Ports", "CoreHost", "Adapters", "SurfacesMac"],
+            path: "MacApp/Sources"
+        ),
         // What a screen reader would hear, asked of a view instead of a running app. Test support
         // only: no product carries it, so no app links it.
         .target(
@@ -120,6 +135,16 @@ let package = Package(
             name: "VisionTests",
             dependencies: ["Heard", "Stand", "Contract", "Ports", "SurfacesShared", "SurfacesVision"],
             path: "Tests/VisionTests"
+        ),
+        .testTarget(
+            name: "HostTests",
+            dependencies: ["CoreBridge", "Contract", "Ports", "CoreHost", "Adapters"],
+            path: "Tests/HostTests"
+        ),
+        .testTarget(
+            name: "MacTests",
+            dependencies: ["Stand", "Contract", "Ports", "SurfacesShared", "SurfacesMac"],
+            path: "Tests/MacTests"
         ),
     ]
 )
