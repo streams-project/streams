@@ -838,7 +838,20 @@ pub fn Watch() -> impl IntoView {
                         "+10s"
                     </button>
                     <span class="watch-clock">{position_says}</span>
-                    {move || is_live().then(|| view! { <span class="watch-live">"LIVE"</span> })}
+                    {move || (is_live() && !failed() && state.get() == Some(PlayState::Playing))
+                        .then(|| view! { <span class="watch-live">"LIVE"</span> })}
+                    {move || (!is_live() && shared.clock.get().time_ms > 5_000).then(|| view! {
+                        <button
+                            class="plain"
+                            aria-label=move || label_text(shared, "player.restart")
+                            on:click=move |_| {
+                                host::act(Action::Seek { to_ms: 0 });
+                                wake();
+                            }
+                        >
+                            {move || label_text(shared, "player.restart")}
+                        </button>
+                    })}
                     <span class="grow"></span>
                     <div class="watch-volume">
                         <button
@@ -1183,6 +1196,7 @@ mod tests {
             "player.forward_10",
             "player.full_screen",
             "player.next",
+            "player.restart",
             "player.skip_intro",
             "player.skip_recap",
             "player.still",

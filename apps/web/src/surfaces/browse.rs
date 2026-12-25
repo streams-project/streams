@@ -308,10 +308,16 @@ fn Top() -> impl IntoView {
                 <button class="link" on:click=move |_| host::go(address::SEARCH)>
                     {move || label_text(shared, "nav.search")}
                 </button>
+                <button class="link top-extra" on:click=move |_| host::go(address::HELP)>
+                    {move || label_text(shared, "menu.help")}
+                </button>
                 {move || if signed_in() {
                     view! {
                         <Bell/>
-                        <button class="link" on:click=move |_| host::go(address::PROFILES)>
+                        <button class="link top-extra" on:click=move |_| host::go(address::SETTINGS)>
+                            {label_text(shared, "menu.settings")}
+                        </button>
+                        <button class="link top-extra" on:click=move |_| host::go(address::PROFILES)>
                             {label_text(shared, "menu.switch")}
                         </button>
                         <button class="link" on:click=move |_| host::act(Action::SignOut { everywhere: false })>
@@ -927,6 +933,17 @@ pub fn Browse() -> impl IntoView {
                 Some(screen) if searching() && nothing_found(&screen) => {
                     view! { <NothingFound asked=asked/> }.into_any()
                 }
+                Some(screen)
+                    if matches!(screen.name, ScreenName::Mine | ScreenName::MyList)
+                        && nothing_found(&screen) =>
+                {
+                    view! {
+                        <div class="empty empty-page" role="status">
+                            <p>{move || label_text(shared, "mine.empty")}</p>
+                        </div>
+                    }
+                    .into_any()
+                }
                 Some(screen) => page
                     .sections(&screen)
                     .into_iter()
@@ -1264,8 +1281,11 @@ mod tests {
             "common.play",
             "common.back",
             "door.sign_in",
+            "menu.help",
+            "menu.settings",
             "menu.sign_out",
             "menu.switch",
+            "mine.empty",
             "nav.home",
             "nav.search",
             "row.continue.remove",

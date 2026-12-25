@@ -4,9 +4,11 @@ mod browse;
 mod door;
 mod empty;
 mod focus;
+mod help;
 mod notifications;
 mod ops;
 mod search;
+mod settings;
 pub mod sizes;
 mod title;
 mod watch;
@@ -191,6 +193,10 @@ pub fn App() -> impl IntoView {
             Some((Target::Screen, Some(ScreenName::Notifications))) => {
                 view! { <notifications::Notices/> }.into_any()
             }
+            Some((Target::Screen, Some(ScreenName::Settings))) => {
+                view! { <settings::Settings/> }.into_any()
+            }
+            Some((Target::Screen, Some(ScreenName::Help))) => view! { <help::Help/> }.into_any(),
             Some((Target::NotFound, _)) => {
                 view! { <Message label="problem.not_found"/> }.into_any()
             }

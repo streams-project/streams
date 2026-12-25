@@ -12,7 +12,7 @@ use contract::core_msg::{Action, HttpMethod};
 use contract::error::ErrorBody;
 use leptos::prelude::*;
 
-use super::{brand_name, focus, label_text, maybe_text};
+use super::{brand_name, focus, label_text, maybe_text, safe_image_url};
 use crate::host;
 use crate::state::Shared;
 
@@ -103,6 +103,9 @@ pub fn Landing() -> impl IntoView {
                                 </button>
                             })}
                         </div>
+                        <button class="plain door-help" on:click=move |_| host::go(address::HELP)>
+                            {move || label_text(shared, "door.help")}
+                        </button>
                     }.into_any()
                 }}
             </main>
@@ -181,6 +184,9 @@ pub fn SignIn() -> impl IntoView {
                             })}
                             <button class="plain" on:click=move |_| joining.set(true)>
                                 {label_text(shared, "door.join")}
+                            </button>
+                            <button class="plain" on:click=move |_| host::go(address::HELP)>
+                                {move || label_text(shared, "door.help")}
                             </button>
                         </div>
                     }.into_any()
@@ -396,7 +402,45 @@ pub fn Profiles() -> impl IntoView {
     focus::trap_modal(gate);
     let pin_for = RwSignal::new(None::<String>);
     let pin = RwSignal::new(String::new());
+    let managing = RwSignal::new(false);
+    let adding = RwSignal::new(false);
+    let editing = RwSignal::new(None::<Profile>);
+    let new_name = RwSignal::new(String::new());
+    let new_kids = RwSignal::new(false);
+    let edit_name = RwSignal::new(String::new());
+    let confirm_delete = RwSignal::new(false);
+    let trouble = RwSignal::new(None::<&'static str>);
+
+    let refresh_profiles = move || {
+        host::ask(
+            HttpMethod::Get,
+            "/v1/profiles",
+            None,
+            move |status, text| {
+                if (200..300).contains(&status)
+                    && let Ok(list) = serde_json::from_str::<contract::account::ProfileList>(&text)
+                {
+                    shared.profiles.set(list.profiles);
+                }
+            },
+        );
+    };
+    let can_add = move || {
+        let max = shared.hello.with(|h| {
+            h.as_ref()
+                .map_or(5_usize, |hello| hello.limits.profiles_max as usize)
+        });
+        shared.profiles.with(Vec::len) < max
+    };
     let enter = move |profile: &Profile| {
+        if managing.get_untracked() {
+            adding.set(false);
+            confirm_delete.set(false);
+            trouble.set(None);
+            edit_name.set(profile.name.clone());
+            editing.set(Some(profile.clone()));
+            return;
+        }
         if profile.has_pin {
             pin_for.set(Some(profile.id.clone()));
         } else {
@@ -415,14 +459,87 @@ pub fn Profiles() -> impl IntoView {
             });
         }
     };
+    let submit_add = move |event: leptos::ev::SubmitEvent| {
+        event.prevent_default();
+        let name = new_name.get_untracked();
+        if name.trim().is_empty() {
+            trouble.set(Some("error.name"));
+            return;
+        }
+        let encoded = serde_json::to_string(name.trim()).unwrap_or_else(|_| String::from("\"\""));
+        let kids = new_kids.get_untracked();
+        let body = format!(r#"{{"name":{encoded},"kids":{kids}}}"#);
+        host::ask(
+            HttpMethod::Post,
+            "/v1/profiles",
+            Some(body),
+            move |status, _| {
+                if (200..300).contains(&status) {
+                    new_name.set(String::new());
+                    new_kids.set(false);
+                    adding.set(false);
+                    trouble.set(None);
+                    refresh_profiles();
+                } else {
+                    trouble.set(Some("problem-failed"));
+                }
+            },
+        );
+    };
+    let submit_edit = move |event: leptos::ev::SubmitEvent| {
+        event.prevent_default();
+        let Some(profile) = editing.get_untracked() else {
+            return;
+        };
+        let name = edit_name.get_untracked();
+        if name.trim().is_empty() {
+            trouble.set(Some("error.name"));
+            return;
+        }
+        let encoded = serde_json::to_string(name.trim()).unwrap_or_else(|_| String::from("\"\""));
+        let body = format!(r#"{{"name":{encoded}}}"#);
+        let path = format!("/v1/profiles/{}", profile.id);
+        host::ask(HttpMethod::Patch, &path, Some(body), move |status, _| {
+            if (200..300).contains(&status) {
+                editing.set(None);
+                trouble.set(None);
+                refresh_profiles();
+            } else {
+                trouble.set(Some("problem-failed"));
+            }
+        });
+    };
+    let delete_profile = move |_| {
+        let Some(profile) = editing.get_untracked() else {
+            return;
+        };
+        let path = format!("/v1/profiles/{}", profile.id);
+        host::ask(HttpMethod::Delete, &path, None, move |status, _| {
+            if (200..300).contains(&status) {
+                confirm_delete.set(false);
+                editing.set(None);
+                trouble.set(None);
+                refresh_profiles();
+            } else {
+                trouble.set(Some("problem-failed"));
+            }
+        });
+    };
     view! {
         <div class="gate" node_ref=gate role="dialog" aria-modal="true" aria-label=move || label_text(shared, "profiles.choose")>
-            <h1>{move || label_text(shared, "profiles.choose")}</h1>
+            <h1>{move || label_text(shared, if managing.get() { "profiles.manage" } else { "profiles.choose" })}</h1>
             <div class="people">
                 {move || shared.profiles.get().into_iter().map(|profile| {
                     let chosen = profile.clone();
                     let letter = profile.name.chars().next().unwrap_or('?').to_string();
-                    let says = if profile.has_pin {
+                    let avatar = profile
+                        .avatar
+                        .as_deref()
+                        .and_then(safe_image_url)
+                        .map(str::to_owned);
+                    let says = if managing.get() {
+                        format!("{}: {}", label_text(shared, "profile.edit"), profile.name)
+                    } else if profile.has_pin {
                         super::words::filled(shared, "say.profile_locked", "name", &profile.name)
                             .unwrap_or_else(|| profile.name.clone())
                     } else {
@@ -431,9 +548,12 @@ pub fn Profiles() -> impl IntoView {
                     let kids = profile.kids;
                     view! {
                         <button class="person" aria-label=says on:click=move |_| enter(&chosen)>
-                            // The letter stands in for a picture of the person, and the name is
-                            // drawn under it, so it is a decoration.
-                            <span class="face" class:kids=kids aria-hidden="true">{letter}</span>
+                            <span class="face" class:kids=kids aria-hidden="true">
+                                {match avatar {
+                                    Some(url) => view! { <img class="face-img" src=url alt=""/> }.into_any(),
+                                    None => view! { {letter} }.into_any(),
+                                }}
+                            </span>
                             <span>{profile.name.clone()}</span>
                             {kids.then(|| view! {
                                 <span class="badge">{label_text(shared, "profile.badge.kids")}</span>
@@ -441,15 +561,104 @@ pub fn Profiles() -> impl IntoView {
                         </button>
                     }
                 }).collect_view()}
+                {move || (managing.get() && can_add()).then(|| view! {
+                    <button
+                        class="person"
+                        type="button"
+                        aria-label=move || label_text(shared, "profile.add")
+                        on:click=move |_| {
+                            editing.set(None);
+                            confirm_delete.set(false);
+                            trouble.set(None);
+                            adding.set(true);
+                        }
+                    >
+                        <span class="face face-add" aria-hidden="true">"+"</span>
+                        <span>{move || label_text(shared, "profile.add")}</span>
+                    </button>
+                })}
             </div>
-            {move || pin_for.get().map(|_| view! {
+            {move || trouble.get().map(|key| view! {
+                <p class="trouble" role="alert">{label_text(shared, key)}</p>
+            })}
+            {move || (!managing.get()).then(|| pin_for.get().map(|_| view! {
                 <form class="pin" on:submit=submit_pin>
                     <label class="said" for="gate-pin">{label_text(shared, "say.pin")}</label>
                     <p class="pin-said">{label_text(shared, "profile.pin.enter")}</p>
                     <input id="gate-pin" inputmode="numeric" maxlength="4" required bind:value=pin/>
                     <button class="solid" type="submit">{label_text(shared, "common.done")}</button>
                 </form>
+            }))}
+            {move || (managing.get() && adding.get()).then(|| view! {
+                <form class="profile-form" on:submit=submit_add>
+                    <h2>{label_text(shared, "profile.add")}</h2>
+                    <Field id="profile-new-name" label="profile.name" value=new_name/>
+                    <button
+                        type="button"
+                        class="glass"
+                        aria-pressed=move || if new_kids.get() { "true" } else { "false" }
+                        on:click=move |_| new_kids.update(|k| *k = !*k)
+                    >
+                        {move || label_text(shared, if new_kids.get() { "profile.add.kids.yes" } else { "profile.add.kids.no" })}
+                    </button>
+                    <div class="row-of-buttons">
+                        <button class="solid" type="submit">{label_text(shared, "common.done")}</button>
+                        <button class="glass" type="button" on:click=move |_| adding.set(false)>
+                            {label_text(shared, "common.cancel")}
+                        </button>
+                    </div>
+                </form>
             })}
+            {move || managing.get().then(|| editing.get().map(|profile| view! {
+                <form class="profile-form" on:submit=submit_edit>
+                    <h2>{label_text(shared, "profile.edit")}</h2>
+                    <Field id="profile-edit-name" label="profile.name" value=edit_name/>
+                    <div class="row-of-buttons">
+                        <button class="solid" type="submit">{label_text(shared, "common.done")}</button>
+                        <button class="glass" type="button" on:click=move |_| editing.set(None)>
+                            {label_text(shared, "common.cancel")}
+                        </button>
+                    </div>
+                    {(!profile.main).then(|| {
+                        if confirm_delete.get() {
+                            view! {
+                                <div class="settings-confirm">
+                                    <p>{label_text(shared, "profile.delete.ask")}</p>
+                                    <div class="row-of-buttons">
+                                        <button class="join" type="button" on:click=delete_profile>
+                                            {label_text(shared, "profile.delete")}
+                                        </button>
+                                        <button class="glass" type="button" on:click=move |_| confirm_delete.set(false)>
+                                            {label_text(shared, "common.cancel")}
+                                        </button>
+                                    </div>
+                                </div>
+                            }.into_any()
+                        } else {
+                            view! {
+                                <button class="plain" type="button" on:click=move |_| confirm_delete.set(true)>
+                                    {label_text(shared, "profile.delete")}
+                                </button>
+                            }.into_any()
+                        }
+                    })}
+                </form>
+            }))}
+            <button
+                class="glass"
+                type="button"
+                on:click=move |_| {
+                    let next = !managing.get_untracked();
+                    managing.set(next);
+                    adding.set(false);
+                    editing.set(None);
+                    confirm_delete.set(false);
+                    trouble.set(None);
+                    pin_for.set(None);
+                }
+            >
+                {move || label_text(shared, if managing.get() { "common.done" } else { "profiles.manage" })}
+            </button>
         </div>
     }
 }
@@ -531,16 +740,27 @@ mod tests {
         for label in [
             "common.cancel",
             "common.done",
+            "door.help",
             "door.join",
             "door.sign_in",
             "door.watch",
+            "error.name",
             "nav.home",
             "notice.off.accounts",
             "error.code",
             "error.sign_up",
+            "problem-failed",
+            "profile.add",
+            "profile.add.kids.no",
+            "profile.add.kids.yes",
             "profile.badge.kids",
+            "profile.delete",
+            "profile.delete.ask",
+            "profile.edit",
+            "profile.name",
             "profile.pin.enter",
             "profiles.choose",
+            "profiles.manage",
             "say.pin",
             "say.profile_locked",
             "settings.account_name",
