@@ -1,6 +1,7 @@
 package streams.tv
 
 import android.app.Activity
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,6 +56,7 @@ private const val MENU_Y = 68 - LINE_HIGH / 2 - MENU_INSET
 private sealed interface Pick
 private data object Switch : Pick
 private data class Other(val person: Profile) : Pick
+private data object OpenSettings : Pick
 private data object Help : Pick
 private data object Leave : Pick
 
@@ -86,11 +88,21 @@ fun ProfileMenu(shell: Shell, seen: Seen, person: Profile?, leave: () -> Unit) {
     val words = seen.words
     val context = LocalContext.current
     val others = seen.profiles.filter { it.id != person?.id }
-    val picks = listOf(Switch) + others.map(::Other) + listOf(Help, Leave)
+    val showSettings = seen.profiles.isNotEmpty() && person?.kids != true
+    val picks = buildList {
+        add(Switch)
+        addAll(others.map(::Other))
+        if (showSettings) add(OpenSettings)
+        add(Help)
+        add(Leave)
+    }
     var at by remember { mutableIntStateOf(0) }
+    val index = at.coerceIn(0, picks.lastIndex)
+
+    BackHandler(onBack = leave)
 
     fun choose() {
-        when (val pick = picks[at]) {
+        when (val pick = picks[index]) {
             Switch -> shell.go(Address.PROFILES)
             is Other -> if (pick.person.hasPin) {
                 shell.go(Address.PROFILES)
@@ -98,15 +110,22 @@ fun ProfileMenu(shell: Shell, seen: Seen, person: Profile?, leave: () -> Unit) {
                 shell.speak(pick.person.language)
                 shell.act(ActionEnterProfile(profile = pick.person.id))
             }
-            Help -> shell.go(Address.HELP)
+            OpenSettings -> {
+                leave()
+                shell.go(Address.SETTINGS)
+            }
+            Help -> {
+                leave()
+                shell.go(Address.HELP)
+            }
             Leave -> (context as? Activity)?.finish()
         }
     }
 
     fun press(word: Word): Boolean {
         when (word) {
-            Word.UP -> if (at > 0) at -= 1
-            Word.DOWN -> if (at < picks.lastIndex) at += 1
+            Word.UP -> if (index > 0) at = index - 1
+            Word.DOWN -> if (index < picks.lastIndex) at = index + 1
             Word.OK -> choose()
             // The card hangs from the face at the left, so Left closes it as Back does.
             Word.BACK, Word.LEFT -> leave()
@@ -115,7 +134,15 @@ fun ProfileMenu(shell: Shell, seen: Seen, person: Profile?, leave: () -> Unit) {
         return true
     }
 
-    Box(Modifier.fillMaxSize().remote(@DontMemoize { press(it) })) {
+    val here = when (val pick = picks[index]) {
+        Switch -> sayBoth(person?.name, words["menu.switch"])
+        is Other -> pick.person.name
+        OpenSettings -> words["menu.settings"].orEmpty()
+        Help -> words["menu.help"].orEmpty()
+        Leave -> words["menu.exit"].orEmpty()
+    }
+
+    Box(Modifier.fillMaxSize().remote(here, @DontMemoize { press(it) })) {
         Column(
             Modifier
                 .offset(MENU_X.ref, MENU_Y.ref)
@@ -123,14 +150,17 @@ fun ProfileMenu(shell: Shell, seen: Seen, person: Profile?, leave: () -> Unit) {
                 .background(Plate, shapeOf(Round.panel))
                 .padding(MENU_INSET.ref),
         ) {
-            picks.forEachIndexed { index, pick ->
-                val on = index == at
+            picks.forEachIndexed { idx, pick ->
+                val on = idx == index
                 when (pick) {
                     Switch -> Line(on, person?.name.orEmpty(), words["menu.switch"].orEmpty()) {
                         Face(person, MENU_FACE, seen.server, Modifier.size(MENU_FACE.ref))
                     }
                     is Other -> Line(on, pick.person.name) {
                         Face(pick.person, MENU_FACE, seen.server, Modifier.size(MENU_FACE.ref))
+                    }
+                    OpenSettings -> Line(on, words["menu.settings"].orEmpty()) { ink ->
+                        Icon(painterResource(R.drawable.icon_more), null, Modifier.size(38.ref), tint = ink)
                     }
                     Help -> Line(on, words["menu.help"].orEmpty()) { ink ->
                         Icon(painterResource(R.drawable.icon_question), null, Modifier.size(38.ref), tint = ink)

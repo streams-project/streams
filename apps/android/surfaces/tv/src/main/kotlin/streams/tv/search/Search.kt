@@ -1,6 +1,7 @@
 package streams.tv
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -333,6 +334,8 @@ fun Search(shell: Shell, seen: Seen, state: SearchState) {
         }
         return true
     }
+
+    BackHandler { press(Word.BACK) }
 
     val here = when (state.zone) {
         Zone.TOP -> when (state.tab) {

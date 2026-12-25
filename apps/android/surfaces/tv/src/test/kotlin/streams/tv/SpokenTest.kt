@@ -189,7 +189,7 @@ class SpokenTest {
             if (calls > 0) census[path] = calls
         }
         assertEquals(SPOKEN, census.toMap())
-        assertEquals(27, census.values.sum())
+        assertEquals(28, census.values.sum())
     }
 
     /** Every `.kt` file of this surface's main source, with its comments blanked out. */
@@ -221,6 +221,7 @@ class SpokenTest {
             "parts/TickGrid.kt" to 1,
             "profiles/ProfileMenu.kt" to 1,
             "search/Search.kt" to 1,
+            "settings/SettingsRows.kt" to 1,
             "title/Episodes.kt" to 4,
             "title/PosterGrid.kt" to 1,
             "title/Reactions.kt" to 1,

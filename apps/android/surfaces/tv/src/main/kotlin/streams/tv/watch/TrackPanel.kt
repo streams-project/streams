@@ -30,20 +30,30 @@ class TrackPanelState {
 
     fun show(seen: Seen) {
         open = true
-        column = 0
-        line = oneOfEach(seen.audio).indexOfFirst { it.playing }.coerceAtLeast(0)
+        val sounds = oneOfEach(seen.audio)
+        if (sounds.isNotEmpty()) {
+            column = 0
+            line = sounds.indexOfFirst { it.playing }.coerceAtLeast(0)
+        } else {
+            column = 1
+            line = linesOf(seen, emptyList()).indexOfFirst { it.playing } + 1
+        }
     }
 
     /** The panel takes every key while it is open. */
     fun press(word: Word, shell: Shell, seen: Seen, files: List<Track>, chooseLine: (Track?) -> Unit) {
         val sounds = oneOfEach(seen.audio)
         val lines = linesOf(seen, files)
+        if (column == 0 && sounds.isEmpty()) {
+            column = 1
+            line = lines.indexOfFirst { it.playing } + 1
+        }
         val last = if (column == 0) sounds.lastIndex else lines.size
         when (word) {
             Word.BACK -> open = false
             Word.UP -> if (line > 0) line -= 1
             Word.DOWN -> if (line < last) line += 1
-            Word.LEFT -> if (column == 1) {
+            Word.LEFT -> if (column == 1 && sounds.isNotEmpty()) {
                 column = 0
                 line = sounds.indexOfFirst { it.playing }.coerceAtLeast(0)
             }

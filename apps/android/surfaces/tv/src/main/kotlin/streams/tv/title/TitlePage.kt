@@ -50,8 +50,18 @@ private val Side = arrayOf(0f to Color.Black.copy(alpha = 0.82f), 0.62f to Color
 private val Foot = Brush.verticalGradient(0.42f to Color.Transparent, 0.92f to Back)
 
 private enum class Part { REACTIONS, MENU }
-private enum class Page { TITLE, EPISODES, MORE, REMIND }
+internal enum class Page { TITLE, EPISODES, MORE, REMIND }
 private enum class Row { PLAY, EPISODES, MORE, LIST, REMIND }
+
+/** Focus state kept across Watch / More Like This round-trips for a title. */
+internal class TitleMemory {
+    var page by mutableStateOf(Page.TITLE)
+    val line = mutableIntStateOf(0)
+    var seasonNumber: Long? = null
+    var episodeCard: Int = 0
+    var episodePlaced: Boolean = false
+    var moreAt: Int = 0
+}
 
 private fun TitleDetail.isSeries() = title.value.startsWith("tv:")
 
@@ -85,19 +95,22 @@ private fun playWord(data: TitleDetail, words: Map<String, String>): String {
 @Composable
 fun TitlePage(shell: Shell, seen: Seen) {
     val data = seen.detail?.takeIf { it.title == seen.route?.title } ?: return
-    // A new title starts at its summary, and the line opened there is kept for coming back to it.
-    var page by remember(data.title) { mutableStateOf(Page.TITLE) }
-    val line = remember(data.title) { mutableIntStateOf(0) }
+    // Keep the page, menu line and sub-screen focus across Watch round-trips for this profile and title.
+    val pages = LocalPages.current
+    val memoryKey = "${seen.active} title ${data.title.value}"
+    val memory = remember(memoryKey) {
+        pages?.getOrPut(memoryKey) { TitleMemory() } as? TitleMemory ?: TitleMemory()
+    }
     // The reminder the viewer last set here, so the line that opens the panel and the panel itself
     // say the same thing between an answer and the next one. The shape `saved` already has on this
     // page for `in_list`, which is the same kind of thing: a change the viewer made, drawn before
     // the server has been told.
     var reminded by remember(data.title, data.reminderSet) { mutableStateOf(data.reminderSet == true) }
-    when (page) {
-        Page.EPISODES -> Episodes(shell, seen, data) { page = Page.TITLE }
-        Page.MORE -> MoreLike(shell, seen, data) { page = Page.TITLE }
-        Page.REMIND -> ReminderPage(shell, seen, data, reminded, { reminded = it }) { page = Page.TITLE }
-        Page.TITLE -> Summary(shell, seen, data, line, reminded) { page = it }
+    when (memory.page) {
+        Page.EPISODES -> Episodes(shell, seen, data, memory) { memory.page = Page.TITLE }
+        Page.MORE -> MoreLike(shell, seen, data, memory) { memory.page = Page.TITLE }
+        Page.REMIND -> ReminderPage(shell, seen, data, reminded, { reminded = it }) { memory.page = Page.TITLE }
+        Page.TITLE -> Summary(shell, seen, data, memory.line, reminded) { memory.page = it }
     }
 }
 

@@ -5,7 +5,13 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.runtime.CompositionLocalProvider
 import android.view.View
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -263,9 +269,10 @@ fun Watch(shell: Shell, seen: Seen) {
         add(Control.RESTART)
         if (next != null) add(Control.NEXT)
     }
-    LaunchedEffect(awake, paused) {
+    val topIndex = top.coerceIn(0, controls.lastIndex)
+    LaunchedEffect(awake, paused, panel.open) {
         shown = true
-        if (!paused) {
+        if (!paused && !panel.open) {
             delay(SHOWN_MS)
             shown = false
             zone = Reach.BAR
@@ -313,6 +320,11 @@ fun Watch(shell: Shell, seen: Seen) {
 
     fun toggle() = shell.act(if (paused) ActionUnpause else ActionPause)
 
+    fun leave() {
+        shell.act(ActionStop)
+        shell.back()
+    }
+
     /** Presses add up from where the last one aimed, as the position only moves once a second. */
     fun seek(by: Long) {
         val end = if (seen.lengthMs > 0) seen.lengthMs else Long.MAX_VALUE
@@ -349,9 +361,18 @@ fun Watch(shell: Shell, seen: Seen) {
     fun press(word: Word): Boolean {
         if (panel.open) {
             panel.press(word, shell, seen, side.tracks, ::chooseLine)
+            if (!panel.open) awake += 1
             return true
         }
-        if (word == Word.BACK) return false
+        if (word == Word.BACK) {
+            if (!failed && !asking && !paused && shown && zone != Reach.BAR) {
+                shown = false
+                zone = Reach.BAR
+                return true
+            }
+            leave()
+            return true
+        }
         if (asking) {
             when (word) {
                 Word.LEFT -> stay = 0
@@ -359,8 +380,7 @@ fun Watch(shell: Shell, seen: Seen) {
                 Word.OK -> if (stay == 0) {
                     goNext()
                 } else {
-                    shell.act(ActionStop)
-                    shell.back()
+                    leave()
                 }
                 else -> Unit
             }
@@ -368,7 +388,10 @@ fun Watch(shell: Shell, seen: Seen) {
         }
         val wasHidden = !shown
         awake += 1
-        if (failed) return true
+        if (failed) {
+            if (word == Word.OK) leave()
+            return true
+        }
         if (word == Word.OK && zone == Reach.BAR && wasHidden) {
             when {
                 part != null -> shell.act(ActionSeek(toMs = part.seekToMs ?: part.endMs))
@@ -409,11 +432,11 @@ fun Watch(shell: Shell, seen: Seen) {
                 else -> Unit
             }
             Reach.TOP -> when (word) {
-                Word.LEFT -> if (top > 0) top -= 1
-                Word.RIGHT -> if (top < controls.lastIndex) top += 1
+                Word.LEFT -> if (topIndex > 0) top = topIndex - 1
+                Word.RIGHT -> if (topIndex < controls.lastIndex) top = topIndex + 1
                 Word.DOWN -> zone = if (paused) Reach.RATE else Reach.BAR
-                Word.OK -> when (controls[top]) {
-                    Control.BACK -> return false
+                Word.OK -> when (controls[topIndex]) {
+                    Control.BACK -> leave()
                     Control.RESTART -> shell.act(ActionSeek(toMs = 0))
                     Control.NEXT -> goNext()
                 }
@@ -421,6 +444,30 @@ fun Watch(shell: Shell, seen: Seen) {
             }
         }
         return true
+    }
+
+    fun mediaKey(key: Key): Boolean {
+        if (panel.open || asking || failed) return false
+        return when (key) {
+            Key.MediaPlayPause -> { awake += 1; toggle(); true }
+            Key.MediaPlay -> { awake += 1; shell.act(ActionUnpause); true }
+            Key.MediaPause -> { awake += 1; shell.act(ActionPause); true }
+            Key.MediaRewind -> { awake += 1; seek(-SEEK_MS); true }
+            Key.MediaFastForward -> { awake += 1; seek(SEEK_MS); true }
+            Key.MediaNext -> if (next != null) { goNext(); true } else false
+            Key.MediaStop -> { leave(); true }
+            else -> false
+        }
+    }
+
+    BackHandler(enabled = panel.open || (!failed && !asking && !paused && shown && zone != Reach.BAR)) {
+        if (panel.open) {
+            panel.open = false
+            awake += 1
+        } else {
+            shown = false
+            zone = Reach.BAR
+        }
     }
 
     /**
@@ -441,12 +488,13 @@ fun Watch(shell: Shell, seen: Seen) {
         asking -> words[if (stay == 0) "player.still.yes" else "player.still.no"]
         failed -> seen.notice ?: words["error.no_source"]
         !shown -> detail?.name
-        zone == Reach.TOP -> words[wordOf(controls[top])]
+        zone == Reach.TOP -> words[wordOf(controls[topIndex])]
         zone == Reach.RATE -> words[Rates[rate].word]
         zone == Reach.TRACKS -> choices.getOrNull(track)?.word
         else -> words[transportWord(!paused)]
     }
 
+    val covered = LocalCovered.current
     // The player keeps left to right in every language: its timeline and seek keys follow the film,
     // not the reading direction.
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -454,6 +502,9 @@ fun Watch(shell: Shell, seen: Seen) {
         Modifier
             .fillMaxSize()
             .background(Color.Black)
+            .onPreviewKeyEvent { event ->
+                !covered && event.type == KeyEventType.KeyDown && mediaKey(event.key)
+            }
             .remote(true, saying.orEmpty(), @DontMemoize { press(it) }),
     ) {
         AndroidView({ shell.player.picture(it) as View }, Modifier.fillMaxSize())
@@ -463,16 +514,24 @@ fun Watch(shell: Shell, seen: Seen) {
             else -> Unit
         }
         if (failed) {
-            Text(
-                seen.notice ?: words["error.no_source"].orEmpty(),
+            Column(
                 Modifier.align(Alignment.Center).width(1100.ref),
-                fontSize = 40.refType,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-            )
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    seen.notice ?: words["error.no_source"].orEmpty(),
+                    fontSize = 40.refType,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                )
+                words["player.back"]?.takeIf { it.isNotEmpty() }?.let { backWord ->
+                    Spacer(Modifier.height(40.ref))
+                    Pill(backWord, on = true)
+                }
+            }
         } else if (shown) {
             Box(Modifier.fillMaxSize().background(Shade))
-            TopIcons(controls, if (zone == Reach.TOP) top else -1, words)
+            TopIcons(controls, if (zone == Reach.TOP) topIndex else -1, words)
             Column(Modifier.align(Alignment.TopEnd).padding(top = 96.ref, end = 124.ref), horizontalAlignment = Alignment.End) {
                 Text(detail?.name.orEmpty(), fontSize = 34.refType, fontWeight = FontWeight.Bold)
                 play?.episode?.let {

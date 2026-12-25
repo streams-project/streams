@@ -4,6 +4,7 @@ import streams.shared.fill
 import android.app.Activity
 import android.os.Build
 import android.os.SystemClock
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -155,7 +156,14 @@ fun GetHelp(shell: Shell, seen: Seen) {
         return true
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black).remote(@DontMemoize { press(it) })) {
+    BackHandler { press(Word.BACK) }
+
+    val here = if (asking) {
+        words[if (answer == 0) "menu.sign_out" else "common.cancel"].orEmpty()
+    } else {
+        words[line.word].orEmpty()
+    }
+    Box(Modifier.fillMaxSize().background(Color.Black).remote(here, @DontMemoize { press(it) })) {
         Text(words["menu.help"].orEmpty(), Modifier.offset(SUB_EDGE.ref, 60.ref), fontSize = 44.refType, fontWeight = FontWeight.Bold)
         Menu(
             lines.map { MenuLine(words[it.word].orEmpty()) },

@@ -30,8 +30,8 @@ private fun wordOf(event: KeyEvent): Word? = when (event.key) {
     Key.DirectionDown -> Word.DOWN
     Key.DirectionLeft -> Word.LEFT
     Key.DirectionRight -> Word.RIGHT
-    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> Word.OK
-    Key.Back -> Word.BACK
+    Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.ButtonA -> Word.OK
+    Key.Back, Key.ButtonB, Key.Escape -> Word.BACK
     else -> null
 }
 

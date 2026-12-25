@@ -27,8 +27,8 @@ import streams.tv.browse.BrowseView
 import streams.tv.browse.Feed
 import streams.tv.browse.Place
 
-/** Where the viewer was on each page of rows, for the run of the app. */
-val LocalPages = staticCompositionLocalOf { HashMap<String, Any>() }
+/** Where the viewer was on each page, for the run of the app; null outside Television. */
+val LocalPages = staticCompositionLocalOf<HashMap<String, Any>?> { null }
 
 /**
  * The rows a page has past its first answer. The server builds up to 50 rows and hands a screen 12
@@ -82,7 +82,7 @@ fun Browse(shell: Shell, seen: Seen) {
     // A page is drawn from what was kept and then from the fresh answer. The focus belongs to the page.
     // Each page keeps where the viewer was for the run of the app, so coming back from a title lands
     // on the tile that opened it, and keeps the rows it has already read past the first twelve.
-    val memory = LocalPages.current
+    val memory = LocalPages.current ?: remember { HashMap() }
     val page = "${seen.active} $current ${seen.route?.genre.orEmpty()}"
     val growth = remember(current, seen.route?.genre) { memory.getOrPut("more $page") { PageGrowth() } as PageGrowth }
     // Which rows this page may draw, and whether the answer in hand is even its own: Games has no

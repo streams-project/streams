@@ -183,7 +183,8 @@ fun SettingsRowItem(row: SettingsRow, on: Boolean) {
             .width(1080.ref)
             .padding(bottom = 6.ref)
             .background(if (on) Color.White else Color.Transparent, CircleShape)
-            .padding(horizontal = 32.ref, vertical = 14.ref),
+            .padding(horizontal = 32.ref, vertical = 14.ref)
+            .saysItsWords(on),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {

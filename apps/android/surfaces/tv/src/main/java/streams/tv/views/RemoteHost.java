@@ -125,7 +125,11 @@ public class RemoteHost extends RefLayout implements Funnel.Redraw {
         funnel.setLive(live);
         setFocusable(live);
         if (live) {
+            // `setFocusable(false)` clears `focusableInTouchMode` on Android; restore it and post
+            // a follow-up request so focus returns cleanly once an overlay finishes unmounting.
+            setFocusableInTouchMode(true);
             requestFocus();
+            post(this::take);
         }
     }
 

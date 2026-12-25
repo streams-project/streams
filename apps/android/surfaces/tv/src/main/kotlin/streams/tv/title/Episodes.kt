@@ -4,6 +4,7 @@ import streams.shared.Art
 import streams.shared.wide
 import streams.shared.fill
 import streams.shared.counted
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -178,18 +179,26 @@ internal fun cardIn(card: Int, count: Int) = card.coerceIn(0, maxOf(0, count - 1
 
 /** A series' seasons on the left, and that season's episodes as cards on the right. */
 @Composable
-fun Episodes(shell: Shell, seen: Seen, data: TitleDetail, leave: () -> Unit) {
+internal fun Episodes(
+    shell: Shell,
+    seen: Seen,
+    data: TitleDetail,
+    memory: TitleMemory? = null,
+    leave: () -> Unit,
+) {
     val words = seen.words
     val seasons = data.seasons.orEmpty()
     val path = data.title.value.replace(':', '/')
-    // The page opens on the season and episode the viewer is on, so Play next is one press away.
+    // Restore the season/card left before Watch when returning; otherwise open on the resume episode.
     val onNow = data.resume?.episode
-    var chosen by remember { mutableIntStateOf(seasons.indexOfFirst { it.number == onNow?.season }.coerceAtLeast(0)) }
+    val initialSeason = memory?.seasonNumber ?: onNow?.season
+    var chosen by remember { mutableIntStateOf(seasons.indexOfFirst { it.number == initialSeason }.coerceAtLeast(0)) }
     var inList by remember { mutableStateOf(false) }
     var line by remember { mutableIntStateOf(chosen) }
-    var card by remember { mutableIntStateOf(0) }
-    var placed by remember { mutableStateOf(onNow == null) }
+    var card by remember { mutableIntStateOf(if (memory?.episodePlaced == true) memory.episodeCard else 0) }
+    var placed by remember { mutableStateOf(memory?.episodePlaced == true || onNow == null) }
     val number = seasons.getOrNull(chosen)?.number ?: 1
+    memory?.seasonNumber = number
     val arrived by produceState(NothingArrived, number) {
         value = Arrived(
             number,
@@ -201,12 +210,15 @@ fun Episodes(shell: Shell, seen: Seen, data: TitleDetail, leave: () -> Unit) {
     // The cards of the season the page is on, which is none of them until it answers.
     val episodes = cardsOf(arrived, number)
     LaunchedEffect(arrived) {
+        if (arrived.season != number) return@LaunchedEffect
         // Once, and only for the season the viewer is on: the season that answered is the one the
         // card is placed in, so a season chosen later starts at its first episode.
         val on = onNow
         if (!placed && episodes.isNotEmpty() && on != null && arrived.season == on.season) {
             card = episodes.indexOfFirst { it.number == on.episode }.coerceAtLeast(0)
             placed = true
+            memory?.episodePlaced = true
+            memory?.episodeCard = card
         } else {
             // Whatever a season answers with, the remote is left on a card that list has. A card
             // the arrival does not reach is drawn by nothing and lit by nothing: the page scrolls
@@ -214,20 +226,32 @@ fun Episodes(shell: Shell, seen: Seen, data: TitleDetail, leave: () -> Unit) {
             // is. The floor below keeps the card off -1 in the first place; this is what catches a
             // card an arrival leaves out of range, whatever put it there.
             card = cardIn(card, episodes.size)
+            if (episodes.isNotEmpty()) {
+                memory?.episodePlaced = true
+                memory?.episodeCard = card
+            }
         }
     }
     val step = with(LocalDensity.current) { CARD_STEP.ref.toPx() }
     val moved by animateFloatAsState(card.toFloat(), tween(MOVE_MS, easing = Glide), label = "cards")
 
+    BackHandler(onBack = leave)
+
     fun press(word: Word): Boolean {
         when (word) {
-            Word.UP -> if (inList) line = maxOf(0, line - 1) else card = maxOf(0, card - 1)
+            Word.UP -> if (inList) line = maxOf(0, line - 1) else {
+                card = maxOf(0, card - 1)
+                memory?.episodeCard = card
+            }
             // The floor is the season still being read: the last index of a list with nothing in it
             // is -1, so Down before the first answer lands put the card at -1, where nothing
             // corrects it. The column then drew a full card low, with an empty slot where episode 1
             // belongs and no card carrying the border that says where the remote is. One press on a
             // slow link was enough, on a plain first open of a series nobody has started.
-            Word.DOWN -> if (inList) line = minOf(seasons.lastIndex, line + 1) else card = cardIn(card + 1, episodes.size)
+            Word.DOWN -> if (inList) line = minOf(seasons.lastIndex, line + 1) else {
+                card = cardIn(card + 1, episodes.size)
+                memory?.episodeCard = card
+            }
             // From the cards Left opens the seasons at the one shown; from the seasons it goes back.
             Word.LEFT -> if (inList) {
                 leave()
@@ -240,17 +264,31 @@ fun Episodes(shell: Shell, seen: Seen, data: TitleDetail, leave: () -> Unit) {
                 chosen = line
                 card = 0
                 inList = false
+                memory?.seasonNumber = seasons.getOrNull(chosen)?.number
+                memory?.episodeCard = 0
+                memory?.episodePlaced = true
             } else {
                 // The season the card came from, which `cardsOf` has already made the chosen one:
                 // naming it here is what keeps the two from being able to disagree.
-                episodes.getOrNull(card)?.let { shell.go("${Address.WATCH}$path/${arrived.season}/${it.number}") }
+                episodes.getOrNull(card)?.let {
+                    memory?.seasonNumber = arrived.season
+                    memory?.episodeCard = card
+                    memory?.episodePlaced = true
+                    shell.go("${Address.WATCH}$path/${arrived.season}/${it.number}")
+                }
             }
             Word.BACK -> leave()
         }
         return true
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black).remote(@DontMemoize { press(it) })) {
+    val here = if (inList) {
+        seasons.getOrNull(line)?.let { words["title.season.number"].orEmpty().fill("n", it.number) }
+    } else {
+        episodes.getOrNull(card)?.name
+    }
+
+    Box(Modifier.fillMaxSize().background(Color.Black).remote(here.orEmpty(), @DontMemoize { press(it) })) {
         // The facts follow the name, however many lines it takes; the seasons keep their place.
         Column(Modifier.offset(PAGE_EDGE.ref, 70.ref).width(640.ref), verticalArrangement = Arrangement.spacedBy(20.ref)) {
             Text(

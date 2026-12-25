@@ -50,6 +50,7 @@ public enum Word {
                 return OK;
             case KeyEvent.KEYCODE_BACK:
             case KeyEvent.KEYCODE_BUTTON_B:
+            case KeyEvent.KEYCODE_ESCAPE:
                 return BACK;
             default:
                 return null;

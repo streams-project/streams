@@ -1,6 +1,7 @@
 package streams.tv
 
 import streams.shared.titleAddress
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,17 +27,34 @@ import streams.shared.refType
 
 /** Titles like this one, as portrait posters to the right of its name. */
 @Composable
-fun MoreLike(shell: Shell, seen: Seen, data: TitleDetail, leave: () -> Unit) {
+internal fun MoreLike(
+    shell: Shell,
+    seen: Seen,
+    data: TitleDetail,
+    memory: TitleMemory? = null,
+    leave: () -> Unit,
+) {
     val tiles = data.moreLikeThis.orEmpty()
-    var at by remember { mutableIntStateOf(0) }
+    var at by remember { mutableIntStateOf(if (tiles.isEmpty()) 0 else (memory?.moreAt ?: 0).coerceIn(0, tiles.lastIndex)) }
+    BackHandler(onBack = leave)
+    val here = tiles.getOrNull(at)?.name ?: seen.words["title.more_like"]
     Box(
-        Modifier.fillMaxSize().background(Color.Black).remote { word ->
+        Modifier.fillMaxSize().background(Color.Black).remote(here.orEmpty()) { word ->
             when (word) {
-                Word.OK -> shell.go(titleAddress(tiles[at].title))
+                Word.OK -> tiles.getOrNull(at)?.let {
+                    memory?.moreAt = at
+                    shell.go(titleAddress(it.title))
+                }
                 Word.BACK -> leave()
                 // The first column sits at the title's name: Left there returns to the title.
-                Word.LEFT -> if (at % POSTERS_ACROSS == 0) leave() else at = gridMove(at, word, tiles.lastIndex)
-                else -> at = gridMove(at, word, tiles.lastIndex)
+                Word.LEFT -> if (tiles.isEmpty() || at % POSTERS_ACROSS == 0) leave() else {
+                    at = gridMove(at, word, tiles.lastIndex)
+                    memory?.moreAt = at
+                }
+                else -> if (tiles.isNotEmpty()) {
+                    at = gridMove(at, word, tiles.lastIndex)
+                    memory?.moreAt = at
+                }
             }
             true
         },

@@ -1,5 +1,6 @@
 package streams.tv
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -54,6 +55,12 @@ private const val LINE = 78
 
 private enum class LanguageTarget { AUDIO, SUBTITLE }
 
+private class SettingsMemory {
+    val sectionIndex = mutableIntStateOf(0)
+    val right = mutableStateOf(false)
+    val line = mutableIntStateOf(0)
+}
+
 /** Settings: seven sections on the left and their rows on the right. */
 @Composable
 fun Settings(shell: Shell, seen: Seen) {
@@ -98,9 +105,14 @@ fun Settings(shell: Shell, seen: Seen) {
         }
     }
 
-    var sectionIndex by remember { mutableIntStateOf(0) }
-    var right by remember { mutableStateOf(false) }
-    var line by remember { mutableIntStateOf(0) }
+    val pages = LocalPages.current
+    val memoryKey = "${seen.active} settings"
+    val memory = remember(memoryKey) {
+        pages?.getOrPut(memoryKey) { SettingsMemory() } as? SettingsMemory ?: SettingsMemory()
+    }
+    var sectionIndex by memory.sectionIndex
+    var right by memory.right
+    var line by memory.line
     var langPicker by remember { mutableStateOf<LanguageTarget?>(null) }
     var pendingConfirm by remember { mutableStateOf<SettingsAction?>(null) }
     var confirmAt by remember { mutableIntStateOf(1) }
@@ -272,8 +284,27 @@ fun Settings(shell: Shell, seen: Seen) {
         return true
     }
 
+    BackHandler { press(Word.BACK) }
+
     val menuLines = sections.map { MenuLine(words[it.key].orEmpty()) }
-    Box(Modifier.fillMaxSize().background(Color.Black).remote(@DontMemoize { press(it) })) {
+    val here = when (val asking = pendingConfirm) {
+        null -> if (right) {
+            rows.getOrNull(line)?.let { sayBoth(it.label, it.value) }.orEmpty()
+        } else {
+            words[section.key].orEmpty()
+        }
+        else -> {
+            val yesWord = when (asking) {
+                AskClearHistory -> words["settings.clear_history"]
+                is AskRemoveDevice -> words["settings.device_remove"]
+                AskRemoveOtherDevices -> words["settings.devices_sign_out_others"]
+                AskSignOutEverywhere -> words["settings.sign_out_everywhere"]
+                else -> null
+            }
+            (if (confirmAt == 0) yesWord else words["common.cancel"]).orEmpty()
+        }
+    }
+    Box(Modifier.fillMaxSize().background(Color.Black).remote(here, @DontMemoize { press(it) })) {
         PageHead(words["settings.title"].orEmpty(), words["settings.intro"].orEmpty())
         Menu(
             menuLines,

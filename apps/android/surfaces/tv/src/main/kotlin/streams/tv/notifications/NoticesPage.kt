@@ -43,7 +43,7 @@ import streams.tv.notifications.Spot
  */
 @Composable
 fun NoticesPage(shell: Shell, seen: Seen) {
-    val memory = LocalPages.current
+    val memory = LocalPages.current ?: remember { HashMap() }
     val spot = remember(seen.active) {
         memory.getOrPut("notifications ${seen.active}") { Spot(Notices.NOTHING) } as Spot
     }
