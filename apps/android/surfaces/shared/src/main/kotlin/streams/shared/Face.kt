@@ -37,17 +37,16 @@ fun Face(
     val boxMod = if (shape != null) modifier.clip(shape) else modifier
     val heard = if (says != null) Modifier.says(says) else Modifier.decoration()
     Box(boxMod.background(plate).then(heard), contentAlignment = Alignment.Center) {
+        Text(
+            person?.name?.take(1)?.uppercase().orEmpty(),
+            color = Color.White,
+            fontSize = fontSize,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1,
+            overflow = TextOverflow.Clip,
+        )
         if (avatar != null) {
             Art(if (avatar.startsWith("/")) server + avatar else avatar, Modifier.fillMaxSize())
-        } else {
-            Text(
-                person?.name?.take(1)?.uppercase().orEmpty(),
-                color = Color.White,
-                fontSize = fontSize,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 1,
-                overflow = TextOverflow.Clip,
-            )
         }
     }
 }

@@ -143,6 +143,7 @@ fun SectionRow(
         }
     }
 
+    val startEdge = pageEdge().dp
     Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
         // The name opens the row as a page when there is more of it than the row shows. The chevron
         // that says so is drawn, so it is said too: on its own the merged words would be the row's
@@ -150,7 +151,7 @@ fun SectionRow(
         Box(
             modifier = Modifier
                 .defaultMinSize(minHeight = 34.dp)
-                .padding(horizontal = RowStart)
+                .padding(horizontal = startEdge)
                 .then(
                     if (hasMore) {
                         Modifier
@@ -186,7 +187,7 @@ fun SectionRow(
         Spacer(Modifier.height(4.dp))
         LazyRow(
             state = row,
-            contentPadding = PaddingValues(horizontal = RowStart),
+            contentPadding = PaddingValues(horizontal = startEdge),
             horizontalArrangement = Arrangement.spacedBy(TileGap),
         ) {
             itemsIndexed(
@@ -554,9 +555,9 @@ private fun FullPageGrid(
             }
             LaunchedEffect(tiles.size, reached) { reach(tiles.size, reached) }
             LazyVerticalGrid(
-                columns = GridCells.Fixed(3),
+                columns = GridCells.Fixed(searchColumns()),
                 state = grid,
-                contentPadding = PaddingValues(horizontal = RowStart, vertical = 8.dp),
+                contentPadding = PaddingValues(horizontal = pageEdge().dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(TileGap),
                 verticalArrangement = Arrangement.spacedBy(TileGap),
                 modifier = Modifier.fillMaxSize(),

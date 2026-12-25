@@ -27,6 +27,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -93,6 +95,8 @@ private val ChipScreens = listOf("series", "films", "games", "new")
 @Composable
 fun Home(shell: Shell, seen: Seen, openDownloads: (() -> Unit)? = null) {
     val words = seen.words
+    val activePerson = seen.profiles.firstOrNull { it.id == seen.active }
+    val isKids = seen.route?.target == Target.KIDS_HOME || activePerson?.kids == true
     val here = seen.route?.screen?.value ?: "home"
     val onHome = here == "home" || here == "kids"
     val pickedGenre = if (here == "genre") {
@@ -184,6 +188,8 @@ fun Home(shell: Shell, seen: Seen, openDownloads: (() -> Unit)? = null) {
                 .background(Brush.verticalGradient(0f to shownTint.copy(alpha = 0.95f), 1f to Back)),
         )
         val headroom = PaddingValues(top = top + TOP_BAR.dp + CHIP_ROW.dp, bottom = 120.dp)
+        val gridCols = searchColumns()
+        val gridEdge = pageEdge().dp
         if (!hasScreen && rows.isEmpty()) {
             WaitingRows(Modifier.padding(headroom))
         }
@@ -208,21 +214,55 @@ fun Home(shell: Shell, seen: Seen, openDownloads: (() -> Unit)? = null) {
                 }
                 item(key = "billboard-gap") { Box(Modifier.height(16.dp)) }
             }
-            // The kind is the item's type, so the toolkit reuses a row of one kind for the next row
-            // of that kind instead of building a new one in the middle of a fling.
-            itemsIndexed(
-                rows,
-                key = { _, section -> section.id },
-                contentType = { _, section -> section.kind.value },
-            ) { _, section ->
-                SectionRow(
-                    section = section,
-                    words = words,
-                    depth = depth,
-                    open = ::open,
-                    openInfo = { shell.go(titleAddress(it.title)) },
-                    onRemove = { shell.act(ActionCommand(CommandHide(it.title))) },
-                )
+            val singleGrid = lead == null && rows.size == 1 && rows[0].kind == SectionKind.GRID
+            if (singleGrid) {
+                val gridSection = rows[0]
+                val gridTiles = depth.tiles(gridSection)
+                itemsIndexed(
+                    gridTiles.chunked(gridCols),
+                    key = { idx, rowTiles -> "grid-$idx-${rowTiles.firstOrNull()?.title?.value.orEmpty()}" },
+                ) { _, rowTiles ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = gridEdge, vertical = TileGap / 2),
+                        horizontalArrangement = Arrangement.spacedBy(TileGap),
+                    ) {
+                        rowTiles.forEach { tile ->
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .height(TileHigh)
+                                    .clip(RoundedCornerShape(Corner.CARD.dp))
+                                    .background(streams.shared.Raised)
+                                    .clickable { open(tile) }
+                                    .says(tile.name),
+                            ) {
+                                streams.shared.Art(streams.shared.tall(tile.images), Modifier.fillMaxSize(), TileWide, TileHigh)
+                            }
+                        }
+                        repeat(gridCols - rowTiles.size) {
+                            Box(Modifier.weight(1f))
+                        }
+                    }
+                }
+            } else {
+                // The kind is the item's type, so the toolkit reuses a row of one kind for the next row
+                // of that kind instead of building a new one in the middle of a fling.
+                itemsIndexed(
+                    rows,
+                    key = { _, section -> section.id },
+                    contentType = { _, section -> section.kind.value },
+                ) { _, section ->
+                    SectionRow(
+                        section = section,
+                        words = words,
+                        depth = depth,
+                        open = ::open,
+                        openInfo = { shell.go(titleAddress(it.title)) },
+                        onRemove = { shell.act(ActionCommand(CommandHide(it.title))) },
+                    )
+                }
             }
         }
         // The pinned header: clear over the colour at the top, black once the page moves.
@@ -262,7 +302,7 @@ fun Home(shell: Shell, seen: Seen, openDownloads: (() -> Unit)? = null) {
                 seen.server,
                 title,
                 back = if (onHome) null else ({ shell.back() }),
-                bell = { shell.go(Address.NOTIFICATIONS) },
+                bell = if (isKids) null else ({ shell.go(Address.NOTIFICATIONS) }),
                 unreadCount = seen.unreadNotifications,
                 words = words,
             )

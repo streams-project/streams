@@ -1,0 +1,757 @@
+package streams.phone.settings
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import contract.Account
+import contract.ActionCommand
+import contract.ActionSignOut
+import contract.Address
+import contract.CommandClearHistory
+import contract.CommandSetting
+import contract.DeviceSession
+import contract.DeviceList
+import contract.Language
+import contract.LanguageList
+import contract.ProfileSettings
+import contract.SettingKey
+import contract.contractJson
+import kotlinx.coroutines.launch
+import streams.phone.WidthClass
+import streams.phone.pageEdge
+import streams.phone.widthClass
+import streams.ports.Seen
+import streams.ports.Shell
+import streams.shared.Accent
+import streams.shared.Back
+import streams.shared.Corner
+import streams.shared.Join
+import streams.shared.Muted
+import streams.shared.Plate
+import streams.shared.R
+import streams.shared.Raised
+import streams.shared.read
+import streams.shared.says
+import streams.shared.saysItsWords
+import streams.shared.write
+
+private enum class ConfirmKind { CLEAR_HISTORY, SIGN_OUT, SIGN_OUT_EVERYWHERE, SIGN_OUT_OTHERS, REMOVE_DEVICE }
+private enum class LanguageTarget { AUDIO, SUBTITLE }
+
+/**
+ * Separate App Settings & Account screen (`Address.SETTINGS`): playback preferences, audio and
+ * subtitle languages, subtitle appearance with live preview, viewing history control, signed-in
+ * devices, and account/sign-out actions. Respects Kids boundaries (profile/playback mutations
+ * hidden on Kids profiles).
+ */
+@Composable
+fun SettingsScreen(
+    shell: Shell,
+    seen: Seen,
+) {
+    val words = seen.words
+    fun word(key: String) = words[key]?.takeIf { it.isNotBlank() }
+        ?: seen.offlineWords[key].orEmpty()
+
+    val signedIn = seen.profiles.isNotEmpty()
+    val person = seen.profiles.firstOrNull { it.id == seen.active } ?: seen.profiles.firstOrNull()
+    val canEditSettings = signedIn && person?.kids != true
+    val edge = pageEdge().dp
+    val expanded = widthClass() == WidthClass.EXPANDED
+    val layoutDirection = LocalLayoutDirection.current
+    val scope = rememberCoroutineScope()
+
+    var autoplayNext by remember { mutableStateOf(true) }
+    var autoplayPreviews by remember { mutableStateOf(true) }
+    var audioLang by remember { mutableStateOf<String?>(null) }
+    var subLang by remember { mutableStateOf<String?>(null) }
+    var subSize by remember { mutableStateOf("1") }
+    var subColor by remember { mutableStateOf("#ffffff") }
+    var subBg by remember { mutableStateOf("none") }
+    var historyCleared by remember { mutableStateOf(false) }
+    var languages by remember { mutableStateOf<List<Language>>(emptyList()) }
+    var devices by remember { mutableStateOf<List<DeviceSession>>(emptyList()) }
+    var account by remember { mutableStateOf<Account?>(null) }
+    var confirm by remember { mutableStateOf<ConfirmKind?>(null) }
+    var removeDevice by remember { mutableStateOf<DeviceSession?>(null) }
+    var langPicker by remember { mutableStateOf<LanguageTarget?>(null) }
+
+    LaunchedEffect(seen.active, signedIn) {
+        historyCleared = false
+        shell.read("/v1/languages")?.let { text ->
+            languages = runCatching { contractJson.decodeFromString(LanguageList.serializer(), text).languages }
+                .getOrDefault(emptyList())
+        }
+        if (!signedIn) return@LaunchedEffect
+        shell.read("/v1/profiles/me/settings")?.let { text ->
+            runCatching { contractJson.decodeFromString(ProfileSettings.serializer(), text) }.getOrNull()?.let { loaded ->
+                autoplayNext = loaded.autoplayNext
+                autoplayPreviews = loaded.autoplayPreviews
+                audioLang = loaded.audioLanguage
+                subLang = loaded.subtitleLanguage
+                loaded.subtitleStyle?.let { style ->
+                    subSize = style["size"] ?: "1"
+                    subColor = style["color"] ?: "#ffffff"
+                    subBg = style["background"] ?: "none"
+                }
+            }
+        }
+        shell.read("/v1/devices")?.let { text ->
+            devices = runCatching { contractJson.decodeFromString(DeviceList.serializer(), text).devices }
+                .getOrDefault(emptyList())
+        }
+        shell.read("/v1/account")?.let { text ->
+            account = runCatching { contractJson.decodeFromString(Account.serializer(), text) }.getOrNull()
+        }
+    }
+
+    fun sendSetting(key: SettingKey, value: String) {
+        shell.act(ActionCommand(command = CommandSetting(key = key, value = value)))
+    }
+
+    fun sendSubtitleStyle(size: String, color: String, bg: String) {
+        sendSetting(SettingKey.SUBTITLE_STYLE, """{"size":"$size","color":"$color","background":"$bg"}""")
+    }
+
+    fun refreshDevices() {
+        scope.launch {
+            shell.read("/v1/devices")?.let { text ->
+                devices = runCatching { contractJson.decodeFromString(DeviceList.serializer(), text).devices }
+                    .getOrDefault(emptyList())
+            }
+        }
+    }
+
+    fun languageLabel(code: String?, isSubtitle: Boolean): String {
+        if (code.isNullOrBlank()) {
+            return if (isSubtitle) word("player.subtitles_off") else word("language.name").ifBlank { seen.language.ifBlank { "en" } }
+        }
+        return languages.firstOrNull { it.code == code }?.name ?: code
+    }
+
+    BackHandler {
+        when {
+            confirm != null -> {
+                confirm = null
+                removeDevice = null
+            }
+            langPicker != null -> langPicker = null
+            else -> shell.back()
+        }
+    }
+
+    val cardShape = RoundedCornerShape(Corner.CARD.dp)
+
+    val playbackAndSubtitlesColumn: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            if (canEditSettings) {
+                // Playback
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(cardShape)
+                        .background(Plate)
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(word("settings.playback"), color = Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    SettingsActionRow(
+                        label = word("settings.autoplay_next"),
+                        value = if (autoplayNext) word("settings.on") else word("settings.off"),
+                        onClick = {
+                            autoplayNext = !autoplayNext
+                            sendSetting(SettingKey.AUTOPLAY_NEXT, autoplayNext.toString())
+                        },
+                    )
+                    SettingsActionRow(
+                        label = word("settings.autoplay_previews"),
+                        value = if (autoplayPreviews) word("settings.on") else word("settings.off"),
+                        onClick = {
+                            autoplayPreviews = !autoplayPreviews
+                            sendSetting(SettingKey.AUTOPLAY_PREVIEWS, autoplayPreviews.toString())
+                        },
+                    )
+                }
+
+                // Languages
+                if (languages.isNotEmpty()) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(cardShape)
+                            .background(Plate)
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(word("settings.languages"), color = Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        SettingsActionRow(
+                            label = word("settings.audio_language"),
+                            value = languageLabel(audioLang, isSubtitle = false),
+                            onClick = { langPicker = LanguageTarget.AUDIO },
+                        )
+                        SettingsActionRow(
+                            label = word("settings.subtitle_language"),
+                            value = languageLabel(subLang, isSubtitle = true),
+                            onClick = { langPicker = LanguageTarget.SUBTITLE },
+                        )
+                    }
+                }
+
+                // Subtitles
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(cardShape)
+                        .background(Plate)
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(word("settings.subtitles"), color = Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    val sizeLabel = when (subSize) {
+                        "0" -> word("settings.size_small")
+                        "2" -> word("settings.size_large")
+                        else -> word("settings.size_medium")
+                    }
+                    SettingsActionRow(
+                        label = word("settings.subtitle_size"),
+                        value = sizeLabel,
+                        onClick = {
+                            subSize = when (subSize) {
+                                "0" -> "1"
+                                "1" -> "2"
+                                else -> "0"
+                            }
+                            sendSubtitleStyle(subSize, subColor, subBg)
+                        },
+                    )
+                    val colorLabel = if (subColor == "#ffff00") word("settings.color_yellow") else word("settings.color_white")
+                    SettingsActionRow(
+                        label = word("settings.subtitle_color"),
+                        value = colorLabel,
+                        onClick = {
+                            subColor = if (subColor == "#ffff00") "#ffffff" else "#ffff00"
+                            sendSubtitleStyle(subSize, subColor, subBg)
+                        },
+                    )
+                    val bgLabel = if (subBg == "black" || subBg == "#000000") word("settings.bg_black") else word("settings.bg_none")
+                    SettingsActionRow(
+                        label = word("settings.subtitle_background"),
+                        value = bgLabel,
+                        onClick = {
+                            subBg = if (subBg == "black" || subBg == "#000000") "none" else "black"
+                            sendSubtitleStyle(subSize, subColor, subBg)
+                        },
+                    )
+                    val previewSp = when (subSize) {
+                        "0" -> 13.sp
+                        "2" -> 19.sp
+                        else -> 16.sp
+                    }
+                    val previewInk = if (subColor == "#ffff00") Color(0xFFFFFF00) else Color.White
+                    val previewBg = if (subBg == "black" || subBg == "#000000") Color.Black else Color.Transparent
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(Corner.CARD.dp))
+                            .background(Raised)
+                            .padding(vertical = 14.dp, horizontal = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            word("settings.subtitle_preview"),
+                            Modifier
+                                .background(previewBg, RoundedCornerShape(4.dp))
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                            color = previewInk,
+                            fontSize = previewSp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+
+                // Viewing History
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(cardShape)
+                        .background(Plate)
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(word("settings.history"), color = Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    SettingsActionRow(
+                        label = word("settings.clear_history"),
+                        value = if (historyCleared) word("settings.cleared") else "",
+                        onClick = { confirm = ConfirmKind.CLEAR_HISTORY },
+                    )
+                }
+            }
+        }
+    }
+
+    val accountAndDevicesColumn: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            if (canEditSettings && devices.isNotEmpty()) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(cardShape)
+                        .background(Plate)
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(word("settings.devices"), color = Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    devices.forEach { dev ->
+                        val tag = if (dev.current) word("settings.device_current") else word("settings.device_remove")
+                        SettingsActionRow(
+                            label = dev.name.ifBlank { dev.id },
+                            value = tag,
+                            warn = !dev.current,
+                            onClick = {
+                                if (!dev.current) {
+                                    removeDevice = dev
+                                    confirm = ConfirmKind.REMOVE_DEVICE
+                                }
+                            },
+                        )
+                    }
+                    if (devices.any { !it.current }) {
+                        SettingsActionRow(
+                            label = word("settings.devices_sign_out_others"),
+                            value = "",
+                            warn = true,
+                            onClick = { confirm = ConfirmKind.SIGN_OUT_OTHERS },
+                        )
+                    }
+                }
+            }
+
+            // Account & Sign Out
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(cardShape)
+                    .background(Plate)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(word("settings.account"), color = Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                if (signedIn && canEditSettings) {
+                    account?.email?.takeIf { it.isNotBlank() }?.let { email ->
+                        SettingsInfoRow(word("settings.account_email"), email)
+                    }
+                    val fullName = listOfNotNull(account?.firstName, account?.lastName).joinToString(" ").trim()
+                    if (fullName.isNotEmpty()) {
+                        SettingsInfoRow(word("settings.account_name"), fullName)
+                    }
+                }
+                if (seen.server.isNotBlank()) {
+                    SettingsInfoRow(word("help.server"), seen.server)
+                }
+                Spacer(Modifier.height(4.dp))
+                SettingsActionRow(
+                    label = word("menu.help"),
+                    value = "",
+                    onClick = { shell.go(Address.HELP) },
+                )
+                if (signedIn) {
+                    SettingsActionRow(
+                        label = word("menu.sign_out"),
+                        value = "",
+                        warn = true,
+                        onClick = { confirm = ConfirmKind.SIGN_OUT },
+                    )
+                    if (canEditSettings) {
+                        SettingsActionRow(
+                            label = word("settings.sign_out_everywhere"),
+                            value = "",
+                            warn = true,
+                            onClick = { confirm = ConfirmKind.SIGN_OUT_EVERYWHERE },
+                        )
+                    }
+                } else {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(Corner.BUTTON.dp))
+                            .background(Accent)
+                            .clickable { shell.go(Address.SIGN_IN) }
+                            .saysItsWords()
+                            .padding(vertical = 13.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(word("door.sign_in"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+
+    Box(Modifier.fillMaxSize().background(Back)) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+        ) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(Corner.BUTTON.dp))
+                        .clickable { shell.back() }
+                        .says(word("common.back")),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painterResource(R.drawable.icon_back),
+                        null,
+                        Modifier
+                            .size(24.dp)
+                            .graphicsLayer { if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f },
+                        tint = Color.White,
+                    )
+                }
+                Text(
+                    word("settings.title"),
+                    Modifier.weight(1f).padding(end = 16.dp),
+                    color = Color.White,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            Column(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = edge)
+                    .padding(top = 8.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                if (expanded && canEditSettings) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(24.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Box(Modifier.weight(1f)) { playbackAndSubtitlesColumn() }
+                        Box(Modifier.weight(1f)) { accountAndDevicesColumn() }
+                    }
+                } else {
+                    if (canEditSettings) playbackAndSubtitlesColumn()
+                    accountAndDevicesColumn()
+                }
+            }
+        }
+
+        // Language picker modal
+        val activePicker = langPicker
+        if (activePicker != null) {
+            val isSub = activePicker == LanguageTarget.SUBTITLE
+            val current = if (isSub) subLang else audioLang
+            val heading = word(if (isSub) "settings.subtitle_language" else "settings.audio_language")
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.78f))
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 440.dp)
+                        .clip(cardShape)
+                        .background(Plate)
+                        .border(1.dp, Color.White.copy(alpha = 0.14f), cardShape)
+                        .padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(heading, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    LazyColumn(
+                        Modifier.fillMaxWidth().height(320.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (isSub) {
+                            item(key = "off") {
+                                LanguageRow(
+                                    label = word("player.subtitles_off"),
+                                    selected = current.isNullOrBlank(),
+                                    onClick = {
+                                        subLang = null
+                                        sendSetting(SettingKey.SUBTITLE_LANGUAGE, "")
+                                        langPicker = null
+                                    },
+                                )
+                            }
+                        }
+                        items(languages, key = { it.code }) { lang ->
+                            LanguageRow(
+                                label = lang.name,
+                                selected = current == lang.code,
+                                onClick = {
+                                    if (isSub) {
+                                        subLang = lang.code
+                                        sendSetting(SettingKey.SUBTITLE_LANGUAGE, lang.code)
+                                    } else {
+                                        audioLang = lang.code
+                                        sendSetting(SettingKey.AUDIO_LANGUAGE, lang.code)
+                                    }
+                                    langPicker = null
+                                },
+                            )
+                        }
+                    }
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(Corner.BUTTON.dp))
+                            .background(Raised)
+                            .clickable { langPicker = null }
+                            .saysItsWords()
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(word("common.cancel"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+
+        // Confirmation dialog
+        val activeConfirm = confirm
+        if (activeConfirm != null) {
+            val question = when (activeConfirm) {
+                ConfirmKind.CLEAR_HISTORY -> word("settings.clear_history.ask")
+                ConfirmKind.SIGN_OUT -> word("menu.sign_out.ask")
+                ConfirmKind.SIGN_OUT_EVERYWHERE -> word("settings.sign_out_everywhere.ask")
+                ConfirmKind.SIGN_OUT_OTHERS -> word("settings.devices_sign_out_others.ask")
+                ConfirmKind.REMOVE_DEVICE -> word("settings.device_remove.ask")
+            }
+            val confirmLabel = when (activeConfirm) {
+                ConfirmKind.CLEAR_HISTORY -> word("settings.clear_history")
+                ConfirmKind.SIGN_OUT -> word("menu.sign_out")
+                ConfirmKind.SIGN_OUT_EVERYWHERE -> word("settings.sign_out_everywhere")
+                ConfirmKind.SIGN_OUT_OTHERS -> word("settings.devices_sign_out_others")
+                ConfirmKind.REMOVE_DEVICE -> word("settings.device_remove")
+            }
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.75f))
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 420.dp)
+                        .clip(cardShape)
+                        .background(Plate)
+                        .border(1.dp, Color.White.copy(alpha = 0.14f), cardShape)
+                        .padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Text(question, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(Corner.BUTTON.dp))
+                                .background(Raised)
+                                .clickable {
+                                    confirm = null
+                                    removeDevice = null
+                                }
+                                .saysItsWords()
+                                .padding(vertical = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(word("common.cancel"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(Corner.BUTTON.dp))
+                                .background(if (activeConfirm == ConfirmKind.CLEAR_HISTORY) Accent else Join)
+                                .clickable {
+                                    when (activeConfirm) {
+                                        ConfirmKind.CLEAR_HISTORY -> {
+                                            shell.act(ActionCommand(command = CommandClearHistory))
+                                            historyCleared = true
+                                        }
+                                        ConfirmKind.SIGN_OUT -> shell.act(ActionSignOut(everywhere = false))
+                                        ConfirmKind.SIGN_OUT_EVERYWHERE -> shell.act(ActionSignOut(everywhere = true))
+                                        ConfirmKind.SIGN_OUT_OTHERS -> scope.launch {
+                                            shell.write("DELETE", "/v1/devices", "")
+                                            refreshDevices()
+                                        }
+                                        ConfirmKind.REMOVE_DEVICE -> removeDevice?.let { target ->
+                                            scope.launch {
+                                                shell.write("DELETE", "/v1/devices?id=${target.id}", "")
+                                                refreshDevices()
+                                            }
+                                        }
+                                    }
+                                    confirm = null
+                                    removeDevice = null
+                                }
+                                .saysItsWords()
+                                .padding(vertical = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                confirmLabel,
+                                color = Color.White,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LanguageRow(label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(Corner.BUTTON.dp))
+            .background(if (selected) Accent else Raised)
+            .clickable(onClick = onClick)
+            .saysItsWords()
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            label,
+            color = Color.White,
+            fontSize = 15.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (selected) {
+            Icon(painterResource(R.drawable.icon_check), null, Modifier.size(18.dp), tint = Color.White)
+        }
+    }
+}
+
+@Composable
+private fun SettingsInfoRow(label: String, value: String) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = Muted, fontSize = 14.sp)
+        Text(
+            value,
+            Modifier.padding(start = 16.dp),
+            color = Color.White,
+            fontSize = 14.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun SettingsActionRow(
+    label: String,
+    value: String,
+    warn: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(Corner.BUTTON.dp))
+            .background(Raised)
+            .clickable(onClick = onClick)
+            .saysItsWords()
+            .padding(horizontal = 14.dp, vertical = 13.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label,
+            Modifier.weight(1f),
+            color = if (warn) Join else Color.White,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (value.isNotEmpty()) {
+            Text(
+                value,
+                Modifier.padding(start = 12.dp),
+                color = Muted,
+                fontSize = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}

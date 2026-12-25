@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import contract.ActionStop
+import contract.Address
 import contract.Target
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
@@ -45,11 +46,14 @@ import streams.shared.Plate
 import streams.shared.R
 import streams.shared.installLoader
 import streams.shared.Speaking
+import streams.phone.help.HelpScreen
+import streams.phone.help.ProblemScreen
 import streams.phone.mine.MineScreen
 import streams.phone.notifications.NotificationsScreen
 import streams.phone.profiles.Gate
 import streams.phone.search.SearchScreen
 import streams.phone.search.SearchState
+import streams.phone.settings.SettingsScreen
 import streams.phone.downloads.DownloadsScreen
 import streams.ports.Shell
 import streams.shared.saysItsWords
@@ -100,15 +104,36 @@ fun Root(shell: Shell, tv: Boolean) {
                 target == Target.PROFILES -> Gate(shell, seen)
                 target == Target.TITLE -> Title(shell, seen, tv = false)
                 target == Target.WATCH -> Watch(shell, seen, tv)
+                target == Target.NOT_FOUND -> ProblemScreen(
+                    heading = seen.words["problem.not_found"].orEmpty(),
+                    body = seen.words["problem.not_found.help"].orEmpty(),
+                    action = seen.words["nav.home"].orEmpty(),
+                    onAction = { shell.go(Address.HOME) },
+                )
+                target == Target.UPGRADE -> ProblemScreen(
+                    heading = seen.words["problem.upgrade"].orEmpty(),
+                    body = seen.words["problem.upgrade.help"].orEmpty(),
+                    action = null,
+                    onAction = null,
+                )
                 target == Target.SCREEN && seen.route?.screen?.value == "notifications" ->
                     NotificationsScreen(shell, seen)
                 target == Target.SCREEN && seen.route?.screen?.value == "search" ->
                     SearchScreen(shell, seen, search)
                 target == Target.SCREEN && seen.route?.screen?.value == "mine" ->
                     MineScreen(shell, seen, openDownloads)
+                target == Target.SCREEN && seen.route?.screen?.value == "settings" ->
+                    SettingsScreen(shell, seen)
+                target == Target.SCREEN && seen.route?.screen?.value == "help" ->
+                    HelpScreen(shell, seen)
                 target == Target.HOME || target == Target.KIDS_HOME || target == Target.SCREEN ->
                     Home(shell, seen, openDownloads)
-                else -> Text(seen.words["error.not_found"].orEmpty(), Modifier.align(Alignment.Center))
+                else -> ProblemScreen(
+                    heading = seen.words["problem.not_found"].orEmpty(),
+                    body = seen.words["error.not_found"].orEmpty(),
+                    action = seen.words["nav.home"].orEmpty(),
+                    onAction = { shell.go(Address.HOME) },
+                )
             }
             if (target == Target.TITLE) BackHandler { shell.back() }
             if (target == Target.WATCH) {

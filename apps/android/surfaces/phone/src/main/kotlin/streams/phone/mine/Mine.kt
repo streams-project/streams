@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,14 +19,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -33,48 +37,69 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import contract.Account
 import contract.ActionCommand
+import contract.ActionEnterProfile
 import contract.ActionSignOut
 import contract.Address
-import contract.CommandClearHistory
-import contract.CommandSetting
-import contract.ProfileSettings
-import contract.SettingKey
-import contract.contractJson
+import contract.CommandHide
+import contract.Profile
+import contract.Section
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import streams.phone.BottomBar
-import streams.phone.WidthClass
+import streams.phone.RowKinds
+import streams.phone.SectionRow
+import streams.phone.TOP_BAR
+import streams.phone.WaitingRows
 import streams.phone.pageEdge
+import streams.phone.pageStamp
 import streams.phone.phoneBottomBar
-import streams.phone.widthClass
+import streams.phone.profiles.EditProfile
+import streams.phone.profiles.PinSheet
+import streams.phone.rememberDepth
+import streams.phone.rememberPage
 import streams.ports.Seen
 import streams.ports.Shell
 import streams.shared.Accent
 import streams.shared.Back
 import streams.shared.Corner
-import streams.shared.Face
 import streams.shared.Join
 import streams.shared.Muted
 import streams.shared.Plate
 import streams.shared.R
 import streams.shared.Raised
-import streams.shared.read
+import streams.shared.fill
+import streams.shared.Face
 import streams.shared.says
 import streams.shared.saysItsWords
+import streams.shared.titleAddress
 
-private enum class ConfirmKind { CLEAR_HISTORY, SIGN_OUT, SIGN_OUT_EVERYWHERE }
+private data class ShelfSpec(
+    val id: String,
+    val titleKey: String,
+    val art: ShelfArt,
+    val browseAction: Boolean = false,
+)
+
+private val CanonicalShelves = listOf(
+    ShelfSpec(id = "continue", titleKey = "row.continue_watching", art = ShelfArt.CLOCK),
+    ShelfSpec(id = "my-list", titleKey = "row.my_list", art = ShelfArt.CHEST, browseAction = true),
+    ShelfSpec(id = "liked", titleKey = "row.liked", art = ShelfArt.THUMBS_UP),
+)
 
 /**
- * Personal hub on phones and tablets: active profile switcher, offline Downloads shortcut,
- * playback/subtitle settings with live preview, viewing history control, and account/sign-out.
+ * Personal entertainment library ("My Streams", `Address.MINE`): renders the actual personal
+ * sections returned by the server (`Continue Watching`, `My List`, `Series & Films You've Liked`,
+ * plus honest brand-blue vector empty states when a shelf has no titles yet), a Downloads shortcut
+ * card, Notifications access, and a Profile Sheet that separates profile switching/editing,
+ * App Settings (`Address.SETTINGS`), Get Help (`Address.HELP`), and Sign Out while enforcing Kids
+ * profile boundaries.
  */
 @Composable
 fun MineScreen(
@@ -88,457 +113,557 @@ fun MineScreen(
 
     val signedIn = seen.profiles.isNotEmpty()
     val person = seen.profiles.firstOrNull { it.id == seen.active } ?: seen.profiles.firstOrNull()
-    val canEditSettings = signedIn && person?.kids != true
+    val isKids = person?.kids == true
     val edge = pageEdge().dp
-    val expanded = widthClass() == WidthClass.EXPANDED
-    val layoutDirection = LocalLayoutDirection.current
 
-    var autoplayNext by remember { mutableStateOf(true) }
-    var autoplayPreviews by remember { mutableStateOf(true) }
-    var subSize by remember { mutableStateOf("1") }
-    var subColor by remember { mutableStateOf("#ffffff") }
-    var subBg by remember { mutableStateOf("none") }
-    var historyCleared by remember { mutableStateOf(false) }
-    var account by remember { mutableStateOf<Account?>(null) }
-    var confirm by remember { mutableStateOf<ConfirmKind?>(null) }
+    var profileSheetOpen by remember { mutableStateOf(false) }
+    var editingProfile by remember { mutableStateOf<Profile?>(null) }
+    var pinProfile by remember { mutableStateOf<Profile?>(null) }
+    var askSignOut by remember { mutableStateOf(false) }
+    var savedDownloadCount by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(seen.active, signedIn) {
-        historyCleared = false
-        if (!signedIn) return@LaunchedEffect
-        shell.read("/v1/profiles/me/settings")?.let { text ->
-            runCatching { contractJson.decodeFromString(ProfileSettings.serializer(), text) }.getOrNull()?.let { loaded ->
-                autoplayNext = loaded.autoplayNext
-                autoplayPreviews = loaded.autoplayPreviews
-                loaded.subtitleStyle?.let { style ->
-                    subSize = style["size"] ?: "1"
-                    subColor = style["color"] ?: "#ffffff"
-                    subBg = style["background"] ?: "none"
-                }
-            }
-        }
-        shell.read("/v1/account")?.let { text ->
-            account = runCatching { contractJson.decodeFromString(Account.serializer(), text) }.getOrNull()
+    val downloadsAdapter = shell.downloads
+    val downloadScope = seen.sessionScope
+    LaunchedEffect(downloadsAdapter, downloadScope, seen.active) {
+        savedDownloadCount = if (downloadsAdapter != null && !downloadScope.isNullOrBlank()) {
+            withContext(Dispatchers.IO) { downloadsAdapter.list(downloadScope).size }
+        } else {
+            0
         }
     }
 
-    fun sendSetting(key: SettingKey, value: String) {
-        shell.act(ActionCommand(command = CommandSetting(key = key, value = value)))
+    val list = rememberLazyListState()
+    val stamp = pageStamp("mine:${seen.active.orEmpty()}", seen.screen)
+    val sections = rememberPage(shell, seen.screen, stamp, list)
+    val depth = rememberDepth(shell, stamp)
+    val hasMineScreen = seen.screen?.name?.value == "mine"
+    val sectionById = remember(sections, hasMineScreen) {
+        if (hasMineScreen) sections.associateBy { it.id } else emptyMap()
     }
-
-    fun sendSubtitleStyle(size: String, color: String, bg: String) {
-        sendSetting(SettingKey.SUBTITLE_STYLE, """{"size":"$size","color":"$color","background":"$bg"}""")
-    }
-
-    BackHandler {
-        if (confirm != null) confirm = null else shell.back()
-    }
-
-    val title = seen.nav.firstOrNull { it.screen.value == "mine" }?.label?.takeIf { it.isNotBlank() }
-        ?: word("nav.mine").ifBlank { word("settings.title") }
-
-    val profileAndAccountColumn: @Composable () -> Unit = {
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            // Profile & Downloads card
-            val cardShape = RoundedCornerShape(Corner.CARD.dp)
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(cardShape)
-                    .background(Plate)
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                if (person != null) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        Face(
-                            person = person,
-                            server = seen.server,
-                            modifier = Modifier.size(56.dp),
-                            shape = RoundedCornerShape(Corner.CARD.dp),
-                            fontSize = 24.sp,
-                        )
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                person.name,
-                                color = Color.White,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (person.kids) {
-                                Text(word("profile.badge.kids"), color = Muted, fontSize = 13.sp)
-                            }
-                        }
-                    }
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(Corner.BUTTON.dp))
-                            .background(Raised)
-                            .clickable { shell.go(Address.PROFILES) }
-                            .saysItsWords()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Icon(painterResource(R.drawable.icon_person), null, Modifier.size(20.dp), tint = Color.White)
-                        Text(word("menu.switch"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-                if (openDownloads != null) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(Corner.BUTTON.dp))
-                            .background(Raised)
-                            .clickable(onClick = openDownloads)
-                            .saysItsWords()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Icon(painterResource(R.drawable.icon_download), null, Modifier.size(20.dp), tint = Color.White)
-                        Text(word("downloads.title"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-
-            // Account & Sign Out card
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(cardShape)
-                    .background(Plate)
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(word("settings.account"), color = Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                if (signedIn) {
-                    account?.email?.takeIf { it.isNotBlank() }?.let { email ->
-                        MineInfoRow(word("settings.account_email"), email)
-                    }
-                    val fullName = listOfNotNull(account?.firstName, account?.lastName).joinToString(" ").trim()
-                    if (fullName.isNotEmpty()) {
-                        MineInfoRow(word("settings.account_name"), fullName)
-                    }
-                }
-                if (seen.server.isNotBlank()) {
-                    MineInfoRow(word("help.server"), seen.server)
-                }
-                Spacer(Modifier.height(4.dp))
-                if (signedIn) {
-                    MineActionRow(
-                        label = word("menu.sign_out"),
-                        value = "",
-                        warn = true,
-                        onClick = { confirm = ConfirmKind.SIGN_OUT },
-                    )
-                    MineActionRow(
-                        label = word("settings.sign_out_everywhere"),
-                        value = "",
-                        warn = true,
-                        onClick = { confirm = ConfirmKind.SIGN_OUT_EVERYWHERE },
-                    )
-                } else {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(Corner.BUTTON.dp))
-                            .background(Accent)
-                            .clickable { shell.go(Address.SIGN_IN) }
-                            .saysItsWords()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(word("door.sign_in"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
+    val canonicalIds = remember { CanonicalShelves.map { it.id }.toSet() }
+    val extraSections = remember(sections, hasMineScreen) {
+        if (hasMineScreen) {
+            sections.filter { it.id !in canonicalIds && it.kind in RowKinds && !it.tiles.isNullOrEmpty() }
+        } else {
+            emptyList()
         }
     }
 
-    val settingsColumn: @Composable () -> Unit = {
-        if (canEditSettings) {
-            val cardShape = RoundedCornerShape(Corner.CARD.dp)
-            val onWord = word("settings.on")
-            val offWord = word("settings.off")
-            val sizeWord = when (subSize) {
-                "0" -> word("settings.size_small")
-                "2" -> word("settings.size_large")
-                else -> word("settings.size_medium")
-            }
-            val colorWord = if (subColor.lowercase() == "#ffff00") word("settings.color_yellow") else word("settings.color_white")
-            val bgWord = if (subBg == "black") word("settings.bg_black") else word("settings.bg_none")
-
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(cardShape)
-                        .background(Plate)
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(word("settings.playback"), color = Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    MineActionRow(
-                        label = word("settings.autoplay_next"),
-                        value = if (autoplayNext) onWord else offWord,
-                        onClick = {
-                            autoplayNext = !autoplayNext
-                            sendSetting(SettingKey.AUTOPLAY_NEXT, autoplayNext.toString())
-                        },
-                    )
-                    MineActionRow(
-                        label = word("settings.autoplay_previews"),
-                        value = if (autoplayPreviews) onWord else offWord,
-                        onClick = {
-                            autoplayPreviews = !autoplayPreviews
-                            sendSetting(SettingKey.AUTOPLAY_PREVIEWS, autoplayPreviews.toString())
-                        },
-                    )
-                }
-
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(cardShape)
-                        .background(Plate)
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(word("settings.subtitles"), color = Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    MineActionRow(
-                        label = word("settings.subtitle_size"),
-                        value = sizeWord,
-                        onClick = {
-                            subSize = when (subSize) {
-                                "0" -> "1"
-                                "1" -> "2"
-                                else -> "0"
-                            }
-                            sendSubtitleStyle(subSize, subColor, subBg)
-                        },
-                    )
-                    MineActionRow(
-                        label = word("settings.subtitle_color"),
-                        value = colorWord,
-                        onClick = {
-                            subColor = if (subColor.lowercase() == "#ffff00") "#ffffff" else "#ffff00"
-                            sendSubtitleStyle(subSize, subColor, subBg)
-                        },
-                    )
-                    MineActionRow(
-                        label = word("settings.subtitle_background"),
-                        value = bgWord,
-                        onClick = {
-                            subBg = if (subBg == "black") "none" else "black"
-                            sendSubtitleStyle(subSize, subColor, subBg)
-                        },
-                    )
-                    val previewSize = when (subSize) {
-                        "0" -> 13.sp
-                        "2" -> 21.sp
-                        else -> 17.sp
-                    }
-                    val previewInk = if (subColor.lowercase() == "#ffff00") Color(0xFFFFFF00) else Color.White
-                    val previewBg = if (subBg == "black") Color.Black.copy(alpha = 0.9f) else Color.Transparent
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(64.dp)
-                            .clip(RoundedCornerShape(Corner.FIELD.dp))
-                            .background(Raised),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(Corner.CHIP.dp))
-                                .background(previewBg)
-                                .padding(horizontal = 12.dp, vertical = 4.dp),
-                        ) {
-                            Text(
-                                word("settings.subtitle_preview"),
-                                color = previewInk,
-                                fontSize = previewSize,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(cardShape)
-                        .background(Plate)
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(word("settings.history"), color = Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    MineActionRow(
-                        label = word("settings.clear_history"),
-                        value = if (historyCleared) word("settings.cleared") else "",
-                        onClick = { confirm = ConfirmKind.CLEAR_HISTORY },
-                    )
-                }
-            }
+    BackHandler(enabled = editingProfile != null || pinProfile != null || askSignOut || profileSheetOpen) {
+        when {
+            askSignOut -> askSignOut = false
+            pinProfile != null -> pinProfile = null
+            editingProfile != null -> editingProfile = null
+            profileSheetOpen -> profileSheetOpen = false
         }
     }
+
+    // Inline Edit Profile opened from the Profile Sheet pencil button (non-Kids).
+    val editTarget = editingProfile
+    if (editTarget != null) {
+        EditProfile(
+            shell = shell,
+            seen = seen,
+            start = editTarget,
+            leave = { editingProfile = null },
+        )
+        return
+    }
+
+    val pageLabel = seen.nav.firstOrNull { it.screen.value == "mine" }?.label?.takeIf { it.isNotBlank() }
+        ?: word("nav.mine").ifBlank { seen.brand }
+    val cardShape = RoundedCornerShape(Corner.CARD.dp)
 
     Box(Modifier.fillMaxSize().background(Back)) {
         Column(
             Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding(),
+                .statusBarsPadding(),
         ) {
+            // Top bar: profile face + name + caret (opens Profile Sheet), Downloads & Notifications on right.
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .height(52.dp),
+                    .height(TOP_BAR.dp)
+                    .padding(horizontal = edge),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
+                Row(
                     Modifier
-                        .padding(start = 4.dp)
-                        .size(48.dp)
-                        .clickable { shell.back() }
-                        .says(word("common.back")),
-                    contentAlignment = Alignment.Center,
+                        .weight(1f)
+                        .clip(RoundedCornerShape(Corner.BUTTON.dp))
+                        .clickable { profileSheetOpen = true }
+                        .says(person?.name ?: pageLabel)
+                        .padding(vertical = 6.dp, horizontal = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    if (person != null) {
+                        Face(
+                            person = person,
+                            server = seen.server,
+                            modifier = Modifier.size(34.dp),
+                            shape = RoundedCornerShape(Corner.CARD.dp),
+                            fontSize = 16.sp,
+                        )
+                    }
+                    Text(
+                        person?.name ?: pageLabel,
+                        color = Color.White,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (isKids) {
+                        Text(
+                            word("profile.badge.kids"),
+                            Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(Join)
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                            color = Color.White,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                        )
+                    }
                     Icon(
-                        painterResource(R.drawable.icon_back),
-                        contentDescription = null,
-                        modifier = Modifier
-                            .size(24.dp)
-                            .graphicsLayer {
-                                if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
-                            },
+                        painterResource(R.drawable.icon_caret_down),
+                        null,
+                        Modifier.size(20.dp),
                         tint = Color.White,
                     )
                 }
-                Text(
-                    title,
-                    color = Color.White,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
 
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState()),
-                contentAlignment = Alignment.TopCenter,
-            ) {
-                if (expanded) {
-                    Row(
+                if (openDownloads != null) {
+                    Box(
                         Modifier
-                            .fillMaxWidth()
-                            .widthIn(max = 1120.dp)
-                            .padding(start = edge, end = edge, top = 12.dp, bottom = 24.dp),
-                        horizontalArrangement = Arrangement.spacedBy(24.dp),
-                        verticalAlignment = Alignment.Top,
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(Corner.BUTTON.dp))
+                            .clickable(onClick = openDownloads)
+                            .says(word("downloads.title")),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Box(Modifier.weight(0.45f)) { profileAndAccountColumn() }
-                        if (canEditSettings) {
-                            Box(Modifier.weight(0.55f)) { settingsColumn() }
+                        Icon(painterResource(R.drawable.icon_download), null, Modifier.size(22.dp), tint = Color.White)
+                    }
+                }
+
+                // Note 77: Kids profile top bar hides the notifications bell.
+                if (!isKids) {
+                    val bellSays = if (seen.unreadNotifications > 0) {
+                        word("say.notifications_unread").fill("n", seen.unreadNotifications)
+                    } else {
+                        word("notifications.title")
+                    }
+                    Box(
+                        Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(Corner.BUTTON.dp))
+                            .clickable { shell.go(Address.NOTIFICATIONS) }
+                            .says(bellSays),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(painterResource(R.drawable.icon_bell), null, Modifier.size(22.dp), tint = Color.White)
+                        if (seen.unreadNotifications > 0) {
+                            val countText = if (seen.unreadNotifications > 9) "9+" else seen.unreadNotifications.toString()
+                            Box(
+                                Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 8.dp, end = 6.dp)
+                                    .background(Accent, RoundedCornerShape(Corner.BUTTON.dp))
+                                    .padding(horizontal = 4.dp, vertical = 1.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(countText, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
+                }
+
+                Box(
+                    Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(Corner.BUTTON.dp))
+                        .clickable { profileSheetOpen = true }
+                        .says(word("say.more_options")),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(painterResource(R.drawable.icon_more), null, Modifier.size(22.dp), tint = Color.White)
+                }
+            }
+
+            // Personal content body: Downloads card + Continue Watching + My List + Liked shelves.
+            LazyColumn(
+                state = list,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                if (openDownloads != null) {
+                    item(key = "downloads-card") {
+                        Box(Modifier.fillMaxWidth().padding(horizontal = edge)) {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .widthIn(max = 760.dp)
+                                    .clip(cardShape)
+                                    .background(Plate)
+                                    .border(1.dp, Color.White.copy(alpha = 0.08f), cardShape)
+                                    .clickable(onClick = openDownloads)
+                                    .saysItsWords()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(44.dp)
+                                        .clip(RoundedCornerShape(Corner.CARD.dp))
+                                        .background(Accent.copy(alpha = 0.22f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(painterResource(R.drawable.icon_download), null, Modifier.size(22.dp), tint = Color.White)
+                                }
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        word("downloads.title"),
+                                        color = Color.White,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        if (savedDownloadCount > 0) savedDownloadCount.toString() else word("downloads.empty"),
+                                        color = Muted,
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Text("›", color = Muted, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+
+                if (!hasMineScreen) {
+                    item(key = "mine-loading") {
+                        WaitingRows(Modifier.padding(top = 4.dp))
+                    }
                 } else {
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .widthIn(max = 680.dp)
-                            .padding(start = edge, end = edge, top = 12.dp, bottom = 24.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        profileAndAccountColumn()
-                        settingsColumn()
+                    items(CanonicalShelves, key = { it.id }) { spec ->
+                        val section: Section? = sectionById[spec.id]?.takeIf { !it.tiles.isNullOrEmpty() }
+                        if (section != null) {
+                            SectionRow(
+                                section = section,
+                                words = words,
+                                depth = depth,
+                                open = { shell.go(titleAddress(it.title)) },
+                                openInfo = { shell.go(titleAddress(it.title)) },
+                                onRemove = { shell.act(ActionCommand(CommandHide(it.title))) },
+                                openGrid = if (spec.id == "my-list") ({ shell.go(Address.MY_LIST) }) else null,
+                            )
+                        } else {
+                            EmptyShelfCard(
+                                heading = word(spec.titleKey),
+                                emptyCopy = word("mine.empty"),
+                                art = spec.art,
+                                actionLabel = if (spec.browseAction) word("nav.home") else null,
+                                onAction = if (spec.browseAction) ({ shell.go(Address.HOME) }) else null,
+                                edge = edge,
+                            )
+                        }
+                    }
+
+                    items(extraSections, key = { it.id }) { extra ->
+                        SectionRow(
+                            section = extra,
+                            words = words,
+                            depth = depth,
+                            open = { shell.go(titleAddress(it.title)) },
+                            openInfo = { shell.go(titleAddress(it.title)) },
+                            onRemove = { shell.act(ActionCommand(CommandHide(it.title))) },
+                        )
                     }
                 }
             }
 
+            // Dedicated non-occluding bottom navigation slot.
             Box(
                 Modifier
                     .fillMaxWidth()
+                    .navigationBarsPadding()
                     .padding(top = 6.dp, bottom = 9.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                BottomBar(
-                    phoneBottomBar(shell, seen, activeScreen = "mine", openDownloads = openDownloads),
-                )
+                BottomBar(phoneBottomBar(shell, seen, activeScreen = "mine", openDownloads = openDownloads))
             }
         }
 
-        confirm?.let { pending ->
-            val (prompt, yesLabel) = when (pending) {
-                ConfirmKind.CLEAR_HISTORY -> word("settings.clear_history.ask") to word("settings.clear_history")
-                ConfirmKind.SIGN_OUT -> word("menu.sign_out.ask") to word("menu.sign_out")
-                ConfirmKind.SIGN_OUT_EVERYWHERE -> word("settings.sign_out_everywhere.ask") to word("settings.sign_out_everywhere")
-            }
+        // Profile Sheet overlay: switch/edit profiles + separate Settings, Help, and Sign Out routes.
+        if (profileSheetOpen) {
             Box(
                 Modifier
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.72f))
-                    .padding(horizontal = edge),
+                    .clickable { profileSheetOpen = false }
+                    .says(word("say.close")),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                val sheetShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 560.dp)
+                        .clip(sheetShape)
+                        .background(Plate)
+                        .border(1.dp, Color.White.copy(alpha = 0.12f), sheetShape)
+                        .navigationBarsPadding()
+                        .padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    // Header row: Profile title + close button
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            person?.name ?: pageLabel,
+                            color = Color.White,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Box(
+                            Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(Corner.BUTTON.dp))
+                                .background(Raised)
+                                .clickable { profileSheetOpen = false }
+                                .says(word("say.close")),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("✕", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    // Active profile card with inline edit pencil (hidden on Kids profiles per note 77).
+                    if (person != null) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(cardShape)
+                                .background(Raised)
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Face(
+                                person = person,
+                                server = seen.server,
+                                modifier = Modifier.size(52.dp),
+                                shape = RoundedCornerShape(Corner.CARD.dp),
+                                fontSize = 22.sp,
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    person.name,
+                                    color = Color.White,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (person.kids) {
+                                    Text(word("profile.badge.kids"), color = Muted, fontSize = 12.sp)
+                                }
+                            }
+                            if (!isKids) {
+                                Box(
+                                    Modifier
+                                        .size(48.dp)
+                                        .clip(RoundedCornerShape(Corner.BUTTON.dp))
+                                        .background(Plate)
+                                        .clickable {
+                                            profileSheetOpen = false
+                                            editingProfile = person
+                                        }
+                                        .says(word("profile.edit")),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(painterResource(R.drawable.icon_pencil), null, Modifier.size(20.dp), tint = Color.White)
+                                }
+                            }
+                        }
+                    }
+
+                    // Other profiles quick switcher strip.
+                    val others = seen.profiles.filter { it.id != person?.id }
+                    if (others.isNotEmpty()) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            contentPadding = PaddingValues(horizontal = 2.dp),
+                        ) {
+                            items(others, key = { it.id }) { other ->
+                                Column(
+                                    Modifier
+                                        .width(72.dp)
+                                        .clip(RoundedCornerShape(Corner.CARD.dp))
+                                        .clickable {
+                                            profileSheetOpen = false
+                                            if (other.hasPin) {
+                                                pinProfile = other
+                                            } else {
+                                                shell.act(ActionEnterProfile(profile = other.id))
+                                            }
+                                        }
+                                        .says(other.name)
+                                        .padding(vertical = 4.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Face(
+                                        person = other,
+                                        server = seen.server,
+                                        modifier = Modifier.size(56.dp),
+                                        shape = RoundedCornerShape(Corner.CARD.dp),
+                                        fontSize = 22.sp,
+                                    )
+                                    Text(
+                                        other.name,
+                                        color = Color.White,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Switch / Manage Profiles
+                    if (signedIn) {
+                        SheetRow(
+                            icon = R.drawable.icon_person,
+                            label = if (isKids) word("menu.switch") else word("profiles.manage"),
+                            onClick = {
+                                profileSheetOpen = false
+                                shell.go(Address.PROFILES)
+                            },
+                        )
+                    }
+
+                    // App Settings & Account (non-Kids signed-in profiles only).
+                    if (signedIn && !isKids) {
+                        SheetRow(
+                            icon = R.drawable.icon_language,
+                            label = word("menu.settings"),
+                            onClick = {
+                                profileSheetOpen = false
+                                shell.go(Address.SETTINGS)
+                            },
+                        )
+                    }
+
+                    // Get Help (available to all profiles including Kids and visitors).
+                    SheetRow(
+                        icon = R.drawable.icon_question,
+                        label = word("menu.help"),
+                        onClick = {
+                            profileSheetOpen = false
+                            shell.go(Address.HELP)
+                        },
+                    )
+
+                    // Sign Out (with confirmation) or Sign In for visitors.
+                    if (signedIn) {
+                        SheetRow(
+                            icon = R.drawable.icon_leave,
+                            label = word("menu.sign_out"),
+                            warn = true,
+                            onClick = {
+                                profileSheetOpen = false
+                                askSignOut = true
+                            },
+                        )
+                    } else {
+                        SheetRow(
+                            icon = R.drawable.icon_person,
+                            label = word("door.sign_in"),
+                            onClick = {
+                                profileSheetOpen = false
+                                shell.go(Address.SIGN_IN)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        // PIN dialog when switching into a PIN-locked profile from the Profile Sheet.
+        val lockedTarget = pinProfile
+        if (lockedTarget != null) {
+            PinSheet(
+                shell = shell,
+                seen = seen,
+                person = lockedTarget,
+                onDismiss = { pinProfile = null },
+            )
+        }
+
+        // Sign-out confirmation modal.
+        if (askSignOut) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.75f))
+                    .padding(24.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                val shape = RoundedCornerShape(Corner.PANEL.dp)
                 Column(
                     Modifier
                         .fillMaxWidth()
                         .widthIn(max = 420.dp)
-                        .clip(shape)
+                        .clip(cardShape)
                         .background(Plate)
-                        .border(1.dp, Color.White.copy(alpha = 0.14f), shape)
+                        .border(1.dp, Color.White.copy(alpha = 0.14f), cardShape)
                         .padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    Text(prompt, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
-                    ) {
+                    Text(word("menu.sign_out.ask"), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Box(
                             Modifier
+                                .weight(1f)
                                 .clip(RoundedCornerShape(Corner.BUTTON.dp))
                                 .background(Raised)
-                                .clickable { confirm = null }
+                                .clickable { askSignOut = false }
                                 .saysItsWords()
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                                .padding(vertical = 12.dp),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Text(word("common.cancel"), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            Text(word("common.cancel"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         }
                         Box(
                             Modifier
+                                .weight(1f)
                                 .clip(RoundedCornerShape(Corner.BUTTON.dp))
-                                .background(Accent)
+                                .background(Join)
                                 .clickable {
-                                    confirm = null
-                                    when (pending) {
-                                        ConfirmKind.CLEAR_HISTORY -> {
-                                            historyCleared = true
-                                            shell.act(ActionCommand(command = CommandClearHistory))
-                                        }
-                                        ConfirmKind.SIGN_OUT -> shell.act(ActionSignOut(everywhere = false))
-                                        ConfirmKind.SIGN_OUT_EVERYWHERE -> shell.act(ActionSignOut(everywhere = true))
-                                    }
+                                    askSignOut = false
+                                    shell.act(ActionSignOut(everywhere = false))
                                 }
                                 .saysItsWords()
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                                .padding(vertical = 12.dp),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Text(yesLabel, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            Text(word("menu.sign_out"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -548,22 +673,68 @@ fun MineScreen(
 }
 
 @Composable
-private fun MineInfoRow(label: String, value: String) {
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+private fun EmptyShelfCard(
+    heading: String,
+    emptyCopy: String,
+    art: ShelfArt,
+    actionLabel: String?,
+    onAction: (() -> Unit)?,
+    edge: androidx.compose.ui.unit.Dp,
+) {
+    val cardShape = RoundedCornerShape(Corner.CARD.dp)
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = edge),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(label, color = Muted, fontSize = 14.sp)
-        Spacer(Modifier.width(12.dp))
-        Text(value, color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            heading,
+            color = Color.White,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .widthIn(max = 760.dp)
+                .clip(cardShape)
+                .background(Plate)
+                .border(1.dp, Color.White.copy(alpha = 0.08f), cardShape)
+                .padding(horizontal = 20.dp, vertical = 22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            ShelfArtwork(art = art, size = 64.dp)
+            if (emptyCopy.isNotBlank()) {
+                Text(
+                    emptyCopy,
+                    color = Muted,
+                    fontSize = 14.sp,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            if (!actionLabel.isNullOrBlank() && onAction != null) {
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(Corner.BUTTON.dp))
+                        .background(Raised)
+                        .clickable(onClick = onAction)
+                        .saysItsWords()
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(actionLabel, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun MineActionRow(
+private fun SheetRow(
+    icon: Int,
     label: String,
-    value: String,
     warn: Boolean = false,
     onClick: () -> Unit,
 ) {
@@ -574,22 +745,20 @@ private fun MineActionRow(
             .background(Raised)
             .clickable(onClick = onClick)
             .saysItsWords()
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+            .padding(horizontal = 14.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        Icon(painterResource(icon), null, Modifier.size(20.dp), tint = if (warn) Join else Color.White)
         Text(
             label,
             Modifier.weight(1f),
             color = if (warn) Join else Color.White,
             fontSize = 15.sp,
-            fontWeight = FontWeight.Medium,
+            fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        if (value.isNotEmpty()) {
-            Spacer(Modifier.width(12.dp))
-            Text(value, color = Muted, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-        }
+        Text("›", color = Muted, fontSize = 20.sp, fontWeight = FontWeight.Bold)
     }
 }
