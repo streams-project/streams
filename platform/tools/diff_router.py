@@ -62,7 +62,14 @@ PURE_CRATE_PREFIXES = (
     "platform/base/",
     "server/crates/server-domain/",
     "server/crates/server-rules/",
+    "apps/desktop/",
+    "apps/web/",
 )
+
+GUARD_SCRIPT_DUPLICATES = {
+    "platform/tools/check_private.py",
+    "platform/tools/check_tracked.py",
+}
 
 ALL_PARTS = ["guards", "rust", "wasm", "contract", "tools", "surfaces", "data", "android", "apple"]
 
@@ -77,9 +84,7 @@ class WorkspaceGraph:
 
 
 def _cargo_env() -> dict[str, str]:
-    env = dict(os.environ)
-    env.setdefault("RUSTUP_TOOLCHAIN", "stable")
-    return env
+    return dict(os.environ)
 
 
 def load_workspace_graph(repo_root: Path = REPO_ROOT) -> WorkspaceGraph:
@@ -138,14 +143,18 @@ def _git_paths(repo_root: Path, args: list[str], allowed: tuple[int, ...] = (0,)
     return os.fsdecode(res.stdout).split("\0")[:-1]
 
 
-def collect_changed_files(repo_root: Path = REPO_ROOT) -> list[str]:
-    """Collect staged, unstaged, and untracked paths, including both ends of moves."""
+def collect_changed_files(repo_root: Path = REPO_ROOT, base: str | None = None) -> list[str]:
+    """Collect staged, unstaged, untracked, and optional base..HEAD paths, including moves."""
     diff_args = ["diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "-z"]
-    return sorted({
+    paths = {
         *_git_paths(repo_root, [*diff_args, "--cached", "--"]),
         *_git_paths(repo_root, [*diff_args, "--"]),
         *_git_paths(repo_root, ["ls-files", "--others", "--exclude-standard", "-z", "--"]),
-    })
+    }
+    if base:
+        _git_paths(repo_root, ["rev-parse", "--verify", "--quiet", f"{base}^{{commit}}"])
+        paths.update(_git_paths(repo_root, [*diff_args, f"{base}...HEAD", "--"]))
+    return sorted(paths)
 
 
 def collect_dirty_packs(repo_root: Path = REPO_ROOT) -> set[str]:
@@ -227,18 +236,33 @@ def compute_plan(
             continue
 
         crate = _match_crate_for_path(path, graph.crate_dirs)
-        if crate is not None:
+        if crate is not None and not name.endswith(".md"):
             seed_crates.add(crate)
 
-        if path.startswith("apps/apple/"):
+        # Explicit non-Cargo cross-family consumers that Cargo metadata cannot see.
+        if path in ("apps/web/src/surfaces/words.rs", "apps/web/src/surfaces/sizes.rs") and "desktop" in graph.all_crates:
+            seed_crates.add("desktop")
+        if path == "apps/web/style.css" and "launcher" in graph.all_crates:
+            seed_crates.add("launcher")
+        if path.startswith("server/crates/") and name.endswith(".rs"):
+            parts.add("data")
+
+        if path.startswith("data/"):
+            parts.add("data")
+        elif path.startswith("apps/harmony/"):
+            parts.update({"guards", "surfaces"})
+        elif name.endswith(".md"):
+            if path != name and not path.startswith("docs/"):
+                parts.add("guards")
+        elif path.startswith("apps/apple/"):
             parts.update({"guards", "apple"})
         elif path.startswith("apps/android/"):
             # Harmony checks its dimensions and icons against the Android phone.
             parts.update({"guards", "surfaces", "android"})
-        elif path.startswith(("apps/roku/", "apps/harmony/", "apps/web/")):
+        elif path.startswith(("apps/roku/", "apps/web/")):
             parts.update({"guards", "surfaces"})
-        elif path.startswith("data/"):
-            parts.add("data")
+        elif path.startswith(("apps/desktop/", "apps/xbox/")):
+            parts.add("guards")
         elif path.startswith("platform/tools/"):
             parts.add("tools")
             if name.startswith("check_"):
@@ -250,15 +274,21 @@ def compute_plan(
             parts.add("guards")
         elif path.startswith("help/") and "server-help" in graph.all_crates:
             seed_crates.add("server-help")
-        elif crate is None and not (name.endswith(".md") and (path == name or path.startswith("docs/"))):
+        elif crate is None:
             force_full_reasons.append(path)
+
+    default_fast_guards = [
+        "platform/tools/check_layers.py",
+        "platform/tools/check_private.py",
+        "platform/tools/check_tracked.py",
+    ]
 
     if force_full_reasons:
         return {
             "changed_files": normalized,
             "force_full": True,
             "force_full_reasons": force_full_reasons,
-            "fast_guards": ["platform/tools/check_layers.py", "platform/tools/check_private.py"],
+            "fast_guards": default_fast_guards,
             "rust_tier": "rust-wired",
             "include_wired": True,
             "rust_seed_crates": sorted(seed_crates),
@@ -289,7 +319,7 @@ def compute_plan(
         "changed_files": normalized,
         "force_full": False,
         "force_full_reasons": [],
-        "fast_guards": ["platform/tools/check_layers.py", "platform/tools/check_private.py"],
+        "fast_guards": default_fast_guards,
         "rust_tier": rust_tier,
         "include_wired": "wired" in affected_crates,
         "rust_seed_crates": sorted(seed_crates),
@@ -307,16 +337,19 @@ def execute_plan(plan: dict[str, Any], repo_root: Path = REPO_ROOT) -> int:
         names = ", ".join(repr(name) for name in plan["packs_impacted"])
         print(f"[diff-router] independent pack repos with changes: {names}", flush=True)
 
-    for guard in plan["fast_guards"]:
-        print(f"[diff-router] running fast guard: {guard}")
-        res = subprocess.run([sys.executable, guard], cwd=repo_root, env=env, check=False)
-        if res.returncode != 0:
-            return res.returncode
-
     if plan["force_full"]:
         print(f"[diff-router] force-full triggered by: {plan['force_full_reasons']}")
         res = subprocess.run(["./check", "--full"], cwd=repo_root, env=env, check=False)
         return res.returncode
+
+    skip_guards = GUARD_SCRIPT_DUPLICATES if "guards" in plan["parts"] else set()
+    for guard in plan["fast_guards"]:
+        if guard in skip_guards:
+            continue
+        print(f"[diff-router] running fast guard: {guard}")
+        res = subprocess.run([sys.executable, guard], cwd=repo_root, env=env, check=False)
+        if res.returncode != 0:
+            return res.returncode
 
     crates = plan["rust_affected_crates"]
     rust_tier = plan.get("rust_tier", "rust-wired")
@@ -324,7 +357,15 @@ def execute_plan(plan: dict[str, Any], repo_root: Path = REPO_ROOT) -> int:
         pkg_args: list[str] = []
         for c in crates:
             pkg_args.extend(["-p", c])
-        print(f"[diff-router] running {rust_tier} clippy/test for {len(crates)} crate(s): {', '.join(crates)}")
+        print(f"[diff-router] running {rust_tier} fmt/clippy/test for {len(crates)} crate(s): {', '.join(crates)}")
+        fmt = subprocess.run(
+            ["cargo", "fmt", *pkg_args, "--", "--check"],
+            cwd=repo_root,
+            env=env,
+            check=False,
+        )
+        if fmt.returncode != 0:
+            return fmt.returncode
         clippy = subprocess.run(
             ["cargo", "clippy", "--locked", *pkg_args, "--all-targets", "--", "-D", "warnings"],
             cwd=repo_root,
@@ -354,11 +395,16 @@ def execute_plan(plan: dict[str, Any], repo_root: Path = REPO_ROOT) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Diff-aware verification router for ./check --diff")
     parser.add_argument("--dry-run", action="store_true", help="Print JSON plan without running checks")
-    parser.add_argument("--files", nargs="*", help="Explicit changed file list (default: git diff + untracked)")
+    source_group = parser.add_mutually_exclusive_group()
+    source_group.add_argument(
+        "--base",
+        help="Git ref to diff committed changes against (unioned with working tree and untracked files)",
+    )
+    source_group.add_argument("--files", nargs="*", help="Explicit changed file list (default: git diff + untracked)")
     args = parser.parse_args()
 
     try:
-        changed = args.files if args.files is not None else collect_changed_files(REPO_ROOT)
+        changed = args.files if args.files is not None else collect_changed_files(REPO_ROOT, base=args.base)
         dirty_packs = set() if args.files is not None else collect_dirty_packs(REPO_ROOT)
         graph = load_workspace_graph(REPO_ROOT)
         plan = compute_plan(changed, graph, dirty_packs=dirty_packs)

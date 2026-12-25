@@ -32,6 +32,8 @@ def sample_graph() -> diff_router.WorkspaceGraph:
         "platform/games/host": "game-host",
         "server/crates/server-domain": "server-domain",
         "server/crates/server-rules": "server-rules",
+        "apps/desktop": "desktop",
+        "apps/web": "web",
         "launcher": "launcher",
         "tests/wired": "wired",
     }
@@ -90,6 +92,7 @@ class DiffRouterTests(unittest.TestCase):
 
         cargo = [call.args[0] for call in run.call_args_list if call.args[0][0] == "cargo"]
         self.assertEqual(cargo, [
+            ["cargo", "fmt", "-p", "offline", "--", "--check"],
             ["cargo", "clippy", "--locked", "-p", "offline", "--all-targets", "--", "-D", "warnings"],
             ["cargo", "test", "--locked", "-p", "offline", "--no-fail-fast"],
         ])
@@ -155,6 +158,70 @@ class DiffRouterTests(unittest.TestCase):
         self.assertEqual(doc_plan["parts"], [])
         self.assertEqual(doc_plan["rust_affected_crates"], [])
         self.assertIn("platform/tools/check_layers.py", doc_plan["fast_guards"])
+
+        desktop_plan = diff_router.compute_plan(["apps/desktop/src/surfaces/browse.rs"], sample_graph())
+        self.assertFalse(desktop_plan["force_full"])
+        self.assertEqual(desktop_plan["rust_tier"], "rust-unit")
+        self.assertEqual(desktop_plan["rust_affected_crates"], ["desktop"])
+        self.assertEqual(desktop_plan["parts"], ["guards"])
+
+        desktop_doc = diff_router.compute_plan(["apps/desktop/README.md"], sample_graph())
+        self.assertFalse(desktop_doc["force_full"])
+        self.assertEqual(desktop_doc["rust_tier"], "none")
+        self.assertEqual(desktop_doc["rust_affected_crates"], [])
+        self.assertEqual(desktop_doc["parts"], ["guards"])
+
+        xbox_plan = diff_router.compute_plan(["apps/xbox/surfaces/remote/door.cpp"], sample_graph())
+        self.assertFalse(xbox_plan["force_full"])
+        self.assertEqual(xbox_plan["parts"], ["guards"])
+
+        data_doc = diff_router.compute_plan(["data/docs/files.md"], sample_graph())
+        self.assertFalse(data_doc["force_full"])
+        self.assertEqual(data_doc["parts"], ["data"])
+
+        harmony_doc = diff_router.compute_plan(["apps/harmony/OPEN-QUESTIONS.md"], sample_graph())
+        self.assertFalse(harmony_doc["force_full"])
+        self.assertEqual(harmony_doc["parts"], ["guards", "surfaces"])
+
+        web_words = diff_router.compute_plan(["apps/web/src/surfaces/words.rs"], sample_graph())
+        self.assertIn("desktop", web_words["rust_affected_crates"])
+        self.assertIn("web", web_words["rust_affected_crates"])
+
+        web_css = diff_router.compute_plan(["apps/web/style.css"], sample_graph())
+        self.assertIn("launcher", web_css["rust_affected_crates"])
+
+        server_rs = diff_router.compute_plan(["server/crates/server-play/src/finder.rs"], sample_graph())
+        self.assertIn("data", server_rs["parts"])
+
+    def test_execute_plan_skips_duplicate_guards_when_guards_or_full_run(self) -> None:
+        desktop_plan = diff_router.compute_plan(["apps/desktop/src/surfaces/browse.rs"], sample_graph())
+        with patch.object(diff_router.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(diff_router.execute_plan(desktop_plan), 0)
+        py_calls = [call.args[0][1] for call in run.call_args_list if call.args[0][0] == sys.executable]
+        self.assertEqual(py_calls, ["platform/tools/check_layers.py"])
+
+        full_plan = diff_router.compute_plan(["Cargo.toml"], sample_graph())
+        with patch.object(diff_router.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(diff_router.execute_plan(full_plan), 0)
+        cmds = [call.args[0] for call in run.call_args_list]
+        self.assertEqual(cmds, [["./check", "--full"]])
+
+    def test_collect_changed_files_supports_base_ref(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.init_git(root)
+            (root / "base.txt").write_text("v1\n")
+            self.git(root, "add", ".")
+            self.git(root, "commit", "-q", "-m", "base")
+            self.git(root, "checkout", "-q", "-b", "feature")
+            (root / "committed.rs").write_text("fn f() {}\n")
+            self.git(root, "add", ".")
+            self.git(root, "commit", "-q", "-m", "feature commit")
+            (root / "dirty.txt").write_text("wip\n")
+            changed = diff_router.collect_changed_files(root, base="HEAD~1")
+            self.assertEqual(changed, ["committed.rs", "dirty.txt"])
 
     @staticmethod
     def git(root: Path, *args: str) -> None:

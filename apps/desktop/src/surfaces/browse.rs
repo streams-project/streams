@@ -792,19 +792,23 @@ mod tests {
 
     #[test]
     fn games_notice_sections_draw_playable_cards_and_emit_game_routes() {
+        let paddle_addr = format!("{}/paddle", contract::address::GAMES);
+        let plasma_addr = format!("{}/plasma", contract::address::GAMES);
         let mut surface = Surface::new();
         route(&mut surface, Target::Screen);
         let mut turn = Turn::default();
         turn.pages.push(contract::core_msg::ScreenBody {
             request: "games".to_owned(),
-            body: r#"{
+            body: format!(
+                r#"{{
                 "name":"games",
                 "ttl_s":30,
                 "sections":[
-                    {"id":"game.paddle","kind":"notice","notice":{"label":"games.paddle","text":"Paddle","action_label":"Play Paddle","action_address":"/games/paddle"}},
-                    {"id":"game.plasma","kind":"notice","notice":{"label":"games.plasma","text":"Plasma","action_label":"Play Plasma","action_address":"/games/plasma"}}
+                    {{"id":"game.paddle","kind":"notice","notice":{{"label":"games.paddle","text":"Paddle","action_label":"Play Paddle","action_address":"{paddle_addr}"}}}},
+                    {{"id":"game.plasma","kind":"notice","notice":{{"label":"games.plasma","text":"Plasma","action_label":"Play Plasma","action_address":"{plasma_addr}"}}}}
                 ]
-            }"#.to_owned(),
+            }}"#
+            ),
             stale: false,
         });
         surface.apply(&turn);
@@ -818,6 +822,6 @@ mod tests {
         }
 
         let asks = surface.press(Window::new(1440.0, 900.0), "Play Paddle");
-        assert_eq!(asks, vec![Ask::Go("/games/paddle".to_owned())]);
+        assert_eq!(asks, vec![Ask::Go(paddle_addr)]);
     }
 }

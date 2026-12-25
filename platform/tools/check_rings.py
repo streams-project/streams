@@ -29,6 +29,7 @@ are asserted, in this order:
 `least` stays, with a margin under today's count, and it is now only a floor against a scan that
 read nothing like the tree: a deleted file is bookkeeping, a missing folder is caught above.
 """
+import os
 import re
 import subprocess
 import sys
@@ -92,8 +93,9 @@ FAMILIES = {
         "surfaces": ("surfaces",),
         "least": 4,
         # `adapters` and `ports.rs` are rings and so are not named here. What is left of the family
-        # is the host that steps the core and the crate root that wires the three together.
-        "rest": ("host.rs", "lib.rs"),
+        # is the host that steps the core, the games runner, the runnable CLI binary, and the crate
+        # root that wires the three together.
+        "rest": ("games.rs", "host.rs", "lib.rs", "main.rs"),
         "skip": set(),
         "builds": (),
         "banned_deps": {},
@@ -197,6 +199,7 @@ FAMILIES = {
             "numbers.ts",
             "page.ts",
             "parts.ts",
+            "playback.ts",
             "route.ts",
             "tests",
             "tier.ts",
@@ -269,7 +272,9 @@ FAMILIES = {
         # and the tests, which are in no ring because they stand outside the app looking in.
         "rest": (
             "App",
+            "MacApp",
             "PhoneApp",
+            "VisionApp",
             "Package.swift",
             "Sources/Contract",
             "Sources/CoreBridge",
@@ -420,16 +425,20 @@ OUTSIDE = frozenset({"test", "androidTest", "testFixtures", "Tests"})
 def surface_files(code: Path, family: dict) -> list[Path]:
     """Every surface file of a family, each one once, and nothing a build wrote."""
     folders, _ = surface_folders(code, family)
-    files = {
-        path.resolve()
-        for folder in folders
-        for path in folder.rglob("*")
-        if path.is_file()
-        and path.suffix in family["ends"]
-        and path.name not in family["skip"]
-        and not BUILT.intersection(path.relative_to(folder).parts[:-1])
-        and not OUTSIDE.intersection(path.relative_to(folder).parts[:-1])
-    }
+    skip_dirs = BUILT | OUTSIDE
+    ends = family["ends"]
+    skip_files = family["skip"]
+    files: set[Path] = set()
+    for folder in folders:
+        for dirpath, dirnames, filenames in os.walk(folder):
+            dirnames[:] = [d for d in dirnames if d not in skip_dirs]
+            cur = Path(dirpath)
+            for fname in filenames:
+                if fname in skip_files:
+                    continue
+                path = cur / fname
+                if path.suffix in ends and path.is_file():
+                    files.add(path.resolve())
     return sorted(files)
 
 
@@ -482,14 +491,12 @@ def loose_code(code: Path, family: dict) -> list[Path]:
     return files
 
 
-def strays(code: Path, family: dict, rings: set[Path]) -> list[str]:
-    """Every file of the family that is in no ring and in no part the family declares.
-
-    Read from the index AND from the disk: a file git does not hold yet is held to the hexagon the
-    day it is written, not the day it is added.
-    """
+def _strays_with_counts(code: Path, family: dict, rings: set[Path]) -> tuple[list[str], int, int]:
+    """Every file of the family that is in no ring and in no part the family declares."""
+    tracked = tracked_code(code, family)
+    loose_files = loose_code(code, family)
     found = []
-    for path in tracked_code(code, family) + loose_code(code, family):
+    for path in tracked + loose_files:
         real = path.resolve()
         if any(real.is_relative_to(ring) for ring in rings):
             continue
@@ -501,37 +508,30 @@ def strays(code: Path, family: dict, rings: set[Path]) -> list[str]:
             "`adapters` or a `ports` folder, add its folder to that family's `surfaces` patterns, "
             "or name it in `rest` because it is not a ring"
         )
+    return found, len(tracked), len(loose_files)
+
+
+def strays(code: Path, family: dict, rings: set[Path]) -> list[str]:
+    """Every file of the family that is in no ring and in no part the family declares.
+
+    Read from the index AND from the disk: a file git does not hold yet is held to the hexagon the
+    day it is written, not the day it is added.
+    """
+    found, _, _ = _strays_with_counts(code, family, rings)
     return found
 
 
-def check(name: str, family: dict) -> list[str]:
+def _check_with_summary(name: str, family: dict) -> tuple[list[str], str]:
     found = []
     code = ROOT / family["code"]
     ports = sorted(code.glob("ports*"))
     if not ports:
         found.append(f"{name}: no ports")
-    # A ring is a folder in a large family and one file in a small one. `ports` has been read both
-    # ways since this check was written -- the `glob("ports*")` above, with a comment below saying
-    # why -- and `adapters` was read only as a folder. So a family whose adapters are one file,
-    # which is the honest shape for a surface of a few thousand lines, could not have an entry here
-    # at all and was therefore held by nothing.
-    #
-    # `roku` was in exactly that position on 2026-11-14, with `ports.ts` and `adapters.ts` as
-    # files, while the root README said of every family that "`./check` holds the family to its
-    # ports with `platform/tools/check_rings.py`, whether or not it can build that family". That
-    # sentence was false for two of the eight rows, and the inconsistency between these two lines
-    # is why. Globbed now, for the reason the ports line already gave.
     adapters = sorted(code.glob("adapters*"))
     if not adapters:
         found.append(f"{name}: no adapters")
-    # `surfaces` is deliberately NOT globbed here. A family names its own surface folders in its
-    # entry and they are not always called that -- `roku` draws in `screens` -- so the name to
-    # check is the family's, not this literal. What enforces their existence is `surface_folders`
-    # below, which reports a declared folder that is not there, and `least`.
     folders, blind = surface_folders(code, family)
     found += [f"{name}: {line}" for line in blind]
-    # The folder at the family root is the one a person looks in, so it has to be one of the
-    # folders really read, whether it is that folder or a link to it.
     read_surfaces = (code / "surfaces").resolve()
     if (code / "surfaces").is_dir() and read_surfaces not in folders:
         found.append(
@@ -539,18 +539,13 @@ def check(name: str, family: dict) -> list[str]:
             f"`surfaces` names {family['surfaces']}, and none of them is {read_surfaces}"
         )
     rings = set(folders)
-    # A family small enough keeps its ports in one file rather than a folder, so both count.
     rings |= {part.resolve() for part in ports}
     rings |= {part.resolve() for part in adapters}
-    # Every file of the family is in a ring or in a part the family says is not one. This is the
-    # assertion `least` could never make: a new folder of screens is a failure here even when the
-    # count of what was read goes up.
-    found += [f"{name}: {line}" for line in strays(code, family, rings)]
-    # What the surfaces DEPEND ON, which the banned-word read below cannot see at all.
+    stray_lines, tracked_count, loose_count = _strays_with_counts(code, family, rings)
+    found += [f"{name}: {line}" for line in stray_lines]
+    builds, _ = surface_builds(code, family)
     found += [f"{name}: {line}" for line in dependencies(code, family)]
     files = surface_files(code, family)
-    # A floor under the read, with a margin: a deleted surface is bookkeeping, a surfaces folder
-    # that went missing is already a failure above.
     if len(files) < family["least"]:
         found.append(
             f"{name}: read {len(files)} surface files, under the floor of {family['least']}: "
@@ -564,22 +559,29 @@ def check(name: str, family: dict) -> list[str]:
             for match in re.finditer(words, text):
                 line = text[: match.start()].count("\n") + 1
                 found.append(f"{path.relative_to(ROOT)}:{line}: reach this through {port}: {match.group()}")
+    summary = (
+        f"rings: {name} read {len(files)} surface files in "
+        f"{len(folders)} folders, {tracked_count} files of the family in git "
+        f"and {loose_count} on this disk git does not hold, "
+        f"{len(builds)} surface build files for what they depend on"
+    )
+    return found, summary
+
+
+def check(name: str, family: dict) -> list[str]:
+    found, _ = _check_with_summary(name, family)
     return found
 
 
 def main() -> int:
-    found = [line for name, family in FAMILIES.items() for line in check(name, family)]
-    # What was read, out loud, so a run that read a corner of a family cannot read as a pass.
+    found: list[str] = []
+    summaries: list[str] = []
     for name, family in FAMILIES.items():
-        code = ROOT / family["code"]
-        folders, _ = surface_folders(code, family)
-        builds, _ = surface_builds(code, family)
-        print(
-            f"rings: {name} read {len(surface_files(code, family))} surface files in "
-            f"{len(folders)} folders, {len(tracked_code(code, family))} files of the family in git "
-            f"and {len(loose_code(code, family))} on this disk git does not hold, "
-            f"{len(builds)} surface build files for what they depend on"
-        )
+        issues, summary = _check_with_summary(name, family)
+        found.extend(issues)
+        summaries.append(summary)
+    for summary in summaries:
+        print(summary)
     for line in found:
         print(line)
     return 1 if found else 0

@@ -17,6 +17,8 @@ invariants added for note 205 / note 208 and the accounts_required audit:
 from __future__ import annotations
 
 import json
+import os
+import plistlib
 import re
 import sys
 from pathlib import Path
@@ -52,6 +54,7 @@ ANDROID_NSC = "apps/android/app/src/main/res/xml/network_security_config.xml"
 APPLE_PLISTS = (
     "apps/apple/App/Info.plist",
     "apps/apple/PhoneApp/Info.plist",
+    "apps/apple/VisionApp/Info.plist",
 )
 
 DOOR_SURFACES = (
@@ -63,6 +66,8 @@ DOOR_SURFACES = (
     ("apps/android/surfaces/tv/src/main/kotlin/streams/tv/door/Door.kt", ("accountsRequired", "Address.HOME")),
     ("apps/apple/Sources/SurfacesPhone/door/Door.swift", ("accountsRequired", "Address.home")),
     ("apps/apple/Sources/SurfacesTV/door/Door.swift", ("accountsRequired", "Address.home")),
+    ("apps/apple/Sources/SurfacesMac/MacDoorAndSignIn.swift", ("accountsRequired", "Address.home")),
+    ("apps/apple/Sources/SurfacesVision/app/Routes.swift", ("accountsRequired", "Address.home")),
     ("apps/harmony/surfaces/touch/Door.ets", ("accountsRequired", "ADDRESS.HOME")),
 )
 
@@ -85,7 +90,12 @@ def check_strings(strings_dir: Path) -> list[str]:
     return found
 
 
+SURFACE_LITERAL_HINTS = ("Server", "Face::Address", "door::address", "settings.server")
+
+
 def check_surface_source(rel: str, text: str) -> list[str]:
+    if not any(hint in text for hint in SURFACE_LITERAL_HINTS):
+        return []
     found: list[str] = []
     for label, pattern in SURFACE_FORBIDDEN:
         for match in pattern.finditer(text):
@@ -97,19 +107,22 @@ def check_surface_source(rel: str, text: str) -> list[str]:
 def check_apps_tree(apps_dir: Path) -> list[str]:
     found: list[str] = []
     scanned = 0
-    for path in sorted(apps_dir.rglob("*")):
-        if not path.is_file():
-            continue
-        rel = path.relative_to(apps_dir)
-        if _skip_parts(rel.parts):
-            continue
-        if "ServerAddress" in path.name:
-            found.append(f"apps/{rel}: ServerAddress file must not exist")
-            continue
-        if path.suffix not in SOURCE_SUFFIXES:
-            continue
-        scanned += 1
-        found += check_surface_source(f"apps/{rel}", path.read_text(encoding="utf-8", errors="replace"))
+    skip_dirs = BUILD_DIRS | TEST_DIRS
+    for dirpath, dirnames, filenames in os.walk(apps_dir):
+        dirnames[:] = sorted(d for d in dirnames if d not in skip_dirs)
+        cur = Path(dirpath)
+        for fname in sorted(filenames):
+            path = cur / fname
+            if not path.is_file():
+                continue
+            rel = path.relative_to(apps_dir)
+            if "ServerAddress" in fname:
+                found.append(f"apps/{rel}: ServerAddress file must not exist")
+                continue
+            if path.suffix not in SOURCE_SUFFIXES:
+                continue
+            scanned += 1
+            found += check_surface_source(f"apps/{rel}", path.read_text(encoding="utf-8", errors="replace"))
     if scanned < 50:
         found.append(f"apps/: only scanned {scanned} source files, expected at least 50")
     return found
@@ -143,8 +156,33 @@ def check_android_nsc_text(rel: str, text: str) -> list[str]:
 
 def check_apple_plist_text(rel: str, text: str) -> list[str]:
     found: list[str] = []
+    try:
+        parsed = plistlib.loads(text.encode("utf-8"))
+    except Exception:
+        parsed = None
+
+    if isinstance(parsed, dict):
+        ats = parsed.get("NSAppTransportSecurity")
+        if isinstance(ats, dict):
+            for key in (
+                "NSAllowsLocalNetworking",
+                "NSAllowsArbitraryLoads",
+                "NSAllowsArbitraryLoadsInWebContent",
+                "NSAllowsArbitraryLoadsForMedia",
+            ):
+                if ats.get(key) is True:
+                    found.append(f"{rel}: tracked Info.plist must not enable {key}")
+        for key in ("NSAllowsLocalNetworking", "NSAllowsArbitraryLoads"):
+            if parsed.get(key) is True:
+                found.append(f"{rel}: tracked Info.plist must not enable {key}")
+        if "SERVER" not in parsed:
+            found.append(f"{rel}: tracked Info.plist must declare <key>SERVER</key>")
+        return found
+
     if "NSAllowsLocalNetworking" in text:
         found.append(f"{rel}: tracked Info.plist must not enable NSAllowsLocalNetworking")
+    if "NSAllowsArbitraryLoads" in text:
+        found.append(f"{rel}: tracked Info.plist must not enable NSAllowsArbitraryLoads")
     if "<key>SERVER</key>" not in text:
         found.append(f"{rel}: tracked Info.plist must declare <key>SERVER</key>")
     return found

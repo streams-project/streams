@@ -195,16 +195,42 @@ fn secrets(stack: &Stack) -> Result<Value> {
     Ok(made)
 }
 
-/// The core for a television: next to this program in `bin/`, or where cargo left it.
-fn core_wasm(stack: &Stack) -> Option<PathBuf> {
+fn target_dir(stack: &Stack) -> PathBuf {
+    match std::env::var_os("CARGO_TARGET_DIR").filter(|v| !v.is_empty()) {
+        Some(raw) => {
+            let path = PathBuf::from(raw);
+            if path.is_absolute() {
+                path
+            } else {
+                stack.root.join(path)
+            }
+        }
+        None => stack.root.join("target"),
+    }
+}
+
+fn release_dir(stack: &Stack) -> PathBuf {
+    target_dir(stack).join("release")
+}
+
+fn compiled_core_wasm(stack: &Stack) -> Option<PathBuf> {
     [
-        stack.programs.join("core.wasm"),
+        target_dir(stack).join("wasm32v1-none/wasm/bridge_wasm.wasm"),
         stack
             .programs
             .join("../wasm32v1-none/wasm/bridge_wasm.wasm"),
     ]
     .into_iter()
-    .find(|path| path.exists())
+    .find(|path| path.is_file())
+}
+
+/// The core for a television: next to this program in `bin/`, or where cargo left it.
+fn core_wasm(stack: &Stack) -> Option<PathBuf> {
+    let installed = stack.programs.join("core.wasm");
+    if installed.is_file() {
+        return Some(installed);
+    }
+    compiled_core_wasm(stack)
 }
 
 /// The data set in use: this install's own, or a generated sample until one is built.
@@ -888,25 +914,134 @@ async fn up(stack: &Stack, options: &UpOptions) -> Result<()> {
     Ok(())
 }
 
+/// Copy a binary into `bin/` atomically via an exclusively created sibling temp file + rename
+/// so replacing a running executable never hits `ETXTBSY` on Linux or AMFI kills on macOS.
+fn copy_atomic(from: &Path, to: &Path) -> Result<()> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT_TMP: AtomicU64 = AtomicU64::new(0);
+
+    let parent = to
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("destination has no parent: {}", to.display()))?;
+    let name = to.file_name().and_then(|n| n.to_str()).unwrap_or("binary");
+    let pid = std::process::id();
+
+    let (mut dst, tmp) = loop {
+        let seq = NEXT_TMP.fetch_add(1, Ordering::Relaxed);
+        let candidate = parent.join(format!(".{name}.tmp.{pid}.{seq}"));
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(file) => break (file, candidate),
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(err) => return Err(err.into()),
+        }
+    };
+
+    let result = (|| -> Result<()> {
+        let mut src = std::fs::File::open(from)?;
+        let perms = src.metadata()?.permissions();
+        std::io::copy(&mut src, &mut dst)?;
+        dst.sync_all()?;
+        drop(dst);
+        std::fs::set_permissions(&tmp, perms)?;
+        std::fs::rename(&tmp, to)?;
+        Ok(())
+    })();
+
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
+fn files_differ(a: &Path, b: &Path) -> bool {
+    let Ok(am) = std::fs::metadata(a) else {
+        return false;
+    };
+    let Ok(bm) = std::fs::metadata(b) else {
+        return false;
+    };
+    if am.len() != bm.len() {
+        return true;
+    }
+    match (std::fs::read(a), std::fs::read(b)) {
+        (Ok(ab), Ok(bb)) => ab != bb,
+        _ => false,
+    }
+}
+
+fn is_stale_against(src: &Path, dst: &Path) -> bool {
+    match (
+        std::fs::metadata(src).and_then(|m| m.modified()),
+        std::fs::metadata(dst).and_then(|m| m.modified()),
+    ) {
+        (Ok(sm), Ok(dm)) if sm > dm => files_differ(src, dst),
+        _ => false,
+    }
+}
+
+fn install_from(
+    bin: &Path,
+    command: &str,
+    exe: &Path,
+    source_dir: &Path,
+    release_launcher: &Path,
+    wasm_src: Option<&Path>,
+) -> Result<PathBuf> {
+    std::fs::create_dir_all(bin)?;
+    let target = bin.join(command);
+
+    // Validate required build artifacts before modifying anything in `bin/`.
+    let server_from = source_dir.join("server");
+    if !server_from.is_file() {
+        bail!(
+            "cannot install: server binary not found at {}",
+            server_from.display()
+        );
+    }
+
+    let finder_from = source_dir.join("finder-open-films");
+    let launcher_from = if exe == target { release_launcher } else { exe };
+
+    if server_from != bin.join("server") {
+        copy_atomic(&server_from, &bin.join("server"))?;
+    }
+    if finder_from.is_file() && finder_from != bin.join("finder-open-films") {
+        copy_atomic(&finder_from, &bin.join("finder-open-films"))?;
+    }
+    if let Some(core) = wasm_src.filter(|core| core.is_file() && *core != bin.join("core.wasm")) {
+        copy_atomic(core, &bin.join("core.wasm"))?;
+    }
+    // Replace the launcher binary last so a failure above never leaves a mismatched launcher.
+    if launcher_from.is_file() && launcher_from != target {
+        copy_atomic(launcher_from, &target)?;
+    }
+    Ok(target)
+}
+
 /// Copy the programs into `bin/`, with this one under the brand's command name.
 fn install(stack: &Stack) -> Result<()> {
     let brand = stack.brand()?;
     let bin = stack.root.join("bin");
-    std::fs::create_dir_all(&bin)?;
     let exe = std::env::current_exe()?;
-    let target = bin.join(&brand.command);
-    if exe != target {
-        std::fs::copy(&exe, &target)?;
-    }
-    for name in ["server", "finder-open-films"] {
-        let from = stack.programs.join(name);
-        if (name == "server" || from.is_file()) && from != bin.join(name) {
-            std::fs::copy(from, bin.join(name))?;
-        }
-    }
-    if let Some(core) = core_wasm(stack).filter(|core| *core != bin.join("core.wasm")) {
-        std::fs::copy(core, bin.join("core.wasm"))?;
-    }
+    let release = release_dir(stack);
+    let source_dir = if stack.programs == bin {
+        release.clone()
+    } else {
+        stack.programs.clone()
+    };
+    let wasm = compiled_core_wasm(stack).or_else(|| core_wasm(stack));
+    let target = install_from(
+        &bin,
+        &brand.command,
+        &exe,
+        &source_dir,
+        &release.join("launcher"),
+        wasm.as_deref(),
+    )?;
     println!("{} is ready", target.display());
     Ok(())
 }
@@ -1061,6 +1196,40 @@ fn doctor(stack: &Stack) -> bool {
         stack.programs.join("server").exists(),
         "the server program is built",
     );
+    let bin = stack.root.join("bin");
+    if stack.programs == bin {
+        let release = release_dir(stack);
+        let command = stack.command();
+        for (src_name, dst_name) in [
+            ("server", "server"),
+            ("finder-open-films", "finder-open-films"),
+            ("launcher", command.as_str()),
+        ] {
+            let src = release.join(src_name);
+            let dst = bin.join(dst_name);
+            if is_stale_against(&src, &dst) {
+                good &= line(
+                    false,
+                    &format!(
+                        "bin/{dst_name} is older than {} (run `bin/{command} install`)",
+                        src.display()
+                    ),
+                );
+            }
+        }
+        if let Some(wasm_src) = compiled_core_wasm(stack) {
+            let wasm_dst = bin.join("core.wasm");
+            if is_stale_against(&wasm_src, &wasm_dst) {
+                good &= line(
+                    false,
+                    &format!(
+                        "bin/core.wasm is older than {} (run `bin/{command} install`)",
+                        wasm_src.display()
+                    ),
+                );
+            }
+        }
+    }
     good &= line(
         stack.root.join("apps/web/dist/index.html").exists(),
         "the website is built",
@@ -1910,5 +2079,64 @@ mod tests {
                 "{excluded} must never leak into a pack environment"
             );
         }
+    }
+
+    #[test]
+    fn install_validates_required_server_and_updates_wasm_atomically() {
+        let dir = std::env::temp_dir().join(format!(
+            "streams-install-test-{}-{}",
+            std::process::id(),
+            hex_secret()
+        ));
+        let bin = dir.join("bin");
+        let release = dir.join("target/release");
+        let wasm_dir = dir.join("target/wasm32v1-none/wasm");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::create_dir_all(&release).unwrap();
+        std::fs::create_dir_all(&wasm_dir).unwrap();
+
+        let installed_launcher = bin.join("streams");
+        std::fs::write(&installed_launcher, b"old-launcher").unwrap();
+        std::fs::write(bin.join("core.wasm"), b"old-wasm").unwrap();
+        let release_launcher = release.join("launcher");
+        std::fs::write(&release_launcher, b"new-launcher").unwrap();
+
+        // Missing server must fail before modifying launcher or anything in bin/.
+        let err = install_from(
+            &bin,
+            "streams",
+            &installed_launcher,
+            &release,
+            &release_launcher,
+            None,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("server binary not found"));
+        assert_eq!(std::fs::read(&installed_launcher).unwrap(), b"old-launcher");
+
+        // With server + compiled wasm present, all artifacts including core.wasm update.
+        std::fs::write(release.join("server"), b"new-server").unwrap();
+        let compiled_wasm = wasm_dir.join("bridge_wasm.wasm");
+        std::fs::write(&compiled_wasm, b"new-wasm").unwrap();
+        install_from(
+            &bin,
+            "streams",
+            &installed_launcher,
+            &release,
+            &release_launcher,
+            Some(&compiled_wasm),
+        )
+        .unwrap();
+        assert_eq!(std::fs::read(bin.join("server")).unwrap(), b"new-server");
+        assert_eq!(std::fs::read(bin.join("core.wasm")).unwrap(), b"new-wasm");
+        assert_eq!(std::fs::read(&installed_launcher).unwrap(), b"new-launcher");
+
+        // Identical contents with a newer mtime must not be reported stale.
+        assert!(!is_stale_against(
+            &release.join("server"),
+            &bin.join("server")
+        ));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

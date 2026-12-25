@@ -20,10 +20,19 @@ from pathlib import Path
 REFUSED_FILE = "DATABUILD_REFUSED_FILE"
 
 
-@lru_cache
+@lru_cache(maxsize=8)
+def _load_private(path: str) -> dict:
+    raw = json.loads(Path(path).read_text("utf-8"))
+    if "words" in raw:
+        raw["words"] = frozenset(raw["words"])
+    return raw
+
+
 def _private() -> dict:
     path = os.environ.get(REFUSED_FILE)
-    return json.loads(Path(path).read_text("utf-8")) if path else {}
+    if not path:
+        return {}
+    return _load_private(path)
 
 
 # Fields only a capture could fill. A built file holding one came from a refused input.
@@ -39,6 +48,7 @@ _SECRETS = (
     re.compile(r"\bsk-[A-Za-z0-9_-]{20,}"),
     re.compile(r"\b[0-9a-f]{32}\b"),
 )
+_SECRETS_ANY = re.compile("|".join(pattern.pattern for pattern in _SECRETS))
 
 ALLOWED_ADDRESS_HOSTS = frozenset(
     {"127.0.0.1", "json-schema.org", "www.apache.org", "reuse.software"}
@@ -65,7 +75,9 @@ def _hash(word: str) -> str:
 
 
 def _refused(word: str) -> bool:
-    words = _private().get("words", ())
+    words = _private().get("words")
+    if not words:
+        return False
     if _hash(word) in words:
         return True
     return any(_hash(part) in words for part in _PART.split(word))
@@ -107,26 +119,40 @@ def scan_own_words(value: object, path: str = "") -> Iterator[Finding]:
 
 def scan_text(text: str, path: str = "") -> Iterator[Finding]:
     """Every refused word, tag, address or secret in a text."""
+    words = _private().get("words")
+    prefix = tag_prefix()
+    prefix_re = re.compile(rf"(?<![a-z0-9]){re.escape(prefix)}[a-z]") if prefix else None
+    word_cache: dict[str, bool] = {}
+
     for number, line in enumerate(text.splitlines(), 1):
-        low = line.lower()
-        for word in _WORD.findall(low):
-            if _refused(word):
-                yield Finding(path, number, "refused word")
-                break
-        prefix = tag_prefix()
-        if prefix and re.search(rf"(?<![a-z0-9]){re.escape(prefix)}[a-z]", low):
+        low = line.lower() if (words or prefix_re) else ""
+        if words:
+            for word in _WORD.findall(low):
+                hit = word_cache.get(word)
+                if hit is None:
+                    hit = _hash(word) in words or any(
+                        _hash(part) in words for part in _PART.split(word)
+                    )
+                    word_cache[word] = hit
+                if hit:
+                    yield Finding(path, number, "refused word")
+                    break
+        if prefix_re and prefix_re.search(low):
             yield Finding(path, number, "capture tag prefix")
-        for host in _ADDRESS.findall(line):
-            name = host.lower()
-            reserved = name.endswith((".test", ".invalid", ".example"))
-            if not reserved and name not in ALLOWED_ADDRESS_HOSTS:
-                yield Finding(path, number, "address in a file")
-        if any(p.search(line) for p in _SECRETS):
+        if "://" in line:
+            for host in _ADDRESS.findall(line):
+                name = host.lower()
+                reserved = name.endswith((".test", ".invalid", ".example"))
+                if not reserved and name not in ALLOWED_ADDRESS_HOSTS:
+                    yield Finding(path, number, "address in a file")
+        if _SECRETS_ANY.search(line):
             yield Finding(path, number, "text shaped like a key")
 
 
 def scan_name(name: str) -> bool:
     """True when a file name is refused."""
+    if not _private().get("words"):
+        return False
     low = name.lower()
     return any(_refused(word) for word in _WORD.findall(low))
 

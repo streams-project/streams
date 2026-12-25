@@ -58,6 +58,15 @@ class BoundServerRules(unittest.TestCase):
                 "Info.plist", "<dict><key>NSAllowsLocalNetworking</key><true/><key>SERVER</key></dict>"
             )
         )
+        self.assertTrue(
+            bound.check_apple_plist_text(
+                "Info.plist",
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                "<plist version=\"1.0\"><dict>"
+                "<key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/></dict>"
+                "<key>SERVER</key><string>$(SERVER)</string></dict></plist>",
+            )
+        )
         self.assertEqual(
             bound.check_apple_plist_text("Info.plist", "<dict><key>SERVER</key><string>$(SERVER)</string></dict>"),
             [],
@@ -109,6 +118,8 @@ class BoundServerRules(unittest.TestCase):
             "apps/android/surfaces/tv/src/main/kotlin/streams/tv/door/Door.kt",
             "apps/apple/Sources/SurfacesPhone/door/Door.swift",
             "apps/apple/Sources/SurfacesTV/door/Door.swift",
+            "apps/apple/Sources/SurfacesMac/MacDoorAndSignIn.swift",
+            "apps/apple/Sources/SurfacesVision/app/Routes.swift",
             "apps/harmony/surfaces/touch/Door.ets",
         ):
             self.assertIn(expected, surfaces)
@@ -139,6 +150,8 @@ class BoundServerRules(unittest.TestCase):
                 ("apps/android/surfaces/tv/src/main/kotlin/streams/tv/door/Door.kt", "fun Door(shell: Shell) { shell.go(Address.SIGN_IN) }\n"),
                 ("apps/apple/Sources/SurfacesPhone/door/Door.swift", "struct Door { func open() { shell.go(Address.sign_in) } }\n"),
                 ("apps/apple/Sources/SurfacesTV/door/Door.swift", "struct Door { func open() { shell.go(Address.sign_in) } }\n"),
+                ("apps/apple/Sources/SurfacesMac/MacDoorAndSignIn.swift", "struct MacDoorView { func open() { shell.go(Address.sign_in) } }\n"),
+                ("apps/apple/Sources/SurfacesVision/app/Routes.swift", "struct DoorView { func open() { shell.go(Address.sign_in) } }\n"),
                 (
                     "apps/harmony/surfaces/touch/Door.ets",
                     "import { ADDRESS } from '../../contract/contract';\nexport struct DoorScreen { build() { const _ = ADDRESS.SIGN_IN; } }\n",

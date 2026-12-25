@@ -124,8 +124,12 @@ def in_a_link(line: str, start: int) -> bool:
 
 
 def home_folders(text: str, path: str, published: tuple[str, ...]) -> list[str]:
+    if "/Users/" not in text and "/home/" not in text:
+        return []
     found = []
     for number, line in enumerate(text.splitlines(), 1):
+        if "/Users/" not in line and "/home/" not in line:
+            continue
         for match in HOME.finditer(line):
             hit = match.group()
             if hit in ALLOWED_HOME or in_a_link(line, match.start()):
@@ -152,9 +156,11 @@ def main() -> int:
     found: list[str] = []
     read: dict[str, int] = {}
     published = addresses()
-    held = set(tracked())
-    here = files()
-    not_in_git = sum(1 for name in here if name not in held)
+    held_list = tracked()
+    held = set(held_list)
+    extra = [name for name in loose(ROOT) if name not in held]
+    here = held_list + extra
+    not_in_git = len(extra)
     for name in here:
         path = ROOT / name
         if not path.is_file():

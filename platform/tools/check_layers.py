@@ -374,7 +374,10 @@ def check_door_mint(root: Path = ROOT) -> tuple[list[str], int]:
             rel_posix = path.relative_to(root).as_posix()
             if is_door_mint_allowed(rel_posix):
                 continue
-            cleaned = strip_rust_comments(path.read_text("utf-8"), blank_strings=False)
+            raw = path.read_text("utf-8")
+            if "mint_for_door" not in raw:
+                continue
+            cleaned = strip_rust_comments(raw, blank_strings=False)
             for match in DOOR_MINT_PATTERN.finditer(cleaned):
                 line = cleaned[: match.start()].count("\n") + 1
                 findings.append(

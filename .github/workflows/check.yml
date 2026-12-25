@@ -1,5 +1,8 @@
 name: check
 on: [push, pull_request]
+concurrency:
+  group: check-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -15,7 +18,10 @@ jobs:
         with:
           targets: wasm32v1-none,wasm32-unknown-unknown
           components: rustfmt,clippy
+      - uses: Swatinem/rust-cache@v2
       - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
       # One of the three generated client languages must really compile here: without a compiler
       # check_types.py proves nothing about them, and a step that proves nothing now exits 1.
       # TypeScript is the one that installs in seconds on this runner. The major version is pinned

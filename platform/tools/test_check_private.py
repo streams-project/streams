@@ -117,6 +117,21 @@ class Floors(unittest.TestCase):
                     suffix, private.MORE_BINARY_SUFFIXES | private.scan.BINARY_SUFFIXES
                 )
 
+    def test_scan_text_detects_all_mixed_case_https_addresses(self):
+        for sample in (
+            "https://private.org/path",
+            "HTTPS://private.org/path",
+            "Https://private.org/path",
+            "hTtPs://private.org/path",
+            "HtTp://private.org/path",
+        ):
+            with self.subTest(sample=sample):
+                findings = list(private.scan.scan_text(sample, "a.txt"))
+                self.assertTrue(
+                    any(f.what == "address in a file" for f in findings),
+                    f"missed {sample}: {findings}",
+                )
+
 
 if __name__ == "__main__":
     unittest.main()
