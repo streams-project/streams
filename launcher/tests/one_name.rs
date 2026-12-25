@@ -8,7 +8,9 @@ use launcher::brand::Brand;
 
 /// Files that are about the brand itself, read by people and never by a program, or someone
 /// else's code, where the same word has its plain meaning.
-const ABOUT_THE_BRAND: [&str; 7] = [
+const ABOUT_THE_BRAND: [&str; 9] = [
+    "AGENTS.md",
+    "VISION.md",
     "brand.json",
     "brand/",
     "LICENSES/",
@@ -41,7 +43,13 @@ fn no_program_file_states_the_brand_name() {
     );
     let mut found = Vec::new();
     for file in listed.lines() {
-        if ABOUT_THE_BRAND.iter().any(|about| file.starts_with(about)) {
+        if ABOUT_THE_BRAND.iter().any(|about| {
+            if about.ends_with('/') {
+                file.starts_with(about)
+            } else {
+                file == *about
+            }
+        }) {
             continue;
         }
         let Ok(text) = std::fs::read_to_string(root.join(file)) else {
