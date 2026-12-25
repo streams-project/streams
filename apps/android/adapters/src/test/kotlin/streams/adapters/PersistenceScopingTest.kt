@@ -4,8 +4,13 @@ import android.content.Context
 import android.content.SharedPreferences
 import java.io.File
 import java.lang.reflect.Proxy
+import java.security.GeneralSecurityException
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -14,12 +19,15 @@ import org.junit.rules.TemporaryFolder
 
 /**
  * Verifies real persistence behavior for [FileStore] (atomic rename, prefix key listing,
- * account/profile key isolation, delete cleanup) and [PrefsSecrets] (honest write-failure reporting,
- * read/write/drop semantics).
+ * account/profile key isolation, delete cleanup) and [PrefsSecrets] (AES-GCM encryption at rest,
+ * AAD binding, legacy plaintext migration, corruption fail-closed, honest write-failure reporting).
  */
 class PersistenceScopingTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
+
+    private fun testAesKey(): SecretKey =
+        KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
 
     private fun fakeContext(filesDir: File, prefs: SharedPreferences? = null): Context {
         return object : android.content.ContextWrapper(null) {
@@ -29,8 +37,10 @@ class PersistenceScopingTest {
         }
     }
 
-    private fun inMemoryPrefs(commitSucceeds: () -> Boolean = { true }): SharedPreferences {
-        val map = LinkedHashMap<String, String>()
+    private fun inMemoryPrefs(
+        backing: MutableMap<String, String> = LinkedHashMap(),
+        commitSucceeds: () -> Boolean = { true },
+    ): SharedPreferences {
         val editor = Proxy.newProxyInstance(
             SharedPreferences.Editor::class.java.classLoader,
             arrayOf(SharedPreferences.Editor::class.java),
@@ -40,12 +50,12 @@ class PersistenceScopingTest {
                     if (commitSucceeds()) {
                         val k = args[0] as String
                         val v = args[1] as? String
-                        if (v == null) map.remove(k) else map[k] = v
+                        if (v == null) backing.remove(k) else backing[k] = v
                     }
                     proxy
                 }
                 "remove" -> {
-                    if (commitSucceeds()) map.remove(args[0] as String)
+                    if (commitSucceeds()) backing.remove(args[0] as String)
                     proxy
                 }
                 "commit" -> commitSucceeds()
@@ -59,7 +69,7 @@ class PersistenceScopingTest {
             arrayOf(SharedPreferences::class.java),
         ) { _, method, args ->
             when (method.name) {
-                "getString" -> map[args[0] as String] ?: (args[1] as? String)
+                "getString" -> backing[args[0] as String] ?: (args[1] as? String)
                 "edit" -> editor
                 else -> null
             }
@@ -103,20 +113,72 @@ class PersistenceScopingTest {
     }
 
     @Test
-    fun prefsSecretsReportsWriteSuccessAndHonestRefusal() {
+    fun prefsSecretsEncryptsAtRestAndReportsHonestRefusal() {
         var allowWrite = true
+        val backing = LinkedHashMap<String, String>()
+        val key = testAesKey()
         val dir = tempFolder.newFolder("prefs-files")
-        val secrets = PrefsSecrets(fakeContext(dir, inMemoryPrefs { allowWrite }))
+        val ctx = fakeContext(dir, inMemoryPrefs(backing) { allowWrite })
+        val secrets = PrefsSecrets(ctx) { key }
 
-        assertTrue(secrets.put("core:session", "{\"user_id\":\"u1\"}"))
-        assertEquals("{\"user_id\":\"u1\"}", secrets.get("core:session"))
+        val token = "{\"user_id\":\"u1\",\"refresh\":\"tok-secret-value\"}"
+        assertTrue(secrets.put("core:session", token))
+        val rawFirst = backing["core:session"]
+        assertNotNull(rawFirst)
+        assertTrue("stored secret must carry ciphertext version prefix", rawFirst!!.startsWith("v1:"))
+        assertFalse("plaintext must not appear on disk", rawFirst.contains("tok-secret-value"))
+        assertEquals(token, secrets.get("core:session"))
 
+        // Fresh IV on every write of identical plaintext.
+        assertTrue(secrets.put("core:session", token))
+        val rawSecond = backing["core:session"]
+        assertNotEquals("fresh IV must produce distinct ciphertext", rawFirst, rawSecond)
+        assertEquals(token, PrefsSecrets(ctx) { key }.get("core:session"))
+
+        // Disk commit refusal returns false without clobbering existing ciphertext.
         allowWrite = false
         assertFalse("refused commit must return false honestly", secrets.put("core:session", "{\"user_id\":\"u2\"}"))
-        assertEquals("{\"user_id\":\"u1\"}", secrets.get("core:session"))
+        assertEquals(token, secrets.get("core:session"))
 
+        // Keystore failure returns false and never falls back to plaintext.
         allowWrite = true
+        val broken = PrefsSecrets(ctx) { throw GeneralSecurityException("keystore locked") }
+        assertFalse("keystore error must return false honestly", broken.put("core:new", "never-plaintext"))
+        assertNull("keystore error must not write plaintext", backing["core:new"])
+
         secrets.drop("core:session")
         assertNull(secrets.get("core:session"))
+    }
+
+    @Test
+    fun prefsSecretsMigratesLegacyPlaintextAndRejectsTampering() {
+        val backing = LinkedHashMap<String, String>()
+        backing["core:session"] = "{\"legacy\":\"plaintext-token\"}"
+        val key = testAesKey()
+        val dir = tempFolder.newFolder("prefs-migrate")
+        val ctx = fakeContext(dir, inMemoryPrefs(backing))
+        val secrets = PrefsSecrets(ctx) { key }
+
+        // First read returns legacy plaintext and re-encrypts it in place.
+        assertEquals("{\"legacy\":\"plaintext-token\"}", secrets.get("core:session"))
+        val migrated = backing["core:session"]
+        assertNotNull(migrated)
+        assertTrue("legacy entry must be migrated to ciphertext", migrated!!.startsWith("v1:"))
+        assertFalse(migrated.contains("plaintext-token"))
+        assertEquals("{\"legacy\":\"plaintext-token\"}", secrets.get("core:session"))
+
+        // AAD binds ciphertext to its key name: copying to another key fails closed.
+        backing["core:other"] = migrated
+        assertNull("ciphertext moved to another key must fail authentication", secrets.get("core:other"))
+
+        // Corrupt Base64, truncated payload, and flipped ciphertext fail closed as null.
+        backing["core:bad1"] = "v1:%%%not-base64%%%"
+        backing["core:bad2"] = "v1:AAAA"
+        val flipped = migrated.substring(0, migrated.length - 2) +
+            if (migrated.endsWith("AA")) "BB" else "AA"
+        backing["core:bad3"] = flipped
+        assertNull(secrets.get("core:bad1"))
+        assertNull(secrets.get("core:bad2"))
+        assertNull(secrets.get("core:bad3"))
     }
 }
