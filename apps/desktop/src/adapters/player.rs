@@ -4,11 +4,13 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use contract::driver::DriverCommand;
+use contract::driver::{DriverCommand, DriverEvent, ErrorClass, Track};
 
-use crate::ports::Player;
+use crate::ports::{DriverReport, Player};
 
 /// Environment override pointing to an explicit `mpv`, `ffplay`, or mock player binary.
 pub const PLAYER_BIN_ENV: &str = "STREAMS_DESKTOP_PLAYER_BIN";
@@ -48,6 +50,7 @@ impl PlayerBackend {
 
 #[derive(Clone, Debug)]
 struct ActiveSource {
+    generation: u32,
     url: String,
     headers: BTreeMap<String, String>,
     position_ms: u64,
@@ -66,6 +69,8 @@ pub struct SubprocessPlayer {
     active: Option<ActiveSource>,
     child: Option<Child>,
     ipc_socket: Option<PathBuf>,
+    ipc_stop: Option<Arc<AtomicBool>>,
+    report: Option<Arc<dyn Fn(u32, DriverEvent) + Send + Sync + 'static>>,
     last_launch_args: Option<Vec<String>>,
     last_error: Option<String>,
     use_ipc: bool,
@@ -102,6 +107,8 @@ impl SubprocessPlayer {
             active: None,
             child: None,
             ipc_socket: None,
+            ipc_stop: None,
+            report: None,
             last_launch_args: None,
             last_error: None,
             use_ipc: backend == PlayerBackend::Mpv,
@@ -142,9 +149,17 @@ impl SubprocessPlayer {
             active: None,
             child: None,
             ipc_socket: None,
+            ipc_stop: None,
+            report: None,
             last_launch_args: None,
             last_error: Some(reason),
             use_ipc: false,
+        }
+    }
+
+    fn emit(&self, generation: u32, event: DriverEvent) {
+        if let Some(report) = &self.report {
+            report(generation, event);
         }
     }
 
@@ -212,6 +227,9 @@ impl SubprocessPlayer {
     }
 
     fn stop_child(&mut self) {
+        if let Some(stop) = self.ipc_stop.take() {
+            stop.store(true, Ordering::Relaxed);
+        }
         if let Some(mut child) = self.child.take() {
             let _ = child.kill();
             let _ = child.wait();
@@ -226,11 +244,18 @@ impl SubprocessPlayer {
         let Some((kind, program)) = self.backend.clone() else {
             return;
         };
-        let Some(active) = self.active.as_mut() else {
+        let Some(active) = self.active.as_ref() else {
             return;
         };
+        let generation = active.generation;
         if !is_safe_media_target(&active.url) {
             self.last_error = Some("Refused unsafe media target".to_owned());
+            self.emit(
+                generation,
+                DriverEvent::Error {
+                    class: ErrorClass::Network,
+                },
+            );
             return;
         }
 
@@ -247,7 +272,7 @@ impl SubprocessPlayer {
             None
         };
 
-        let args = Self::build_args(
+        let mut args = Self::build_args(
             kind,
             &active.url,
             &active.headers,
@@ -255,6 +280,15 @@ impl SubprocessPlayer {
             active.volume_percent,
             ipc_socket.as_deref(),
         );
+        if kind == PlayerBackend::Mpv {
+            if let Some(audio) = &active.audio_track {
+                args.insert(0, format!("--aid={audio}"));
+            }
+            match &active.text_track {
+                Some(text) => args.insert(0, format!("--sid={text}")),
+                None => args.insert(0, String::from("--sid=no")),
+            }
+        }
         self.last_launch_args = Some(args.clone());
 
         let mut cmd = Command::new(&program);
@@ -266,9 +300,18 @@ impl SubprocessPlayer {
         match cmd.spawn() {
             Ok(child) => {
                 self.child = Some(child);
+                if let Some(active) = self.active.as_mut() {
+                    active.started_at = Some(Instant::now());
+                    active.paused = false;
+                }
+                if let Some(sock) = ipc_socket.clone()
+                    && let Some(report) = self.report.clone()
+                {
+                    let stop = Arc::new(AtomicBool::new(false));
+                    spawn_mpv_ipc_listener(sock, generation, report, Arc::clone(&stop));
+                    self.ipc_stop = Some(stop);
+                }
                 self.ipc_socket = ipc_socket;
-                active.started_at = Some(Instant::now());
-                active.paused = false;
                 self.last_error = None;
             }
             Err(err) => {
@@ -276,6 +319,12 @@ impl SubprocessPlayer {
                     let _ = std::fs::remove_file(sock);
                 }
                 self.last_error = Some(format!("Could not launch `{}`: {err}", program.display()));
+                self.emit(
+                    generation,
+                    DriverEvent::Error {
+                        class: ErrorClass::Unknown,
+                    },
+                );
             }
         }
     }
@@ -311,15 +360,21 @@ impl SubprocessPlayer {
 }
 
 impl Player for SubprocessPlayer {
+    fn listen(&mut self, report: DriverReport) {
+        self.report = Some(Arc::from(report));
+    }
+
     fn command(&mut self, given: DriverCommand) {
         match given {
             DriverCommand::Open {
                 url,
                 headers,
                 start_at_ms,
+                generation,
                 ..
             } => {
                 self.active = Some(ActiveSource {
+                    generation,
                     url,
                     headers,
                     position_ms: start_at_ms,
@@ -337,6 +392,12 @@ impl Player for SubprocessPlayer {
                         self.last_error
                             .as_deref()
                             .unwrap_or("no player backend installed")
+                    );
+                    self.emit(
+                        generation,
+                        DriverEvent::Error {
+                            class: ErrorClass::Unknown,
+                        },
                     );
                 }
             }
@@ -417,13 +478,31 @@ impl Player for SubprocessPlayer {
                 }
             }
             DriverCommand::SelectAudio { track } => {
+                let running = self.is_running();
+                let ipc_sock = self.ipc_socket.as_deref();
                 if let Some(active) = self.active.as_mut() {
-                    active.audio_track = Some(track);
+                    active.audio_track = Some(track.clone());
+                    if running && let Ok(encoded) = serde_json::to_string(&track) {
+                        let cmd = format!(r#"{{"command":["set_property","aid",{encoded}]}}"#);
+                        let _ = Self::try_mpv_ipc(ipc_sock, &format!("{cmd}\n"));
+                    }
                 }
             }
             DriverCommand::SelectText { track } => {
+                let running = self.is_running();
+                let ipc_sock = self.ipc_socket.as_deref();
                 if let Some(active) = self.active.as_mut() {
-                    active.text_track = track;
+                    active.text_track.clone_from(&track);
+                    if running {
+                        let value = track.as_deref().map_or_else(
+                            || String::from("\"no\""),
+                            |id| {
+                                serde_json::to_string(id).unwrap_or_else(|_| String::from("\"no\""))
+                            },
+                        );
+                        let cmd = format!(r#"{{"command":["set_property","sid",{value}]}}"#);
+                        let _ = Self::try_mpv_ipc(ipc_sock, &format!("{cmd}\n"));
+                    }
                 }
             }
             DriverCommand::Close => {
@@ -598,8 +677,196 @@ fn resolve_executable(candidate: &Path, path_env: Option<&std::ffi::OsStr>) -> O
         if is_executable_file(&full) {
             return Some(full);
         }
+        #[cfg(windows)]
+        if candidate.extension().is_none() {
+            let pathext =
+                std::env::var("PATHEXT").unwrap_or_else(|_| String::from(".EXE;.CMD;.BAT"));
+            for ext in pathext.split(';').filter(|e| !e.is_empty()) {
+                let with_ext = dir.join(format!("{}{}", candidate.to_string_lossy(), ext));
+                if is_executable_file(&with_ext) {
+                    return Some(with_ext);
+                }
+            }
+        }
     }
     None
+}
+
+/// Parse one newline-delimited JSON message from `mpv`'s IPC socket into [`DriverEvent`]s.
+#[must_use]
+pub fn parse_mpv_ipc_line(line: &str) -> Vec<DriverEvent> {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
+        return Vec::new();
+    };
+    let mut events = Vec::new();
+    if value.get("event").and_then(serde_json::Value::as_str) == Some("end-file") {
+        let reason = value
+            .get("reason")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("eof");
+        if reason == "error" {
+            events.push(DriverEvent::Error {
+                class: ErrorClass::Network,
+            });
+        } else {
+            events.push(DriverEvent::Ended);
+        }
+        return events;
+    }
+    let Some(name) = value.get("name").and_then(serde_json::Value::as_str) else {
+        return events;
+    };
+    match name {
+        "time-pos" => {
+            if let Some(secs) = value.get("data").and_then(serde_json::Value::as_f64)
+                && secs.is_finite()
+                && secs >= 0.0
+            {
+                events.push(DriverEvent::Position {
+                    time_ms: (secs * 1000.0) as u64,
+                    duration_ms: None,
+                    video_width: None,
+                    has_picture: None,
+                });
+            }
+        }
+        "eof-reached" => {
+            if value.get("data").and_then(serde_json::Value::as_bool) == Some(true) {
+                events.push(DriverEvent::Ended);
+            }
+        }
+        "track-list" => {
+            if let Some(items) = value.get("data").and_then(serde_json::Value::as_array) {
+                let mut audio = Vec::new();
+                let mut text = Vec::new();
+                for item in items {
+                    let kind = item
+                        .get("type")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or("");
+                    let Some(id) = item.get("id").and_then(serde_json::Value::as_u64) else {
+                        continue;
+                    };
+                    let track = Track {
+                        id: id.to_string(),
+                        lang: item
+                            .get("lang")
+                            .and_then(serde_json::Value::as_str)
+                            .map(str::to_owned),
+                        label: item
+                            .get("title")
+                            .and_then(serde_json::Value::as_str)
+                            .map(str::to_owned),
+                        selected: item
+                            .get("selected")
+                            .and_then(serde_json::Value::as_bool)
+                            .unwrap_or(false),
+                    };
+                    if kind == "audio" {
+                        audio.push(track);
+                    } else if kind == "sub" {
+                        text.push(track);
+                    }
+                }
+                events.push(DriverEvent::Tracks { audio, text });
+            }
+        }
+        _ => {}
+    }
+    events
+}
+
+#[cfg(unix)]
+fn spawn_mpv_ipc_listener(
+    sock: PathBuf,
+    generation: u32,
+    report: Arc<dyn Fn(u32, DriverEvent) + Send + Sync + 'static>,
+    stop: Arc<AtomicBool>,
+) {
+    use std::io::{BufRead as _, BufReader, Write as _};
+    use std::os::unix::net::UnixStream;
+    use std::time::Duration;
+
+    std::thread::spawn(move || {
+        let mut stream = None;
+        for _ in 0..40 {
+            if stop.load(Ordering::Relaxed) {
+                return;
+            }
+            if let Ok(connected) = UnixStream::connect(&sock) {
+                stream = Some(connected);
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let Some(mut writer) = stream else {
+            return;
+        };
+        let _ = writer.write_all(
+            b"{\"command\":[\"observe_property\",1,\"time-pos\"]}\n\
+              {\"command\":[\"observe_property\",2,\"duration\"]}\n\
+              {\"command\":[\"observe_property\",3,\"track-list\"]}\n\
+              {\"command\":[\"observe_property\",4,\"eof-reached\"]}\n",
+        );
+        let Ok(reader_stream) = writer.try_clone() else {
+            return;
+        };
+        let _ = reader_stream.set_read_timeout(Some(Duration::from_millis(250)));
+        let mut first_frame_sent = false;
+        let mut last_duration_ms: Option<u64> = None;
+        let mut last_sec: Option<u64> = None;
+        let reader = BufReader::new(reader_stream);
+        for line in reader.lines() {
+            if stop.load(Ordering::Relaxed) {
+                return;
+            }
+            let Ok(text) = line else {
+                continue;
+            };
+            if let Ok(raw) = serde_json::from_str::<serde_json::Value>(&text)
+                && raw.get("name").and_then(serde_json::Value::as_str) == Some("duration")
+                && let Some(secs) = raw.get("data").and_then(serde_json::Value::as_f64)
+                && secs.is_finite()
+                && secs > 0.0
+            {
+                last_duration_ms = Some((secs * 1000.0) as u64);
+                continue;
+            }
+            for event in parse_mpv_ipc_line(&text) {
+                match event {
+                    DriverEvent::Position { time_ms, .. } => {
+                        if !first_frame_sent {
+                            first_frame_sent = true;
+                            report(generation, DriverEvent::FirstFrame);
+                        }
+                        let sec = time_ms / 1000;
+                        if last_sec != Some(sec) {
+                            last_sec = Some(sec);
+                            report(
+                                generation,
+                                DriverEvent::Position {
+                                    time_ms,
+                                    duration_ms: last_duration_ms,
+                                    video_width: None,
+                                    has_picture: None,
+                                },
+                            );
+                        }
+                    }
+                    other => report(generation, other),
+                }
+            }
+        }
+    });
+}
+
+#[cfg(not(unix))]
+fn spawn_mpv_ipc_listener(
+    _sock: PathBuf,
+    _generation: u32,
+    _report: Arc<dyn Fn(u32, DriverEvent) + Send + Sync + 'static>,
+    _stop: Arc<AtomicBool>,
+) {
 }
 
 #[cfg(unix)]

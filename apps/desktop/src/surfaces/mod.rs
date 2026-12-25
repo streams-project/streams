@@ -33,6 +33,7 @@ use std::collections::BTreeMap;
 
 use contract::account::Profile;
 use contract::core_msg::{Action, PlayView, RouteTarget, Target, View};
+use contract::driver::Track;
 use contract::error::Notice;
 use contract::hello::{Hello, Strings};
 use contract::play::{TimeWindow, WindowKind};
@@ -71,6 +72,12 @@ pub enum Face {
     Browse,
     /// The picture, and the controls over it.
     Watch,
+    /// Approve or refuse a device showing a code.
+    Activate,
+    /// The address matched nothing.
+    NotFound,
+    /// This build is too old for the server.
+    Upgrade,
     /// The core has not said yet.
     Waiting,
 }
@@ -102,6 +109,9 @@ pub struct Surface {
     notice: Option<Notice>,
     play: Option<PlayView>,
     position_ms: u64,
+    duration_ms: u64,
+    audio_tracks: Vec<Track>,
+    text_tracks: Vec<Track>,
     /// What is typed in each field. A secret field's text is here and never in a scene.
     typed: BTreeMap<Field, String>,
     caret: Option<Field>,
@@ -135,6 +145,9 @@ impl Surface {
             notice: None,
             play: None,
             position_ms: 0,
+            duration_ms: 0,
+            audio_tracks: Vec::new(),
+            text_tracks: Vec::new(),
             typed: BTreeMap::new(),
             caret: None,
             locked: None,
@@ -155,11 +168,10 @@ impl Surface {
             Some(Target::Profiles) => Face::Gate,
             Some(Target::Home | Target::KidsHome | Target::Screen | Target::Title) => Face::Browse,
             Some(Target::Watch) => Face::Watch,
+            Some(Target::Activate) => Face::Activate,
+            Some(Target::NotFound) => Face::NotFound,
+            Some(Target::Upgrade) => Face::Upgrade,
             None if self.play.is_some() => Face::Watch,
-            // Everything else is a screen this surface has not drawn yet, and it waits rather
-            // than drawing a page of rows that is not the page the core asked for: the device
-            // approval screen (`Activate`), a page that is not there (`NotFound`) and a build
-            // this server refuses (`Upgrade`).
             _ => Face::Waiting,
         }
     }
@@ -168,6 +180,56 @@ impl Surface {
     /// overlays can be compared against player time.
     pub fn at(&mut self, position_ms: u64) {
         self.position_ms = position_ms;
+    }
+
+    /// Update both playback position and known duration in milliseconds.
+    pub fn clock(&mut self, position_ms: u64, duration_ms: u64) {
+        self.position_ms = position_ms;
+        self.duration_ms = duration_ms;
+    }
+
+    /// Update the available audio and subtitle tracks reported by the driver.
+    pub fn tracks(&mut self, audio: Vec<Track>, text: Vec<Track>) {
+        self.audio_tracks = audio;
+        self.text_tracks = text;
+    }
+
+    /// Handle a named keyboard key (`Escape`, `Enter`, ` `, `k`, `ArrowLeft`, `ArrowRight`).
+    pub fn key(&mut self, key: &str) -> Vec<Ask> {
+        match (self.face(), key) {
+            (Face::Watch, "Escape") => vec![Ask::Act(Action::Stop)],
+            (Face::Watch, " " | "k") => {
+                let playing = self
+                    .play
+                    .as_ref()
+                    .is_some_and(|p| p.state == contract::core_msg::PlayState::Playing);
+                vec![Ask::Act(if playing {
+                    Action::Pause
+                } else {
+                    Action::Unpause
+                })]
+            }
+            (Face::Watch, "ArrowLeft") => vec![Ask::Act(Action::Seek {
+                to_ms: self.position_ms.saturating_sub(10_000),
+            })],
+            (Face::Watch, "ArrowRight") => {
+                let next = self.position_ms.saturating_add(10_000);
+                let to_ms = if self.duration_ms > 0 {
+                    next.min(self.duration_ms)
+                } else {
+                    next
+                };
+                vec![Ask::Act(Action::Seek { to_ms })]
+            }
+            (Face::SignIn | Face::Gate, "Enter") => self.submit(),
+            (Face::Gate, "Escape") if self.locked.is_some() => {
+                self.locked = None;
+                self.caret = None;
+                self.forget_secrets();
+                Vec::new()
+            }
+            _ => Vec::new(),
+        }
     }
 
     /// The player's last reported position in milliseconds.
@@ -267,12 +329,38 @@ impl Surface {
             Face::Gate => gate::draw(self, &mut scene),
             Face::Browse => browse::draw(self, &mut scene),
             Face::Watch => watch::draw(self, &mut scene),
+            Face::Activate => self.message_card("signin.step2", "common.back", &mut scene),
+            Face::NotFound => self.message_card("problem.not_found", "nav.home", &mut scene),
+            Face::Upgrade => self.message_card("problem.upgrade", "common.back", &mut scene),
             Face::Waiting => browse::waiting(self, &mut scene),
         }
         if let Some(notice) = &self.notice {
             self.notice_bar(notice, &mut scene);
         }
         scene
+    }
+
+    fn message_card(&self, heading_key: &str, button_key: &str, scene: &mut Scene) {
+        let wide = scene.window.wide;
+        let (_, head_high) = sizes::row_title(wide);
+        let pill = sizes::pill(wide);
+        let inset = sizes::hero_inset(wide);
+        let card = door::card(scene, head_high + pill + sizes::GUTTER + 2.0 * inset);
+        let mut at = Rect::new(
+            card.x + inset,
+            card.y + inset,
+            (card.wide - 2.0 * inset).max(0.0),
+            0.0,
+        );
+        at.y += door::heading(scene, at, &self.text(heading_key)) + sizes::GUTTER;
+        door::button(
+            scene,
+            at,
+            Ink::Accent,
+            Ink::AccentText,
+            &self.text(button_key),
+            Ask::Go(contract::address::HOME.to_owned()),
+        );
     }
 
     /// A press at this place in a window this size.

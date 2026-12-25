@@ -14,7 +14,7 @@
 use std::collections::BTreeMap;
 
 use contract::core_msg::{HttpMethod, NoAnswerReason};
-use contract::driver::DriverCommand;
+use contract::driver::{DriverCommand, DriverEvent};
 
 /// The one answer header the core and the offline layer read. Nothing else is carried in, so no
 /// surface can come to depend on a header the other hosts do not pass.
@@ -77,17 +77,18 @@ pub trait Store: Send + Sync {
     fn keys(&self, prefix: &str) -> Vec<String>;
 }
 
+/// Callback invoked with playback facts observed by a [`Player`] driver.
+pub type DriverReport = Box<dyn Fn(u32, DriverEvent) + Send + Sync + 'static>;
+
 /// Plays films, reports facts, and decides nothing.
 pub trait Player: Send {
     /// Perform one command. Nothing is handed back, as on the other families: the core takes a
     /// player effect's id from its counter and registers it in no waiting map
     /// (`platform/core/src/lib.rs:496`), so there is no answer to a command for it to match.
     fn command(&mut self, given: DriverCommand);
-}
 
-// This port has no way back, and that is open rather than settled. A driver reports through
-// `EventBody::Driver { generation, event }` (`platform/contract/src/core_msg.rs:318`), which
-// Android's `Player.listen(report)` carries and this trait does not. Until something here plays a
-// film, a shell that attaches a driver hands those events to `Host::step` itself, the same escape
-// `Network::watch` describes for a connection change. Commands would then leave through the port
-// and reports arrive beside it, which wants a decision before a driver lands.
+    /// Register a callback receiving [`DriverEvent`]s (`FirstFrame`, `Position`, `Tracks`,
+    /// `Ended`, `Error`) for the active open generation. Defaults to a no-op so silent sinks and
+    /// test fakes need not override it.
+    fn listen(&mut self, _report: DriverReport) {}
+}

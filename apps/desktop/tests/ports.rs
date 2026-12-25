@@ -405,3 +405,80 @@ fn subprocess_player_launches_seeks_pauses_resumes_and_cleans_up_mock_binary() {
     assert!(logged.contains("-ss 3 -i https://cdn.example/movie.mp4"));
     assert!(logged.contains("-ss 42.500 -i https://cdn.example/movie.mp4"));
 }
+
+#[test]
+fn parse_mpv_ipc_line_decodes_position_tracks_end_and_error_events() {
+    use contract::driver::{DriverEvent, ErrorClass};
+
+    assert_eq!(
+        desktop::parse_mpv_ipc_line(r#"{"event":"property-change","name":"time-pos","data":12.5}"#),
+        vec![DriverEvent::Position {
+            time_ms: 12_500,
+            duration_ms: None,
+            video_width: None,
+            has_picture: None,
+        }]
+    );
+    assert_eq!(
+        desktop::parse_mpv_ipc_line(r#"{"event":"end-file","reason":"eof"}"#),
+        vec![DriverEvent::Ended]
+    );
+    assert_eq!(
+        desktop::parse_mpv_ipc_line(r#"{"event":"end-file","reason":"error"}"#),
+        vec![DriverEvent::Error {
+            class: ErrorClass::Network
+        }]
+    );
+    assert_eq!(
+        desktop::parse_mpv_ipc_line(
+            r#"{"event":"property-change","name":"eof-reached","data":true}"#
+        ),
+        vec![DriverEvent::Ended]
+    );
+    let tracks = desktop::parse_mpv_ipc_line(
+        r#"{"event":"property-change","name":"track-list","data":[{"type":"audio","id":1,"lang":"en","title":"English"},{"type":"sub","id":2,"lang":"ar","title":"Arabic"}]}"#,
+    );
+    assert_eq!(tracks.len(), 1);
+    match &tracks[0] {
+        DriverEvent::Tracks { audio, text } => {
+            assert_eq!(audio.len(), 1);
+            assert_eq!(audio[0].id, "1");
+            assert_eq!(text.len(), 1);
+            assert_eq!(text[0].lang.as_deref(), Some("ar"));
+        }
+        other => panic!("expected Tracks, got {other:?}"),
+    }
+    assert!(desktop::parse_mpv_ipc_line("not json").is_empty());
+}
+
+#[test]
+fn unavailable_player_emits_error_immediately_via_listen() {
+    use contract::driver::{DriverEvent, ErrorClass};
+    use std::sync::{Arc, Mutex};
+
+    let mut player = SubprocessPlayer::detect_with(Some("definitely-missing-player-xyz"), None);
+    let received = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&received);
+    player.listen(Box::new(move |generation, event| {
+        sink.lock().expect("lock").push((generation, event));
+    }));
+    player.command(DriverCommand::Open {
+        url: "https://cdn.example/movie.mp4".to_owned(),
+        headers: BTreeMap::new(),
+        start_at_ms: 0,
+        generation: 7,
+        max_height: None,
+        max_bitrate: None,
+        key: None,
+    });
+    let events = received.lock().expect("lock").clone();
+    assert_eq!(
+        events,
+        vec![(
+            7,
+            DriverEvent::Error {
+                class: ErrorClass::Unknown
+            }
+        )]
+    );
+}

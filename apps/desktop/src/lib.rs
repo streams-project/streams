@@ -23,12 +23,12 @@ pub mod surfaces;
 
 pub use adapters::{
     FileDownloads, FileSecrets, FileStore, HttpNetwork, NoPlayer, PLAYER_BIN_ENV, PlayerBackend,
-    SavedDownload, SubprocessPlayer,
+    SavedDownload, SubprocessPlayer, parse_mpv_ipc_line,
 };
 pub use games::{BuiltinGame, DesktopGameError, DesktopGameSession, DesktopGamesRunner, GameKey};
 pub use host::{
     APP, DEPLOYMENT_FILE, DeploymentError, Host, Opening, Ports, Reply, Settings, Turn,
     server_from_deployment,
 };
-pub use ports::{Answer, Call, Done, Network, Player, Secrets, Store};
+pub use ports::{Answer, Call, Done, DriverReport, Network, Player, Secrets, Store};
 pub use surfaces::{Ask, Face, Surface, Window};

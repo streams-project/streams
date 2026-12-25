@@ -217,4 +217,13 @@ the name in another case, because `platform/core` is not this package's to edit.
 | Secrets are a file, not a keychain | a keychain dependency the project accepts |
 | The connection is never watched | an OS call per platform, so the core hears the network return |
 | The player port has no way back | `EventBody::Driver` has no home in this port, so a driver could not report what it did. Decided when a driver lands: either `listen`, as Android has, or a shell that hands driver events to `Host::step` beside the port |
-| `check_rings.py` has no `desktop` family | a surface to scan. With none, an entry fails red on the spot: `check()` requires both an `adapters/` and a `surfaces/` folder under the family's code path (`platform/tools/check_rings.py:101-110`) and this crate has no `surfaces/`. An earlier draft of this table said it would scan zero and pass green, which is not what that code does |
+| `check_rings.py` has no `desktop` family | resolved — `desktop` is scanned by `check_rings.py` (`surfaces/` + `adapters/`) |
+
+## 2026-12-25 Update (Current Reality)
+
+Earlier entries above dated 2026-11-11/12 are retained as historical record. Current state on `main`:
+
+- **Surfaces exist**: `apps/desktop/src/surfaces/` implements `door`, `sign_in`, `gate`, `browse`, `watch` (Play/Pause, ±10 s seek, Start Over, Retry on failure, skip windows, age card, Still Watching, track pills, keyboard shortcuts), plus `Activate`/`NotFound`/`Upgrade` message cards.
+- **Player return channel closed**: `ports::Player::listen(DriverReport)` delivers `EventBody::Driver` into `Host`'s inbox (`Host::new` wires it; `Host::driver` exposes synchronous injection). `SubprocessPlayer` parses Unix `mpv` IPC JSON lines via `parse_mpv_ipc_line`, forwards `SelectAudio`/`SelectText` via `--aid`/`--sid` and IPC, emits immediate `DriverEvent::Error` when no player backend is installed or spawn fails, and resolves Windows `PATHEXT` extensions.
+- **Runnable host binary added**: `apps/desktop/src/main.rs` (`[[bin]] name = "desktop"`) connects `Host::open` + `Surface::new`, supports `--server`/`STREAMS_SERVER`/`deployment.json`, `--route`, `--svg`, and `--interactive`, rendering `Scene` to self-contained SVG using `brand.json` roles with zero new dependencies.
+- **Still open**: GPU native window + HarfBuzz/ICU shaping (`winit` + `wgpu`/`vello` + `cosmic-text` + `accesskit`), embedded `libmpv`, OS keychain (`keyring`), `HttpNetwork::watch`, `FileDownloads` wiring, and Windows/Linux CI execution. See `README.md` for the bounded handoff.

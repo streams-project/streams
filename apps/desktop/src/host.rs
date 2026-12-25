@@ -223,8 +223,15 @@ impl Host {
             network,
             secrets,
             store,
-            player,
+            mut player,
         } = ports;
+        let driver_tx = back.clone();
+        player.listen(Box::new(move |generation, event| {
+            let _ = driver_tx.send(Back::Event(Event {
+                id: None,
+                body: EventBody::Driver { generation, event },
+            }));
+        }));
         Ok(Self {
             machine,
             server: settings.server.trim_end_matches('/').to_owned(),
@@ -246,6 +253,14 @@ impl Host {
         let mut turn = Turn::default();
         self.pump(events, &mut turn);
         turn
+    }
+
+    /// Deliver a driver event directly into the core for `generation` and return the resulting turn.
+    pub fn driver(&mut self, generation: u32, event: contract::driver::DriverEvent) -> Turn {
+        self.step(vec![Event {
+            id: None,
+            body: EventBody::Driver { generation, event },
+        }])
     }
 
     /// Take whatever the adapters have handed back and step on it. Nothing waits.

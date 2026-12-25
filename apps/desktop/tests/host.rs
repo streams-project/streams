@@ -630,3 +630,59 @@ fn desktop_games_runner_launches_from_games_screen_steps_input_and_persists_save
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn player_listen_wires_driver_events_into_host_inbox() {
+    use contract::driver::{DriverCommand, DriverEvent};
+    use desktop::{DriverReport, Player};
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    struct ReportingPlayer {
+        report: Arc<Mutex<Option<DriverReport>>>,
+    }
+    impl Player for ReportingPlayer {
+        fn command(&mut self, given: DriverCommand) {
+            if let DriverCommand::Open { generation, .. } = given
+                && let Some(report) = self.report.lock().expect("lock").as_ref()
+            {
+                report(generation, DriverEvent::FirstFrame);
+            }
+        }
+        fn listen(&mut self, report: DriverReport) {
+            *self.report.lock().expect("lock") = Some(report);
+        }
+    }
+
+    let dir = std::env::temp_dir().join(format!("desktop-driver-listen-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let report_slot = Arc::new(Mutex::new(None));
+    let settings = desktop::Settings {
+        server: "http://127.0.0.1:1".to_owned(),
+        data_dir: dir.clone(),
+        storage_bytes: 1024,
+    };
+    let mut host = desktop::Host::with_ports(
+        &settings,
+        desktop::Ports {
+            network: Box::new(
+                desktop::HttpNetwork::new(tokio::runtime::Runtime::new().unwrap().handle().clone())
+                    .unwrap(),
+            ),
+            secrets: Box::new(desktop::FileSecrets::new(dir.join("s"))),
+            store: Box::new(desktop::FileStore::new(dir.join("st"))),
+            player: Box::new(ReportingPlayer {
+                report: Arc::clone(&report_slot),
+            }),
+        },
+    )
+    .expect("host opens");
+    assert!(
+        report_slot.lock().expect("lock").is_some(),
+        "Host must call Player::listen"
+    );
+    let turn = host.driver(1, DriverEvent::FirstFrame);
+    let _ = host.wait(Duration::from_millis(10));
+    let _ = turn;
+    let _ = std::fs::remove_dir_all(&dir);
+}

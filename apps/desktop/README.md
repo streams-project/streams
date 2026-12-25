@@ -1,76 +1,39 @@
 # desktop
 
-Desktop shell for Mac, Windows and Linux, and a small C host for boxes.
+Native desktop host and runnable Scene-to-SVG binary (`desktop`) for Windows, Linux, and macOS (without replacing `apps/apple`'s native macOS SwiftUI app).
 
-**Status: frozen, by the owner's decision of 2026-11-19.** No painter is chosen, so nothing here is
-drawn, and no work on this family goes forward until one is. A web view is ruled out, because the
-owner decided on 2026-11-13 that the desktop is its own app and not a web page in a frame. Flathub
-refuses thin wrappers around a web page. No native Rust toolkit shapes Arabic or Hebrew, which
-is nine of the eighteen languages. The `Scene` tests stay, and `cargo test --locked -p desktop` runs them.
+Part of an open video platform. The core is linked as native Rust (`core-rules` + `offline`), not WebAssembly and not through the C bridge. `./check` covers this crate via the root workspace (`cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked`, and `check_rings.py`).
 
-Part of an open video platform. Status: a host, four ports, and the four screens that come before a
-film, laid out but not yet painted. Counted with `find apps/desktop/src -name '*.rs' | xargs wc -l`
-and `cargo test --locked -p desktop` from the repository root. The core is linked as native Rust
-here, not Wasm and not through the C bridge. `./check` reaches this crate: it is a member of the
-root workspace, so `cargo clippy --workspace --all-targets --locked -- -D warnings` and
-`cargo test --workspace --locked` both cover it. Two tests are `#[cfg(unix)]`, a file mode and a
-secret's rights, so a machine that is not unix skips those two. The root README's status table still
-groups this folder with the ones holding a README and nothing else; that line is now wrong, and the
-row is shared, so it is not changed here.
+## Current Capabilities
 
-Three of the four ports are filled with what a desktop has, and the fourth takes commands nothing
-performs:
-
-| Port | What fills it here |
+| Module | What it provides |
 |---|---|
-| network | reqwest over rustls, on the host's own runtime. The deadline covers reading the body |
-| secrets | one file per secret under the folder the shell names, `0600` on unix. Not a keychain |
-| store | one file per key, for the offline layer's waiting commands and kept pages |
-| player | nothing. Commands are dropped, and the core fails over at the start deadline it armed |
+| `src/ports.rs` | `Network`, `Secrets`, `Store`, and `Player` (including `Player::listen(DriverReport)` for `EventBody::Driver` feedback) |
+| `src/host.rs` | `Host::open`, `Host::with_ports`, `Host::step`, `Host::driver`, `Host::drain`, `Host::wait`, `Settings::from_deployment` |
+| `src/adapters/network.rs` | `HttpNetwork` (reqwest over rustls, deadline covers reading the body; `watch()` reachability still open) |
+| `src/adapters/secrets.rs` | `FileSecrets` (atomic hex-named files, Unix `0600`; OS keychain handoff below) |
+| `src/adapters/store.rs` | `FileStore` (atomic hex-named files for offline queue and cached bodies) |
+| `src/adapters/player.rs` | `SubprocessPlayer` (`mpv` Unix socket IPC event listener + `parse_mpv_ipc_line`, `ffplay` fallback, `SelectAudio`/`SelectText` forwarding via `--aid`/`--sid` + IPC, immediate `DriverEvent::Error` on unavailable/failed launch, Windows `PATHEXT` lookup) + `NoPlayer` |
+| `src/adapters/downloads.rs` | `FileDownloads` standalone offline download engine (not yet wired into `Host` / `Surface`) |
+| `src/games.rs` | `DesktopGamesRunner` (`wasmi` sandboxed built-in games; `streams-gaming-integration` worktree also adds Godot `.pck` adapter) |
+| `src/surfaces/` | Toolkit-agnostic `Scene` layout graph: `door`, `sign_in`, `gate`, `browse`, `watch` (Play/Pause, ±10 s seek, Start Over, Retry on failure, skip windows, age card, Still Watching, audio/subtitle track pills, keyboard shortcuts), plus `Activate`, `NotFound`, and `Upgrade` message cards |
+| `src/main.rs` | Runnable `desktop` binary: connects `Host::open` + `Surface::new`, supports `--server`, `--data-dir`, `--width`, `--height`, `--route`, `--svg`, and `--interactive` stdin commands (`go`, `key`, `type`, `svg`, `quit`), and renders `Scene` to self-contained SVG resolved against `brand.json` with zero new dependencies |
 
-## The screens, and the window that is not here
+## Run Locally
 
-The owner decided on 2026-11-13 that the desktop is its own app and not a web page in a frame, which
-supersedes `DECISIONS.md` decision 2. `src/surfaces` holds the screens before playback:
+```sh
+RUSTUP_TOOLCHAIN=stable cargo run --locked -p desktop --bin desktop -- \
+  --server http://127.0.0.1:8080 --route /browse --svg /tmp/desktop-browse.svg
+```
 
-| Screen | What it is |
-|---|---|
-| door | the way in, and a look round where the server allows visitors |
-| sign in | an email, a password that is never drawn, and what was typed |
-| gate | who is watching, on the page's own grid, with a PIN where a profile has one |
-| browse | the bar, the hero and the rows, paging sideways and scrolling down |
+## Bounded Native Windowing Toolkit & OS Handoff
 
-**No toolkit is linked, and no dependency was added for any of it.** A screen lays out into a
-`Scene`: rectangles with corners, colours by their brand role, words, pictures and the caret. That
-is the whole vocabulary a painter has to implement, and it is deliberately the part that needs no
-window system - floats over measured numbers, built and checked on whatever machine builds the tree.
-The model is `apps/xbox/surfaces/remote/paint.h`, which does the same for a surface whose toolkit is
-not on this machine either. Which painter draws a scene is the owner's to decide and is the one
-thing in the way of a window; the screens do not change when it is decided.
+No external GUI crate was added because root `Cargo.toml` / `Cargo.lock` are shared across concurrent sessions. Unblocking a real GPU-rendered OS window with Arabic/Hebrew shaping requires owner approval of:
 
-Three things hold the screens to the rest of the project rather than to anybody's taste:
-
-* **Every measurement is `reference/netflix-on-the-web.md`'s.** `surfaces/sizes.rs` reads that file
-  in its own tests and holds every function in it to all 28 widths the reference measured, from 160
-  to 1920. The one rule is the reference's:
-  `tile = (viewport - 2 x margin - (across - 1) x 8) / across`.
-* **Every word is `strings/`.** The English file travels in the binary as the initial strings while
-  waiting for a server to answer; `/v1/strings/{lang}` replaces all of them the moment one does.
-  No English is written into this crate.
-* **Every colour, corner and face is a role resolved against `brand.json`.** No hex colour and no
-  radius is written in a screen, and a test holds every role a part can name to a key that file
-  really has.
-
-The fifth port every other family names, `reel`, is still not named here. A reel draws into a
-picture a surface's own toolkit owns, and there is a surface now but no toolkit, so the port arrives
-with the painter. `src/ports.rs` says where each of the remaining shapes departs from the Android
-ones.
-
-A shell opens the host with the server address resolved from `Settings` (for example via
-`Settings::from_deployment` reading `deployment.json`), a folder to write under and a byte cap,
-steps it, and reads one `Turn`: the views, the page bodies, the replies to its own requests, the
-notices, the targets the core opened and how long until it steps again. It hands the `Turn` to the
-surface, draws the scene it gets back, and hands presses, typing and the wheel the other way.
-Nothing here holds a rule or a setting, and a screen reaches no port.
+1. **Painter & Windowing** (root `Cargo.toml` + `Cargo.lock`): `winit` (window/input loop), `wgpu` or `vello` (GPU compositor for `Scene` plates/images/clips), `cosmic-text` (HarfBuzz + bidi shaping for Arabic/Hebrew across 9 of 18 languages), and `accesskit` + `accesskit_winit` (NSAccessibility / UIA / AT-SPI bridge).
+2. **OS Keychain** (`adapters/secrets.rs`): `keyring` (or per-OS `Security.framework`, CredWrite/DPAPI, Secret Service `oo7`) replacing `FileSecrets` plaintext files (especially on Windows where files inherit folder ACLs).
+3. **Embedded Media Surface** (`adapters/player.rs`): `libmpv` binding rendered into the native window behind `Watch` overlays, feeding the existing `Player::listen(DriverReport)` channel.
+4. **Network Reachability** (`adapters/network.rs`): OS-native `watch()` callback emitting `EventBody::Network { online }` (e.g., NetworkManager/D-Bus on Linux, `NotifyNetworkInterfaceChange` on Windows).
+5. **macOS Product Strategy**: Clarify whether macOS ships `apps/apple`'s native SwiftUI/AVFoundation/CoreText app alone, keeping `apps/desktop` focused on Windows and Linux.
 
 Licensed under either of MIT or Apache 2.0, at your option.

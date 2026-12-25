@@ -8,7 +8,7 @@ mod store;
 
 pub use downloads::{FileDownloads, SavedDownload};
 pub use network::HttpNetwork;
-pub use player::{NoPlayer, PLAYER_BIN_ENV, PlayerBackend, SubprocessPlayer};
+pub use player::{NoPlayer, PLAYER_BIN_ENV, PlayerBackend, SubprocessPlayer, parse_mpv_ipc_line};
 pub use secrets::FileSecrets;
 pub use store::FileStore;
 

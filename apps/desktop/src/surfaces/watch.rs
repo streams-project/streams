@@ -187,7 +187,7 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
     if failed {
         let (_, line_high) = sizes::body_type(wide);
         let inset = sizes::hero_inset(wide);
-        let card = door::card(scene, line_high + 2.0 * inset);
+        let card = door::card(scene, line_high + pill + sizes::GUTTER + 2.0 * inset);
         let said = surface
             .notice
             .as_ref()
@@ -195,17 +195,31 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
             .map(|notice| notice.text.clone())
             .or_else(|| surface.maybe_text("error.no_source"))
             .unwrap_or_default();
-        door::line(
-            scene,
-            Rect::new(
-                card.x + inset,
-                card.y + inset,
-                (card.wide - 2.0 * inset).max(0.0),
-                line_high,
-            ),
-            Ink::Text,
-            &said,
+        let line_rect = Rect::new(
+            card.x + inset,
+            card.y + inset,
+            (card.wide - 2.0 * inset).max(0.0),
+            line_high,
         );
+        door::line(scene, line_rect, Ink::Text, &said);
+        if let Some(play) = &surface.play {
+            door::button(
+                scene,
+                Rect::new(
+                    card.x + inset,
+                    line_rect.bottom() + sizes::GUTTER,
+                    line_rect.wide,
+                    pill,
+                ),
+                Ink::Accent,
+                Ink::AccentText,
+                &surface.text("problem.retry"),
+                Ask::Act(Action::Play {
+                    title: play.title,
+                    episode: play.episode.clone(),
+                }),
+            );
+        }
         return;
     }
 
@@ -220,14 +234,97 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
     } else {
         Action::Unpause
     });
+    let small_wide = (button_wide * 0.45).clamp(64.0, 140.0);
+    let mut bx = margin;
     door::button(
         scene,
-        Rect::new(margin, bottom_y, button_wide, pill),
+        Rect::new(bx, bottom_y, small_wide, pill),
+        Ink::Surface,
+        Ink::Text,
+        &surface.text("player.back_10"),
+        Ask::Act(Action::Seek {
+            to_ms: surface.position_ms.saturating_sub(10_000),
+        }),
+    );
+    bx += small_wide + sizes::GUTTER;
+    door::button(
+        scene,
+        Rect::new(bx, bottom_y, small_wide, pill),
         Ink::Surface,
         Ink::Text,
         &transport_word,
         transport_ask,
     );
+    bx += small_wide + sizes::GUTTER;
+    let fwd_target = {
+        let next = surface.position_ms.saturating_add(10_000);
+        if surface.duration_ms > 0 {
+            next.min(surface.duration_ms)
+        } else {
+            next
+        }
+    };
+    door::button(
+        scene,
+        Rect::new(bx, bottom_y, small_wide, pill),
+        Ink::Surface,
+        Ink::Text,
+        &surface.text("player.forward_10"),
+        Ask::Act(Action::Seek { to_ms: fwd_target }),
+    );
+    bx += small_wide + sizes::GUTTER;
+    if surface.position_ms > 5_000 {
+        door::button(
+            scene,
+            Rect::new(bx, bottom_y, small_wide, pill),
+            Ink::Surface,
+            Ink::Text,
+            &surface.text("player.restart"),
+            Ask::Act(Action::Seek { to_ms: 0 }),
+        );
+    }
+
+    // Track selection pills when the driver reported audio or subtitle tracks.
+    let mut tx = (wide - margin - small_wide).max(margin);
+    let track_y = (bottom_y - pill - sizes::GUTTER).max(margin + pill + sizes::GUTTER);
+    for track in surface.text_tracks.iter().take(2) {
+        let label = track
+            .label
+            .clone()
+            .or_else(|| track.lang.clone())
+            .unwrap_or_else(|| track.id.clone());
+        door::button(
+            scene,
+            Rect::new(tx, track_y, small_wide, pill),
+            Ink::Raised,
+            Ink::Text,
+            &label,
+            Ask::Act(Action::SelectText {
+                track: Some(track.id.clone()),
+            }),
+        );
+        tx = (tx - small_wide - sizes::GUTTER).max(margin);
+    }
+    if surface.audio_tracks.len() > 1 {
+        for track in surface.audio_tracks.iter().take(2) {
+            let label = track
+                .label
+                .clone()
+                .or_else(|| track.lang.clone())
+                .unwrap_or_else(|| track.id.clone());
+            door::button(
+                scene,
+                Rect::new(tx, track_y, small_wide, pill),
+                Ink::Surface,
+                Ink::Text,
+                &label,
+                Ask::Act(Action::SelectAudio {
+                    track: track.id.clone(),
+                }),
+            );
+            tx = (tx - small_wide - sizes::GUTTER).max(margin);
+        }
+    }
 
     let Some(play) = &surface.play else {
         return;
@@ -479,15 +576,91 @@ mod tests {
             "common.play",
             "error.no_source",
             "player.back",
+            "player.back_10",
+            "player.forward_10",
             "player.next",
+            "player.restart",
             "player.skip_intro",
             "player.skip_recap",
             "player.still",
             "player.still.no",
             "player.still.yes",
+            "problem.retry",
             "say.pause",
         ] {
             assert!(book.contains_key(label), "strings/en.json has no {label}");
         }
+    }
+
+    #[test]
+    fn watch_surface_exposes_retry_tracks_restart_and_keyboard_shortcuts() {
+        use contract::driver::Track;
+
+        let book = english();
+        let window = Window::new(1440.0, 900.0);
+
+        // Failed state offers Retry with Action::Play.
+        let mut failed = sample_play();
+        failed.state = PlayState::Failed;
+        let mut surface = watching(failed);
+        let scene = surface.draw(window);
+        assert!(scene.says(&book["problem.retry"]));
+        let asks = surface.press(window, &book["problem.retry"]);
+        assert_eq!(
+            asks,
+            vec![Ask::Act(Action::Play {
+                title: TitleKey::new(TitleKind::Tv, 42).expect("valid"),
+                episode: Some(EpisodeRef {
+                    season: 1,
+                    episode: 2
+                }),
+            })]
+        );
+
+        // Active playback supports keyboard shortcuts, Start Over, and audio/subtitle track pills.
+        let mut active = watching(sample_play());
+        active.clock(30_000, 120_000);
+        active.tracks(
+            vec![
+                Track {
+                    id: "1".to_owned(),
+                    lang: Some("en".to_owned()),
+                    label: Some("English Audio".to_owned()),
+                    selected: true,
+                },
+                Track {
+                    id: "2".to_owned(),
+                    lang: Some("fr".to_owned()),
+                    label: Some("French Audio".to_owned()),
+                    selected: false,
+                },
+            ],
+            vec![Track {
+                id: "s1".to_owned(),
+                lang: Some("en".to_owned()),
+                label: Some("English CC".to_owned()),
+                selected: false,
+            }],
+        );
+        let scene = active.draw(window);
+        assert!(scene.says(&book["player.restart"]));
+        assert!(scene.says("English CC"));
+        assert!(scene.says("French Audio"));
+        assert_eq!(
+            active.press(window, "English CC"),
+            vec![Ask::Act(Action::SelectText {
+                track: Some("s1".to_owned()),
+            })]
+        );
+        assert_eq!(
+            active.key("ArrowLeft"),
+            vec![Ask::Act(Action::Seek { to_ms: 20_000 })]
+        );
+        assert_eq!(
+            active.key("ArrowRight"),
+            vec![Ask::Act(Action::Seek { to_ms: 40_000 })]
+        );
+        assert_eq!(active.key(" "), vec![Ask::Act(Action::Pause)]);
+        assert_eq!(active.key("Escape"), vec![Ask::Act(Action::Stop)]);
     }
 }
