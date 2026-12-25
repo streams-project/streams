@@ -388,4 +388,39 @@ class PlayerHeardTest {
         assertEquals(listOf(contract.ActionStop), shell.acted)
         assertEquals(listOf("${Address.WATCH}movie/12", "back"), shell.went)
     }
+
+    @Test
+    fun `still watching prompt resumes playback or leaves cleanly`() {
+        val base = playing(PlayState.PAUSED, title = TitleKey("tv:9"))
+        val seen = base.copy(play = base.play!!.copy(stillAsking = true))
+        val shell = Showing(seen)
+        heardOn(seen, shell = shell, holdClock = false)
+
+        compose.onNodeWithText(words.getValue("player.still")).assertIsDisplayed()
+        compose.onNodeWithText(words.getValue("player.still.yes")).assertIsDisplayed().performClick()
+        assertTrue(shell.acted.contains(ActionUnpause))
+
+        compose.onNodeWithText(words.getValue("player.still.no")).assertIsDisplayed().performClick()
+        assertTrue(shell.acted.contains(contract.ActionStop))
+        assertTrue(shell.went.contains("back"))
+    }
+
+    @Test
+    fun `bottom bar exposes restart and next episode controls`() {
+        val seen = playing(
+            PlayState.PAUSED,
+            positionMs = 45_000,
+            lengthMs = 600_000,
+            title = TitleKey("tv:42"),
+            nextEpisode = EpisodeRef(season = 1, episode = 2),
+        )
+        val shell = Showing(seen)
+        heardOn(seen, shell = shell, holdClock = false)
+
+        compose.onNodeWithText(words.getValue("player.restart")).assertIsDisplayed().performClick()
+        assertTrue(shell.acted.contains(ActionSeek(toMs = 0L)))
+
+        compose.onNodeWithText(words.getValue("player.next")).assertIsDisplayed().performClick()
+        assertTrue(shell.went.contains("${Address.WATCH}tv/42/1/2"))
+    }
 }

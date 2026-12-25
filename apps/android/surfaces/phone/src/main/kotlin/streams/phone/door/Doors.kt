@@ -20,6 +20,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -82,6 +83,13 @@ fun Door(shell: Shell, seen: Seen) {
                 Text(seen.words["door.sign_in"].orEmpty())
             }
         }
+        Spacer(Modifier.height(12.dp))
+        TextButton(
+            onClick = { shell.go(Address.HELP) },
+            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+        ) {
+            Text(seen.words["door.help"].orEmpty())
+        }
         LaunchedEffect(Unit) { first.requestFocus() }
     }
 }
@@ -127,6 +135,13 @@ fun SignIn(shell: Shell, seen: Seen) {
             modifier = Modifier.defaultMinSize(minHeight = 48.dp),
         ) {
             Text(seen.words["door.sign_in"].orEmpty())
+        }
+        Spacer(Modifier.height(12.dp))
+        TextButton(
+            onClick = { shell.go(Address.HELP) },
+            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+        ) {
+            Text(seen.words["door.help"].orEmpty())
         }
         seen.notice?.let {
             Spacer(Modifier.height(16.dp))

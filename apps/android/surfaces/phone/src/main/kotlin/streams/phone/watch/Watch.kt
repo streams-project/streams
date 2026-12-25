@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -155,6 +156,7 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
 
     val playing = play?.state == PlayState.PLAYING
     val failed = play?.state == PlayState.FAILED
+    val stillAsking = play?.stillAsking == true && !failed
     val buffering = play?.state in setOf(
         PlayState.RESOLVING,
         PlayState.STARTING,
@@ -394,7 +396,7 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
             }
         }
 
-        if (shown && !locked && !failed) {
+        if (shown && !locked && !failed && !stillAsking) {
             Box(
                 Modifier
                     .fillMaxSize()
@@ -577,10 +579,63 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                 Row(
                     Modifier
                         .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
                         .padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(Corner.BUTTON.dp))
+                            .clickable {
+                                seekTo(0L)
+                                woke += 1
+                            }
+                            .saysItsWords()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.icon_restart),
+                            null,
+                            Modifier.size(20.dp),
+                            tint = Color.White,
+                        )
+                        Text(
+                            words["player.restart"].orEmpty(),
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                    if (play?.nextEpisode != null) {
+                        Row(
+                            Modifier
+                                .clip(RoundedCornerShape(Corner.BUTTON.dp))
+                                .clickable {
+                                    goNext()
+                                    woke += 1
+                                }
+                                .saysItsWords()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                painterResource(R.drawable.icon_next),
+                                null,
+                                Modifier.size(20.dp),
+                                tint = Color.White,
+                            )
+                            Text(
+                                words["player.next"].orEmpty(),
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
                     Row(
                         Modifier
                             .clip(RoundedCornerShape(Corner.BUTTON.dp))
@@ -673,8 +728,84 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
             }
         }
 
+        // "Are you still watching?" prompt when core pauses long binge sessions.
+        if (stillAsking) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.82f))
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    Modifier
+                        .widthIn(max = 420.dp)
+                        .clip(RoundedCornerShape(Corner.CARD.dp))
+                        .background(Plate)
+                        .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(Corner.CARD.dp))
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                ) {
+                    Text(
+                        words["player.still"].orEmpty(),
+                        color = Color.White,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                    )
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(Corner.BUTTON.dp))
+                                .background(Accent)
+                                .clickable {
+                                    shell.act(ActionUnpause)
+                                    woke += 1
+                                }
+                                .saysItsWords()
+                                .padding(vertical = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                words["player.still.yes"].orEmpty(),
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(Corner.BUTTON.dp))
+                                .background(Color.White.copy(alpha = 0.14f))
+                                .clickable { leave() }
+                                .saysItsWords()
+                                .padding(vertical = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                words["player.still.no"].orEmpty(),
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // TimeWindow skip marks (visible even when transport controls auto-hide; hidden when locked)
-        if (!locked && !showTracks && !skipWord.isNullOrEmpty()) {
+        if (!locked && !showTracks && !stillAsking && !skipWord.isNullOrEmpty()) {
             Row(
                 Modifier
                     .align(Alignment.BottomEnd)

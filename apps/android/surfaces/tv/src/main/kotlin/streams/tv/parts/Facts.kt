@@ -4,7 +4,10 @@ import streams.shared.counted
 import streams.shared.number
 import streams.shared.fill
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -49,15 +52,26 @@ internal fun facts(detail: TitleDetail, words: Map<String, String>): List<String
     }
 }
 
-/** The line of facts about a title, in one order on every screen: genre, year, length, age. */
+/**
+ * The line of facts about a title, in one order on every screen: genre, year, length, age.
+ * Uses [FlowRow] with unbreakable tokens so compact age ratings like `TV-14` never split mid-token
+ * inside narrow sidebars (e.g. More Like This on 720p/1080p TVs).
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun Facts(detail: TitleDetail, words: Map<String, String>, modifier: Modifier = Modifier) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+    FlowRow(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(8.ref),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
         facts(detail, words).forEachIndexed { index, word ->
-            if (index > 0) {
-                Box(Modifier.padding(horizontal = 14.ref).size(6.ref).background(Muted, CircleShape))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (index > 0) {
+                    Box(Modifier.padding(horizontal = 14.ref).size(6.ref).background(Muted, CircleShape))
+                }
+                Text(word, fontSize = 24.refType, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
             }
-            Text(word, fontSize = 24.refType, fontWeight = FontWeight.Bold)
         }
     }
 }
