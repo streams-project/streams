@@ -227,4 +227,112 @@ final class HostTests: XCTestCase {
         XCTAssertEqual(seen.brand, hello.brand.name)
         XCTAssertTrue(seen.accountsRequired)
     }
+
+    @MainActor
+    func testStartupLatencyAndRealAvPlayerPlaybackAndErrorRecovery() async throws {
+        let (helloJSON, expectedHello) = try loadHelloFixture(accountsRequired: false)
+        let stringsJSON = """
+        {"lang":"en","dir":"ltr","texts":{"common.play":"Play","nav.home":"Home"}}
+        """
+        let network = FakeNetwork { call in
+            if call.url.hasSuffix("/v1/hello") { return .reply(status: 200, text: helloJSON, etag: nil) }
+            if call.url.contains("/v1/strings/") { return .reply(status: 200, text: stringsJSON, etag: nil) }
+            return .reply(status: 404, text: "{}", etag: nil)
+        }
+        let start = Date()
+        let host = Host(
+            network: network,
+            secrets: MemorySecrets(),
+            store: MemoryStore(),
+            player: RecordingPlayer(),
+            reel: NullReel(),
+            pictures: NullPictures(),
+            deviceClass: .desktop,
+            form: .desktop,
+            version: "0.1.0",
+            os: ThisDevice.os,
+            server: "http://127.0.0.1:1"
+        )
+        for _ in 0..<80 {
+            if host.seen.brand == expectedHello.brand.name && !host.seen.words.isEmpty { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        let startupMs = Int(Date().timeIntervalSince(start) * 1000)
+        print("METRICS core_startup_hello_strings_ms=\(startupMs)")
+        XCTAssertEqual(host.seen.brand, expectedHello.brand.name)
+        XCTAssertEqual(host.seen.words["common.play"], "Play")
+
+        let mp4Path = "/tmp/streams-apple-e2e/sample.mp4"
+        guard FileManager.default.fileExists(atPath: mp4Path) else {
+            throw XCTSkip("Local fixture \(mp4Path) missing")
+        }
+
+        let av = AvPlayer()
+        var events: [DriverEvent] = []
+        var firstFrameMs: Int?
+        var sawTracks: DriverEventTracks?
+        var sawPosition = false
+        var sawError = false
+        let openStart = Date()
+
+        av.listen { gen, ev in
+            events.append(ev)
+            switch ev {
+            case .firstFrame:
+                if gen == 1 && firstFrameMs == nil {
+                    firstFrameMs = Int(Date().timeIntervalSince(openStart) * 1000)
+                }
+            case .tracks(let t):
+                if gen == 1 { sawTracks = t }
+            case .position(let p):
+                if gen == 1 && p.timeMs > 0 { sawPosition = true }
+            case .error:
+                if gen == 2 { sawError = true }
+            default: break
+            }
+        }
+
+        av.command(.open(DriverCommandOpen(
+            generation: 1,
+            headers: [:],
+            startAtMs: 0,
+            url: "file://\(mp4Path)"
+        )))
+
+        for _ in 0..<100 {
+            if firstFrameMs != nil && sawTracks != nil && sawPosition { break }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        print("METRICS avplayer_mp4 first_frame_ms=\(firstFrameMs ?? -1) audio_tracks=\(sawTracks?.audio.count ?? -1) text_tracks=\(sawTracks?.text.count ?? -1) saw_position=\(sawPosition)")
+        XCTAssertNotNil(firstFrameMs, "Expected .firstFrame from real AvPlayer on sample.mp4")
+        XCTAssertNotNil(sawTracks, "Expected .tracks from real AvPlayer on sample.mp4")
+
+        // Seek + pause + close
+        av.command(.seek(DriverCommandSeek(toMs: 2000)))
+        try await Task.sleep(nanoseconds: 400_000_000)
+        let afterSeek = av.now()
+        print("METRICS avplayer_mp4_after_seek_ms=\(afterSeek)")
+        XCTAssertGreaterThanOrEqual(afterSeek, 1500)
+
+        av.command(.pause(DriverCommandPause()))
+        if let textTrack = sawTracks?.text.first {
+            av.command(.selectText(DriverCommandSelectText(track: textTrack.id)))
+        }
+        av.command(.close(DriverCommandClose()))
+
+        // Error recovery check on missing file (generation 2)
+        av.command(.open(DriverCommandOpen(
+            generation: 2,
+            headers: [:],
+            startAtMs: 0,
+            url: "file:///tmp/streams-apple-e2e/does-not-exist.mp4"
+        )))
+        for _ in 0..<60 {
+            if sawError { break }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        print("METRICS avplayer_missing_file_error_reported=\(sawError)")
+        XCTAssertTrue(sawError, "Expected .error event from AvPlayer on missing media")
+        av.command(.close(DriverCommandClose()))
+    }
 }

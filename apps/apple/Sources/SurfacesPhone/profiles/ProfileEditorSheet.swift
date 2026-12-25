@@ -36,7 +36,7 @@ struct ProfileEditorSheet: View {
                     Icon("icon_back", 18, tint: Muted).padding(8)
                 }
                 .buttonStyle(.plain)
-                .says(seen.say("say.close"))
+                .says(seen.say("common.cancel"))
             }
 
             TextField("", text: $name, prompt: Text(seen.say("profile.name")))
@@ -54,7 +54,7 @@ struct ProfileEditorSheet: View {
             .tint(Accent)
             .saysSwitch(seen.say("profile.badge.kids"))
 
-            SecureField("", text: $pin, prompt: Text(seen.say("profile.pin.optional")))
+            SecureField("", text: $pin, prompt: Text(seen.say("profile.lock.pin.help")))
                 .keyboardType(.numberPad)
                 .padding(14)
                 .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field))
@@ -74,7 +74,7 @@ struct ProfileEditorSheet: View {
                     if saving {
                         ProgressView().tint(Back)
                     } else {
-                        Text(seen.say("common.save")).brand(16, 700)
+                        Text(seen.say("common.done")).brand(16, 700)
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: 48)
@@ -86,7 +86,7 @@ struct ProfileEditorSheet: View {
 
             if let existing, seen.profiles.count > 1 {
                 Button(action: { remove(existing) }) {
-                    Text(seen.say("common.delete"))
+                    Text(seen.say("profile.delete"))
                         .brand(15, 700)
                         .foregroundStyle(Join)
                         .frame(maxWidth: .infinity, minHeight: 44)
@@ -128,7 +128,7 @@ struct ProfileEditorSheet: View {
                 }
                 onDone()
             } else {
-                error = seen.say("error.offline")
+                error = seen.say("error.try_again")
             }
             saving = false
         }
@@ -143,7 +143,7 @@ struct ProfileEditorSheet: View {
                 shell.keepAll(seen.profiles.filter { $0.id != profile.id })
                 onDone()
             } else {
-                error = seen.say("error.offline")
+                error = seen.say("error.try_again")
             }
             saving = false
         }

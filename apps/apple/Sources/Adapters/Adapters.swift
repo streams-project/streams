@@ -657,7 +657,7 @@ public final class AvPlayer: Player, @unchecked Sendable {
     /// Sound and subtitle tracks from the title's own choices. A track's id is its place in its
     /// group, so it holds only for this title.
     private func readTracks(_ item: AVPlayerItem, _ run: Int64) async {
-        let asset = item.asset
+        let asset = await MainActor.run { item.asset }
         let audible = try? await asset.loadMediaSelectionGroup(for: .audible)
         let legible = try? await asset.loadMediaSelectionGroup(for: .legible)
         await MainActor.run {

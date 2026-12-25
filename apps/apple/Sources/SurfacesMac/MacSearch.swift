@@ -8,38 +8,83 @@ struct MacSearchView: SwiftUI.View {
     let seen: Seen
 
     @State private var query = ""
+    @State private var suggestions: [String] = []
     @State private var results: [Tile] = []
     @State private var searching = false
+    @State private var failed = false
     @State private var task: Task<Void, Never>?
 
     var body: some SwiftUI.View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: 18) {
             HStack(spacing: 10) {
                 Icon("icon_search", 18, tint: Muted)
-                TextField(macFallbackWord(seen, "search.placeholder", "Search films and series…"), text: $query)
+                TextField(macFallbackWord(seen, "nav.search", "Search"), text: $query)
                     .textFieldStyle(.plain)
                     .font(BrandFont.of(16, 500))
                     .foregroundStyle(.white)
                     .onChange(of: query) { _, next in scheduleSearch(next) }
+                    .onSubmit { Task { await runSearch(query) } }
                 if !query.isEmpty {
-                    Button { query = ""; results = [] } label: {
-                        Text(macFallbackWord(seen, "common.clear", "Clear")).brand(12, 600).foregroundStyle(Muted)
+                    Button {
+                        query = ""
+                        suggestions = []
+                        results = []
+                        failed = false
+                    } label: {
+                        Text(macFallbackWord(seen, "common.cancel", "Clear")).brand(12, 600).foregroundStyle(Muted)
                     }
                     .buttonStyle(.plain)
+                    .keyboardShortcut(.escape, modifiers: [])
                 }
             }
             .padding(14)
             .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field))
 
+            if !suggestions.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(suggestions, id: \.self) { term in
+                            Button {
+                                query = term
+                                Task { await runSearch(term) }
+                            } label: {
+                                Text(term)
+                                    .brand(13, 600)
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 14)
+                                    .frame(height: 32)
+                                    .background(Plate, in: Capsule())
+                                    .overlay(Capsule().stroke(Color.white.opacity(0.1), lineWidth: 1))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+
             if searching {
                 ProgressView().tint(.white).frame(maxWidth: .infinity, minHeight: 160)
+            } else if failed {
+                VStack(spacing: 12) {
+                    Text(macFallbackWord(seen, "error.no_server", "Search failed.")).brand(15, 500).foregroundStyle(Muted)
+                    Button { Task { await runSearch(query) } } label: {
+                        Text(macFallbackWord(seen, "error.try_again", "Try again"))
+                            .brand(14, 700)
+                            .foregroundStyle(Back)
+                            .padding(.horizontal, 18)
+                            .frame(height: 36)
+                            .background(Color.white, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+                .frame(maxWidth: .infinity, minHeight: 160)
             } else if query.isEmpty {
-                Text(macFallbackWord(seen, "search.prompt", "Type a title to search."))
+                Text(macFallbackWord(seen, "search.recommended", "Search films and series"))
                     .brand(15, 500)
                     .foregroundStyle(Muted)
                     .frame(maxWidth: .infinity, minHeight: 160)
             } else if results.isEmpty {
-                Text(macFallbackWord(seen, "search.empty", "No matching titles."))
+                Text(macFallbackWord(seen, "error.not_found", "No matching titles."))
                     .brand(15, 500)
                     .foregroundStyle(Muted)
                     .frame(maxWidth: .infinity, minHeight: 160)
@@ -52,19 +97,25 @@ struct MacSearchView: SwiftUI.View {
                                 shell.go(Address.title + macTitlePath(tile.title))
                             } label: {
                                 VStack(alignment: .leading, spacing: 6) {
-                                    RoundedRectangle(cornerRadius: Corner.card)
-                                        .fill(Plate)
-                                        .frame(height: 112)
-                                        .overlay {
-                                            if let url = wide(tile.images) ?? tall(tile.images) {
-                                                Art(shell.pictures, url, box: CGSize(width: 220, height: 112))
-                                            }
+                                    ZStack {
+                                        RoundedRectangle(cornerRadius: Corner.card)
+                                            .fill(Plate)
+                                        if let url = wide(tile.images) ?? tall(tile.images) {
+                                            Art(shell.pictures, url, box: CGSize(width: 220, height: 124))
+                                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                        } else {
+                                            Text(String(tile.name.prefix(2)).uppercased())
+                                                .brand(22, 800)
+                                                .foregroundStyle(Muted.opacity(0.7))
                                         }
-                                        .clipShape(RoundedRectangle(cornerRadius: Corner.card))
+                                    }
+                                    .frame(height: 124)
+                                    .clipShape(RoundedRectangle(cornerRadius: Corner.card))
                                     Text(tile.name).brand(13, 600).foregroundStyle(.white).lineLimit(1)
                                 }
                             }
                             .buttonStyle(.plain)
+                            .says(tile.name)
                         }
                     }
                 }
@@ -77,17 +128,37 @@ struct MacSearchView: SwiftUI.View {
     private func scheduleSearch(_ text: String) {
         task?.cancel()
         let trimmed = text.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty else { results = []; searching = false; return }
+        guard !trimmed.isEmpty else {
+            suggestions = []
+            results = []
+            searching = false
+            failed = false
+            return
+        }
         task = Task {
             try? await Task.sleep(nanoseconds: 250_000_000)
             guard !Task.isCancelled else { return }
-            searching = true
-            let encoded = trimmed.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? trimmed
-            if let raw = await shell.read("/v1/search?q=\(encoded)"),
-               let page = try? JSONDecoder().decode(Screen.self, from: Data(raw.utf8)) {
-                results = page.sections.flatMap { $0.tiles ?? [] }
-            }
-            searching = false
+            await runSearch(trimmed)
         }
+    }
+
+    private func runSearch(_ text: String) async {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return }
+        searching = true
+        failed = false
+        let encoded = trimmed.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? trimmed
+        async let suggestReq = shell.read("/v1/search/suggest?q=\(encoded)")
+        async let searchReq = shell.read("/v1/search?q=\(encoded)")
+        let (suggestRaw, searchRaw) = await (suggestReq, searchReq)
+        if let suggestRaw, let parsed = try? JSONDecoder().decode(Suggestions.self, from: Data(suggestRaw.utf8)) {
+            suggestions = parsed.items
+        }
+        if let searchRaw, let page = try? JSONDecoder().decode(Screen.self, from: Data(searchRaw.utf8)) {
+            results = page.sections.flatMap { $0.tiles ?? [] }
+        } else {
+            failed = searchRaw == nil
+        }
+        searching = false
     }
 }

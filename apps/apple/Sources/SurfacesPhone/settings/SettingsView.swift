@@ -9,13 +9,17 @@ struct SettingsView: View {
 
     @State private var settings: ProfileSettings?
     @State private var devices: [DeviceSession]?
+    @State private var account: Account?
     @State private var loading = true
     @State private var failed = false
     @State private var saving = false
+    @State private var historyCleared = false
+    @State private var confirmClearHistory = false
+    @State private var confirmSignOutAll = false
 
     private let subtitleSizes = [0, 1, 2]
-    private let subtitleColors = ["#ffffff", "#ffd54f", "#80d8ff"]
-    private let subtitleBackgrounds = ["none", "semi", "solid"]
+    private let subtitleColors = ["#ffffff", "#ffd54f"]
+    private let subtitleBackgrounds = ["none", "black"]
 
     var body: some View {
         GeometryReader { proxy in
@@ -42,6 +46,19 @@ struct SettingsView: View {
             .background(Back.ignoresSafeArea())
         }
         .task { await load() }
+        .alert(seen.say("settings.clear_history.ask"), isPresented: $confirmClearHistory) {
+            Button(seen.say("common.cancel"), role: .cancel) {}
+            Button(seen.say("settings.clear_history"), role: .destructive) {
+                shell.act(.command(ActionCommand(command: .clearHistory(CommandClearHistory()))))
+                historyCleared = true
+            }
+        }
+        .alert(seen.say("settings.sign_out_everywhere.ask"), isPresented: $confirmSignOutAll) {
+            Button(seen.say("common.cancel"), role: .cancel) {}
+            Button(seen.say("settings.sign_out_everywhere"), role: .destructive) {
+                shell.act(.signOut(ActionSignOut(everywhere: true)))
+            }
+        }
     }
 
     private var header: some View {
@@ -52,7 +69,7 @@ struct SettingsView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .says(seen.say("player.back"))
+            .says(seen.say("common.back"))
 
             Text(seen.say("settings.title"))
                 .brand(20, 700)
@@ -97,6 +114,22 @@ struct SettingsView: View {
             }
             .tint(Accent)
             .saysSwitch(seen.say("settings.autoplay_previews"))
+
+            Divider().overlay(Color.white.opacity(0.08))
+
+            Button { confirmClearHistory = true } label: {
+                HStack {
+                    Text(seen.say(historyCleared ? "settings.cleared" : "settings.clear_history"))
+                        .brand(15, 500)
+                        .foregroundStyle(historyCleared ? Muted : .white)
+                    Spacer()
+                }
+                .frame(minHeight: 36)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(historyCleared)
+            .saysItsWords()
         }
     }
 
@@ -105,13 +138,14 @@ struct SettingsView: View {
         let currentSize = Int(style["size"] ?? "") ?? 1
         let currentColor = (style["color"] ?? "#ffffff").lowercased()
         let currentBg = style["background"] ?? "none"
+        let sizeKeys = ["settings.size_small", "settings.size_medium", "settings.size_large"]
 
-        return sectionBox(seen.say("player.subtitles")) {
+        return sectionBox(seen.say("settings.subtitles")) {
             VStack(alignment: .leading, spacing: 10) {
                 Text(seen.say("settings.subtitle_size")).brand(13, 600).foregroundStyle(Muted)
                 HStack(spacing: 8) {
                     ForEach(subtitleSizes, id: \.self) { size in
-                        chip(number(size + 1), active: currentSize == size) {
+                        chip(seen.say(sizeKeys[size]), active: currentSize == size) {
                             update { var s = $0.subtitleStyle ?? [:]; s["size"] = "\(size)"; $0.subtitleStyle = s }
                         }
                     }
@@ -122,17 +156,12 @@ struct SettingsView: View {
 
             VStack(alignment: .leading, spacing: 10) {
                 Text(seen.say("settings.subtitle_color")).brand(13, 600).foregroundStyle(Muted)
-                HStack(spacing: 12) {
+                HStack(spacing: 8) {
                     ForEach(subtitleColors, id: \.self) { hex in
-                        Button {
+                        let key = hex == "#ffd54f" ? "settings.color_yellow" : "settings.color_white"
+                        chip(seen.say(key), active: currentColor == hex) {
                             update { var s = $0.subtitleStyle ?? [:]; s["color"] = hex; $0.subtitleStyle = s }
-                        } label: {
-                            Circle()
-                                .fill(colorFromHex(hex))
-                                .frame(width: 30, height: 30)
-                                .overlay(Circle().stroke(currentColor == hex ? Accent : Color.white.opacity(0.25), lineWidth: currentColor == hex ? 3 : 1))
                         }
-                        .buttonStyle(.plain)
                     }
                 }
             }
@@ -140,10 +169,10 @@ struct SettingsView: View {
             Divider().overlay(Color.white.opacity(0.08))
 
             VStack(alignment: .leading, spacing: 10) {
-                Text(seen.say("settings.subtitle_bg")).brand(13, 600).foregroundStyle(Muted)
+                Text(seen.say("settings.subtitle_background")).brand(13, 600).foregroundStyle(Muted)
                 HStack(spacing: 8) {
                     ForEach(subtitleBackgrounds, id: \.self) { bg in
-                        chip(seen.say("settings.subtitle_bg.\(bg)"), active: currentBg == bg) {
+                        chip(seen.say(bg == "black" ? "settings.bg_black" : "settings.bg_none"), active: currentBg == bg) {
                             update { var s = $0.subtitleStyle ?? [:]; s["background"] = bg; $0.subtitleStyle = s }
                         }
                     }
@@ -163,22 +192,22 @@ struct SettingsView: View {
                             Text(device.`class`.rawValue).brand(12, 400).foregroundStyle(Muted)
                         }
                         Spacer()
-                        Button {
-                            removeDevice(device.id)
-                        } label: {
-                            Text(seen.say("common.remove"))
-                                .brand(13, 600)
-                                .foregroundStyle(Join)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                                .background(Raised, in: Capsule())
+                        if !device.current {
+                            Button { removeDevice(device.id) } label: {
+                                Text(seen.say("settings.device_remove"))
+                                    .brand(13, 600)
+                                    .foregroundStyle(Join)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 6)
+                                    .background(Raised, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .saysItsWords()
                         }
-                        .buttonStyle(.plain)
-                        .saysItsWords()
                     }
                 }
             } else {
-                Text(seen.say("settings.devices.empty"))
+                Text(seen.say("help.contact.none"))
                     .brand(14, 400)
                     .foregroundStyle(Muted)
             }
@@ -187,6 +216,14 @@ struct SettingsView: View {
 
     private var accountSection: some View {
         sectionBox(seen.say("settings.account")) {
+            if let account {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(account.firstName) \(account.lastName)").brand(15, 600).foregroundStyle(.white)
+                    Text(account.email).brand(13, 400).foregroundStyle(Muted)
+                }
+                Divider().overlay(Color.white.opacity(0.08))
+            }
+
             Button { shell.go(Address.profiles) } label: {
                 HStack {
                     Text(seen.say("profiles.choose.phone")).brand(15, 500).foregroundStyle(.white)
@@ -202,7 +239,7 @@ struct SettingsView: View {
 
             Button { shell.go(Address.help) } label: {
                 HStack {
-                    Text(seen.say("door.help")).brand(15, 500).foregroundStyle(.white)
+                    Text(seen.say("help.title")).brand(15, 500).foregroundStyle(.white)
                     Spacer()
                     Icon("icon_back", 16, tint: Muted).rotationEffect(.degrees(180))
                 }
@@ -214,10 +251,22 @@ struct SettingsView: View {
             Divider().overlay(Color.white.opacity(0.08))
 
             Button { shell.act(.signOut(ActionSignOut(everywhere: false))) } label: {
-                Text(seen.say("settings.sign_out"))
+                Text(seen.say("settings.device_remove"))
+                    .brand(15, 700)
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .saysItsWords()
+
+            Divider().overlay(Color.white.opacity(0.08))
+
+            Button { confirmSignOutAll = true } label: {
+                Text(seen.say("settings.sign_out_everywhere"))
                     .brand(15, 700)
                     .foregroundStyle(Join)
-                    .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+                    .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -227,11 +276,11 @@ struct SettingsView: View {
 
     private var errorState: some View {
         VStack(spacing: 12) {
-            Text(seen.say("error.offline")).brand(15, 500).foregroundStyle(Muted)
+            Text(seen.say("error.no_server")).brand(15, 500).foregroundStyle(Muted)
             Button {
                 Task { await load() }
             } label: {
-                Text(seen.say("common.retry"))
+                Text(seen.say("error.try_again"))
                     .brand(14, 700)
                     .foregroundStyle(Back)
                     .padding(.horizontal, 20)
@@ -275,20 +324,13 @@ struct SettingsView: View {
         .saysItsWords(on: active)
     }
 
-    private func colorFromHex(_ hex: String) -> Color {
-        guard hex.hasPrefix("#"), hex.count == 7, let value = Int(hex.dropFirst(), radix: 16) else { return .white }
-        return Color(
-            red: Double((value >> 16) & 0xFF) / 255.0,
-            green: Double((value >> 8) & 0xFF) / 255.0,
-            blue: Double(value & 0xFF) / 255.0
-        )
-    }
-
     private func load() async {
         loading = true
         failed = false
-        let settingsText = await shell.read("/v1/profiles/me/settings")
-        let devicesText = await shell.read("/v1/devices")
+        async let sReq = shell.read("/v1/profiles/me/settings")
+        async let dReq = shell.read("/v1/devices")
+        async let aReq = shell.read("/v1/account")
+        let (settingsText, devicesText, accountText) = await (sReq, dReq, aReq)
         if let settingsText, let parsed = try? JSONDecoder().decode(ProfileSettings.self, from: Data(settingsText.utf8)) {
             settings = parsed
         } else {
@@ -296,6 +338,9 @@ struct SettingsView: View {
         }
         if let devicesText, let parsed = try? JSONDecoder().decode(DeviceList.self, from: Data(devicesText.utf8)) {
             devices = parsed.devices
+        }
+        if let accountText, let parsed = try? JSONDecoder().decode(Account.self, from: Data(accountText.utf8)) {
+            account = parsed
         }
         loading = false
     }

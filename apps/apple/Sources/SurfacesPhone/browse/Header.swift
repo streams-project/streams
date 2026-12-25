@@ -17,6 +17,7 @@ struct TopBar: View {
     let name: String
     let back: (() -> Void)?
     let bell: (() -> Void)?
+    var settings: (() -> Void)? = nil
     var unreadCount: Int = 0
     /// The words this bar's two icon-only controls are heard as. They draw no text of their own, so
     /// unlike every other control here they cannot borrow a label from what they show.
@@ -78,8 +79,20 @@ struct TopBar: View {
                     }
                 }
                 .buttonStyle(.plain)
-                .padding(.trailing, 4)
+                .padding(.trailing, settings == nil ? 4 : 0)
                 .says(bellSays)
+            }
+
+            if let settings {
+                Button(action: settings) {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 19, weight: .medium))
+                        .foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .padding(.trailing, 4)
+                .says(words["settings.title"] ?? "")
             }
         }
         .frame(height: topBarHeight)
@@ -196,6 +209,7 @@ struct Header: View {
     let name: String
     let back: (() -> Void)?
     let bell: (() -> Void)?
+    var settings: (() -> Void)? = nil
     var unreadCount: Int = 0
     var words: [String: String] = [:]
     let chips: [Chip]

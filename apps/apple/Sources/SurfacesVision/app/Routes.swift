@@ -68,7 +68,7 @@ struct SignInView: SwiftUI.View {
 
             HStack(spacing: 16) {
                 Button { shell.back() } label: {
-                    WordButton(word: words["player.back"] ?? "", icon: "icon_back", dark: false)
+                    WordButton(word: words["common.back"] ?? "", icon: "icon_back", dark: false)
                 }
                 .buttonStyle(.plain)
                 .reachable(corner: Round.field)
@@ -93,48 +93,120 @@ struct ProfileGateView: SwiftUI.View {
     let shell: Shell
     let seen: Seen
 
+    @State private var pinProfile: Profile?
+    @State private var pinDigits = ""
+
     var body: some SwiftUI.View {
         let words = seen.words
-        VStack(spacing: 28) {
-            Text(words["profiles.choose.phone"] ?? "")
-                .brand(28, 700)
-                .foregroundStyle(Ink)
-                .accessibilityAddTraits(.isHeader)
+        ZStack {
+            VStack(spacing: 28) {
+                Text(words["profiles.choose"] ?? words["profiles.choose.phone"] ?? "")
+                    .brand(28, 700)
+                    .foregroundStyle(Ink)
+                    .accessibilityAddTraits(.isHeader)
 
-            let cols = [GridItem(.adaptive(minimum: 120, maximum: 160), spacing: 24)]
-            LazyVGrid(columns: cols, spacing: 24) {
-                ForEach(seen.profiles, id: \.id) { profile in
-                    Button {
-                        shell.act(.enterProfile(ActionEnterProfile(profile: profile.id)))
-                    } label: {
-                        VStack(spacing: 10) {
-                            ZStack {
-                                RoundedRectangle(cornerRadius: Round.card)
-                                    .fill(profile.kids ? Join : Accent)
-                                    .frame(width: 96, height: 96)
-                                Text(String(profile.name.prefix(1)).uppercased())
-                                    .brand(34, 800)
-                                    .foregroundStyle(.white)
-                                if let avatar = profile.avatar, !avatar.isEmpty {
-                                    Art(shell.pictures, avatar, box: CGSize(width: 96, height: 96))
-                                        .frame(width: 96, height: 96)
-                                        .clipShape(RoundedRectangle(cornerRadius: Round.card))
-                                }
+                let cols = [GridItem(.adaptive(minimum: 120, maximum: 160), spacing: 24)]
+                LazyVGrid(columns: cols, spacing: 24) {
+                    ForEach(seen.profiles, id: \.id) { profile in
+                        Button {
+                            if profile.hasPin {
+                                pinDigits = ""
+                                pinProfile = profile
+                            } else {
+                                shell.act(.enterProfile(ActionEnterProfile(profile: profile.id)))
                             }
-                            Text(profile.name)
-                                .brand(15, 700)
-                                .foregroundStyle(Ink)
-                                .lineLimit(1)
+                        } label: {
+                            VStack(spacing: 10) {
+                                ZStack(alignment: .bottomTrailing) {
+                                    ZStack {
+                                        RoundedRectangle(cornerRadius: Round.card)
+                                            .fill(profile.kids ? Join : Accent)
+                                            .frame(width: 96, height: 96)
+                                        Text(String(profile.name.prefix(1)).uppercased())
+                                            .brand(34, 800)
+                                            .foregroundStyle(.white)
+                                        if let avatar = profile.avatar, !avatar.isEmpty {
+                                            Art(shell.pictures, avatar, box: CGSize(width: 96, height: 96))
+                                                .frame(width: 96, height: 96)
+                                                .clipShape(RoundedRectangle(cornerRadius: Round.card))
+                                        }
+                                    }
+                                    if profile.hasPin {
+                                        Icon("icon_locked", 16, tint: .white)
+                                            .padding(6)
+                                            .background(Color.black.opacity(0.65), in: Circle())
+                                            .padding(4)
+                                    }
+                                }
+                                Text(profile.name)
+                                    .brand(15, 700)
+                                    .foregroundStyle(Ink)
+                                    .lineLimit(1)
+                            }
+                            .padding(10)
                         }
-                        .padding(10)
+                        .buttonStyle(.plain)
+                        .reachable(says: profile.name, corner: Round.card)
+                    }
+                }
+                .frame(maxWidth: 720)
+            }
+            .padding(32)
+
+            if let target = pinProfile {
+                VStack(spacing: 18) {
+                    Text(words["profile.pin.enter"] ?? "")
+                        .brand(20, 700)
+                        .foregroundStyle(Ink)
+                    Text(String(repeating: "● ", count: pinDigits.count) + String(repeating: "○ ", count: max(0, 4 - pinDigits.count)))
+                        .brand(24, 700)
+                        .foregroundStyle(Ink)
+                    let keypad = [["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"], ["←", "0", "✓"]]
+                    ForEach(keypad, id: \.self) { row in
+                        HStack(spacing: 14) {
+                            ForEach(row, id: \.self) { key in
+                                Button {
+                                    handlePinKey(key, target: target)
+                                } label: {
+                                    Text(key)
+                                        .brand(22, 700)
+                                        .foregroundStyle(Ink)
+                                        .frame(width: Reach.target, height: Reach.target)
+                                        .plate(Round.field)
+                                }
+                                .buttonStyle(.plain)
+                                .reachable(says: key, corner: Round.field)
+                            }
+                        }
+                    }
+                    Button { pinProfile = nil } label: {
+                        WordButton(word: words["common.cancel"] ?? "", icon: "icon_back", dark: false)
                     }
                     .buttonStyle(.plain)
-                    .reachable(says: profile.name, corner: Round.card)
+                    .reachable(corner: Round.field)
                 }
+                .padding(28)
+                .plate(Round.panel)
+                .forward(Depth.panel)
             }
-            .frame(maxWidth: 720)
         }
-        .padding(32)
+    }
+
+    private func handlePinKey(_ key: String, target: Profile) {
+        if key == "←" {
+            if !pinDigits.isEmpty { pinDigits.removeLast() }
+        } else if key == "✓" {
+            if pinDigits.count == 4 {
+                shell.act(.enterProfile(ActionEnterProfile(pin: pinDigits, profile: target.id)))
+                pinProfile = nil
+            }
+        } else if pinDigits.count < 4 {
+            pinDigits.append(key)
+            if pinDigits.count == 4 {
+                shell.act(.enterProfile(ActionEnterProfile(pin: pinDigits, profile: target.id)))
+                pinProfile = nil
+            }
+        }
     }
 }
 
@@ -144,18 +216,19 @@ struct SearchView: SwiftUI.View {
 
     @State private var query = ""
     @State private var results: [Tile] = []
+    @State private var failed = false
 
     var body: some SwiftUI.View {
         let words = seen.words
         VStack(alignment: .leading, spacing: 20) {
             HStack(spacing: 16) {
                 Button { shell.back() } label: {
-                    WordButton(word: words["player.back"] ?? "", icon: "icon_back", dark: false)
+                    WordButton(word: words["common.back"] ?? "", icon: "icon_back", dark: false)
                 }
                 .buttonStyle(.plain)
                 .reachable(corner: Round.field)
 
-                TextField("", text: $query, prompt: Text(words["search.placeholder"] ?? ""))
+                TextField("", text: $query, prompt: Text(words["nav.search"] ?? ""))
                     .padding(16)
                     .plate(Round.field)
                     .onSubmit { Task { await search() } }
@@ -167,8 +240,12 @@ struct SearchView: SwiftUI.View {
                 .reachable(corner: Round.field)
             }
 
-            if results.isEmpty {
-                Text(words["search.prompt"] ?? "")
+            if failed {
+                Text(words["error.no_server"] ?? "")
+                    .brand(16, 500)
+                    .foregroundStyle(InkSoft)
+            } else if results.isEmpty {
+                Text(words["search.recommended"] ?? "")
                     .brand(16, 500)
                     .foregroundStyle(InkSoft)
                     .frame(maxWidth: .infinity, minHeight: 160)
@@ -201,11 +278,14 @@ struct SearchView: SwiftUI.View {
 
     private func search() async {
         let trimmed = query.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty else { results = []; return }
+        guard !trimmed.isEmpty else { results = []; failed = false; return }
+        failed = false
         let encoded = trimmed.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? trimmed
         if let raw = await shell.read("/v1/search?q=\(encoded)"),
            let page = try? JSONDecoder().decode(Screen.self, from: Data(raw.utf8)) {
             results = page.sections.flatMap { $0.tiles ?? [] }
+        } else {
+            failed = true
         }
     }
 }
@@ -214,24 +294,33 @@ struct NotificationsView: SwiftUI.View {
     let shell: Shell
     let seen: Seen
 
+    @State private var items: [NoticeItem] = []
+    @State private var loading = true
+    @State private var failed = false
+
     var body: some SwiftUI.View {
         let words = seen.words
-        let items = seen.screen?.sections.flatMap { $0.tiles ?? [] } ?? []
         VStack(alignment: .leading, spacing: 20) {
             HStack(spacing: 16) {
                 Button { shell.back() } label: {
-                    WordButton(word: words["player.back"] ?? "", icon: "icon_back", dark: false)
+                    WordButton(word: words["common.back"] ?? "", icon: "icon_back", dark: false)
                 }
                 .buttonStyle(.plain)
                 .reachable(corner: Round.field)
 
-                Text(words["nav.notifications"] ?? "")
+                Text(words["notifications.title"] ?? "")
                     .brand(26, 700)
                     .foregroundStyle(Ink)
                     .accessibilityAddTraits(.isHeader)
             }
 
-            if items.isEmpty {
+            if loading {
+                ProgressView().frame(maxWidth: .infinity, minHeight: 160)
+            } else if failed {
+                Text(words["error.no_server"] ?? "")
+                    .brand(16, 500)
+                    .foregroundStyle(InkSoft)
+            } else if items.isEmpty {
                 Text(words["notifications.empty"] ?? "")
                     .brand(16, 500)
                     .foregroundStyle(InkSoft)
@@ -239,22 +328,29 @@ struct NotificationsView: SwiftUI.View {
             } else {
                 ScrollView {
                     VStack(spacing: 14) {
-                        ForEach(items, id: \.title.rawValue) { tile in
+                        ForEach(items, id: \.id) { item in
                             Button {
-                                shell.go(Address.title + tile.title.rawValue.replacingOccurrences(of: ":", with: "/"))
+                                markRead(item)
+                                shell.go(Address.title + item.tile.title.rawValue.replacingOccurrences(of: ":", with: "/"))
                             } label: {
                                 HStack(spacing: 16) {
-                                    Art(shell.pictures, wide(tile.images) ?? tall(tile.images), box: CGSize(width: 120, height: 68))
+                                    Circle()
+                                        .fill(item.unread ? Accent : Color.clear)
+                                        .frame(width: 10, height: 10)
+                                    Art(shell.pictures, wide(item.tile.images) ?? tall(item.tile.images), box: CGSize(width: 120, height: 68))
                                         .frame(width: 120, height: 68)
                                         .clipShape(RoundedRectangle(cornerRadius: Round.card))
-                                    Text(tile.name).brand(16, 700).foregroundStyle(Ink)
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(item.tile.name).brand(16, item.unread ? 700 : 500).foregroundStyle(Ink)
+                                        Text(item.date.rawValue).brand(13, 400).foregroundStyle(InkSoft)
+                                    }
                                     Spacer()
                                 }
                                 .padding(12)
                                 .plate(Round.card)
                             }
                             .buttonStyle(.plain)
-                            .reachable(says: tile.name, corner: Round.card)
+                            .reachable(says: item.tile.name, corner: Round.card)
                         }
                     }
                 }
@@ -262,6 +358,27 @@ struct NotificationsView: SwiftUI.View {
             Spacer(minLength: 0)
         }
         .padding(28)
+        .task { await load() }
+    }
+
+    private func markRead(_ item: NoticeItem) {
+        guard item.unread else { return }
+        if let idx = items.firstIndex(where: { $0.id == item.id }) { items[idx].unread = false }
+        shell.send("POST", "/v1/notifications/read", "{\"up_to\":\"\(item.id)\"}") { _, _ in
+            shell.refreshNotifications()
+        }
+    }
+
+    private func load() async {
+        loading = true
+        failed = false
+        if let raw = await shell.read("/v1/notifications"),
+           let feed = try? JSONDecoder().decode(Notifications.self, from: Data(raw.utf8)) {
+            items = feed.items
+        } else {
+            failed = true
+        }
+        loading = false
     }
 }
 
@@ -269,41 +386,119 @@ struct SettingsView: SwiftUI.View {
     let shell: Shell
     let seen: Seen
 
+    @State private var settings: ProfileSettings?
+    @State private var devices: [DeviceSession] = []
+    @State private var historyCleared = false
+
     var body: some SwiftUI.View {
         let words = seen.words
-        VStack(alignment: .leading, spacing: 20) {
-            HStack(spacing: 16) {
-                Button { shell.back() } label: {
-                    WordButton(word: words["player.back"] ?? "", icon: "icon_back", dark: false)
-                }
-                .buttonStyle(.plain)
-                .reachable(corner: Round.field)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                HStack(spacing: 16) {
+                    Button { shell.back() } label: {
+                        WordButton(word: words["common.back"] ?? "", icon: "icon_back", dark: false)
+                    }
+                    .buttonStyle(.plain)
+                    .reachable(corner: Round.field)
 
-                Text(words["settings.title"] ?? "")
-                    .brand(26, 700)
-                    .foregroundStyle(Ink)
-                    .accessibilityAddTraits(.isHeader)
+                    Text(words["settings.title"] ?? "")
+                        .brand(26, 700)
+                        .foregroundStyle(Ink)
+                        .accessibilityAddTraits(.isHeader)
+                }
+
+                VStack(alignment: .leading, spacing: 14) {
+                    Text(words["settings.playback"] ?? "").brand(16, 700).foregroundStyle(Ink)
+                    Button {
+                        toggle { $0.autoplayNext.toggle() }
+                    } label: {
+                        let on = settings?.autoplayNext ?? true
+                        WordButton(word: words["settings.autoplay_next"] ?? "", icon: on ? "icon_check" : "icon_play", dark: on)
+                    }
+                    .buttonStyle(.plain)
+                    .reachable(corner: Round.field)
+
+                    Button {
+                        shell.act(.command(ActionCommand(command: .clearHistory(CommandClearHistory()))))
+                        historyCleared = true
+                    } label: {
+                        WordButton(word: words[historyCleared ? "settings.cleared" : "settings.clear_history"] ?? "", icon: "icon_erase", dark: false)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(historyCleared)
+                    .reachable(corner: Round.field)
+                }
+                .padding(24)
+                .plate(Round.panel)
+                .forward(Depth.panel)
+
+                if !devices.isEmpty {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text(words["settings.devices"] ?? "").brand(16, 700).foregroundStyle(Ink)
+                        ForEach(devices, id: \.id) { device in
+                            HStack {
+                                Text(device.name).brand(15, 600).foregroundStyle(Ink)
+                                Spacer()
+                                if !device.current {
+                                    Button {
+                                        Task {
+                                            _ = await shell.write("DELETE", "/v1/devices/\(device.id)", "")
+                                            await loadDevices()
+                                        }
+                                    } label: {
+                                        WordButton(word: words["settings.device_remove"] ?? "", icon: "icon_leave", dark: false)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .reachable(corner: Round.field)
+                                }
+                            }
+                        }
+                    }
+                    .padding(24)
+                    .plate(Round.panel)
+                    .forward(Depth.panel)
+                }
+
+                HStack(spacing: 16) {
+                    Button { shell.go(Address.profiles) } label: {
+                        WordButton(word: words["profiles.choose"] ?? "", icon: "icon_user", dark: false)
+                    }
+                    .buttonStyle(.plain)
+                    .reachable(corner: Round.field)
+
+                    Button { shell.act(.signOut(ActionSignOut(everywhere: false))) } label: {
+                        WordButton(word: words["settings.device_remove"] ?? "", icon: "icon_leave", dark: true)
+                    }
+                    .buttonStyle(.plain)
+                    .reachable(corner: Round.field)
+                }
             }
-
-            VStack(alignment: .leading, spacing: 14) {
-                Button { shell.go(Address.profiles) } label: {
-                    WordButton(word: words["profiles.choose.phone"] ?? "", icon: "icon_user", dark: false)
-                }
-                .buttonStyle(.plain)
-                .reachable(corner: Round.field)
-
-                Button { shell.act(.signOut(ActionSignOut(everywhere: false))) } label: {
-                    WordButton(word: words["settings.sign_out"] ?? "", icon: "icon_leave", dark: true)
-                }
-                .buttonStyle(.plain)
-                .reachable(corner: Round.field)
-            }
-            .padding(24)
-            .plate(Round.panel)
-            .forward(Depth.panel)
-
-            Spacer(minLength: 0)
+            .padding(28)
         }
-        .padding(28)
+        .task {
+            if let s = await shell.read("/v1/profiles/me/settings") {
+                settings = try? JSONDecoder().decode(ProfileSettings.self, from: Data(s.utf8))
+            }
+            await loadDevices()
+        }
+    }
+
+    private func loadDevices() async {
+        if let raw = await shell.read("/v1/devices"),
+           let list = try? JSONDecoder().decode(DeviceList.self, from: Data(raw.utf8)) {
+            devices = list.devices
+        }
+    }
+
+    private func toggle(_ mutate: (inout ProfileSettings) -> Void) {
+        var next = settings ?? ProfileSettings(autoplayNext: true, autoplayPreviews: true)
+        mutate(&next)
+        settings = next
+        Task {
+            if let data = try? JSONEncoder().encode(next),
+               let body = String(data: data, encoding: .utf8) {
+                _ = await shell.write("PATCH", "/v1/profiles/me/settings", body)
+            }
+        }
     }
 }

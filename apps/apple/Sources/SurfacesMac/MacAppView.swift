@@ -75,6 +75,8 @@ public struct MacAppView: SwiftUI.View {
                     MacNotificationsView(shell: shell, seen: seen)
                 case .settings:
                     MacSettingsView(shell: shell, seen: seen)
+                case .help:
+                    MacHelpView(shell: shell, seen: seen)
                 default:
                     MacBrowseView(shell: shell, seen: seen)
                 }
@@ -107,6 +109,8 @@ func macClock(_ ms: Int64) -> String {
 
 @MainActor
 func macFallbackWord(_ seen: Seen, _ key: String, _ fallback: String) -> String {
-    let value = seen.say(key)
-    return value.isEmpty ? fallback : value
+    let raw = seen.say(key)
+    let value = raw.isEmpty ? fallback : raw
+    let brand = seen.brand.isEmpty ? "Streams" : seen.brand
+    return value.replacingOccurrences(of: "{brand}", with: brand)
 }

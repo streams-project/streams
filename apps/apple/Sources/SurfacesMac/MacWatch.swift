@@ -25,12 +25,26 @@ struct MacWatchView: SwiftUI.View {
     @State private var showControls = true
     @State private var showTracks = false
     @State private var rate = 100
+    @State private var volume = 100
+    @State private var muted = false
 
     private let rates = [75, 100, 125, 150, 200]
 
+    private var activeSkipWindow: TimeWindow? {
+        let pos = Int(seen.positionMs)
+        return seen.play?.windows?.first { w in
+            (w.kind == .intro || w.kind == .recap) && w.seekToMs != nil && pos >= w.startMs && pos < w.endMs
+        }
+    }
+
     var body: some SwiftUI.View {
-        let playing = seen.play?.state == .playing
+        let state = seen.play?.state
+        let playing = state == .playing
+        let buffering = state == .resolving || state == .starting || state == .stalled
+        let failed = state == .failed
+        let stillAsking = seen.play?.stillAsking == true
         let titleName = seen.detail?.name ?? ""
+
         ZStack {
             Color.black.ignoresSafeArea()
             #if canImport(AppKit)
@@ -39,7 +53,69 @@ struct MacWatchView: SwiftUI.View {
                 .accessibilityHidden(true)
             #endif
 
-            if showControls {
+            if buffering && !failed {
+                ProgressView().tint(.white).scaleEffect(1.3)
+            }
+
+            if failed {
+                VStack(spacing: 16) {
+                    Text(macFallbackWord(seen, "error.no_source", "Playback failed."))
+                        .brand(18, 700)
+                        .foregroundStyle(.white)
+                    HStack(spacing: 12) {
+                        Button { shell.back() } label: {
+                            Text(macFallbackWord(seen, "player.back", "Back"))
+                                .brand(14, 600)
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 18)
+                                .frame(height: 40)
+                                .background(Raised, in: RoundedRectangle(cornerRadius: Corner.button))
+                        }
+                        .buttonStyle(.plain)
+
+                        Button { shell.retry() } label: {
+                            Text(macFallbackWord(seen, "error.try_again", "Try again"))
+                                .brand(14, 700)
+                                .foregroundStyle(Back)
+                                .padding(.horizontal, 20)
+                                .frame(height: 40)
+                                .background(Color.white, in: RoundedRectangle(cornerRadius: Corner.button))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(28)
+                .background(Plate.opacity(0.95), in: RoundedRectangle(cornerRadius: Corner.panel))
+            } else if stillAsking {
+                VStack(spacing: 16) {
+                    Text(macFallbackWord(seen, "player.still", "Are you still watching?"))
+                        .brand(20, 700)
+                        .foregroundStyle(.white)
+                    HStack(spacing: 12) {
+                        Button { shell.back() } label: {
+                            Text(macFallbackWord(seen, "player.still.no", "I'm Done"))
+                                .brand(14, 600)
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 18)
+                                .frame(height: 40)
+                                .background(Raised, in: RoundedRectangle(cornerRadius: Corner.button))
+                        }
+                        .buttonStyle(.plain)
+
+                        Button { shell.act(.unpause(ActionUnpause())) } label: {
+                            Text(macFallbackWord(seen, "player.still.yes", "Continue Watching"))
+                                .brand(14, 700)
+                                .foregroundStyle(Back)
+                                .padding(.horizontal, 20)
+                                .frame(height: 40)
+                                .background(Color.white, in: RoundedRectangle(cornerRadius: Corner.button))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(28)
+                .background(Plate.opacity(0.95), in: RoundedRectangle(cornerRadius: Corner.panel))
+            } else if showControls {
                 VStack {
                     // Top bar
                     HStack(spacing: 12) {
@@ -63,6 +139,11 @@ struct MacWatchView: SwiftUI.View {
                                 .foregroundStyle(.white)
                                 .lineLimit(1)
                         }
+                        if let ep = seen.play?.episode {
+                            Text("S\(ep.season) E\(ep.episode)")
+                                .brand(13, 600)
+                                .foregroundStyle(Muted)
+                        }
                         Spacer()
                         if shell.player.isPictureInPictureSupported {
                             Button { shell.player.togglePictureInPicture() } label: {
@@ -77,6 +158,47 @@ struct MacWatchView: SwiftUI.View {
                     .padding(20)
 
                     Spacer()
+
+                    // Contextual Skip Intro/Recap & Next Episode pills
+                    HStack {
+                        Spacer()
+                        if let skip = activeSkipWindow, let toMs = skip.seekToMs {
+                            let labelKey = skip.kind == .recap ? "player.skip_recap" : "player.skip_intro"
+                            Button {
+                                shell.act(.seek(ActionSeek(toMs: toMs)))
+                            } label: {
+                                Text(macFallbackWord(seen, labelKey, skip.kind == .recap ? "Skip Recap" : "Skip Intro"))
+                                    .brand(14, 700)
+                                    .foregroundStyle(Back)
+                                    .padding(.horizontal, 18)
+                                    .frame(height: 38)
+                                    .background(Color.white, in: RoundedRectangle(cornerRadius: Corner.button))
+                            }
+                            .buttonStyle(.plain)
+                            .saysItsWords()
+                        }
+                        if let next = seen.play?.nextEpisode, let titleKey = seen.play?.title {
+                            Button {
+                                let path = macTitlePath(titleKey)
+                                shell.go("\(Address.watch)\(path)/\(next.season)/\(next.episode)")
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Text(macFallbackWord(seen, "player.next", "Next Episode"))
+                                        .brand(14, 700)
+                                        .foregroundStyle(.white)
+                                    Icon("icon_next", 16, tint: .white)
+                                }
+                                .padding(.horizontal, 16)
+                                .frame(height: 38)
+                                .background(Raised.opacity(0.92), in: RoundedRectangle(cornerRadius: Corner.button))
+                                .overlay(RoundedRectangle(cornerRadius: Corner.button).stroke(Color.white.opacity(0.18), lineWidth: 1))
+                            }
+                            .buttonStyle(.plain)
+                            .saysItsWords()
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 6)
 
                     // Bottom controls
                     VStack(spacing: 12) {
@@ -98,6 +220,16 @@ struct MacWatchView: SwiftUI.View {
 
                         HStack(spacing: 12) {
                             Button {
+                                shell.act(.seek(ActionSeek(toMs: 0)))
+                            } label: {
+                                Icon("icon_restart", 20, tint: .white)
+                                    .frame(width: 36, height: 36)
+                            }
+                            .buttonStyle(.plain)
+                            .keyboardShortcut("r", modifiers: [])
+                            .says(macFallbackWord(seen, "player.restart", "Start Over"))
+
+                            Button {
                                 shell.act(.seek(ActionSeek(toMs: max(0, Int(seen.positionMs) - 10_000))))
                             } label: {
                                 Icon("icon_back_10", 22, tint: .white)
@@ -105,6 +237,7 @@ struct MacWatchView: SwiftUI.View {
                             }
                             .buttonStyle(.plain)
                             .keyboardShortcut(.leftArrow, modifiers: [])
+                            .says(macFallbackWord(seen, "player.back_10", "Seek back 10 seconds"))
 
                             Button {
                                 shell.act(playing ? .pause(ActionPause()) : .unpause(ActionUnpause()))
@@ -115,6 +248,7 @@ struct MacWatchView: SwiftUI.View {
                             }
                             .buttonStyle(.plain)
                             .keyboardShortcut(.space, modifiers: [])
+                            .says(macFallbackWord(seen, playing ? "say.pause" : "common.play", playing ? "Pause" : "Play"))
 
                             Button {
                                 let target = Int(seen.positionMs) + 10_000
@@ -126,6 +260,32 @@ struct MacWatchView: SwiftUI.View {
                             }
                             .buttonStyle(.plain)
                             .keyboardShortcut(.rightArrow, modifiers: [])
+                            .says(macFallbackWord(seen, "player.forward_10", "Seek forward 10 seconds"))
+
+                            Button {
+                                muted.toggle()
+                                shell.player.command(.volume(DriverCommandVolume(percent: muted ? 0 : volume)))
+                            } label: {
+                                Icon(muted || volume == 0 ? "icon_muted" : "icon_speaker", 20, tint: .white)
+                                    .frame(width: 36, height: 36)
+                            }
+                            .buttonStyle(.plain)
+                            .keyboardShortcut("m", modifiers: [])
+                            .says(macFallbackWord(seen, "player.unmute", "Mute"))
+
+                            Slider(
+                                value: Binding(
+                                    get: { muted ? 0 : Double(volume) },
+                                    set: { next in
+                                        volume = Int(next)
+                                        muted = volume == 0
+                                        shell.player.command(.volume(DriverCommandVolume(percent: volume)))
+                                    }
+                                ),
+                                in: 0...100
+                            )
+                            .frame(width: 84)
+                            .tint(.white)
 
                             Spacer()
 
@@ -150,7 +310,7 @@ struct MacWatchView: SwiftUI.View {
                             Button { showTracks.toggle() } label: {
                                 HStack(spacing: 6) {
                                     Icon("icon_subtitles", 18, tint: .white)
-                                    Text(macFallbackWord(seen, "player.subtitles", "Tracks"))
+                                    Text(macFallbackWord(seen, "player.subtitles", "Subtitles"))
                                         .brand(13, 600)
                                         .foregroundStyle(.white)
                                 }
@@ -167,7 +327,7 @@ struct MacWatchView: SwiftUI.View {
                     .padding(20)
                     .background(
                         LinearGradient(
-                            colors: [Color.clear, Color.black.opacity(0.82)],
+                            colors: [Color.clear, Color.black.opacity(0.86)],
                             startPoint: .top,
                             endPoint: .bottom
                         )
@@ -186,7 +346,7 @@ struct MacWatchView: SwiftUI.View {
         VStack(alignment: .leading, spacing: 14) {
             Text(macFallbackWord(seen, "player.audio", "Audio")).brand(13, 700).foregroundStyle(Muted)
             if seen.audio.isEmpty {
-                Text("Default").brand(13, 400).foregroundStyle(.white)
+                Text(macFallbackWord(seen, "settings.off", "Default")).brand(13, 400).foregroundStyle(.white)
             } else {
                 ForEach(seen.audio, id: \.id) { track in
                     Button {
@@ -208,7 +368,7 @@ struct MacWatchView: SwiftUI.View {
             Button {
                 shell.act(.selectText(ActionSelectText(track: nil)))
             } label: {
-                Text(macFallbackWord(seen, "player.subtitles.off", "Off")).foregroundStyle(.white)
+                Text(macFallbackWord(seen, "player.subtitles_off", "Off")).foregroundStyle(.white)
             }
             .buttonStyle(.plain)
             ForEach(seen.text, id: \.id) { track in

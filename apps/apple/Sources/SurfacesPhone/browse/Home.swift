@@ -185,6 +185,7 @@ struct Home: View {
                         name: title,
                         back: onHome ? nil : { shell.back() },
                         bell: { shell.go(Address.notifications) },
+                        settings: isExpanded ? nil : { shell.go(Address.settings) },
                         unreadCount: seen.unreadNotifications,
                         words: words
                     )

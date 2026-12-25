@@ -11,7 +11,7 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
     var body: some SwiftUI.View {
         HStack(spacing: 0) {
             sidebar
-                .frame(width: 224)
+                .frame(width: 228)
                 .frame(maxHeight: .infinity)
                 .background(Plate)
                 .overlay(alignment: .trailing) {
@@ -28,7 +28,7 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
     private var sidebar: some SwiftUI.View {
         let here = seen.route?.screen?.rawValue ?? "home"
         let isTitle = seen.route?.target == .title
-        return VStack(alignment: .leading, spacing: 6) {
+        return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 10) {
                 Mark(26)
                 Text(seen.brand.isEmpty ? "Streams" : seen.brand)
@@ -37,7 +37,7 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
                     .lineLimit(1)
             }
             .padding(.horizontal, 14)
-            .padding(.top, 16)
+            .padding(.top, 18)
             .padding(.bottom, 12)
 
             sidebarRow("icon_home", macFallbackWord(seen, "nav.home", "Home"), active: !isTitle && (here == "home" || here == "kids")) {
@@ -49,8 +49,8 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
             sidebarRow("icon_play", macFallbackWord(seen, "nav.films", "Films"), active: here == "films") {
                 shell.go(Address.films)
             }
-            sidebarRow("icon_plus", macFallbackWord(seen, "nav.my_list", "My List"), active: here == "my-list") {
-                shell.go(Address.my_list)
+            sidebarRow("icon_plus", macFallbackWord(seen, "nav.mine", "My Streams"), active: here == "mine" || here == "my-list") {
+                shell.go(Address.mine)
             }
             sidebarRow("icon_search", macFallbackWord(seen, "nav.search", "Search"), active: here == "search") {
                 shell.go(Address.search)
@@ -60,7 +60,7 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
 
             sidebarRow(
                 "icon_bell",
-                macFallbackWord(seen, "nav.notifications", "Notifications"),
+                macFallbackWord(seen, "notifications.title", "Notifications"),
                 active: here == "notifications",
                 badge: seen.unreadNotifications
             ) {
@@ -68,6 +68,9 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
             }
             sidebarRow("icon_more", macFallbackWord(seen, "settings.title", "Settings"), active: here == "settings", systemIcon: "gearshape") {
                 shell.go(Address.settings)
+            }
+            sidebarRow("icon_question", macFallbackWord(seen, "help.title", "Get Help"), active: here == "help") {
+                shell.go(Address.help)
             }
 
             Spacer()
@@ -85,12 +88,15 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
                             )
                         VStack(alignment: .leading, spacing: 1) {
                             Text(active.name).brand(13, 700).foregroundStyle(.white).lineLimit(1)
-                            Text(macFallbackWord(seen, "profiles.switch", "Switch Profile")).brand(11, 400).foregroundStyle(Muted)
+                            Text(macFallbackWord(seen, "profiles.choose", "Switch Profile"))
+                                .brand(11, 400)
+                                .foregroundStyle(Muted)
+                                .lineLimit(1)
                         }
-                        Spacer()
+                        Spacer(minLength: 0)
                     }
                     .padding(10)
-                    .background(Raised.opacity(0.65), in: RoundedRectangle(cornerRadius: Corner.button))
+                    .background(Raised.opacity(0.65), in: RoundedRectangle(cornerRadius: min(Corner.button, 12)))
                 }
                 .buttonStyle(.plain)
                 .padding(12)
@@ -116,14 +122,16 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
                     .brand(14, active ? 700 : 500)
                     .foregroundStyle(active ? .white : Muted)
                     .lineLimit(1)
-                Spacer()
+                    .truncationMode(.tail)
+                Spacer(minLength: 4)
                 if badge > 0 {
-                    Text(number(badge))
+                    Text(number(badge > 9 ? "9+" : badge))
                         .brand(11, 700)
                         .foregroundStyle(.white)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background(Join, in: Capsule())
+                        .fixedSize()
                 }
             }
             .padding(.horizontal, 12)
@@ -146,27 +154,53 @@ struct MacBrowseView: SwiftUI.View {
     let seen: Seen
 
     @State private var hoveredTileId: String?
+    @State private var timedOut = false
 
     var body: some SwiftUI.View {
         let sections = seen.screen?.sections ?? []
         let hero = sections.first(where: { $0.kind == .hero })?.tiles?.first
         let rows = sections.filter { $0.kind != .hero && !($0.tiles ?? []).isEmpty }
+        let isMine = seen.route?.screen == .mine || seen.route?.screen == .myList
 
         if seen.screen == nil {
             VStack(spacing: 14) {
-                ProgressView().tint(.white)
-                Text(macFallbackWord(seen, "common.loading", "Loading…"))
-                    .brand(14, 500)
-                    .foregroundStyle(Muted)
+                if timedOut {
+                    Text(macFallbackWord(seen, "error.no_server", "Unable to load content."))
+                        .brand(16, 600)
+                        .foregroundStyle(Muted)
+                    Button {
+                        timedOut = false
+                        shell.retry()
+                    } label: {
+                        Text(macFallbackWord(seen, "error.try_again", "Try again"))
+                            .brand(14, 700)
+                            .foregroundStyle(Back)
+                            .padding(.horizontal, 20)
+                            .frame(height: 38)
+                            .background(Color.white, in: RoundedRectangle(cornerRadius: Corner.button))
+                    }
+                    .buttonStyle(.plain)
+                    .saysItsWords()
+                } else {
+                    ProgressView().tint(.white)
+                    Text(macFallbackWord(seen, "say.loading", "Loading…"))
+                        .brand(14, 500)
+                        .foregroundStyle(Muted)
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .task {
+                try? await Task.sleep(nanoseconds: 8_000_000_000)
+                if seen.screen == nil { timedOut = true }
+            }
         } else if hero == nil && rows.isEmpty {
             VStack(spacing: 14) {
-                Text(macFallbackWord(seen, "browse.empty", "Nothing to show here yet."))
+                Icon(isMine ? "icon_plus" : "icon_home", 40, tint: Muted.opacity(0.6))
+                Text(macFallbackWord(seen, isMine ? "mine.empty" : "error.page_refused", isMine ? "Nothing saved yet." : "Nothing to show here yet."))
                     .brand(16, 600)
                     .foregroundStyle(Muted)
                 Button { shell.retry() } label: {
-                    Text(macFallbackWord(seen, "common.retry", "Retry"))
+                    Text(macFallbackWord(seen, "error.try_again", "Try again"))
                         .brand(14, 700)
                         .foregroundStyle(Back)
                         .padding(.horizontal, 20)
@@ -174,11 +208,12 @@ struct MacBrowseView: SwiftUI.View {
                         .background(Color.white, in: RoundedRectangle(cornerRadius: Corner.button))
                 }
                 .buttonStyle(.plain)
+                .saysItsWords()
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollView {
-                VStack(alignment: .leading, spacing: 28) {
+                VStack(alignment: .leading, spacing: 26) {
                     if let hero {
                         heroCard(hero)
                     }
@@ -186,8 +221,8 @@ struct MacBrowseView: SwiftUI.View {
                         rowView(section)
                     }
                 }
-                .padding(.horizontal, 28)
-                .padding(.vertical, 24)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 22)
             }
         }
     }
@@ -201,21 +236,22 @@ struct MacBrowseView: SwiftUI.View {
                     endPoint: .bottomLeading
                 )
                 if let url = wide(tile.images) {
-                    Art(shell.pictures, url, box: CGSize(width: 1120, height: 380))
+                    Art(shell.pictures, url, box: CGSize(width: 1140, height: 360))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 LinearGradient(
-                    colors: [Color.black.opacity(0.84), Color.black.opacity(0.32), Color.clear],
+                    colors: [Color.black.opacity(0.86), Color.black.opacity(0.36), Color.clear],
                     startPoint: .leading,
                     endPoint: .trailing
                 )
             }
             .frame(maxWidth: .infinity)
-            .frame(height: 320)
+            .frame(height: 310)
             .clipped()
 
             VStack(alignment: .leading, spacing: 12) {
                 Text(tile.name)
-                    .brand(34, 800)
+                    .brand(32, 800)
                     .foregroundStyle(.white)
                     .lineLimit(2)
 
@@ -229,6 +265,7 @@ struct MacBrowseView: SwiftUI.View {
                             Text(macFallbackWord(seen, "common.play", "Play"))
                                 .brand(14, 700)
                                 .foregroundStyle(Back)
+                                .lineLimit(1)
                         }
                         .padding(.horizontal, 20)
                         .frame(height: 40)
@@ -240,9 +277,10 @@ struct MacBrowseView: SwiftUI.View {
                     Button {
                         shell.go(Address.title + macTitlePath(tile.title))
                     } label: {
-                        Text(macFallbackWord(seen, "title.more_info", "More Info"))
+                        Text(macFallbackWord(seen, "common.more_info", "More Info"))
                             .brand(14, 700)
                             .foregroundStyle(.white)
+                            .lineLimit(1)
                             .padding(.horizontal, 18)
                             .frame(height: 40)
                             .background(Raised.opacity(0.92), in: RoundedRectangle(cornerRadius: Corner.button))
@@ -251,8 +289,8 @@ struct MacBrowseView: SwiftUI.View {
                     .saysItsWords()
                 }
             }
-            .padding(28)
-            .frame(maxWidth: 520, alignment: .leading)
+            .padding(26)
+            .frame(maxWidth: 540, alignment: .leading)
         }
         .clipShape(RoundedRectangle(cornerRadius: Corner.panel))
         .overlay(RoundedRectangle(cornerRadius: Corner.panel).stroke(Color.white.opacity(0.08), lineWidth: 1))
@@ -260,11 +298,13 @@ struct MacBrowseView: SwiftUI.View {
 
     private func rowView(_ section: Contract.Section) -> some SwiftUI.View {
         let tiles = section.tiles ?? []
-        return VStack(alignment: .leading, spacing: 12) {
+        return VStack(alignment: .leading, spacing: 10) {
             if let title = section.title, !title.isEmpty {
                 Text(title)
                     .brand(18, 700)
                     .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
                     .accessibilityAddTraits(.isHeader)
             }
 
@@ -291,6 +331,7 @@ struct MacBrowseView: SwiftUI.View {
                         .fill(Plate)
                     if let url = wide(tile.images) ?? tall(tile.images) {
                         Art(shell.pictures, url, box: box)
+                            .frame(width: box.width, height: box.height)
                     } else {
                         Text(String(tile.name.prefix(2)).uppercased())
                             .brand(24, 800)
@@ -319,6 +360,7 @@ struct MacBrowseView: SwiftUI.View {
                     .brand(13, 600)
                     .foregroundStyle(.white)
                     .lineLimit(1)
+                    .truncationMode(.tail)
                     .frame(width: box.width, alignment: .leading)
             }
         }

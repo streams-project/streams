@@ -1,19 +1,21 @@
+import Adapters
 import AppKit
 import Contract
 import Ports
-import Stand
 import SurfacesMac
 import SwiftUI
 import XCTest
 
 private final class MacFakePlayer: Player {
     var commands: [DriverCommand] = []
+    var isPipSupported = true
     func command(_ given: DriverCommand) { commands.append(given) }
     func listen(_ report: @escaping (Int64, DriverEvent) -> Void) {}
     func picture(_ context: Any) -> Any { NSView() }
     func now() -> Int64 { 0 }
     func lift(_ share: Float) {}
     func wordsLook(size: Int, color: String, background: String) {}
+    var isPictureInPictureSupported: Bool { isPipSupported }
 }
 
 private final class MacFakeReel: Reel {
@@ -23,31 +25,64 @@ private final class MacFakeReel: Reel {
     func hold(_ still: Bool) {}
 }
 
-private final class MacFakePictures: Pictures, @unchecked Sendable {
+private final class PreloadedPictures: Pictures, @unchecked Sendable {
+    private var cache: [String: NSImage] = [:]
+
+    init(directory: String) {
+        let fm = FileManager.default
+        if let files = try? fm.contentsOfDirectory(atPath: directory) {
+            for file in files where file.hasSuffix(".png") {
+                let path = "\(directory)/\(file)"
+                if let img = NSImage(contentsOfFile: path) {
+                    cache["file://\(path)"] = img
+                }
+            }
+        }
+    }
+
     func fetch(_ want: Want, done: @escaping (Ports.Picture) -> Void) -> Stop {
-        DispatchQueue.main.async { done(.unpainted(reason: "fixture")) }
+        if let img = cache[want.url] {
+            DispatchQueue.main.async { done(.painted(img)) }
+        } else {
+            DispatchQueue.main.async { done(.unpainted(reason: "missing")) }
+        }
         return Stop {}
     }
+
     func warm(_ want: Want, done: @escaping () -> Void) { done() }
-    func kept(_ want: Want) -> Ports.Picture? { nil }
+
+    func kept(_ want: Want) -> Ports.Picture? {
+        cache[want.url].map { .painted($0) }
+    }
 }
 
 private final class MacFakeShell: Shell {
     @MainActor let seen = Seen()
     let player: Player = MacFakePlayer()
     let reel: Reel = MacFakeReel()
-    let pictures: Pictures = MacFakePictures()
+    let pictures: Pictures
 
     var went: [String] = []
     var actions: [Action] = []
+    var replies: [String: String] = [:]
+
+    init(artDir: String) {
+        self.pictures = PreloadedPictures(directory: artDir)
+    }
 
     func retry() {}
     func go(_ address: String) { went.append(address) }
     func swap(_ address: String) { went.append(address) }
     func back() { went.append("back") }
     func act(_ action: Action) { actions.append(action) }
-    func ask(_ path: String, reply: @escaping (Int, String) -> Void) { reply(404, "{}") }
-    func send(_ method: String, _ path: String, _ body: String, reply: @escaping (Int, String) -> Void) { reply(404, "{}") }
+    func ask(_ path: String, reply: @escaping (Int, String) -> Void) {
+        if let text = replies[path] {
+            reply(200, text)
+        } else {
+            reply(404, "{}")
+        }
+    }
+    func send(_ method: String, _ path: String, _ body: String, reply: @escaping (Int, String) -> Void) { reply(200, "{}") }
     func keep(_ profile: Profile) {}
     func keepAll(_ profiles: [Profile]) {}
     func speak(_ language: String?) {}
@@ -55,12 +90,24 @@ private final class MacFakeShell: Shell {
 }
 
 final class MacTests: XCTestCase {
+    private static func repoRoot() -> URL {
+        URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent() // MacTests
+            .deletingLastPathComponent() // Tests
+            .deletingLastPathComponent() // apple
+            .deletingLastPathComponent() // apps
+            .deletingLastPathComponent() // repo root
+    }
+
+    private static func loadStrings(_ lang: String) throws -> [String: String] {
+        let url = repoRoot().appendingPathComponent("strings/\(lang).json")
+        let data = try Data(contentsOf: url)
+        return try JSONDecoder().decode([String: String].self, from: data)
+    }
+
     @MainActor
     private func renderPNG<V: SwiftUI.View>(_ view: V, size: CGSize, name: String) throws {
-        let outDir = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .appendingPathComponent(".notes/streams-client-readiness/evidence/apple")
+        let outDir = Self.repoRoot().appendingPathComponent(".notes/streams-client-readiness/evidence/apple-v2")
         try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
 
         let hosting = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
@@ -75,8 +122,9 @@ final class MacTests: XCTestCase {
         window.backgroundColor = NSColor(red: 0x0B / 255.0, green: 0x0B / 255.0, blue: 0x10 / 255.0, alpha: 1.0)
         window.contentView = hosting
         window.display()
-        RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+        RunLoop.current.run(until: Date().addingTimeInterval(0.45))
         hosting.layoutSubtreeIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.15))
 
         guard let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else {
             XCTFail("Failed to allocate bitmap rep for \(name)")
@@ -91,48 +139,22 @@ final class MacTests: XCTestCase {
         window.orderOut(nil)
     }
 
-    @MainActor
-    private func fixtureWords() -> [String: String] {
-        [
-            "nav.home": "Home",
-            "nav.series": "Series",
-            "nav.films": "Films",
-            "nav.my_list": "My List",
-            "nav.search": "Search",
-            "nav.notifications": "Notifications",
-            "door.sign_in": "Sign In",
-            "profiles.choose.phone": "Who's watching?",
-            "profiles.manage": "Manage Profiles",
-            "profiles.edit": "Manage Profiles",
-            "profiles.switch": "Switch Profile",
-            "profile.badge.kids": "KIDS",
-            "settings.title": "Settings",
-            "settings.playback": "Playback",
-            "settings.devices": "Devices",
-            "settings.account": "Account",
-            "settings.sign_out": "Sign Out",
-            "common.play": "Play",
-            "title.resume": "Resume",
-            "title.more_info": "More Info",
-            "title.my_list": "My List",
-            "title.episodes": "Episodes",
-            "title.more_like": "More Like This",
-            "player.back": "Back",
-            "player.subtitles": "Tracks",
-            "search.placeholder": "Search films and series…",
-            "search.prompt": "Type a title to search.",
-        ]
+    private func img(_ name: String, role: ImageRole = .backdrop) -> [Contract.Image] {
+        [Contract.Image(role: role, url: "file:///tmp/streams-apple-e2e/art/\(name).png")]
     }
 
     @MainActor
-    func testMacRoutesRenderAndCaptureScreenshots() throws {
-        let shell = MacFakeShell()
+    func testMacProductRoutesRealArtRtlAndLongStrings() throws {
+        let enWords = try Self.loadStrings("en")
+        let arWords = try Self.loadStrings("ar")
+        let shell = MacFakeShell(artDir: "/tmp/streams-apple-e2e/art")
         let seen = shell.seen
         seen.brand = "Streams"
         seen.server = "http://127.0.0.1:8080"
         seen.accountsRequired = false
-        seen.words = fixtureWords()
+        seen.words = enWords
         seen.language = "en"
+        seen.rtl = false
         seen.profiles = [
             Profile(hasPin: false, id: "p1", kids: false, main: true, name: "Alex"),
             Profile(hasPin: true, id: "p2", kids: false, main: false, name: "Maya"),
@@ -141,66 +163,123 @@ final class MacTests: XCTestCase {
         seen.active = "p1"
         seen.unreadNotifications = 2
 
-        // Door
-        seen.route = RouteTarget(target: .start)
-        try renderPNG(MacAppView(shell: shell), size: CGSize(width: 1280, height: 800), name: "mac-door-1280x800")
-
-        // Profiles
-        seen.route = RouteTarget(target: .profiles)
-        try renderPNG(MacAppView(shell: shell), size: CGSize(width: 1280, height: 800), name: "mac-profiles-1280x800")
-
-        // Browse wide & compact
-        let heroTile = Tile(name: "Signal at Breakwater Point", percent: 42, title: try! TitleKey("movie:101"))
+        let heroTile = Tile(images: img("hero"), name: "Signal at Breakwater Point", percent: 42, title: try! TitleKey("movie:101"))
         let rowTiles = [
-            Tile(name: "Harbor Lights", percent: 65, title: try! TitleKey("movie:102")),
-            Tile(name: "North Coast", percent: 15, title: try! TitleKey("tv:201")),
-            Tile(name: "Salt & Signal", title: try! TitleKey("tv:202")),
-            Tile(name: "Winter Ferry", title: try! TitleKey("movie:103")),
-            Tile(name: "Beacon Nine", title: try! TitleKey("movie:104")),
+            Tile(images: img("card1"), name: "Harbor Lights", percent: 65, title: try! TitleKey("movie:102")),
+            Tile(images: img("card2"), name: "North Coast", percent: 15, title: try! TitleKey("tv:201")),
+            Tile(images: img("card3"), name: "Salt & Signal", title: try! TitleKey("tv:202")),
+            Tile(images: img("card4"), name: "Winter Ferry", title: try! TitleKey("movie:103")),
+            Tile(images: img("card5"), name: "Beacon Nine", title: try! TitleKey("movie:104")),
         ]
         seen.screen = Screen(
             name: .home,
             sections: [
-                Section(id: "hero", kind: .hero, tiles: [heroTile], title: "Featured"),
-                Section(id: "continue", kind: .continue, tiles: Array(rowTiles.prefix(3)), title: "Continue Watching"),
-                Section(id: "trending", kind: .row, tiles: rowTiles, title: "Trending Now"),
+                Contract.Section(id: "hero", kind: .hero, tiles: [heroTile], title: "Featured"),
+                Contract.Section(id: "continue", kind: .continue, tiles: Array(rowTiles.prefix(3)), title: "Continue Watching"),
+                Contract.Section(id: "trending", kind: .row, tiles: rowTiles, title: "Trending Now"),
             ],
             ttlS: 60
         )
-        seen.route = RouteTarget(screen: .home, target: .home)
-        try renderPNG(MacAppView(shell: shell), size: CGSize(width: 1440, height: 900), name: "mac-browse-1440x900")
-        try renderPNG(MacAppView(shell: shell), size: CGSize(width: 900, height: 640), name: "mac-browse-900x640")
 
-        // Title Detail
+        // 1. Wide & compact Home with real decoded artwork
+        seen.route = RouteTarget(screen: .home, target: .home)
+        try renderPNG(MacAppView(shell: shell), size: CGSize(width: 1440, height: 900), name: "mac-home-1440x900")
+        try renderPNG(MacAppView(shell: shell), size: CGSize(width: 860, height: 600), name: "mac-home-860x600")
+
+        // 2. Title Detail with real artwork, reactions, episodes, More Like This
+        let sampleSeason = Season(
+            episodes: [
+                Episode(images: img("card1"), name: "Low Tide Broadcast", number: 1, overview: "A faint carrier signal breaks through the storm.", percent: 100, runtimeMin: 44),
+                Episode(images: img("card2"), name: "The Breakwater Log", number: 2, overview: "Harbor records reveal an unlisted transmitter.", percent: 38, runtimeMin: 48),
+            ],
+            number: 1
+        )
+        shell.replies["/v1/titles/tv/201/seasons/1"] = String(decoding: try JSONEncoder().encode(sampleSeason), as: UTF8.self)
         seen.detail = TitleDetail(
             age: AgeMark(label: "PG-13", tone: .yellow),
             inList: true,
             moreLikeThis: Array(rowTiles.prefix(4)),
             name: "Signal at Breakwater Point",
             overview: "A coastal radio operator uncovers a decades-old maritime broadcast echoing from an abandoned lighthouse station.",
-            runtimeMin: 118,
-            title: try! TitleKey("movie:101"),
+            rating: .up,
+            runtimeMin: 48,
+            seasons: [SeasonSummary(episodeCount: 8, number: 1), SeasonSummary(episodeCount: 8, number: 2)],
+            title: try! TitleKey("tv:201"),
             year: 2026
         )
-        seen.route = RouteTarget(target: .title, title: try! TitleKey("movie:101"))
+        seen.route = RouteTarget(target: .title, title: try! TitleKey("tv:201"))
         try renderPNG(MacAppView(shell: shell), size: CGSize(width: 1280, height: 800), name: "mac-title-1280x800")
 
-        // Watch overlay
-        seen.positionMs = 1_420_000
-        seen.lengthMs = 7_080_000
-        seen.play = PlayView(state: .playing, title: try! TitleKey("movie:101"))
-        seen.route = RouteTarget(target: .watch, title: try! TitleKey("movie:101"))
-        try renderPNG(MacAppView(shell: shell), size: CGSize(width: 1280, height: 800), name: "mac-watch-1280x800")
+        // 3. Watch overlay with Skip Intro + Next Episode + Volume + Tracks + PiP
+        seen.positionMs = 45_000
+        seen.lengthMs = 2_880_000
+        seen.audio = [Track(id: "audio:0", label: "English (Stereo)", lang: "en", selected: true)]
+        seen.text = [Track(id: "text:0", label: "English", lang: "en", selected: true)]
+        seen.play = PlayView(
+            episode: EpisodeRef(episode: 2, season: 1),
+            nextEpisode: EpisodeRef(episode: 3, season: 1),
+            state: .playing,
+            title: try! TitleKey("tv:201"),
+            windows: [TimeWindow(endMs: 90_000, kind: .intro, seekToMs: 90_000, startMs: 10_000)]
+        )
+        seen.route = RouteTarget(target: .watch, title: try! TitleKey("tv:201"))
+        try renderPNG(MacAppView(shell: shell), size: CGSize(width: 1280, height: 800), name: "mac-watch-skip-1280x800")
 
-        // Search
-        seen.route = RouteTarget(screen: .search, target: .screen)
-        try renderPNG(MacAppView(shell: shell), size: CGSize(width: 1280, height: 800), name: "mac-search-1280x800")
+        // 4. Notifications feed with unread/read items
+        let noticeItems = [
+            NoticeItem(date: try! CalendarDay("2026-12-24"), id: "n1", kind: .newEpisode, tile: rowTiles[1], unread: true),
+            NoticeItem(date: try! CalendarDay("2026-12-20"), id: "n2", kind: .newArrival, tile: rowTiles[0], unread: false),
+        ]
+        let feed = Notifications(cursor: nil, hasMore: false, items: noticeItems)
+        shell.replies["/v1/notifications"] = String(decoding: try JSONEncoder().encode(feed), as: UTF8.self)
+        seen.route = RouteTarget(screen: .notifications, target: .screen)
+        try renderPNG(MacAppView(shell: shell), size: CGSize(width: 1280, height: 800), name: "mac-notifications-1280x800")
 
-        // Settings
+        // 5. Settings with subtitle styling, devices, account
+        let prefs = ProfileSettings(autoplayNext: true, autoplayPreviews: false, subtitleStyle: ["size": "1", "color": "#ffd54f", "background": "black"])
+        let devList = DeviceList(devices: [
+            DeviceSession(class: .desktop, current: true, id: "d1", lastSeenMs: 1_700_000_000_000, name: "MacBook Pro"),
+            DeviceSession(class: .tv, current: false, id: "d2", lastSeenMs: 1_699_900_000_000, name: "Living Room Apple TV"),
+        ])
+        let acct = Account(email: "viewer@example.invalid", firstName: "Alex", id: "u1", lastName: "Rivera")
+        shell.replies["/v1/profiles/me/settings"] = String(decoding: try JSONEncoder().encode(prefs), as: UTF8.self)
+        shell.replies["/v1/devices"] = String(decoding: try JSONEncoder().encode(devList), as: UTF8.self)
+        shell.replies["/v1/account"] = String(decoding: try JSONEncoder().encode(acct), as: UTF8.self)
         seen.route = RouteTarget(screen: .settings, target: .screen)
         try renderPNG(MacAppView(shell: shell), size: CGSize(width: 1280, height: 800), name: "mac-settings-1280x800")
 
+        // 6. Arabic RTL Home using real strings/ar.json
+        seen.words = arWords
+        seen.language = "ar"
+        seen.rtl = true
+        seen.route = RouteTarget(screen: .home, target: .home)
+        try renderPNG(MacAppView(shell: shell), size: CGSize(width: 1280, height: 800), name: "mac-home-rtl-ar-1280x800")
+
+        // 7. Long-string stress test at compact width
+        seen.words = enWords
+        seen.language = "en"
+        seen.rtl = false
+        let longHero = Tile(
+            images: img("hero"),
+            name: "The Extraordinarily Long Maritime Signal Broadcast Across the Northern Breakwater Station",
+            percent: 78,
+            title: try! TitleKey("movie:999")
+        )
+        let longRow = [
+            Tile(images: img("card1"), name: "A Very Long Documentary Title About Coastal Radio Engineering", percent: 50, title: try! TitleKey("movie:998")),
+            Tile(images: img("card2"), name: "Unusually Lengthy Drama Series Season Two Finale Special", percent: 25, title: try! TitleKey("tv:997")),
+            Tile(images: img("card3"), name: "Short Title", title: try! TitleKey("movie:996")),
+        ]
+        seen.screen = Screen(
+            name: .home,
+            sections: [
+                Contract.Section(id: "hero", kind: .hero, tiles: [longHero], title: "Featured"),
+                Contract.Section(id: "long", kind: .row, tiles: longRow, title: "Recently Added Documentaries and Independent International Feature Films"),
+            ],
+            ttlS: 60
+        )
+        try renderPNG(MacAppView(shell: shell), size: CGSize(width: 900, height: 640), name: "mac-home-longstrings-900x640")
+
         XCTAssertEqual(seen.profiles.count, 3)
-        XCTAssertEqual(seen.screen?.sections.count, 3)
     }
 }

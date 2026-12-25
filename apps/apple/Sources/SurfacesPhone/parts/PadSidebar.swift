@@ -50,7 +50,7 @@ struct PadSidebar: View {
 
             sidebarLink(
                 icon: "icon_bell",
-                label: seen.say("nav.notifications"),
+                label: seen.say("notifications.title"),
                 here: here == "notifications",
                 badge: seen.unreadNotifications
             ) {
@@ -73,7 +73,7 @@ struct PadSidebar: View {
             }
             sidebarLink(
                 icon: "icon_question",
-                label: seen.say("door.help"),
+                label: seen.say("help.title"),
                 here: here == "help"
             ) {
                 shell.go(Address.help)

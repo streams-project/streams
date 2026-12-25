@@ -152,14 +152,36 @@ public struct Watch: SwiftUI.View {
                 ProgressView().tint(.white)
             } else if seen.play?.state == .failed {
                 VStack(spacing: 16) {
-                    Text(words["error.offline"] ?? "")
+                    Text(words["error.no_source"] ?? "")
                         .brand(18, 600)
                         .foregroundStyle(Ink)
                     Button { shell.retry() } label: {
-                        WordButton(word: words["common.retry"] ?? "", icon: "icon_restart", dark: true)
+                        WordButton(word: words["error.try_again"] ?? "", icon: "icon_restart", dark: true)
                     }
                     .buttonStyle(.plain)
                     .reachable(corner: Round.field)
+                }
+                .padding(24)
+                .plate(Round.panel)
+                .forward(Depth.panel)
+            } else if seen.play?.stillAsking == true {
+                VStack(spacing: 16) {
+                    Text(words["player.still"] ?? "")
+                        .brand(20, 700)
+                        .foregroundStyle(Ink)
+                    HStack(spacing: 14) {
+                        Button { shell.back() } label: {
+                            WordButton(word: words["player.still.no"] ?? "", icon: "icon_back", dark: false)
+                        }
+                        .buttonStyle(.plain)
+                        .reachable(corner: Round.field)
+
+                        Button { shell.act(.unpause(ActionUnpause())) } label: {
+                            WordButton(word: words["player.still.yes"] ?? "", icon: "icon_play", dark: true)
+                        }
+                        .buttonStyle(.plain)
+                        .reachable(corner: Round.field)
+                    }
                 }
                 .padding(24)
                 .plate(Round.panel)
@@ -168,6 +190,19 @@ public struct Watch: SwiftUI.View {
 
             VStack {
                 Spacer(minLength: 0)
+                if let skip = activeSkipWindow, let toMs = skip.seekToMs {
+                    HStack {
+                        Spacer()
+                        Button {
+                            shell.act(.seek(ActionSeek(toMs: toMs)))
+                        } label: {
+                            WordButton(word: words[skip.kind == .recap ? "player.skip_recap" : "player.skip_intro"] ?? "", icon: "icon_next", dark: true)
+                        }
+                        .buttonStyle(.plain)
+                        .reachable(corner: Round.field)
+                    }
+                    .padding(.horizontal, 24)
+                }
                 if showTracks {
                     tracksPanel(words)
                         .padding(20)
@@ -181,6 +216,13 @@ public struct Watch: SwiftUI.View {
                     .forward(Depth.controls)
                     .padding(24)
             }
+        }
+    }
+
+    private var activeSkipWindow: TimeWindow? {
+        let pos = Int(seen.positionMs)
+        return seen.play?.windows?.first { w in
+            (w.kind == .intro || w.kind == .recap) && w.seekToMs != nil && pos >= w.startMs && pos < w.endMs
         }
     }
 
@@ -270,7 +312,7 @@ public struct Watch: SwiftUI.View {
                 Button {
                     shell.act(.selectText(ActionSelectText(track: nil)))
                 } label: {
-                    WordButton(word: words["player.subtitles.off"] ?? "", icon: "icon_subtitles", dark: false)
+                    WordButton(word: words["player.subtitles_off"] ?? "", icon: "icon_subtitles", dark: false)
                 }
                 .buttonStyle(.plain)
                 .reachable(corner: Round.field)

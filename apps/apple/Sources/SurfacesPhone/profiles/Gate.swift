@@ -761,7 +761,7 @@ public struct PinSheet: View {
                     .foregroundColor(.clear)
                     .frame(width: 1, height: 1)
                     .opacity(0.01)
-                    .onChange(of: pin) { newValue in
+                    .onChange(of: pin) { _, newValue in
                         let filtered = newValue.filter { $0.isNumber }
                         if filtered.count > 4 {
                             pin = String(filtered.prefix(4))
