@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -50,19 +51,27 @@ class Media3Player(context: Context) : Player {
     private val http = DefaultHttpDataSource.Factory()
     private val engine = ExoPlayer.Builder(context)
         .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(http))
+        .setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                .build(),
+            /* handleAudioFocus = */ true,
+        )
+        .setHandleAudioBecomingNoisy(true)
         .build()
     private var report: (Long, DriverEvent) -> Unit = { _, _ -> }
     private var generation = 0L
     private var firstFrame = false
+    private var released = false
     private var view: PlayerView? = null
     private var look = Look(1, "#ffffff", "none")
 
     private val tick = object : Runnable {
         override fun run() {
-            if (engine.isPlaying) {
-                val length = engine.duration.takeIf { it > 0 }
-                report(generation, DriverEventPosition(timeMs = engine.currentPosition, durationMs = length))
-            }
+            if (released || !engine.isPlaying) return
+            val length = engine.duration.takeIf { it > 0 }
+            report(generation, DriverEventPosition(timeMs = engine.currentPosition, durationMs = length))
             main.postDelayed(this, 1000)
         }
     }
@@ -73,6 +82,12 @@ class Media3Player(context: Context) : Player {
                 if (firstFrame) return
                 firstFrame = true
                 report(generation, DriverEventFirstFrame)
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                view?.keepScreenOn = isPlaying
+                main.removeCallbacks(tick)
+                if (isPlaying && !released) main.postDelayed(tick, 1000)
             }
 
             override fun onTracksChanged(tracks: Tracks) {
@@ -103,7 +118,6 @@ class Media3Player(context: Context) : Player {
                 report(generation, DriverEventError(`class` = kind))
             }
         })
-        main.post(tick)
     }
 
     override fun listen(report: (Long, DriverEvent) -> Unit) {
@@ -114,6 +128,7 @@ class Media3Player(context: Context) : Player {
         PlayerView(context as Context).apply {
             player = engine
             useController = false
+            keepScreenOn = engine.isPlaying
             view = this
             dress(this)
         }
@@ -150,6 +165,7 @@ class Media3Player(context: Context) : Player {
 
     override fun command(given: DriverCommand) {
         main.post {
+            if (released) return@post
             when (given) {
                 is DriverCommandOpen -> open(given)
                 DriverCommandPlay -> engine.play()
@@ -159,9 +175,25 @@ class Media3Player(context: Context) : Player {
                 is DriverCommandRate -> engine.setPlaybackSpeed(given.percent / 100f)
                 is DriverCommandSelectAudio -> choose(C.TRACK_TYPE_AUDIO, given.track)
                 is DriverCommandSelectText -> choose(C.TRACK_TYPE_TEXT, given.track)
-                DriverCommandClose -> engine.stop()
+                DriverCommandClose -> {
+                    main.removeCallbacks(tick)
+                    view?.keepScreenOn = false
+                    engine.stop()
+                }
                 else -> Unit
             }
+        }
+    }
+
+    override fun release() {
+        main.post {
+            if (released) return@post
+            released = true
+            main.removeCallbacks(tick)
+            view?.keepScreenOn = false
+            view?.player = null
+            view = null
+            engine.release()
         }
     }
 

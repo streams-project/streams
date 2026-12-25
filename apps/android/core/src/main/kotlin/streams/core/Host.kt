@@ -7,6 +7,7 @@ import contract.ABI_VERSION
 import contract.Action
 import contract.ActionPause
 import contract.ActionRequest
+import contract.Address
 import contract.BodyTarget
 import contract.CoreConfig
 import contract.CoreConfigTag
@@ -48,6 +49,7 @@ import contract.Screen
 import contract.SecretOp
 import contract.StoreOp
 import contract.Strings
+import contract.Target
 import contract.TextDirection
 import contract.TitleDetail
 import contract.WIRE_VERSION
@@ -55,6 +57,7 @@ import contract.WireDate
 import contract.contractJson
 import java.security.SecureRandom
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -97,8 +100,10 @@ class Host(
         const val WAKE_CAP_MS = 60_000L
         const val TOUCH_EVERY_MS = 10_000L
         const val LOCAL_PLAYBACK_CHECK_MS = 30_000L
+        val TITLE_KEY_PATTERN = Regex("^(movie|tv):[A-Za-z0-9_-]{1,64}$")
     }
 
+    private val closed = AtomicBoolean(false)
     private val thread = HandlerThread("core").apply { start() }
     private val loop = Handler(thread.looper)
     private val localIo = Executors.newSingleThreadExecutor { task -> Thread(task, "offline-playback-check") }
@@ -115,6 +120,7 @@ class Host(
     private val waiting = HashMap<String, (Int, String) -> Unit>()
     private val trail = ArrayDeque<String>()
     private var here = "/"
+    private var pendingTitleAddress: String? = null
     private var savedPlayback: SavedDownload? = null
     private var localPlaybackError: (() -> Unit)? = null
     private val wake = Runnable { send(emptyList()) }
@@ -196,6 +202,49 @@ class Host(
     private fun seed(): String {
         val bytes = ByteArray(16).also { SecureRandom().nextBytes(it) }
         return bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    /** Validates and opens a title key from a reminder notification deep link once browsable. */
+    fun openTitleKey(rawKey: String?) {
+        val key = rawKey?.trim().orEmpty()
+        if (!TITLE_KEY_PATTERN.matches(key)) return
+        val address = Address.TITLE + key.replace(':', '-')
+        loop.post {
+            if (closed.get()) return@post
+            val target = state.value.route?.target
+            if (target in setOf(Target.HOME, Target.KIDS_HOME, Target.SCREEN, Target.TITLE, Target.WATCH)) {
+                pendingTitleAddress = null
+                if (here != address) {
+                    trail.addLast(here)
+                    here = address
+                    deliver(listOf(EventAddress(address = address)))
+                }
+            } else {
+                pendingTitleAddress = address
+            }
+        }
+    }
+
+    /** Stops timers, releases adapters and closes the native core handle cleanly on Activity teardown. */
+    fun close() {
+        if (!closed.compareAndSet(false, true)) return
+        localPlaybackGeneration.incrementAndGet()
+        loop.removeCallbacks(wake)
+        loop.removeCallbacks(localPlaybackCheck)
+        network.close()
+        reel.releaseAll()
+        player.release()
+        localIo.shutdownNow()
+        loop.post {
+            queue.clear()
+            waiting.values.forEach { it(0, "") }
+            waiting.clear()
+            if (handle != 0L) {
+                NativeCore.close(handle)
+                handle = 0L
+            }
+            thread.quitSafely()
+        }
     }
 
     override fun go(address: String) {
@@ -369,6 +418,7 @@ class Host(
     }
 
     private fun send(events: List<Event>) {
+        if (closed.get()) return
         loop.post {
             deliver(events)
         }
@@ -376,7 +426,7 @@ class Host(
 
     /** Runs events on the core loop when the caller already owns it. */
     private fun deliver(events: List<Event>) {
-        if (handle == 0L) return
+        if (closed.get() || handle == 0L) return
         queue.addAll(events)
         var rounds = 0
         do {
@@ -458,6 +508,18 @@ class Host(
             matchLanguage()
             if (state.value.active != null && state.value.active != prevActive) {
                 refreshNotifications()
+            }
+            val routeTarget = state.value.route?.target
+            if (routeTarget == Target.START || routeTarget == Target.SIGN_IN) {
+                pendingTitleAddress = null
+            } else {
+                val queued = pendingTitleAddress
+                if (queued != null && routeTarget in setOf(Target.HOME, Target.KIDS_HOME, Target.SCREEN)) {
+                    pendingTitleAddress = null
+                    trail.addLast(here)
+                    here = queued
+                    queue.addLast(EventAddress(address = queued))
+                }
             }
         }
         loop.removeCallbacks(wake)

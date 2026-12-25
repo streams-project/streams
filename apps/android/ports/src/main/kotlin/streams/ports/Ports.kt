@@ -37,6 +37,9 @@ interface Network {
 
     /** Says when the device gains or loses its connection. */
     fun watch(changed: (online: Boolean) -> Unit)
+
+    /** Unregisters network observers and releases worker threads. */
+    fun close() = Unit
 }
 
 /** What the core keeps between runs. */
@@ -75,6 +78,9 @@ interface Player {
 
     /** The look a profile keeps for subtitles: size 0, 1 or 2, and colours as #rrggbb or none. */
     fun wordsLook(size: Int, color: String, background: String)
+
+    /** Stops timers, detaches surfaces and releases the playback engine. */
+    fun release() = Unit
 }
 
 /** Brand films on the way in. The title player belongs to the core, so these stay apart from it. */
@@ -90,6 +96,9 @@ interface Reel {
     fun release(picture: Any)
     /** Holds every film still while the app is off screen, and lets them go on after. */
     fun hold(still: Boolean)
+
+    /** Releases every active reel decoder. */
+    fun releaseAll() = Unit
 }
 
 /** One picture wanted. `done` gets a [Painted] or an [Unpainted]. */

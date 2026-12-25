@@ -12,6 +12,8 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
 import android.widget.Button
 import android.widget.FrameLayout
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -24,9 +26,14 @@ import java.io.File
 /** A separate local player with no network data source or online playback events. */
 class LocalMediaPlayback private constructor(
     private val engine: ExoPlayer,
+    private val picture: PlayerView,
     val view: View,
 ) {
-    fun release() = engine.release()
+    fun release() {
+        picture.keepScreenOn = false
+        picture.player = null
+        engine.release()
+    }
 
     companion object {
         fun open(
@@ -44,17 +51,30 @@ class LocalMediaPlayback private constructor(
                 ?: return null
             if (file.parentFile != root || !file.isFile || !file.name.matches(Regex("[0-9a-f]{64}\\.media"))) return null
 
-            val engine = ExoPlayer.Builder(context).build()
-            engine.addListener(object : Player.Listener {
-                override fun onPlayerError(error: PlaybackException) = onError()
-            })
+            val engine = ExoPlayer.Builder(context)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(C.USAGE_MEDIA)
+                        .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                        .build(),
+                    /* handleAudioFocus = */ true,
+                )
+                .setHandleAudioBecomingNoisy(true)
+                .build()
             val density = context.resources.displayMetrics.density
             fun dp(value: Int) = (value * density).toInt()
             val picture = PlayerView(context).apply {
                 player = engine
-                keepScreenOn = true
+                keepScreenOn = false
                 setBackgroundColor(Color.BLACK)
             }
+            engine.addListener(object : Player.Listener {
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    picture.keepScreenOn = isPlaying
+                }
+
+                override fun onPlayerError(error: PlaybackException) = onError()
+            })
             val view = FrameLayout(context).apply {
                 setBackgroundColor(Color.BLACK)
                 addView(picture, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
@@ -103,7 +123,7 @@ class LocalMediaPlayback private constructor(
             engine.setMediaSource(source)
             engine.prepare()
             engine.play()
-            return LocalMediaPlayback(engine, view)
+            return LocalMediaPlayback(engine, picture, view)
         }
     }
 }

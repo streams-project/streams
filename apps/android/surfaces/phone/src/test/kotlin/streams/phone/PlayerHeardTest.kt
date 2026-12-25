@@ -373,4 +373,19 @@ class PlayerHeardTest {
             silentControls(compose.onRoot().fetchSemanticsNode()),
         )
     }
+
+    @Test
+    fun `failed playback exposes actionable retry and back controls`() {
+        val seen = playing(PlayState.FAILED, title = TitleKey("movie:12"))
+        val shell = Showing(seen)
+        heardOn(seen, shell = shell, holdClock = false)
+
+        compose.onNodeWithText(words.getValue("error.no_source")).assertIsDisplayed()
+        compose.onNodeWithText(words.getValue("problem.retry")).assertIsDisplayed().performClick()
+        assertEquals(listOf("${Address.WATCH}movie/12"), shell.went)
+
+        compose.onNodeWithText(words.getValue("player.back")).assertIsDisplayed().performClick()
+        assertEquals(listOf(contract.ActionStop), shell.acted)
+        assertEquals(listOf("${Address.WATCH}movie/12", "back"), shell.went)
+    }
 }

@@ -30,10 +30,13 @@ import contract.Target
 import streams.ports.Shell
 import streams.shared.Brand
 import streams.shared.BrandFont
+import streams.shared.installLoader
 
 /** The one place that picks a television screen. */
 @Composable
 fun Television(shell: Shell) {
+    // Share the configured disk/memory Coil image cache on TV, before any AsyncImage composes.
+    installLoader()
     val seen by shell.seen.collectAsStateWithLifecycle()
     val search = remember { SearchState() }
     val pages = remember { HashMap<String, Any>() }

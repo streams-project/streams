@@ -1,6 +1,7 @@
 package streams.app
 
 import android.app.UiModeManager
+import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.enableEdgeToEdge
@@ -41,8 +42,8 @@ import streams.tv.Television
 class Main : ComponentActivity() {
     private lateinit var host: Host
 
-    override fun onCreate(saved: Bundle?) {
-        super.onCreate(saved)
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
         val modes = getSystemService(UiModeManager::class.java)
         val tv = modes.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
         host = Host(
@@ -59,6 +60,7 @@ class Main : ComponentActivity() {
             downloads = if (tv) null else PrivateDownloads(this),
             offlineWordsByLanguage = if (tv) emptyMap() else readOfflineWords(),
         )
+        handleDeepLink(intent)
         // A phone draws under its status and gesture bars, as the reference does; the pages pad for them.
         if (!tv) enableEdgeToEdge()
         setContent {
@@ -72,6 +74,17 @@ class Main : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleDeepLink(intent)
+    }
+
+    private fun handleDeepLink(intent: Intent?) {
+        val titleKey = intent?.getStringExtra("title_key") ?: return
+        host.openTitleKey(titleKey)
     }
 
     /** Bundled offline labels per supported locale so the saved library survives a restart offline. */
@@ -93,6 +106,11 @@ class Main : ComponentActivity() {
         host.closeLocalPlayback()
         host.shown(false)
         super.onStop()
+    }
+
+    override fun onDestroy() {
+        host.close()
+        super.onDestroy()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {

@@ -195,6 +195,14 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
         shell.swap("${Address.WATCH}$path/${episode.season}/${episode.episode}")
     }
 
+    fun retryCurrent() {
+        val current = play ?: return
+        val path = current.title.value.replace(':', '/')
+        val ep = current.episode
+        val address = if (ep != null) "${Address.WATCH}$path/${ep.season}/${ep.episode}" else "${Address.WATCH}$path"
+        shell.swap(address)
+    }
+
     val downloadScope = seen.server.trimEnd('/') + "/" + seen.sessionScope.orEmpty()
     val download = shell.downloads
     LaunchedEffect(download, downloadScope, seen.active, play?.title, play?.episode, downloadsChanged, tv) {
@@ -334,17 +342,59 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
         }
 
         if (failed) {
-            Text(
-                seen.notice ?: words["error.no_source"].orEmpty(),
-                Modifier.align(Alignment.Center).padding(horizontal = 24.dp),
-                color = Color.White,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Center,
-            )
+            Column(
+                Modifier
+                    .align(Alignment.Center)
+                    .widthIn(max = 420.dp)
+                    .padding(horizontal = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Text(
+                    seen.notice ?: words["error.no_source"].orEmpty(),
+                    color = Color.White,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val retryWord = words["problem.retry"].orEmpty()
+                    if (retryWord.isNotEmpty()) {
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(Corner.BUTTON.dp))
+                                .background(Accent)
+                                .clickable { retryCurrent() }
+                                .saysItsWords()
+                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(retryWord, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    val backWord = words["player.back"].orEmpty()
+                    if (backWord.isNotEmpty()) {
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(Corner.BUTTON.dp))
+                                .background(Plate)
+                                .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(Corner.BUTTON.dp))
+                                .clickable { leave() }
+                                .saysItsWords()
+                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(backWord, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
         }
 
-        if (shown && !locked) {
+        if (shown && !locked && !failed) {
             Box(
                 Modifier
                     .fillMaxSize()

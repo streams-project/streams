@@ -79,4 +79,9 @@ class Media3Reel : Reel {
         this.still = still
         wanted.forEach { (engine, on) -> engine.playWhenReady = on && !still }
     }
+
+    override fun releaseAll() {
+        wanted.keys.toList().forEach { it.release() }
+        wanted.clear()
+    }
 }
