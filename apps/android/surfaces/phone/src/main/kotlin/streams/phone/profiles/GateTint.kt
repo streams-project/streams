@@ -1,6 +1,7 @@
 package streams.phone.profiles
 
 import android.graphics.Bitmap
+import android.os.Build
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.palette.graphics.Palette
@@ -21,11 +22,20 @@ data class GateTint(
         }
 
         fun fromBitmap(bitmap: Bitmap): GateTint {
-            val palette = Palette.from(bitmap).generate()
-            val swatch = palette.darkMutedSwatch ?: palette.dominantSwatch ?: return Neutral
-            val hsv = FloatArray(3)
-            android.graphics.Color.colorToHSV(swatch.rgb, hsv)
-            return GateTint(h = hsv[0], s = maxOf(hsv[1], 0.20f))
+            val software = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && bitmap.config == Bitmap.Config.HARDWARE) {
+                bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return Neutral
+            } else {
+                bitmap
+            }
+            return try {
+                val palette = Palette.from(software).generate()
+                val swatch = palette.darkMutedSwatch ?: palette.dominantSwatch ?: return Neutral
+                val hsv = FloatArray(3)
+                android.graphics.Color.colorToHSV(swatch.rgb, hsv)
+                GateTint(h = hsv[0], s = maxOf(hsv[1], 0.20f))
+            } finally {
+                if (software !== bitmap) software.recycle()
+            }
         }
     }
 

@@ -131,8 +131,10 @@ fun Billboard(
                     Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
                     onSuccess = { state ->
-                        val found = Palette.from(state.result.image.toBitmap()).generate()
-                        (found.darkMutedSwatch ?: found.dominantSwatch)?.let { tint(Color(it.rgb)) }
+                        val bmp = state.result.image.toBitmap()
+                        Palette.from(bmp).generate { found ->
+                            (found?.darkMutedSwatch ?: found?.dominantSwatch)?.let { tint(Color(it.rgb)) }
+                        }
                     },
                 )
             }
@@ -142,12 +144,14 @@ fun Billboard(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 val logo = tile.images?.firstOrNull { it.role == ImageRole.LOGO }?.url
-                if (logo != null) {
+                val logoFailed = androidx.compose.runtime.remember(logo) { androidx.compose.runtime.mutableStateOf(false) }
+                if (logo != null && !logoFailed.value) {
                     AsyncImage(
                         logo,
                         null,
                         Modifier.sizeIn(maxWidth = wide * 0.7f, maxHeight = 108.dp),
                         contentScale = ContentScale.Fit,
+                        onError = { logoFailed.value = true },
                     )
                 } else {
                     Text(

@@ -1,12 +1,19 @@
 package streams.phone
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.media.AudioManager
+import android.provider.Settings
 import android.view.View
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +28,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -34,12 +42,15 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,6 +65,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -78,6 +90,8 @@ import contract.TimeWindow
 import contract.Track
 import contract.WindowKind
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
@@ -100,6 +114,39 @@ import streams.shared.saysItsWords
 private const val CONTROLS_MS = 3000L
 private const val SEEK_MS = 10_000L
 private const val SEEK_SETTLE_HOLD_MS = 1500L
+private const val GESTURE_HUD_MS = 750L
+
+private enum class DragKind { BRIGHTNESS, VOLUME }
+
+private fun findActivity(context: Context): Activity? {
+    var cur: Context? = context
+    while (cur is ContextWrapper) {
+        if (cur is Activity) return cur
+        cur = cur.baseContext
+    }
+    return null
+}
+
+/**
+ * Classifies horizontal double-tap position into rewind (-1), center toggle (0), or forward (+1).
+ */
+internal fun doubleTapZone(x: Float, width: Float): Int {
+    if (width <= 0f) return 0
+    val ratio = x / width
+    return when {
+        ratio < 0.35f -> -1
+        ratio > 0.65f -> 1
+        else -> 0
+    }
+}
+
+/**
+ * Computes a clamped [minLevel, 1f] level from a vertical drag delta (upward drag is negative dy).
+ */
+internal fun adjustedLevel(current: Float, dragDy: Float, height: Float, minLevel: Float = 0f): Float {
+    val span = (height * 0.65f).coerceAtLeast(1f)
+    return (current - (dragDy / span)).coerceIn(minLevel, 1f)
+}
 
 private val ControlsShade = Brush.verticalGradient(
     0f to Color.Black.copy(alpha = 0.65f),
@@ -151,8 +198,29 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
     var downloadBusy by remember { mutableStateOf(false) }
     var downloadsChanged by remember { mutableIntStateOf(0) }
     var savedPath by remember { mutableStateOf<String?>(null) }
+    var seekFlashDir by remember { mutableIntStateOf(0) }
+    var seekFlashSeconds by remember { mutableIntStateOf(0) }
+    var seekFlashNonce by remember { mutableIntStateOf(0) }
+    var activeDrag by remember { mutableStateOf<DragKind?>(null) }
+    var dragLevel by remember { mutableFloatStateOf(0f) }
+    var dragHudNonce by remember { mutableIntStateOf(0) }
+    var brightnessOverridden by remember { mutableStateOf(false) }
+    val context = LocalContext.current
     val work = androidx.compose.runtime.rememberCoroutineScope()
     val focus = remember { FocusRequester() }
+
+    DisposableEffect(context) {
+        val activity = findActivity(context)
+        val initialBrightness = activity?.window?.attributes?.screenBrightness
+            ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        onDispose {
+            if (brightnessOverridden && activity != null) {
+                val params = activity.window.attributes
+                params.screenBrightness = initialBrightness
+                activity.window.attributes = params
+            }
+        }
+    }
 
     val playing = play?.state == PlayState.PLAYING
     val failed = play?.state == PlayState.FAILED
@@ -286,7 +354,26 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
             shown = false
         }
     }
+    LaunchedEffect(seekFlashNonce) {
+        if (seekFlashNonce > 0) {
+            delay(GESTURE_HUD_MS)
+            seekFlashDir = 0
+            seekFlashSeconds = 0
+        }
+    }
+    LaunchedEffect(dragHudNonce) {
+        if (dragHudNonce > 0) {
+            delay(GESTURE_HUD_MS)
+            activeDrag = null
+        }
+    }
     LaunchedEffect(Unit) { focus.requestFocus() }
+
+    val latestShown by rememberUpdatedState(shown)
+    val latestPlaying by rememberUpdatedState(playing)
+    val latestActiveMs by rememberUpdatedState(activeMs)
+    val latestLengthMs by rememberUpdatedState(seen.lengthMs)
+    val latestGesturesAllowed by rememberUpdatedState(!tv && !locked && !failed && !showTracks && !stillAsking)
 
     BackHandler(enabled = showTracks || locked) {
         if (showTracks) {
@@ -335,6 +422,185 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
             ),
     ) {
         AndroidView({ shell.player.picture(it) as View }, Modifier.fillMaxSize().decoration())
+
+        if (!tv && !locked && !failed && !showTracks && !stillAsking) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .pointerInput(Unit) {
+                        detectTapGestures(
+                            onTap = {
+                                if (!latestGesturesAllowed) return@detectTapGestures
+                                if (latestShown) {
+                                    shown = false
+                                } else {
+                                    woke += 1
+                                    shell.act(if (latestPlaying) ActionPause else ActionUnpause)
+                                }
+                            },
+                            onDoubleTap = { offset ->
+                                if (!latestGesturesAllowed) return@detectTapGestures
+                                when (val zone = doubleTapZone(offset.x, size.width.toFloat())) {
+                                    -1, 1 -> {
+                                        val delta = if (zone < 0) -SEEK_MS else SEEK_MS
+                                        seekTo(seekTargetMs(latestActiveMs, latestLengthMs, delta))
+                                        seekFlashSeconds = if (seekFlashDir == zone) seekFlashSeconds + 10 else 10
+                                        seekFlashDir = zone
+                                        seekFlashNonce += 1
+                                    }
+                                    else -> {
+                                        woke += 1
+                                        shell.act(if (latestPlaying) ActionPause else ActionUnpause)
+                                    }
+                                }
+                            },
+                        )
+                    }
+                    .pointerInput(Unit) {
+                        var kind: DragKind? = null
+                        var level = 0.5f
+                        var audioManager: AudioManager? = null
+                        var maxVol = 1
+                        var lastAppliedVol = -1
+                        detectVerticalDragGestures(
+                            onDragStart = { start ->
+                                if (!latestGesturesAllowed) {
+                                    kind = null
+                                    return@detectVerticalDragGestures
+                                }
+                                if (start.x < size.width / 2f) {
+                                    kind = DragKind.BRIGHTNESS
+                                    val win = findActivity(context)?.window
+                                    val current = win?.attributes?.screenBrightness ?: -1f
+                                    level = if (current >= 0f) {
+                                        current.coerceIn(0.05f, 1f)
+                                    } else {
+                                        val sys = runCatching {
+                                            Settings.System.getInt(
+                                                context.contentResolver,
+                                                Settings.System.SCREEN_BRIGHTNESS,
+                                            ) / 255f
+                                        }.getOrDefault(0.5f)
+                                        sys.coerceIn(0.05f, 1f)
+                                    }
+                                } else {
+                                    kind = DragKind.VOLUME
+                                    val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                                    audioManager = am
+                                    maxVol = (am?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) ?: 15).coerceAtLeast(1)
+                                    val curVol = am?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: (maxVol / 2)
+                                    lastAppliedVol = curVol
+                                    level = (curVol.toFloat() / maxVol.toFloat()).coerceIn(0f, 1f)
+                                }
+                                activeDrag = kind
+                                dragLevel = level
+                            },
+                            onVerticalDrag = { _, dragAmount ->
+                                val active = kind ?: return@detectVerticalDragGestures
+                                val minVal = if (active == DragKind.BRIGHTNESS) 0.05f else 0f
+                                level = adjustedLevel(level, dragAmount, size.height.toFloat(), minLevel = minVal)
+                                dragLevel = level
+                                activeDrag = active
+                                when (active) {
+                                    DragKind.BRIGHTNESS -> {
+                                        findActivity(context)?.window?.let { win ->
+                                            val params = win.attributes
+                                            params.screenBrightness = level
+                                            win.attributes = params
+                                            brightnessOverridden = true
+                                        }
+                                    }
+                                    DragKind.VOLUME -> {
+                                        val target = (level * maxVol).roundToInt().coerceIn(0, maxVol)
+                                        if (target != lastAppliedVol) {
+                                            lastAppliedVol = target
+                                            audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+                                        }
+                                    }
+                                }
+                            },
+                            onDragEnd = {
+                                if (kind != null) {
+                                    kind = null
+                                    dragHudNonce += 1
+                                }
+                            },
+                            onDragCancel = {
+                                if (kind != null) {
+                                    kind = null
+                                    dragHudNonce += 1
+                                }
+                            },
+                        )
+                    },
+            )
+        }
+
+        if (seekFlashDir != 0 && seekFlashSeconds > 0 && !locked && !failed) {
+            val isBack = seekFlashDir < 0
+            Row(
+                Modifier
+                    .align(if (isBack) Alignment.CenterStart else Alignment.CenterEnd)
+                    .padding(horizontal = 36.dp, vertical = 12.dp)
+                    .padding(bottom = if (shown) 164.dp else 0.dp)
+                    .clip(RoundedCornerShape(Corner.PANEL.dp))
+                    .background(Color.Black.copy(alpha = 0.68f))
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    painterResource(if (isBack) R.drawable.icon_back_10 else R.drawable.icon_forward_10),
+                    null,
+                    Modifier.size(24.dp),
+                    tint = Color.White,
+                )
+                Text(
+                    (if (isBack) "-" else "+") + number(abs(seekFlashSeconds).toString()),
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+
+        activeDrag?.let { kind ->
+            if (!locked && !failed) {
+                val pct = (dragLevel * 100f).roundToInt().coerceIn(0, 100)
+                Column(
+                    Modifier
+                        .align(if (kind == DragKind.BRIGHTNESS) Alignment.CenterStart else Alignment.CenterEnd)
+                        .padding(horizontal = 28.dp)
+                        .clip(RoundedCornerShape(Corner.PANEL.dp))
+                        .background(Color.Black.copy(alpha = 0.72f))
+                        .padding(horizontal = 12.dp, vertical = 14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .width(6.dp)
+                            .height(110.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.25f)),
+                        contentAlignment = Alignment.BottomCenter,
+                    ) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .fillMaxHeight(dragLevel.coerceIn(0f, 1f))
+                                .background(if (kind == DragKind.BRIGHTNESS) Accent else Color.White, CircleShape),
+                        )
+                    }
+                    Text(
+                        number("$pct%"),
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
 
         if (buffering && !shown && !failed) {
             CircularProgressIndicator(
@@ -400,10 +666,7 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(ControlsShade)
-                    .pointerInput(Unit) {
-                        detectTapGestures { shown = false }
-                    },
+                    .background(ControlsShade),
             )
 
             // Top bar: Back and title info
@@ -581,7 +844,7 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
                         .padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Row(
@@ -592,20 +855,20 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                                 woke += 1
                             }
                             .saysItsWords()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Icon(
                             painterResource(R.drawable.icon_restart),
                             null,
-                            Modifier.size(20.dp),
+                            Modifier.size(18.dp),
                             tint = Color.White,
                         )
                         Text(
                             words["player.restart"].orEmpty(),
                             color = Color.White,
-                            fontSize = 14.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
                         )
                     }
@@ -618,20 +881,20 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                                     woke += 1
                                 }
                                 .saysItsWords()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Icon(
                                 painterResource(R.drawable.icon_next),
                                 null,
-                                Modifier.size(20.dp),
+                                Modifier.size(18.dp),
                                 tint = Color.White,
                             )
                             Text(
                                 words["player.next"].orEmpty(),
                                 color = Color.White,
-                                fontSize = 14.sp,
+                                fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium,
                             )
                         }
@@ -645,20 +908,20 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                                 dragging = false
                             }
                             .saysItsWords()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Icon(
                             painterResource(R.drawable.icon_lock_open),
                             null,
-                            Modifier.size(20.dp),
+                            Modifier.size(18.dp),
                             tint = Color.White,
                         )
                         Text(
                             words["player.lock"].orEmpty(),
                             color = Color.White,
-                            fontSize = 14.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
                         )
                     }
@@ -670,20 +933,20 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                                 woke += 1
                             }
                             .saysItsWords()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Icon(
                             painterResource(R.drawable.icon_subtitles),
                             null,
-                            Modifier.size(20.dp),
+                            Modifier.size(18.dp),
                             tint = Color.White,
                         )
                         Text(
                             words["player.subtitles"].orEmpty(),
                             color = Color.White,
-                            fontSize = 14.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
                         )
                     }

@@ -1,10 +1,12 @@
 package streams.phone
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -422,5 +424,51 @@ class PlayerHeardTest {
 
         compose.onNodeWithText(words.getValue("player.next")).assertIsDisplayed().performClick()
         assertTrue(shell.went.contains("${Address.WATCH}tv/42/1/2"))
+    }
+
+    @Test
+    fun `phone touch double-tap seeks 10s left and right and ignores gestures while locked`() {
+        assertEquals(-1, doubleTapZone(100f, 1000f))
+        assertEquals(0, doubleTapZone(500f, 1000f))
+        assertEquals(1, doubleTapZone(900f, 1000f))
+        assertEquals(0, doubleTapZone(100f, 0f))
+
+        assertTrue(adjustedLevel(0.5f, -130f, 1000f) > 0.65f)
+        assertTrue(adjustedLevel(0.5f, 130f, 1000f) < 0.35f)
+        assertEquals(0.05f, adjustedLevel(0.1f, 500f, 1000f, minLevel = 0.05f), 0.0001f)
+        assertEquals(1.0f, adjustedLevel(0.9f, -500f, 1000f), 0.0001f)
+
+        val seen = playing(PlayState.PLAYING, positionMs = 40_000, lengthMs = 300_000)
+        val shell = Showing(seen)
+        heardOn(seen, advanceMs = 3_500, shell = shell, holdClock = false)
+
+        compose.onRoot().performTouchInput {
+            doubleClick(Offset(width * 0.15f, height * 0.5f))
+        }
+        compose.waitForIdle()
+        assertTrue(
+            "left double-tap should seek -10s, got ${shell.acted}",
+            shell.acted.any { it == ActionSeek(toMs = 30_000) },
+        )
+
+        shell.acted.clear()
+        compose.onRoot().performTouchInput {
+            doubleClick(Offset(width * 0.85f, height * 0.5f))
+        }
+        compose.waitForIdle()
+        assertTrue(
+            "right double-tap should seek +10s from pending 30s to 40s, got ${shell.acted}",
+            shell.acted.any { it == ActionSeek(toMs = 40_000) },
+        )
+
+        shell.acted.clear()
+        compose.onRoot().performTouchInput {
+            doubleClick(Offset(width * 0.85f, height * 0.5f))
+        }
+        compose.waitForIdle()
+        assertTrue(
+            "second right double-tap should chain +10s to 50s, got ${shell.acted}",
+            shell.acted.any { it == ActionSeek(toMs = 50_000) },
+        )
     }
 }

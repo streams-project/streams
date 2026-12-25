@@ -38,7 +38,10 @@ import androidx.compose.ui.unit.sp
 import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
+import coil3.request.allowHardware
 import coil3.toBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import contract.ActionEnterProfile
 import contract.Hello
 import contract.Profile
@@ -108,13 +111,17 @@ fun Gate(shell: Shell, seen: Seen) {
             tintState = GateTint.Neutral
             return@LaunchedEffect
         }
-        // The app's one loader, so the picture the grid has already read is not read again.
+        // Decode a small software bitmap off-main-thread for Palette sampling (Config.HARDWARE throws in getPixels()).
         val result = SingletonImageLoader.get(context).execute(
-            ImageRequest.Builder(context).data(artUrl).build(),
+            ImageRequest.Builder(context)
+                .data(artUrl)
+                .size(240)
+                .allowHardware(false)
+                .build(),
         )
         if (result is SuccessResult) {
             val bitmap = result.image.toBitmap()
-            tintState = GateTint.fromBitmap(bitmap)
+            tintState = withContext(Dispatchers.Default) { GateTint.fromBitmap(bitmap) }
         }
     }
 
