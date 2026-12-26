@@ -279,14 +279,24 @@ public struct Watch: View {
                 switch word {
                 case .left: stay = 0
                 case .right: stay = 1
-                case .ok: if stay == 0 { goNext() } else { leave() }
+                case .ok:
+                    if stay == 0 {
+                        if next != nil { goNext() } else { shell.act(.unpause(ActionUnpause())) }
+                    } else {
+                        leave()
+                    }
                 default: break
                 }
                 return true
             }
             let wasHidden = !shown
             awake += 1
-            if failed { return true }
+            if failed {
+                if word == .ok, let play, play.hasTitle {
+                    shell.act(.play(ActionPlay(episode: play.hasEpisode ? play.episode : nil, title: play.title)))
+                }
+                return true
+            }
             if word == .ok && zone == .bar && wasHidden {
                 if let part { shell.act(.seek(ActionSeek(toMs: Int(part.hasSeekToMs ? part.seekToMs : part.endMs)))) } else if closing != nil { goNext() } else { toggle() }
                 return true
@@ -389,10 +399,15 @@ public struct Watch: View {
                 EmptyView()
             }
             if failed {
-                Text(seen.notice ?? seen.say("error.no_source"))
-                    .brand(40, 700).foregroundStyle(.white).multilineTextAlignment(.center)
-                    .frame(width: 1100.ref)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                VStack(spacing: 36.ref) {
+                    Text(seen.notice ?? seen.say("error.no_source"))
+                        .brand(40, 700).foregroundStyle(.white).multilineTextAlignment(.center)
+                        .frame(width: 1100.ref)
+                    if !seen.say("problem.retry").isEmpty {
+                        Pill(seen.say("problem.retry"), on: true)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if shown {
                 shade
                 TopIcons(controls: controls, focus: zone == .top ? top : -1, ratePercent: ratePercent, seen: seen)
@@ -424,7 +439,14 @@ public struct Watch: View {
                     : closing != nil ? seen.say("player.next") : nil
                 if let moment { MomentPill(word: moment, on: !shown, raised: shown) }
             }
-            SideLine(shell: shell, fileId: activeSidecarFileId(for: play), positionMs: seen.positionMs, raised: shown)
+            SideLine(
+                shell: shell,
+                fileId: activeSidecarFileId(for: play),
+                languageCode: activeSidecarLanguage(for: play)?.lang,
+                positionMs: seen.positionMs,
+                raised: shown,
+                style: SubtitleStyleConfig(from: kept?.subtitleStyle)
+            )
             if panel.open { TrackPanel(state: panel, seen: seen, files: sideTracks) }
             if asking { StillAsking(seen: seen, focus: stay) }
         }

@@ -45,13 +45,18 @@ struct SettingsView: View {
                         } else if failed {
                             errorState
                         } else {
+                            let signedIn = seen.active != nil || !seen.profiles.isEmpty || account != nil
                             if pendingStepUp != nil {
                                 stepUpSection
                             }
                             playbackSection
                             subtitlesSection
-                            devicesSection
-                            accountSection
+                            if signedIn {
+                                devicesSection
+                                accountSection
+                            } else {
+                                visitorLinksSection
+                            }
                         }
                     }
                     .padding(.horizontal, edge)
@@ -136,21 +141,23 @@ struct SettingsView: View {
             .tint(Accent)
             .saysSwitch(seen.say("settings.autoplay_previews"))
 
-            Divider().overlay(Color.white.opacity(0.08))
+            if seen.active != nil || !seen.profiles.isEmpty || account != nil {
+                Divider().overlay(Color.white.opacity(0.08))
 
-            Button { confirmClearHistory = true } label: {
-                HStack {
-                    Text(seen.say(historyCleared ? "settings.cleared" : "settings.clear_history"))
-                        .brand(15, 500)
-                        .foregroundStyle(historyCleared ? Muted : .white)
-                    Spacer()
+                Button { confirmClearHistory = true } label: {
+                    HStack {
+                        Text(seen.say(historyCleared ? "settings.cleared" : "settings.clear_history"))
+                            .brand(15, 500)
+                            .foregroundStyle(historyCleared ? Muted : .white)
+                        Spacer()
+                    }
+                    .frame(minHeight: 36)
+                    .contentShape(Rectangle())
                 }
-                .frame(minHeight: 36)
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .disabled(historyCleared)
+                .saysItsWords()
             }
-            .buttonStyle(.plain)
-            .disabled(historyCleared)
-            .saysItsWords()
         }
     }
 
@@ -321,6 +328,21 @@ struct SettingsView: View {
         }
     }
 
+    private var visitorLinksSection: some View {
+        sectionBox(seen.say("help.title")) {
+            Button { shell.go(Address.help) } label: {
+                HStack {
+                    Text(seen.say("help.title")).brand(15, 500).foregroundStyle(.white)
+                    Spacer()
+                    Icon("icon_back", 16, tint: Muted).rotationEffect(.degrees(180))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .saysItsWords()
+        }
+    }
+
     private var stepUpSection: some View {
         sectionBox(seen.say("settings.confirm_identity")) {
             SecureField(seen.say("signin.password"), text: $stepUpPassword)
@@ -427,6 +449,11 @@ struct SettingsView: View {
     private func load() async {
         loading = true
         failed = false
+        let signedIn = seen.active != nil || !seen.profiles.isEmpty
+        guard signedIn else {
+            loading = false
+            return
+        }
         async let sReq = shell.read("/v1/profiles/me/settings")
         async let dReq = shell.askStatus("/v1/devices")
         async let aReq = shell.read("/v1/account")

@@ -26,9 +26,6 @@ struct VisionApp: App {
             os: ThisDevice.os,
             server: server
         )
-        host.player.setRemoteHandler { action in
-            host.act(action)
-        }
         self.host = host
     }
 

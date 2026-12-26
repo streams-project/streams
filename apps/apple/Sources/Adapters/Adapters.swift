@@ -380,13 +380,18 @@ public final class AvPlayer: Player, @unchecked Sendable {
         #endif
     }
 
+    public var currentRate: Float {
+        engine.timeControlStatus == .playing ? engine.rate : engine.defaultRate
+    }
+
     public func updateNowPlaying(title: String, subtitle: String?, durationMs: Int64, positionMs: Int64, isPlaying: Bool) {
         self.nowPlayingTitle = title
         self.nowPlayingSubtitle = subtitle
+        let activeRate = engine.rate > 0 ? Double(engine.rate) : Double(engine.defaultRate > 0 ? engine.defaultRate : 1.0)
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: title,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: Double(max(0, positionMs)) / 1000.0,
-            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? Double(max(engine.rate, 1.0)) : 0.0,
+            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? activeRate : 0.0,
         ]
         if let subtitle, !subtitle.isEmpty {
             info[MPMediaItemPropertyAlbumTitle] = subtitle
@@ -597,12 +602,25 @@ public final class AvPlayer: Player, @unchecked Sendable {
                 }
             case .volume(let volume): self.engine.volume = Float(volume.percent) / 100
             case .rate(let rate):
-                self.engine.defaultRate = Float(rate.percent) / 100
-                if self.engine.timeControlStatus == .playing { self.engine.rate = self.engine.defaultRate }
+                let nextRate = max(0.25, min(Float(rate.percent) / 100, 4.0))
+                self.engine.defaultRate = nextRate
+                if self.engine.timeControlStatus == .playing { self.engine.rate = nextRate }
+                if !self.nowPlayingTitle.isEmpty {
+                    let length = self.engine.currentItem?.duration.seconds ?? .nan
+                    let durationMs = length.isFinite ? Int64(length * 1000) : 0
+                    self.updateNowPlaying(
+                        title: self.nowPlayingTitle,
+                        subtitle: self.nowPlayingSubtitle,
+                        durationMs: durationMs,
+                        positionMs: self.now(),
+                        isPlaying: self.engine.timeControlStatus == .playing
+                    )
+                }
             case .selectAudio(let audio): self.choose(self.audioGroup, audio.track)
             case .selectText(let text): self.choose(self.textGroup, text.hasTrack ? text.track : nil)
             case .close:
                 self.engine.pause()
+                self.engine.defaultRate = 1.0
                 self.forget()
                 self.clearNowPlaying()
                 self.engine.replaceCurrentItem(with: nil)
@@ -620,6 +638,9 @@ public final class AvPlayer: Player, @unchecked Sendable {
 
     private func open(_ given: DriverCommand.Open) {
         forget()
+        // Core starts each new title at 1.0x and omits DriverCommand.rate when rate == 100%, so
+        // reset defaultRate here; failover at a custom speed follows .open with .rate.
+        engine.defaultRate = 1.0
         generation = Int64(given.generation)
         firstFrame = false
         guard let address = URL(string: given.url) else {

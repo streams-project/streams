@@ -31,24 +31,49 @@ public struct Window: SwiftUI.View {
     }
 
     public var body: some SwiftUI.View {
-        Group {
+        BrandFont.scale = min(max(CGFloat(Double(seen.words["language.text_scale"] ?? "") ?? 1), 0.8), 1.4)
+        Speaking.digits = seen.words["language.digits"] ?? "latn"
+        Speaking.code = seen.language.isEmpty ? "en" : seen.language
+        return Group {
             switch seen.route?.target {
+            case .wait, nil:
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .start:
                 DoorView(shell: shell, seen: seen)
             case .signIn:
                 SignInView(shell: shell, seen: seen)
+            case .activate:
+                ActivateView(shell: shell, seen: seen)
             case .profiles:
                 ProfileGateView(shell: shell, seen: seen)
             case .watch:
                 Watch(shell: shell, seen: seen)
+                    .environment(\.layoutDirection, .leftToRight)
             case .title:
                 TitlePage(shell: shell, seen: seen)
+            case .notFound:
+                VisionProblemView(
+                    heading: seen.words["problem.not_found"] ?? "",
+                    detail: seen.words["problem.not_found.help"] ?? "",
+                    actionWord: seen.words["nav.home"] ?? "",
+                    action: { shell.go(Address.home) }
+                )
+            case .upgrade:
+                VisionProblemView(
+                    heading: seen.words["problem.upgrade"] ?? "",
+                    detail: seen.words["problem.upgrade.help"] ?? "",
+                    actionWord: nil,
+                    action: nil
+                )
             case .screen where seen.route?.screen == .search:
                 SearchView(shell: shell, seen: seen)
             case .screen where seen.route?.screen == .notifications:
                 NotificationsView(shell: shell, seen: seen)
             case .screen where seen.route?.screen == .settings:
                 SettingsView(shell: shell, seen: seen)
+            case .screen where seen.route?.screen == .help:
+                HelpView(shell: shell, seen: seen)
             default:
                 Browse(shell: shell, seen: seen)
             }
@@ -58,6 +83,7 @@ public struct Window: SwiftUI.View {
         // ceiling -- the whole point of the hardware is that the screen can be as large as the room
         // allows, so a maximum here would be this file overruling that.
         .frame(minWidth: 520, minHeight: 420)
+        .environment(\.layoutDirection, seen.rtl ? .rightToLeft : .leftToRight)
         .modifier(Plate())
     }
 }

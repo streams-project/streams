@@ -9,20 +9,23 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
     @ViewBuilder let content: () -> Content
 
     var body: some SwiftUI.View {
-        HStack(spacing: 0) {
-            sidebar
-                .frame(width: 228)
-                .frame(maxHeight: .infinity)
-                .background(Plate)
-                .overlay(alignment: .trailing) {
-                    Rectangle().fill(Color.white.opacity(0.08)).frame(width: 1)
-                }
+        GeometryReader { geo in
+            let sidebarWidth: CGFloat = geo.size.width < 960 ? 214 : 228
+            HStack(spacing: 0) {
+                sidebar
+                    .frame(width: sidebarWidth)
+                    .frame(maxHeight: .infinity)
+                    .background(Plate)
+                    .overlay(alignment: .trailing) {
+                        Rectangle().fill(Color.white.opacity(0.08)).frame(width: 1)
+                    }
 
-            content()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Back)
+                content()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Back)
+            }
+            .background(Back)
         }
-        .background(Back)
     }
 
     private var sidebar: some SwiftUI.View {
@@ -214,23 +217,27 @@ struct MacBrowseView: SwiftUI.View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 26) {
-                    if let hero {
-                        heroCard(hero)
+            GeometryReader { geo in
+                let contentWidth = max(400, geo.size.width - 48)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 26) {
+                        if let hero {
+                            heroCard(hero, availableWidth: contentWidth)
+                        }
+                        ForEach(rows, id: \.id) { section in
+                            rowView(section)
+                        }
                     }
-                    ForEach(rows, id: \.id) { section in
-                        rowView(section)
-                    }
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 22)
                 }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 22)
             }
         }
     }
 
-    private func heroCard(_ tile: Tile) -> some SwiftUI.View {
-        ZStack(alignment: .bottomLeading) {
+    private func heroCard(_ tile: Tile, availableWidth: CGFloat) -> some SwiftUI.View {
+        let heroHeight = min(max((availableWidth * 9.0 / 16.0 * 0.68).rounded(), 270), 420)
+        return ZStack(alignment: .bottomLeading) {
             ZStack {
                 LinearGradient(
                     colors: [Color(red: 0x16 / 255.0, green: 0x26 / 255.0, blue: 0x4A / 255.0), Plate],
@@ -238,7 +245,7 @@ struct MacBrowseView: SwiftUI.View {
                     endPoint: .bottomLeading
                 )
                 if let url = wide(tile.images) {
-                    Art(shell.pictures, url, box: CGSize(width: 1140, height: 360))
+                    Art(shell.pictures, url, box: CGSize(width: availableWidth, height: heroHeight))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 LinearGradient(
@@ -248,7 +255,7 @@ struct MacBrowseView: SwiftUI.View {
                 )
             }
             .frame(maxWidth: .infinity)
-            .frame(height: 310)
+            .frame(height: heroHeight)
             .clipped()
 
             VStack(alignment: .leading, spacing: 12) {
@@ -331,13 +338,12 @@ struct MacBrowseView: SwiftUI.View {
                 ZStack {
                     RoundedRectangle(cornerRadius: Corner.card)
                         .fill(Plate)
+                    Text(String(tile.name.prefix(2)).uppercased())
+                        .brand(24, 800)
+                        .foregroundStyle(Muted.opacity(0.5))
                     if let url = wide(tile.images) ?? tall(tile.images) {
                         Art(shell.pictures, url, box: box)
                             .frame(width: box.width, height: box.height)
-                    } else {
-                        Text(String(tile.name.prefix(2)).uppercased())
-                            .brand(24, 800)
-                            .foregroundStyle(Muted.opacity(0.7))
                     }
                     if tile.hasPercent, tile.percent > 0 {
                         let pct = tile.percent

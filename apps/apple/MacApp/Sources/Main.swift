@@ -26,9 +26,6 @@ struct MacApp: App {
             os: ThisDevice.os,
             server: server
         )
-        host.player.setRemoteHandler { action in
-            host.act(action)
-        }
         self.host = host
     }
 
@@ -40,20 +37,28 @@ struct MacApp: App {
         .commands {
             CommandMenu("Playback") {
                 Button("Play / Pause") {
+                    guard host.seen.route?.target == .watch else { return }
                     let isPlaying = host.seen.play?.state == .playing
                     host.act(isPlaying ? .pause(ActionPause()) : .unpause(ActionUnpause()))
                 }
-                .keyboardShortcut(.space, modifiers: [])
+                .keyboardShortcut("p", modifiers: .command)
+                .disabled(host.seen.route?.target != .watch)
 
                 Button("Skip Back 10s") {
+                    guard host.seen.route?.target == .watch else { return }
                     host.act(.seek(ActionSeek(toMs: max(0, Int(host.seen.positionMs) - 10_000))))
                 }
                 .keyboardShortcut(.leftArrow, modifiers: .command)
+                .disabled(host.seen.route?.target != .watch)
 
                 Button("Skip Forward 10s") {
-                    host.act(.seek(ActionSeek(toMs: Int(host.seen.positionMs) + 10_000)))
+                    guard host.seen.route?.target == .watch else { return }
+                    let raw = Int(host.seen.positionMs) + 10_000
+                    let target = host.seen.lengthMs > 0 ? min(Int(host.seen.lengthMs), raw) : raw
+                    host.act(.seek(ActionSeek(toMs: target)))
                 }
                 .keyboardShortcut(.rightArrow, modifiers: .command)
+                .disabled(host.seen.route?.target != .watch)
             }
         }
         .onChange(of: scenePhase) { _, phase in

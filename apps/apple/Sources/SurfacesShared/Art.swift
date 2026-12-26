@@ -232,7 +232,7 @@ public struct Icon: SwiftUI.View {
 }
 
 private func iconImage(_ name: String) -> SwiftUI.Image {
-    #if canImport(AppKit)
+    #if canImport(AppKit) && !canImport(UIKit)
     if let url = Bundle.module.url(forResource: name, withExtension: "svg", subdirectory: "Icons.xcassets/\(name).imageset"),
        let ns = NSImage(contentsOf: url) {
         ns.isTemplate = true
@@ -243,7 +243,7 @@ private func iconImage(_ name: String) -> SwiftUI.Image {
 }
 
 private func markImage() -> SwiftUI.Image {
-    #if canImport(AppKit)
+    #if canImport(AppKit) && !canImport(UIKit)
     if let url = Bundle.module.url(forResource: "mark", withExtension: "svg", subdirectory: "Brand.xcassets/mark.imageset"),
        let ns = NSImage(contentsOf: url) {
         return SwiftUI.Image(nsImage: ns)

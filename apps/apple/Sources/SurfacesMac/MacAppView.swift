@@ -34,7 +34,7 @@ public struct MacAppView: SwiftUI.View {
                 .padding(.vertical, 10)
                 .background(Raised.opacity(0.96), in: RoundedRectangle(cornerRadius: Corner.button))
                 .overlay(RoundedRectangle(cornerRadius: Corner.button).stroke(Color.white.opacity(0.12), lineWidth: 1))
-                .padding(.bottom, 24)
+                .padding(.bottom, seen.route?.target == .watch ? 136 : 24)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
@@ -68,6 +68,42 @@ public struct MacAppView: SwiftUI.View {
             }
         case .watch:
             MacWatchView(shell: shell, seen: seen)
+        case .notFound:
+            VStack(spacing: 16) {
+                Text(macFallbackWord(seen, "problem.not_found", "Page Not Found"))
+                    .brand(28, 800)
+                    .foregroundStyle(.white)
+                    .accessibilityAddTraits(.isHeader)
+                Text(macFallbackWord(seen, "problem.not_found.help", "We could not find that page."))
+                    .brand(15, 500)
+                    .foregroundStyle(Muted)
+                Button { shell.go(Address.home) } label: {
+                    Text(macFallbackWord(seen, "nav.home", "Home"))
+                        .brand(14, 700)
+                        .foregroundStyle(Back)
+                        .padding(.horizontal, 22)
+                        .frame(height: 40)
+                        .background(Color.white, in: RoundedRectangle(cornerRadius: Corner.button))
+                }
+                .buttonStyle(.plain)
+                .saysItsWords()
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .upgrade:
+            VStack(spacing: 14) {
+                Mark(56)
+                Text(macFallbackWord(seen, "problem.upgrade", "Update Required"))
+                    .brand(28, 800)
+                    .foregroundStyle(.white)
+                    .accessibilityAddTraits(.isHeader)
+                Text(macFallbackWord(seen, "problem.upgrade.help", "Update this app to continue watching {brand}."))
+                    .brand(15, 500)
+                    .foregroundStyle(Muted)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 460)
+            }
+            .padding(32)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .home, .kidsHome, .screen:
             MacShellScaffold(shell: shell, seen: seen) {
                 switch seen.route?.screen {

@@ -12,21 +12,68 @@ struct MacTitleView: SwiftUI.View {
     @State private var inList = false
     @State private var reminded = false
     @State private var rating: Rating?
+    @State private var timedOut = false
 
+    @ViewBuilder
     var body: some SwiftUI.View {
-        guard let detail = seen.detail else {
-            return AnyView(
-                VStack(spacing: 14) {
+        if let detail = seen.detail {
+            detailBody(detail)
+        } else {
+            VStack(spacing: 16) {
+                if timedOut {
+                    Text(macFallbackWord(seen, "error.no_server", "Cannot reach your server."))
+                        .brand(16, 600)
+                        .foregroundStyle(Muted)
+                    HStack(spacing: 12) {
+                        Button { shell.back() } label: {
+                            Text(macFallbackWord(seen, "common.back", "Back"))
+                                .brand(14, 600)
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 18)
+                                .frame(height: 38)
+                                .background(Raised, in: RoundedRectangle(cornerRadius: Corner.button))
+                        }
+                        .buttonStyle(.plain)
+                        .saysItsWords()
+
+                        Button {
+                            timedOut = false
+                            if let route = seen.route, route.hasTitle {
+                                shell.swap(Address.title + macTitlePath(route.title))
+                            } else {
+                                shell.retry()
+                            }
+                        } label: {
+                            Text(macFallbackWord(seen, "problem.retry", "Try Again"))
+                                .brand(14, 700)
+                                .foregroundStyle(Back)
+                                .padding(.horizontal, 20)
+                                .frame(height: 38)
+                                .background(Color.white, in: RoundedRectangle(cornerRadius: Corner.button))
+                        }
+                        .buttonStyle(.plain)
+                        .saysItsWords()
+                    }
+                } else {
                     ProgressView().tint(.white)
                     Text(macFallbackWord(seen, "say.loading", "Loading…")).brand(14, 500).foregroundStyle(Muted)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            )
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .task(id: seen.route.flatMap { $0.hasTitle ? $0.title.rawValue : nil } ?? "") {
+                timedOut = false
+                try? await Task.sleep(nanoseconds: 8_000_000_000)
+                if seen.detail == nil { timedOut = true }
+            }
         }
+    }
 
+    private func detailBody(_ detail: TitleDetail) -> some SwiftUI.View {
         let isSeries = macIsSeries(detail.title)
         let path = macTitlePath(detail.title)
-        return AnyView(
+        return GeometryReader { geo in
+            let contentWidth = max(400, geo.size.width - 56)
+            let heroHeight = min(max((contentWidth * 9.0 / 16.0 * 0.65).rounded(), 280), 420)
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     Button { shell.back() } label: {
@@ -43,7 +90,7 @@ struct MacTitleView: SwiftUI.View {
                             .fill(Plate)
                             .overlay {
                                 if let url = wide(detail.images) {
-                                    Art(shell.pictures, url, box: CGSize(width: 1120, height: 360))
+                                    Art(shell.pictures, url, box: CGSize(width: contentWidth, height: heroHeight))
                                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                                 }
                             }
@@ -54,7 +101,7 @@ struct MacTitleView: SwiftUI.View {
                                     endPoint: .trailing
                                 )
                             }
-                            .frame(height: 310)
+                            .frame(height: heroHeight)
                             .clipShape(RoundedRectangle(cornerRadius: Corner.panel))
 
                         VStack(alignment: .leading, spacing: 10) {
@@ -139,7 +186,7 @@ struct MacTitleView: SwiftUI.View {
                                 } label: {
                                     HStack(spacing: 6) {
                                         Icon(inList ? "icon_check" : "icon_plus", 16, tint: .white)
-                                        Text(macFallbackWord(seen, "nav.mine", "My List"))
+                                        Text(macFallbackWord(seen, inList ? "list.added" : "list.add", inList ? "In My List" : "My List"))
                                             .brand(14, 600)
                                             .foregroundStyle(.white)
                                     }
@@ -186,11 +233,10 @@ struct MacTitleView: SwiftUI.View {
                                         ZStack {
                                             RoundedRectangle(cornerRadius: Corner.card)
                                                 .fill(Raised)
+                                            Icon("icon_play", 20, tint: .white.opacity(0.65))
                                             if let url = wide(ep.images) ?? tall(ep.images) {
                                                 Art(shell.pictures, url, box: CGSize(width: 144, height: 81))
                                                     .frame(width: 144, height: 81)
-                                            } else {
-                                                Icon("icon_play", 20, tint: .white.opacity(0.75))
                                             }
                                             if ep.hasPercent, ep.percent > 0 {
                                                 let pct = ep.percent
@@ -248,16 +294,15 @@ struct MacTitleView: SwiftUI.View {
                                             ZStack {
                                                 RoundedRectangle(cornerRadius: Corner.card)
                                                     .fill(Plate)
+                                                Text(String(tile.name.prefix(2)).uppercased())
+                                                    .brand(20, 800)
+                                                    .foregroundStyle(Muted.opacity(0.5))
                                                 if let url = wide(tile.images) ?? tall(tile.images) {
-                                                    Art(shell.pictures, url, box: CGSize(width: 200, height: 112))
+                                                    Art(shell.pictures, url, box: CGSize(width: 220, height: 124))
                                                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                                } else {
-                                                    Text(String(tile.name.prefix(2)).uppercased())
-                                                        .brand(20, 800)
-                                                        .foregroundStyle(Muted.opacity(0.7))
                                                 }
                                             }
-                                            .frame(height: 112)
+                                            .aspectRatio(16 / 9, contentMode: .fit)
                                             .clipShape(RoundedRectangle(cornerRadius: Corner.card))
                                             Text(tile.name).brand(13, 600).foregroundStyle(.white).lineLimit(1)
                                         }
@@ -275,12 +320,13 @@ struct MacTitleView: SwiftUI.View {
                 inList = detail.inList
                 reminded = detail.reminderSet
                 rating = detail.hasRating ? detail.rating : nil
+                episodes = []
                 if isSeries, let first = detail.seasons.first.map({ Int($0.number) }) {
                     selectedSeason = first
                     await loadSeason(detail, first)
                 }
             }
-        )
+        }
     }
 
     private func reactionButton(_ key: TitleKey, _ target: Rating, _ offIcon: String, _ onIcon: String, _ label: String) -> some SwiftUI.View {
@@ -299,9 +345,11 @@ struct MacTitleView: SwiftUI.View {
     }
 
     private func loadSeason(_ detail: TitleDetail, _ number: Int) async {
+        episodes = []
         let path = macTitlePath(detail.title)
         if let text = await shell.read("/v1/titles/\(path)/seasons/\(number)"),
-           let season = try? Season(serializedBytes: text) {
+           let season = try? Season(serializedBytes: text),
+           selectedSeason == number {
             episodes = season.episodes
         }
     }

@@ -136,6 +136,7 @@ public struct Watch: SwiftUI.View {
     let seen: Seen
     @State private var showTracks = false
     @State private var showSpeed = false
+    @State private var subtitleStyle = SubtitleStyleConfig.standard
 
     public init(shell: Shell, seen: Seen) {
         self.shell = shell
@@ -144,9 +145,11 @@ public struct Watch: SwiftUI.View {
 
     public var body: some SwiftUI.View {
         let words = seen.words
-        let playing = seen.play?.state == .playing
-        let ratePercent = currentRatePercent(for: seen.play)
-        let activeSidecar = activeSidecarFileId(for: seen.play)
+        let play = seen.play
+        let playing = play?.state == .playing
+        let ratePercent = currentRatePercent(for: play)
+        let activeSidecar = activeSidecarFileId(for: play)
+        let activeSidecarLang = activeSidecarLanguage(for: play)?.lang
         return ZStack {
             Picture(player: shell.player)
                 .accessibilityHidden(true)
@@ -154,40 +157,64 @@ public struct Watch: SwiftUI.View {
             SidecarSubtitleOverlay(
                 shell: shell,
                 fileId: activeSidecar,
+                languageCode: activeSidecarLang,
                 positionMs: seen.positionMs,
                 bottomPadding: 150,
-                fontSize: 22
+                fontSize: 22,
+                style: subtitleStyle
             )
 
-            if seen.play?.state == .resolving || seen.play?.state == .starting || seen.play?.state == .stalled {
+            if play?.state == .resolving || play?.state == .starting || play?.state == .stalled {
                 ProgressView().tint(.white)
-            } else if seen.play?.state == .failed {
+            } else if play?.state == .failed {
                 VStack(spacing: 16) {
-                    Text(words["error.no_source"] ?? "")
+                    Text(seen.notice ?? (words["error.no_source"] ?? ""))
                         .brand(18, 600)
                         .foregroundStyle(Ink)
-                    Button { shell.retry() } label: {
-                        WordButton(word: words["error.try_again"] ?? "", icon: "icon_restart", dark: true)
+                    HStack(spacing: 14) {
+                        Button { leave() } label: {
+                            WordButton(word: words["player.back"] ?? "", icon: "icon_back", dark: false)
+                        }
+                        .buttonStyle(.plain)
+                        .reachable(corner: Round.field)
+
+                        Button {
+                            if let play, play.hasTitle {
+                                shell.act(.play(ActionPlay(episode: play.hasEpisode ? play.episode : nil, title: play.title)))
+                            } else {
+                                shell.retry()
+                            }
+                        } label: {
+                            WordButton(word: words["problem.retry"] ?? words["error.try_again"] ?? "", icon: "icon_restart", dark: true)
+                        }
+                        .buttonStyle(.plain)
+                        .reachable(corner: Round.field)
                     }
-                    .buttonStyle(.plain)
-                    .reachable(corner: Round.field)
                 }
                 .padding(24)
                 .plate(Round.panel)
                 .forward(Depth.panel)
-            } else if seen.play?.stillAsking == true {
+            } else if play?.stillAsking == true {
                 VStack(spacing: 16) {
                     Text(words["player.still"] ?? "")
                         .brand(20, 700)
                         .foregroundStyle(Ink)
                     HStack(spacing: 14) {
-                        Button { shell.back() } label: {
+                        Button { leave() } label: {
                             WordButton(word: words["player.still.no"] ?? "", icon: "icon_back", dark: false)
                         }
                         .buttonStyle(.plain)
                         .reachable(corner: Round.field)
 
-                        Button { shell.act(.unpause(ActionUnpause())) } label: {
+                        Button {
+                            if let play, play.hasNextEpisode, play.hasTitle {
+                                let next = play.nextEpisode
+                                let path = play.title.rawValue.replacingOccurrences(of: ":", with: "/")
+                                shell.swap("\(Address.watch)\(path)/\(next.season)/\(next.episode)")
+                            } else {
+                                shell.act(.unpause(ActionUnpause()))
+                            }
+                        } label: {
                             WordButton(word: words["player.still.yes"] ?? "", icon: "icon_play", dark: true)
                         }
                         .buttonStyle(.plain)
@@ -235,6 +262,19 @@ public struct Watch: SwiftUI.View {
                     .padding(24)
             }
         }
+        .task {
+            if let raw = await shell.read("/v1/profiles/me/settings"),
+               let prefs = try? ProfileSettings(serializedBytes: raw) {
+                let style = SubtitleStyleConfig(from: prefs.subtitleStyle)
+                subtitleStyle = style
+                shell.player.wordsLook(size: style.sizeIndex, color: style.colorHex, background: style.background)
+            }
+        }
+    }
+
+    private func leave() {
+        shell.act(.stop(ActionStop()))
+        shell.back()
     }
 
     private var activeSkipWindow: TimeWindow? {
@@ -251,7 +291,7 @@ public struct Watch: SwiftUI.View {
                 flip: { flip(playing: playing) }
             )
             HStack(spacing: 12) {
-                Button { shell.back() } label: {
+                Button { leave() } label: {
                     WordButton(word: words["player.back"] ?? "", icon: "icon_back", dark: false)
                 }
                 .buttonStyle(.plain)
@@ -362,83 +402,87 @@ public struct Watch: SwiftUI.View {
         let activeSidecar = activeSidecarFileId(for: seen.play)
         let sidecars = sidecarLanguages(for: seen.play)
         let hasSelectedText = activeSidecar != nil || seen.text.contains(where: \.selected)
+        let cols = [GridItem(.adaptive(minimum: 150, maximum: 240), spacing: 12)]
 
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text(words["player.audio"] ?? "").brand(16, 700).foregroundStyle(Ink)
-                Spacer()
-                Button { showTracks = false } label: {
-                    Text(words["common.done"] ?? "").brand(14, 700).foregroundStyle(Ink)
-                }
-                .buttonStyle(.plain)
-                .reachable(corner: Round.field)
-            }
-
-            HStack(spacing: 12) {
-                ForEach(seen.audio, id: \.id) { track in
-                    Button {
-                        shell.act(.selectAudio(ActionSelectAudio(track: track.id)))
-                    } label: {
-                        WordButton(word: track.hasLabel ? track.label : (track.hasLang ? track.lang : track.id), icon: track.selected ? "icon_check" : "icon_speaker", dark: track.selected)
-                    }
-                    .buttonStyle(.plain)
-                    .reachable(corner: Round.field)
-                }
-            }
-
-            Text(words["player.subtitles"] ?? "").brand(16, 700).foregroundStyle(Ink)
-            HStack(spacing: 12) {
-                Button {
-                    shell.act(.selectText(ActionSelectText(track: nil)))
-                } label: {
-                    WordButton(word: words["player.subtitles_off"] ?? "", icon: !hasSelectedText ? "icon_check" : "icon_subtitles", dark: !hasSelectedText)
-                }
-                .buttonStyle(.plain)
-                .reachable(corner: Round.field)
-
-                ForEach(seen.text, id: \.id) { track in
-                    let active = activeSidecar == nil && track.selected
-                    Button {
-                        shell.act(.selectText(ActionSelectText(track: track.id)))
-                    } label: {
-                        WordButton(word: track.hasLabel ? track.label : (track.hasLang ? track.lang : track.id), icon: active ? "icon_check" : "icon_subtitles", dark: active)
+        return ScrollView(.vertical, showsIndicators: true) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Text(words["player.audio"] ?? "").brand(16, 700).foregroundStyle(Ink)
+                    Spacer()
+                    Button { showTracks = false } label: {
+                        Text(words["common.done"] ?? "").brand(14, 700).foregroundStyle(Ink)
                     }
                     .buttonStyle(.plain)
                     .reachable(corner: Round.field)
                 }
 
-                ForEach(sidecars, id: \.lang) { language in
-                    if let firstFile = language.files.first {
-                        let active = activeSidecar != nil && language.files.contains { $0.id == activeSidecar }
+                LazyVGrid(columns: cols, alignment: .leading, spacing: 12) {
+                    ForEach(seen.audio, id: \.id) { track in
                         Button {
-                            shell.act(.selectText(ActionSelectText(track: firstFile.id)))
+                            shell.act(.selectAudio(ActionSelectAudio(track: track.id)))
                         } label: {
-                            WordButton(
-                                word: language.label.isEmpty ? language.lang : language.label,
-                                icon: active ? "icon_check" : "icon_subtitles",
-                                dark: active
-                            )
+                            WordButton(word: track.hasLabel ? track.label : (track.hasLang ? track.lang : track.id), icon: track.selected ? "icon_check" : "icon_speaker", dark: track.selected)
                         }
                         .buttonStyle(.plain)
                         .reachable(corner: Round.field)
                     }
                 }
 
-                if activeSidecarHasMultipleFiles(for: seen.play) {
+                Text(words["player.subtitles"] ?? "").brand(16, 700).foregroundStyle(Ink)
+                LazyVGrid(columns: cols, alignment: .leading, spacing: 12) {
                     Button {
-                        shell.act(.nextSubtitleFile(ActionNextSubtitleFile()))
+                        shell.act(.selectText(ActionSelectText(track: nil)))
                     } label: {
-                        WordButton(
-                            word: words["player.next_subtitle"] ?? "",
-                            icon: "icon_subtitles",
-                            dark: false
-                        )
+                        WordButton(word: words["player.subtitles_off"] ?? "", icon: !hasSelectedText ? "icon_check" : "icon_subtitles", dark: !hasSelectedText)
                     }
                     .buttonStyle(.plain)
                     .reachable(corner: Round.field)
+
+                    ForEach(seen.text, id: \.id) { track in
+                        let active = activeSidecar == nil && track.selected
+                        Button {
+                            shell.act(.selectText(ActionSelectText(track: track.id)))
+                        } label: {
+                            WordButton(word: track.hasLabel ? track.label : (track.hasLang ? track.lang : track.id), icon: active ? "icon_check" : "icon_subtitles", dark: active)
+                        }
+                        .buttonStyle(.plain)
+                        .reachable(corner: Round.field)
+                    }
+
+                    ForEach(sidecars, id: \.lang) { language in
+                        if let firstFile = language.files.first {
+                            let active = activeSidecar != nil && language.files.contains { $0.id == activeSidecar }
+                            Button {
+                                shell.act(.selectText(ActionSelectText(track: firstFile.id)))
+                            } label: {
+                                WordButton(
+                                    word: language.label.isEmpty ? language.lang : language.label,
+                                    icon: active ? "icon_check" : "icon_subtitles",
+                                    dark: active
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .reachable(corner: Round.field)
+                        }
+                    }
+
+                    if activeSidecarHasMultipleFiles(for: seen.play) {
+                        Button {
+                            shell.act(.nextSubtitleFile(ActionNextSubtitleFile()))
+                        } label: {
+                            WordButton(
+                                word: words["player.next_subtitle"] ?? "",
+                                icon: "icon_subtitles",
+                                dark: false
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .reachable(corner: Round.field)
+                    }
                 }
             }
         }
+        .frame(maxHeight: 280)
     }
 
     private func flip(playing: Bool) {

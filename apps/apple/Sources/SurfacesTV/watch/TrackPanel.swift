@@ -49,6 +49,9 @@ final class TrackPanelState {
     }
 }
 
+private let trackRowStep: CGFloat = 69
+private let trackListVisibleHeight: CGFloat = 760
+
 private struct Tracks: View {
     let head: String
     let lines: [String]
@@ -57,9 +60,18 @@ private struct Tracks: View {
     let x: CGFloat
 
     var body: some View {
+        let activeRow = focus >= 0 ? focus : max(0, kept)
+        let maxScroll = max(0, CGFloat(lines.count) * trackRowStep - trackListVisibleHeight)
+        let scrollOffset = min(maxScroll, CGFloat(max(0, activeRow - 6)) * trackRowStep)
         VStack(alignment: .leading, spacing: 24.ref) {
             Text(head).brand(40, 700).foregroundStyle(.white).padding(.leading, menuWords.ref)
-            Menu(lines: lines.map { MenuLine(word: $0) }, focus: focus, width: 620, kept: kept)
+            ZStack(alignment: .topLeading) {
+                Menu(lines: lines.map { MenuLine(word: $0) }, focus: focus, width: 620, kept: kept)
+                    .offset(y: -scrollOffset.ref)
+                    .animation(.easeOut(duration: 0.2), value: activeRow)
+            }
+            .frame(width: 640.ref, height: trackListVisibleHeight.ref, alignment: .topLeading)
+            .clipped()
         }
         .offset(x: x.ref, y: 180.ref)
     }

@@ -49,6 +49,41 @@ public struct Phone: View {
             HelpView(shell: shell, seen: seen)
         } else if target == .watch {
             Watch(shell: shell, seen: seen)
+        } else if target == .notFound {
+            VStack(spacing: 16) {
+                Text(seen.say("problem.not_found"))
+                    .brand(24, 700)
+                    .foregroundStyle(.white)
+                    .accessibilityAddTraits(.isHeader)
+                Text(seen.say("problem.not_found.help"))
+                    .brand(15, 400)
+                    .foregroundStyle(Muted)
+                    .multilineTextAlignment(.center)
+                Button { shell.go(Address.home) } label: {
+                    Text(seen.say("nav.home"))
+                        .brand(15, 700)
+                        .foregroundStyle(Back)
+                        .padding(.horizontal, 24)
+                        .frame(height: 44)
+                        .background(Color.white, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .saysItsWords()
+            }
+            .padding(24)
+        } else if target == .upgrade {
+            VStack(spacing: 14) {
+                Mark(64)
+                Text(seen.say("problem.upgrade"))
+                    .brand(24, 700)
+                    .foregroundStyle(.white)
+                    .accessibilityAddTraits(.isHeader)
+                Text(seen.say("problem.upgrade.help"))
+                    .brand(15, 400)
+                    .foregroundStyle(Muted)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(24)
         } else if target == .home || target == .kidsHome || target == .screen {
             Pages(shell: shell, seen: seen, search: search)
         } else {
