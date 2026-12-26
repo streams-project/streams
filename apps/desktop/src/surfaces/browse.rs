@@ -16,11 +16,12 @@
 //!   painter can be asked how wide a word is.
 
 use contract::address;
-use contract::core_msg::Action;
-use contract::screen::{ImageRole, Section, SectionKind, Tile};
+use contract::command::Command;
+use contract::core_msg::{Action, Target};
+use contract::screen::{ImageRole, ScreenName, Section, SectionKind, Tile, TitleDetail};
 
-use super::scene::{Corner, Ink, Mark, Part, Rect, Scene, Touch};
-use super::{Ask, Surface, here, sizes};
+use super::scene::{Corner, Field, Ink, Mark, Part, Rect, Scene, Touch};
+use super::{Ask, LocalMove, Surface, here, sizes};
 
 /// The rows a page draws. A kind this build does not know is drawn as a plain row, which is what
 /// `SectionKind::drawn_as` is for.
@@ -41,8 +42,24 @@ fn image(tile: &Tile, roles: &[ImageRole]) -> Option<String> {
     })
 }
 
-/// The top bar: the lockup on the page margin and the menu beside it. 80 px tall at every width
-/// the reference measured, and it stays where it is while the page moves under it.
+/// Effective hero card height for `window`: preserves the reference's exact ratios across all 28
+/// measured widths `160..=1920`, and caps ultrawide (`> 1920`) displays so the hero title and
+/// action buttons stay inside the viewport.
+fn hero_high(window: super::Window) -> f64 {
+    let raw = sizes::hero(window.wide).1;
+    if window.wide > 1920.0 {
+        raw.min(
+            (window.high - sizes::BAR_HIGH - sizes::hero_top(window.wide) - sizes::HERO_GAP)
+                .max(320.0),
+        )
+    } else {
+        raw
+    }
+}
+
+/// The top bar: the lockup on the page margin, the menu beside it, and compact utility actions on
+/// the trailing edge. 80 px tall at every width the reference measured, and it stays where it is
+/// while the page moves under it.
 fn bar(surface: &Surface, scene: &mut Scene) {
     let wide = scene.window.wide;
     let margin = sizes::margin(wide);
@@ -64,39 +81,95 @@ fn bar(surface: &Surface, scene: &mut Scene) {
         mark: Mark::Lockup,
         touch: Some(Touch::Does(Ask::Go(address::HOME.to_owned()))),
         says: surface.text("nav.home"),
+        focused: false,
     });
-    let from = margin + logo_wide + sizes::NAV_FROM_LOGO;
-    let room = (wide - margin - from).max(0.0);
-    let items = surface.nav.len();
-    if items == 0 || room <= 0.0 {
-        return;
-    }
-    let count = f64::from(u32::try_from(items).unwrap_or(u32::MAX));
-    let each = ((room - (count - 1.0) * sizes::NAV_GAP) / count).max(0.0);
+
+    // Trailing utility actions (Search, Settings / Switch Profiles / Sign Out / Sign In).
     let (size, box_high) = (sizes::NAV_TYPE, 40.5);
-    for (place, item) in surface.nav.iter().enumerate() {
-        let at = f64::from(u32::try_from(place).unwrap_or(u32::MAX));
-        let rect = Rect::new(
-            from + at * (each + sizes::NAV_GAP),
-            (sizes::BAR_HIGH - box_high) / 2.0,
-            each,
-            box_high,
-        );
-        // The item the viewer is on is drawn heavier, which is the one thing the reference says
-        // the bar does with state: weight 500 on that one and 400 on the rest.
-        let weight = if here(surface.route.as_ref(), item) {
-            500
-        } else {
-            400
-        };
-        scene.add(
-            Part::words(rect, Ink::Text, item.label.clone(), size, weight)
-                .middle()
-                .touched(Touch::Does(Ask::Go(address::of_screen(
-                    item.screen,
-                    item.genre.as_deref(),
-                )))),
-        );
+    let mut actions: Vec<(String, Ask)> = vec![(
+        surface.text("nav.search"),
+        Ask::Go(address::SEARCH.to_owned()),
+    )];
+    if wide >= 840.0 {
+        actions.push((
+            surface.text("menu.settings"),
+            Ask::Go(address::SETTINGS.to_owned()),
+        ));
+    }
+    if surface.signed_in() {
+        if wide >= 768.0 {
+            actions.push((
+                surface.text("menu.switch"),
+                Ask::Go(address::PROFILES.to_owned()),
+            ));
+        }
+        actions.push((
+            surface.text("menu.sign_out"),
+            Ask::Act(Action::SignOut { everywhere: false }),
+        ));
+    } else if surface.hello.is_some() {
+        actions.push((
+            surface.text("door.sign_in"),
+            Ask::Go(address::SIGN_IN.to_owned()),
+        ));
+    }
+    actions.retain(|(label, _)| !label.is_empty());
+
+    let util_each = if wide < 600.0 { 68.0 } else { 96.0 };
+    let util_count = f64::from(u32::try_from(actions.len()).unwrap_or(0));
+    let util_total = if util_count > 0.0 {
+        util_count * util_each + (util_count - 1.0) * sizes::NAV_GAP
+    } else {
+        0.0
+    };
+    let util_start = (wide - margin - util_total).max(margin + logo_wide + sizes::NAV_FROM_LOGO);
+
+    let from = margin + logo_wide + sizes::NAV_FROM_LOGO;
+    let nav_end = if util_total > 0.0 {
+        (util_start - sizes::NAV_GAP * 2.0).max(from)
+    } else {
+        (wide - margin).max(from)
+    };
+    let room = (nav_end - from).max(0.0);
+    let items = surface.nav.len();
+    if items > 0 && room > 0.0 {
+        let count = f64::from(u32::try_from(items).unwrap_or(u32::MAX));
+        let each = ((room - (count - 1.0) * sizes::NAV_GAP) / count).max(0.0);
+        for (place, item) in surface.nav.iter().enumerate() {
+            let at = f64::from(u32::try_from(place).unwrap_or(u32::MAX));
+            let rect = Rect::new(
+                from + at * (each + sizes::NAV_GAP),
+                (sizes::BAR_HIGH - box_high) / 2.0,
+                each,
+                box_high,
+            );
+            let weight = if here(surface.route.as_ref(), item) {
+                500
+            } else {
+                400
+            };
+            scene.add(
+                Part::words(rect, Ink::Text, item.label.clone(), size, weight)
+                    .middle()
+                    .touched(Touch::Does(Ask::Go(address::of_screen(
+                        item.screen,
+                        item.genre.as_deref(),
+                    )))),
+            );
+        }
+    }
+
+    for (idx, (label, ask)) in actions.into_iter().enumerate() {
+        let at = f64::from(u32::try_from(idx).unwrap_or(0));
+        let x = util_start + at * (util_each + sizes::NAV_GAP);
+        if x + util_each <= wide - margin + 0.01 {
+            let rect = Rect::new(x, (sizes::BAR_HIGH - box_high) / 2.0, util_each, box_high);
+            scene.add(
+                Part::words(rect, Ink::Muted, label, (size - 1.0).max(12.0), 400)
+                    .middle()
+                    .touched(Touch::Does(ask)),
+            );
+        }
     }
 }
 
@@ -105,7 +178,8 @@ fn bar(surface: &Surface, scene: &mut Scene) {
 fn hero(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) -> f64 {
     let wide = scene.window.wide;
     let margin = sizes::margin(wide);
-    let (card_wide, card_high) = sizes::hero(wide);
+    let card_wide = sizes::hero(wide).0;
+    let card_high = hero_high(scene.window);
     let top = y + sizes::hero_top(wide);
     let rect = Rect::new(margin, top, card_wide, card_high);
     scene.add(Part::plate(rect, Ink::Surface, Corner::Panel));
@@ -122,14 +196,28 @@ fn hero(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) -> f64 
     let (name_size, name_high) = sizes::row_title(wide);
     let pill = sizes::pill(wide);
     let inside = (rect.wide - 2.0 * inset).max(0.0);
+    let more_words = surface.text("common.more_info");
+    let stacked = wide < 600.0;
+    let buttons_high = if stacked && !more_words.is_empty() {
+        pill * 2.0 + sizes::GUTTER
+    } else {
+        pill
+    };
+    let text_top = (rect.bottom() - inset - buttons_high - sizes::GUTTER - name_high)
+        .max(rect.y + sizes::GUTTER);
+    // Contrast backing plate so bright hero artwork never washes out white title typography.
+    let plate_wide = inside.min(sizes::READING + 2.0 * sizes::GUTTER * 2.0);
+    let plate_pad = sizes::GUTTER * 1.5;
+    let scrim_rect = Rect::new(
+        (rect.x + inset - plate_pad).max(rect.x),
+        (text_top - plate_pad).max(rect.y),
+        (plate_wide + 2.0 * plate_pad).min(rect.wide),
+        (rect.bottom() - text_top + plate_pad).min(rect.high),
+    );
+    scene.add(Part::plate(scrim_rect, Ink::Surface, Corner::Card));
     scene.add(
         Part::words(
-            Rect::new(
-                rect.x + inset,
-                rect.bottom() - inset - pill - sizes::GUTTER - name_high,
-                inside,
-                name_high,
-            ),
+            Rect::new(rect.x + inset, text_top, inside, name_high),
             Ink::Text,
             tile.name.clone(),
             name_size,
@@ -137,25 +225,68 @@ fn hero(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) -> f64 
         )
         .displayed(),
     );
-    // One pill, and it is the one a viewer came for. The reference draws a second, "More Info",
-    // which opens the title page this family has not got.
-    let play = Rect::new(
-        rect.x + inset,
-        rect.bottom() - inset - pill,
-        inside.min(sizes::READING),
-        pill,
+    let details_addr = format!(
+        "{}{}-{}",
+        address::TITLE,
+        tile.title.kind().word(),
+        tile.title.id()
     );
-    super::door::button(
-        scene,
-        play,
-        Ink::Accent,
-        Ink::AccentText,
-        &surface.text("common.play"),
-        Ask::Act(Action::Play {
-            title: tile.title,
-            episode: tile.episode.clone(),
-        }),
-    );
+    let row_y = text_top + name_high + sizes::GUTTER;
+    if stacked {
+        let play = Rect::new(rect.x + inset, row_y, inside.min(sizes::READING), pill);
+        super::door::button(
+            scene,
+            play,
+            Ink::Accent,
+            Ink::AccentText,
+            &surface.text("common.play"),
+            Ask::Act(Action::Play {
+                title: tile.title,
+                episode: tile.episode.clone(),
+            }),
+        );
+        if !more_words.is_empty() {
+            let more = Rect::new(
+                rect.x + inset,
+                row_y + pill + sizes::GUTTER,
+                inside.min(sizes::READING),
+                pill,
+            );
+            super::door::button(
+                scene,
+                more,
+                Ink::Raised,
+                Ink::Text,
+                &more_words,
+                Ask::Go(details_addr),
+            );
+        }
+    } else {
+        let each = ((inside.min(sizes::READING) - sizes::GUTTER) / 2.0).max(80.0);
+        let play = Rect::new(rect.x + inset, row_y, each, pill);
+        super::door::button(
+            scene,
+            play,
+            Ink::Accent,
+            Ink::AccentText,
+            &surface.text("common.play"),
+            Ask::Act(Action::Play {
+                title: tile.title,
+                episode: tile.episode.clone(),
+            }),
+        );
+        if !more_words.is_empty() && rect.x + inset + each * 2.0 + sizes::GUTTER <= rect.right() {
+            let more = Rect::new(rect.x + inset + each + sizes::GUTTER, row_y, each, pill);
+            super::door::button(
+                scene,
+                more,
+                Ink::Raised,
+                Ink::Text,
+                &more_words,
+                Ask::Go(details_addr),
+            );
+        }
+    }
     sizes::hero_top(wide) + card_high + sizes::HERO_GAP
 }
 
@@ -176,11 +307,28 @@ fn tile_at(surface: &Surface, scene: &mut Scene, rect: Rect, tile: &Tile, kind: 
                 .saying(tile.name.clone()),
         );
         if let Some(url) = image(tile, &[ImageRole::Poster, ImageRole::Art]) {
-            scene.add(Part::picture(poster, Corner::Card, url));
+            scene.add(Part::picture(poster, Corner::Card, url).saying(tile.name.clone()));
+        } else {
+            let pad = sizes::GUTTER;
+            scene.add(
+                Part::words(
+                    Rect::new(
+                        poster.x + pad,
+                        poster.y + (poster.high - 20.0).max(0.0) / 2.0,
+                        (poster.wide - 2.0 * pad).max(0.0),
+                        20.0,
+                    ),
+                    Ink::Text,
+                    tile.name.clone(),
+                    13.0,
+                    500,
+                )
+                .middle(),
+            );
         }
         if let Some(rank) = tile.badges.first().and_then(|badge| badge.rank) {
             let words = surface
-                .filled("badge.ranked", "rank", &rank.to_string())
+                .filled("badge.ranked", "rank", &surface.in_digits(&rank.to_string()))
                 .unwrap_or_default();
             scene.add(
                 Part::words(
@@ -203,9 +351,31 @@ fn tile_at(surface: &Surface, scene: &mut Scene, rect: Rect, tile: &Tile, kind: 
     );
     if let Some(url) = image(
         tile,
-        &[ImageRole::Still, ImageRole::Backdrop, ImageRole::Art],
+        &[
+            ImageRole::Still,
+            ImageRole::Backdrop,
+            ImageRole::Art,
+            ImageRole::Poster,
+        ],
     ) {
-        scene.add(Part::picture(rect, Corner::Card, url));
+        scene.add(Part::picture(rect, Corner::Card, url).saying(tile.name.clone()));
+    } else {
+        let pad = sizes::GUTTER;
+        scene.add(
+            Part::words(
+                Rect::new(
+                    rect.x + pad,
+                    rect.y + (rect.high - 20.0).max(0.0) / 2.0,
+                    (rect.wide - 2.0 * pad).max(0.0),
+                    20.0,
+                ),
+                Ink::Text,
+                tile.name.clone(),
+                14.0,
+                500,
+            )
+            .middle(),
+        );
     }
     // A Continue Watching row carries 8 px of progress under the tile, which is the whole of the
     // difference between that row and a plain one.
@@ -380,9 +550,16 @@ fn notice_card(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) 
 pub(super) fn page_high(surface: &Surface, window: super::Window) -> f64 {
     let wide = window.wide;
     let mut high = sizes::BAR_HIGH;
+    if surface
+        .route
+        .as_ref()
+        .is_some_and(|r| r.screen == Some(ScreenName::Search))
+    {
+        high += sizes::body_type(wide).1 + sizes::pill(wide) + sizes::HERO_GAP;
+    }
     for section in drawn(surface) {
         if section.kind.drawn_as() == SectionKind::Hero {
-            high += sizes::hero_top(wide) + sizes::hero(wide).1 + sizes::HERO_GAP;
+            high += sizes::hero_top(wide) + hero_high(window) + sizes::HERO_GAP;
         } else if section.kind.drawn_as() == SectionKind::Notice {
             high += notice_pitch(wide);
         } else if ROWS.contains(&section.kind.drawn_as()) {
@@ -390,6 +567,268 @@ pub(super) fn page_high(surface: &Surface, window: super::Window) -> f64 {
         }
     }
     high
+}
+
+fn search_bar(surface: &Surface, scene: &mut Scene, y: f64) -> f64 {
+    let wide = scene.window.wide;
+    let margin = sizes::margin(wide);
+    let content = sizes::content(wide);
+    let pill = sizes::pill(wide);
+    let (_, line_high) = sizes::body_type(wide);
+    let btn_wide = (content * 0.22).clamp(84.0, 160.0);
+    let field_wide = (content - btn_wide - sizes::GUTTER).max(80.0);
+    let field_rect = Rect::new(margin, y + sizes::GUTTER, field_wide, 0.0);
+    let used = super::door::field(surface, scene, field_rect, Field::Search, "nav.search");
+    let btn_rect = Rect::new(
+        margin + field_wide + sizes::GUTTER,
+        y + sizes::GUTTER + line_high,
+        btn_wide,
+        pill,
+    );
+    super::door::button(
+        scene,
+        btn_rect,
+        Ink::Accent,
+        Ink::AccentText,
+        &surface.text("nav.search"),
+        surface.search_submit_ask(),
+    );
+    used + sizes::HERO_GAP
+}
+
+fn settings_page(surface: &Surface, scene: &mut Scene) {
+    let wide = scene.window.wide;
+    let pill = sizes::pill(wide);
+    let (_, head_high) = sizes::row_title(wide);
+    let (_, line_high) = sizes::body_type(wide);
+    let inset = sizes::hero_inset(wide);
+    let is_kids = surface.active_profile_is_kids();
+    let signed_in = surface.signed_in();
+    let line_rows = if signed_in && !is_kids { 2.0 } else { 1.0 };
+    let pill_rows = if signed_in && !is_kids {
+        5.0
+    } else if signed_in {
+        3.0
+    } else {
+        2.0
+    };
+    let gaps = 1.0 + line_rows + pill_rows;
+    let card_high = head_high
+        + line_high * line_rows
+        + pill * pill_rows
+        + sizes::GUTTER * gaps
+        + inset * 2.0;
+    let card = super::door::card(scene, card_high);
+    let mut at = Rect::new(
+        card.x + inset,
+        card.y + inset,
+        (card.wide - 2.0 * inset).max(0.0),
+        0.0,
+    );
+    at.y += super::door::heading(scene, at, &surface.text("settings.title")) + sizes::GUTTER;
+    at.y += super::door::line(scene, at, Ink::Muted, &surface.text("settings.languages"))
+        + sizes::GUTTER;
+
+    // Quick locale selector pills (English, العربية, Español, Français, 日本語).
+    let langs = [
+        ("en", "English"),
+        ("ar", "العربية"),
+        ("es", "Español"),
+        ("fr", "Français"),
+    ];
+    let count = langs.len() as f64;
+    let each = ((at.wide - (count - 1.0) * sizes::GUTTER) / count).max(48.0);
+    for (idx, (code, name)) in langs.into_iter().enumerate() {
+        let active = surface.lang() == code;
+        let rect = Rect::new(
+            at.x + (idx as f64) * (each + sizes::GUTTER),
+            at.y,
+            each,
+            pill,
+        );
+        super::door::button(
+            scene,
+            rect,
+            if active { Ink::Accent } else { Ink::Raised },
+            if active { Ink::AccentText } else { Ink::Text },
+            name,
+            Ask::Local(LocalMove::Speak(code.to_owned())),
+        );
+    }
+    at.y += pill + sizes::GUTTER * 2.0;
+
+    // Playback autoplay toggle.
+    let toggle_label = format!(
+        "{}: {}",
+        surface.text("settings.autoplay_next"),
+        surface.text(if surface.autoplay_next {
+            "settings.on"
+        } else {
+            "settings.off"
+        })
+    );
+    at.y += super::door::button(
+        scene,
+        at,
+        Ink::Raised,
+        Ink::Text,
+        &toggle_label,
+        Ask::Local(LocalMove::ToggleAutoplayNext),
+    ) + sizes::GUTTER;
+
+    if signed_in {
+        at.y += super::door::button(
+            scene,
+            at,
+            Ink::Raised,
+            Ink::Text,
+            &surface.text("settings.clear_history"),
+            Ask::Act(Action::Command {
+                command: Command::ClearHistory,
+            }),
+        ) + sizes::GUTTER;
+    }
+
+    if signed_in && !is_kids {
+        if let Some(email) = surface.session.as_ref().and_then(|s| s.email.as_deref()) {
+            at.y += super::door::line(scene, at, Ink::Muted, email) + sizes::GUTTER;
+        }
+        at.y += super::door::button(
+            scene,
+            at,
+            Ink::Raised,
+            Ink::Text,
+            &surface.text("settings.pair_tv"),
+            Ask::Go(address::ACTIVATE.to_owned()),
+        ) + sizes::GUTTER;
+        super::door::button(
+            scene,
+            at,
+            Ink::Join,
+            Ink::JoinText,
+            &surface.text("settings.sign_out_everywhere"),
+            Ask::Act(Action::SignOut { everywhere: true }),
+        );
+    }
+}
+
+fn title_modal(surface: &Surface, scene: &mut Scene, detail: &TitleDetail) {
+    let wide = scene.window.wide;
+    let high = scene.window.high;
+    // Full-window backdrop plate under the modal so underlying browse text does not compete.
+    scene.add(Part::plate(
+        Rect::new(0.0, sizes::BAR_HIGH, wide, (high - sizes::BAR_HIGH).max(0.0)),
+        Ink::Background,
+        Corner::Square,
+    ));
+    let pill = sizes::pill(wide);
+    let (_, head_high) = sizes::row_title(wide);
+    let (body_size, line_high) = sizes::body_type(wide);
+    let inset = sizes::hero_inset(wide);
+    let art_high = (sizes::card(wide) * 0.36).clamp(140.0, 260.0);
+    let card_high =
+        art_high + head_high + line_high * 3.0 + pill + sizes::GUTTER * 5.0 + inset * 1.5;
+    let card = super::door::card(scene, card_high);
+    let header_rect = Rect::new(card.x, card.y, card.wide, art_high);
+    scene.add(Part::plate(header_rect, Ink::Raised, Corner::Panel));
+    if let Some(wide_art) = detail
+        .images
+        .iter()
+        .find(|i| matches!(i.role, ImageRole::Backdrop | ImageRole::Still | ImageRole::Art))
+    {
+        scene.add(
+            Part::picture(header_rect, Corner::Panel, wide_art.url.clone())
+                .saying(detail.name.clone()),
+        );
+    } else if let Some(poster) = detail.images.iter().find(|i| i.role == ImageRole::Poster) {
+        // Keep 2:3 portrait posters uncropped inside the wide modal header.
+        let pw = (art_high * (2.0 / 3.0)).min(card.wide);
+        let poster_rect = Rect::new(
+            card.x + (card.wide - pw) / 2.0,
+            card.y + 6.0,
+            pw,
+            (art_high - 12.0).max(0.0),
+        );
+        scene.add(
+            Part::picture(poster_rect, Corner::Card, poster.url.clone())
+                .saying(detail.name.clone()),
+        );
+    }
+    let mut at = Rect::new(
+        card.x + inset,
+        card.y + art_high + sizes::GUTTER * 2.0,
+        (card.wide - 2.0 * inset).max(0.0),
+        0.0,
+    );
+    at.y += super::door::heading(scene, at, &detail.name) + sizes::GUTTER;
+    let mut meta = Vec::new();
+    if let Some(year) = detail.year {
+        meta.push(surface.in_digits(&year.to_string()));
+    }
+    if let Some(age) = &detail.age {
+        meta.push(age.label.clone());
+    }
+    if !detail.genres.is_empty() {
+        meta.push(detail.genres.join(" · "));
+    }
+    if !meta.is_empty() {
+        at.y += super::door::line(scene, at, Ink::Muted, &meta.join("  ·  ")) + sizes::GUTTER;
+    }
+    if let Some(overview) = detail.overview.as_deref().filter(|s| !s.is_empty()) {
+        let synopsis_size = body_size.min(16.0);
+        let synopsis_box = line_high * 2.0;
+        scene.add(Part::words(
+            Rect::new(at.x, at.y, at.wide, synopsis_box),
+            Ink::Text,
+            overview.to_owned(),
+            synopsis_size,
+            400,
+        ));
+        at.y += synopsis_box + sizes::GUTTER;
+    }
+    let each = ((at.wide - 2.0 * sizes::GUTTER) / 3.0).max(64.0);
+    let resuming = detail.resume.as_ref().is_some_and(|r| r.position_s > 0);
+    let episode = detail.resume.as_ref().and_then(|r| r.episode.clone());
+    super::door::button(
+        scene,
+        Rect::new(at.x, at.y, each, pill),
+        Ink::Accent,
+        Ink::AccentText,
+        &surface.text(if resuming {
+            "title.resume"
+        } else {
+            "common.play"
+        }),
+        Ask::Act(Action::Play {
+            title: detail.title,
+            episode,
+        }),
+    );
+    super::door::button(
+        scene,
+        Rect::new(at.x + each + sizes::GUTTER, at.y, each, pill),
+        Ink::Raised,
+        Ink::Text,
+        &surface.text(if detail.in_list {
+            "list.added"
+        } else {
+            "list.add"
+        }),
+        Ask::Act(Action::Command {
+            command: Command::List {
+                title: detail.title,
+                in_list: !detail.in_list,
+            },
+        }),
+    );
+    super::door::button(
+        scene,
+        Rect::new(at.x + 2.0 * (each + sizes::GUTTER), at.y, each, pill),
+        Ink::Raised,
+        Ink::Text,
+        &surface.text("say.close"),
+        Ask::Go(address::HOME.to_owned()),
+    );
 }
 
 /// The page, every section of it.
@@ -400,7 +839,16 @@ pub(super) fn page_high(surface: &Surface, window: super::Window) -> f64 {
 /// nothing to show. What this costs is parts for rows nobody has scrolled to, which is counted in
 /// floats and not in pixels.
 pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
+    let screen_name = surface.route.as_ref().and_then(|r| r.screen);
+    if screen_name == Some(ScreenName::Settings) {
+        settings_page(surface, scene);
+        bar(surface, scene);
+        return;
+    }
     let mut y = sizes::BAR_HIGH - surface.down;
+    if screen_name == Some(ScreenName::Search) {
+        y += search_bar(surface, scene, y);
+    }
     for section in drawn(surface) {
         let kind = section.kind.drawn_as();
         if kind == SectionKind::Hero {
@@ -411,8 +859,16 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
             y += row(surface, scene, section, y);
         }
     }
-    if surface.screen.is_none() {
+    if surface.screen.is_none() && screen_name != Some(ScreenName::Search) {
         waiting(surface, scene);
+    }
+    if surface
+        .route
+        .as_ref()
+        .is_some_and(|r| r.target == Target::Title)
+        && let Some(detail) = &surface.detail
+    {
+        title_modal(surface, scene, detail);
     }
     bar(surface, scene);
 }
@@ -422,7 +878,8 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
 pub(super) fn waiting(_surface: &Surface, scene: &mut Scene) {
     let wide = scene.window.wide;
     let margin = sizes::margin(wide);
-    let (card_wide, card_high) = sizes::hero(wide);
+    let card_wide = sizes::hero(wide).0;
+    let card_high = hero_high(scene.window);
     let top = sizes::BAR_HIGH + sizes::hero_top(wide);
     scene.add(Part::plate(
         Rect::new(margin, top, card_wide, card_high),
@@ -785,12 +1242,71 @@ mod tests {
         for label in [
             "badge.ranked",
             "common.back",
+            "common.more_info",
             "common.next",
             "common.play",
+            "door.sign_in",
+            "list.add",
+            "list.added",
+            "menu.settings",
+            "menu.sign_out",
+            "menu.switch",
             "nav.home",
+            "nav.search",
+            "say.close",
             "say.watched_percent",
+            "settings.autoplay_next",
+            "settings.clear_history",
+            "settings.languages",
+            "settings.off",
+            "settings.on",
+            "settings.pair_tv",
+            "settings.sign_out_everywhere",
+            "settings.title",
+            "title.resume",
         ] {
             assert!(book.contains_key(label), "strings/en.json has no {label}");
+        }
+    }
+
+    #[test]
+    fn ultrawide_hero_keeps_controls_inside_viewport_and_absent_artwork_draws_title_words() {
+        let mut surface = Surface::new();
+        route(&mut surface, Target::Home);
+        let mut turn = Turn::default();
+        turn.pages.push(contract::core_msg::ScreenBody {
+            request: "page".to_owned(),
+            body: on_the_wire::<Screen>(
+                r#"{"name":"home","ttl_s":60,"sections":[
+                    {"id":"hero","kind":"hero","tiles":[{"title":"movie:1","name":"Big Buck Bunny","images":[]}]},
+                    {"id":"row1","kind":"row","title":"Open Films","tiles":[{"title":"movie:2","name":"Sintel","images":[]}]}
+                ]}"#,
+            )
+            .into(),
+            stale: false,
+        });
+        surface.apply(&turn);
+
+        // Ultrawide 2560x1080 and 3440x1440 keep Play and More Info buttons inside viewport height.
+        for (wide, high) in [(2560.0, 1080.0), (3440.0, 1440.0)] {
+            let win = Window::new(wide, high);
+            let scene = surface.draw(win);
+            assert!(scene.outside().is_empty(), "outside at {wide}x{high}");
+            let play_btn = scene
+                .parts
+                .iter()
+                .find(|p| p.touch.is_some() && p.says == english()["common.play"])
+                .expect("hero Play button");
+            assert!(
+                play_btn.rect.bottom() <= high,
+                "hero Play button clipped offscreen at {wide}x{high}: {:?}",
+                play_btn.rect
+            );
+            // Tile without artwork draws its title name visibly instead of a blank grey rectangle.
+            assert!(
+                scene.words().contains(&"Sintel"),
+                "tile without artwork must draw fallback title text"
+            );
         }
     }
 

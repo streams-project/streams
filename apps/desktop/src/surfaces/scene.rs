@@ -168,9 +168,13 @@ pub enum Touch {
 /// A field a viewer types into. The surface holds what is typed; the scene draws it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Field {
+    Name,
     Email,
     Password,
+    NewPassword,
+    Code,
     Pin,
+    Search,
 }
 
 impl Field {
@@ -178,7 +182,7 @@ impl Field {
     /// typed never reach the scene at all, let alone a painter or a screen capture.
     #[must_use]
     pub const fn secret(self) -> bool {
-        matches!(self, Self::Password | Self::Pin)
+        matches!(self, Self::Password | Self::NewPassword | Self::Pin)
     }
 }
 
@@ -193,6 +197,8 @@ pub struct Part {
     /// What a reader is told this part is, already in the viewer's own language. Empty where the
     /// mark says it: words say themselves.
     pub says: String,
+    /// True when keyboard focus currently sits on this interactive part.
+    pub focused: bool,
 }
 
 impl Part {
@@ -205,6 +211,7 @@ impl Part {
             mark: Mark::Plate,
             touch: None,
             says: String::new(),
+            focused: false,
         }
     }
 
@@ -223,6 +230,7 @@ impl Part {
             },
             touch: None,
             says: String::new(),
+            focused: false,
         }
     }
 
@@ -244,6 +252,7 @@ impl Part {
             mark: Mark::Picture { url: url.into() },
             touch: None,
             says: String::new(),
+            focused: false,
         }
     }
 
@@ -282,6 +291,7 @@ impl Part {
 pub struct Scene {
     pub face: super::Face,
     pub window: super::sizes::Window,
+    pub rtl: bool,
     pub parts: Vec<Part>,
 }
 
@@ -291,6 +301,7 @@ impl Scene {
         Self {
             face,
             window,
+            rtl: false,
             parts: Vec::new(),
         }
     }
@@ -443,8 +454,12 @@ mod tests {
     #[test]
     fn a_password_field_is_the_one_that_never_draws_what_was_typed() {
         assert!(Field::Password.secret());
+        assert!(Field::NewPassword.secret());
         assert!(Field::Pin.secret());
+        assert!(!Field::Name.secret());
         assert!(!Field::Email.secret());
+        assert!(!Field::Code.secret());
+        assert!(!Field::Search.secret());
     }
 
     #[test]
