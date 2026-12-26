@@ -452,6 +452,9 @@ impl Play {
             &held.host_penalties,
         )
         .0;
+        let mut issued: std::collections::HashSet<String> =
+            held.attempts.values().map(|a| a.url.clone()).collect();
+        attempts.retain(|a| issued.insert(a.url.clone()));
         held.job = found.job;
         // A late batch starts its rank at zero. Keep issued IDs stable across batches
         // so a request for a previous attempt cannot select a different file.
@@ -464,6 +467,9 @@ impl Play {
             }
         }
         let more = held.job.is_some();
+        if more && attempts.is_empty() {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
         use moka::ops::compute::{CompResult, Op};
         let updated = self.sessions.entry_by_ref(id).and_compute_with(|entry| {
             if entry.is_some_and(|entry| Arc::ptr_eq(&entry.value().follow_up, &lock)) {
