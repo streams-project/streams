@@ -31,7 +31,7 @@ import type { Word } from "../keys";
 import { Hero } from "./Hero";
 import { NextRow, OpenRow } from "./Rows";
 import { TopBar, tabsOf } from "./TopBar";
-import { screenRemote } from "./remote";
+import { scaledFont, screenRemote } from "./remote";
 
 export function Browse(props: { shell: Shell }) {
   const seen = () => props.shell.seen();
@@ -71,7 +71,9 @@ export function Browse(props: { shell: Shell }) {
   // and every press bumps it. One signal for the whole screen is also what the surface draws like:
   // a press moves the row, the card, the posters and the story at once.
   const [moved, setMoved] = createSignal(0);
-  const again = (): void => setMoved(moved() + 1);
+  const again = (): void => {
+    setMoved(moved() + 1);
+  };
 
   /**
    * The page reads its next rows as the focus comes within reach of the last one it holds. A remote
@@ -249,7 +251,7 @@ export function Browse(props: { shell: Shell }) {
         The hero is the page's own card and the open row takes its place: a page shows one or the
         other, never both. (`BrowseView.java:253-256`)
       */}
-      <Show when={inRow() ? null : lead()}>
+      <Show when={inRow() ? null : lead()} keyed>
         {(tile: Tile) => (
           <Hero
             lead={tile}
@@ -265,7 +267,7 @@ export function Browse(props: { shell: Shell }) {
           />
         )}
       </Show>
-      <Show when={inRow() ? open() : null}>
+      <Show when={inRow() ? open() : null} keyed>
         {(section: Section) => (
           <OpenRow
             section={section}
@@ -277,24 +279,17 @@ export function Browse(props: { shell: Shell }) {
           />
         )}
       </Show>
-      {/*
-        A page with no hero and no rows of its own says so, in the viewer's language. Which of the
-        two words it is, is this page's business and not the screen's. (`Browse.kt:115-120`,
-        `BrowseView.java:259-260`)
-      */}
       <Show when={!inRow() && lead() === null && rows().length === 0}>
         <label
           text={say(seen().words, current() === "games" ? KEY.gamesSoon : KEY.mineEmpty)}
-          // `BrowseView.java:117` lays this across the whole page and centres it both ways. Of a
-          // Roku Label, only `text`, `color`, `translation`, `width` and `lineSpacing` were read,
-          // and nothing that aligns a word inside its box, so the line starts on the page margin
-          // and sits on the middle of the screen.
           translation={[PAGE_EDGE, Math.round((SCREEN_HIGH - ROW_NAME_SIZE) / 2)]}
           width={SCREEN_WIDE - PAGE_EDGE * 2}
+          horizAlign="center"
+          font={scaledFont("medium", false, seen().words[KEY.textScale])}
           color={COLOUR.muted}
         />
       </Show>
-      <Show when={below()}>
+      <Show when={below()} keyed>
         {(section: Section) => (
           <NextRow
             section={section}

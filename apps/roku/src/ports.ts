@@ -14,8 +14,13 @@
 
 import type {
   Action,
+  Attempt,
+  Cue,
+  DeviceSignInView,
   DriverCommand,
+  DriverEvent,
   NavItem,
+  PlayView,
   Profile,
   ProfileLimits,
   RouteTarget,
@@ -82,6 +87,20 @@ export interface Seen {
   lost: boolean;
   audio: Track[];
   text: Track[];
+  /** Active playback session state, mirroring `View.play` from the shared core. */
+  play: PlayView | null;
+  /** Currently active playback attempt (`url` / `headers`) for the RSG `<video>` node. */
+  activeAttempt: Attempt | null;
+  /** Loaded sidecar subtitle cues for `play.active_subtitle_file`. */
+  cues: Cue[];
+  /** Current playback position and stream length in milliseconds. */
+  positionMs: number;
+  lengthMs: number;
+  /** TV device-code sign-in state, mirroring `View.device_sign_in` from the shared core. */
+  device: DeviceSignInView | null;
+  /** Most recent localized notice/error message, with monotonic counter `notices`. */
+  notice: string | null;
+  notices: number;
 }
 
 /** A view with nothing in it, so a screen is never handed undefined. */
@@ -106,6 +125,14 @@ export const NOTHING_SEEN: Seen = {
   lost: false,
   audio: [],
   text: [],
+  play: null,
+  activeAttempt: null,
+  cues: [],
+  positionMs: 0,
+  lengthMs: 0,
+  device: null,
+  notice: null,
+  notices: 0,
 };
 
 /**
@@ -175,7 +202,17 @@ export interface Store {
  */
 export interface Player {
   command(given: DriverCommand): void;
-  listen(report: (event: string) => void): void;
+  listen(report: (event: string | DriverEvent, generation?: number) => void): void;
+}
+
+/**
+ * Port connecting a rendered `<video>` surface (`src/screens/Watch.tsx`) to the `Player` adapter
+ * without screens ever importing `src/adapters.ts` (`check_rings.py`).
+ */
+export interface VideoSurfacePort {
+  currentGeneration(): number;
+  subscribe(watcher: (cmd: DriverCommand) => void): Stop;
+  report(generation: number, event: DriverEvent): void;
 }
 
 /** The right to stop one thing. Letting it go stops nothing. (`Ports.kt:123-126`) */

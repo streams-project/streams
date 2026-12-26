@@ -6,7 +6,7 @@
 // Roku. Episodes and More Like This are their own screens and are not written yet: the README says
 // so.
 
-import { For, Show } from "@roku-sdk/solid";
+import { For, Show, createSignal } from "@roku-sdk/solid";
 
 import { ROUTE, watchAddress } from "../api";
 import { logo, wide } from "../art";
@@ -32,7 +32,7 @@ import { FACES, REACTION_COUNT, TitleFocus, isSeries, lineWord, linesOf } from "
 import { FactsLine } from "./Parts";
 import { KEY, say } from "../words";
 import type { Word } from "../keys";
-import { screenRemote } from "./remote";
+import { scaledFont, screenRemote } from "./remote";
 
 /** How far apart the three reactions sit, and how big each one is. (`Reactions.kt:48-49`) */
 const REACTION_STEP = 90;
@@ -102,11 +102,17 @@ export function TitlePage(props: { shell: Shell }) {
     });
   }
 
+  const [moved, setMoved] = createSignal(0);
+  const bump = (): void => {
+    setMoved(moved() + 1);
+  };
+
   function read(word: Word): boolean {
     const held = data();
     const at = state();
     if (held === null || at === null) return false;
     const deed = at.press(word);
+    bump();
     switch (deed.kind) {
       case "play":
         play(held);
@@ -145,34 +151,49 @@ export function TitlePage(props: { shell: Shell }) {
   return (
     <group ref={ref}>
       <rectangle width={SCREEN_WIDE} height={SCREEN_HIGH} color={COLOUR.background} />
-      <Show when={data()}>
+      <Show when={data()} keyed>
         {(held: TitleDetail) => (
           <group>
-            {/*
-              The artwork and its shades. Decoration: the title is named, described and listed on
-              top of it, so a Poster that announced itself would say it twice. (`TitlePage.kt:60-69`)
-            */}
-            <Show when={wide(held.images)}>
+            <Show when={wide(held.images)} keyed>
               {(url: string) => (
-                <poster uri={url} width={SCREEN_WIDE} height={SCREEN_HIGH} loadDisplayMode="scaleToFill" />
+                <poster width={SCREEN_WIDE} height={SCREEN_HIGH} loadDisplayMode="scaleToZoom" uri={url} />
               )}
             </Show>
-            <Show when={logo(held.images)} fallback={
-              <label
-                text={held.name}
-                translation={[TITLE_LOGO.x, TITLE_LOGO.y + TITLE_LOGO.high - TITLE_NAME_LINE * 2]}
-                width={TITLE_LOGO.wide}
-                color={COLOUR.text}
-              />
-            }>
+            <rectangle
+              width={SCREEN_WIDE}
+              height={SCREEN_HIGH}
+              color="0x0b0b10cc"
+              effect={
+                <effect
+                  gradientStyle="linear"
+                  gradientAngle={0}
+                  gradientColors={["0x0b0b10f2", "0x0b0b10b8", "0x0b0b1055"]}
+                />
+              }
+            />
+            <Show
+              when={logo(held.images)}
+              keyed
+              fallback={
+                <label
+                  text={held.name}
+                  translation={[TITLE_LOGO.x, TITLE_LOGO.y + TITLE_LOGO.high - TITLE_NAME_LINE * 2]}
+                  width={TITLE_LOGO.wide}
+                  maxLines={2}
+                  wrap={true}
+                  font={scaledFont("xlarge", true, seen().words[KEY.textScale])}
+                  color={COLOUR.text}
+                />
+              }
+            >
               {(url: string) => (
                 <poster
-                  uri={url}
                   width={TITLE_LOGO.maxWide}
                   height={TITLE_LOGO.maxHigh}
                   translation={[TITLE_LOGO.x, TITLE_LOGO.y]}
                   loadDisplayMode="scaleToFit"
                   audioGuideText={held.name}
+                  uri={url}
                 />
               )}
             </Show>
@@ -180,6 +201,9 @@ export function TitlePage(props: { shell: Shell }) {
               text={held.overview ?? ""}
               translation={[PAGE_EDGE, TITLE_STORY.y]}
               width={TITLE_STORY.wide}
+              maxLines={TITLE_STORY.lines}
+              wrap={true}
+              font={scaledFont("medium", false, seen().words[KEY.textScale])}
               color={COLOUR.muted}
               lineSpacing={TITLE_STORY.line - TITLE_STORY.size}
             />
@@ -190,13 +214,12 @@ export function TitlePage(props: { shell: Shell }) {
                   text={say(seen().words, KEY.titleRefused)}
                   translation={[PAGE_EDGE, TITLE_MENU.y]}
                   width={TITLE_MENU.wide}
+                  font={scaledFont("medium", false, seen().words[KEY.textScale])}
                   color={COLOUR.muted}
                 />
               }
             >
               <group>
-                {/* The three ratings. Each carries its own word: three faces and no words is a control a
-                    person cannot hear. (`Reactions.kt:34-39`) */}
                 <For each={FACES}>
                   {(face: { rating: string; word: string }, index: () => number) => (
                     <group
@@ -206,58 +229,59 @@ export function TitlePage(props: { shell: Shell }) {
                         width={REACTION_SIZE}
                         height={REACTION_SIZE}
                         color={
-                          state()?.part === "reactions" && state()?.reaction === index()
+                          (moved(), state()?.part === "reactions" && state()?.reaction === index())
                             ? COLOUR.focus
-                            : COLOUR.none
+                            : COLOUR.tabHere
                         }
+                        effect={<effect borderRadius={Math.round(REACTION_SIZE / 2)} />}
                       />
                       <poster
-                        uri={icon(
-                          // Filled when this is the rating the viewer gave. (`Reactions.kt:55`)
-                          state()?.rating === face.rating
-                            ? (RATING_ICONS[index()]?.filled ?? ICON.thumbUp)
-                            : (RATING_ICONS[index()]?.plain ?? ICON.thumbUp),
-                        )}
                         width={38}
                         height={38}
                         translation={[(REACTION_SIZE - 38) / 2, (REACTION_SIZE - 38) / 2]}
                         audioGuideText={say(seen().words, face.word)}
+                        blendColor={
+                          (moved(), state()?.part === "reactions" && state()?.reaction === index())
+                            ? COLOUR.background
+                            : COLOUR.text
+                        }
+                        uri={icon(
+                          (moved(), state()?.rating === face.rating)
+                            ? (RATING_ICONS[index()]?.filled ?? ICON.thumbUp)
+                            : (RATING_ICONS[index()]?.plain ?? ICON.thumbUp),
+                        )}
                       />
                     </group>
                   )}
                 </For>
-                {/* The menu. The line the remote is on is filled; the rest are plain. (`parts/Menu.kt`) */}
                 <For each={linesOf(held, seen().tier, blocked())}>
-                  {(line, index: () => number) => (
-                    <group
-                      translation={[PAGE_EDGE, TITLE_MENU.y + index() * (LINE_HIGH + LINE_GAP)]}
-                    >
-                      <rectangle
-                        width={TITLE_MENU.wide}
-                        height={LINE_HIGH}
-                        color={
-                          state()?.part === "menu" && state()?.line === index()
-                            ? COLOUR.tabHere
-                            : COLOUR.none
-                        }
-                      />
-                      <label
-                        text={lineWord(line, held, state()?.saved ?? false, seen().words)}
-                        translation={[16, (LINE_HIGH - 28) / 2]}
-                        color={COLOUR.text}
-                      />
-                    </group>
-                  )}
+                  {(line, index: () => number) => {
+                    const focused = () => (moved(), state()?.part === "menu" && state()?.line === index());
+                    return (
+                      <group
+                        translation={[PAGE_EDGE, TITLE_MENU.y + index() * (LINE_HIGH + LINE_GAP)]}
+                      >
+                        <rectangle
+                          width={TITLE_MENU.wide}
+                          height={LINE_HIGH}
+                          color={focused() ? COLOUR.focus : COLOUR.tabHere}
+                          effect={<effect borderRadius={Math.round(LINE_HIGH / 2)} />}
+                        />
+                        <label
+                          text={lineWord(line, held, (moved(), state()?.saved ?? false), seen().words)}
+                          translation={[24, 0]}
+                          width={TITLE_MENU.wide - 48}
+                          height={LINE_HIGH}
+                          vertAlign="center"
+                          font={scaledFont("medium", focused(), seen().words[KEY.textScale])}
+                          color={focused() ? COLOUR.background : COLOUR.text}
+                        />
+                      </group>
+                    );
+                  }}
                 </For>
               </group>
             </Show>
-            {/*
-              The facts, in the one order every screen draws them in: genre, year, length or
-              seasons, age. This page built its own line out of the year and the running time until
-              2026-11-13, which left out the genre and the seasons, wrote the year in Latin digits
-              in every language, and was a second reading of a rule `src/facts.ts` holds against
-              the contract's own fixtures. (`tv/title/TitlePage.kt:218`)
-            */}
             <FactsLine
               detail={held}
               words={seen().words}

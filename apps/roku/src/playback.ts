@@ -8,13 +8,18 @@ import type {
   Attempt,
   Command,
   CommandOp,
+  Cue,
   DriverCommand,
   EpisodeRef,
   OpAnswer,
+  PlayView,
   PositionIntent,
+  SubtitleList,
+  TimeWindow,
   TitleKey,
   Track,
 } from "./contract";
+import { number as localizedDigits } from "./words";
 
 /** While playing, position is saved at this interval. (`platform/core/src/player.rs:21`) */
 export const HEARTBEAT_MS = 30_000;
@@ -428,4 +433,233 @@ export class PositionQueue {
   length(): number {
     return this.ops.length;
   }
+}
+
+/** Standard selectable playback rates in percent (`Choices.kt:9`). */
+export const PLAYBACK_RATES = [50, 75, 100, 125, 150, 200] as const;
+
+/** Clamps playback rate to `[25, 400]` percent (`platform/core/src/player.rs`). */
+export function clampRatePercent(percent: number): number {
+  if (!Number.isFinite(percent)) return 100;
+  return Math.min(400, Math.max(25, Math.round(percent)));
+}
+
+/** Active playback speed percentage (`100` when unset or non-positive). */
+export function activeRatePercent(play: PlayView | null | undefined): number {
+  const raw = play?.rate_percent;
+  return raw !== undefined && raw > 0 ? raw : 100;
+}
+
+/** Formats a speed percentage as `1.0x`, `1.25x`, `0.75x`, etc. */
+export function formatRate(percent: number, digits = "latn"): string {
+  const safe = percent > 0 ? Math.round(percent) : 100;
+  const whole = Math.floor(safe / 100);
+  const frac = safe % 100;
+  let body: string;
+  if (frac === 0) body = `${whole}.0`;
+  else if (frac % 10 === 0) body = `${whole}.${Math.floor(frac / 10)}`;
+  else body = `${whole}.${frac < 10 ? "0" + String(frac) : String(frac)}`;
+  return `${localizedDigits(body, digits)}x`;
+}
+
+/** Formats milliseconds as `M:SS` or `H:MM:SS` in the active locale's digits. */
+export function formatClock(ms: number, digits = "latn"): string {
+  const whole = ms > 0 ? Math.floor(ms / 1000) : 0;
+  const minutes = Math.floor(whole / 60) % 60;
+  const seconds = whole % 60;
+  const secStr = seconds < 10 ? `0${seconds}` : String(seconds);
+  if (whole >= 3600) {
+    const hours = Math.floor(whole / 3600);
+    const minStr = minutes < 10 ? `0${minutes}` : String(minutes);
+    return localizedDigits(`${hours}:${minStr}:${secStr}`, digits);
+  }
+  return localizedDigits(`${minutes}:${secStr}`, digits);
+}
+
+/** Picks the first sidecar subtitle file ID matching `wanted` (exact `lang`, then primary subtag). */
+export function pickSidecarFile(
+  subtitles: SubtitleList | null | undefined,
+  wanted: string | null | undefined,
+): string | null {
+  if (!subtitles || !wanted || wanted.trim() === "") return null;
+  const wantLower = wanted.toLowerCase();
+  for (const lang of subtitles.languages) {
+    if (lang.files.length > 0 && lang.lang.toLowerCase() === wantLower) {
+      return lang.files[0]?.id ?? null;
+    }
+  }
+  const wantMain = mainLanguage(wantLower);
+  for (const lang of subtitles.languages) {
+    if (lang.files.length > 0 && mainLanguage(lang.lang.toLowerCase()) === wantMain) {
+      return lang.files[0]?.id ?? null;
+    }
+  }
+  return null;
+}
+
+/** Cycles to the next candidate sidecar file within the currently active subtitle language. */
+export function nextSidecarFile(
+  subtitles: SubtitleList | null | undefined,
+  activeFileId: string | null | undefined,
+): string | null {
+  if (!subtitles || !activeFileId) return null;
+  for (const lang of subtitles.languages) {
+    if (lang.files.length <= 1) continue;
+    const idx = lang.files.findIndex((f) => f.id === activeFileId);
+    if (idx >= 0) {
+      return lang.files[(idx + 1) % lang.files.length]?.id ?? null;
+    }
+  }
+  return null;
+}
+
+/** True when `id` matches a sidecar subtitle file in `subtitles`. */
+export function isSidecarFileId(
+  subtitles: SubtitleList | null | undefined,
+  id: string | null | undefined,
+): boolean {
+  if (!subtitles || !id) return false;
+  return subtitles.languages.some((lang) => lang.files.some((file) => file.id === id));
+}
+
+/** Picks the subtitle file ID to send in `POST /v1/play/{id}/marks` (`player.rs:pick_marks_file`). */
+export function pickMarksFile(
+  subtitles: SubtitleList | null | undefined,
+  activeFileId: string | null | undefined,
+  subtitleDefault: string | null | undefined,
+): string | undefined {
+  if (activeFileId && activeFileId.length > 0) return activeFileId;
+  const preferred = pickSidecarFile(subtitles, subtitleDefault);
+  if (preferred !== null) return preferred;
+  for (const lang of subtitles?.languages ?? []) {
+    if (lang.files[0] !== undefined) return lang.files[0].id;
+  }
+  return undefined;
+}
+
+/** True when `play.active_subtitle_file` has sibling candidate files to cycle through. */
+export function canCycleSubtitleFile(play: PlayView | null | undefined): boolean {
+  return nextSidecarFile(play?.subtitles, play?.active_subtitle_file) !== null;
+}
+
+/** Maps `PlayView.subtitles` + `active_subtitle_file` into selectable `Track` entries (`Choices.kt:32-45`). */
+export function sidecarTracksOf(play: PlayView | null | undefined): Track[] {
+  const activeId = play?.active_subtitle_file;
+  const languages = play?.subtitles?.languages ?? [];
+  const out: Track[] = [];
+  for (const lang of languages) {
+    if (lang.files.length === 0) continue;
+    const active = activeId ? lang.files.find((f) => f.id === activeId) : undefined;
+    const chosen = active ?? lang.files[0];
+    if (chosen === undefined) continue;
+    out.push({
+      id: chosen.id,
+      label: lang.label,
+      lang: lang.lang,
+      selected: active !== undefined,
+    });
+  }
+  return out;
+}
+
+/** Deduplicates tracks by `lang` (or `id`), keeping any selected track in each group. */
+export function oneOfEachTrack(tracks: readonly Track[]): Track[] {
+  const order: string[] = [];
+  const groups = new Map<string, Track[]>();
+  for (const track of tracks) {
+    const key = track.lang && track.lang.length > 0 ? track.lang.toLowerCase() : track.id;
+    const bucket = groups.get(key);
+    if (bucket === undefined) {
+      order.push(key);
+      groups.set(key, [track]);
+    } else {
+      bucket.push(track);
+    }
+  }
+  const out: Track[] = [];
+  for (const key of order) {
+    const group = groups.get(key) ?? [];
+    const active = group.find((t) => t.selected === true) ?? group[0];
+    if (active !== undefined) out.push(active);
+  }
+  return out;
+}
+
+/**
+ * Merges embedded subtitle tracks with Core-discovered sidecar tracks, suppressing duplicate
+ * embedded language rows when a sidecar file is active (`Choices.kt:79-88`).
+ */
+export function mergedSubtitleLines(
+  embeddedText: readonly Track[],
+  sidecarFiles: readonly Track[],
+): Track[] {
+  const own = oneOfEachTrack(embeddedText);
+  const activeSidecar = sidecarFiles.find((f) => f.selected === true) ?? null;
+  const activeLang = activeSidecar?.lang?.toLowerCase() ?? "";
+  const kept: Track[] = [];
+  for (const emb of own) {
+    const embLang = emb.lang?.toLowerCase() ?? "";
+    if (activeSidecar !== null && activeLang !== "" && embLang === activeLang) {
+      continue;
+    }
+    kept.push(activeSidecar !== null ? { ...emb, selected: false } : emb);
+  }
+  const out = kept.slice();
+  for (const file of sidecarFiles) {
+    const fileLang = file.lang?.toLowerCase() ?? "";
+    const duplicate =
+      file.selected !== true &&
+      fileLang !== "" &&
+      kept.some((emb) => (emb.lang?.toLowerCase() ?? "") === fileLang);
+    if (!duplicate) out.push(file);
+  }
+  return out;
+}
+
+/** Active sidecar subtitle text at `positionMs`, joining simultaneous cues with `\n`. */
+export function activeCueAt(cues: readonly Cue[], positionMs: number): string {
+  const lines: string[] = [];
+  for (const cue of cues) {
+    if (positionMs >= cue.start_ms && positionMs < cue.end_ms && cue.text.length > 0) {
+      lines.push(cue.text);
+    }
+  }
+  return lines.join("\n");
+}
+
+/** Active `TimeWindow` moment (`intro` / `recap` first, then `credits` when `next_episode` exists). */
+export function activeSkipWindow(
+  play: PlayView | null | undefined,
+  positionMs: number,
+): TimeWindow | null {
+  if (!play || play.state === "failed" || !play.windows) return null;
+  for (const w of play.windows) {
+    if ((w.kind === "intro" || w.kind === "recap") && positionMs >= w.start_ms && positionMs < w.end_ms) {
+      return w;
+    }
+  }
+  if (play.next_episode !== undefined) {
+    for (const w of play.windows) {
+      if (w.kind === "credits" && positionMs >= w.start_ms && positionMs < w.end_ms) {
+        return w;
+      }
+    }
+  }
+  return null;
+}
+
+/** Target seek offset in ms for an `intro` or `recap` window. */
+export function skipWindowTargetMs(window: TimeWindow): number {
+  return window.seek_to_ms ?? window.end_ms;
+}
+
+/** Active `age_card` rating badge text at `positionMs`, or `""` when outside or failed. */
+export function activeAgeCard(play: PlayView | null | undefined, positionMs: number): string {
+  if (!play || play.state === "failed" || !play.windows) return "";
+  for (const w of play.windows) {
+    if (w.kind === "age_card" && positionMs >= w.start_ms && positionMs < w.end_ms) {
+      return w.text ?? "";
+    }
+  }
+  return "";
 }

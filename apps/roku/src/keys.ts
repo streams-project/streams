@@ -37,6 +37,31 @@ export const ROKU_KEYS = [
 
 export type RokuKey = (typeof ROKU_KEYS)[number];
 
+/** Media transport actions triggered directly by Roku remote dedicated media buttons. */
+export type MediaWord = "play_pause" | "play" | "pause" | "rewind" | "fast_forward" | "replay" | "options";
+
+/** Maps dedicated Roku remote media buttons to player transport actions. */
+export function mediaWordOf(key: string): MediaWord | null {
+  switch (key) {
+    case "play":
+      return "play_pause";
+    case "playonly":
+      return "play";
+    case "pause":
+      return "pause";
+    case "rewind":
+      return "rewind";
+    case "fastforward":
+      return "fast_forward";
+    case "replay":
+      return "replay";
+    case "options":
+      return "options";
+    default:
+      return null;
+  }
+}
+
 /** A Roku key name as one of the six words, or nothing when no screen here answers that key. */
 export function wordOf(key: string): Word | null {
   switch (key) {

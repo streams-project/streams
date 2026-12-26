@@ -30,7 +30,9 @@ import { For, Show } from "@roku-sdk/solid";
 import { tall, wide } from "../art";
 import type { Section, Tile, TitleDetail } from "../contract";
 import { badgeHigh, black } from "../parts";
+import { KEY } from "../words";
 import { FactsLine, TileBadges } from "./Parts";
+import { scaledFont } from "./remote";
 import {
   CARD_BADGE_BOTTOM,
   CARD_FOOT_HIGH,
@@ -38,6 +40,7 @@ import {
   CARD_INSET,
   CARD_NAME_BOTTOM,
   CARD_NAME_SIZE,
+  CARD_NAME_WIDE,
   CARD_WIDE,
   CARD_X,
   CARD_Y,
@@ -51,9 +54,11 @@ import {
   POSTER_AHEAD_X,
   POSTER_BEHIND_X,
   POSTER_Y,
+  ROUND,
   ROW_NAME_Y,
   STEP,
   STORY_LINE,
+  STORY_LINES,
   STORY_SIZE,
   STORY_WIDE,
   STORY_Y,
@@ -80,19 +85,34 @@ function Poster(props: {
 }) {
   return (
     <group translation={[props.x, props.y]}>
-      <rectangle width={TILE_WIDE} height={TILE_HIGH} color={COLOUR.raised} />
-      <Show when={tall(props.tile.images)}>
+      <rectangle
+        width={TILE_WIDE}
+        height={TILE_HIGH}
+        color={COLOUR.raised}
+        effect={<effect borderRadius={ROUND.card} />}
+      />
+      <Show when={tall(props.tile.images)} keyed>
         {(url: string) => (
           <poster
-            uri={url}
             width={TILE_WIDE}
             height={TILE_HIGH}
-            loadDisplayMode="scaleToFill"
+            loadDisplayMode="scaleToZoom"
             blendColor={props.blend ?? COLOUR.text}
             audioGuideText={props.tile.name}
+            shaderCompatible={true}
+            effect={<effect borderRadius={ROUND.card} />}
+            uri={url}
           />
         )}
       </Show>
+      <label
+        text={props.tile.name}
+        translation={[TILE_BADGE_INSET, TILE_HIGH - 84]}
+        width={TILE_WIDE - TILE_BADGE_INSET * 2}
+        maxLines={1}
+        font={scaledFont("small", true, props.words[KEY.textScale])}
+        color={COLOUR.text}
+      />
       <TileBadges
         badges={props.tile.badges}
         words={props.words}
@@ -103,37 +123,42 @@ function Poster(props: {
   );
 }
 
-/**
- * The card stays still and its art changes under it. The name is drawn over the art, and the ring
- * says this is the one card of the row that is open. (`Rows.kt:80-112`)
- */
 function OpenCard(props: { tile: Tile; words: Record<string, string> }) {
   return (
     <group translation={[CARD_X, CARD_Y]}>
-      <rectangle width={CARD_WIDE} height={CARD_HIGH} color={COLOUR.raised} />
-      <Show when={wide(props.tile.images)}>
+      <rectangle
+        width={CARD_WIDE}
+        height={CARD_HIGH}
+        color={COLOUR.raised}
+        effect={<effect borderRadius={ROUND.card} borderWidth={FOCUS_RING} borderColor={COLOUR.focus} />}
+      />
+      <Show when={wide(props.tile.images)} keyed>
         {(url: string) => (
           <poster
-            uri={url}
             width={CARD_WIDE}
             height={CARD_HIGH}
-            loadDisplayMode="scaleToFill"
+            loadDisplayMode="scaleToZoom"
             audioGuideText={props.tile.name}
+            shaderCompatible={true}
+            effect={<effect borderRadius={ROUND.card} borderWidth={FOCUS_RING} borderColor={COLOUR.focus} />}
+            uri={url}
           />
         )}
       </Show>
-      {/*
-        The shade the name sits on, at the foot of the card. The Kotlin fades it from nothing to
-        black at 0.7 of itself (`Rows.kt:53`); a Rectangle takes one flat colour, so this is the
-        strength it ends at, drawn flat over the band. (`Rows.kt:96`)
-      */}
       <rectangle
         translation={[0, CARD_HIGH - CARD_FOOT_HIGH]}
         width={CARD_WIDE}
         height={CARD_FOOT_HIGH}
         color={black(70)}
+        effect={
+          <effect
+            borderRadius={[0, 0, ROUND.card, ROUND.card]}
+            gradientStyle="linear"
+            gradientAngle={90}
+            gradientColors={["0x00000000", black(80)]}
+          />
+        }
       />
-      {/* The marks this title carries, above its name on the card. (`Rows.kt:98`) */}
       <TileBadges
         badges={props.tile.badges}
         words={props.words}
@@ -143,22 +168,10 @@ function OpenCard(props: { tile: Tile; words: Record<string, string> }) {
       <label
         text={props.tile.name}
         translation={[CARD_INSET, CARD_HIGH - CARD_NAME_BOTTOM - CARD_NAME_SIZE]}
+        width={CARD_NAME_WIDE}
+        maxLines={1}
+        font={scaledFont("large", true, props.words[KEY.textScale])}
         color={COLOUR.text}
-      />
-      {/* The ring, as four edges: a Rectangle has no border. (`Rows.kt:110`) */}
-      <rectangle width={CARD_WIDE} height={FOCUS_RING} color={COLOUR.focus} />
-      <rectangle
-        translation={[0, CARD_HIGH - FOCUS_RING]}
-        width={CARD_WIDE}
-        height={FOCUS_RING}
-        color={COLOUR.focus}
-      />
-      <rectangle width={FOCUS_RING} height={CARD_HIGH} color={COLOUR.focus} />
-      <rectangle
-        translation={[CARD_WIDE - FOCUS_RING, 0]}
-        width={FOCUS_RING}
-        height={CARD_HIGH}
-        color={COLOUR.focus}
       />
     </group>
   );
@@ -182,7 +195,12 @@ export function OpenRow(props: {
       .filter((one) => one.index > props.at);
   return (
     <group>
-      <label text={props.section.title ?? ""} translation={[PAGE_EDGE, ROW_NAME_Y]} color={COLOUR.text} />
+      <label
+        text={props.section.title ?? ""}
+        translation={[PAGE_EDGE, ROW_NAME_Y]}
+        font={scaledFont("medium", true, props.words[KEY.textScale])}
+        color={COLOUR.text}
+      />
       <Show when={props.at > 0}>
         <Poster
           tile={tiles()[props.at - 1]!}
@@ -212,7 +230,7 @@ export function OpenRow(props: {
         row has moved, and both are left undrawn until it does rather than drawn empty.
         (`Rows.kt:103-114`)
       */}
-      <Show when={props.detail}>
+      <Show when={props.detail} keyed>
         {(detail: TitleDetail) => (
           <group>
             <FactsLine
@@ -226,6 +244,9 @@ export function OpenRow(props: {
               text={detail.overview ?? ""}
               translation={[PAGE_EDGE, STORY_Y]}
               width={STORY_WIDE}
+              maxLines={STORY_LINES}
+              wrap={true}
+              font={scaledFont("medium", false, props.words[KEY.textScale])}
               color={COLOUR.muted}
               lineSpacing={STORY_LINE - STORY_SIZE}
             />
@@ -252,7 +273,12 @@ export function NextRow(props: {
   const shown = (): Tile[] => tiles().slice(props.at, props.at + NEXT_POSTERS);
   return (
     <group>
-      <label text={props.section.title ?? ""} translation={[PAGE_EDGE, name()]} color={COLOUR.muted} />
+      <label
+        text={props.section.title ?? ""}
+        translation={[PAGE_EDGE, name()]}
+        font={scaledFont("medium", true, props.words[KEY.textScale])}
+        color={COLOUR.muted}
+      />
       <Show when={props.at > 0 && tiles()[props.at - 1] !== undefined}>
         <Poster
           tile={tiles()[props.at - 1]!}

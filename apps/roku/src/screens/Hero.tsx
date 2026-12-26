@@ -22,10 +22,11 @@ import type { Tile, TitleDetail } from "../contract";
 import { facts as factsOf } from "../facts";
 import { BUTTON_GAP, HERO, HERO_NAME, SHADE, heroLogo, heroStack, shadeTop } from "../hero";
 import { ICON, icon } from "../icons";
-import { COLOUR, STORY_LINE, STORY_SIZE, TITLE_LOGO } from "../numbers";
+import { COLOUR, ROUND, STORY_LINE, STORY_LINES, STORY_SIZE, TITLE_LOGO } from "../numbers";
 import { black, white } from "../parts";
 import { KEY, say } from "../words";
 import { FactsLine, Pill, pillWide } from "./Parts";
+import { scaledFont } from "./remote";
 
 export function Hero(props: {
   lead: Tile;
@@ -50,16 +51,25 @@ export function Hero(props: {
   const stack = (): { head: number; facts: number; story: number; buttons: number } =>
     heroStack(mark() !== null, hasFacts());
   const playWord = (): string => say(props.words, KEY.play);
+  const scale = (): string => props.words[KEY.textScale] ?? "1";
   return (
     <group translation={[HERO.x, HERO.y]}>
-      <rectangle width={HERO.wide} height={HERO.high} color={COLOUR.surface} />
-      {/*
-        The artwork is the title that is named, pictured and described on top of it, so it is
-        decoration and carries no reading of its own. (`HeroView.java:31-33`)
-      */}
-      <Show when={wide(props.lead.images)}>
+      <rectangle
+        width={HERO.wide}
+        height={HERO.high}
+        color={COLOUR.surface}
+        effect={<effect borderRadius={ROUND.panel} borderWidth={HERO.edge} borderColor={white(HERO.edgeShare)} />}
+      />
+      <Show when={wide(props.lead.images)} keyed>
         {(url: string) => (
-          <poster uri={url} width={HERO.wide} height={HERO.high} loadDisplayMode="scaleToFill" />
+          <poster
+            width={HERO.wide}
+            height={HERO.high}
+            loadDisplayMode="scaleToZoom"
+            shaderCompatible={true}
+            effect={<effect borderRadius={ROUND.panel} />}
+            uri={url}
+          />
         )}
       </Show>
       <rectangle
@@ -67,33 +77,26 @@ export function Hero(props: {
         width={HERO.wide}
         height={HERO.high - shadeTop()}
         color={black(SHADE.strength)}
+        effect={
+          <effect
+            borderRadius={[0, 0, ROUND.panel, ROUND.panel]}
+            gradientStyle="linear"
+            gradientAngle={90}
+            gradientColors={["0x00000000", black(SHADE.strength)]}
+          />
+        }
       />
-      {/* The card's white edge, as four sides: a Rectangle has no border. (`HeroView.java:70`) */}
-      <rectangle width={HERO.wide} height={HERO.edge} color={white(HERO.edgeShare)} />
-      <rectangle
-        translation={[0, HERO.high - HERO.edge]}
-        width={HERO.wide}
-        height={HERO.edge}
-        color={white(HERO.edgeShare)}
-      />
-      <rectangle width={HERO.edge} height={HERO.high} color={white(HERO.edgeShare)} />
-      <rectangle
-        translation={[HERO.wide - HERO.edge, 0]}
-        width={HERO.edge}
-        height={HERO.high}
-        color={white(HERO.edgeShare)}
-      />
-      {/*
-        The lettering is the title's name drawn as a picture, so it says the name and the written
-        name is not drawn as well. Without one, the name is words. (`HeroView.java:146-151`)
-      */}
       <Show
         when={mark()}
+        keyed
         fallback={
           <label
             text={props.lead.name}
             translation={[HERO.inset, stack().head]}
             width={HERO.column}
+            maxLines={2}
+            wrap={true}
+            font={scaledFont("xlarge", true, scale())}
             color={COLOUR.text}
             lineSpacing={HERO_NAME.line - HERO_NAME.size}
           />
@@ -101,16 +104,16 @@ export function Hero(props: {
       >
         {(url: string) => (
           <poster
-            uri={url}
             width={TITLE_LOGO.maxWide}
             height={TITLE_LOGO.maxHigh}
             translation={[HERO.inset, stack().head]}
             loadDisplayMode="scaleToFit"
             audioGuideText={props.lead.name}
+            uri={url}
           />
         )}
       </Show>
-      <Show when={props.detail}>
+      <Show when={props.detail} keyed>
         {(detail: TitleDetail) => (
           <FactsLine
             detail={detail}
@@ -125,6 +128,9 @@ export function Hero(props: {
         text={story()}
         translation={[HERO.inset, stack().story]}
         width={HERO.column}
+        maxLines={STORY_LINES}
+        wrap={true}
+        font={scaledFont("medium", false, scale())}
         color={COLOUR.muted}
         lineSpacing={STORY_LINE - STORY_SIZE}
       />
@@ -135,6 +141,7 @@ export function Hero(props: {
             text={say(props.words, KEY.titleRefused)}
             translation={[HERO.inset, stack().buttons]}
             width={HERO.column}
+            font={scaledFont("medium", false, scale())}
             color={COLOUR.muted}
           />
         }
@@ -146,12 +153,14 @@ export function Hero(props: {
             icon={icon(ICON.play)}
             x={HERO.inset}
             y={stack().buttons}
+            scale={scale()}
           />
           <Pill
             word={say(props.words, KEY.moreInfo)}
             on={props.button === 1}
-            x={HERO.inset + pillWide(playWord(), icon(ICON.play)) + BUTTON_GAP}
+            x={HERO.inset + pillWide(playWord(), icon(ICON.play), scale()) + BUTTON_GAP}
             y={stack().buttons}
+            scale={scale()}
           />
         </group>
       </Show>

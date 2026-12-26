@@ -18,9 +18,9 @@
 // two refusing adapters and the standing one are the three small files to write, and nothing else
 // in this folder moves.
 
-import type { DriverCommand } from "./contract";
+import type { DriverCommand, DriverEvent } from "./contract";
 import { WIRE_TYPE } from "./ports";
-import type { Answer, Call, Clock, Launch, Network, Pictures, Player, Stop, Store } from "./ports";
+import type { Answer, Call, Clock, Launch, Network, Pictures, Player, Stop, Store, VideoSurfacePort } from "./ports";
 
 /**
  * **Written.** The network, over `fetch`.
@@ -37,18 +37,34 @@ import type { Answer, Call, Clock, Launch, Network, Pictures, Player, Stop, Stor
  * that is abandoned here is still running underneath; what is promised to the caller is that the
  * answer arrives once and on time, and that is what is kept.
  */
+type HttpVerb = "GET" | "POST" | "PUT" | "DELETE" | "PATCH" | "HEAD";
+
+interface FetchReply {
+  status: number;
+  arrayBuffer(): Promise<ArrayBuffer>;
+  headers?: { get(name: string): string | null };
+}
+
+type FetchTransport = (
+  url: string,
+  options?: { method: HttpVerb; headers: Record<string, string>; body?: Uint8Array },
+) => Promise<FetchReply>;
+
+/**
+ * **Written (with firmware binary-POST caveat documented from `@roku-sdk/interfaces` v2.20.0).**
+ * The network, over `fetch`.
+ *
+ * Verified against Roku OS 16 RSG 2.0 SDK v2.20.0 (`@roku-sdk/interfaces/src/runtime/fetch.ts`):
+ *   * `Response.arrayBuffer()` IS supported on firmware, so all binary protobuf `GET` reads work.
+ *   * `RequestInit.body` is typed and documented as `string` only ("Only a string; any other body
+ *     rejects"), so binary protobuf `POST` bodies on physical Roku OS 16 hardware require either a
+ *     BrightScript `roUrlTransfer` Task bridge or a contract-level text/base64 transport option
+ *     when sending binary `application/x-protobuf` payloads.
+ */
 export class FetchNetwork implements Network {
-  /**
-   * `ask` defaults to the global and is handed in by a test.
-   *
-   * It is a parameter rather than a call to the global because this is the one place in the
-   * folder that touches a global at all, and the behaviour worth checking here is not `fetch` -
-   * it is the deadline race and the once-only answer around it, neither of which a reader can
-   * verify by looking.
-   */
   constructor(
     private readonly clock: Clock,
-    private readonly ask: typeof fetch = fetch,
+    private readonly ask: FetchTransport = fetch as unknown as FetchTransport,
   ) {}
 
   send(call: Call, done: (answer: Answer) => void): void {
@@ -62,8 +78,8 @@ export class FetchNetwork implements Network {
     const timer = this.clock.after(call.deadlineMs, () => {
       once({ kind: "none", reason: "the server did not answer in time" });
     });
-    const asked: { method: string; headers: Record<string, string>; body?: Uint8Array } = {
-      method: call.method,
+    const asked: { method: HttpVerb; headers: Record<string, string>; body?: Uint8Array } = {
+      method: call.method as HttpVerb,
       headers: call.headers,
     };
     if (call.body !== null) asked.body = call.body;
@@ -176,6 +192,158 @@ export class NoPlayer implements Player {
 
   listen(report: (event: string) => void): void {
     this.told = report;
+  }
+}
+
+/**
+ * **Written.** Reactive bridge between `Host` (`Player` port) and the RSG 2.0 `<video>` SceneGraph
+ * node rendered inside `src/screens/Watch.tsx`.
+ *
+ * Keeps zero `@roku-sdk/*` imports here so `check_roku.py` type-checks the adapter directly while
+ * `Watch.tsx` forwards `<video>` state, position, duration, track, and error callbacks through
+ * `report(generation, event)`.
+ */
+export class VideoBridgePlayer implements Player, VideoSurfacePort {
+  readonly commands: DriverCommand[] = [];
+  private generation = 0;
+  private listener: ((event: string | DriverEvent, generation?: number) => void) | null = null;
+  private readonly commandWatchers = new Set<(cmd: DriverCommand) => void>();
+
+  command(given: DriverCommand): void {
+    if (given.op === "open") {
+      this.generation = given.generation;
+    }
+    this.commands.push(given);
+    for (const watcher of this.commandWatchers) {
+      watcher(given);
+    }
+  }
+
+  listen(report: (event: string | DriverEvent, generation?: number) => void): void {
+    this.listener = report;
+  }
+
+  currentGeneration(): number {
+    return this.generation;
+  }
+
+  subscribe(watcher: (cmd: DriverCommand) => void): Stop {
+    this.commandWatchers.add(watcher);
+    return {
+      stop: (): void => {
+        this.commandWatchers.delete(watcher);
+      },
+    };
+  }
+
+  report(generation: number, event: DriverEvent): void {
+    this.listener?.(event, generation);
+  }
+}
+
+interface FirmwareRegistrySection {
+  read(key: string): string | null;
+  write(key: string, value: string): boolean;
+  delete(key: string): boolean;
+}
+
+interface FirmwareRegistry {
+  create(section: string): FirmwareRegistrySection | undefined;
+  flush(): boolean | Promise<boolean>;
+}
+
+interface FirmwareLaunchConfig {
+  setLaunchParamsUpdateHandler?(handler: (params: Record<string, string>) => void): void;
+  getLaunchParams?(): Record<string, string>;
+}
+
+function firmwareSingleton<T>(key: string): T | null {
+  const rt = (globalThis as unknown as { roku?: { getRuntimeSingletonSync?: (k: string) => unknown } }).roku;
+  if (!rt || typeof rt.getRuntimeSingletonSync !== "function") return null;
+  try {
+    return (rt.getRuntimeSingletonSync(key) as T) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * **Written.** Persistent `roRegistrySection` store on Roku OS 16 (`RuntimeInterfaces.Registry`),
+ * falling back cleanly to in-memory `StandingStore` when running outside firmware.
+ */
+export class RegistryStore implements Store {
+  private readonly fallback = new StandingStore();
+  private readonly registry: FirmwareRegistry | null;
+  private readonly section: FirmwareRegistrySection | null;
+
+  constructor(sectionName = "streams") {
+    this.registry = firmwareSingleton<FirmwareRegistry>("Registry");
+    this.section = this.registry?.create(sectionName) ?? null;
+  }
+
+  get(key: string): string | null {
+    if (this.section !== null) {
+      try {
+        const val = this.section.read(key);
+        return typeof val === "string" && val.length > 0 ? val : this.fallback.get(key);
+      } catch {
+        return this.fallback.get(key);
+      }
+    }
+    return this.fallback.get(key);
+  }
+
+  put(key: string, value: string): void {
+    this.fallback.put(key, value);
+    if (this.section !== null) {
+      try {
+        this.section.write(key, value);
+        void Promise.resolve(this.registry?.flush()).catch(() => {});
+      } catch {
+        // Fallback already holds the value for this run.
+      }
+    }
+  }
+
+  delete(key: string): void {
+    this.fallback.delete(key);
+    if (this.section !== null) {
+      try {
+        this.section.delete(key);
+        void Promise.resolve(this.registry?.flush()).catch(() => {});
+      } catch {
+        // Ignore registry delete failure.
+      }
+    }
+  }
+}
+
+/**
+ * **Written.** Firmware `LaunchConfig` adapter (`RuntimeInterfaces.LaunchConfig`) that captures
+ * sideloaded `rk dev` / ECP launch parameters and deep-link updates.
+ */
+export class RuntimeLaunch implements Launch {
+  private current: Record<string, string>;
+
+  constructor(initial: Record<string, string> = {}, onUpdate?: (params: Record<string, string>) => void) {
+    this.current = { ...initial };
+    const cfg = firmwareSingleton<FirmwareLaunchConfig>("LaunchConfig");
+    if (cfg !== null) {
+      try {
+        const existing = cfg.getLaunchParams?.();
+        if (existing) this.current = { ...this.current, ...existing };
+        cfg.setLaunchParamsUpdateHandler?.((params) => {
+          this.current = { ...this.current, ...params };
+          onUpdate?.(this.current);
+        });
+      } catch {
+        // Running outside firmware.
+      }
+    }
+  }
+
+  parameters(): Record<string, string> {
+    return this.current;
   }
 }
 

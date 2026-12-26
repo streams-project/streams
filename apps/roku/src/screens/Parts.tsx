@@ -22,9 +22,11 @@ import { For, Show } from "@roku-sdk/solid";
 import type { Badge, TitleDetail } from "../contract";
 import { badgeWords } from "../badges";
 import { facts as factsOf } from "../facts";
-import { COLOUR } from "../numbers";
+import { COLOUR, ROUND } from "../numbers";
 import { BADGE, FACTS, PILL, badgeHigh, black } from "../parts";
 import { textWide, laidOut } from "../type";
+import { KEY } from "../words";
+import { scaledFont } from "./remote";
 
 /**
  * The line of facts about a title, in one order on every screen: genre, year, length, age.
@@ -44,9 +46,13 @@ export function FactsLine(props: {
   y: number;
 }) {
   const said = (): string[] => factsOf(props.detail, props.words, props.language);
+  const scaleFactor = (): number => {
+    const n = Number(props.words[KEY.textScale] ?? "1");
+    return Number.isFinite(n) && n > 1 ? Math.min(n, 1.35) : 1;
+  };
   const places = (): { word: string; x: number }[] => {
     const line = said();
-    const { at } = laidOut(line, FACTS.size, FACTS.side * 2 + FACTS.dot);
+    const { at } = laidOut(line, Math.round(FACTS.size * scaleFactor()), FACTS.side * 2 + FACTS.dot);
     return line.map((word, index) => ({ word, x: at[index] ?? 0 }));
   };
   return (
@@ -56,13 +62,19 @@ export function FactsLine(props: {
           <group>
             <Show when={index() > 0}>
               <rectangle
-                translation={[place.x - FACTS.side - FACTS.dot, (FACTS.size - FACTS.dot) / 2]}
+                translation={[place.x - FACTS.side - FACTS.dot, Math.round((FACTS.size * scaleFactor() - FACTS.dot) / 2)]}
                 width={FACTS.dot}
                 height={FACTS.dot}
                 color={COLOUR.muted}
+                effect={<effect borderRadius={FACTS.dot} />}
               />
             </Show>
-            <label text={place.word} translation={[place.x, 0]} color={COLOUR.text} />
+            <label
+              text={place.word}
+              translation={[place.x, 0]}
+              color={COLOUR.text}
+              font={scaledFont("small", false, props.words[KEY.textScale])}
+            />
           </group>
         )}
       </For>
@@ -83,37 +95,60 @@ export function factsWide(detail: TitleDetail, words: Record<string, string>, la
  * black with every word around it missing. The icon beside the word is decoration: it repeats the
  * word, so it carries no reading of its own.
  */
-export function Pill(props: { word: string; on: boolean; icon?: string; x: number; y: number }) {
+export function Pill(props: {
+  word: string;
+  on: boolean;
+  icon?: string;
+  x: number;
+  y: number;
+  fillOn?: string;
+  inkOn?: string;
+  scale?: string;
+}) {
+  const scaleFactor = (): number => {
+    const n = Number(props.scale ?? "1");
+    return Number.isFinite(n) && n > 1 ? Math.min(n, 1.35) : 1;
+  };
   const wide = (): number =>
-    textWide(props.word, PILL.size) +
+    Math.round(textWide(props.word, PILL.size) * scaleFactor()) +
     PILL.inset * 2 +
     (props.icon === undefined ? 0 : PILL.icon + PILL.gap);
-  const ink = (): string => (props.on ? COLOUR.background : COLOUR.text);
+  const ink = (): string => (props.on ? (props.inkOn ?? COLOUR.background) : COLOUR.text);
   return (
     <Show when={props.word !== "" || props.icon !== undefined}>
       <group translation={[props.x, props.y]}>
         <rectangle
           width={wide()}
           height={PILL.high}
-          color={props.on ? COLOUR.focus : COLOUR.tabHere}
+          color={props.on ? (props.fillOn ?? COLOUR.focus) : COLOUR.tabHere}
+          effect={<effect borderRadius={Math.round(PILL.high / 2)} />}
         />
-        <Show when={props.icon}>
+        <Show when={props.icon} keyed>
           {(name: string) => (
             <poster
-              uri={name}
               width={PILL.icon}
               height={PILL.icon}
               translation={[PILL.inset, (PILL.high - PILL.icon) / 2]}
               blendColor={ink()}
+              uri={name}
             />
           )}
         </Show>
         <label
           text={props.word}
           translation={[
-            PILL.inset + (props.icon === undefined ? 0 : PILL.icon + PILL.gap),
-            (PILL.high - PILL.size) / 2,
+            props.icon === undefined ? 0 : PILL.inset + PILL.icon + PILL.gap,
+            0,
           ]}
+          width={
+            props.icon === undefined
+              ? wide()
+              : Math.max(40, wide() - PILL.inset * 2 - PILL.icon - PILL.gap)
+          }
+          height={PILL.high}
+          horizAlign={props.icon === undefined ? "center" : "left"}
+          vertAlign="center"
+          font={scaledFont("medium", true, props.scale)}
           color={ink()}
         />
       </group>
@@ -122,8 +157,10 @@ export function Pill(props: { word: string; on: boolean; icon?: string; x: numbe
 }
 
 /** How wide a button comes to, so the one beside it knows where to start. */
-export function pillWide(word: string, icon: string | null): number {
-  return textWide(word, PILL.size) + PILL.inset * 2 + (icon === null ? 0 : PILL.icon + PILL.gap);
+export function pillWide(word: string, icon: string | null, scale = "1"): number {
+  const n = Number(scale);
+  const factor = Number.isFinite(n) && n > 1 ? Math.min(n, 1.35) : 1;
+  return Math.round(textWide(word, PILL.size) * factor) + PILL.inset * 2 + (icon === null ? 0 : PILL.icon + PILL.gap);
 }
 
 /**
@@ -157,10 +194,14 @@ export function TileBadges(props: {
               width={textWide(place.word, BADGE.size) + BADGE.across * 2}
               height={badgeHigh()}
               color={black(BADGE.plate)}
+              effect={<effect borderRadius={ROUND.chip} />}
             />
             <label
               text={place.word}
-              translation={[BADGE.across, BADGE.down]}
+              translation={[BADGE.across, 0]}
+              height={badgeHigh()}
+              vertAlign="center"
+              font={scaledFont("small", true, props.words[KEY.textScale])}
               color={COLOUR.text}
             />
           </group>

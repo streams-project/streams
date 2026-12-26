@@ -17,7 +17,7 @@ import { join } from "node:path";
 
 import type { RouteTarget } from "../contract";
 import { ADDRESS } from "../contract";
-import { decode, episodeOf, queryValue, split, targetOf, titleOf } from "../route";
+import { decideRoute, decode, episodeOf, queryValue, safeNext, split, targetOf, titleOf } from "../route";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const CORPUS = join(ROOT, "platform", "contract", "fixtures", "2026-11-05");
@@ -268,5 +268,60 @@ describe("a title waiting in the address goes along", () => {
   it("but details asked for over a page open the title instead", () => {
     // `jbv` is the one query that outranks the path (`routes.rs:134-137`).
     expect(targetOf("/browse?jbv=tv-1001")).toEqual({ target: "title", title: "tv:1001" });
+  });
+});
+
+describe("decideRoute state machine (routes.rs + 96fbcb2a)", () => {
+  it("holds / at wait while /v1/hello is in flight, skips Door when accounts are off, and opens start only when accounts are on", () => {
+    expect(
+      decideRoute(ADDRESS.START, { member: false, accountsRequired: null }),
+    ).toEqual({ target: "wait" });
+
+    expect(
+      decideRoute(ADDRESS.START, { member: false, accountsRequired: false }),
+    ).toEqual({ target: "home" });
+
+    expect(
+      decideRoute(ADDRESS.START, { member: false, accountsRequired: true }),
+    ).toEqual({ target: "start" });
+
+    expect(
+      decideRoute(ADDRESS.START, { member: true, accountsRequired: true, home: "profiles" }),
+    ).toEqual({ target: "profiles" });
+
+    expect(
+      decideRoute(ADDRESS.START, { member: true, accountsRequired: true, home: "kids_home" }),
+    ).toEqual({ target: "kids_home" });
+  });
+
+  it("allows visitors to browse and watch directly when accounts are off, and redirects to sign_in with next when accounts are on", () => {
+    expect(
+      decideRoute("/watch/movie/1001", { member: false, accountsRequired: false }),
+    ).toEqual({ target: "watch", title: "movie:1001" });
+
+    expect(
+      decideRoute("/watch/movie/1001", { member: false, accountsRequired: true }),
+    ).toEqual({ target: "sign_in", next: "/watch/movie/1001" });
+
+    // /activate always requires an account (`needs_account` in `routes.rs`)
+    expect(
+      decideRoute("/activate?code=BCDFGHJK", { member: false, accountsRequired: false }),
+    ).toEqual({ target: "sign_in", next: "/activate?code=BCDFGHJK" });
+  });
+
+  it("resolves Hello.moved redirects while preserving query strings and validates safeNext", () => {
+    expect(
+      decideRoute("/old-films?jbv=movie-1001", {
+        member: false,
+        accountsRequired: false,
+        moved: [{ from: "/old-films", to: "/browse/genre/34399" }],
+      }),
+    ).toEqual({ target: "title", title: "movie:1001" });
+
+    expect(safeNext("/watch/tv/1001/1/2")).toBe("/watch/tv/1001/1/2");
+    expect(safeNext("//evil.example/path")).toBeNull();
+    expect(safeNext("https://evil.example")).toBeNull();
+    expect(safeNext("/login")).toBeNull();
+    expect(safeNext("/")).toBeNull();
   });
 });
