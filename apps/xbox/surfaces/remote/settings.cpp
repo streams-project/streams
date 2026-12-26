@@ -219,6 +219,12 @@ std::vector<Row> buildRows(Section section, const Words &words, const Preference
             return {
                 {lookup(words, "settings.account_email"), account.email, Action::None, {}, {}, false},
                 {lookup(words, "settings.account_name"), full_name, Action::None, {}, {}, false},
+                {lookup(words, "settings.delete_account"),
+                 std::string(),
+                 Action::AskDeleteAccount,
+                 {},
+                 {},
+                 true},
             };
         }
         case Section::About:
@@ -362,6 +368,7 @@ const char *Settings::confirmPromptKey() const {
         case Action::AskRemoveDevice: return "settings.device_remove.ask";
         case Action::AskRemoveOtherDevices: return "settings.devices_sign_out_others.ask";
         case Action::AskSignOutEverywhere: return "settings.sign_out_everywhere.ask";
+        case Action::AskDeleteAccount: return "settings.delete_account.ask";
         default: return "";
     }
 }
@@ -372,8 +379,15 @@ const char *Settings::confirmYesKey() const {
         case Action::AskRemoveDevice: return "settings.device_remove";
         case Action::AskRemoveOtherDevices: return "settings.devices_sign_out_others";
         case Action::AskSignOutEverywhere: return "settings.sign_out_everywhere";
+        case Action::AskDeleteAccount: return "settings.delete_account";
         default: return "";
     }
+}
+
+void Settings::requestStepUp() {
+    step_up_ = true;
+    step_up_password_.clear();
+    step_up_keys_.hold(std::string());
 }
 
 SubtitlePreviewSpec Settings::subtitlePreview() const {
@@ -404,6 +418,8 @@ Settings::Did Settings::executeConfirmed() {
             return Did::RemoveOtherDevices;
         case Action::AskSignOutEverywhere:
             return Did::SignOutEverywhere;
+        case Action::AskDeleteAccount:
+            return Did::DeleteAccount;
         default:
             return Did::Nothing;
     }
@@ -458,6 +474,7 @@ Settings::Did Settings::activateRow(const Row &row, const Words &words) {
         case Action::AskRemoveDevice:
         case Action::AskRemoveOtherDevices:
         case Action::AskSignOutEverywhere:
+        case Action::AskDeleteAccount:
             has_confirm_ = true;
             confirm_action_ = row.action;
             confirm_at_ = 1;
@@ -469,6 +486,34 @@ Settings::Did Settings::activateRow(const Row &row, const Words &words) {
 }
 
 Settings::Did Settings::press(Word word, const Words &words) {
+    forgetStepUpPassword();
+
+    if (step_up_) {
+        const streams::keys::Did typed = step_up_keys_.press(word);
+        switch (typed) {
+            case streams::keys::Did::Went:
+                step_up_ = false;
+                step_up_keys_.hold(std::string());
+                return Did::Moved;
+            case streams::keys::Did::Done:
+                if (step_up_keys_.text().empty()) {
+                    step_up_ = false;
+                    return Did::Moved;
+                }
+                step_up_password_ = step_up_keys_.text();
+                step_up_keys_.hold(std::string());
+                step_up_ = false;
+                return Did::StepUpSubmitted;
+            case streams::keys::Did::Moved:
+            case streams::keys::Did::Typed:
+            case streams::keys::Did::Turned:
+                return Did::Moved;
+            case streams::keys::Did::Above:
+            case streams::keys::Did::Nothing:
+                return Did::Nothing;
+        }
+        return Did::Nothing;
+    }
     if (lang_target_ != LangTarget::None) {
         const LanguagePicker::Did picked = lang_picker_.press(word);
         if (picked == LanguagePicker::Did::Moved) {
@@ -593,6 +638,9 @@ Settings::Did Settings::press(Word word, const Words &words) {
 }
 
 std::string Settings::saying(const Words &words) const {
+    if (step_up_) {
+        return lookup(words, "settings.confirm_identity");
+    }
     if (lang_target_ != LangTarget::None) {
         return lang_picker_.saying(words);
     }

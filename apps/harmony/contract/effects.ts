@@ -39,7 +39,7 @@
 // names.
 import {
   Action, Command, CoreConfig, CoreIn, CoreOut, DeviceClass, DriverCommand, DriverEvent, Effect,
-  ErrorClass, Event, Form, Rating, TitleKey, Track, WIRE_VERSION,
+  EpisodeRef, ErrorClass, Event, Form, Rating, TitleKey, Track, WIRE_VERSION,
 } from './contract';
 import { decode, encode } from './wire';
 
@@ -174,6 +174,30 @@ export function signInAction(email: string, password: string): Action {
   return { action: 'sign_in', email, password };
 }
 
+export function sendCodeAction(email: string): Action {
+  return { action: 'send_code', email };
+}
+
+export function signInCodeAction(email: string, code: string): Action {
+  return { action: 'sign_in_code', code, email };
+}
+
+export function deviceSignInAction(deviceName: string): Action {
+  return { action: 'device_sign_in', device_name: deviceName };
+}
+
+export function deviceSignInStopAction(): Action {
+  return { action: 'device_sign_in_stop' };
+}
+
+export function signOutAction(everywhere: boolean): Action {
+  return { action: 'sign_out', everywhere };
+}
+
+export function playAction(title: TitleKey, episode?: EpisodeRef): Action {
+  return episode === undefined ? { action: 'play', title } : { action: 'play', episode, title };
+}
+
 export function pauseAction(): Action {
   return { action: 'pause' };
 }
@@ -192,6 +216,14 @@ export function selectAudioAction(track: string): Action {
 
 export function selectTextAction(track?: string): Action {
   return track === undefined ? { action: 'select_text' } : { action: 'select_text', track };
+}
+
+export function nextSubtitleFileAction(): Action {
+  return { action: 'next_subtitle_file' };
+}
+
+export function setRateAction(percent: number): Action {
+  return { action: 'set_rate', percent };
 }
 
 export function stopAction(): Action {

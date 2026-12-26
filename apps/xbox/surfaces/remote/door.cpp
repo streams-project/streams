@@ -22,8 +22,7 @@ std::string trimmed(const std::string &text) {
 
 } // namespace
 
-Landing::Landing(const std::vector<Card> &cards, bool accounts_required)
-    : cards_(cards), accounts_required_(accounts_required) {}
+Landing::Landing(const std::vector<Card> &cards) : cards_(cards) {}
 
 bool Landing::onTop() const {
     return at_ == Stop::Home || at_ == Stop::Tab || at_ == Stop::TopSignIn;
@@ -58,50 +57,22 @@ void Landing::settle() {
     if (cards_.empty() && at_ == Stop::Tab) {
         at_ = Stop::Home;
     }
-    if (at_ == Stop::LookRound && !openServer()) {
-        at_ = Stop::Join;
-    }
 }
 
-void Landing::arrived(const std::vector<Card> &cards, bool accounts_required) {
+void Landing::arrived(const std::vector<Card> &cards) {
     cards_ = cards;
-    accounts_required_ = accounts_required;
     settle();
 }
 
-// The stops of the showreel card, left to right, which is the one place the look round is named.
-//
-// `Door.kt:280` writes the same ladder as two conditions -- Left off Get Started is Sign In and
-// Left off anything else is Get Help -- and with three stops the two forms are the same function.
-// A list says it once, so adding the fourth stop is a line here and nowhere else.
+// The three stops of the showreel card, left to right (`Door.kt:299`).
 namespace {
 
-std::vector<Stop> buttonsOf(bool open_server) {
-    std::vector<Stop> row = {Stop::Help, Stop::SignIn, Stop::Join};
-    if (open_server) {
-        // The way straight in, where the server says accounts are not required.
-        //
-        // **The third disagreement this port found.** Neither television twin reads
-        // `Features.accounts_required` at all: both load `/v1/public/trending` whatever the server
-        // says and send every OK on the landing to the sign in screen. The browser does read it --
-        // `apps/web/src/surfaces/door.rs:70-76` draws a `nav.home` button beside Get Started when
-        // and only when `!hello.features.accounts_required` -- so on a server that asks for no
-        // accounts, a visitor with a browser is let in and a visitor with a television is sent to
-        // sign in to an account the server does not want them to have. The core agrees with the
-        // browser: `platform/core/src/routes.rs:290` routes a visitor straight through on exactly
-        // that flag.
-        //
-        // This takes the browser's shape and nothing more than its shape: one stop, after Get
-        // Started, opening the home page.
-        row.push_back(Stop::LookRound);
-    }
-    return row;
-}
+const Stop ShowreelStops[3] = {Stop::Help, Stop::SignIn, Stop::Join};
 
-int placeOf(const std::vector<Stop> &row, Stop at) {
-    for (std::size_t index = 0; index < row.size(); ++index) {
-        if (row[index] == at) {
-            return static_cast<int>(index);
+int placeOf(Stop at) {
+    for (int index = 0; index < 3; ++index) {
+        if (ShowreelStops[index] == at) {
+            return index;
         }
     }
     return 0;
@@ -158,22 +129,20 @@ Did Landing::pressTop(Word word) {
     return Did::Nothing;
 }
 
-// The showreel card. `Door.kt:290-299`.
+// The showreel card. `Door.kt:324-340`.
 Did Landing::pressCard(Word word) {
-    const std::vector<Stop> row = buttonsOf(openServer());
-    const int place = placeOf(row, at_);
+    const int place = placeOf(at_);
     switch (word) {
         case Word::Left:
-            // `:291`.
             if (place <= 0) {
                 return Did::Nothing;
             }
-            at_ = row[static_cast<std::size_t>(place - 1)];
+            at_ = ShowreelStops[place - 1];
             return Did::Moved;
         case Word::Right:
-            // `:293-297`. Past the last button the next card comes in, as on the reference.
-            if (place + 1 < static_cast<int>(row.size())) {
-                at_ = row[static_cast<std::size_t>(place + 1)];
+            // Past the last button the next card comes in, as on the reference.
+            if (place + 1 < 3) {
+                at_ = ShowreelStops[place + 1];
                 return Did::Moved;
             }
             if (cards_.empty()) {
@@ -181,14 +150,11 @@ Did Landing::pressCard(Word word) {
             }
             return show(1);
         case Word::Up:
-            // `:298`.
             at_ = Stop::Home;
             return Did::Moved;
         case Word::Ok:
-            // `:299`. Get Started opens the sign in screen too: see `Opening::SignIn`.
-            opening_ = at_ == Stop::Help      ? Opening::Help
-                       : at_ == Stop::LookRound ? Opening::Home
-                                                : Opening::SignIn;
+            // Get Started opens the sign in screen too: see `Opening::SignIn`.
+            opening_ = at_ == Stop::Help ? Opening::Help : Opening::SignIn;
             return Did::Opens;
         case Word::Down:
         case Word::Back:

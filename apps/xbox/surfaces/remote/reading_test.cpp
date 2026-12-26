@@ -275,6 +275,25 @@ int main(int count, char **args) {
                play.has_episode && play.episode.season == 1 && play.episode.episode == 3,
            "which flattens into watch::Play with its title, state, and episode");
         ok(play.windows.size() == 4, "and all four of its TimeWindow entries");
+        ok(play.rate_percent == 100, "and defaults absent rate_percent to 100 (1.0x)");
+
+        const contract::SubtitleList subList = contract::SubtitleList::read(
+                contract::Json::parse(slurp(folder + "SubtitleList.basic.json")));
+        const contract::SubtitleBody subBody = contract::SubtitleBody::read(
+                contract::Json::parse(slurp(folder + "SubtitleBody.basic.json")));
+        contract::PlayView withSubsView = *playingView.play;
+        withSubsView.rate_percent = 150;
+        withSubsView.subtitles = subList;
+        withSubsView.active_subtitle_file = std::string("f2");
+        const streams::watch::Play subPlay = streams::reading::playOf(withSubsView);
+        ok(subPlay.rate_percent == 150 && subPlay.active_subtitle_file == "f2" &&
+               subPlay.subtitles.size() == 1 && subPlay.subtitles[0].files.size() == 2 &&
+               streams::watch::canCycleSubtitleFile(subPlay),
+           "SubtitleList.basic.json + rate_percent + active_subtitle_file flatten into watch::Play");
+        const auto cues = streams::reading::cuesOf(subBody);
+        ok(cues.size() == 1 && streams::watch::cueAt(cues, 1500) == "An invented line." &&
+               streams::watch::cueAt(cues, 2500).empty(),
+           "SubtitleBody.basic.json flattens cues with half-open [start_ms, end_ms) timing");
 
         streams::watch::Watch player(play);
         player.tick(2000, 1200000);

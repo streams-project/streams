@@ -12,7 +12,35 @@
 import { WORDS } from "../../../platform/contract/generated/types/ContractWords";
 import { create, toBinary, type DescEnum, type DescField, type DescMessage } from "../wire/runtime/index.js";
 import { CommandBatchSchema, CommandSchema } from "../wire/contract/v1/command_pb";
-import type { Command } from "./contract";
+import {
+  CodeSendSchema,
+  CodeSignInSchema,
+  DeviceCodeRequestSchema,
+  DeviceTokenRequestSchema,
+  PasswordSignInSchema,
+  ProfileEnterSchema,
+  RefreshRequestSchema,
+  SignOutSchema,
+} from "../wire/contract/v1/account_pb";
+import {
+  MarksRequestSchema,
+  PlayEventsSchema,
+  PlayRequestSchema,
+} from "../wire/contract/v1/play_pb";
+import type {
+  CodeSend,
+  CodeSignIn,
+  Command,
+  DeviceCodeRequest,
+  DeviceTokenRequest,
+  MarksRequest,
+  PasswordSignIn,
+  PlayEvents,
+  PlayRequest,
+  ProfileEnter,
+  RefreshRequest,
+  SignOut,
+} from "./contract";
 import { Refused, Unsupported } from "./decode";
 
 type Plain = { [key: string]: unknown };
@@ -118,3 +146,26 @@ export function encodeOps(ops: Plain[]): Uint8Array {
   });
   return toBinary(CommandBatchSchema, create(CommandBatchSchema, { ops: made } as never));
 }
+
+export const encodePasswordSignIn = (req: PasswordSignIn): Uint8Array =>
+  encode(PasswordSignInSchema, req);
+export const encodeCodeSend = (req: CodeSend): Uint8Array =>
+  encode(CodeSendSchema, req);
+export const encodeCodeSignIn = (req: CodeSignIn): Uint8Array =>
+  encode(CodeSignInSchema, req);
+export const encodeRefreshRequest = (req: RefreshRequest): Uint8Array =>
+  encode(RefreshRequestSchema, req);
+export const encodeSignOut = (req: SignOut): Uint8Array =>
+  encode(SignOutSchema, req);
+export const encodeDeviceCodeRequest = (req: DeviceCodeRequest): Uint8Array =>
+  encode(DeviceCodeRequestSchema, req);
+export const encodeDeviceTokenRequest = (req: DeviceTokenRequest): Uint8Array =>
+  encode(DeviceTokenRequestSchema, req);
+export const encodeProfileEnter = (req: ProfileEnter): Uint8Array =>
+  encode(ProfileEnterSchema, req);
+export const encodePlayRequest = (req: PlayRequest): Uint8Array =>
+  encode(PlayRequestSchema, req);
+export const encodeMarksRequest = (req: MarksRequest): Uint8Array =>
+  encode(MarksRequestSchema, req);
+export const encodePlayEvents = (req: PlayEvents): Uint8Array =>
+  encode(PlayEventsSchema, req);

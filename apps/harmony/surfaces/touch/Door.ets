@@ -7,7 +7,7 @@
 // plain-number branch.
 import { LengthMetrics } from '@kit.ArkUI';
 import { ADDRESS } from '../../contract/contract';
-import { signInAction } from '../../contract/effects';
+import { sendCodeAction, signInAction, signInCodeAction } from '../../contract/effects';
 import { Seen, Shell } from '../../ports/Ports';
 import { word } from './Words';
 import {
@@ -52,10 +52,11 @@ struct DoorButton {
 }
 
 /**
- * The landing screen (`target === 'start'`). `door/Doors.kt:48-86`.
+ * The landing screen (`target === 'start'`). `door/Doors.kt:50-78`.
  *
- * Shows the brand title and respects `seen.accountsRequired`: when accounts are off, Home is the
- * primary action and Sign In is secondary; when accounts are required, only Sign In is shown.
+ * Accounts-off servers never reach this screen (`platform/core/src/routes.rs` holds `wait` until
+ * `/v1/hello` resolves, then routes `/` straight to `home`). The landing opens only when accounts
+ * are required and offers Sign In and Get Help.
  */
 @ComponentV2
 export struct DoorScreen {
@@ -72,27 +73,19 @@ export struct DoorScreen {
 
       Stack().height(DOOR_BRAND_GAP)
 
-      if (!this.seen.accountsRequired) {
-        DoorButton({
-          label: word(this.seen, 'nav.home'),
-          primary: true,
-          tap: () => this.shell.go(ADDRESS.HOME),
-        })
+      DoorButton({
+        label: word(this.seen, 'door.sign_in'),
+        primary: true,
+        tap: () => this.shell.go(ADDRESS.SIGN_IN),
+      })
 
-        Stack().height(DOOR_BUTTON_GAP)
+      Stack().height(DOOR_BUTTON_GAP)
 
-        DoorButton({
-          label: word(this.seen, 'door.sign_in'),
-          primary: false,
-          tap: () => this.shell.go(ADDRESS.SIGN_IN),
-        })
-      } else {
-        DoorButton({
-          label: word(this.seen, 'door.sign_in'),
-          primary: true,
-          tap: () => this.shell.go(ADDRESS.SIGN_IN),
-        })
-      }
+      DoorButton({
+        label: word(this.seen, 'door.help'),
+        primary: false,
+        tap: () => this.shell.go(ADDRESS.HELP),
+      })
     }
     .width('100%')
     .height('100%')
@@ -108,7 +101,7 @@ export struct DoorScreen {
   }
 }
 
-/** Email and password sign-in form (`target === 'sign_in'`). `door/Doors.kt:88-133`. */
+/** Email + password or email verification-code sign-in (`target === 'sign_in'`). `door/Doors.kt:80-136`. */
 @ComponentV2
 export struct SignInScreen {
   @Require @Param shell: Shell;
@@ -116,9 +109,23 @@ export struct SignInScreen {
 
   @Local email: string = '';
   @Local password: string = '';
+  @Local code: string = '';
+  @Local codeMode: boolean = false;
 
   private submit(): void {
+    if (this.codeMode) {
+      this.shell.act(signInCodeAction(this.email.trim(), this.code.trim()));
+      return;
+    }
     this.shell.act(signInAction(this.email, this.password));
+  }
+
+  private requestCode(): void {
+    this.codeMode = true;
+    const trimmed = this.email.trim();
+    if (trimmed.length > 0) {
+      this.shell.act(sendCodeAction(trimmed));
+    }
   }
 
   build() {
@@ -159,32 +166,61 @@ export struct SignInScreen {
 
         Stack().height(SIGNIN_FIELD_GAP)
 
-        TextInput({
-          text: this.password,
-          placeholder: word(this.seen, 'signin.password'),
-        })
-          .type(InputType.Password)
-          .enterKeyType(EnterKeyType.Done)
-          .width('100%')
-          .constraintSize({ minHeight: DOOR_BUTTON_HIGH })
-          .padding({
-            start: LengthMetrics.vp(CHIP_PAD),
-            end: LengthMetrics.vp(CHIP_PAD),
-            top: LengthMetrics.vp(SIGNIN_FIELD_GAP),
-            bottom: LengthMetrics.vp(SIGNIN_FIELD_GAP),
+        if (this.codeMode) {
+          TextInput({
+            text: this.code,
+            placeholder: word(this.seen, 'signin.code'),
           })
-          .backgroundColor(RAISED)
-          .borderRadius(CORNER_FIELD)
-          .border({ width: HAIRLINE, color: argb(INK, 0.28) })
-          .fontSize(TITLE_SYNOPSIS_TYPE)
-          .placeholderColor(MUTED)
-          .fontColor(INK)
-          .caretColor(INK)
-          .onChange((value: string) => {
-            this.password = value;
+            .type(InputType.Normal)
+            .enterKeyType(EnterKeyType.Done)
+            .width('100%')
+            .constraintSize({ minHeight: DOOR_BUTTON_HIGH })
+            .padding({
+              start: LengthMetrics.vp(CHIP_PAD),
+              end: LengthMetrics.vp(CHIP_PAD),
+              top: LengthMetrics.vp(SIGNIN_FIELD_GAP),
+              bottom: LengthMetrics.vp(SIGNIN_FIELD_GAP),
+            })
+            .backgroundColor(RAISED)
+            .borderRadius(CORNER_FIELD)
+            .border({ width: HAIRLINE, color: argb(INK, 0.28) })
+            .fontSize(TITLE_SYNOPSIS_TYPE)
+            .placeholderColor(MUTED)
+            .fontColor(INK)
+            .caretColor(INK)
+            .onChange((value: string) => {
+              this.code = value;
+            })
+            .onSubmit(() => this.submit())
+            .accessibilityText(word(this.seen, 'signin.code'))
+        } else {
+          TextInput({
+            text: this.password,
+            placeholder: word(this.seen, 'signin.password'),
           })
-          .onSubmit(() => this.submit())
-          .accessibilityText(word(this.seen, 'signin.password'))
+            .type(InputType.Password)
+            .enterKeyType(EnterKeyType.Done)
+            .width('100%')
+            .constraintSize({ minHeight: DOOR_BUTTON_HIGH })
+            .padding({
+              start: LengthMetrics.vp(CHIP_PAD),
+              end: LengthMetrics.vp(CHIP_PAD),
+              top: LengthMetrics.vp(SIGNIN_FIELD_GAP),
+              bottom: LengthMetrics.vp(SIGNIN_FIELD_GAP),
+            })
+            .backgroundColor(RAISED)
+            .borderRadius(CORNER_FIELD)
+            .border({ width: HAIRLINE, color: argb(INK, 0.28) })
+            .fontSize(TITLE_SYNOPSIS_TYPE)
+            .placeholderColor(MUTED)
+            .fontColor(INK)
+            .caretColor(INK)
+            .onChange((value: string) => {
+              this.password = value;
+            })
+            .onSubmit(() => this.submit())
+            .accessibilityText(word(this.seen, 'signin.password'))
+        }
 
         Stack().height(SIGNIN_GAP)
 
@@ -192,6 +228,34 @@ export struct SignInScreen {
           label: word(this.seen, 'door.sign_in'),
           primary: true,
           tap: () => this.submit(),
+        })
+
+        Stack().height(DOOR_BUTTON_GAP)
+
+        DoorButton({
+          label: word(this.seen, 'signin.code.send'),
+          primary: false,
+          tap: () => this.requestCode(),
+        })
+
+        if (this.codeMode) {
+          Stack().height(DOOR_BUTTON_GAP)
+
+          DoorButton({
+            label: word(this.seen, 'signin.password'),
+            primary: false,
+            tap: () => {
+              this.codeMode = false;
+            },
+          })
+        }
+
+        Stack().height(DOOR_BUTTON_GAP)
+
+        DoorButton({
+          label: word(this.seen, 'door.help'),
+          primary: false,
+          tap: () => this.shell.go(ADDRESS.HELP),
         })
 
         if (this.seen.notice !== null && this.seen.notice.length > 0) {

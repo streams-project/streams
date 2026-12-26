@@ -3,9 +3,8 @@
 //
 // Two screens, because the twins are two files and the shell routes between them by address:
 //
-//   * the **landing**, which is a showreel card with a way in on it, a row of trending titles to
-//     look through without an account, and -- where the server says accounts are not required -- a
-//     way straight in with no account at all;
+//   * the **landing**, which is a showreel card with a way in on it and a row of trending titles to
+//     look through without an account;
 //   * **sign in**, which offers the two ways in: a phone and a code, or the remote and the
 //     keyboard in `keys.h`.
 //
@@ -15,26 +14,19 @@
 //
 // The twins, file for file:
 //
-//     Landing   door/Door.kt:243-293        the stops, the key map, and what OK opens
+//     Landing   door/Door.kt:243-348        the stops, the key map, and what OK opens
 //     Landing   door/Door.swift:320-357     the same key map in Swift
 //     SignIn    door/SignIn.kt:177-191      the two ways, and the keyboard under one of them
 //     SignIn    door/SignIn.swift:160-176   the same again
-//     Landing   apps/web/src/surfaces/door.rs:66-105   the only twin that reads the server's flag
-//
-// Read all five, because where they disagree there is something to find. Three disagreements came
-// out of this port and they are written on the lines they belong to: the look round at
-// `Landing::press`, what Back does at the root at `Did::Leaves`, and the keyboard's ragged row at
-// the head of `keys.h`.
 //
 // It holds no words a viewer reads. `door.sign_in`, `door.join`, `door.help`, `door.trending`,
-// `door.watch`, `nav.home`, `signin.phone` and `signin.remote` are keys of `strings/` and the
-// screen above fetches them; what is here is which stop the remote is on.
+// `door.watch`, `signin.phone` and `signin.remote` are keys of `strings/` and the screen above
+// fetches them; what is here is which stop the remote is on.
 //
-// It holds no limit of its own either. Whether this server lets a visitor look round without an
-// account is `contract::Features::accounts_required`, and it is **given** to the landing. Its
-// absence reads *true* and not false -- it is the one field in the contract whose default is not
-// the zero value (`platform/contract-proto/proto/contract/v1/hello.proto:12-20`) -- and applying
-// that default belongs to the contract reader, so this file neither applies it nor repeats it.
+// Accounts-off servers never reach this screen: `platform/core/src/routes.rs` holds `Target::Wait`
+// while `/v1/hello` is in flight and routes `/` directly to `Target::Home` when
+// `accounts_required == false`. The landing opens only when accounts are required, so it carries no
+// guest home stop of its own.
 #ifndef STREAMS_XBOX_DOOR_H
 #define STREAMS_XBOX_DOOR_H
 
@@ -65,14 +57,11 @@ struct Card {
 // in a key map knows an address, and `contract::address` is the shell's.
 enum class Opening : std::uint8_t {
     // The sign in screen. Note that **Join opens it too**: both twins send Get Started to
-    // `Address.SIGN_IN` (`Door.kt:277`, `Door.swift:344`), so the join flow a browser has
+    // `Address.SIGN_IN` (`Door.kt:336`, `Door.swift:344`), so the join flow a browser has
     // (`apps/web/src/surfaces/door.rs:95`) does not exist on a television yet.
     SignIn,
     // Get Help.
     Help,
-    // The home page, with no account at all. Only reachable where the server says accounts are
-    // not required: see `Landing::press`.
-    Home,
 };
 
 // What a press on the landing did.
@@ -102,8 +91,7 @@ enum class Did : std::uint8_t {
 
 // The landing: the showreel card, the trending titles beside it, and the row above them.
 //
-// Where the remote can be. `Door.kt:111` and `Door.swift:31` name seven of these eight; the
-// eighth is `LookRound` and it is new here -- see `press`.
+// Where the remote can be (`Door.kt:112`, `Door.swift:31`).
 enum class Stop : std::uint8_t {
     // The row above the cards: the house, the tab of the trending titles, and -- while a title
     // card is in view -- the way to sign in, which moves up to the top right.
@@ -114,30 +102,20 @@ enum class Stop : std::uint8_t {
     Help,
     SignIn,
     Join,
-    // And, only where the server says accounts are not required, a way straight in.
-    LookRound,
     // On a trending title's card: its one button.
     Watch,
 };
 
 class Landing {
 public:
-    // `accounts_required` is the server's answer, already defaulted by the contract reader. The
-    // landing is drawn before `/v1/hello` has necessarily landed, so the shell passes the safe
-    // answer -- true -- until it has one, and calls `arrived` when it does.
-    Landing(const std::vector<Card> &cards, bool accounts_required);
+    explicit Landing(const std::vector<Card> &cards = {});
 
-    // The trending titles, the server's answer, or both. `/v1/public/trending` is read under the
-    // opening in both twins, so the cards really do turn up after the landing is on screen.
+    // The trending titles. `/v1/public/trending` is read under the opening in both twins, so the
+    // cards really do turn up after the landing is on screen.
     //
     // Where the remote is, is kept, and then put somewhere that still exists: a list that shrank
-    // under a viewer standing on its last card moves them to the last card there is, and a server
-    // that turns out to require accounts after all takes the look round away from under them.
-    // That is this port's own answer and not the twins': neither reads its titles twice, so
-    // neither has ever met a list that changed, and `Door.kt:333` would simply draw nothing where
-    // the card was. It is the same answer `Summary::line` and `RowMemory::columnOf` give, and for
-    // the same reason -- a bounds answer is not a focus answer.
-    void arrived(const std::vector<Card> &cards, bool accounts_required);
+    // under a viewer standing on its last card moves them to the last card there is.
+    void arrived(const std::vector<Card> &cards);
 
     Stop at() const { return at_; }
 
@@ -148,10 +126,6 @@ public:
 
     // The trending title in view, or nothing when that is the showreel.
     const Card *open() const;
-
-    // True when this server lets a visitor look round without an account, which is the one thing
-    // that adds a stop to the showreel card.
-    bool openServer() const { return !accounts_required_; }
 
     // True once the brand's lockup at the top left has given way to the row of controls.
     //
@@ -189,11 +163,10 @@ private:
     // `Door.kt:272-275`'s `show`.
     Did show(int card);
 
-    // Puts the stop somewhere that exists, after the cards or the server's answer changed.
+    // Puts the stop somewhere that exists, after the cards changed.
     void settle();
 
     std::vector<Card> cards_;
-    bool accounts_required_ = true;
     Stop at_ = Stop::Join;
     int page_ = 0;
     bool raised_ = false;

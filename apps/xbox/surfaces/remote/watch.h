@@ -87,6 +87,10 @@ constexpr float WordsHigh = 0.2f;
 constexpr int MomentRaisedBottom = 230;
 constexpr int MomentRestingBottom = 96;
 
+// Playback speed percentages offered in the speed column (`Choices.kt:9`).
+constexpr int PlaybackRateCount = 6;
+constexpr int PlaybackRates[PlaybackRateCount] = {50, 75, 100, 125, 150, 200};
+
 // The states of `contract::PlayState`.
 enum class State : std::uint8_t {
     Resolving,
@@ -180,19 +184,43 @@ struct Moment {
 };
 
 // One audio or subtitle track, from the stream or from a subtitle file on the server.
-// `Choices.kt:11-18`, `SideWords.kt:39-40`.
+// `Choices.kt:11-45`, `SideWords.kt:39-40`.
 struct Track {
     std::string id;
     std::string label;
     std::string lang;
     bool selected = false;
+    bool sidecar = false;
 
     bool playing() const { return selected; }
     bool isFile() const;
 };
 
-// One chip in the strip under the bar: a sound alone, that sound with subtitles, or `Other…`.
-// `Choices.kt:9`.
+// One sidecar subtitle file and language group from `contract::SubtitleList`.
+struct SubtitleFile {
+    std::string id;
+    bool hearing_impaired = false;
+};
+
+struct SubtitleLanguage {
+    std::string lang;
+    std::string label;
+    std::vector<SubtitleFile> files;
+};
+
+// One decoded subtitle cue from `contract::SubtitleBody`.
+struct Cue {
+    std::int64_t start_ms = 0;
+    std::int64_t end_ms = 0;
+    std::string text;
+
+    bool holds(std::int64_t position_ms) const {
+        return position_ms >= start_ms && position_ms < end_ms;
+    }
+};
+
+// One chip in the strip under the bar: a sound alone, that sound with subtitles, `Other…`,
+// `Try another subtitle`, or `Playback speed`. `Choices.kt:47-55`.
 struct Choice {
     std::string word;
     bool has_audio = false;
@@ -201,6 +229,8 @@ struct Choice {
     Track text;
     bool ticked = false;
     bool other = false;
+    bool speed = false;
+    bool next_subtitle = false;
 };
 
 // The playback state a screen reads. The flattened twin of `contract::PlayView`.
@@ -213,6 +243,9 @@ struct Play {
     bool has_next_episode = false;
     Episode next_episode;
     bool still_asking = false;
+    int rate_percent = 100;
+    std::string active_subtitle_file;
+    std::vector<SubtitleLanguage> subtitles;
     std::vector<Window> windows;
     std::string notice;
 };
@@ -237,6 +270,10 @@ enum class Did : std::uint8_t {
     Rated,
     // An audio or subtitle choice was picked from the strip or the full panel.
     Track,
+    // A playback speed was picked from the speed column (`ActionSetRate`). `chosenRatePercent()`.
+    Rate,
+    // The viewer asked to cycle to another sidecar subtitle file (`ActionNextSubtitleFile`).
+    NextSubtitleFile,
 };
 
 // The first window in `windows` whose `kind` is in `kinds` and that holds `position_ms`, or
@@ -268,6 +305,22 @@ std::string fill(const std::string &pattern, std::string_view hole, const std::s
 // Formats a millisecond position as `m:ss` or `h:mm:ss`. `Watch.kt:126-130`, `Watch.swift:42-46`.
 std::string clock(std::int64_t ms);
 
+// Active playback speed percentage (100 when unset or non-positive), and its display label (`1.0x`,
+// `1.25x`, `0.75x`). `Choices.kt:11-22`.
+int activeRatePercent(const Play &play);
+std::string formatRate(int percent);
+
+// True when `play.active_subtitle_file` belongs to a language in `play.subtitles` with multiple
+// candidate files (`Choices.kt:24-29`).
+bool canCycleSubtitleFile(const Play &play);
+
+// Core-discovered sidecar subtitle languages mapped to selectable tracks carrying real file IDs
+// (`Choices.kt:32-45`).
+std::vector<Track> sidecarTracksOf(const Play &play);
+
+// Active sidecar subtitle text at `position_ms`, joining simultaneous cues with `\n`.
+std::string cueAt(const std::vector<Cue> &cues, std::int64_t position_ms);
+
 // What a viewer reads for a track: its label, its language tag, or its id. `Choices.kt:15-18`.
 std::string nameOf(const Track &track);
 
@@ -276,32 +329,38 @@ std::string nameOf(const Track &track);
 std::vector<Track> oneOfEach(const std::vector<Track> &tracks);
 
 // The stream's own subtitle tracks, followed by server subtitle files for languages the stream
-// lacks. When a server file is playing, the stream's own tracks are deselected. `Choices.kt:25-30`.
+// lacks. When a server file is playing, embedded tracks of that language are suppressed so no
+// duplicate row appears (`Choices.kt:79-88`).
 std::vector<Track> linesOf(const std::vector<Track> &text, const std::vector<Track> &files);
 
-// The short list of choices under the bar: this sound alone, this sound with subtitles, and
-// `Other…` when more than one sound or more than one subtitle language exists. `Choices.kt:33-52`.
+// The short list of choices under the bar: this sound alone, this sound with subtitles, `Other…`,
+// `Try another subtitle` (when cycling is available), and `Playback speed` (`Choices.kt:91-118`).
 std::vector<Choice> choicesOf(const std::vector<Track> &audio, const std::vector<Track> &text,
                               const std::vector<Track> &files, const std::string &language,
-                              const Words &words);
+                              const Words &words, int rate_percent = 100,
+                              bool can_cycle_subtitle = false);
 
-// The full two-column audio and subtitle panel (`TrackPanel.kt`, `TrackPanel.swift`).
+// The full three-column audio, subtitle, and speed panel (`TrackPanel.kt`).
 class TrackPanel {
 public:
     bool open() const { return open_; }
     int column() const { return column_; }
     int line() const { return line_; }
 
-    void show(const std::vector<Track> &audio);
+    void show(const std::vector<Track> &audio, const std::vector<Track> &text = {},
+              const std::vector<Track> &files = {});
+    void showSpeed(int rate_percent);
     void close() { open_ = false; }
 
     Did press(Word word, const std::vector<Track> &audio, const std::vector<Track> &text,
-              const std::vector<Track> &files, Track &chosen_audio, bool &chose_audio,
-              Track &chosen_text, bool &has_text, bool &chose_text);
+              const std::vector<Track> &files, int rate_percent, bool can_cycle_subtitle,
+              Track &chosen_audio, bool &chose_audio, Track &chosen_text, bool &has_text,
+              bool &chose_text, int &chosen_rate);
 
-    // What the remote is on inside the panel, for a screen reader. `TrackPanel.kt:69-74`.
+    // What the remote is on inside the panel, for a screen reader. `TrackPanel.kt:111-125`.
     std::string saying(const std::vector<Track> &audio, const std::vector<Track> &text,
-                       const std::vector<Track> &files, const Words &words) const;
+                       const std::vector<Track> &files, bool can_cycle_subtitle,
+                       const Words &words) const;
 
 private:
     bool open_ = false;
@@ -320,9 +379,18 @@ public:
     // Updates the player clock (`position_ms` and `length_ms`).
     void tick(std::int64_t position_ms, std::int64_t length_ms);
 
-    // Updates the stream's audio and subtitle tracks and the server's sidecar subtitle files.
+    // Updates the stream's audio and subtitle tracks and optional sidecar subtitle overrides.
     void tracks(const std::vector<Track> &audio, const std::vector<Track> &text,
                 const std::vector<Track> &files, const std::string &language);
+
+    // Updates the loaded sidecar subtitle cues for `play_.active_subtitle_file`.
+    void setCues(const std::vector<Cue> &cues);
+
+    // Active sidecar subtitle text at `position_ms_`, or empty when failed or outside every cue.
+    std::string cue() const;
+
+    // Effective sidecar subtitle tracks: explicit `files_` when set, otherwise `sidecarTracksOf(play_)`.
+    std::vector<Track> effectiveFiles() const;
 
     // Called when `ShownMs` elapses without a press: hides the controls and returns focus to the
     // bar when playing; keeps the controls up while paused. `Watch.kt:266-273`.
@@ -386,6 +454,9 @@ public:
     bool hasChosenText() const { return has_chosen_text_; }
     const Track &chosenText() const { return chosen_text_; }
 
+    // What the last `Did::Rate` selected (`ActionSetRate` percentage).
+    int chosenRatePercent() const { return chosen_rate_percent_; }
+
     // One word from the remote. Note: the player keeps left-to-right in every language because its
     // timeline and seek keys follow the film rather than the reading direction (`Watch.kt:452`).
     Did press(Word word, const Words &words = Words());
@@ -415,6 +486,7 @@ private:
     std::vector<Track> audio_;
     std::vector<Track> text_;
     std::vector<Track> files_;
+    std::vector<Cue> cues_;
     std::string language_ = "en";
 
     TrackPanel panel_;
@@ -423,6 +495,7 @@ private:
     bool chose_text_ = false;
     bool has_chosen_text_ = false;
     Track chosen_text_;
+    int chosen_rate_percent_ = 100;
 };
 
 } // namespace streams::watch

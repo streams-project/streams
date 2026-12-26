@@ -1,34 +1,15 @@
 // What an address opens, for a family that cannot run the core.
 //
-// A MIRROR of `platform/core/src/routes.rs`, and the largest one this folder has. See the head of
-// `src/tier.ts` for why this folder mirrors rules at all, and section 2 of the README for the
-// question underneath it: the shared Rust core does not run on a Roku, `POST /v1/core/step` is the
-// route that would let it run on the server, and `server/crates/server-api/tests/routes.rs:13`
-// still lists that route as unbuilt. Until it answers, an address has to become a target here or
-// no key press on this surface goes anywhere.
-//
-// WHAT IS MIRRORED: `place` (`routes.rs:132-172`), which reads an address into one of nine places,
-// and `member_target` (`routes.rs:190-222`), which turns a place into a `RouteTarget`. Those two
-// are the whole of what a signed-in viewer's address does.
-//
-// WHAT IS DELIBERATELY NOT, each with what it would need:
-//
-//   * **the moved table** (`decide_from` step 1). It is data from `Hello.moved`, and no screen in
-//     this folder reads `Hello` yet. A mirror of it would be a rule with no caller.
-//   * **who may open it** (`decide_from` step 3): the visitor rules, `accounts_required`, and the
-//     `Target::Wait` that stands for "the answer is not in yet". This surface has no sign-in
-//     screen, no profile gate and no door, so every one of those branches would decide a screen
-//     that is not here. `src/host.ts` asks the server for the page and draws what comes back; a
-//     page a profile may not have answers 403 and the screen stays empty, which is the honest
-//     behaviour for a surface with nothing to send the viewer to.
-//   * **`next`** (`safe_next`, `routes.rs:226-238`). It exists to carry a viewer back across a
-//     sign-in this family cannot perform.
-//
-// So this file answers for a member. `src/tests/route.test.ts` holds it to the fixture corpus and
-// reads `routes.rs` as text, the way `src/tests/tier.test.ts` reads `tier.rs`: the day somebody
-// adds an address to the Rust, this folder goes red naming that file.
+// A MIRROR of `platform/core/src/routes.rs`, held to the fixture corpus and to the Rust source in
+// `src/tests/route.test.ts`:
+//   * `place` and `member_target` (`targetOf`) map every address into its contract `RouteTarget`;
+//   * `safeNext` validates post-sign-in return addresses (`routes.rs:230-241`);
+//   * `decideRoute` mirrors `routes::decide` (`routes.rs:248-300`), including `Hello.moved`
+//     redirects, holding `Target::Wait` while `/v1/hello` is in flight on `/`, skipping Door
+//     straight to `home`/`kids_home` when `accounts_required === false` (`96fbcb2a`), and opening
+//     `start` (Door) only when `!member && accounts_required === true`.
 
-import type { EpisodeRef, RouteTarget, ScreenName, Target, TitleKey } from "./contract";
+import type { EpisodeRef, MovedAddress, RouteTarget, ScreenName, Target, TitleKey } from "./contract";
 
 /** A path and its query, with the fragment, the trailing slash and the empty path handled. (`routes.rs:69-75`) */
 export function split(address: string): { path: string; query: string } {
@@ -219,4 +200,103 @@ export function targetOf(address: string): RouteTarget {
     return route;
   }
   return target("not_found");
+}
+
+/** Viewer context for `decideRoute`, mirroring `routes::Who` (`platform/core/src/routes.rs:21-28`). */
+export interface Who {
+  member: boolean;
+  /** `null` while `/v1/hello` has not yet answered. */
+  accountsRequired: boolean | null;
+  moved?: readonly MovedAddress[] | undefined;
+  /** `"kids_home"` for a kids profile, `"home"` otherwise, or `"profiles"` when signed in without an active profile. */
+  home?: Target | undefined;
+}
+
+function isVisitorOpen(route: RouteTarget): boolean {
+  return (
+    route.target === "start" ||
+    route.target === "sign_in" ||
+    route.target === "title" ||
+    (route.target === "screen" && route.screen === "help")
+  );
+}
+
+function needsAccount(route: RouteTarget): boolean {
+  return route.target === "activate";
+}
+
+function movedPath(path: string, moved: readonly MovedAddress[] | undefined): string | null {
+  if (moved === undefined || moved.length === 0) return null;
+  for (const row of moved) {
+    const from = split(row.from).path;
+    if (from === path) return row.to;
+  }
+  return null;
+}
+
+/**
+ * `next` must be one local address that only a member opens, or `null`. (`routes.rs:230-241`)
+ */
+export function safeNext(next: string): string | null {
+  if (
+    !next.startsWith("/") ||
+    next.startsWith("//") ||
+    next.indexOf("\\") >= 0 ||
+    /[\x00-\x1f\x7f\s]/.test(next)
+  ) {
+    return null;
+  }
+  const resolved = targetOf(next);
+  if (resolved.target === "not_found" || isVisitorOpen(resolved)) return null;
+  return next;
+}
+
+function nextOf(query: string): string | null {
+  const raw = queryValue(query, ["next"]);
+  if (raw === null) return null;
+  const decoded = decode(raw);
+  return decoded === null ? null : safeNext(decoded);
+}
+
+/**
+ * Decide what an address opens for `who`, mirroring `routes::decide` (`routes.rs:248-300`).
+ *
+ * When `accountsRequired === false`, `/` routes directly to `home` (never `start` / Door).
+ * While `accountsRequired === null` and `!member`, `/` holds `wait` until `/v1/hello` resolves.
+ */
+export function decideRoute(address: string, who: Who, followNext = true): RouteTarget {
+  const first = split(address);
+  const redirected = movedPath(first.path, who.moved);
+  const afterMove = redirected !== null ? split(redirected) : { path: first.path, query: "" };
+  const path = afterMove.path;
+  const query = afterMove.query !== "" ? afterMove.query : first.query;
+  const full = query === "" ? path : `${path}?${query}`;
+
+  const found = targetOf(full);
+  if (found.target === "not_found") return found;
+
+  const homeTarget: Target = who.home ?? "home";
+
+  if (found.target === "start") {
+    if (who.member || who.accountsRequired === false) return target(homeTarget);
+    if (who.accountsRequired === null) return target("wait");
+    return target("start");
+  }
+
+  if (found.target === "sign_in") {
+    const next = nextOf(query);
+    if (who.member) {
+      if (next !== null && followNext) return decideRoute(next, who, false);
+      return target(homeTarget);
+    }
+    return next === null ? target("sign_in") : { target: "sign_in", next };
+  }
+
+  if (isVisitorOpen(found)) return found;
+  if (who.member) return found;
+  if (who.accountsRequired === false && !needsAccount(found)) return found;
+  if (who.accountsRequired === null) return target("wait");
+
+  const next = safeNext(full);
+  return next === null ? target("sign_in") : { target: "sign_in", next };
 }

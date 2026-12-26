@@ -124,6 +124,7 @@ export class Host implements Shell {
   private queue: Event[] = [];
   private asks: number = 0;
   private readonly waiting: Map<string, (status: number, body: ArrayBuffer) => void> = new Map();
+  private readonly retrying: Set<string> = new Set();
   private readonly trail: string[] = [];
   private here: string = '/';
   private wake: number = 0;
@@ -246,10 +247,10 @@ export class Host implements Shell {
       pending.push(reply);
     });
     this.waiting.clear();
+    this.retrying.clear();
     for (const reply of pending) {
       reply(0, new ArrayBuffer(0));
     }
-    this.waiting.clear();
     this.seen.notice = null;
     this.changed();
     if (this.base.length > 0) {
@@ -424,6 +425,18 @@ export class Host implements Shell {
         this.readWords(this.machine.language() ?? DEFAULT_LANGUAGE, hello.brand.name);
       }
       const wasActive = this.seen.active;
+      if (view.session?.state === 'signed_out' && this.retrying.size > 0) {
+        const expired: string[] = [];
+        this.retrying.forEach((id: string) => {
+          expired.push(id);
+        });
+        this.retrying.clear();
+        for (const id of expired) {
+          const pending = this.waiting.get(id);
+          this.waiting.delete(id);
+          pending?.(401, new ArrayBuffer(0));
+        }
+      }
       this.seen.route = view.route ?? this.seen.route;
       this.seen.device = view.device_sign_in ?? this.seen.device;
       this.seen.profiles = view.profiles?.profiles ?? this.seen.profiles;
@@ -570,9 +583,10 @@ export class Host implements Shell {
       if (this.handle !== owner) {
         return;
       }
-      const reply = this.waiting.get(effect.id);
-      this.waiting.delete(effect.id);
       if (answer.kind === 'no_reply') {
+        this.retrying.delete(effect.id);
+        const reply = this.waiting.get(effect.id);
+        this.waiting.delete(effect.id);
         reply?.(0, new ArrayBuffer(0));
         this.step([httpFailedEvent(effect.id, answer.reason)]);
         return;
@@ -582,7 +596,25 @@ export class Host implements Shell {
       if (toScreen) {
         this.read(effect.path, answer.body);
       }
-      reply?.(answer.status, answer.body);
+      let carriedToken = false;
+      if (effect.headers !== undefined) {
+        for (const key of Object.keys(effect.headers)) {
+          if (key.toLowerCase() === 'authorization') {
+            carriedToken = true;
+            break;
+          }
+        }
+      }
+      if (answer.status === 401 && carriedToken && !this.retrying.has(effect.id)) {
+        // Core answers a 401 on a token-carrying request by refreshing and re-emitting the same
+        // effect id; keep waiting until the retry completes or session transitions to signed_out.
+        this.retrying.add(effect.id);
+      } else {
+        this.retrying.delete(effect.id);
+        const reply = this.waiting.get(effect.id);
+        this.waiting.delete(effect.id);
+        reply?.(answer.status, answer.body);
+      }
       let headers: Record<string, string> | undefined = undefined;
       if (answer.etag !== undefined) {
         headers = {};

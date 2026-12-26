@@ -85,21 +85,24 @@ $cxx $flags -I "$contract" apps/xbox/surfaces/remote/remote.cpp \
 echo
 echo "== settings: the seven sections, subtitle preview, language grid, and confirm prompts"
 $cxx $flags -I "$contract" apps/xbox/surfaces/remote/remote.cpp \
-    apps/xbox/surfaces/remote/settings.cpp apps/xbox/surfaces/remote/settings_test.cpp \
+    apps/xbox/surfaces/remote/keys.cpp apps/xbox/surfaces/remote/settings.cpp \
+    apps/xbox/surfaces/remote/settings_test.cpp \
     -o "$out/settings"
 "$out/settings" strings/en.json
 
 echo
 echo "== notifications: one column, focus kept by notice id, scroll, read-ahead, and speech"
 $cxx $flags -I "$contract" apps/xbox/surfaces/remote/remote.cpp \
-    apps/xbox/surfaces/remote/settings.cpp apps/xbox/surfaces/remote/notifications.cpp \
+    apps/xbox/surfaces/remote/keys.cpp apps/xbox/surfaces/remote/settings.cpp \
+    apps/xbox/surfaces/remote/notifications.cpp \
     apps/xbox/surfaces/remote/notifications_test.cpp -o "$out/notifications"
 "$out/notifications" strings/en.json
 
 echo
 echo "== search: seven-across letter grid, Hangul composition, suggestions, genres, and results"
 $cxx $flags -I "$contract" apps/xbox/surfaces/remote/remote.cpp \
-    apps/xbox/surfaces/remote/place.cpp apps/xbox/surfaces/remote/settings.cpp \
+    apps/xbox/surfaces/remote/keys.cpp apps/xbox/surfaces/remote/place.cpp \
+    apps/xbox/surfaces/remote/settings.cpp \
     apps/xbox/surfaces/remote/search.cpp apps/xbox/surfaces/remote/search_test.cpp \
     -o "$out/search"
 "$out/search" strings/en.json

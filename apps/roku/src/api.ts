@@ -78,7 +78,10 @@ export function titlePath(title: string): string {
 }
 
 /** Followed by `/season/episode` for a series, as an episode has no id of its own. (`address.rs:33-34`) */
-export function watchAddress(title: string): string {
+export function watchAddress(title: string, season?: number, episode?: number): string {
+  if (season !== undefined && episode !== undefined) {
+    return `${ADDRESS.WATCH}${titlePath(title)}/${season}/${episode}`;
+  }
   return ADDRESS.WATCH + titlePath(title);
 }
 
@@ -88,43 +91,96 @@ export function watchAddress(title: string): string {
  * these paths only into `generated/openapi.json` and into no TypeScript value.
  */
 export const ROUTE = {
-  /** `api.rs:169`. Limits and features, read again at its `ttl_s`. */
+  /** `api.rs:195`. Limits and features, read again at its `ttl_s`. */
   hello: () => "/v1/hello",
 
-  /** `api.rs:183`. The 301 words of the interface in one language. */
+  /** `api.rs:209`. The 301 words of the interface in one language. */
   strings: (lang: string) => `/v1/strings/${lang}`,
 
-  /** `api.rs:598`. The menu for this class and profile: what the top bar draws as tabs. */
-  nav: () => "/v1/nav",
+  /** `api.rs:274`. Trending titles shown on the Door before signing in. */
+  publicTrending: () => "/v1/public/trending",
+
+  /** `api.rs:290`. Email and password sign-in. */
+  authPassword: () => "/v1/auth/password",
+
+  /** `api.rs:299`. Email verification-code request. */
+  authCode: () => "/v1/auth/code",
+
+  /** `api.rs:308`. Email verification-code sign-in. */
+  authCodeVerify: () => "/v1/auth/code/verify",
+
+  /** `api.rs:327`. Refresh bearer token from refresh token. */
+  authRefresh: () => "/v1/auth/refresh",
+
+  /** `api.rs:336`. Sign out of this device or everywhere. */
+  authSignOut: () => "/v1/auth/signout",
+
+  /** `api.rs:372`. Start TV device-code pairing. */
+  authDeviceCode: () => "/v1/auth/device/code",
+
+  /** `api.rs:381`. Poll TV device-code approval. */
+  authDeviceToken: () => "/v1/auth/device/token",
+
+  /** `api.rs:509`. List profiles on the signed-in account. */
+  profiles: () => "/v1/profiles",
+
+  /** `api.rs:516`. Featured gate artwork and lines for the profile chooser. */
+  profileGate: () => "/v1/profiles/gate",
+
+  /** `api.rs:565`. Enter a profile (with optional PIN), returning scoped tokens. */
+  profileEnter: (id: string) => `/v1/profiles/${encodeURIComponent(id)}/enter`,
 
   /** `api.rs:600`. Age rating limit and blocked titles for one profile. */
   profileLimits: (id: string) => `/v1/profiles/${id}/limits`,
 
-  /** `api.rs:606`. A built page of rows. */
+  /** `api.rs:616`. Saved autoplay, audio/subtitle language, and subtitle style settings. */
+  profileSettings: () => "/v1/profiles/me/settings",
+
+  /** `api.rs:624`. The menu for this class and profile: what the top bar draws as tabs. */
+  nav: () => "/v1/nav",
+
+  /** `api.rs:633`. A built page of rows. */
   screen: (name: ScreenName) => `/v1/screens/${name}`,
 
   /**
-   * `api.rs:619`. The rows past the first twelve. The server builds up to 50 and hands a screen 12
+   * `api.rs:647`. The rows past the first twelve. The server builds up to 50 and hands a screen 12
    * with a cursor to read the rest (`Browse.kt:60-63`).
    */
   more: (cursor: string) => `/v1/more/${cursor}`,
 
-  /** `api.rs:626`. One title's own page. `kind` is `movie` or `tv`. */
+  /** `api.rs:655`. One title's own page. `kind` is `movie` or `tv`. */
   title: (kind: string, id: string) => `/v1/titles/${kind}/${id}`,
 
-  /** `api.rs:633`. One season's episodes. */
+  /** `api.rs:662`. One season's episodes. */
   season: (kind: string, id: string, n: number) => `/v1/titles/${kind}/${id}/seasons/${n}`,
 
-  /** `api.rs:700`. What the viewer changed. This surface sends changes as an action, not here. */
+  /** `api.rs:731`. What the viewer changed. This surface sends changes as an action, not here. */
   commands: () => "/v1/commands",
 
+  /** `api.rs:755`. Start a playback session and rank source attempts. */
+  play: () => "/v1/play",
+
+  /** `api.rs:764`. Fetch additional ranked attempts during failover. */
+  playMore: (playId: string) => `/v1/play/${encodeURIComponent(playId)}/more`,
+
+  /** `api.rs:782`. Fetch intro/recap/credits/age-card skip marks once duration is known. */
+  playMarks: (playId: string) => `/v1/play/${encodeURIComponent(playId)}/marks`,
+
+  /** `api.rs:791`. Report playback telemetry events (`started`, `failed`, `ended`). */
+  playEvents: (playId: string) => `/v1/play/${encodeURIComponent(playId)}/events`,
+
+  /** `api.rs:816`. Discover sidecar subtitle files per language for a title or episode. */
+  subtitles: (title: string, season?: number, episode?: number) =>
+    season !== undefined && episode !== undefined
+      ? `/v1/subtitles?title=${encodeURIComponent(title)}&episode=${season}:${episode}`
+      : `/v1/subtitles?title=${encodeURIComponent(title)}`,
+
+  /** `api.rs:837`. Fetch decoded cues of one sidecar subtitle file. */
+  subtitleFile: (fileId: string) => `/v1/subtitles/${encodeURIComponent(fileId)}`,
+
   /**
-   * `api.rs:791`. One step of the rules for a device that cannot run them itself. Sends
+   * `api.rs:847`. One step of the rules for a device that cannot run them itself. Sends
    * `HostedStep`, answers `CoreOut`.
-   *
-   * This is the route the Roku question turns on, and it is **not built yet**:
-   * `server/crates/server-api/tests/routes.rs:11` lists it as still to build, waiting on
-   * "server-hosted". Nothing in this folder calls it until it answers.
    */
   step: () => "/v1/core/step",
 };

@@ -14,16 +14,31 @@ import {
   NEAR_END_MIN_DURATION_S,
   NEAR_END_TAIL_S,
   PLAYBACK_STATE_OWNERSHIP,
+  PLAYBACK_RATES,
   PositionQueue,
   STILL_AFTER,
   WORTH_SAVING_MS,
   WatchSession,
+  activeAgeCard,
+  activeCueAt,
+  activeRatePercent,
+  activeSkipWindow,
+  canCycleSubtitleFile,
+  clampRatePercent,
   firstTracks,
   firstUsableAttemptIndex,
+  formatClock,
+  formatRate,
   isCompleted,
+  mergedSubtitleLines,
   nextAttemptIndex,
+  nextSidecarFile,
+  pickMarksFile,
+  pickSidecarFile,
   shouldPromptStillWatching,
   shouldSavePosition,
+  sidecarTracksOf,
+  skipWindowTargetMs,
   startAtMs,
   toCommandOp,
 } from "../playback";
@@ -343,5 +358,73 @@ describe("Roku watch session lifecycle, CommandOp envelope, and EnterProfile gat
     ]);
     // With no subtitle language saved, turn off currently selected subtitle track
     expect(firstTracks("en", null, audio, text)).toEqual([{ op: "select_text" }]);
+  });
+
+  it("handles playback rates, sidecar subtitle selection/cycling/deduping, cues, and skip windows", () => {
+    expect(PLAYBACK_RATES).toEqual([50, 75, 100, 125, 150, 200]);
+    expect(clampRatePercent(10)).toBe(25);
+    expect(clampRatePercent(900)).toBe(400);
+    expect(clampRatePercent(150)).toBe(150);
+    expect(activeRatePercent(null)).toBe(100);
+    expect(activeRatePercent({ title: "movie:1", state: "playing", rate_percent: 125 })).toBe(125);
+    expect(formatRate(100)).toBe("1.0x");
+    expect(formatRate(125)).toBe("1.25x");
+    expect(formatRate(150)).toBe("1.5x");
+    expect(formatClock(65_000)).toBe("1:05");
+    expect(formatClock(3_665_000)).toBe("1:01:05");
+
+    const subList = JSON.parse(
+      readFileSync(join(CORPUS, "valid", "SubtitleList.basic.json"), "utf8"),
+    );
+    const subBody = JSON.parse(
+      readFileSync(join(CORPUS, "valid", "SubtitleBody.basic.json"), "utf8"),
+    );
+
+    const firstEn = pickSidecarFile(subList, "en-US");
+    expect(firstEn).toBe("f1");
+    expect(nextSidecarFile(subList, "f1")).toBe("f2");
+    expect(nextSidecarFile(subList, "f2")).toBe("f1");
+    expect(pickMarksFile(subList, undefined, "en")).toBe("f1");
+
+    const playWithSidecar = {
+      title: "movie:1001" as const,
+      state: "playing" as const,
+      subtitles: subList,
+      active_subtitle_file: "f1",
+    };
+    expect(canCycleSubtitleFile(playWithSidecar)).toBe(true);
+
+    const sideTracks = sidecarTracksOf(playWithSidecar);
+    const merged = mergedSubtitleLines(
+      [
+        { id: "emb-en", lang: "en", label: "English (Embedded)", selected: true },
+        { id: "emb-fr", lang: "fr", label: "French", selected: false },
+      ],
+      sideTracks,
+    );
+    // Active English sidecar suppresses duplicate embedded English and clears embedded selection
+    expect(merged.map((t) => t.id)).toEqual(["emb-fr", "f1"]);
+    expect(merged.find((t) => t.id === "f1")?.selected).toBe(true);
+    expect(merged.find((t) => t.id === "emb-fr")?.selected).toBe(false);
+
+    expect(activeCueAt(subBody.cues, 1_500)).toContain("An invented line.");
+    expect(activeCueAt(subBody.cues, 0)).toBe("");
+
+    const playWithWindows = {
+      title: "tv:1001" as const,
+      state: "playing" as const,
+      next_episode: { season: 1, episode: 2 },
+      windows: [
+        { kind: "age_card" as const, start_ms: 0, end_ms: 5_000, text: "15 · Violence" },
+        { kind: "intro" as const, start_ms: 10_000, end_ms: 40_000, seek_to_ms: 42_000 },
+        { kind: "credits" as const, start_ms: 100_000, end_ms: 120_000 },
+      ],
+    };
+    expect(activeAgeCard(playWithWindows, 2_000)).toBe("15 · Violence");
+    expect(activeAgeCard(playWithWindows, 8_000)).toBe("");
+    const intro = activeSkipWindow(playWithWindows, 15_000);
+    expect(intro?.kind).toBe("intro");
+    if (intro !== null) expect(skipWindowTargetMs(intro)).toBe(42_000);
+    expect(activeSkipWindow(playWithWindows, 110_000)?.kind).toBe("credits");
   });
 });

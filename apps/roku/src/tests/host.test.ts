@@ -17,17 +17,32 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { NoPlayer } from "../adapters";
-import { ADDRESS, WIRE_VERSION, type Hello, type Profile, type ProfileLimits } from "../contract";
+import { NoPlayer, VideoBridgePlayer } from "../adapters";
+import { ADDRESS, WIRE_VERSION, type Action, type Hello, type Profile, type ProfileLimits } from "../contract";
 import { SERVER_KEY, SERVER_PARAMETER } from "../door";
-import { Host, LANGUAGE_PARAMETER } from "../host";
+import { ACCESS_TOKEN_KEY, Host, LANGUAGE_PARAMETER, REFRESH_TOKEN_KEY } from "../host";
 import { LOST_MS } from "../numbers";
 import { encode } from "../encode";
 import type { Answer, Call, Clock, Launch, Network, Seen, Stop, Store } from "../ports";
 import { type DescMessage, fromBinary } from "../../wire/runtime/index.js";
-import { ProfileLimitsSchema } from "../../wire/contract/v1/account_pb";
+import {
+  DeviceCodeSchema,
+  DeviceTokenAnswerSchema,
+  ProfileEnteredSchema,
+  ProfileLimitsSchema,
+  ProfileListSchema,
+  ProfileSettingsSchema,
+  SignedInSchema,
+} from "../../wire/contract/v1/account_pb";
 import { CommandBatchSchema } from "../../wire/contract/v1/command_pb";
 import { HelloSchema, StringsSchema } from "../../wire/contract/v1/hello_pb";
+import {
+  MarksSchema,
+  MoreAttemptsSchema,
+  PlayAnswerSchema,
+  SubtitleBodySchema,
+  SubtitleListSchema,
+} from "../../wire/contract/v1/play_pb";
 import { MoreSchema, NavSchema, ScreenSchema, SeasonSchema, TitleDetailSchema } from "../../wire/contract/v1/screen_pb";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
@@ -48,6 +63,14 @@ const SERIES = fixture("TitleDetail.series.json");
 const ARABIC = fixture("Strings.ar.json");
 const ENGLISH = fixture("Strings.en.json");
 
+const OPEN_HELLO: string = (() => {
+  const parsed = JSON.parse(HELLO) as Hello;
+  return JSON.stringify({
+    ...parsed,
+    features: { ...parsed.features, accounts_required: false },
+  });
+})();
+
 /** Which message answers which route. The first entry whose text is in the address wins. */
 const ANSWERS: [string, DescMessage][] = [
   ["/v1/hello", HelloSchema],
@@ -56,8 +79,21 @@ const ANSWERS: [string, DescMessage][] = [
   ["/seasons/", SeasonSchema],
   ["/v1/titles/", TitleDetailSchema],
   ["/v1/strings/", StringsSchema],
+  ["/v1/auth/password", SignedInSchema],
+  ["/v1/auth/code/verify", SignedInSchema],
+  ["/v1/auth/refresh", SignedInSchema],
+  ["/v1/auth/device/code", DeviceCodeSchema],
+  ["/v1/auth/device/token", DeviceTokenAnswerSchema],
+  ["/enter", ProfileEnteredSchema],
   ["/limits", ProfileLimitsSchema],
+  ["/v1/profiles/me/settings", ProfileSettingsSchema],
+  ["/v1/profiles", ProfileListSchema],
   ["/v1/more/", MoreSchema],
+  ["/more", MoreAttemptsSchema],
+  ["/marks", MarksSchema],
+  ["/v1/play", PlayAnswerSchema],
+  ["/v1/subtitles?", SubtitleListSchema],
+  ["/v1/subtitles/", SubtitleBodySchema],
 ];
 
 /**
@@ -222,12 +258,20 @@ function made(
 
 const LAUNCHED = { [SERVER_PARAMETER]: "https://streams.example" };
 
-/** A started host that has its server and has been handed its home page. */
+/** A started host whose server has answered `/v1/hello` (`accounts_required: false`), `/v1/nav`, and `/v1/screens/home`. */
 function running(): Made {
   const all = made(LAUNCHED);
   all.host.start();
+  all.network.answer("/v1/hello", 200, OPEN_HELLO);
   all.network.answer("/v1/nav", 200, NAV);
   all.network.answer("/v1/screens/home", 200, HOME);
+  return all;
+}
+
+/** Starts `all` and resolves `/v1/hello` (`accounts_required: false`) so `home` is being read. */
+function startedOpen(all: Made): Made {
+  all.host.start();
+  all.network.answer("/v1/hello", 200, OPEN_HELLO);
   return all;
 }
 
@@ -268,6 +312,8 @@ describe("where the server's address comes from", () => {
     const all = made({}, null, "https://bound.example/");
     all.host.start();
     expect(all.seen().server).toBe("https://bound.example");
+    expect(all.network.paths()).toContain("https://bound.example/v1/hello");
+    all.network.answer("/v1/hello", 200, OPEN_HELLO);
     expect(all.network.paths()).toContain("https://bound.example/v1/screens/home");
   });
 
@@ -281,11 +327,17 @@ describe("where the server's address comes from", () => {
     expect(launchWins.seen().server).toBe("https://streams.example");
   });
 
-  it("is asked for the moment it is known, with no screen in between", () => {
+  it("asks /v1/hello and /v1/strings first, then enters home directly with no Door when accounts are off", () => {
     const all = made(LAUNCHED);
     all.host.start();
+    expect(all.seen().route).toEqual({ target: "wait" });
+    expect(all.network.paths()).toContain("https://streams.example/v1/strings/en");
+    expect(all.network.paths()).toContain("https://streams.example/v1/hello");
+    expect(all.network.paths()).not.toContain("https://streams.example/v1/screens/home");
+
+    all.network.answer("/v1/hello", 200, OPEN_HELLO);
     const asked = all.network.paths();
-    expect(asked).toContain("https://streams.example/v1/strings/en");
+    expect(all.seen().route).toEqual({ target: "home" });
     expect(asked).toContain("https://streams.example/v1/nav");
     expect(asked).toContain("https://streams.example/v1/screens/home");
   });
@@ -296,10 +348,19 @@ describe("where the server's address comes from", () => {
     expect(all.network.paths()).toContain("https://streams.example/v1/strings/ar");
   });
 
-  it("starts at the home page and not at the door, because this family has no door", () => {
-    const all = made(LAUNCHED);
-    all.host.start();
-    expect(all.seen().route).toEqual({ target: "home" });
+  it("holds wait until /v1/hello answers, opens Door (start) when accounts are on, and skips Door when accounts are off", () => {
+    const closed = made(LAUNCHED);
+    closed.host.start();
+    expect(closed.seen().route).toEqual({ target: "wait" });
+    closed.network.answer("/v1/hello", 200, HELLO);
+    expect(closed.seen().route).toEqual({ target: "start" });
+    expect(closed.network.paths()).not.toContain("https://streams.example/v1/screens/home");
+
+    const open = made(LAUNCHED);
+    open.host.start();
+    expect(open.seen().route).toEqual({ target: "wait" });
+    open.network.answer("/v1/hello", 200, OPEN_HELLO);
+    expect(open.seen().route).toEqual({ target: "home" });
   });
 });
 
@@ -323,10 +384,9 @@ describe("an address this app will not take", () => {
     // The menu belongs to a server, not to a page, so it survives every move between pages - and
     // that is exactly why it has to be thrown away when the server changes underneath it. Tabs
     // from the old server lead nowhere on the new one.
-    const all = made(LAUNCHED);
-    all.host.start();
+    const all = startedOpen(made(LAUNCHED));
     all.launch.set({ [SERVER_PARAMETER]: "https://other.example" });
-    all.host.start();
+    startedOpen(all);
     expect(all.seen().nav).toHaveLength(0);
     all.network.answer("https://streams.example/v1/nav", 200, NAV);
     expect(all.seen().nav).toHaveLength(0);
@@ -424,15 +484,13 @@ describe("a page draws only the data whose answer was for the state it is on", (
 
 describe("when the server cannot be reached", () => {
   it("says so at once when the read fails, which is what a wrong address looks like", () => {
-    const all = made(LAUNCHED);
-    all.host.start();
+    const all = startedOpen(made(LAUNCHED));
     all.network.nothing("/v1/screens/home");
     expect(all.seen().lost).toBe(true);
   });
 
   it("says so when the server answers with an error", () => {
-    const all = made(LAUNCHED);
-    all.host.start();
+    const all = startedOpen(made(LAUNCHED));
     all.network.answer("/v1/screens/home", 500, "");
     expect(all.seen().lost).toBe(true);
   });
@@ -446,12 +504,6 @@ describe("when the server cannot be reached", () => {
   });
 
   it("waits the television's own wait before it says so", () => {
-    // Not `toContain(LOST_MS)`: that is a number asserted against itself, which passes forever
-    // (`apps/android/surfaces/tv/src/test/kotlin/streams/tv/NumbersTest.kt:20`, and the head of
-    // `src/tests/numbers.test.ts`). It survived a mutation that changed the constant. So the wait
-    // this host starts is held to the Kotlin the number was derived from, read as text: the
-    // television waits twice its opening's own patience, and a second surface waiting a different
-    // length for the same server would be a difference nobody chose.
     const opening = readFileSync(
       join(ROOT, "apps", "android", "surfaces", "tv", "src", "main", "kotlin", "streams", "tv", "app", "Opening.kt"),
       "utf8",
@@ -475,8 +527,7 @@ describe("when the server cannot be reached", () => {
   });
 
   it("does not let a wait belonging to a page already left say it", () => {
-    const all = made(LAUNCHED);
-    all.host.start();
+    const all = startedOpen(made(LAUNCHED));
     all.host.go(ADDRESS.MY_LIST);
     all.network.answer("/v1/screens/my-list", 200, fixture("Screen.my_list.json"));
     all.clock.pass();
@@ -484,15 +535,6 @@ describe("when the server cannot be reached", () => {
   });
 
   it("and does not hand one page's patience to the page that followed it", () => {
-    // The case the guard inside the wait is actually for, and it took a surviving mutation to
-    // find it. A page the viewer left while it was still reading leaves a wait behind; the page
-    // they are on now is reading too, and is seconds old. Without the guard the old wait comes
-    // due, sees that something is being read, and says the app is lost - about a read that has
-    // had no time at all.
-    //
-    // It needs a clock that ignores `stop`, because `arrive` stops the old wait and that is what
-    // keeps the guard out of reach on an ordinary one. Whether a Roku can cancel a timer at all
-    // was not established (`src/adapters.ts`, `TimerClock`), so this is not a contrived device.
     const network = new FakeNetwork();
     const clock = new UnstoppableClock();
     const host = new Host({
@@ -503,6 +545,7 @@ describe("when the server cannot be reached", () => {
       launch: new FakeLaunch(LAUNCHED),
     });
     host.start();
+    network.answer("/v1/hello", 200, OPEN_HELLO);
     host.go(ADDRESS.MY_LIST);
     clock.passOne();
     expect(host.seen().reading).toBe(true);
@@ -520,6 +563,7 @@ describe("when the server cannot be reached", () => {
       launch: new FakeLaunch(LAUNCHED),
     });
     host.start();
+    network.answer("/v1/hello", 200, OPEN_HELLO);
     host.go(ADDRESS.MY_LIST);
     network.answer("/v1/screens/my-list", 200, fixture("Screen.my_list.json"));
     clock.pass();
@@ -528,30 +572,29 @@ describe("when the server cannot be reached", () => {
   });
 
   it("is not lost any more once it is asked again and answers", () => {
-    const all = made(LAUNCHED);
-    all.host.start();
+    const all = startedOpen(made(LAUNCHED));
     all.network.nothing("/v1/screens/home");
     expect(all.seen().lost).toBe(true);
     all.host.retry();
+    all.network.answer("/v1/hello", 200, OPEN_HELLO);
     all.network.answer("/v1/screens/home", 200, HOME);
     expect(all.seen().lost).toBe(false);
     expect(all.seen().screen?.name).toBe("home");
   });
 
   it("retries a bound server when lost and recovers once it answers", () => {
-    const all = made({}, null, "https://bound.example");
-    all.host.start();
+    const all = startedOpen(made({}, null, "https://bound.example"));
     all.network.nothing("/v1/screens/home");
     expect(all.seen().lost).toBe(true);
     all.host.retry();
+    all.network.answer("/v1/hello", 200, OPEN_HELLO);
     all.network.answer("/v1/screens/home", 200, HOME);
     expect(all.seen().lost).toBe(false);
     expect(all.seen().screen?.name).toBe("home");
   });
 
   it("treats an answer it cannot read as an answer it has not got", () => {
-    const all = made(LAUNCHED);
-    all.host.start();
+    const all = startedOpen(made(LAUNCHED));
     all.network.answer("/v1/screens/home", 200, "{not json");
     expect(all.seen().lost).toBe(true);
     expect(all.seen().screen).toBeNull();
@@ -696,9 +739,203 @@ describe("a change the viewer made", () => {
   it("names an action this host cannot carry out rather than dropping it", () => {
     const all = running();
     const before = all.network.asked.length;
-    all.host.act({ action: "sign_out", everywhere: false });
-    expect(all.host.refusedActions).toContain("sign_out");
+    all.host.act({ action: "unknown_future_action" } as unknown as Action);
+    expect(all.host.refusedActions).toContain("unknown_future_action");
     expect(all.network.asked).toHaveLength(before);
+  });
+});
+
+describe("auth, single-flight 401 refresh, visitor 401 safety, playback failover, speed, and sidecar subtitles", () => {
+  it("completes device-code sign-in, enters a PIN profile, refreshes once on concurrent 401s, and signs out cleanly", () => {
+    const all = made(LAUNCHED);
+    all.host.start();
+    all.network.answer("/v1/strings/en", 200, ENGLISH);
+    all.network.answer("/v1/hello", 200, HELLO);
+    expect(all.seen().route).toEqual({ target: "start" });
+
+    all.host.go(ADDRESS.SIGN_IN);
+    expect(all.seen().route).toEqual({ target: "sign_in" });
+    all.host.act({ action: "device_sign_in", device_name: "Roku TV" });
+    all.network.answer("/v1/auth/device/code", 200, fixture("DeviceCode.basic.json"));
+    expect(all.seen().device?.state).toBe("waiting");
+    expect(all.seen().device?.user_code).toBeDefined();
+
+    // Advance device poll timer -> pending first, then signed_in
+    all.clock.pass();
+    all.network.answer("/v1/auth/device/token", 200, fixture("DeviceTokenAnswer.pending.json"));
+    all.clock.pass();
+    all.network.answer(
+      "/v1/auth/device/token",
+      200,
+      fixture("DeviceTokenAnswer.signed_in.json"),
+    );
+    expect(all.store.get(ACCESS_TOKEN_KEY)).toBeDefined();
+
+    // Two profiles returned -> lands on Gate (`profiles`)
+    all.network.answer(
+      "/v1/profiles",
+      200,
+      JSON.stringify({ profiles: [MAIN_PROFILE, KIDS_PROFILE] }),
+    );
+    expect(all.seen().route).toEqual({ target: "profiles" });
+    expect(all.seen().profiles).toHaveLength(2);
+
+    // Enter MAIN_PROFILE -> navigates to Home
+    all.host.act({ action: "enter_profile", profile: MAIN_PROFILE.id });
+    all.network.answer(
+      `/v1/profiles/${MAIN_PROFILE.id}/enter`,
+      200,
+      fixture("ProfileEntered.main.json"),
+    );
+    expect(all.seen().active).toBe(MAIN_PROFILE.id);
+    expect(all.seen().route).toEqual({ target: "home" });
+
+    // Single-flight 401 token refresh across two concurrent requests
+    let navStatus = 0;
+    let homeStatus = 0;
+    all.host.ask("/v1/nav", (st) => {
+      navStatus = st;
+    });
+    all.host.ask("/v1/screens/home", (st) => {
+      homeStatus = st;
+    });
+    // Fail every pending `/v1/nav` and `/v1/screens/home` with 401 until refresh triggers
+    while (all.network.answer("/v1/nav", 401, "")) {
+      // drain initial + our explicit ask
+    }
+    while (all.network.answer("/v1/screens/home", 401, "")) {
+      // drain initial + our explicit ask
+    }
+    const refreshCalls = all.network.paths().filter((p) => p.endsWith("/v1/auth/refresh"));
+    expect(refreshCalls).toHaveLength(1);
+
+    const refreshedSignedIn = {
+      ...(JSON.parse(fixture("SignedIn.basic.json")) as Record<string, unknown>),
+      access_token: "fresh-access",
+      refresh_token: "fresh-refresh",
+    };
+    all.network.answer("/v1/auth/refresh", 200, JSON.stringify(refreshedSignedIn));
+    expect(all.store.get(ACCESS_TOKEN_KEY)).toBe("fresh-access");
+    expect(all.store.get(REFRESH_TOKEN_KEY)).toBe("fresh-refresh");
+
+    while (all.network.answer("/v1/nav", 200, NAV)) {
+      // answer retried nav calls
+    }
+    while (all.network.answer("/v1/screens/home", 200, HOME)) {
+      // answer retried home calls
+    }
+    expect(navStatus).toBe(200);
+    expect(homeStatus).toBe(200);
+
+    // Sign out posts `/v1/auth/signout`, clears tokens, and returns to Door (`start`)
+    all.host.act({ action: "sign_out", everywhere: false });
+    expect(all.network.paths()).toContain("https://streams.example/v1/auth/signout");
+    expect(all.store.get(ACCESS_TOKEN_KEY)).toBeNull();
+    expect(all.seen().active).toBeNull();
+    expect(all.seen().route).toEqual({ target: "start" });
+  });
+
+  it("drives visitor playback on accounts-off servers, preserves playback rate across failover, cycles sidecar subtitles, and ignores visitor 401 telemetry", () => {
+    const network = new FakeNetwork();
+    const store = new FakeStore();
+    const clock = new FakeClock();
+    const player = new VideoBridgePlayer();
+    const launch = new FakeLaunch(LAUNCHED);
+    const host = new Host({ network, store, clock, player, launch });
+
+    host.start();
+    network.answer("/v1/strings/en", 200, ENGLISH);
+    network.answer("/v1/hello", 200, OPEN_HELLO);
+    expect(host.seen().accountsRequired).toBe(false);
+    expect(host.seen().route).toEqual({ target: "home" });
+
+    // Start watching a film as a signed-out visitor
+    host.go("/watch/movie/1001");
+    expect(host.seen().route).toEqual({ target: "watch", title: "movie:1001" });
+
+    // Answer sidecar subtitle discovery + play session (derived from PlayAnswer.basic.json) with 2 same-host attempts + `more: true`
+    network.answer("/v1/subtitles?title=movie%3A1001", 200, fixture("SubtitleList.basic.json"));
+    const basePlay = JSON.parse(fixture("PlayAnswer.basic.json")) as Record<string, unknown>;
+    const playAnswer = {
+      ...basePlay,
+      play_id: "play-rk-1",
+      start_at_ms: 15_000,
+      dropped: 0,
+      more: true,
+      subtitle_default: "en",
+      attempts: [
+        {
+          id: "att-1",
+          url: "https://cdn1.example/master.m3u8",
+          kind: "hls",
+          group: "g1",
+          headers: {},
+          verified: true,
+        },
+        {
+          id: "att-2",
+          url: "https://cdn1.example/mirror.m3u8",
+          kind: "hls",
+          group: "g2",
+          headers: {},
+          verified: true,
+        },
+      ],
+    };
+    network.answer("/v1/play", 200, JSON.stringify(playAnswer));
+    expect(host.seen().activeAttempt?.id).toBe("att-1");
+    expect(host.seen().play?.active_subtitle_file).toBe("f1");
+
+    // Sidecar cues fetched for `f1`
+    network.answer("/v1/subtitles/f1", 200, fixture("SubtitleBody.basic.json"));
+    expect(host.seen().cues.length).toBeGreaterThan(0);
+
+    // Set playback speed to 1.5x (`150%`)
+    host.act({ action: "set_rate", percent: 150 });
+    expect(host.seen().play?.rate_percent).toBe(150);
+
+    // Fail `att-1` -> skips `att-2` (same host `cdn1.example`), fetches `/v1/play/play-rk-1/more`, and preserves 150% rate!
+    player.report(player.currentGeneration(), { kind: "error", class: "network" });
+    // Telemetry `/events` returning 401 for visitor does NOT stop playback or redirect to SignIn (`96fbcb2a`)
+    network.answer("/v1/play/play-rk-1/events", 401, "");
+    expect(host.seen().route?.target).toBe("watch");
+
+    network.answer(
+      "/v1/play/play-rk-1/more",
+      200,
+      JSON.stringify({
+        more: false,
+        attempts: [
+          {
+            id: "att-3",
+            url: "https://cdn2.example/master.m3u8",
+            kind: "hls",
+            group: "g3",
+            headers: {},
+            verified: true,
+          },
+        ],
+      }),
+    );
+    expect(host.seen().activeAttempt?.id).toBe("att-3");
+    expect(host.seen().play?.rate_percent).toBe(150);
+    const tailCmd = player.commands[player.commands.length - 1];
+    expect(tailCmd).toEqual({ op: "rate", percent: 150 });
+
+    // Cycle sidecar subtitle file (`f1` -> `f2`)
+    host.act({ action: "next_subtitle_file" });
+    expect(host.seen().play?.active_subtitle_file).toBe("f2");
+    network.answer("/v1/subtitles/f2", 200, fixture("SubtitleBody.basic.json"));
+    expect(host.seen().cues.length).toBeGreaterThan(0);
+
+    // Visitor `/v1/commands` returning 401 on accounts-off does NOT stop playback or redirect to SignIn (`96fbcb2a`)
+    host.act({
+      action: "command",
+      command: { command: "list", title: "movie:1001", in_list: true },
+    });
+    expect(network.answer("/v1/commands", 401, "")).toBe(true);
+    expect(host.seen().route?.target).toBe("watch");
+    expect(host.seen().play?.attempt).toBe("att-3");
   });
 });
 

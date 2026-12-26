@@ -25,11 +25,61 @@
 import rules from "../../../platform/contract-proto/generated/rules.json";
 import { WORDS } from "../../../platform/contract/generated/types/ContractWords";
 import { fromBinary, type DescField, type DescMessage } from "../wire/runtime/index.js";
-import { MoreSchema, NavSchema, ScreenSchema, SeasonSchema, TitleDetailSchema } from "../wire/contract/v1/screen_pb";
+import {
+  MoreSchema,
+  NavSchema,
+  ProfileGateSchema,
+  PublicTitlesSchema,
+  ScreenSchema,
+  SeasonSchema,
+  TitleDetailSchema,
+} from "../wire/contract/v1/screen_pb";
 import { HelloSchema, StringsSchema } from "../wire/contract/v1/hello_pb";
 import { CommandAnswerSchema } from "../wire/contract/v1/command_pb";
-import { ProfileLimitsSchema } from "../wire/contract/v1/account_pb";
-import type { CommandAnswer, Hello, More, Nav, ProfileLimits, Screen, Season, Strings, TitleDetail } from "./contract";
+import {
+  CodeSentSchema,
+  DeviceCodeSchema,
+  DeviceTokenAnswerSchema,
+  ProfileEnteredSchema,
+  ProfileLimitsSchema,
+  ProfileListSchema,
+  ProfileSettingsSchema,
+  SignedInSchema,
+} from "../wire/contract/v1/account_pb";
+import {
+  MarksSchema,
+  MoreAttemptsSchema,
+  PlayAnswerSchema,
+  SubtitleBodySchema,
+  SubtitleListSchema,
+} from "../wire/contract/v1/play_pb";
+import { ErrorBodySchema } from "../wire/contract/v1/error_pb";
+import type {
+  CodeSent,
+  CommandAnswer,
+  DeviceCode,
+  DeviceTokenAnswer,
+  ErrorBody,
+  Hello,
+  Marks,
+  More,
+  MoreAttempts,
+  Nav,
+  PlayAnswer,
+  ProfileEntered,
+  ProfileGate,
+  ProfileLimits,
+  ProfileList,
+  ProfileSettings,
+  PublicTitles,
+  Screen,
+  Season,
+  SignedIn,
+  Strings,
+  SubtitleBody,
+  SubtitleList,
+  TitleDetail,
+} from "./contract";
 import { ensureUtf8 } from "./utf8";
 
 // Before the first `fromBinary`: a runtime with no `TextDecoder` gets the fallback.
@@ -193,3 +243,33 @@ export const decodeStrings = (bytes: Uint8Array): Strings => convert(StringsSche
 export const decodeLimits = (bytes: Uint8Array): ProfileLimits => convert(ProfileLimitsSchema, bytes) as ProfileLimits;
 export const decodeCommandAnswer = (bytes: Uint8Array): CommandAnswer =>
   convert(CommandAnswerSchema, bytes) as CommandAnswer;
+export const decodePublicTitles = (bytes: Uint8Array): PublicTitles =>
+  convert(PublicTitlesSchema, bytes) as PublicTitles;
+export const decodeProfileGate = (bytes: Uint8Array): ProfileGate =>
+  convert(ProfileGateSchema, bytes) as ProfileGate;
+export const decodeSignedIn = (bytes: Uint8Array): SignedIn =>
+  convert(SignedInSchema, bytes) as SignedIn;
+export const decodeCodeSent = (bytes: Uint8Array): CodeSent =>
+  convert(CodeSentSchema, bytes) as CodeSent;
+export const decodeDeviceCode = (bytes: Uint8Array): DeviceCode =>
+  convert(DeviceCodeSchema, bytes) as DeviceCode;
+export const decodeDeviceTokenAnswer = (bytes: Uint8Array): DeviceTokenAnswer =>
+  convert(DeviceTokenAnswerSchema, bytes) as DeviceTokenAnswer;
+export const decodeProfileList = (bytes: Uint8Array): ProfileList =>
+  convert(ProfileListSchema, bytes) as ProfileList;
+export const decodeProfileEntered = (bytes: Uint8Array): ProfileEntered =>
+  convert(ProfileEnteredSchema, bytes) as ProfileEntered;
+export const decodeProfileSettings = (bytes: Uint8Array): ProfileSettings =>
+  convert(ProfileSettingsSchema, bytes) as ProfileSettings;
+export const decodePlayAnswer = (bytes: Uint8Array): PlayAnswer =>
+  convert(PlayAnswerSchema, bytes) as PlayAnswer;
+export const decodeMoreAttempts = (bytes: Uint8Array): MoreAttempts =>
+  convert(MoreAttemptsSchema, bytes) as MoreAttempts;
+export const decodeMarks = (bytes: Uint8Array): Marks =>
+  convert(MarksSchema, bytes) as Marks;
+export const decodeSubtitleList = (bytes: Uint8Array): SubtitleList =>
+  convert(SubtitleListSchema, bytes) as SubtitleList;
+export const decodeSubtitleBody = (bytes: Uint8Array): SubtitleBody =>
+  convert(SubtitleBodySchema, bytes) as SubtitleBody;
+export const decodeErrorBody = (bytes: Uint8Array): ErrorBody =>
+  convert(ErrorBodySchema, bytes) as ErrorBody;

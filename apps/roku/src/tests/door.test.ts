@@ -11,7 +11,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { ADDRESS, type Hello } from "../contract";
+import type { Hello } from "../contract";
 import {
   SERVER_KEY,
   SERVER_PARAMETER,
@@ -21,7 +21,6 @@ import {
   ownNetwork,
   serverFrom,
   tidy,
-  visitorLanding,
 } from "../door";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
@@ -179,10 +178,5 @@ describe("visitor access from the door", () => {
     expect(accountsRequiredOf({ ...hello, features: { ...hello.features, accounts_required: false } })).toBe(
       false,
     );
-  });
-
-  it("opens Home for visitors when accounts are not required", () => {
-    expect(visitorLanding(false)).toBe(ADDRESS.HOME);
-    expect(visitorLanding(true)).toBe(ADDRESS.SIGN_IN);
   });
 });

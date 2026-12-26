@@ -42,6 +42,7 @@ import { ICON, icon } from "../icons";
 import { textWide } from "../type";
 import { KEY, say } from "../words";
 import { SEARCH_TAB, WHO_TAB } from "../focus";
+import { scaledFont } from "./remote";
 
 /** The tabs that fit the bar. Genres live on their own pages. (`TopBar.kt:42`) */
 export function tabsOf(nav: NavItem[]): NavItem[] {
@@ -50,28 +51,35 @@ export function tabsOf(nav: NavItem[]): NavItem[] {
 
 /**
  * How wide a tab's pill is: its word, with the inset on each side.
- *
- * A Roku cannot be asked how wide a word will be before it draws it, so the word's part of this is
- * the one estimate this surface has, in `src/type.ts`. It was written twice until 2026-11-13, here
- * and nowhere else; the facts line needs the same answer, and two estimates would have been two
- * different wrong answers.
  */
-function tabWide(label: string): number {
-  return textWide(label, TAB_SIZE) + TAB_INSET * 2;
+function tabWide(label: string, scale = "1"): number {
+  const n = Number(scale);
+  const factor = Number.isFinite(n) && n > 1 ? Math.min(n, 1.35) : 1;
+  return Math.round(textWide(label, TAB_SIZE) * factor) + TAB_INSET * 2;
 }
 
-function Tab(props: { item: NavItem; active: boolean; on: boolean; x: number }) {
+function Tab(props: { item: NavItem; active: boolean; on: boolean; x: number; scale?: string }) {
   const back = (): string => {
     if (props.on) return COLOUR.focus;
     if (props.active) return COLOUR.tabHere;
     return COLOUR.none;
   };
+  const wide = (): number => tabWide(props.item.label, props.scale);
   return (
     <group translation={[props.x, BAR_MID - BAR_HIGH / 2]}>
-      <rectangle width={tabWide(props.item.label)} height={BAR_HIGH} color={back()} />
+      <rectangle
+        width={wide()}
+        height={BAR_HIGH}
+        color={back()}
+        effect={<effect borderRadius={Math.round(BAR_HIGH / 2)} />}
+      />
       <label
         text={props.item.label}
-        translation={[TAB_INSET, (BAR_HIGH - TAB_SIZE) / 2]}
+        width={wide()}
+        height={BAR_HIGH}
+        horizAlign="center"
+        vertAlign="center"
+        font={scaledFont("small", props.on || props.active, props.scale)}
         color={props.on ? COLOUR.background : COLOUR.text}
       />
     </group>
@@ -87,11 +95,12 @@ export function TopBar(props: {
   server: string;
   words: Record<string, string>;
 }) {
+  const scale = (): string => props.words[KEY.textScale] ?? "1";
   const places = (): { item: NavItem; x: number; at: number }[] => {
     let x = TABS_X;
     return props.tabs.map((item, at) => {
       const place = { item, x, at };
-      x += tabWide(item.label) + TAB_GAP;
+      x += tabWide(item.label, scale()) + TAB_GAP;
       return place;
     });
   };
@@ -99,22 +108,43 @@ export function TopBar(props: {
     <group>
       {/* Who is watching. The face is a picture, so its words come from the profile's name. */}
       <group translation={[PAGE_EDGE - FOCUS_RING, BAR_MID - FACE / 2 - FOCUS_RING]}>
-        {/* The ring the Kotlin draws as a 3 px border, as a plate behind the face. (`TopBar.kt:85`) */}
         <rectangle
           width={FACE + FOCUS_RING * 2}
           height={FACE + FOCUS_RING * 2}
-          color={props.focus === WHO_TAB ? COLOUR.focus : COLOUR.none}
+          color={props.focus === WHO_TAB ? COLOUR.focus : COLOUR.raised}
+          effect={<effect borderRadius={12} />}
         />
-        <Show when={props.person}>
+        <Show when={props.person} keyed>
           {(person: Profile) => (
-            <poster
-              uri={person.avatar ?? ""}
-              width={FACE}
-              height={FACE}
-              translation={[FOCUS_RING, FOCUS_RING]}
-              audioGuideText={person.name}
-              blendColor={COLOUR.text}
-            />
+            <Show
+              when={person.avatar && person.avatar.startsWith("http") ? person.avatar : person.avatar && person.avatar.startsWith("/") ? `${props.server}${person.avatar}` : null}
+              keyed
+              fallback={
+                <label
+                  text={person.name.slice(0, 1).toUpperCase()}
+                  translation={[FOCUS_RING, FOCUS_RING]}
+                  width={FACE}
+                  height={FACE}
+                  horizAlign="center"
+                  vertAlign="center"
+                  font="font:SmallBoldSystemFont"
+                  color={props.focus === WHO_TAB ? COLOUR.background : COLOUR.text}
+                />
+              }
+            >
+              {(avatarUrl: string) => (
+                <poster
+                  width={FACE}
+                  height={FACE}
+                  translation={[FOCUS_RING, FOCUS_RING]}
+                  audioGuideText={person.name}
+                  blendColor={COLOUR.text}
+                  shaderCompatible={true}
+                  effect={<effect borderRadius={10} />}
+                  uri={avatarUrl}
+                />
+              )}
+            </Show>
           )}
         </Show>
       </group>
@@ -124,14 +154,15 @@ export function TopBar(props: {
           width={BAR_HIGH}
           height={BAR_HIGH}
           color={props.focus === SEARCH_TAB ? COLOUR.focus : COLOUR.none}
+          effect={<effect borderRadius={Math.round(BAR_HIGH / 2)} />}
         />
         <poster
-          uri={icon(ICON.search)}
           width={34}
           height={34}
           translation={[(BAR_HIGH - 34) / 2, (BAR_HIGH - 34) / 2]}
           audioGuideText={say(props.words, KEY.navSearch)}
           blendColor={props.focus === SEARCH_TAB ? COLOUR.background : COLOUR.text}
+          uri={icon(ICON.search)}
         />
       </group>
       <For each={places()}>
@@ -141,6 +172,7 @@ export function TopBar(props: {
             active={place.at === props.active}
             on={place.at === props.focus}
             x={place.x}
+            scale={scale()}
           />
         )}
       </For>

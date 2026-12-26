@@ -39,6 +39,7 @@
 #include <string_view>
 #include <vector>
 
+#include "keys.h"
 #include "remote.h"
 
 namespace streams::settings {
@@ -91,6 +92,7 @@ enum class Action : std::uint8_t {
     AskRemoveDevice,
     AskRemoveOtherDevices,
     AskSignOutEverywhere,
+    AskDeleteAccount,
 };
 
 struct Language {
@@ -195,6 +197,8 @@ public:
         RemoveDevice,
         RemoveOtherDevices,
         SignOutEverywhere,
+        DeleteAccount,
+        StepUpSubmitted,
     };
 
     enum class LangTarget : std::uint8_t { None, Audio, Subtitle };
@@ -222,6 +226,17 @@ public:
     int confirmAt() const { return confirm_at_; }
     const char *confirmPromptKey() const;
     const char *confirmYesKey() const;
+
+    // 403 step-up identity confirmation for sensitive account/device mutations (`settings.confirm_identity`).
+    void requestStepUp();
+    bool askingStepUp() const { return step_up_; }
+    const char *stepUpPromptKey() const {
+        return step_up_ ? "settings.confirm_identity" : "";
+    }
+    streams::keys::Keys &stepUpKeys() { return step_up_keys_; }
+    const streams::keys::Keys &stepUpKeys() const { return step_up_keys_; }
+    const std::string &stepUpPassword() const { return step_up_password_; }
+    void forgetStepUpPassword() { step_up_password_.clear(); }
 
     const std::string &pendingDeviceId() const { return pending_device_id_; }
     const std::string &pendingDeviceName() const { return pending_device_name_; }
@@ -262,6 +277,10 @@ private:
     int confirm_at_ = 1;
     std::string pending_device_id_;
     std::string pending_device_name_;
+
+    bool step_up_ = false;
+    streams::keys::Keys step_up_keys_{std::string()};
+    std::string step_up_password_;
 
     std::string setting_key_;
     std::string setting_value_;

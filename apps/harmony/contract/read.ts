@@ -5,7 +5,7 @@
 // Refuses malformed bodies by returning `null` rather than throwing into a screen.
 import {
   Hello, More, Nav, NotificationCount, Notifications, ProfileGate, Screen, Season, Strings,
-  TitleDetail,
+  SubtitleBody, SubtitleList, TitleDetail,
 } from './contract';
 import { decode, encode } from './wire';
 
@@ -61,6 +61,14 @@ export function readHello(body: ArrayBuffer): Hello | null {
 
 export function readProfileGate(body: ArrayBuffer): ProfileGate | null {
   return read<ProfileGate>('contract.v1.ProfileGate', body);
+}
+
+export function readSubtitleList(body: ArrayBuffer): SubtitleList | null {
+  return read<SubtitleList>('contract.v1.SubtitleList', body);
+}
+
+export function readSubtitleBody(body: ArrayBuffer): SubtitleBody | null {
+  return read<SubtitleBody>('contract.v1.SubtitleBody', body);
 }
 
 /** `POST /v1/notifications/read` request body as protobuf bytes. */

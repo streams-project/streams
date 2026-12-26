@@ -21,11 +21,12 @@ import {
 } from "../numbers";
 import { PILL } from "../parts";
 import type { Shell } from "../ports";
-import { screenRemote } from "./remote";
+import { KEY } from "../words";
+import { scaledFont, screenRemote } from "./remote";
 
 /** The sentence, the address, and the control, stacked on the middle of the screen. */
 const BODY_WIDE = 1100;
-const ADDRESS_SIZE = 32;
+const BUTTON_WIDE = 420;
 
 export function Lost(props: { shell: Shell }) {
   const seen = () => props.shell.seen();
@@ -45,6 +46,8 @@ export function Lost(props: { shell: Shell }) {
 
   const middle = Math.round((SCREEN_HIGH - TITLE_NAME_LINE * 2) / 2);
   const left = Math.round((SCREEN_WIDE - BODY_WIDE) / 2);
+  const buttonLeft = Math.round((SCREEN_WIDE - BUTTON_WIDE) / 2);
+  const scale = () => seen().words[KEY.textScale] ?? "1";
 
   return (
     <group ref={ref}>
@@ -54,6 +57,8 @@ export function Lost(props: { shell: Shell }) {
           text={lostTrouble(seen().words)}
           translation={[left, middle]}
           width={BODY_WIDE}
+          horizAlign="center"
+          font={scaledFont("large", true, scale())}
           color={COLOUR.text}
         />
       </Show>
@@ -61,27 +66,26 @@ export function Lost(props: { shell: Shell }) {
         text={address()}
         translation={[left, middle + TITLE_NAME_LINE]}
         width={BODY_WIDE}
+        horizAlign="center"
+        font={scaledFont("medium", false, scale())}
         color={COLOUR.muted}
       />
-      {/*
-        The way out: the same address, asked again. The shape is square here for the reason the
-        top bar's pills are square - a Rectangle has no corner radius and the Effect node's field
-        list was not read - and it stays on the screen whether its word arrived or not.
-      */}
       <rectangle
-        width={BODY_WIDE}
+        width={BUTTON_WIDE}
         height={PILL.high}
-        translation={[left, middle + TITLE_NAME_LINE * 2 + PAGE_EDGE]}
+        translation={[buttonLeft, middle + TITLE_NAME_LINE * 2 + PAGE_EDGE]}
         color={COLOUR.text}
+        effect={<effect borderRadius={Math.round(PILL.high / 2)} />}
       />
       <Show when={tryAgainWord(seen().words) !== ""}>
         <label
           text={tryAgainWord(seen().words)}
-          translation={[
-            left + PILL.inset,
-            middle + TITLE_NAME_LINE * 2 + PAGE_EDGE + Math.round((PILL.high - ADDRESS_SIZE) / 2),
-          ]}
-          width={BODY_WIDE - PILL.inset * 2}
+          translation={[buttonLeft, middle + TITLE_NAME_LINE * 2 + PAGE_EDGE]}
+          width={BUTTON_WIDE}
+          height={PILL.high}
+          horizAlign="center"
+          vertAlign="center"
+          font={scaledFont("medium", true, scale())}
           color={COLOUR.background}
         />
       </Show>

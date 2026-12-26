@@ -213,6 +213,32 @@ std::vector<watch::Window> windowsOf(const std::vector<contract::TimeWindow> &wi
     return out;
 }
 
+std::vector<watch::SubtitleLanguage> subtitlesOf(const contract::SubtitleList &list) {
+    std::vector<watch::SubtitleLanguage> out;
+    out.reserve(list.languages.size());
+    for (const contract::SubtitleLanguage &lang : list.languages) {
+        watch::SubtitleLanguage mapped;
+        mapped.lang = lang.lang;
+        mapped.label = lang.label;
+        mapped.files.reserve(lang.files.size());
+        for (const contract::SubtitleFile &file : lang.files) {
+            mapped.files.push_back(
+                watch::SubtitleFile{file.id, file.hearing_impaired.value_or(false)});
+        }
+        out.push_back(std::move(mapped));
+    }
+    return out;
+}
+
+std::vector<watch::Cue> cuesOf(const contract::SubtitleBody &body) {
+    std::vector<watch::Cue> out;
+    out.reserve(body.cues.size());
+    for (const contract::Cue &cue : body.cues) {
+        out.push_back(watch::Cue{cue.start_ms, cue.end_ms, cue.text});
+    }
+    return out;
+}
+
 watch::Play playOf(const contract::PlayView &view) {
     watch::Play out;
     out.title = view.title.value;
@@ -244,6 +270,12 @@ watch::Play playOf(const contract::PlayView &view) {
         out.next_episode.episode = view.next_episode->episode;
     }
     out.still_asking = view.still_asking.value_or(false);
+    const std::int64_t raw_rate = view.rate_percent.value_or(100);
+    out.rate_percent = raw_rate > 0 ? static_cast<int>(raw_rate) : 100;
+    out.active_subtitle_file = view.active_subtitle_file.value_or(std::string());
+    if (view.subtitles.has_value()) {
+        out.subtitles = subtitlesOf(*view.subtitles);
+    }
     if (view.windows.has_value()) {
         out.windows = windowsOf(*view.windows);
     }

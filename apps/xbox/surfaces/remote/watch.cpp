@@ -1,6 +1,7 @@
 #include "watch.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <limits>
 
@@ -30,13 +31,35 @@ int playingIndex(const std::vector<Track> &tracks) {
     return -1;
 }
 
+bool sameLangIgnoreCase(const std::string &a, const std::string &b) {
+    if (a.empty() || a.size() != b.size()) {
+        return false;
+    }
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        if (std::tolower(static_cast<unsigned char>(a[i])) !=
+            std::tolower(static_cast<unsigned char>(b[i]))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+int rateIndexOf(int rate_percent) {
+    for (int i = 0; i < PlaybackRateCount; ++i) {
+        if (PlaybackRates[i] == rate_percent) {
+            return i;
+        }
+    }
+    return 2; // 100%
+}
+
 } // namespace
 
 std::string Moment::word(const Words &words) const {
     return key.empty() ? std::string() : lookup(words, key);
 }
 
-bool Track::isFile() const { return id.rfind(FileMark, 0) == 0; }
+bool Track::isFile() const { return sidecar || id.rfind(FileMark, 0) == 0; }
 
 const Window *windowNow(const std::vector<Window> &windows, std::int64_t position_ms,
                         const std::vector<std::string_view> &kinds) {
@@ -147,6 +170,83 @@ std::string clock(std::int64_t ms) {
     return std::string(buffer);
 }
 
+int activeRatePercent(const Play &play) {
+    return play.rate_percent > 0 ? play.rate_percent : 100;
+}
+
+std::string formatRate(int percent) {
+    const int safe = percent > 0 ? percent : 100;
+    const int whole = safe / 100;
+    const int frac = safe % 100;
+    char buffer[32];
+    if (frac == 0) {
+        std::snprintf(buffer, sizeof buffer, "%d.0x", whole);
+    } else if (frac % 10 == 0) {
+        std::snprintf(buffer, sizeof buffer, "%d.%dx", whole, frac / 10);
+    } else {
+        std::snprintf(buffer, sizeof buffer, "%d.%02dx", whole, frac);
+    }
+    return std::string(buffer);
+}
+
+bool canCycleSubtitleFile(const Play &play) {
+    if (play.active_subtitle_file.empty()) {
+        return false;
+    }
+    for (const SubtitleLanguage &lang : play.subtitles) {
+        if (lang.files.size() <= 1) {
+            continue;
+        }
+        for (const SubtitleFile &file : lang.files) {
+            if (file.id == play.active_subtitle_file) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+std::vector<Track> sidecarTracksOf(const Play &play) {
+    std::vector<Track> out;
+    for (const SubtitleLanguage &lang : play.subtitles) {
+        if (lang.files.empty()) {
+            continue;
+        }
+        const SubtitleFile *active = nullptr;
+        if (!play.active_subtitle_file.empty()) {
+            for (const SubtitleFile &file : lang.files) {
+                if (file.id == play.active_subtitle_file) {
+                    active = &file;
+                    break;
+                }
+            }
+        }
+        const SubtitleFile &chosen = active != nullptr ? *active : lang.files[0];
+        Track track;
+        track.id = chosen.id;
+        track.label = lang.label;
+        track.lang = lang.lang;
+        track.selected = (active != nullptr);
+        track.sidecar = true;
+        out.push_back(std::move(track));
+    }
+    return out;
+}
+
+std::string cueAt(const std::vector<Cue> &cues, std::int64_t position_ms) {
+    std::string out;
+    for (const Cue &cue : cues) {
+        if (!cue.holds(position_ms) || cue.text.empty()) {
+            continue;
+        }
+        if (!out.empty()) {
+            out += '\n';
+        }
+        out += cue.text;
+    }
+    return out;
+}
+
 std::string nameOf(const Track &track) {
     if (!track.label.empty()) {
         return track.label;
@@ -178,20 +278,33 @@ std::vector<Track> oneOfEach(const std::vector<Track> &tracks) {
 }
 
 std::vector<Track> linesOf(const std::vector<Track> &text, const std::vector<Track> &files) {
-    std::vector<Track> own = oneOfEach(text);
-    const bool file_chosen = playingIndex(files) >= 0;
-    if (file_chosen) {
-        for (Track &line : own) {
-            line.selected = false;
+    const std::vector<Track> own = oneOfEach(text);
+    const int active_file_index = playingIndex(files);
+    const Track *active_sidecar =
+        active_file_index >= 0 ? &files[static_cast<std::size_t>(active_file_index)] : nullptr;
+
+    std::vector<Track> kept;
+    kept.reserve(own.size());
+    for (Track emb : own) {
+        if (active_sidecar != nullptr &&
+            sameLangIgnoreCase(emb.lang, active_sidecar->lang)) {
+            continue;
         }
+        if (active_sidecar != nullptr) {
+            emb.selected = false;
+        }
+        kept.push_back(std::move(emb));
     }
-    std::vector<Track> out = own;
+
+    std::vector<Track> out = kept;
     for (const Track &file : files) {
         bool already = false;
-        for (const Track &stream_line : own) {
-            if (stream_line.lang == file.lang) {
-                already = true;
-                break;
+        if (!file.playing()) {
+            for (const Track &stream_line : kept) {
+                if (sameLangIgnoreCase(stream_line.lang, file.lang)) {
+                    already = true;
+                    break;
+                }
             }
         }
         if (!already) {
@@ -203,83 +316,123 @@ std::vector<Track> linesOf(const std::vector<Track> &text, const std::vector<Tra
 
 std::vector<Choice> choicesOf(const std::vector<Track> &audio, const std::vector<Track> &text,
                               const std::vector<Track> &files, const std::string &language,
-                              const Words &words) {
+                              const Words &words, int rate_percent, bool can_cycle_subtitle) {
     const std::vector<Track> sounds = oneOfEach(audio);
     const std::vector<Track> lines = linesOf(text, files);
-    if (sounds.size() < 2 && lines.empty()) {
-        return {};
-    }
-    if (sounds.empty()) {
-        return {};
-    }
-    const int sound_index = playingIndex(sounds);
-    const Track &sound = sounds[static_cast<std::size_t>(sound_index >= 0 ? sound_index : 0)];
-    const int reading_index = playingIndex(lines);
-    const Track *reading =
-        reading_index >= 0 ? &lines[static_cast<std::size_t>(reading_index)] : nullptr;
-    const std::string name = nameOf(sound);
+    const int rate = rate_percent > 0 ? rate_percent : 100;
+    const std::string speed_word = lookup(words, "player.speed");
+    const std::string speed_label =
+        !speed_word.empty() ? (speed_word + " " + formatRate(rate)) : formatRate(rate);
 
-    const Track *same = nullptr;
-    for (const Track &line : lines) {
-        if (!sound.lang.empty() && line.lang == sound.lang) {
-            same = &line;
-            break;
-        }
-    }
-    if (same == nullptr) {
+    std::vector<Choice> out;
+    if (!sounds.empty() && (sounds.size() >= 2 || !lines.empty())) {
+        const int sound_index = playingIndex(sounds);
+        const Track &sound = sounds[static_cast<std::size_t>(sound_index >= 0 ? sound_index : 0)];
+        const int reading_index = playingIndex(lines);
+        const Track *reading =
+            reading_index >= 0 ? &lines[static_cast<std::size_t>(reading_index)] : nullptr;
+        const std::string name = nameOf(sound);
+
+        const Track *same = nullptr;
         for (const Track &line : lines) {
-            if (!language.empty() && line.lang == language) {
+            if (!sound.lang.empty() && sameLangIgnoreCase(line.lang, sound.lang)) {
                 same = &line;
                 break;
             }
         }
+        if (same == nullptr) {
+            for (const Track &line : lines) {
+                if (!language.empty() && sameLangIgnoreCase(line.lang, language)) {
+                    same = &line;
+                    break;
+                }
+            }
+        }
+
+        Choice bare;
+        bare.word = name;
+        bare.has_audio = true;
+        bare.audio = sound;
+        bare.ticked = (reading == nullptr);
+        out.push_back(bare);
+
+        if (same != nullptr) {
+            Choice paired;
+            paired.word = fill(lookup(words, "player.with_subtitles"), "audio", name);
+            paired.has_audio = true;
+            paired.audio = sound;
+            paired.has_text = true;
+            paired.text = *same;
+            paired.ticked = (reading != nullptr && reading->id == same->id);
+            out.push_back(paired);
+        }
+
+        const bool elsewhere = reading != nullptr && (same == nullptr || reading->id != same->id);
+        if (sounds.size() > 1 || lines.size() > 1) {
+            Choice other;
+            other.word = lookup(words, "player.other");
+            other.ticked = elsewhere;
+            other.other = true;
+            out.push_back(other);
+        }
+    } else if (!lines.empty()) {
+        Choice sub;
+        sub.word = lookup(words, "player.subtitles");
+        sub.ticked = (playingIndex(lines) >= 0);
+        sub.other = true;
+        out.push_back(sub);
     }
 
-    std::vector<Choice> out;
-    Choice bare;
-    bare.word = name;
-    bare.has_audio = true;
-    bare.audio = sound;
-    bare.ticked = (reading == nullptr);
-    out.push_back(bare);
-
-    if (same != nullptr) {
-        Choice paired;
-        paired.word = fill(lookup(words, "player.with_subtitles"), "audio", name);
-        paired.has_audio = true;
-        paired.audio = sound;
-        paired.has_text = true;
-        paired.text = *same;
-        paired.ticked = (reading != nullptr && reading->id == same->id);
-        out.push_back(paired);
+    if (can_cycle_subtitle) {
+        Choice next_sub;
+        next_sub.word = lookup(words, "player.next_subtitle");
+        next_sub.next_subtitle = true;
+        out.push_back(next_sub);
     }
 
-    const bool elsewhere = reading != nullptr && (same == nullptr || reading->id != same->id);
-    if (sounds.size() > 1 || lines.size() > 1) {
-        Choice other;
-        other.word = lookup(words, "player.other");
-        other.ticked = elsewhere;
-        other.other = true;
-        out.push_back(other);
-    }
+    Choice speed;
+    speed.word = speed_label;
+    speed.ticked = (rate != 100);
+    speed.speed = true;
+    out.push_back(speed);
     return out;
 }
 
 // ------------------------------------------------------------------------------- the track panel
 
-void TrackPanel::show(const std::vector<Track> &audio) {
+void TrackPanel::show(const std::vector<Track> &audio, const std::vector<Track> &text,
+                      const std::vector<Track> &files) {
     open_ = true;
-    column_ = 0;
-    line_ = std::max(0, playingIndex(oneOfEach(audio)));
+    const std::vector<Track> sounds = oneOfEach(audio);
+    if (!sounds.empty()) {
+        column_ = 0;
+        line_ = std::max(0, playingIndex(sounds));
+    } else {
+        column_ = 1;
+        line_ = playingIndex(linesOf(text, files)) + 1;
+    }
+}
+
+void TrackPanel::showSpeed(int rate_percent) {
+    open_ = true;
+    column_ = 2;
+    line_ = rateIndexOf(rate_percent > 0 ? rate_percent : 100);
 }
 
 Did TrackPanel::press(Word word, const std::vector<Track> &audio, const std::vector<Track> &text,
-                      const std::vector<Track> &files, Track &chosen_audio, bool &chose_audio,
-                      Track &chosen_text, bool &has_text, bool &chose_text) {
+                      const std::vector<Track> &files, int rate_percent, bool can_cycle_subtitle,
+                      Track &chosen_audio, bool &chose_audio, Track &chosen_text, bool &has_text,
+                      bool &chose_text, int &chosen_rate) {
     const std::vector<Track> sounds = oneOfEach(audio);
     const std::vector<Track> lines = linesOf(text, files);
-    const int last = column_ == 0 ? static_cast<int>(sounds.size()) - 1
-                                  : static_cast<int>(lines.size());
+    const int last_col1 = static_cast<int>(lines.size()) + (can_cycle_subtitle ? 1 : 0);
+    if (column_ == 0 && sounds.empty()) {
+        column_ = 1;
+        line_ = clampInt(playingIndex(lines) + 1, 0, last_col1);
+    }
+    const int last = column_ == 0   ? static_cast<int>(sounds.size()) - 1
+                     : column_ == 1 ? last_col1
+                                    : PlaybackRateCount - 1;
     switch (word) {
         case Word::Back:
             open_ = false;
@@ -297,9 +450,14 @@ Did TrackPanel::press(Word word, const std::vector<Track> &audio, const std::vec
             }
             return Did::Nothing;
         case Word::Left:
-            // `TrackPanel.swift:29-36`: from the subtitles column Left returns to the sounds
-            // column; from the sounds column Left closes the panel.
-            if (column_ == 1) {
+            // From Speed (2) -> Subtitles (1); from Subtitles (1) -> Audio (0) when audio exists;
+            // from the leftmost populated column Left closes the panel (`TrackPanel.swift`).
+            if (column_ == 2) {
+                column_ = 1;
+                line_ = clampInt(playingIndex(lines) + 1, 0, last_col1);
+                return Did::Moved;
+            }
+            if (column_ == 1 && !sounds.empty()) {
                 column_ = 0;
                 line_ = std::max(0, playingIndex(sounds));
                 return Did::Moved;
@@ -309,7 +467,12 @@ Did TrackPanel::press(Word word, const std::vector<Track> &audio, const std::vec
         case Word::Right:
             if (column_ == 0) {
                 column_ = 1;
-                line_ = playingIndex(lines) + 1;
+                line_ = clampInt(playingIndex(lines) + 1, 0, last_col1);
+                return Did::Moved;
+            }
+            if (column_ == 1) {
+                column_ = 2;
+                line_ = rateIndexOf(rate_percent > 0 ? rate_percent : 100);
                 return Did::Moved;
             }
             return Did::Nothing;
@@ -322,22 +485,37 @@ Did TrackPanel::press(Word word, const std::vector<Track> &audio, const std::vec
                 chose_audio = true;
                 return Did::Track;
             }
-            chose_text = true;
-            if (line_ <= 0 || static_cast<std::size_t>(line_ - 1) >= lines.size()) {
-                has_text = false;
-                chosen_text = Track();
-                return Did::Track;
+            if (column_ == 1) {
+                if (line_ == 0) {
+                    chose_text = true;
+                    has_text = false;
+                    chosen_text = Track();
+                    return Did::Track;
+                }
+                if (line_ > 0 && static_cast<std::size_t>(line_ - 1) < lines.size()) {
+                    chose_text = true;
+                    has_text = true;
+                    chosen_text = lines[static_cast<std::size_t>(line_ - 1)];
+                    return Did::Track;
+                }
+                if (can_cycle_subtitle) {
+                    return Did::NextSubtitleFile;
+                }
+                return Did::Nothing;
             }
-            has_text = true;
-            chosen_text = lines[static_cast<std::size_t>(line_ - 1)];
-            return Did::Track;
+            if (line_ >= 0 && line_ < PlaybackRateCount) {
+                chosen_rate = PlaybackRates[line_];
+                return Did::Rate;
+            }
+            return Did::Nothing;
         default:
             return Did::Nothing;
     }
 }
 
 std::string TrackPanel::saying(const std::vector<Track> &audio, const std::vector<Track> &text,
-                               const std::vector<Track> &files, const Words &words) const {
+                               const std::vector<Track> &files, bool can_cycle_subtitle,
+                               const Words &words) const {
     if (column_ == 0) {
         const std::vector<Track> sounds = oneOfEach(audio);
         if (line_ >= 0 && static_cast<std::size_t>(line_) < sounds.size()) {
@@ -345,12 +523,21 @@ std::string TrackPanel::saying(const std::vector<Track> &audio, const std::vecto
         }
         return std::string();
     }
-    if (line_ == 0) {
-        return lookup(words, "player.subtitles_off");
+    if (column_ == 1) {
+        if (line_ == 0) {
+            return lookup(words, "player.subtitles_off");
+        }
+        const std::vector<Track> lines = linesOf(text, files);
+        if (line_ > 0 && static_cast<std::size_t>(line_ - 1) < lines.size()) {
+            return nameOf(lines[static_cast<std::size_t>(line_ - 1)]);
+        }
+        if (can_cycle_subtitle) {
+            return lookup(words, "player.next_subtitle");
+        }
+        return std::string();
     }
-    const std::vector<Track> lines = linesOf(text, files);
-    if (line_ > 0 && static_cast<std::size_t>(line_ - 1) < lines.size()) {
-        return nameOf(lines[static_cast<std::size_t>(line_ - 1)]);
+    if (line_ >= 0 && line_ < PlaybackRateCount) {
+        return formatRate(PlaybackRates[line_]);
     }
     return std::string();
 }
@@ -386,6 +573,16 @@ void Watch::tracks(const std::vector<Track> &audio, const std::vector<Track> &te
     text_ = text;
     files_ = files;
     language_ = language;
+}
+
+void Watch::setCues(const std::vector<Cue> &cues) { cues_ = cues; }
+
+std::string Watch::cue() const {
+    return failed() ? std::string() : cueAt(cues_, position_ms_);
+}
+
+std::vector<Track> Watch::effectiveFiles() const {
+    return !files_.empty() ? files_ : sidecarTracksOf(play_);
 }
 
 void Watch::hide() {
@@ -430,9 +627,14 @@ Did Watch::press(Word word, const Words &words) {
     chose_text_ = false;
     has_chosen_text_ = false;
 
+    const std::vector<Track> files = effectiveFiles();
+    const int rate = activeRatePercent(play_);
+    const bool can_cycle = canCycleSubtitleFile(play_);
+
     if (panel_.open()) {
-        return panel_.press(word, audio_, text_, files_, chosen_audio_, chose_audio_, chosen_text_,
-                            has_chosen_text_, chose_text_);
+        return panel_.press(word, audio_, text_, files, rate, can_cycle, chosen_audio_,
+                            chose_audio_, chosen_text_, has_chosen_text_, chose_text_,
+                            chosen_rate_percent_);
     }
 
     if (word == Word::Back) {
@@ -486,7 +688,8 @@ Did Watch::press(Word word, const Words &words) {
         return Did::Toggle;
     }
 
-    const std::vector<Choice> choices = choicesOf(audio_, text_, files_, language_, words);
+    const std::vector<Choice> choices =
+        choicesOf(audio_, text_, files, language_, words, rate, can_cycle);
     switch (zone_) {
         case Reach::Bar:
             switch (word) {
@@ -542,8 +745,15 @@ Did Watch::press(Word word, const Words &words) {
                         return Did::Nothing;
                     }
                     const Choice &choice = choices[static_cast<std::size_t>(track_)];
+                    if (choice.speed) {
+                        panel_.showSpeed(rate);
+                        return Did::Moved;
+                    }
+                    if (choice.next_subtitle) {
+                        return Did::NextSubtitleFile;
+                    }
                     if (choice.other) {
-                        panel_.show(audio_);
+                        panel_.show(audio_, text_, files);
                         return Did::Moved;
                     }
                     if (choice.has_audio && !choice.audio.playing()) {
@@ -631,8 +841,10 @@ Did Watch::press(Word word, const Words &words) {
 }
 
 std::string Watch::saying(const Words &words) const {
+    const std::vector<Track> files = effectiveFiles();
+    const bool can_cycle = canCycleSubtitleFile(play_);
     if (panel_.open()) {
-        return panel_.saying(audio_, text_, files_, words);
+        return panel_.saying(audio_, text_, files, can_cycle, words);
     }
     if (asking()) {
         return lookup(words, stillKey(stay_));
@@ -654,7 +866,8 @@ std::string Watch::saying(const Words &words) const {
         case Reach::Rate:
             return lookup(words, rateKey(static_cast<Rate>(rate_)));
         case Reach::Tracks: {
-            const std::vector<Choice> choices = choicesOf(audio_, text_, files_, language_, words);
+            const std::vector<Choice> choices =
+                choicesOf(audio_, text_, files, language_, words, activeRatePercent(play_), can_cycle);
             if (track_ >= 0 && static_cast<std::size_t>(track_) < choices.size()) {
                 return choices[static_cast<std::size_t>(track_)].word;
             }

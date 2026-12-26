@@ -1,0 +1,1191 @@
+// Watch: 16:9 television playback surface (`target === "watch"`).
+//
+// Port of `apps/android/surfaces/tv/src/main/kotlin/streams/tv/watch/{Watch.kt,Choices.kt,TrackPanel.kt}`:
+//   * Embeds RSG 2.0 `<video>` wired to `VideoBridgePlayer` (when supplied) for real stream control,
+//     state/position/duration/error reporting, and embedded audio/subtitle track forwarding.
+//   * Keeps left-to-right timeline & seek direction in every language (`Watch.kt:452`).
+//   * Renders sidecar subtitle cues (lifting above transport controls when shown), `age_card` rating
+//     badge, `TimeWindow` skip/next pill, top controls (`Back`, `Restart`, `Next Episode`), paused
+//     rating pills, transport seek bar, quick choice strip (`Audio`, `{audio} with Subtitles`,
+//     `Other…`, `Try another subtitle`, `Playback speed`), 3-column `TrackPanel` (`Audio`,
+//     `Subtitles` + sidecar cycling, `Playback speed` `0.5x..2.0x`), `still_asking` prompt, and
+//     `failed` recovery screen.
+
+import { For, Show, createSignal, onCleanup, onMount } from "@roku-sdk/solid";
+
+import { watchAddress } from "../api";
+import type { Attempt, DriverCommand, Rating, Track } from "../contract";
+import { ICON, RATING_ICONS, icon } from "../icons";
+import type { MediaWord, Word } from "../keys";
+import { COLOUR, PAGE_EDGE, ROUND, SCREEN_HIGH, SCREEN_WIDE } from "../numbers";
+import { PILL, black, white } from "../parts";
+import {
+  PLAYBACK_RATES,
+  activeAgeCard,
+  activeCueAt,
+  activeRatePercent,
+  activeSkipWindow,
+  canCycleSubtitleFile,
+  formatClock,
+  formatRate,
+  mergedSubtitleLines,
+  oneOfEachTrack,
+  sidecarTracksOf,
+  skipWindowTargetMs,
+} from "../playback";
+import type { Shell, VideoSurfacePort } from "../ports";
+import { textWide } from "../type";
+import { KEY, fill, number as localizedDigits, say } from "../words";
+import { Pill } from "./Parts";
+import { scaledFont, screenRemote } from "./remote";
+
+type Reach = "top" | "rate" | "bar" | "tracks";
+type TopControl = "back" | "restart" | "next";
+
+interface StripChoice {
+  kind: "pair" | "other" | "next_subtitle" | "speed";
+  word: string;
+  ticked: boolean;
+  audioId?: string;
+  textId?: string | null;
+  initialPanelCol?: 0 | 1 | 2;
+}
+
+const SEEK_MS = 10_000;
+
+const RATE_BUTTONS: readonly { rating: Rating; key: string; iconIndex: number }[] = [
+  { rating: "down", key: KEY.playerDown, iconIndex: 0 },
+  { rating: "up", key: KEY.playerUp, iconIndex: 1 },
+  { rating: "love", key: KEY.playerLove, iconIndex: 2 },
+];
+
+function streamFormatOf(attempt: Attempt): string {
+  if (attempt.kind === "dash") return "dash";
+  if (attempt.kind === "hls") return "hls";
+  const lower = attempt.url.toLowerCase();
+  if (lower.includes(".mpd")) return "dash";
+  if (lower.includes(".mkv")) return "mkv";
+  if (lower.includes(".mp4")) return "mp4";
+  return "hls";
+}
+
+function httpHeadersOf(attempt: Attempt): string[] {
+  return Object.entries(attempt.headers).map(([k, v]) => `${k}: ${v}`);
+}
+
+export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefined }) {
+  const seen = () => props.shell.seen();
+
+  const [shown, setShown] = createSignal(true);
+  const [zone, setZone] = createSignal<Reach>("bar");
+  const [topAt, setTopAt] = createSignal(0);
+  const [rateAt, setRateAt] = createSignal(1);
+  const [rated, setRated] = createSignal<Rating | null>(null);
+  const [choiceAt, setChoiceAt] = createSignal(0);
+
+  const [panelOpen, setPanelOpen] = createSignal(false);
+  const [panelCol, setPanelCol] = createSignal<0 | 1 | 2>(1);
+  const [panelRow, setPanelRow] = createSignal(0);
+
+  const [stayAt, setStayAt] = createSignal<0 | 1>(0);
+  const [failedAt, setFailedAt] = createSignal<0 | 1>(0);
+
+  // Reactive `<video>` node fields driven by `VideoBridgePlayer` commands
+  const [videoControl, setVideoControl] = createSignal<"none" | "play" | "pause" | "stop" | "resume">("play");
+  const [videoSeekS, setVideoSeekS] = createSignal<number | undefined>(undefined);
+  const [selectedAudioId, setSelectedAudioId] = createSignal<string | undefined>(undefined);
+  const [selectedSubId, setSelectedSubId] = createSignal<string | undefined>(undefined);
+  const [activeGen, setActiveGen] = createSignal(0);
+
+  onMount(() => {
+    const bridge = props.player;
+    if (!bridge) return;
+    setActiveGen(bridge.currentGeneration());
+    const handleCommand = (cmd: DriverCommand): void => {
+      switch (cmd.op) {
+        case "open":
+          setActiveGen(cmd.generation);
+          setVideoControl("play");
+          if (cmd.start_at_ms > 0) {
+            setVideoSeekS(Math.floor(cmd.start_at_ms / 1000));
+          }
+          break;
+        case "pause":
+          setVideoControl("pause");
+          break;
+        case "seek":
+          setVideoSeekS(Math.max(0, Math.floor(cmd.to_ms / 1000)));
+          break;
+        case "select_audio":
+          setSelectedAudioId(cmd.track);
+          break;
+        case "select_text":
+          setSelectedSubId(cmd.track);
+          break;
+        case "close":
+          setVideoControl("stop");
+          break;
+        case "play":
+          setVideoControl("resume");
+          break;
+        case "rate":
+        case "volume":
+          break;
+      }
+    };
+    const sub = bridge.subscribe(handleCommand);
+    onCleanup(() => sub.stop());
+  });
+
+  const play = () => seen().play;
+  const paused = () => play()?.state === "paused";
+  const failed = () => play()?.state === "failed";
+  const asking = () => play()?.still_asking === true;
+  const buffering = () => {
+    const st = play()?.state;
+    return st === undefined || st === "resolving" || st === "starting" || st === "stalled" || st === "switching";
+  };
+
+  const scale = (): string => seen().words[KEY.textScale] ?? "1";
+  const digits = (): string => seen().words[KEY.digits] ?? "latn";
+
+  const topControls = (): TopControl[] =>
+    play()?.next_episode !== undefined ? ["back", "restart", "next"] : ["back", "restart"];
+
+  const audioLines = (): Track[] => oneOfEachTrack(seen().audio);
+  const subtitleLines = (): Track[] => mergedSubtitleLines(seen().text, sidecarTracksOf(play()));
+
+  const stripChoices = (): StripChoice[] => {
+    const words = seen().words;
+    const audios = audioLines();
+    const subs = subtitleLines();
+    const currentAudio = audios.find((a) => a.selected === true) ?? audios[0];
+    const currentSub = subs.find((s) => s.selected === true) ?? null;
+    const firstSub = currentSub ?? subs[0] ?? null;
+
+    const out: StripChoice[] = [];
+    if (currentAudio !== undefined) {
+      const audioName = currentAudio.label ?? currentAudio.lang ?? currentAudio.id;
+      out.push({
+        kind: "pair",
+        word: audioName,
+        ticked: currentSub === null,
+        audioId: currentAudio.id,
+        textId: null,
+      });
+      if (firstSub !== null) {
+        out.push({
+          kind: "pair",
+          word: fill(say(words, KEY.playerWithSubtitles), "audio", audioName),
+          ticked: currentSub !== null && currentSub.id === firstSub.id,
+          audioId: currentAudio.id,
+          textId: firstSub.id,
+        });
+      }
+    }
+    out.push({
+      kind: "other",
+      word: say(words, KEY.playerOther),
+      ticked: false,
+      initialPanelCol: subs.length > 0 ? 1 : 0,
+    });
+    if (canCycleSubtitleFile(play())) {
+      out.push({
+        kind: "next_subtitle",
+        word: say(words, KEY.playerNextSubtitle),
+        ticked: false,
+      });
+    }
+    const ratePct = activeRatePercent(play());
+    out.push({
+      kind: "speed",
+      word: `${say(words, KEY.playerSpeed)} ${formatRate(ratePct, digits())}`.trim(),
+      ticked: ratePct !== 100,
+      initialPanelCol: 2,
+    });
+    return out;
+  };
+
+  function panelItemsFor(col: 0 | 1 | 2): { id: string; label: string; active: boolean; kind: "audio" | "sub_off" | "sub" | "next_sub" | "rate"; rate?: number }[] {
+    const words = seen().words;
+    if (col === 0) {
+      return audioLines().map((t) => ({
+        id: t.id,
+        label: t.label ?? t.lang ?? t.id,
+        active: t.selected === true,
+        kind: "audio" as const,
+      }));
+    }
+    if (col === 1) {
+      const subs = subtitleLines();
+      const anySelected = subs.some((s) => s.selected === true);
+      const items: { id: string; label: string; active: boolean; kind: "sub_off" | "sub" | "next_sub" }[] = [
+        {
+          id: "__off__",
+          label: say(words, KEY.playerSubtitlesOff),
+          active: !anySelected,
+          kind: "sub_off",
+        },
+        ...subs.map((t) => ({
+          id: t.id,
+          label: t.label ?? t.lang ?? t.id,
+          active: t.selected === true,
+          kind: "sub" as const,
+        })),
+      ];
+      if (canCycleSubtitleFile(play())) {
+        items.push({
+          id: "__next_sub__",
+          label: say(words, KEY.playerNextSubtitle),
+          active: false,
+          kind: "next_sub",
+        });
+      }
+      return items;
+    }
+    const currentRate = activeRatePercent(play());
+    return PLAYBACK_RATES.map((pct) => ({
+      id: `rate-${pct}`,
+      label: formatRate(pct, digits()),
+      active: currentRate === pct,
+      kind: "rate" as const,
+      rate: pct,
+    }));
+  }
+
+  function openPanel(col: 0 | 1 | 2): void {
+    const items = panelItemsFor(col);
+    const activeIdx = Math.max(0, items.findIndex((i) => i.active));
+    setPanelCol(col);
+    setPanelRow(activeIdx);
+    setPanelOpen(true);
+  }
+
+  function leave(): void {
+    props.shell.act({ action: "stop" });
+    props.shell.back();
+  }
+
+  function togglePlayPause(): void {
+    props.shell.act({ action: paused() ? "unpause" : "pause" });
+  }
+
+  function seekBy(deltaMs: number): void {
+    const len = seen().lengthMs;
+    const raw = seen().positionMs + deltaMs;
+    const clamped = len > 0 ? Math.min(len, Math.max(0, raw)) : Math.max(0, raw);
+    props.shell.act({ action: "seek", to_ms: clamped });
+  }
+
+  function goNextEpisode(): void {
+    const currentPlay = play();
+    const nextEp = currentPlay?.next_episode;
+    const title = currentPlay?.title ?? seen().route?.title;
+    if (!nextEp || !title) return;
+    props.shell.swap(watchAddress(title, nextEp.season, nextEp.episode));
+  }
+
+  function retryPlayback(): void {
+    const title = play()?.title ?? seen().route?.title;
+    const ep = play()?.episode ?? seen().route?.episode;
+    if (title) {
+      props.shell.act(ep ? { action: "play", title, episode: ep } : { action: "play", title });
+    } else {
+      props.shell.retry();
+    }
+  }
+
+  function applyStripChoice(choice: StripChoice): void {
+    if (choice.kind === "other" || choice.kind === "speed") {
+      openPanel(choice.initialPanelCol ?? 1);
+      return;
+    }
+    if (choice.kind === "next_subtitle") {
+      props.shell.act({ action: "next_subtitle_file" });
+      return;
+    }
+    if (choice.audioId !== undefined) {
+      props.shell.act({ action: "select_audio", track: choice.audioId });
+    }
+    if (choice.textId === null) {
+      props.shell.act({ action: "select_text" });
+    } else if (choice.textId !== undefined) {
+      props.shell.act({ action: "select_text", track: choice.textId });
+    }
+  }
+
+  function read(word: Word): boolean {
+    if (panelOpen()) {
+      const col = panelCol();
+      const items = panelItemsFor(col);
+      switch (word) {
+        case "back":
+          setPanelOpen(false);
+          return true;
+        case "left":
+          if (col > 0) {
+            const nextCol = (col - 1) as 0 | 1 | 2;
+            const nextItems = panelItemsFor(nextCol);
+            setPanelCol(nextCol);
+            setPanelRow(Math.max(0, nextItems.findIndex((i) => i.active)));
+          }
+          return true;
+        case "right":
+          if (col < 2) {
+            const nextCol = (col + 1) as 0 | 1 | 2;
+            const nextItems = panelItemsFor(nextCol);
+            setPanelCol(nextCol);
+            setPanelRow(Math.max(0, nextItems.findIndex((i) => i.active)));
+          }
+          return true;
+        case "up":
+          if (panelRow() > 0) setPanelRow(panelRow() - 1);
+          return true;
+        case "down":
+          if (panelRow() + 1 < items.length) setPanelRow(panelRow() + 1);
+          return true;
+        case "ok": {
+          const picked = items[panelRow()];
+          if (!picked) return true;
+          if (picked.kind === "audio") {
+            props.shell.act({ action: "select_audio", track: picked.id });
+          } else if (picked.kind === "sub_off") {
+            props.shell.act({ action: "select_text" });
+          } else if (picked.kind === "sub") {
+            props.shell.act({ action: "select_text", track: picked.id });
+          } else if (picked.kind === "next_sub") {
+            props.shell.act({ action: "next_subtitle_file" });
+          } else if (picked.kind === "rate" && picked.rate !== undefined) {
+            props.shell.act({ action: "set_rate", percent: picked.rate });
+          }
+          return true;
+        }
+      }
+    }
+
+    if (asking()) {
+      if (word === "back") {
+        leave();
+        return true;
+      }
+      if (word === "left") setStayAt(0);
+      else if (word === "right") setStayAt(1);
+      else if (word === "ok") {
+        if (stayAt() === 0) {
+          props.shell.act({ action: "unpause" });
+        } else {
+          leave();
+        }
+      }
+      return true;
+    }
+
+    if (failed()) {
+      if (word === "back") {
+        leave();
+        return true;
+      }
+      if (word === "left") setFailedAt(0);
+      else if (word === "right") setFailedAt(1);
+      else if (word === "ok") {
+        if (failedAt() === 0) retryPlayback();
+        else leave();
+      }
+      return true;
+    }
+
+    if (word === "back") {
+      if (!paused() && shown() && zone() !== "bar") {
+        setShown(false);
+        setZone("bar");
+        return true;
+      }
+      leave();
+      return true;
+    }
+
+    const wasHidden = !shown();
+    setShown(true);
+
+    const win = activeSkipWindow(play(), seen().positionMs);
+    if (word === "ok" && wasHidden) {
+      if (win !== null) {
+        if (win.kind === "credits") goNextEpisode();
+        else props.shell.act({ action: "seek", to_ms: skipWindowTargetMs(win) });
+      } else {
+        togglePlayPause();
+      }
+      return true;
+    }
+
+    switch (zone()) {
+      case "bar":
+        if (word === "ok") {
+          if (win !== null && !paused()) {
+            if (win.kind === "credits") goNextEpisode();
+            else props.shell.act({ action: "seek", to_ms: skipWindowTargetMs(win) });
+          } else {
+            togglePlayPause();
+          }
+        } else if (word === "left") {
+          seekBy(-SEEK_MS);
+        } else if (word === "right") {
+          seekBy(SEEK_MS);
+        } else if (word === "up" && !wasHidden) {
+          setZone(paused() ? "rate" : "top");
+        } else if (word === "down" && !wasHidden) {
+          const choices = stripChoices();
+          if (choices.length > 0) {
+            setZone("tracks");
+            const idx = choices.findIndex((c) => c.ticked);
+            setChoiceAt(idx >= 0 ? idx : 0);
+          }
+        }
+        return true;
+
+      case "tracks":
+        if (word === "left") {
+          if (choiceAt() > 0) setChoiceAt(choiceAt() - 1);
+        } else if (word === "right") {
+          if (choiceAt() + 1 < stripChoices().length) setChoiceAt(choiceAt() + 1);
+        } else if (word === "up") {
+          setZone("bar");
+        } else if (word === "ok") {
+          const picked = stripChoices()[choiceAt()];
+          if (picked) applyStripChoice(picked);
+        }
+        return true;
+
+      case "rate":
+        if (word === "left") {
+          if (rateAt() > 0) setRateAt(rateAt() - 1);
+        } else if (word === "right") {
+          if (rateAt() + 1 < RATE_BUTTONS.length) setRateAt(rateAt() + 1);
+        } else if (word === "up") {
+          setZone("top");
+        } else if (word === "down") {
+          setZone("bar");
+        } else if (word === "ok") {
+          const btn = RATE_BUTTONS[rateAt()];
+          const title = play()?.title ?? seen().route?.title;
+          if (btn && title) {
+            const nextRating = rated() === btn.rating ? null : btn.rating;
+            setRated(nextRating);
+            props.shell.act({
+              action: "command",
+              command:
+                nextRating === null
+                  ? { command: "rate", title }
+                  : { command: "rate", title, rating: nextRating },
+            });
+          }
+        }
+        return true;
+
+      case "top": {
+        const controls = topControls();
+        const clampedTop = Math.min(topAt(), controls.length - 1);
+        if (word === "left") {
+          if (clampedTop > 0) setTopAt(clampedTop - 1);
+        } else if (word === "right") {
+          if (clampedTop + 1 < controls.length) setTopAt(clampedTop + 1);
+        } else if (word === "down") {
+          setZone(paused() ? "rate" : "bar");
+        } else if (word === "ok") {
+          const ctrl = controls[clampedTop];
+          if (ctrl === "back") leave();
+          else if (ctrl === "restart") props.shell.act({ action: "seek", to_ms: 0 });
+          else if (ctrl === "next") goNextEpisode();
+        }
+        return true;
+      }
+    }
+  }
+
+  function media(word: MediaWord): boolean {
+    if (asking() || failed()) return false;
+    switch (word) {
+      case "play_pause":
+        setShown(true);
+        togglePlayPause();
+        return true;
+      case "play":
+        setShown(true);
+        props.shell.act({ action: "unpause" });
+        return true;
+      case "pause":
+        setShown(true);
+        props.shell.act({ action: "pause" });
+        return true;
+      case "rewind":
+        setShown(true);
+        seekBy(-SEEK_MS);
+        return true;
+      case "fast_forward":
+        setShown(true);
+        seekBy(SEEK_MS);
+        return true;
+      case "replay":
+        setShown(true);
+        seekBy(-SEEK_MS);
+        return true;
+      case "options":
+        if (panelOpen()) setPanelOpen(false);
+        else openPanel(1);
+        return true;
+    }
+  }
+
+  function says(): string {
+    const words = seen().words;
+    if (panelOpen()) {
+      return panelItemsFor(panelCol())[panelRow()]?.label ?? "";
+    }
+    if (asking()) {
+      return say(words, stayAt() === 0 ? KEY.playerStillYes : KEY.playerStillNo);
+    }
+    if (failed()) {
+      return say(words, failedAt() === 0 ? KEY.problemRetry : KEY.playerBack);
+    }
+    if (!shown()) {
+      return seen().detail?.name ?? "";
+    }
+    if (zone() === "top") {
+      const ctrl = topControls()[Math.min(topAt(), topControls().length - 1)] ?? "back";
+      return say(
+        words,
+        ctrl === "back" ? KEY.playerBack : ctrl === "restart" ? KEY.playerRestart : KEY.playerNext,
+      );
+    }
+    if (zone() === "rate") {
+      return say(words, RATE_BUTTONS[rateAt()]?.key ?? KEY.playerUp);
+    }
+    if (zone() === "tracks") {
+      return stripChoices()[choiceAt()]?.word ?? "";
+    }
+    return say(words, paused() ? KEY.play : KEY.sayPause);
+  }
+
+  // Player timeline is ALWAYS LTR (`Watch.kt:452`), regardless of interface reading direction.
+  const { ref } = screenRemote({ read, rtl: () => false, says, media });
+
+  const cueText = (): string => activeCueAt(seen().cues, seen().positionMs);
+  const ageText = (): string => activeAgeCard(play(), seen().positionMs);
+  const skipWin = () => activeSkipWindow(play(), seen().positionMs);
+  const skipLabel = (): string => {
+    const w = skipWin();
+    if (!w) return "";
+    const words = seen().words;
+    if (w.kind === "intro") return say(words, KEY.playerSkipIntro);
+    if (w.kind === "recap") return say(words, KEY.playerSkipRecap);
+    if (w.kind === "credits") return say(words, KEY.playerNext);
+    return "";
+  };
+
+  const progressRatio = (): number => {
+    const len = seen().lengthMs;
+    if (len <= 0) return 0;
+    return Math.min(1, Math.max(0, seen().positionMs / len));
+  };
+
+  const BAR_X = 240;
+  const BAR_W = 1320;
+  const BAR_Y = 856;
+
+  return (
+    <group ref={ref}>
+      <rectangle width={SCREEN_WIDE} height={SCREEN_HIGH} color="0x000000ff" />
+
+      {/* RSG 2.0 `<video>` SceneGraph node wired to active stream attempt and `VideoBridgePlayer` */}
+      <Show when={seen().activeAttempt} keyed>
+        {(attempt: Attempt) => (
+          <video
+            width={SCREEN_WIDE}
+            height={SCREEN_HIGH}
+            enableUI={false}
+            notificationInterval={1}
+            control={videoControl()}
+            seek={videoSeekS()}
+            audioTrack={selectedAudioId()}
+            subtitleTrack={selectedSubId()}
+            content={
+              <contentNode
+                url={attempt.url}
+                streamFormat={streamFormatOf(attempt)}
+                httpHeaders={httpHeadersOf(attempt)}
+              />
+            }
+            onState={(state) => {
+              const bridge = props.player;
+              if (!bridge) return;
+              const gen = activeGen();
+              if (state === "playing") bridge.report(gen, { kind: "first_frame" });
+              else if (state === "buffering") bridge.report(gen, { kind: "stalled" });
+              else if (state === "finished") bridge.report(gen, { kind: "ended" });
+              else if (state === "error") {
+                bridge.report(gen, {
+                  kind: "error",
+                  class: "unknown",
+                });
+              }
+            }}
+            onPosition={(posSeconds) => {
+              props.player?.report(activeGen(), {
+                kind: "position",
+                time_ms: Math.round(posSeconds * 1000),
+                ...(seen().lengthMs > 0 ? { duration_ms: seen().lengthMs } : {}),
+              });
+            }}
+            onDuration={(durSeconds) => {
+              const durMs = Math.round(durSeconds * 1000);
+              props.player?.report(activeGen(), {
+                kind: "position",
+                time_ms: seen().positionMs,
+                ...(durMs > 0 ? { duration_ms: durMs } : {}),
+              });
+            }}
+            onAvailableAudioTracks={(tracks) => {
+              const mapped: Track[] = tracks.map((t, idx) => ({
+                id: t.Track,
+                label: t.Name || t.Language || t.Track,
+                lang: t.Language,
+                selected: selectedAudioId() ? t.Track === selectedAudioId() : idx === 0,
+              }));
+              props.player?.report(activeGen(), {
+                kind: "tracks",
+                audio: mapped,
+                text: seen().text,
+              });
+            }}
+            onAvailableSubtitleTracks={(tracks) => {
+              const mapped: Track[] = tracks.map((t) => ({
+                id: t.TrackName,
+                label: t.Description || t.Language || t.TrackName,
+                lang: t.Language,
+                selected: selectedSubId() !== undefined && t.TrackName === selectedSubId(),
+              }));
+              props.player?.report(activeGen(), {
+                kind: "tracks",
+                audio: seen().audio,
+                text: mapped,
+              });
+            }}
+          />
+        )}
+      </Show>
+
+      {/* Optional subtle backdrop wash while resolving / in headless SceneGraph snapshots */}
+      <Show when={buffering() && !failed()}>
+        <group translation={[912, 492]}>
+          <rectangle
+            width={96}
+            height={96}
+            color={white(22)}
+            effect={<effect borderRadius={48} />}
+          />
+          <rectangle
+            translation={[18, 18]}
+            width={60}
+            height={60}
+            color={COLOUR.accent}
+            effect={<effect borderRadius={30} />}
+          />
+        </group>
+      </Show>
+
+      {/* Age rating card window (`Watch.kt:533`) */}
+      <Show when={!failed() && ageText() !== ""}>
+        <group translation={[PAGE_EDGE, 96]}>
+          <rectangle
+            width={8}
+            height={58}
+            color={COLOUR.accent}
+            effect={<effect borderRadius={4} />}
+          />
+          <rectangle
+            translation={[8, 0]}
+            width={Math.max(140, textWide(ageText(), 28) + 44)}
+            height={58}
+            color={black(74)}
+            effect={<effect borderRadius={ROUND.chip} />}
+          />
+          <label
+            text={ageText()}
+            translation={[28, 0]}
+            width={Math.max(100, textWide(ageText(), 28) + 24)}
+            height={58}
+            vertAlign="center"
+            font={scaledFont("medium", true, scale())}
+            color={COLOUR.text}
+          />
+        </group>
+      </Show>
+
+      {/* Sidecar subtitle cue overlay pill (lifts above transport bar when controls are shown) */}
+      <Show when={!failed() && cueText() !== ""}>
+        {(() => {
+          const text = () => cueText();
+          const lines = () => text().split("\n");
+          const maxLine = () =>
+            lines().reduce((m, line) => Math.max(m, textWide(line, 34)), 160);
+          const boxW = () => Math.min(1440, Math.max(240, maxLine() + 72));
+          const boxH = () => Math.max(66, lines().length * 46 + 24);
+          const boxY = () => (shown() ? 672 - (boxH() - 66) : 920 - (boxH() - 66));
+          const boxX = () => Math.round((SCREEN_WIDE - boxW()) / 2);
+          return (
+            <group translation={[boxX(), boxY()]}>
+              <rectangle
+                width={boxW()}
+                height={boxH()}
+                color={black(78)}
+                effect={<effect borderRadius={ROUND.field} />}
+              />
+              <label
+                text={text()}
+                translation={[24, 10]}
+                width={boxW() - 48}
+                height={boxH() - 20}
+                horizAlign="center"
+                vertAlign="center"
+                wrap={true}
+                maxLines={3}
+                font={scaledFont("large", false, scale())}
+                color={COLOUR.text}
+              />
+            </group>
+          );
+        })()}
+      </Show>
+
+      {/* Transport & choice controls overlay (`Watch.kt:520-531`) */}
+      <Show when={!failed() && shown() && !panelOpen() && !asking()}>
+        <group>
+          {/* Top & bottom scrim gradients */}
+          <rectangle
+            width={SCREEN_WIDE}
+            height={260}
+            color={black(55)}
+            effect={
+              <effect
+                gradientStyle="linear"
+                gradientAngle={270}
+                gradientColors={["0x000000cc", "0x00000055", "0x00000000"]}
+              />
+            }
+          />
+          <rectangle
+            translation={[0, SCREEN_HIGH - 360]}
+            width={SCREEN_WIDE}
+            height={360}
+            color={black(72)}
+            effect={
+              <effect
+                gradientStyle="linear"
+                gradientAngle={270}
+                gradientColors={["0x00000000", "0x00000099", "0x000000ee"]}
+              />
+            }
+          />
+
+          {/* Top-left controls: Back, Restart, Next Episode */}
+          {(() => {
+            const controls = topControls();
+            let curX = 120;
+            const placed = controls.map((ctrl, idx) => {
+              const key =
+                ctrl === "back"
+                  ? KEY.playerBack
+                  : ctrl === "restart"
+                    ? KEY.playerRestart
+                    : KEY.playerNext;
+              const word = say(seen().words, key);
+              const w = Math.max(132, textWide(word, 26) + 56);
+              const item = { ctrl, word, idx, x: curX, w };
+              curX += w + 18;
+              return item;
+            });
+            return (
+              <For each={placed}>
+                {(item) => {
+                  const focused = () => zone() === "top" && Math.min(topAt(), topControls().length - 1) === item.idx;
+                  return (
+                    <group translation={[item.x, 96]}>
+                      <rectangle
+                        width={item.w}
+                        height={64}
+                        color={focused() ? COLOUR.focus : white(18)}
+                        effect={<effect borderRadius={32} />}
+                      />
+                      <label
+                        text={item.word}
+                        width={item.w}
+                        height={64}
+                        horizAlign="center"
+                        vertAlign="center"
+                        font={scaledFont("small", true, scale())}
+                        color={focused() ? COLOUR.background : COLOUR.text}
+                      />
+                    </group>
+                  );
+                }}
+              </For>
+            );
+          })()}
+
+          {/* Top-right title and S:E label */}
+          <group translation={[1060, 92]}>
+            <label
+              text={seen().detail?.name ?? play()?.title ?? ""}
+              width={740}
+              horizAlign="right"
+              maxLines={1}
+              font={scaledFont("large", true, scale())}
+              color={COLOUR.text}
+            />
+            <Show when={play()?.episode ?? seen().route?.episode} keyed>
+              {(ep) => (
+                <label
+                  text={`S${localizedDigits(ep.season, digits())}: E${localizedDigits(ep.episode, digits())}`}
+                  translation={[0, 48]}
+                  width={740}
+                  horizAlign="right"
+                  font={scaledFont("medium", false, scale())}
+                  color={COLOUR.muted}
+                />
+              )}
+            </Show>
+          </group>
+
+          {/* Paused reaction pills (`Watch.kt:529`) */}
+          <Show when={paused()}>
+            <group translation={[120, 726]}>
+              <For each={RATE_BUTTONS}>
+                {(btn, idx: () => number) => {
+                  const focused = () => zone() === "rate" && rateAt() === idx();
+                  const active = () => rated() === btn.rating;
+                  const iconSpec = RATING_ICONS[btn.iconIndex];
+                  return (
+                    <group translation={[idx() * 88, 0]}>
+                      <rectangle
+                        width={68}
+                        height={68}
+                        color={focused() ? COLOUR.focus : active() ? COLOUR.accent : white(18)}
+                        effect={<effect borderRadius={34} />}
+                      />
+                      <poster
+                        translation={[15, 15]}
+                        width={38}
+                        height={38}
+                        audioGuideText={say(seen().words, btn.key)}
+                        blendColor={focused() ? COLOUR.background : COLOUR.text}
+                        uri={icon(active() ? (iconSpec?.filled ?? ICON.thumbUp) : (iconSpec?.plain ?? ICON.thumbUp))}
+                      />
+                    </group>
+                  );
+                }}
+              </For>
+            </group>
+          </Show>
+
+          {/* Transport play/pause button + timeline progress bar + clocks */}
+          <group translation={[120, BAR_Y - 30]}>
+            <rectangle
+              width={76}
+              height={76}
+              color={zone() === "bar" ? COLOUR.focus : white(22)}
+              effect={<effect borderRadius={38} />}
+            />
+            <Show
+              when={!paused()}
+              fallback={
+                <poster
+                  translation={[21, 21]}
+                  width={34}
+                  height={34}
+                  blendColor={zone() === "bar" ? COLOUR.background : COLOUR.text}
+                  uri={icon(ICON.play)}
+                />
+              }
+            >
+              <group translation={[25, 22]}>
+                <rectangle
+                  width={9}
+                  height={32}
+                  color={zone() === "bar" ? COLOUR.background : COLOUR.text}
+                  effect={<effect borderRadius={3} />}
+                />
+                <rectangle
+                  translation={[17, 0]}
+                  width={9}
+                  height={32}
+                  color={zone() === "bar" ? COLOUR.background : COLOUR.text}
+                  effect={<effect borderRadius={3} />}
+                />
+              </group>
+            </Show>
+          </group>
+
+          {/* Progress track (always LTR) */}
+          <group translation={[BAR_X, BAR_Y]}>
+            <rectangle
+              width={BAR_W}
+              height={14}
+              color={white(26)}
+              effect={<effect borderRadius={7} />}
+            />
+            <Show when={progressRatio() > 0}>
+              <rectangle
+                width={Math.max(14, Math.round(BAR_W * progressRatio()))}
+                height={14}
+                color={COLOUR.accent}
+                effect={<effect borderRadius={7} />}
+              />
+            </Show>
+            <rectangle
+              translation={[Math.round(BAR_W * progressRatio()) - 13, -6]}
+              width={26}
+              height={26}
+              color={zone() === "bar" ? COLOUR.focus : COLOUR.accent}
+              effect={<effect borderRadius={13} />}
+            />
+          </group>
+
+          <label
+            text={`${formatClock(seen().positionMs, digits())} / ${formatClock(seen().lengthMs, digits())}`}
+            translation={[BAR_X + BAR_W + 24, BAR_Y - 18]}
+            width={220}
+            height={48}
+            vertAlign="center"
+            font={scaledFont("small", true, scale())}
+            color={COLOUR.text}
+          />
+
+          {/* Bottom quick choice strip (`Choices.kt` + `Try another subtitle` + `Playback speed`) */}
+          {(() => {
+            let x = 120;
+            const placed = stripChoices().map((choice, idx) => {
+              const w = Math.max(148, textWide(choice.word, 26) + 56);
+              const entry = { choice, idx, x, w };
+              x += w + 16;
+              return entry;
+            });
+            return (
+              <For each={placed}>
+                {(entry) => {
+                  const focused = () => zone() === "tracks" && choiceAt() === entry.idx;
+                  return (
+                    <group translation={[entry.x, 944]}>
+                      <rectangle
+                        width={entry.w}
+                        height={60}
+                        color={
+                          focused()
+                            ? COLOUR.focus
+                            : entry.choice.ticked
+                              ? white(28)
+                              : white(14)
+                        }
+                        effect={<effect borderRadius={30} />}
+                      />
+                      <label
+                        text={entry.choice.word}
+                        width={entry.w}
+                        height={60}
+                        horizAlign="center"
+                        vertAlign="center"
+                        font={scaledFont("small", focused() || entry.choice.ticked, scale())}
+                        color={focused() ? COLOUR.background : COLOUR.text}
+                      />
+                    </group>
+                  );
+                }}
+              </For>
+            );
+          })()}
+        </group>
+      </Show>
+
+      {/* Skip Intro / Skip Recap / Next Episode moment pill (`Watch.kt:534-540`) */}
+      <Show when={!failed() && !panelOpen() && !asking() && skipLabel() !== ""}>
+        {(() => {
+          const word = () => skipLabel();
+          const w = () => Math.max(220, textWide(word(), 30) + 76);
+          const y = () => (shown() ? 738 : 892);
+          return (
+            <group translation={[SCREEN_WIDE - 120 - w(), y()]}>
+              <rectangle
+                width={w()}
+                height={72}
+                color={COLOUR.focus}
+                effect={<effect borderRadius={36} />}
+              />
+              <label
+                text={word()}
+                width={w()}
+                height={72}
+                horizAlign="center"
+                vertAlign="center"
+                font={scaledFont("medium", true, scale())}
+                color={COLOUR.background}
+              />
+            </group>
+          );
+        })()}
+      </Show>
+
+      {/* Full 3-column TrackPanel: Audio | Subtitles (+ Try another subtitle) | Playback speed */}
+      <Show when={panelOpen()}>
+        <group>
+          <rectangle width={SCREEN_WIDE} height={SCREEN_HIGH} color={black(84)} />
+          <group translation={[160, 136]}>
+            <rectangle
+              width={1600}
+              height={808}
+              color={COLOUR.surface}
+              effect={<effect borderRadius={ROUND.panel} />}
+            />
+
+            <For
+              each={[
+                { col: 0 as const, x: 56, titleKey: KEY.playerAudio, w: 472 },
+                { col: 1 as const, x: 564, titleKey: KEY.playerSubtitles, w: 512 },
+                { col: 2 as const, x: 1112, titleKey: KEY.playerSpeed, w: 432 },
+              ]}
+            >
+              {(column) => (
+                <group translation={[column.x, 48]}>
+                  <label
+                    text={say(seen().words, column.titleKey)}
+                    width={column.w}
+                    font={scaledFont("large", true, scale())}
+                    color={panelCol() === column.col ? COLOUR.text : COLOUR.muted}
+                  />
+                  <rectangle
+                    translation={[0, 56]}
+                    width={column.w}
+                    height={3}
+                    color={panelCol() === column.col ? COLOUR.accent : white(14)}
+                  />
+
+                  <For each={panelItemsFor(column.col).slice(0, 9)}>
+                    {(item, rIdx: () => number) => {
+                      const focused = () => panelCol() === column.col && panelRow() === rIdx();
+                      return (
+                        <group translation={[0, 82 + rIdx() * 72]}>
+                          <rectangle
+                            width={column.w}
+                            height={62}
+                            color={
+                              focused()
+                                ? COLOUR.focus
+                                : item.active
+                                  ? COLOUR.tabHere
+                                  : COLOUR.none
+                            }
+                            effect={<effect borderRadius={31} />}
+                          />
+                          <Show when={item.active}>
+                            <rectangle
+                              translation={[22, 23]}
+                              width={16}
+                              height={16}
+                              color={focused() ? COLOUR.background : COLOUR.accent}
+                              effect={<effect borderRadius={8} />}
+                            />
+                          </Show>
+                          <label
+                            text={item.label}
+                            translation={[52, 0]}
+                            width={column.w - 76}
+                            height={62}
+                            vertAlign="center"
+                            font={scaledFont("medium", focused() || item.active, scale())}
+                            color={focused() ? COLOUR.background : COLOUR.text}
+                          />
+                        </group>
+                      );
+                    }}
+                  </For>
+                </group>
+              )}
+            </For>
+          </group>
+        </group>
+      </Show>
+
+      {/* "Still watching?" overlay (`Watch.kt:544`) */}
+      <Show when={asking()}>
+        <group>
+          <rectangle width={SCREEN_WIDE} height={SCREEN_HIGH} color={black(84)} />
+          <group translation={[460, 320]}>
+            <rectangle
+              width={1000}
+              height={420}
+              color={COLOUR.surface}
+              effect={<effect borderRadius={ROUND.panel} />}
+            />
+            <label
+              text={say(seen().words, KEY.playerStill)}
+              translation={[80, 96]}
+              width={840}
+              horizAlign="center"
+              wrap={true}
+              maxLines={2}
+              font={scaledFont("large", true, scale())}
+              color={COLOUR.text}
+            />
+            <Pill
+              word={say(seen().words, KEY.playerStillYes)}
+              on={stayAt() === 0}
+              x={210}
+              y={264}
+              scale={scale()}
+            />
+            <Pill
+              word={say(seen().words, KEY.playerStillNo)}
+              on={stayAt() === 1}
+              x={540}
+              y={264}
+              scale={scale()}
+            />
+          </group>
+        </group>
+      </Show>
+
+      {/* Failed playback recovery overlay (`Watch.kt:502-519`) */}
+      <Show when={failed()}>
+        <group>
+          <rectangle width={SCREEN_WIDE} height={SCREEN_HIGH} color={black(88)} />
+          <label
+            text={seen().notice ?? say(seen().words, KEY.errorNoSource)}
+            translation={[410, 410]}
+            width={1100}
+            horizAlign="center"
+            wrap={true}
+            maxLines={3}
+            font={scaledFont("large", true, scale())}
+            color={COLOUR.text}
+          />
+          <group translation={[650, 560]}>
+            <Pill
+              word={say(seen().words, KEY.problemRetry)}
+              on={failedAt() === 0}
+              x={0}
+              y={0}
+              scale={scale()}
+            />
+            <Pill
+              word={say(seen().words, KEY.playerBack)}
+              on={failedAt() === 1}
+              x={330}
+              y={0}
+              scale={scale()}
+            />
+          </group>
+        </group>
+      </Show>
+    </group>
+  );
+}
+
+export const WATCH_LAYOUT = { pillHigh: PILL.high };
