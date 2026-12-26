@@ -292,6 +292,30 @@ fn write_catalog(path: &Path, titles: &[SampleTitle]) -> rusqlite::Result<()> {
         id = special::SHARED_ID,
         back = SEASON_COMING_BACK,
     ))?;
+    let mut insert_season =
+        conn.prepare("INSERT INTO seasons VALUES ('tv',?1,1,'Season 1','','','',3)")?;
+    let mut insert_episode =
+        conn.prepare("INSERT INTO episodes VALUES ('tv',?1,1,?2,?3,?4,'',?5,?6,0)")?;
+    for title in titles {
+        if title.kind != "tv" || title.id == special::SHARED_ID {
+            continue;
+        }
+        insert_season.execute(params![title.id])?;
+        for (number, label, summary, runtime) in [
+            (1u32, "Opening", "The story opens.", 42u32),
+            (2u32, "Turning Point", "The stakes rise.", 44u32),
+            (3u32, "Finale", "Everything comes together.", 46u32),
+        ] {
+            insert_episode.execute(params![
+                title.id,
+                number,
+                format!("Episode {number}: {label}"),
+                format!("{summary} ({})", title.name),
+                format!("/still/{}-{number}.jpg", title.id),
+                runtime,
+            ])?;
+        }
+    }
     Ok(())
 }
 

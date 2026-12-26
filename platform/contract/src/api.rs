@@ -750,7 +750,7 @@ pub const ROUTES: &[Route] = &[
         }],
     ),
     // Play
-    write(
+    with_visitors(write(
         "POST",
         "/v1/play",
         "play",
@@ -758,8 +758,8 @@ pub const ROUTES: &[Route] = &[
         Some("PlayRequest"),
         "PlayAnswer",
         PLAY,
-    ),
-    write(
+    )),
+    with_visitors(write(
         "POST",
         "/v1/play/{id}/more",
         "playMore",
@@ -767,7 +767,7 @@ pub const ROUTES: &[Route] = &[
         None,
         "MoreAttempts",
         PLAY,
-    ),
+    )),
     write(
         "POST",
         "/v1/play/{id}/download",
@@ -777,7 +777,7 @@ pub const ROUTES: &[Route] = &[
         "DownloadGrant",
         PLAY,
     ),
-    write(
+    with_visitors(write(
         "POST",
         "/v1/play/{id}/marks",
         "playMarks",
@@ -785,8 +785,8 @@ pub const ROUTES: &[Route] = &[
         Some("MarksRequest"),
         "Marks",
         PLAY,
-    ),
-    write(
+    )),
+    with_visitors(write(
         "POST",
         "/v1/play/{id}/events",
         "playEvents",
@@ -794,7 +794,7 @@ pub const ROUTES: &[Route] = &[
         Some("PlayEvents"),
         "Done",
         PLAY,
-    ),
+    )),
     write(
         "POST",
         "/v1/play/{id}/key",
@@ -812,13 +812,13 @@ pub const ROUTES: &[Route] = &[
         PLAY,
     ),
     with_query(
-        read(
+        with_visitors(read(
             "/v1/subtitles",
             "listSubtitles",
             "Files per language, in the order to try.",
             "SubtitleList",
             PLAY,
-        ),
+        )),
         &[
             Query {
                 name: "title",
@@ -833,13 +833,13 @@ pub const ROUTES: &[Route] = &[
         ],
     ),
     with_text(
-        read(
+        with_visitors(read(
             "/v1/subtitles/{file}",
             "getSubtitle",
             "Clean cues of one file, or WebVTT shifted by the delay.",
             "SubtitleBody",
             PLAY,
-        ),
+        )),
         "text/vtt",
     ),
     write(

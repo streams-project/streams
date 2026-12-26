@@ -123,6 +123,10 @@ impl std::fmt::Debug for Play {
     }
 }
 
+/// Owner tag for unauthenticated visitor plays when `ACCOUNTS_REQUIRED=false`.
+/// Contains no `:` so it can never collide with a `{session}:{profile}` member owner.
+const VISITOR_OWNER: &str = "visitor";
+
 fn owner_of(scope: &ProfileScope) -> String {
     format!("{}:{}", scope.session(), scope.profile())
 }
@@ -203,7 +207,7 @@ impl Play {
         }
     }
 
-    /// Ask to play. Refused titles reach no finder.
+    /// Ask to play for a signed-in profile. Refused titles reach no finder.
     ///
     /// # Errors
     /// See [`PlayError`].
@@ -213,6 +217,31 @@ impl Play {
         viewer: &Viewer,
         scope: &ProfileScope,
         library: &Library,
+        ask: PlayAsk,
+    ) -> Result<SafePlayAnswer, PlayError> {
+        self.play_inner(data, viewer, Some((scope, library)), ask)
+            .await
+    }
+
+    /// Ask to play as a visitor when the deployment sets `ACCOUNTS_REQUIRED=false`.
+    /// Runs the same eligibility and Kids verified-only rules without profile storage.
+    ///
+    /// # Errors
+    /// See [`PlayError`].
+    pub async fn play_visitor(
+        &self,
+        data: &DataSet,
+        viewer: &Viewer,
+        ask: PlayAsk,
+    ) -> Result<SafePlayAnswer, PlayError> {
+        self.play_inner(data, viewer, None, ask).await
+    }
+
+    async fn play_inner(
+        &self,
+        data: &DataSet,
+        viewer: &Viewer,
+        member: Option<(&ProfileScope, &Library)>,
         ask: PlayAsk,
     ) -> Result<SafePlayAnswer, PlayError> {
         let PlayRequest { title, episode } = ask.request;
@@ -225,16 +254,19 @@ impl Play {
         }
         let visible = viewer.see(data, key).ok_or(PlayError::Refused)?;
         let item = visible.item();
-        let settings = library
-            .store()
-            .settings(scope.profile())
-            .await
-            .unwrap_or_default();
+        let settings = match member {
+            Some((scope, library)) => library
+                .store()
+                .settings(scope.profile())
+                .await
+                .unwrap_or_default(),
+            None => Default::default(),
+        };
         // Eligibility is settled and no finder has been asked anything yet, which is where the
         // stream limit belongs: a play this account may not have reaches no finder, and a play
         // that fails to find a source gives its slot straight back below.
         let play_id = Uuid::new_v4().to_string();
-        if let Some(streams) = &self.streams {
+        if let (Some((scope, _)), Some(streams)) = (member, &self.streams) {
             let claim = streams
                 .claim(Self::stream_key(scope), &play_id, self.streams_max)
                 .await;
@@ -258,13 +290,17 @@ impl Play {
         let found = match self.finder.find(&request).await {
             Ok(found) => found,
             Err(_) => {
-                self.release(scope, &play_id).await;
+                if let Some((scope, _)) = member {
+                    self.release(scope, &play_id).await;
+                }
                 return Err(PlayError::NoFinder);
             }
         };
         if found.sources.is_empty() && found.outcome != FindOutcome::Pending && found.job.is_none()
         {
-            self.release(scope, &play_id).await;
+            if let Some((scope, _)) = member {
+                self.release(scope, &play_id).await;
+            }
             return Err(PlayError::NoSource);
         }
         let viewing = Viewing {
@@ -287,13 +323,18 @@ impl Play {
         );
         attempts.truncate(ATTEMPTS_MAX);
         if attempts.is_empty() && found.outcome != FindOutcome::Pending && found.job.is_none() {
-            self.release(scope, &play_id).await;
+            if let Some((scope, _)) = member {
+                self.release(scope, &play_id).await;
+            }
             return Err(PlayError::NoSource);
         }
-        let start_at_ms = library
-            .start_at_ms(scope.profile(), title, episode.clone())
-            .await
-            .unwrap_or(0);
+        let start_at_ms = match member {
+            Some((scope, library)) => library
+                .start_at_ms(scope.profile(), title, episode.clone())
+                .await
+                .unwrap_or(0),
+            None => 0,
+        };
         let more = found.job.is_some();
         let reasons = reasons_of(data, title, episode.as_ref());
         let next_episode = episode.as_ref().and_then(|now| {
@@ -305,10 +346,14 @@ impl Play {
             .iter()
             .map(|a| (a.id.clone(), IssuedAttempt::from(a)))
             .collect();
+        let owner = match member {
+            Some((scope, _)) => owner_of(scope),
+            None => VISITOR_OWNER.to_owned(),
+        };
         self.sessions.insert(
             play_id.clone(),
             PlaySession {
-                owner: owner_of(scope),
+                owner,
                 title,
                 episode: episode.clone(),
                 job: found.job,
@@ -337,11 +382,15 @@ impl Play {
         Ok(SafePlayAnswer::new(visible, attempts, extras))
     }
 
-    fn session(&self, id: &str, scope: &ProfileScope) -> Result<PlaySession, PlayError> {
+    fn session_for(&self, id: &str, owner: &str) -> Result<PlaySession, PlayError> {
         self.sessions
             .get(id)
-            .filter(|held| held.owner == owner_of(scope))
+            .filter(|held| held.owner == owner)
             .ok_or(PlayError::Unknown)
+    }
+
+    fn session(&self, id: &str, scope: &ProfileScope) -> Result<PlaySession, PlayError> {
+        self.session_for(id, &owner_of(scope))
     }
 
     /// Attempts that arrived late. The title is checked again, so a play outlives no change.
@@ -355,9 +404,32 @@ impl Play {
         scope: &ProfileScope,
         id: &str,
     ) -> Result<MoreAttempts, PlayError> {
-        let lock = self.session(id, scope)?.follow_up;
+        self.more_for(data, viewer, &owner_of(scope), id).await
+    }
+
+    /// Late attempts for an unauthenticated visitor play (`ACCOUNTS_REQUIRED=false`).
+    ///
+    /// # Errors
+    /// `Unknown` if `id` is not an active visitor play.
+    pub async fn more_visitor(
+        &self,
+        data: &DataSet,
+        viewer: &Viewer,
+        id: &str,
+    ) -> Result<MoreAttempts, PlayError> {
+        self.more_for(data, viewer, VISITOR_OWNER, id).await
+    }
+
+    async fn more_for(
+        &self,
+        data: &DataSet,
+        viewer: &Viewer,
+        owner: &str,
+        id: &str,
+    ) -> Result<MoreAttempts, PlayError> {
+        let lock = self.session_for(id, owner)?.follow_up;
         let _serial = lock.lock().await;
-        let mut held = self.session(id, scope)?;
+        let mut held = self.session_for(id, owner)?;
         viewer
             .see(data, packed(held.title))
             .ok_or(PlayError::Refused)?;
@@ -457,7 +529,21 @@ impl Play {
     /// Look up the stream URL behind `attempt_id` in this session's play and dispatch a validated
     /// background staleness check to the finder (never blocks the caller).
     pub fn report_invalid_attempt_soon(&self, id: &str, scope: &ProfileScope, attempt_id: &str) {
-        let Ok(held) = self.session(id, scope) else {
+        self.report_invalid_for(
+            id,
+            &owner_of(scope),
+            scope.session().to_string().as_bytes(),
+            attempt_id,
+        );
+    }
+
+    /// Same as [`Play::report_invalid_attempt_soon`] for a visitor play (`ACCOUNTS_REQUIRED=false`).
+    pub fn report_invalid_attempt_soon_visitor(&self, id: &str, attempt_id: &str) {
+        self.report_invalid_for(id, VISITOR_OWNER, id.as_bytes(), attempt_id);
+    }
+
+    fn report_invalid_for(&self, id: &str, owner: &str, hash_seed: &[u8], attempt_id: &str) {
+        let Ok(held) = self.session_for(id, owner) else {
             return;
         };
         let Some(attempt) = held.attempts.get(attempt_id).cloned() else {
@@ -466,7 +552,7 @@ impl Play {
         let Ok(handle) = tokio::runtime::Handle::try_current() else {
             return;
         };
-        let session_hash: String = Sha256::digest(scope.session().to_string().as_bytes())
+        let session_hash: String = Sha256::digest(hash_seed)
             .iter()
             .take(16)
             .map(|b| format!("{b:02x}"))
@@ -497,6 +583,15 @@ impl Play {
     ) -> Result<(TitleKey, Option<EpisodeRef>), PlayError> {
         let held = self.session(id, scope)?;
         self.beat_soon(id, scope);
+        Ok((held.title, held.episode))
+    }
+
+    /// Check that a play belongs to a visitor (`ACCOUNTS_REQUIRED=false`).
+    ///
+    /// # Errors
+    /// `Unknown` otherwise.
+    pub fn check_visitor(&self, id: &str) -> Result<(TitleKey, Option<EpisodeRef>), PlayError> {
+        let held = self.session_for(id, VISITOR_OWNER)?;
         Ok((held.title, held.episode))
     }
 

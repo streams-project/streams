@@ -9328,7 +9328,8 @@
         "security": [
           {
             "profile": []
-          }
+          },
+          {}
         ],
         "summary": "Ask to play. Answers ranked attempts and where to start.",
         "tags": [
@@ -9530,7 +9531,8 @@
         "security": [
           {
             "profile": []
-          }
+          },
+          {}
         ],
         "summary": "What happened during play.",
         "tags": [
@@ -9803,7 +9805,8 @@
         "security": [
           {
             "profile": []
-          }
+          },
+          {}
         ],
         "summary": "Skip marks, after first frame, series only.",
         "tags": [
@@ -9889,7 +9892,8 @@
         "security": [
           {
             "profile": []
-          }
+          },
+          {}
         ],
         "summary": "Attempts that arrived late.",
         "tags": [
@@ -11978,7 +11982,8 @@
         "security": [
           {
             "profile": []
-          }
+          },
+          {}
         ],
         "summary": "Files per language, in the order to try.",
         "tags": [
@@ -12069,7 +12074,8 @@
         "security": [
           {
             "profile": []
-          }
+          },
+          {}
         ],
         "summary": "Clean cues of one file, or WebVTT shifted by the delay.",
         "tags": [

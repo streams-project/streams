@@ -1321,3 +1321,131 @@ async fn explicit_download_grant_is_bound_to_a_profile_and_exact_clear_attempt()
         .await;
     assert_eq!(expired.status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn visitor_mode_allows_play_more_marks_events_and_subtitles_while_preserving_tier_and_isolation()
+ {
+    // Default (`ACCOUNTS_REQUIRED=true`) still rejects unauthenticated playback with 401.
+    let closed_finder = Arc::new(MemoryFinder::answering(found(&[
+        "https://host.example/closed.m3u8",
+    ])));
+    let closed = harness_play(closed_finder);
+    assert_eq!(
+        play("movie:100").on(&closed.state).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+
+    // Visitor mode (`ACCOUNTS_REQUIRED=false`, `VISITOR_TIER=15`) allows full playback flow.
+    let finder = Arc::new(MemoryFinder::answering(FindAnswer {
+        outcome: FindOutcome::Partial,
+        sources: vec![source("https://host.example/visitor-early.m3u8")],
+        job: Some(String::from("visitor-job-1")),
+    }));
+    finder.push_rest(found(&["https://host.example/visitor-late.m3u8"]));
+    finder.push(found(&["https://host.example/visitor-tv.m3u8"]));
+    finder.push(found(&["https://host.example/member-film.m3u8"]));
+    let mut server = harness_play_with(
+        finder.clone(),
+        &[("ACCOUNTS_REQUIRED", "false"), ("VISITOR_TIER", "15")],
+    );
+    with_subtitles(
+        &mut server,
+        vec![(file("sub-visitor-en", "en", false), srt(20))],
+    );
+
+    // Visitor plays a film within tier 15.
+    let film = play("movie:100").on(&server.state).await;
+    assert_eq!(film.status, StatusCode::OK, "{}", film.body);
+    let visitor_play_id = film.body["play_id"].as_str().unwrap().to_owned();
+    assert_eq!(film.body["start_at_ms"], 0);
+    assert_eq!(film.body["more"], true);
+
+    // Visitor follows up with /more, /events, /subtitles, and /subtitles/{file}.
+    let more = call(Method::POST, &format!("/v1/play/{visitor_play_id}/more"))
+        .on(&server.state)
+        .await;
+    assert_eq!(more.status, StatusCode::OK, "{}", more.body);
+    assert_eq!(
+        more.body["attempts"][0]["url"],
+        "https://host.example/visitor-late.m3u8"
+    );
+
+    let ev = call(Method::POST, &format!("/v1/play/{visitor_play_id}/events"))
+        .json(json!({ "events": [] }))
+        .on(&server.state)
+        .await;
+    assert_eq!(ev.status, StatusCode::OK, "{}", ev.body);
+
+    let sub_list = get("/v1/subtitles?title=movie:100").on(&server.state).await;
+    assert_eq!(sub_list.status, StatusCode::OK, "{}", sub_list.body);
+    let file_id = sub_list.body["languages"][0]["files"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let sub_body = get(&format!("/v1/subtitles/{file_id}"))
+        .on(&server.state)
+        .await;
+    assert_eq!(sub_body.status, StatusCode::OK, "{}", sub_body.body);
+
+    // Downloads remain strictly profile-bound (401 for visitors).
+    let attempt_id = film.body["attempts"][0]["id"].as_str().unwrap();
+    let dl = call(
+        Method::POST,
+        &format!("/v1/play/{visitor_play_id}/download"),
+    )
+    .json(json!({ "attempt_id": attempt_id }))
+    .on(&server.state)
+    .await;
+    assert_eq!(dl.status, StatusCode::UNAUTHORIZED);
+
+    // Sample TV shows beyond special::SHARED_ID now have real Season 1 episodes and next_episode.
+    let tv_play = call(Method::POST, "/v1/play")
+        .json(json!({ "title": "tv:102", "episode": { "season": 1, "episode": 1 } }))
+        .on(&server.state)
+        .await;
+    assert_eq!(tv_play.status, StatusCode::OK, "{}", tv_play.body);
+    assert_eq!(
+        tv_play.body["next_episode"],
+        json!({ "season": 1, "episode": 2 })
+    );
+    let tv_play_id = tv_play.body["play_id"].as_str().unwrap().to_owned();
+    let marks = call(Method::POST, &format!("/v1/play/{tv_play_id}/marks"))
+        .json(json!({
+            "attempt": tv_play.body["attempts"][0]["id"],
+            "duration_ms": 2_400_000,
+            "delay_ms": 0
+        }))
+        .on(&server.state)
+        .await;
+    assert_eq!(marks.status, StatusCode::OK, "{}", marks.body);
+
+    // Visitor is STILL blocked by tier rules (adult film -> 403, no finder call).
+    let seen_before = finder.seen.lock().unwrap().len();
+    let adult = play(&format!("movie:{}", special::ADULT_FLAG))
+        .on(&server.state)
+        .await;
+    assert_eq!(adult.status, StatusCode::FORBIDDEN);
+    assert_eq!(finder.seen.lock().unwrap().len(), seen_before);
+
+    // Cross-owner isolation: a signed-in member cannot use a visitor's play_id and vice versa.
+    let token = enter(&server, false).await;
+    assert_eq!(
+        call(Method::POST, &format!("/v1/play/{visitor_play_id}/events"))
+            .token(&token)
+            .json(json!({ "events": [] }))
+            .on(&server.state)
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    let member_play = play("movie:100").token(&token).on(&server.state).await;
+    let member_play_id = member_play.body["play_id"].as_str().unwrap();
+    assert_eq!(
+        call(Method::POST, &format!("/v1/play/{member_play_id}/events"))
+            .json(json!({ "events": [] }))
+            .on(&server.state)
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+}

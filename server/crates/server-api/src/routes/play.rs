@@ -21,7 +21,7 @@ use server_play::{
 };
 
 use crate::answer::{Body, Keep, send, send_cleared};
-use crate::caller::{Caller, Watching, client_class, viewer_of};
+use crate::caller::{Caller, Reader, Watching, client_class, viewer_of};
 use crate::error::{ApiError, ApiResult};
 use crate::routes::titles::data;
 use crate::state::Shared;
@@ -33,7 +33,7 @@ fn gate(state: &Shared) -> ApiResult<&Play> {
 /// `POST /v1/play`.
 pub async fn play(
     State(state): State<Shared>,
-    watching: Watching,
+    reader: Reader,
     headers: HeaderMap,
     Body(request): Body<PlayRequest>,
 ) -> ApiResult<Response> {
@@ -42,52 +42,77 @@ pub async fn play(
         return Err(ApiError::off("playback"));
     }
     let set = data(&state)?;
-    let viewer = viewer_of(&watching.scope)?;
-    let library = state
-        .library
-        .as_ref()
-        .ok_or_else(|| ApiError::off("accounts"))?;
-    let door = state
-        .door
-        .as_ref()
-        .ok_or_else(|| ApiError::off("accounts"))?;
-    let card: Option<CapabilityCard> = door
-        .card(watching.scope.session())
-        .await?
-        .and_then(|value| serde_json::from_value(value).ok());
     let class = client_class(&headers);
     let budget_ms = live
         .start_deadline_ms
         .iter()
         .find(|entry| entry.class == class)
         .map(|entry| entry.value);
-    let ask = PlayAsk {
-        request,
-        card,
-        budget_ms,
-        embeds: live.embeds,
-        drm: state.drm.is_some(),
-        drm_cert: state.drm.as_ref().is_some_and(Drm::has_certificate),
-        host_penalties: state.host_penalties().await,
+    let answer = match reader.watching {
+        Some(watching) => {
+            let library = state
+                .library
+                .as_ref()
+                .ok_or_else(|| ApiError::off("accounts"))?;
+            let door = state
+                .door
+                .as_ref()
+                .ok_or_else(|| ApiError::off("accounts"))?;
+            let card: Option<CapabilityCard> = door
+                .card(watching.scope.session())
+                .await?
+                .and_then(|value| serde_json::from_value(value).ok());
+            let ask = PlayAsk {
+                request,
+                card,
+                budget_ms,
+                embeds: live.embeds,
+                drm: state.drm.is_some(),
+                drm_cert: state.drm.as_ref().is_some_and(Drm::has_certificate),
+                host_penalties: state.host_penalties().await,
+            };
+            gate(&state)?
+                .play(&set, &reader.viewer, &watching.scope, library, ask)
+                .await?
+        }
+        None => {
+            let ask = PlayAsk {
+                request,
+                card: None,
+                budget_ms,
+                embeds: live.embeds,
+                drm: state.drm.is_some(),
+                drm_cert: state.drm.as_ref().is_some_and(Drm::has_certificate),
+                host_penalties: state.host_penalties().await,
+            };
+            gate(&state)?
+                .play_visitor(&set, &reader.viewer, ask)
+                .await?
+        }
     };
-    let answer = gate(&state)?
-        .play(&set, &viewer, &watching.scope, library, ask)
-        .await?;
     send_cleared(&headers, &answer, Keep::Never)
 }
 
 /// `POST /v1/play/{id}/more`.
 pub async fn more(
     State(state): State<Shared>,
-    watching: Watching,
+    reader: Reader,
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     let set = data(&state)?;
-    let viewer = viewer_of(&watching.scope)?;
-    let attempts = gate(&state)?
-        .more(&set, &viewer, &watching.scope, &id)
-        .await?;
+    let attempts = match reader.watching {
+        Some(watching) => {
+            gate(&state)?
+                .more(&set, &reader.viewer, &watching.scope, &id)
+                .await?
+        }
+        None => {
+            gate(&state)?
+                .more_visitor(&set, &reader.viewer, &id)
+                .await?
+        }
+    };
     send(&headers, &attempts, Keep::Never)
 }
 
@@ -123,12 +148,15 @@ pub async fn download(
 /// cues against the engine marks; with none the answer is the engine marks.
 pub async fn marks(
     State(state): State<Shared>,
-    watching: Watching,
+    reader: Reader,
     Path(id): Path<String>,
     headers: HeaderMap,
     Body(asked): Body<MarksRequest>,
 ) -> ApiResult<Response> {
-    let (title, episode) = gate(&state)?.check(&id, &watching.scope)?;
+    let (title, episode) = match &reader.watching {
+        Some(watching) => gate(&state)?.check(&id, &watching.scope)?,
+        None => gate(&state)?.check_visitor(&id)?,
+    };
     if title.kind() != TitleKind::Tv {
         return send(
             &headers,
@@ -216,15 +244,15 @@ impl From<SubtitleError> for ApiError {
 /// `GET /v1/subtitles`: files per language, in the order to try. Runs after the stream is found.
 pub async fn list_subtitles(
     State(state): State<Shared>,
-    watching: Watching,
+    reader: Reader,
     Query(query): Query<SubtitleQuery>,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     let title = TitleKey::parse(&query.title).map_err(|_| ApiError::bad("title"))?;
     let episode = episode_of(query.episode.as_deref())?;
     let set = data(&state)?;
-    let viewer = viewer_of(&watching.scope)?;
-    let visible = viewer
+    let visible = reader
+        .viewer
         .see(set.as_ref(), packed(title))
         .ok_or_else(|| ApiError::refused("title_refused"))?;
     let item = visible.item();
@@ -251,7 +279,7 @@ pub struct SubtitleFileQuery {
 /// loads a side file. The rules run again for the file's title.
 pub async fn subtitle_file(
     State(state): State<Shared>,
-    watching: Watching,
+    reader: Reader,
     Path(file): Path<String>,
     Query(query): Query<SubtitleFileQuery>,
     headers: HeaderMap,
@@ -259,8 +287,8 @@ pub async fn subtitle_file(
     let service = subtitles(&state)?;
     let title = service.title_of(&file).ok_or_else(ApiError::not_found)?;
     let set = data(&state)?;
-    let viewer = viewer_of(&watching.scope)?;
-    viewer
+    reader
+        .viewer
         .see(set.as_ref(), packed(title))
         .ok_or_else(|| ApiError::refused("title_refused"))?;
     let wants_text = headers
@@ -287,18 +315,32 @@ pub async fn subtitle_file(
 /// put in a body, so a client cannot file its counts under someone else's class.
 pub async fn events(
     State(state): State<Shared>,
-    watching: Watching,
+    reader: Reader,
     Path(id): Path<String>,
     headers: HeaderMap,
     Body(asked): Body<PlayEvents>,
 ) -> ApiResult<Response> {
     let play_gate = gate(&state)?;
-    play_gate.check(&id, &watching.scope)?;
-    for event in &asked.events {
-        if event.name == PlayEventName::Failure
-            && let Some(attempt_id) = event.attempt.as_deref()
-        {
-            play_gate.report_invalid_attempt_soon(&id, &watching.scope, attempt_id);
+    match &reader.watching {
+        Some(watching) => {
+            play_gate.check(&id, &watching.scope)?;
+            for event in &asked.events {
+                if event.name == PlayEventName::Failure
+                    && let Some(attempt_id) = event.attempt.as_deref()
+                {
+                    play_gate.report_invalid_attempt_soon(&id, &watching.scope, attempt_id);
+                }
+            }
+        }
+        None => {
+            play_gate.check_visitor(&id)?;
+            for event in &asked.events {
+                if event.name == PlayEventName::Failure
+                    && let Some(attempt_id) = event.attempt.as_deref()
+                {
+                    play_gate.report_invalid_attempt_soon_visitor(&id, attempt_id);
+                }
+            }
         }
     }
     if let Some(log) = state.log_of_no_one() {

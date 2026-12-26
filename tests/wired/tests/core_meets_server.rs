@@ -556,6 +556,7 @@ async fn a_visitor_opens_the_app_sees_home_and_a_title_starts_playing() {
             ("BRAND_NAME", String::from("Wired")),
         ],
     );
+    wait_for(&format!("http://127.0.0.1:{finder_port}/v1/health")).await;
     wait_for(&format!("{base}/v1/ready")).await;
 
     let mut host = Host::open(&base, "web", "desktop", "00112233445566778899aabbccddeeff");
@@ -578,6 +579,40 @@ async fn a_visitor_opens_the_app_sees_home_and_a_title_starts_playing() {
         host.view
     );
     let title = first_title(host.pages.last().expect("home")).expect("a title on home");
+
+    // In visitor mode (`ACCOUNTS_REQUIRED=false`), the real ABI-2 core plays a film directly
+    // without signing in and reaches Playing without being kicked to SignIn.
+    host.step(vec![json!({"type": "action", "action": {
+        "action": "play", "title": "movie:100",
+    }})])
+    .await;
+    assert!(
+        host.answers
+            .iter()
+            .any(|line| line.starts_with("200 /v1/play")),
+        "visitor play failed: {:?}",
+        host.answers
+    );
+    let visitor_open = host
+        .player
+        .iter()
+        .find(|cmd| cmd["op"] == "open")
+        .cloned()
+        .unwrap_or_else(|| panic!("no visitor open command: {:?}", host.player));
+    assert_eq!(visitor_open["url"], film);
+    let visitor_gen = visitor_open["generation"].as_u64().expect("generation");
+    host.step(vec![json!({
+        "type": "driver",
+        "generation": visitor_gen,
+        "event": {"kind": "first_frame"},
+    })])
+    .await;
+    assert_eq!(host.view["play"]["state"], "playing");
+    host.step(vec![
+        json!({"type": "action", "action": {"action": "stop"}}),
+    ])
+    .await;
+    host.player.clear();
 
     // This server has no SITE_ADDRESS, so its 503 reaches the core as off.
     host.step(vec![json!({"type": "action", "action": {

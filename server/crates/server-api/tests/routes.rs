@@ -3,11 +3,15 @@
 
 mod common;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use axum::http::{Method, StatusCode};
-use common::{call, harness};
+use common::{call, harness, harness_play_with};
 use contract::api::{Auth, Group, ROUTES};
+use contract::finder::{FindAnswer, FindOutcome, FoundSource};
+use contract::play::AttemptKind;
+use server_play::{FoundFile, MemoryFinder, MemorySubtitles, Subtitles};
 
 /// Routes not built yet, each with what it waits for.
 const STILL_TO_BUILD: [(&str, &str, &str); 1] = [("POST", "/v1/core/step", "server-hosted")];
@@ -552,20 +556,45 @@ fn u21_every_route_the_router_mounts_is_named_by_the_contract_or_listed_as_inter
 /// A concrete call for a route the contract opens to visitors, on the sample set. A route the
 /// contract opens and nobody maps here fails the sweep below by name, as the cacheable set does
 /// above. Every one of them owes a visitor an answer, so they all expect 200.
-fn visitor_call(path: &str, cursor: &str) -> String {
+fn visitor_call(
+    method: &str,
+    path: &str,
+    cursor: &str,
+    play_id: &str,
+    attempt_id: &str,
+    sub_file: &str,
+) -> common::Call {
     let series = server_catalog::sample::special::SHARED_ID;
-    match path {
-        "/v1/nav" => String::from("/v1/nav"),
-        "/v1/screens/{name}" => String::from("/v1/screens/home"),
-        "/v1/more/{cursor}" => format!("/v1/more/{cursor}"),
+    match (method, path) {
+        ("GET", "/v1/nav") => common::get("/v1/nav"),
+        ("GET", "/v1/screens/{name}") => common::get("/v1/screens/home"),
+        ("GET", "/v1/more/{cursor}") => common::get(&format!("/v1/more/{cursor}")),
         // A U title, so the stated visitor tier does not refuse it for its age.
-        "/v1/titles/{kind}/{id}" => String::from("/v1/titles/movie/106"),
+        ("GET", "/v1/titles/{kind}/{id}") => common::get("/v1/titles/movie/106"),
         // The series of the shared id is rated U, so the same holds.
-        "/v1/titles/{kind}/{id}/seasons/{n}" => format!("/v1/titles/tv/{series}/seasons/1"),
-        "/v1/search" => String::from("/v1/search?q=first"),
-        "/v1/search/suggest" => String::from("/v1/search/suggest?q=fir"),
+        ("GET", "/v1/titles/{kind}/{id}/seasons/{n}") => {
+            common::get(&format!("/v1/titles/tv/{series}/seasons/1"))
+        }
+        ("GET", "/v1/search") => common::get("/v1/search?q=first"),
+        ("GET", "/v1/search/suggest") => common::get("/v1/search/suggest?q=fir"),
+        ("POST", "/v1/play") => {
+            call(Method::POST, "/v1/play").json(serde_json::json!({ "title": "movie:106" }))
+        }
+        ("POST", "/v1/play/{id}/more") => call(Method::POST, &format!("/v1/play/{play_id}/more")),
+        ("POST", "/v1/play/{id}/marks") => call(Method::POST, &format!("/v1/play/{play_id}/marks"))
+            .json(serde_json::json!({
+                "attempt": attempt_id,
+                "duration_ms": 2_400_000,
+                "delay_ms": 0
+            })),
+        ("POST", "/v1/play/{id}/events") => {
+            call(Method::POST, &format!("/v1/play/{play_id}/events"))
+                .json(serde_json::json!({ "events": [] }))
+        }
+        ("GET", "/v1/subtitles") => common::get("/v1/subtitles?title=movie:106"),
+        ("GET", "/v1/subtitles/{file}") => common::get(&format!("/v1/subtitles/{sub_file}")),
         other => panic!(
-            "{other} is open to visitors in the contract and has no call here: give it one, \
+            "{other:?} is open to visitors in the contract and has no call here: give it one, \
              because a client generated from the contract will call it with no token at all"
         ),
     }
@@ -576,12 +605,88 @@ fn visitor_call(path: &str, cursor: &str) -> String {
 /// children's tier may see, and the season route is one of the seven.
 #[tokio::test]
 async fn a_visitor_is_served_every_route_the_contract_opens_and_no_other_profile_route() {
-    let open = harness(&[("ACCOUNTS_REQUIRED", "false"), ("VISITOR_TIER", "15")]);
+    let source = |url: &str| FoundSource {
+        url: url.to_owned(),
+        kind: AttemptKind::Hls,
+        group: String::from("a-provider"),
+        headers: BTreeMap::new(),
+        verified: true,
+        container: None,
+        height: None,
+        audio: Vec::new(),
+        key_system: None,
+        ttl_s: None,
+        cache_scope: None,
+    };
+    let finder = Arc::new(MemoryFinder::answering(FindAnswer {
+        outcome: FindOutcome::Partial,
+        sources: vec![source("https://host.example/visitor-1.m3u8")],
+        job: Some(String::from("job-v")),
+    }));
+    finder.push_rest(FindAnswer {
+        outcome: FindOutcome::Found,
+        sources: vec![source("https://host.example/visitor-2.m3u8")],
+        job: None,
+    });
+    finder.push(FindAnswer {
+        outcome: FindOutcome::Found,
+        sources: vec![source("https://host.example/visitor-3.m3u8")],
+        job: None,
+    });
+    let mut open = harness_play_with(
+        finder,
+        &[("ACCOUNTS_REQUIRED", "false"), ("VISITOR_TIER", "15")],
+    );
+    let mut srt = String::new();
+    for n in 0..20usize {
+        let sec = n * 2;
+        let min = sec / 60;
+        let s = sec % 60;
+        srt.push_str(&format!(
+            "{}\n00:{min:02}:{s:02},000 --> 00:{min:02}:{s:02},900\nStay with me now, please\n\n",
+            n + 1
+        ));
+    }
+    let srt = srt.into_bytes();
+    let sub_source = MemorySubtitles {
+        files: vec![(
+            FoundFile {
+                locator: String::from("visitor-en"),
+                language: String::from("en"),
+                hearing_impaired: false,
+            },
+            srt,
+        )],
+    };
+    Arc::get_mut(&mut open.state).expect("one owner").subtitles =
+        Some(Subtitles::new(Arc::new(sub_source)));
+
     let home = common::get("/v1/screens/home").on(&open.state).await;
     assert_eq!(home.status, StatusCode::OK, "{}", home.body);
     let cursor = home.body["cursor"]
         .as_str()
         .expect("a visitor's home screen pages, so /v1/more has a cursor to ask with")
+        .to_owned();
+    let seed_play = call(Method::POST, "/v1/play")
+        .json(serde_json::json!({ "title": "movie:106" }))
+        .on(&open.state)
+        .await;
+    assert_eq!(seed_play.status, StatusCode::OK, "{}", seed_play.body);
+    let play_id = seed_play.body["play_id"]
+        .as_str()
+        .expect("visitor play_id")
+        .to_owned();
+    let attempt_id = seed_play.body["attempts"][0]["id"]
+        .as_str()
+        .expect("visitor attempt_id")
+        .to_owned();
+    let seed_subs = common::get("/v1/subtitles?title=movie:106")
+        .on(&open.state)
+        .await;
+    assert_eq!(seed_subs.status, StatusCode::OK, "{}", seed_subs.body);
+    let sub_file = seed_subs.body["languages"][0]["files"][0]["id"]
+        .as_str()
+        .expect("visitor subtitle file id")
         .to_owned();
     let mut served = 0usize;
     for route in ROUTES.iter().filter(|route| route.auth == Auth::Profile) {
@@ -592,12 +697,22 @@ async fn a_visitor_is_served_every_route_the_contract_opens_and_no_other_profile
             continue;
         }
         if route.open_to_visitors {
-            let path = visitor_call(route.path, &cursor);
-            let answer = common::get(&path).on(&open.state).await;
+            let answer = visitor_call(
+                route.method,
+                route.path,
+                &cursor,
+                &play_id,
+                &attempt_id,
+                &sub_file,
+            )
+            .on(&open.state)
+            .await;
             assert_eq!(
                 answer.status,
                 StatusCode::OK,
-                "{path} is open to visitors in the contract and answered one {}: {}",
+                "{} {} is open to visitors in the contract and answered one {}: {}",
+                route.method,
+                route.path,
                 answer.status,
                 answer.body
             );
