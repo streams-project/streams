@@ -374,10 +374,21 @@ def execute_plan(plan: dict[str, Any], repo_root: Path = REPO_ROOT) -> int:
         )
         if clippy.returncode != 0:
             return clippy.returncode
+        test_env = env
+        if "wired" in crates:
+            prebuild = subprocess.run(
+                ["cargo", "build", "--locked", "-p", "server", "-p", "finder-open-films"],
+                cwd=repo_root,
+                env=env,
+                check=False,
+            )
+            if prebuild.returncode != 0:
+                return prebuild.returncode
+            test_env = {**env, "WIRED_BINARIES_READY": "1"}
         test = subprocess.run(
             ["cargo", "test", "--locked", *pkg_args, "--no-fail-fast"],
             cwd=repo_root,
-            env=env,
+            env=test_env,
             check=False,
         )
         if test.returncode != 0:

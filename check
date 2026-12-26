@@ -58,8 +58,11 @@ part_rust() {
     run cargo fmt --all -- --check
     # --keep-going, so a crate that does not compile does not hide the others that do not either.
     run cargo clippy --workspace --all-targets --locked --keep-going -- -D warnings
+    # Prebuild the two binaries `tests/wired/tests/core_meets_server.rs` spawns once up front so the
+    # integration tests do not invoke nested `cargo build` or contend on the target lock.
+    run cargo build --locked -p server -p finder-open-films
     # --no-fail-fast, so one failing test program does not hide the ones after it.
-    run cargo test --workspace --locked --no-fail-fast
+    run env WIRED_BINARIES_READY=1 cargo test --workspace --locked --no-fail-fast
 }
 
 part_wasm() {

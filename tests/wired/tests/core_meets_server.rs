@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use contract::core_msg::{CoreOut, Effect, EffectBody};
@@ -28,23 +29,32 @@ fn free_port() -> u16 {
 }
 
 fn built(name: &str) -> PathBuf {
-    let status = Command::new(env!("CARGO"))
-        .args([
-            "build",
-            "--quiet",
-            "-p",
-            "server",
-            "-p",
-            "finder-open-films",
-        ])
-        .status()
-        .expect("cargo runs");
-    assert!(status.success(), "the binaries build");
+    static BUILT: OnceLock<()> = OnceLock::new();
     let test = std::env::current_exe().expect("this test");
-    test.parent()
+    let binary = test
+        .parent()
         .and_then(Path::parent)
         .expect("the profile folder")
-        .join(name)
+        .join(name);
+    if std::env::var_os("WIRED_BINARIES_READY").is_some() && binary.is_file() {
+        return binary;
+    }
+    BUILT.get_or_init(|| {
+        let status = Command::new(env!("CARGO"))
+            .args([
+                "build",
+                "--quiet",
+                "--locked",
+                "-p",
+                "server",
+                "-p",
+                "finder-open-films",
+            ])
+            .status()
+            .expect("cargo runs");
+        assert!(status.success(), "the binaries build");
+    });
+    binary
 }
 
 fn start(binary: &Path, pairs: &[(&str, String)]) -> Running {
