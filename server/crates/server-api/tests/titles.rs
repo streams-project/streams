@@ -429,3 +429,37 @@ async fn a_title_says_where_this_profile_picks_up() {
         done.body
     );
 }
+
+/// The public route and the visitor's title route answer different pages for one title: only the
+/// visitor's carries seasons. Whichever is asked first must not decide what the other says.
+#[tokio::test]
+async fn the_public_and_visitor_title_pages_never_answer_for_each_other() {
+    // A series with no coming date: a coming one skips the visitor cache and would prove nothing.
+    let id = 114;
+    for first_public in [true, false] {
+        // The image host keeps each case in its own cache entries.
+        let base = format!("https://{first_public}.images.example/t/");
+        let server = harness(&[
+            ("ACCOUNTS_REQUIRED", "false"),
+            ("VISITOR_TIER", "15"),
+            ("IMAGE_BASE", base.as_str()),
+        ]);
+        let public = format!("/v1/public/titles/tv/{id}");
+        let visitor = format!("/v1/titles/tv/{id}");
+        let order = if first_public {
+            [&public, &visitor]
+        } else {
+            [&visitor, &public]
+        };
+        for path in order {
+            let answer = get(path).on(&server.state).await;
+            assert_eq!(answer.status, StatusCode::OK, "{path}: {}", answer.body);
+            let page: TitleDetail = serde_json::from_value(answer.body).expect("TitleDetail");
+            assert_eq!(
+                page.seasons.is_empty(),
+                *path == public,
+                "{path}, public first: {first_public}"
+            );
+        }
+    }
+}

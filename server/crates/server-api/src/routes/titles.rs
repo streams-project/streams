@@ -41,8 +41,9 @@ struct TitleSliceKey {
     system: u8,
     language: String,
     data_hash: String,
-    /// Include `visitor_tier` / `accounts_required` context via `is_public_route`, plus image config
-    /// hash so distinct test/runtime image hosts never collide in the process-local cache.
+    /// The public route's page has no seasons, so it is never the visitor's page.
+    public_route: bool,
+    /// Image config, so distinct image hosts never collide in the process-local cache.
     site_sig: u64,
 }
 
@@ -267,6 +268,7 @@ pub async fn title(
             system: rating_system_code(system),
             language: language.clone(),
             data_hash: set.data_hash.clone(),
+            public_route: false,
             site_sig: site_signature(&state),
         };
         let cache = title_slice_cache();
@@ -428,6 +430,7 @@ pub async fn public_title(
         system: rating_system_code(system),
         language: String::new(),
         data_hash: set.data_hash.clone(),
+        public_route: true,
         site_sig: site_signature(&state),
     };
     let cache = title_slice_cache();
