@@ -306,4 +306,69 @@ final class MacTests: XCTestCase {
 
         XCTAssertEqual(seen.profiles.count, 3)
     }
+
+    func testSidecarCueLookupAndPlaybackRateHelpers() throws {
+        XCTAssertEqual(
+            playbackRates.map(playbackRateLabel),
+            ["0.5x", "0.75x", "1.0x", "1.25x", "1.5x", "2.0x"]
+        )
+
+        let cues = [
+            Cue.with { $0.startMs = 1_000; $0.endMs = 2_500; $0.text = "First line" },
+            Cue.with { $0.startMs = 4_000; $0.endMs = 6_000; $0.text = "Second line" },
+            Cue.with { $0.startMs = 8_000; $0.endMs = 9_500; $0.text = "Third line" },
+        ]
+        XCTAssertNil(activeCueText(in: [], at: 1_500))
+        XCTAssertNil(activeCueText(in: cues, at: -100))
+        XCTAssertNil(activeCueText(in: cues, at: 999))
+        XCTAssertEqual(activeCueText(in: cues, at: 1_000), "First line")
+        XCTAssertEqual(activeCueText(in: cues, at: 1_750), "First line")
+        XCTAssertEqual(activeCueText(in: cues, at: 2_500), "First line")
+        XCTAssertNil(activeCueText(in: cues, at: 2_501))
+        XCTAssertNil(activeCueText(in: cues, at: 3_999))
+        XCTAssertEqual(activeCueText(in: cues, at: 4_000), "Second line")
+        XCTAssertEqual(activeCueText(in: cues, at: 6_000), "Second line")
+        XCTAssertEqual(activeCueText(in: cues, at: 8_500), "Third line")
+        XCTAssertNil(activeCueText(in: cues, at: 9_501))
+
+        let subs = SubtitleList.with {
+            $0.languages = [
+                SubtitleLanguage.with {
+                    $0.lang = "en"
+                    $0.label = "English"
+                    $0.files = [
+                        SubtitleFile.with { $0.id = "en-1" },
+                        SubtitleFile.with { $0.id = "en-2" },
+                    ]
+                },
+                SubtitleLanguage.with {
+                    $0.lang = "fr"
+                    $0.label = "French"
+                    $0.files = [SubtitleFile.with { $0.id = "fr-1" }]
+                },
+            ]
+        }
+
+        let playMulti = PlayView(
+            activeSubtitleFile: "en-1",
+            ratePercent: 125,
+            state: .playing,
+            subtitles: subs,
+            title: try TitleKey("movie:101")
+        )
+        XCTAssertEqual(currentRatePercent(for: playMulti), 125)
+        XCTAssertEqual(sidecarLanguages(for: playMulti).count, 2)
+        XCTAssertEqual(activeSidecarFileId(for: playMulti), "en-1")
+        XCTAssertTrue(activeSidecarHasMultipleFiles(for: playMulti))
+
+        let playSingle = PlayView(
+            activeSubtitleFile: "fr-1",
+            state: .playing,
+            subtitles: subs,
+            title: try TitleKey("movie:101")
+        )
+        XCTAssertEqual(currentRatePercent(for: playSingle), 100)
+        XCTAssertEqual(activeSidecarFileId(for: playSingle), "fr-1")
+        XCTAssertFalse(activeSidecarHasMultipleFiles(for: playSingle))
+    }
 }

@@ -297,14 +297,7 @@ pub mod tests {
         // `signin.code` and `signin.code.send` are the email-code way in (`door::SignIn`). All
         // three are named in the report; none of them is filled in by this crate, because
         // inventing English for eighteen languages is the one thing `strings/` exists to stop.
-        assert_eq!(
-            missing,
-            vec![
-                String::from("search.empty"),
-                String::from("signin.code"),
-                String::from("signin.code.send"),
-            ]
-        );
+        assert_eq!(missing, vec![String::from("search.empty")]);
     }
 
     /// Every `.rs` file under a folder.

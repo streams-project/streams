@@ -36,7 +36,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.viewinterop.AndroidView
 import streams.ports.ActionCommand
+import streams.ports.ActionNextSubtitleFile
 import streams.ports.ActionPause
 import streams.ports.ActionSeek
 import streams.ports.ActionSelectAudio
@@ -55,16 +55,13 @@ import streams.ports.ActionStop
 import streams.ports.ActionUnpause
 import contract.Address
 import streams.ports.CommandRate
-import streams.ports.CommandSetting
 import contract.v1.PlayState
 import contract.v1.ProfileSettings
 import contract.v1.Rating
-import contract.v1.SettingKey
 import contract.v1.TitleDetail
 import contract.v1.Track
 import contract.v1.WindowKind
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import streams.ports.Seen
 import streams.ports.Shell
 import streams.ports.text
@@ -256,11 +253,11 @@ fun Watch(shell: Shell, seen: Seen) {
     var stay by remember { mutableIntStateOf(0) }
     var track by remember { mutableIntStateOf(0) }
     var aim by remember { mutableStateOf<Long?>(null) }
-    val scope = rememberCoroutineScope()
     val panel = remember { TrackPanelState() }
     val episode = play?.takeIf { it.hasEpisode() }?.episode
     val side = remember(play?.title, episode) { SideWords() }
-    val choices = choicesOf(seen, side.tracks)
+    val sideTracks = sidecarTracksOf(play)
+    val choices = choicesOf(seen, sideTracks)
     val part = seen.windowNow(setOf(WindowKind.WINDOW_KIND_INTRO, WindowKind.WINDOW_KIND_RECAP))
     val next = play?.takeIf { it.hasNextEpisode() }?.nextEpisode
     val closing = seen.windowNow(setOf(WindowKind.WINDOW_KIND_CREDITS))?.takeIf { next != null }
@@ -291,16 +288,10 @@ fun Watch(shell: Shell, seen: Seen) {
             look["background"] ?: "none",
         )
     }
-    // A language the stream lacks may be a file on the server.
-    LaunchedEffect(play?.title, episode, seen.lengthMs > 0, kept) {
-        val key = play?.title ?: return@LaunchedEffect
-        val episodePath = episode?.let { "${it.season}:${it.episode}" }
-        if (side.tracks.isEmpty()) side.load(shell, key.text, episodePath)
-        val wanted = kept?.takeIf { it.hasSubtitleLanguage() }?.subtitleLanguage ?: return@LaunchedEffect
-        val inStream = seen.text.any { it.lang == wanted }
-        if (!inStream && side.chosen == null && side.has(wanted) && seen.lengthMs > 0) {
-            side.pick(shell, wanted, seen.lengthMs)
-        }
+    // Fetch cues for the Core-selected sidecar subtitle file whenever it changes.
+    val activeSubtitleFile = play?.takeIf { it.hasActiveSubtitleFile() }?.activeSubtitleFile?.takeIf { it.isNotBlank() }
+    LaunchedEffect(activeSubtitleFile) {
+        side.loadFile(shell, activeSubtitleFile)
     }
     // When the next episode is starting, the state moves on and this never reaches the back.
     LaunchedEffect(play?.state, asking) {
@@ -337,18 +328,18 @@ fun Watch(shell: Shell, seen: Seen) {
     }
 
     fun chooseLine(line: Track?) {
-        if (line?.isFile() != true) {
-            side.off()
-            shell.act(ActionSelectText(track = line?.id))
-            return
-        }
-        shell.act(ActionSelectText(track = null))
-        val language = line.lang.takeIf { line.hasLang() } ?: return
-        shell.act(ActionCommand(CommandSetting(key = SettingKey.SETTING_KEY_SUBTITLE_LANGUAGE, value = language)))
-        scope.launch { side.pick(shell, language, seen.lengthMs) }
+        shell.act(ActionSelectText(track = line?.id))
     }
 
     fun choose(choice: Choice) {
+        if (choice.speed) {
+            panel.showSpeed(seen)
+            return
+        }
+        if (choice.nextSubtitle) {
+            shell.act(ActionNextSubtitleFile)
+            return
+        }
         if (choice.other) {
             panel.show(seen)
             return
@@ -360,7 +351,7 @@ fun Watch(shell: Shell, seen: Seen) {
 
     fun press(word: Word): Boolean {
         if (panel.open) {
-            panel.press(word, shell, seen, side.tracks, ::chooseLine)
+            panel.press(word, shell, seen, sideTracks, ::chooseLine)
             if (!panel.open) awake += 1
             return true
         }
@@ -484,7 +475,7 @@ fun Watch(shell: Shell, seen: Seen) {
      * text and already in the viewer's language, so it needs no key.
      */
     val saying = when {
-        panel.open -> panel.saying(seen, side.tracks)
+        panel.open -> panel.saying(seen, sideTracks)
         asking -> words[if (stay == 0) "player.still.yes" else "player.still.no"]
         failed -> seen.notice ?: words["error.no_source"]
         !shown -> detail?.name
@@ -552,8 +543,8 @@ fun Watch(shell: Shell, seen: Seen) {
             }
             moment?.let { MomentPill(it, !shown, shown) }
         }
-        SideLine(side, shell, shown)
-        if (panel.open) TrackPanel(panel, seen, side.tracks)
+        SideLine(side, shell, aim ?: seen.positionMs, playing, shown)
+        if (panel.open) TrackPanel(panel, seen, sideTracks)
         if (asking) StillAsking(words, stay)
     }
     }

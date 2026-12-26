@@ -464,4 +464,166 @@ final class HostTests: XCTestCase {
         XCTAssertEqual(finalDevices, 2)
         XCTAssertEqual(finalRefreshes, 1)
     }
+
+    @MainActor
+    func testActionSetRateAndSidecarSubtitlesThroughRealCore() async throws {
+        let (helloBytes, _) = try makeHelloFixture(accountsRequired: false)
+        let stringsBytes = try makeStringsBytes(["common.play": "Play", "player.speed": "Playback speed"])
+        let playAnswerBytes = try PlayAnswer.with {
+            $0.playID = "play-1"
+            $0.startAtMs = 0
+            $0.dropped = 0
+            $0.more = false
+            $0.attempts = [
+                Attempt.with {
+                    $0.id = "att-1"
+                    $0.url = "http://127.0.0.1:8080/stream.m3u8"
+                    $0.kind = .hls
+                    $0.group = "g1"
+                    $0.headers = Headers()
+                    $0.verified = true
+                }
+            ]
+        }.serializedData()
+        let subtitleListBytes = try SubtitleList.with {
+            $0.languages = [
+                SubtitleLanguage.with {
+                    $0.lang = "en"
+                    $0.label = "English"
+                    $0.files = [
+                        SubtitleFile.with { $0.id = "sub-en-1" },
+                        SubtitleFile.with { $0.id = "sub-en-2" },
+                    ]
+                },
+                SubtitleLanguage.with {
+                    $0.lang = "es"
+                    $0.label = "Spanish"
+                    $0.files = [
+                        SubtitleFile.with { $0.id = "sub-es-1" },
+                    ]
+                },
+            ]
+        }.serializedData()
+
+        let network = FakeNetwork { call in
+            if call.url.hasSuffix("/v1/hello") {
+                return .reply(status: 200, body: helloBytes, etag: nil)
+            }
+            if call.url.contains("/v1/strings/") {
+                return .reply(status: 200, body: stringsBytes, etag: nil)
+            }
+            if call.url.hasSuffix("/v1/play") {
+                return .reply(status: 200, body: playAnswerBytes, etag: nil)
+            }
+            if call.url.contains("/v1/subtitles") {
+                return .reply(status: 200, body: subtitleListBytes, etag: nil)
+            }
+            return .reply(status: 404, body: Data(), etag: nil)
+        }
+
+        let player = RecordingPlayer()
+        let host = Host(
+            network: network,
+            secrets: MemorySecrets(),
+            store: MemoryStore(),
+            player: player,
+            reel: NullReel(),
+            pictures: NullPictures(),
+            deviceClass: .desktop,
+            form: .desktop,
+            version: "0.1.0",
+            os: ThisDevice.os,
+            server: "http://127.0.0.1:8080"
+        )
+
+        // Wait for /v1/hello before starting playback.
+        for _ in 0..<80 {
+            if !host.seen.brand.isEmpty { break }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertFalse(host.seen.brand.isEmpty)
+
+        host.act(.play(ActionPlay(title: try TitleKey("movie:550"))))
+
+        // Wait for Core to open the attempt and load /v1/subtitles.
+        for _ in 0..<100 {
+            let opened = player.commands.contains { if case .open = $0.op { return true }; return false }
+            if opened && host.seen.play?.hasSubtitles == true { break }
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
+        XCTAssertTrue(player.commands.contains { if case .open = $0.op { return true }; return false })
+        XCTAssertEqual(host.seen.play?.subtitles.languages.count, 2)
+
+        // 1. SetRate(150) updates PlayView.ratePercent and emits DriverCommand.rate(150).
+        host.act(.setRate(ActionSetRate(percent: 150)))
+        for _ in 0..<60 {
+            if host.seen.play?.ratePercent == 150 { break }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertEqual(host.seen.play?.hasRatePercent, true)
+        XCTAssertEqual(host.seen.play?.ratePercent, 150)
+        XCTAssertTrue(player.commands.contains {
+            if case .rate(let r) = $0.op { return r.percent == 150 }
+            return false
+        })
+
+        // 2. SetRate(999) clamps to 400 in Core.
+        host.act(.setRate(ActionSetRate(percent: 999)))
+        for _ in 0..<60 {
+            if host.seen.play?.ratePercent == 400 { break }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertEqual(host.seen.play?.ratePercent, 400)
+        XCTAssertTrue(player.commands.contains {
+            if case .rate(let r) = $0.op { return r.percent == 400 }
+            return false
+        })
+
+        // 3. SetRate(100) clears PlayView.ratePercent (absent when 100) and emits DriverCommand.rate(100).
+        host.act(.setRate(ActionSetRate(percent: 100)))
+        for _ in 0..<60 {
+            if host.seen.play?.hasRatePercent == false { break }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertEqual(host.seen.play?.hasRatePercent, false)
+        XCTAssertTrue(player.commands.contains {
+            if case .rate(let r) = $0.op { return r.percent == 100 }
+            return false
+        })
+
+        // 4. SelectText with sidecar file id selects sidecar and disables embedded driver text.
+        host.act(.selectText(ActionSelectText(track: "sub-en-1")))
+        for _ in 0..<60 {
+            if host.seen.play?.activeSubtitleFile == "sub-en-1" { break }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertEqual(host.seen.play?.activeSubtitleFile, "sub-en-1")
+        XCTAssertTrue(player.commands.contains {
+            if case .selectText(let t) = $0.op { return !t.hasTrack }
+            return false
+        })
+
+        // 5. NextSubtitleFile cycles to second file in active language, then wraps back.
+        host.act(.nextSubtitleFile(ActionNextSubtitleFile()))
+        for _ in 0..<60 {
+            if host.seen.play?.activeSubtitleFile == "sub-en-2" { break }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertEqual(host.seen.play?.activeSubtitleFile, "sub-en-2")
+
+        host.act(.nextSubtitleFile(ActionNextSubtitleFile()))
+        for _ in 0..<60 {
+            if host.seen.play?.activeSubtitleFile == "sub-en-1" { break }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertEqual(host.seen.play?.activeSubtitleFile, "sub-en-1")
+
+        // 6. SelectText(nil) clears activeSubtitleFile.
+        host.act(.selectText(ActionSelectText(track: nil)))
+        for _ in 0..<60 {
+            if host.seen.play?.hasActiveSubtitleFile == false { break }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertEqual(host.seen.play?.hasActiveSubtitleFile, false)
+    }
 }

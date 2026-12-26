@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import contract.Address
+import contract.v1.Cue
 import contract.v1.Episode
 import contract.v1.PlayState
 import contract.v1.PlayView
@@ -19,12 +20,17 @@ import contract.v1.RouteTarget
 import contract.v1.ScreenName
 import contract.v1.Season
 import contract.v1.SeasonSummary
+import contract.v1.SubtitleBody
+import contract.v1.SubtitleFile
+import contract.v1.SubtitleLanguage
+import contract.v1.SubtitleList
 import contract.v1.Target
 import contract.v1.TitleDetail
 import contract.v1.Track
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -33,7 +39,10 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import streams.ports.ActionNextSubtitleFile
 import streams.ports.ActionPause
+import streams.ports.ActionSelectText
+import streams.ports.ActionSetRate
 import streams.ports.ActionStop
 import streams.ports.Seen
 import streams.ports.titleKey
@@ -333,6 +342,85 @@ class TvJourneyTest {
         ok()
         assertEquals(listOf(ActionStop), failedShell.acted)
         assertEquals(listOf("back"), failedShell.went)
+    }
+
+    @Test
+    fun `tv watch speed panel emits ActionSetRate and sidecar subtitles fetch cue and cycle files`() {
+        val cues = listOf(
+            Cue.newBuilder().setStartMs(1_000).setEndMs(5_000).setText("Opening cue").build(),
+            Cue.newBuilder().setStartMs(10_000).setEndMs(20_000).setText("TV sidecar caption").build(),
+        )
+        assertNull(cueAt(cues, 5_000))
+        assertEquals("TV sidecar caption", cueAt(cues, 15_000)?.text)
+
+        val subtitles = SubtitleList.newBuilder()
+            .addLanguages(
+                SubtitleLanguage.newBuilder()
+                    .setLang("en")
+                    .setLabel("English")
+                    .addFiles(SubtitleFile.newBuilder().setId("tv-en-1"))
+                    .addFiles(SubtitleFile.newBuilder().setId("tv-en-2")),
+            )
+            .addLanguages(
+                SubtitleLanguage.newBuilder()
+                    .setLang("fr")
+                    .setLabel("French")
+                    .addFiles(SubtitleFile.newBuilder().setId("tv-fr-1")),
+            )
+            .build()
+        val seen = Seen(
+            words = book,
+            language = "en",
+            server = "http://box",
+            play = PlayView.newBuilder()
+                .setState(PlayState.PLAY_STATE_PAUSED)
+                .setTitle(requireNotNull(titleKey("movie:12")))
+                .setRatePercent(125)
+                .setSubtitles(subtitles)
+                .setActiveSubtitleFile("tv-en-1")
+                .build(),
+            positionMs = 15_000,
+            lengthMs = 600_000,
+        )
+        val shell = Watching(seen)
+        compose.setContent { Watch(shell, seen) }
+        compose.waitForIdle()
+
+        compose.runOnIdle {
+            shell.answerWhere(
+                200,
+                SubtitleBody.newBuilder().addAllCues(cues).setLastEndMs(20_000).build().toByteArray(),
+            ) { it == "/v1/subtitles/tv-en-1" }
+        }
+        compose.waitForIdle()
+
+        // Active sidecar cue renders on the TV video stage.
+        assertTrue(
+            "expected TV sidecar caption to render, heard: ${heard()}",
+            heard().any { it.label == "TV sidecar caption" },
+        )
+
+        // TrackPanel speed column emits ActionSetRate(150), and subtitles column selects sidecar + cycles files.
+        val sideTracks = sidecarTracksOf(seen.play)
+        val panel = TrackPanelState()
+        panel.showSpeed(seen)
+        assertEquals(2, panel.column)
+        assertEquals("1.25x", panel.saying(seen, sideTracks))
+        panel.press(Word.DOWN, shell, seen, sideTracks) { shell.act(ActionSelectText(it?.id)) }
+        panel.press(Word.OK, shell, seen, sideTracks) { shell.act(ActionSelectText(it?.id)) }
+        assertTrue(shell.acted.contains(ActionSetRate(percent = 150)))
+
+        // Move LEFT from Speed (2) to Subtitles (1), step to French ("tv-fr-1") and then player.next_subtitle.
+        panel.press(Word.LEFT, shell, seen, sideTracks) { shell.act(ActionSelectText(it?.id)) }
+        assertEquals(1, panel.column)
+        panel.press(Word.DOWN, shell, seen, sideTracks) { shell.act(ActionSelectText(it?.id)) }
+        panel.press(Word.OK, shell, seen, sideTracks) { shell.act(ActionSelectText(it?.id)) }
+        panel.press(Word.DOWN, shell, seen, sideTracks) { shell.act(ActionSelectText(it?.id)) }
+        assertEquals(book["player.next_subtitle"], panel.saying(seen, sideTracks))
+        panel.press(Word.OK, shell, seen, sideTracks) { shell.act(ActionSelectText(it?.id)) }
+
+        assertTrue(shell.acted.contains(ActionSelectText(track = "tv-fr-1")))
+        assertTrue(shell.acted.contains(ActionNextSubtitleFile))
     }
 
     @Test

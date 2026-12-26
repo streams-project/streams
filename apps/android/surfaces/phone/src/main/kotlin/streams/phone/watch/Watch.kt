@@ -78,9 +78,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import contract.Address
+import contract.v1.Cue
 import contract.v1.DownloadGrant
 import contract.v1.DownloadGrantRequest
 import contract.v1.PlayState
+import contract.v1.PlayView
+import contract.v1.SubtitleBody
 import contract.v1.TimeWindow
 import contract.v1.Track
 import contract.v1.WindowKind
@@ -92,10 +95,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import streams.ports.ActionNextSubtitleFile
 import streams.ports.ActionPause
 import streams.ports.ActionSeek
 import streams.ports.ActionSelectAudio
 import streams.ports.ActionSelectText
+import streams.ports.ActionSetRate
 import streams.ports.ActionStop
 import streams.ports.ActionUnpause
 import streams.ports.Seen
@@ -109,6 +114,7 @@ import streams.shared.R
 import streams.shared.decoration
 import streams.shared.fill
 import streams.shared.number
+import streams.shared.read
 import streams.shared.says
 import streams.shared.saysItsWords
 
@@ -116,6 +122,78 @@ private const val CONTROLS_MS = 3000L
 private const val SEEK_MS = 10_000L
 private const val SEEK_SETTLE_HOLD_MS = 1500L
 private const val GESTURE_HUD_MS = 750L
+private const val CUE_POLL_MS = 200L
+
+internal val PLAYBACK_RATES = listOf(50, 75, 100, 125, 150, 200)
+
+internal fun activeRatePercent(play: PlayView?): Int =
+    if (play?.hasRatePercent() == true && play.ratePercent > 0) play.ratePercent else 100
+
+internal fun formatRate(percent: Int): String {
+    val whole = percent / 100
+    val frac = percent % 100
+    return when {
+        frac == 0 -> "$whole.0x"
+        frac % 10 == 0 -> "$whole.${frac / 10}x"
+        else -> "$whole.${frac.toString().padStart(2, '0')}x"
+    }
+}
+
+internal fun activeCueAt(cues: List<Cue>, positionMs: Long): Cue? =
+    cues.firstOrNull { positionMs >= it.startMs && positionMs < it.endMs }
+
+internal data class SubtitleOption(
+    val id: String,
+    val label: String,
+    val selected: Boolean,
+    val sidecar: Boolean,
+)
+
+internal fun subtitleOptions(seen: Seen): List<SubtitleOption> {
+    val play = seen.play
+    val activeSidecarId = play?.takeIf { it.hasActiveSubtitleFile() }?.activeSubtitleFile?.takeIf { it.isNotBlank() }
+    val sidecarLanguages = play?.takeIf { it.hasSubtitles() }?.subtitles?.languagesList.orEmpty()
+        .filter { it.filesList.isNotEmpty() }
+    val activeSidecarLang = sidecarLanguages.firstOrNull { lang -> lang.filesList.any { it.id == activeSidecarId } }
+    val locale = Locale.forLanguageTag(seen.language.ifEmpty { "en" })
+
+    val embedded = distinctTracks(seen.text).filter { emb ->
+        activeSidecarLang == null || !emb.hasLang() || !emb.lang.equals(activeSidecarLang.lang, ignoreCase = true)
+    }
+    val embeddedOptions = embedded.map { track ->
+        SubtitleOption(
+            id = track.id,
+            label = trackName(track, seen.language),
+            selected = activeSidecarId == null && track.selected == true,
+            sidecar = false,
+        )
+    }
+    val sidecarOptions = sidecarLanguages.mapNotNull { lang ->
+        val isActiveLang = lang == activeSidecarLang
+        if (!isActiveLang && embedded.any { it.hasLang() && it.lang.equals(lang.lang, ignoreCase = true) }) {
+            return@mapNotNull null
+        }
+        val fileId = if (isActiveLang) activeSidecarId!! else lang.filesList.first().id
+        val display = lang.lang.takeIf { it.isNotBlank() }
+            ?.let { Locale.forLanguageTag(it).getDisplayLanguage(locale) }
+            ?.takeIf { it.isNotBlank() }
+        val label = lang.label.takeIf { it.isNotBlank() } ?: display ?: lang.lang
+        SubtitleOption(
+            id = fileId,
+            label = label,
+            selected = isActiveLang,
+            sidecar = true,
+        )
+    }
+    return embeddedOptions + sidecarOptions
+}
+
+internal fun canCycleSubtitleFile(play: PlayView?): Boolean {
+    val activeId = play?.takeIf { it.hasActiveSubtitleFile() }?.activeSubtitleFile?.takeIf { it.isNotBlank() }
+        ?: return false
+    val languages = play.takeIf { it.hasSubtitles() }?.subtitles?.languagesList.orEmpty()
+    return languages.any { lang -> lang.filesList.size > 1 && lang.filesList.any { it.id == activeId } }
+}
 
 private enum class DragKind { BRIGHTNESS, VOLUME }
 
@@ -192,6 +270,9 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
     var shown by remember { mutableStateOf(true) }
     var locked by remember { mutableStateOf(false) }
     var showTracks by remember { mutableStateOf(false) }
+    var showSpeed by remember { mutableStateOf(false) }
+    var sidecarCues by remember { mutableStateOf<List<Cue>>(emptyList()) }
+    var activeCueText by remember { mutableStateOf<String?>(null) }
     var dragging by remember { mutableStateOf(false) }
     var dragMs by remember { mutableLongStateOf(0L) }
     var pendingSeekMs by remember { mutableStateOf<Long?>(null) }
@@ -345,19 +426,47 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
     LaunchedEffect(seen.positionMs) {
         pendingSeekMs = null
     }
+    val activeSubtitleFile = play?.takeIf { it.hasActiveSubtitleFile() }?.activeSubtitleFile?.takeIf { it.isNotBlank() }
+    LaunchedEffect(activeSubtitleFile) {
+        if (activeSubtitleFile == null) {
+            sidecarCues = emptyList()
+            activeCueText = null
+            return@LaunchedEffect
+        }
+        val body = shell.read("/v1/subtitles/$activeSubtitleFile", SubtitleBody::parseFrom)
+        sidecarCues = body?.cuesList.orEmpty()
+    }
+    val latestCuePositionMs by rememberUpdatedState(activeMs)
+    LaunchedEffect(sidecarCues, activeSubtitleFile, activeMs, playing) {
+        if (sidecarCues.isEmpty() || activeSubtitleFile == null) {
+            activeCueText = null
+            return@LaunchedEffect
+        }
+        fun currentMs(): Long {
+            val live = shell.player.now()
+            return if (live > 0L) live else latestCuePositionMs
+        }
+        activeCueText = activeCueAt(sidecarCues, currentMs())?.text?.takeIf { it.isNotBlank() }
+        if (playing) {
+            while (true) {
+                delay(CUE_POLL_MS)
+                activeCueText = activeCueAt(sidecarCues, currentMs())?.text?.takeIf { it.isNotBlank() }
+            }
+        }
+    }
     LaunchedEffect(pendingSeekMs) {
         if (pendingSeekMs != null) {
             delay(SEEK_SETTLE_HOLD_MS)
             pendingSeekMs = null
         }
     }
-    LaunchedEffect(woke, playing, dragging, showTracks, locked) {
+    LaunchedEffect(woke, playing, dragging, showTracks, showSpeed, locked) {
         if (locked) {
             shown = false
             return@LaunchedEffect
         }
         shown = true
-        if (playing && !dragging && !showTracks) {
+        if (playing && !dragging && !showTracks && !showSpeed) {
             delay(CONTROLS_MS)
             shown = false
         }
@@ -381,10 +490,13 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
     val latestPlaying by rememberUpdatedState(playing)
     val latestActiveMs by rememberUpdatedState(activeMs)
     val latestLengthMs by rememberUpdatedState(seen.lengthMs)
-    val latestGesturesAllowed by rememberUpdatedState(!tv && !locked && !failed && !showTracks && !stillAsking)
+    val latestGesturesAllowed by rememberUpdatedState(!tv && !locked && !failed && !showTracks && !showSpeed && !stillAsking)
 
-    BackHandler(enabled = showTracks || locked) {
-        if (showTracks) {
+    BackHandler(enabled = showTracks || showSpeed || locked) {
+        if (showSpeed) {
+            showSpeed = false
+            woke += 1
+        } else if (showTracks) {
             showTracks = false
             woke += 1
         }
@@ -406,7 +518,7 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
             .focusRequester(focus)
             .focusable()
             .onKeyEvent { event ->
-                if (locked || showTracks || event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                if (locked || showTracks || showSpeed || event.type != KeyEventType.KeyDown) return@onKeyEvent false
                 woke += 1
                 when (event.key) {
                     Key.DirectionCenter, Key.Enter, Key.MediaPlayPause -> toggle()
@@ -417,7 +529,7 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                 true
             }
             .then(
-                if (!locked && !shown && !showTracks) {
+                if (!locked && !shown && !showTracks && !showSpeed) {
                     Modifier
                         .clickable {
                             woke += 1
@@ -431,7 +543,31 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
     ) {
         AndroidView({ shell.player.picture(it) as View }, Modifier.fillMaxSize().decoration())
 
-        if (!tv && !locked && !failed && !showTracks && !stillAsking) {
+        if (!failed && !stillAsking) {
+            activeCueText?.let { cueText ->
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 24.dp)
+                        .padding(bottom = if (shown && !locked) 172.dp else 32.dp)
+                        .widthIn(max = 640.dp)
+                        .clip(RoundedCornerShape(Corner.CHIP.dp))
+                        .background(Color.Black.copy(alpha = 0.72f))
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        cueText,
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Medium,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+        }
+
+        if (!tv && !locked && !failed && !showTracks && !showSpeed && !stillAsking) {
             Box(
                 Modifier
                     .fillMaxSize()
@@ -913,6 +1049,7 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                             .clickable {
                                 locked = true
                                 showTracks = false
+                                showSpeed = false
                                 dragging = false
                             }
                             .saysItsWords()
@@ -933,11 +1070,40 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                             fontWeight = FontWeight.Medium,
                         )
                     }
+                    val ratePercent = activeRatePercent(play)
+                    val rateLabel = formatRate(ratePercent)
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(Corner.BUTTON.dp))
+                            .clickable {
+                                showSpeed = true
+                                showTracks = false
+                                woke += 1
+                            }
+                            .saysItsWords()
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            rateLabel,
+                            color = if (ratePercent != 100) Accent else Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            words["player.speed"].orEmpty(),
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
                     Row(
                         Modifier
                             .clip(RoundedCornerShape(Corner.BUTTON.dp))
                             .clickable {
                                 showTracks = true
+                                showSpeed = false
                                 woke += 1
                             }
                             .saysItsWords()
@@ -1076,7 +1242,7 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
         }
 
         // TimeWindow skip marks (visible even when transport controls auto-hide; hidden when locked)
-        if (!locked && !showTracks && !stillAsking && !skipWord.isNullOrEmpty()) {
+        if (!locked && !showTracks && !showSpeed && !stillAsking && !skipWord.isNullOrEmpty()) {
             Row(
                 Modifier
                     .align(Alignment.BottomEnd)
@@ -1158,6 +1324,98 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                 },
             )
         }
+
+        // Playback speed picker modal sheet
+        if (showSpeed && !locked) {
+            SpeedPickerSheet(
+                shell = shell,
+                seen = seen,
+                onDismiss = {
+                    showSpeed = false
+                    woke += 1
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SpeedPickerSheet(
+    shell: Shell,
+    seen: Seen,
+    onDismiss: () -> Unit,
+) {
+    val words = seen.words
+    val activeRate = activeRatePercent(seen.play)
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.72f))
+            .pointerInput(Unit) {
+                detectTapGestures { onDismiss() }
+            },
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .widthIn(max = 520.dp)
+                .heightIn(max = 460.dp)
+                .pointerInput(Unit) {
+                    detectTapGestures {}
+                }
+                .background(
+                    Plate,
+                    RoundedCornerShape(topStart = Corner.PANEL.dp, topEnd = Corner.PANEL.dp),
+                )
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 20.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    words["player.speed"].orEmpty(),
+                    color = Muted,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(Corner.BUTTON.dp))
+                        .clickable(onClick = onDismiss)
+                        .saysItsWords()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Text(
+                        words["say.close"].orEmpty(),
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                PLAYBACK_RATES.forEach { rate ->
+                    val chosen = rate == activeRate
+                    TrackOptionRow(
+                        label = formatRate(rate),
+                        chosen = chosen,
+                        chosenState = words["say.chosen"].orEmpty(),
+                        onClick = {
+                            shell.act(ActionSetRate(percent = rate))
+                            onDismiss()
+                        },
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -1169,8 +1427,9 @@ private fun TrackPickerSheet(
 ) {
     val words = seen.words
     val sounds = distinctTracks(seen.audio)
-    val lines = distinctTracks(seen.text)
-    val noneSelected = lines.none { it.selected == true }
+    val lines = subtitleOptions(seen)
+    val noneSelected = lines.none { it.selected }
+    val showNextSubtitle = canCycleSubtitleFile(seen.play)
 
     Box(
         Modifier
@@ -1267,12 +1526,20 @@ private fun TrackPickerSheet(
                         onClick = { shell.act(ActionSelectText(track = null)) },
                     )
                     lines.forEach { line ->
-                        val chosen = line.selected == true
                         TrackOptionRow(
-                            label = trackName(line, seen.language),
-                            chosen = chosen,
+                            label = line.label,
+                            chosen = line.selected,
                             chosenState = words["say.chosen"].orEmpty(),
                             onClick = { shell.act(ActionSelectText(track = line.id)) },
+                        )
+                    }
+                    if (showNextSubtitle) {
+                        Spacer(Modifier.height(8.dp))
+                        TrackOptionRow(
+                            label = words["player.next_subtitle"].orEmpty(),
+                            chosen = false,
+                            chosenState = "",
+                            onClick = { shell.act(ActionNextSubtitleFile) },
                         )
                     }
                 }

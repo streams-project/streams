@@ -251,7 +251,9 @@ struct WatchTrackLists: View {
     var body: some View {
         let sounds = uniqueTracks(seen.audio)
         let lines = uniqueTracks(seen.text)
-        let hasSelectedLine = lines.contains { $0.selected == true }
+        let activeSidecar = activeSidecarFileId(for: seen.play)
+        let sidecars = sidecarLanguages(for: seen.play)
+        let hasSelectedLine = activeSidecar != nil || lines.contains { $0.selected == true }
 
         VStack(alignment: .leading, spacing: 20) {
             if !sounds.isEmpty {
@@ -291,7 +293,7 @@ struct WatchTrackLists: View {
                 }
 
                 ForEach(lines, id: \.id) { line in
-                    let chosen = line.selected == true
+                    let chosen = activeSidecar == nil && line.selected == true
                     TrackOptionRow(
                         title: phoneTrackName(line, seen.language),
                         chosen: chosen,
@@ -300,6 +302,34 @@ struct WatchTrackLists: View {
                         shell.act(.selectText(ActionSelectText(track: line.id)))
                         onPick()
                     }
+                }
+
+                ForEach(sidecars, id: \.lang) { language in
+                    if let firstFile = language.files.first {
+                        let chosen = activeSidecar != nil && language.files.contains { $0.id == activeSidecar }
+                        TrackOptionRow(
+                            title: language.label.isEmpty ? language.lang : language.label,
+                            chosen: chosen,
+                            chosenWord: seen.say("say.chosen")
+                        ) {
+                            shell.act(.selectText(ActionSelectText(track: firstFile.id)))
+                            onPick()
+                        }
+                    }
+                }
+
+                if activeSidecarHasMultipleFiles(for: seen.play) {
+                    Button {
+                        shell.act(.nextSubtitleFile(ActionNextSubtitleFile()))
+                    } label: {
+                        Text(seen.say("player.next_subtitle"))
+                            .brand(14, 700)
+                            .foregroundStyle(Accent)
+                            .padding(.horizontal, 12)
+                            .frame(height: 40, alignment: .leading)
+                    }
+                    .buttonStyle(.plain)
+                    .saysItsWords()
                 }
             }
         }
@@ -377,6 +407,9 @@ public struct Watch: View {
         let displayMs = dragging ? Int64(scrubMs.rounded()) : seen.positionMs
         let position = positionWords(seen, at: displayMs)
         let skipOffer = activeSkipOffer(play: play, positionMs: seen.positionMs)
+        let ratePercent = currentRatePercent(for: play)
+        let activeSidecar = activeSidecarFileId(for: play)
+        let hasMultipleSidecars = activeSidecarHasMultipleFiles(for: play)
 
         func toggle() {
             shell.act(playing ? .pause(ActionPause()) : .unpause(ActionUnpause()))
@@ -400,6 +433,14 @@ public struct Watch: View {
         return ZStack {
             Color.black.ignoresSafeArea()
             Picture(shell: shell).decoration()
+
+            SidecarSubtitleOverlay(
+                shell: shell,
+                fileId: activeSidecar,
+                positionMs: seen.positionMs,
+                bottomPadding: shown ? 150 : 36,
+                fontSize: 18
+            )
 
             if !failed && !asking {
                 let backdropLabel = locked ? seen.say("player.unlock") : seen.say(playing ? "say.pause" : "common.play")
@@ -650,7 +691,7 @@ public struct Watch: View {
                                         .decoration()
                                 }
 
-                                HStack(spacing: 24) {
+                                HStack(spacing: 16) {
                                     Button {
                                         locked = true
                                         shown = true
@@ -668,6 +709,46 @@ public struct Watch: View {
                                     }
                                     .buttonStyle(.plain)
                                     .saysItsWords()
+
+                                    Menu {
+                                        ForEach(playbackRates, id: \.self) { value in
+                                            Button {
+                                                woke += 1
+                                                shell.act(.setRate(ActionSetRate(percent: value)))
+                                            } label: {
+                                                if ratePercent == value {
+                                                    Label(playbackRateLabel(value), systemImage: "checkmark")
+                                                } else {
+                                                    Text(playbackRateLabel(value))
+                                                }
+                                            }
+                                        }
+                                    } label: {
+                                        Text(playbackRateLabel(ratePercent))
+                                            .brand(13, 700)
+                                            .foregroundStyle(.white)
+                                            .padding(.horizontal, 10)
+                                            .frame(height: 40)
+                                            .background(Raised.opacity(0.85), in: RoundedRectangle(cornerRadius: min(Corner.button, 12)))
+                                    }
+                                    .accessibilityLabel(seen.say("player.speed"))
+                                    .accessibilityValue(playbackRateLabel(ratePercent))
+
+                                    if hasMultipleSidecars {
+                                        Button {
+                                            woke += 1
+                                            shell.act(.nextSubtitleFile(ActionNextSubtitleFile()))
+                                        } label: {
+                                            Text(seen.say("player.next_subtitle"))
+                                                .brand(13, 600)
+                                                .foregroundStyle(.white)
+                                                .padding(.horizontal, 10)
+                                                .frame(height: 40)
+                                                .background(Raised.opacity(0.85), in: RoundedRectangle(cornerRadius: min(Corner.button, 12)))
+                                        }
+                                        .buttonStyle(.plain)
+                                        .saysItsWords()
+                                    }
 
                                     Button {
                                         woke += 1

@@ -25,6 +25,8 @@ val ActionNextSubtitleFile: Action = action { setNextSubtitleFile(Action.NextSub
 
 fun ActionSeek(toMs: Long): Action = action { setSeek(Action.Seek.newBuilder().setToMs(toMs)) }
 
+fun ActionSetRate(percent: Int): Action = action { setSetRate(Action.SetRate.newBuilder().setPercent(percent)) }
+
 fun ActionSelectAudio(track: String): Action = action { setSelectAudio(Action.SelectAudio.newBuilder().setTrack(track)) }
 
 /** No track turns the subtitles off. */

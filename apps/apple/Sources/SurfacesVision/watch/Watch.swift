@@ -135,6 +135,7 @@ public struct Watch: SwiftUI.View {
     let shell: Shell
     let seen: Seen
     @State private var showTracks = false
+    @State private var showSpeed = false
 
     public init(shell: Shell, seen: Seen) {
         self.shell = shell
@@ -144,9 +145,19 @@ public struct Watch: SwiftUI.View {
     public var body: some SwiftUI.View {
         let words = seen.words
         let playing = seen.play?.state == .playing
+        let ratePercent = currentRatePercent(for: seen.play)
+        let activeSidecar = activeSidecarFileId(for: seen.play)
         return ZStack {
             Picture(player: shell.player)
                 .accessibilityHidden(true)
+
+            SidecarSubtitleOverlay(
+                shell: shell,
+                fileId: activeSidecar,
+                positionMs: seen.positionMs,
+                bottomPadding: 150,
+                fontSize: 22
+            )
 
             if seen.play?.state == .resolving || seen.play?.state == .starting || seen.play?.state == .stalled {
                 ProgressView().tint(.white)
@@ -203,6 +214,13 @@ public struct Watch: SwiftUI.View {
                     }
                     .padding(.horizontal, 24)
                 }
+                if showSpeed {
+                    speedPanel(words, ratePercent: ratePercent)
+                        .padding(20)
+                        .plate(Round.panel)
+                        .forward(Depth.panel)
+                        .padding(.horizontal, 24)
+                }
                 if showTracks {
                     tracksPanel(words)
                         .padding(20)
@@ -210,7 +228,7 @@ public struct Watch: SwiftUI.View {
                         .forward(Depth.panel)
                         .padding(.horizontal, 24)
                 }
-                controls(words, playing: playing)
+                controls(words, playing: playing, ratePercent: ratePercent)
                     .padding(20)
                     .plate(Round.panel)
                     .forward(Depth.controls)
@@ -226,7 +244,7 @@ public struct Watch: SwiftUI.View {
         }
     }
 
-    private func controls(_ words: [String: String], playing: Bool) -> some SwiftUI.View {
+    private func controls(_ words: [String: String], playing: Bool, ratePercent: UInt32) -> some SwiftUI.View {
         VStack(spacing: 14) {
             PositionBar(
                 words: words, atMs: seen.positionMs, lengthMs: seen.lengthMs, playing: playing,
@@ -274,7 +292,28 @@ public struct Watch: SwiftUI.View {
                 .buttonStyle(.plain)
                 .reachable(corner: Round.field)
 
-                Button { showTracks.toggle() } label: {
+                Button {
+                    showSpeed.toggle()
+                    if showSpeed { showTracks = false }
+                } label: {
+                    Text(playbackRateLabel(ratePercent))
+                        .brand(15, 700)
+                        .foregroundStyle(Ink)
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: 44)
+                        .background(Raised, in: RoundedRectangle(cornerRadius: Round.field))
+                }
+                .buttonStyle(.plain)
+                .reachable(
+                    says: words["player.speed"] ?? "",
+                    state: playbackRateLabel(ratePercent),
+                    corner: Round.field
+                )
+
+                Button {
+                    showTracks.toggle()
+                    if showTracks { showSpeed = false }
+                } label: {
                     WordButton(word: words["player.subtitles"] ?? "", icon: "icon_subtitles", dark: false)
                 }
                 .buttonStyle(.plain)
@@ -283,8 +322,48 @@ public struct Watch: SwiftUI.View {
         }
     }
 
-    private func tracksPanel(_ words: [String: String]) -> some SwiftUI.View {
+    private func speedPanel(_ words: [String: String], ratePercent: UInt32) -> some SwiftUI.View {
         VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text(words["player.speed"] ?? "").brand(16, 700).foregroundStyle(Ink)
+                Spacer()
+                Button { showSpeed = false } label: {
+                    Text(words["common.done"] ?? "").brand(14, 700).foregroundStyle(Ink)
+                }
+                .buttonStyle(.plain)
+                .reachable(corner: Round.field)
+            }
+
+            HStack(spacing: 12) {
+                ForEach(playbackRates, id: \.self) { value in
+                    let active = ratePercent == value
+                    Button {
+                        shell.act(.setRate(ActionSetRate(percent: value)))
+                        showSpeed = false
+                    } label: {
+                        WordButton(
+                            word: playbackRateLabel(value),
+                            icon: active ? "icon_check" : "icon_play",
+                            dark: active
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .reachable(
+                        says: playbackRateLabel(value),
+                        state: active ? (words["say.chosen"] ?? "") : "",
+                        corner: Round.field
+                    )
+                }
+            }
+        }
+    }
+
+    private func tracksPanel(_ words: [String: String]) -> some SwiftUI.View {
+        let activeSidecar = activeSidecarFileId(for: seen.play)
+        let sidecars = sidecarLanguages(for: seen.play)
+        let hasSelectedText = activeSidecar != nil || seen.text.contains(where: \.selected)
+
+        return VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text(words["player.audio"] ?? "").brand(16, 700).foregroundStyle(Ink)
                 Spacer()
@@ -312,16 +391,48 @@ public struct Watch: SwiftUI.View {
                 Button {
                     shell.act(.selectText(ActionSelectText(track: nil)))
                 } label: {
-                    WordButton(word: words["player.subtitles_off"] ?? "", icon: "icon_subtitles", dark: false)
+                    WordButton(word: words["player.subtitles_off"] ?? "", icon: !hasSelectedText ? "icon_check" : "icon_subtitles", dark: !hasSelectedText)
                 }
                 .buttonStyle(.plain)
                 .reachable(corner: Round.field)
 
                 ForEach(seen.text, id: \.id) { track in
+                    let active = activeSidecar == nil && track.selected
                     Button {
                         shell.act(.selectText(ActionSelectText(track: track.id)))
                     } label: {
-                        WordButton(word: track.hasLabel ? track.label : (track.hasLang ? track.lang : track.id), icon: track.selected ? "icon_check" : "icon_subtitles", dark: track.selected)
+                        WordButton(word: track.hasLabel ? track.label : (track.hasLang ? track.lang : track.id), icon: active ? "icon_check" : "icon_subtitles", dark: active)
+                    }
+                    .buttonStyle(.plain)
+                    .reachable(corner: Round.field)
+                }
+
+                ForEach(sidecars, id: \.lang) { language in
+                    if let firstFile = language.files.first {
+                        let active = activeSidecar != nil && language.files.contains { $0.id == activeSidecar }
+                        Button {
+                            shell.act(.selectText(ActionSelectText(track: firstFile.id)))
+                        } label: {
+                            WordButton(
+                                word: language.label.isEmpty ? language.lang : language.label,
+                                icon: active ? "icon_check" : "icon_subtitles",
+                                dark: active
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .reachable(corner: Round.field)
+                    }
+                }
+
+                if activeSidecarHasMultipleFiles(for: seen.play) {
+                    Button {
+                        shell.act(.nextSubtitleFile(ActionNextSubtitleFile()))
+                    } label: {
+                        WordButton(
+                            word: words["player.next_subtitle"] ?? "",
+                            icon: "icon_subtitles",
+                            dark: false
+                        )
                     }
                     .buttonStyle(.plain)
                     .reachable(corner: Round.field)

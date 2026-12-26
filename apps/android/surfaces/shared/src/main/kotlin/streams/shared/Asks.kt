@@ -20,6 +20,19 @@ suspend fun Shell.read(path: String): ByteArray? = suspendCancellableCoroutine {
 suspend fun <T : MessageLite> Shell.read(path: String, parse: (ByteArray) -> T): T? =
     read(path)?.let { body -> readOrNull { parse(body) } }
 
+data class HttpReply(val status: Int, val body: ByteArray)
+
+/** A read preserving HTTP status so callers can react to 403 step-up challenges. */
+suspend fun Shell.askStatus(path: String): HttpReply = suspendCancellableCoroutine { waiting ->
+    ask(path) { status, body -> if (waiting.isActive) waiting.resume(HttpReply(status, body)) }
+}
+
+/** A write preserving HTTP status so callers can react to 403 step-up challenges. */
+suspend fun Shell.sendStatus(method: String, path: String, body: ByteArray = ByteArray(0)): HttpReply =
+    suspendCancellableCoroutine { waiting ->
+        send(method, path, body) { status, answer -> if (waiting.isActive) waiting.resume(HttpReply(status, answer)) }
+    }
+
 /** The body of a change's answer, or nothing when it was refused. `body` is a message's bytes. */
 suspend fun Shell.write(method: String, path: String, body: ByteArray = ByteArray(0)): ByteArray? =
     suspendCancellableCoroutine { waiting ->

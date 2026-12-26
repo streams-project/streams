@@ -43,6 +43,8 @@ extension Action {
     public static func seek(_ arm: Seek) -> Action { .with { $0.seek = arm } }
     public static func selectAudio(_ arm: SelectAudio) -> Action { .with { $0.selectAudio = arm } }
     public static func selectText(_ arm: SelectText) -> Action { .with { $0.selectText = arm } }
+    public static func nextSubtitleFile(_ arm: NextSubtitleFile) -> Action { .with { $0.nextSubtitleFile = arm } }
+    public static func setRate(_ arm: SetRate) -> Action { .with { $0.setRate = arm } }
     public static func stop(_ arm: Stop) -> Action { .with { $0.stop = arm } }
     public static func command(_ arm: CommandAction) -> Action { .with { $0.command = arm } }
 }
@@ -79,6 +81,9 @@ public func ActionSelectAudio(track: String) -> Action.SelectAudio { .with { $0.
 public func ActionSelectText(track: String? = nil) -> Action.SelectText {
     .with { if let track { $0.track = track } }
 }
+
+public func ActionNextSubtitleFile() -> Action.NextSubtitleFile { .init() }
+public func ActionSetRate(percent: UInt32) -> Action.SetRate { .with { $0.percent = percent } }
 
 public func ActionCommand(command: Command) -> Action.CommandAction { .with { $0.command = command } }
 

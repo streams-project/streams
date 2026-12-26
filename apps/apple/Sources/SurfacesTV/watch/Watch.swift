@@ -15,7 +15,7 @@ private let wordsLow: Float = 0
 private let wordsHigh: Float = 0.2
 
 private enum Reach { case top, rate, bar, tracks }
-private enum Control { case back, restart, next }
+private enum Control { case back, restart, speed, nextSubtitle, next }
 
 private let shade = LinearGradient(
     stops: [
@@ -62,6 +62,8 @@ private func controlWord(_ control: Control, _ seen: Seen) -> String {
     switch control {
     case .back: return seen.say("player.back")
     case .restart: return seen.say("player.restart")
+    case .speed: return seen.say("player.speed")
+    case .nextSubtitle: return seen.say("player.next_subtitle")
     case .next: return seen.say("player.next")
     }
 }
@@ -69,6 +71,7 @@ private func controlWord(_ control: Control, _ seen: Seen) -> String {
 private struct TopIcons: View {
     let controls: [Control]
     let focus: Int
+    let ratePercent: UInt32
     let seen: Seen
 
     var body: some View {
@@ -76,19 +79,35 @@ private struct TopIcons: View {
             ForEach(Array(controls.enumerated()), id: \.offset) { index, control in
                 let on = index == focus
                 let x = CGFloat(120 + index * 124)
+                let label = controlWord(control, seen)
                 Circle()
                     .fill(on ? Color.white : .clear)
                     .frame(width: 72.ref, height: 72.ref)
-                    .overlay(Icon(control == .back ? "icon_back" : control == .restart ? "icon_restart" : "icon_next", 46, tint: on ? Back : .white))
+                    .overlay {
+                        if control == .speed {
+                            Text(playbackRateLabel(ratePercent))
+                                .brand(22, 700)
+                                .foregroundStyle(on ? Back : .white)
+                        } else {
+                            let iconName: String = switch control {
+                            case .back: "icon_back"
+                            case .restart: "icon_restart"
+                            case .nextSubtitle: "icon_subtitles"
+                            case .next: "icon_next"
+                            case .speed: "icon_play"
+                            }
+                            Icon(iconName, 46, tint: on ? Back : .white)
+                        }
+                    }
                     .offset(x: x.ref, y: 112.ref)
                     // The word under the icon is drawn only for the one in focus, so two of the
                     // three are pictures with nothing beside them at any moment: each is given its
                     // own word instead of gathering one that may not be there.
-                    .says(controlWord(control, seen), on: on)
+                    .says(label, on: on)
                 if on {
                     // The word for the control above, drawn once it is in focus. The control says
                     // it already, so a reader that stopped here would say it twice.
-                    Text(seen.say(control == .back ? "player.back" : control == .restart ? "player.restart" : "player.next"))
+                    Text(label)
                         .brand(28).foregroundStyle(.white).multilineTextAlignment(.center)
                         .frame(width: 252.ref)
                         .offset(x: (x - 90).ref, y: 202.ref)
@@ -192,7 +211,6 @@ public struct Watch: View {
     @State private var track = 0
     @State private var aim: Int64?
     @State private var panel = TrackPanelState()
-    @State private var side = SideWords()
     @State private var kept: ProfileSettings?
 
     public init(shell: Shell, seen: Seen) {
@@ -205,12 +223,16 @@ public struct Watch: View {
         let paused = play?.state == .paused
         let failed = play?.state == .failed
         let asking = play?.stillAsking == true
-        let choices = choicesOf(seen, side.tracks)
+        let sideTracks = coreSidecarTracks(for: play)
+        let choices = choicesOf(seen, sideTracks)
         let part = seen.windowNow([.intro, .recap])
         let next = play.flatMap { $0.hasNextEpisode ? $0.nextEpisode : nil }
         let closing = next != nil ? seen.windowNow([.credits]) : nil
         let age = seen.windowNow([.ageCard])?.text
-        let controls: [Control] = next != nil ? [.back, .restart, .next] : [.back, .restart]
+        let ratePercent = currentRatePercent(for: play)
+        var controls: [Control] = [.back, .restart, .speed]
+        if activeSidecarHasMultipleFiles(for: play) { controls.append(.nextSubtitle) }
+        if next != nil { controls.append(.next) }
 
         func toggle() { shell.act(paused ? .unpause(ActionUnpause()) : .pause(ActionPause())) }
 
@@ -231,15 +253,7 @@ public struct Watch: View {
         }
 
         func chooseLine(_ line: Track?) {
-            guard let line, line.isFile else {
-                side.off()
-                shell.act(.selectText(ActionSelectText(track: line?.id)))
-                return
-            }
-            shell.act(.selectText(ActionSelectText(track: nil)))
-            guard let language = line.hasLang ? line.lang : nil else { return }
-            shell.act(.command(ActionCommand(command: .setting(CommandSetting(key: .subtitleLanguage, value: language)))))
-            Task { await side.pick(shell, language, seen.lengthMs) }
+            shell.act(.selectText(ActionSelectText(track: line?.id)))
         }
 
         func choose(_ choice: Choice) {
@@ -253,7 +267,7 @@ public struct Watch: View {
 
         func press(_ word: Word) -> Bool {
             if panel.open {
-                panel.press(word, shell, seen, side.tracks, chooseLine)
+                panel.press(word, shell, seen, sideTracks, chooseLine)
                 return true
             }
             // Back leaves the film. On Apple TV an unused Back leaves the app, so the page acts itself.
@@ -319,10 +333,18 @@ public struct Watch: View {
                 case .right: if top < controls.count - 1 { top += 1 }
                 case .down: zone = paused ? .rate : .bar
                 case .ok:
-                    switch controls[top] {
-                    case .back: leave()
-                    case .restart: shell.act(.seek(ActionSeek(toMs: 0)))
-                    case .next: goNext()
+                    if let selected = controls[safe: top] {
+                        switch selected {
+                        case .back: leave()
+                        case .restart: shell.act(.seek(ActionSeek(toMs: 0)))
+                        case .speed:
+                            let idx = playbackRates.firstIndex(of: ratePercent) ?? playbackRates.firstIndex(of: 100) ?? 2
+                            let nextRate = playbackRates[(idx + 1) % playbackRates.count]
+                            shell.act(.setRate(ActionSetRate(percent: nextRate)))
+                        case .nextSubtitle:
+                            shell.act(.nextSubtitleFile(ActionNextSubtitleFile()))
+                        case .next: goNext()
+                        }
                     }
                 default: break
                 }
@@ -373,7 +395,7 @@ public struct Watch: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if shown {
                 shade
-                TopIcons(controls: controls, focus: zone == .top ? top : -1, seen: seen)
+                TopIcons(controls: controls, focus: zone == .top ? top : -1, ratePercent: ratePercent, seen: seen)
                 // What is playing: the title's name, and which episode under it. Read as one thing,
                 // because the two lines are one answer to one question and the second is a
                 // shorthand - "S2: E4" - that means nothing read on its own.
@@ -402,8 +424,8 @@ public struct Watch: View {
                     : closing != nil ? seen.say("player.next") : nil
                 if let moment { MomentPill(word: moment, on: !shown, raised: shown) }
             }
-            SideLine(words: side, shell: shell, raised: shown)
-            if panel.open { TrackPanel(state: panel, seen: seen, files: side.tracks) }
+            SideLine(shell: shell, fileId: activeSidecarFileId(for: play), positionMs: seen.positionMs, raised: shown)
+            if panel.open { TrackPanel(state: panel, seen: seen, files: sideTracks) }
             if asking { StillAsking(seen: seen, focus: stay) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -432,17 +454,6 @@ public struct Watch: View {
         .onChange(of: kept) { _, now in
             let look = now?.subtitleStyle ?? [:]
             shell.player.wordsLook(size: Int(look["size"] ?? "") ?? 1, color: look["color"] ?? "#ffffff", background: look["background"] ?? "none")
-        }
-        // A language the stream lacks may be a file on the server.
-        .task(id: "\(play?.title.rawValue ?? "") \(play.flatMap { $0.hasEpisode ? $0.episode : nil }?.episode ?? 0) \(seen.lengthMs > 0) \(kept != nil)") {
-            guard let key = play?.title else { return }
-            let episode = play.flatMap { $0.hasEpisode ? $0.episode : nil }.map { "\($0.season):\($0.episode)" }
-            if side.tracks.isEmpty { await side.load(shell, key.rawValue, episode) }
-            guard let wanted = kept?.subtitleLanguage else { return }
-            let inStream = seen.text.contains { $0.lang == wanted }
-            if !inStream && side.chosen == nil && side.has(wanted) && seen.lengthMs > 0 {
-                await side.pick(shell, wanted, seen.lengthMs)
-            }
         }
         // When the next episode is starting, the state moves on and this never reaches the back.
         .task(id: "\(play?.state.word ?? "") \(asking)") {

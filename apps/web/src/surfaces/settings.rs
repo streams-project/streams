@@ -1,6 +1,7 @@
 //! Account, playback, language, viewing history, and device settings.
 
-use contract::account::{DeviceList, DeviceSession, ProfileSettings, ProfileUpdate};
+use contract::account::{Confirm, DeviceList, DeviceSession, ProfileSettings, ProfileUpdate};
+use contract::address as route_address;
 use contract::command::{Command, SettingKey};
 use contract::core_msg::{Action, HttpMethod, SessionState};
 use contract::hello::{Language, LanguageList};
@@ -45,9 +46,14 @@ pub fn Settings() -> impl IntoView {
     let confirm_history = RwSignal::new(false);
     let history_cleared = RwSignal::new(false);
     let confirm_sign_out_all = RwSignal::new(false);
+    let confirm_delete_account = RwSignal::new(false);
     let confirm_remove_others = RwSignal::new(false);
     let confirm_device = RwSignal::new(None::<String>);
     let busy_lang = RwSignal::new(false);
+    let step_up_open = RwSignal::new(false);
+    let step_up_password = RwSignal::new(String::new());
+    let step_up_error = RwSignal::new(false);
+    let step_up_retry = RwSignal::new(None::<String>);
 
     let signed_in = move || {
         shared.session.with(|s| {
@@ -78,8 +84,94 @@ pub fn Settings() -> impl IntoView {
                 {
                     devices_error.set(false);
                     devices.set(list.devices);
+                } else if status == 403 {
+                    step_up_error.set(false);
+                    step_up_retry.set(Some(String::from("devices")));
+                    step_up_open.set(true);
                 } else {
                     devices_error.set(true);
+                }
+            },
+        );
+    };
+
+    let delete_account_now = move || {
+        host::ask(HttpMethod::Delete, "/v1/account", None, move |status, _| {
+            if (200..300).contains(&status) {
+                host::act(Action::SignOut { everywhere: true });
+            } else if status == 403 {
+                step_up_error.set(false);
+                step_up_retry.set(Some(String::from("delete_account")));
+                step_up_open.set(true);
+            }
+        });
+    };
+
+    let remove_device_now = move |id_del: String| {
+        let encoded: String = js_sys::encode_uri_component(&id_del).into();
+        let path = format!("/v1/devices?id={encoded}");
+        let retry_tag = format!("remove_device:{id_del}");
+        host::ask(HttpMethod::Delete, &path, None, move |status, _| {
+            if (200..300).contains(&status) {
+                fetch_devices();
+            } else if status == 403 {
+                step_up_error.set(false);
+                step_up_retry.set(Some(retry_tag));
+                step_up_open.set(true);
+            }
+        });
+    };
+
+    let remove_others_now = move || {
+        host::ask(
+            HttpMethod::Delete,
+            "/v1/devices?others=true",
+            None,
+            move |status, _| {
+                if (200..300).contains(&status) {
+                    fetch_devices();
+                } else if status == 403 {
+                    step_up_error.set(false);
+                    step_up_retry.set(Some(String::from("remove_others")));
+                    step_up_open.set(true);
+                }
+            },
+        );
+    };
+
+    let submit_step_up = move |event: leptos::ev::SubmitEvent| {
+        event.prevent_default();
+        let pw = step_up_password.get_untracked();
+        if pw.is_empty() {
+            step_up_error.set(true);
+            return;
+        }
+        let body = host::write(&Confirm {
+            password: Some(pw),
+            code: None,
+        });
+        host::ask(
+            HttpMethod::Post,
+            "/v1/auth/confirm",
+            body,
+            move |status, _| {
+                if (200..300).contains(&status) {
+                    step_up_password.set(String::new());
+                    step_up_error.set(false);
+                    step_up_open.set(false);
+                    match step_up_retry.get_untracked().as_deref() {
+                        Some("devices") => fetch_devices(),
+                        Some("delete_account") => delete_account_now(),
+                        Some("remove_others") => remove_others_now(),
+                        Some(tag) if tag.starts_with("remove_device:") => {
+                            if let Some(id) = tag.strip_prefix("remove_device:") {
+                                remove_device_now(id.to_owned());
+                            }
+                        }
+                        _ => {}
+                    }
+                } else {
+                    step_up_error.set(true);
                 }
             },
         );
@@ -181,6 +273,44 @@ pub fn Settings() -> impl IntoView {
                 <h1>{move || label_text(shared, "settings.title")}</h1>
             </header>
             <main class="settings-body">
+                {move || step_up_open.get().then(|| view! {
+                    <section class="settings-card" role="dialog" aria-labelledby="settings-stepup-head">
+                        <h2 id="settings-stepup-head">{move || label_text(shared, "settings.confirm_identity")}</h2>
+                        <form on:submit=submit_step_up>
+                            <p class="field">
+                                <label class="field-name" for="settings-stepup-password">
+                                    {move || label_text(shared, "signin.password")}
+                                </label>
+                                <input
+                                    id="settings-stepup-password"
+                                    type="password"
+                                    autocomplete="current-password"
+                                    required
+                                    bind:value=step_up_password
+                                />
+                            </p>
+                            {move || step_up_error.get().then(|| view! {
+                                <p class="settings-note" role="alert">{label_text(shared, "problem-failed")}</p>
+                            })}
+                            <div class="row-of-buttons">
+                                <button class="solid" type="submit">
+                                    {move || label_text(shared, "common.done")}
+                                </button>
+                                <button
+                                    class="glass"
+                                    type="button"
+                                    on:click=move |_| {
+                                        step_up_open.set(false);
+                                        step_up_password.set(String::new());
+                                        step_up_error.set(false);
+                                    }
+                                >
+                                    {move || label_text(shared, "common.cancel")}
+                                </button>
+                            </div>
+                        </form>
+                    </section>
+                })}
                 {move || signed_in().then(|| view! {
                     <section class="settings-card" aria-labelledby="settings-account-head">
                         <h2 id="settings-account-head">{move || label_text(shared, "settings.account")}</h2>
@@ -207,6 +337,35 @@ pub fn Settings() -> impl IntoView {
                                     on:click=move |_| confirm_sign_out_all.set(true)
                                 >
                                     {move || label_text(shared, "settings.sign_out_everywhere")}
+                                </button>
+                            }.into_any()
+                        }}
+                        <button
+                            class="glass settings-action"
+                            type="button"
+                            on:click=move |_| host::go(route_address::ACTIVATE)
+                        >
+                            {move || label_text(shared, "settings.pair_tv")}
+                        </button>
+                        {move || if confirm_delete_account.get() {
+                            view! {
+                                <ConfirmRow
+                                    prompt_key="settings.delete_account.ask"
+                                    on_confirm=Callback::new(move |()| {
+                                        confirm_delete_account.set(false);
+                                        delete_account_now();
+                                    })
+                                    on_cancel=Callback::new(move |()| confirm_delete_account.set(false))
+                                />
+                            }.into_any()
+                        } else {
+                            view! {
+                                <button
+                                    class="plain settings-action"
+                                    type="button"
+                                    on:click=move |_| confirm_delete_account.set(true)
+                                >
+                                    {move || label_text(shared, "settings.delete_account")}
                                 </button>
                             }.into_any()
                         }}
@@ -336,13 +495,7 @@ pub fn Settings() -> impl IntoView {
                                                     prompt_key="settings.device_remove.ask"
                                                     on_confirm=Callback::new(move |()| {
                                                         confirm_device.set(None);
-                                                        let encoded: String = js_sys::encode_uri_component(&id_del).into();
-                                                        let path = format!("/v1/devices?id={encoded}");
-                                                        host::ask(HttpMethod::Delete, &path, None, move |status, _| {
-                                                            if (200..300).contains(&status) {
-                                                                fetch_devices();
-                                                            }
-                                                        });
+                                                        remove_device_now(id_del.clone());
                                                     })
                                                     on_cancel=Callback::new(move |()| confirm_device.set(None))
                                                 />
@@ -370,11 +523,7 @@ pub fn Settings() -> impl IntoView {
                                         prompt_key="settings.devices_sign_out_others.ask"
                                         on_confirm=Callback::new(move |()| {
                                             confirm_remove_others.set(false);
-                                            host::ask(HttpMethod::Delete, "/v1/devices?others=true", None, move |status, _| {
-                                                if (200..300).contains(&status) {
-                                                    fetch_devices();
-                                                }
-                                            });
+                                            remove_others_now();
                                         })
                                         on_cancel=Callback::new(move |()| confirm_remove_others.set(false))
                                     />
@@ -417,6 +566,9 @@ mod tests {
             "settings.clear_history",
             "settings.clear_history.ask",
             "settings.cleared",
+            "settings.confirm_identity",
+            "settings.delete_account",
+            "settings.delete_account.ask",
             "settings.device_current",
             "settings.device_remove",
             "settings.device_remove.ask",
@@ -427,10 +579,12 @@ mod tests {
             "settings.languages",
             "settings.off",
             "settings.on",
+            "settings.pair_tv",
             "settings.playback",
             "settings.sign_out_everywhere",
             "settings.sign_out_everywhere.ask",
             "settings.title",
+            "signin.password",
         ] {
             assert!(book.contains_key(key), "strings/en.json has no {key}");
         }

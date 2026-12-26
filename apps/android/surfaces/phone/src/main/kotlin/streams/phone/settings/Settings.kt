@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -21,8 +22,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,12 +43,16 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import contract.Address
 import contract.v1.Account
+import contract.v1.Confirm
 import contract.v1.DeviceList
 import contract.v1.DeviceSession
 import contract.v1.Language
@@ -61,6 +69,7 @@ import streams.ports.CommandClearHistory
 import streams.ports.CommandSetting
 import streams.ports.Seen
 import streams.ports.Shell
+import streams.ports.readOrNull
 import streams.shared.Accent
 import streams.shared.Back
 import streams.shared.Corner
@@ -69,13 +78,28 @@ import streams.shared.Muted
 import streams.shared.Plate
 import streams.shared.R
 import streams.shared.Raised
+import streams.shared.askStatus
 import streams.shared.read
 import streams.shared.says
 import streams.shared.saysItsWords
-import streams.shared.write
+import streams.shared.sendStatus
 
-private enum class ConfirmKind { CLEAR_HISTORY, SIGN_OUT, SIGN_OUT_EVERYWHERE, SIGN_OUT_OTHERS, REMOVE_DEVICE }
+private enum class ConfirmKind {
+    CLEAR_HISTORY,
+    SIGN_OUT,
+    SIGN_OUT_EVERYWHERE,
+    SIGN_OUT_OTHERS,
+    REMOVE_DEVICE,
+    DELETE_ACCOUNT,
+}
 private enum class LanguageTarget { AUDIO, SUBTITLE }
+
+private sealed interface PendingStepUp {
+    data object LoadDevices : PendingStepUp
+    data object RemoveOtherDevices : PendingStepUp
+    data class RemoveDevice(val id: String) : PendingStepUp
+    data object DeleteAccount : PendingStepUp
+}
 
 /**
  * Separate App Settings & Account screen (`Address.SETTINGS`): playback preferences, audio and
@@ -114,6 +138,77 @@ fun SettingsScreen(
     var confirm by remember { mutableStateOf<ConfirmKind?>(null) }
     var removeDevice by remember { mutableStateOf<DeviceSession?>(null) }
     var langPicker by remember { mutableStateOf<LanguageTarget?>(null) }
+    var stepUpPending by remember { mutableStateOf<PendingStepUp?>(null) }
+    var stepUpPassword by remember { mutableStateOf("") }
+    var stepUpBusy by remember { mutableStateOf(false) }
+    var stepUpError by remember { mutableStateOf<String?>(null) }
+
+    fun requestStepUp(pending: PendingStepUp) {
+        stepUpPending = pending
+        stepUpPassword = ""
+        stepUpError = null
+    }
+
+    suspend fun loadDevices() {
+        val reply = shell.askStatus("/v1/devices")
+        when {
+            reply.status in 200..299 -> {
+                readOrNull { DeviceList.parseFrom(reply.body) }?.let { list ->
+                    devices = list.devicesList
+                }
+            }
+            reply.status == 403 -> requestStepUp(PendingStepUp.LoadDevices)
+        }
+    }
+
+    suspend fun removeDeviceById(id: String) {
+        val reply = shell.sendStatus("DELETE", "/v1/devices?id=$id")
+        when {
+            reply.status in 200..299 -> loadDevices()
+            reply.status == 403 -> requestStepUp(PendingStepUp.RemoveDevice(id))
+        }
+    }
+
+    suspend fun removeOtherDevices() {
+        val reply = shell.sendStatus("DELETE", "/v1/devices")
+        when {
+            reply.status in 200..299 -> loadDevices()
+            reply.status == 403 -> requestStepUp(PendingStepUp.RemoveOtherDevices)
+        }
+    }
+
+    suspend fun deleteAccount() {
+        val reply = shell.sendStatus("DELETE", "/v1/account")
+        when {
+            reply.status in 200..299 -> shell.act(ActionSignOut(everywhere = true))
+            reply.status == 403 -> requestStepUp(PendingStepUp.DeleteAccount)
+        }
+    }
+
+    fun submitStepUp() {
+        val pending = stepUpPending ?: return
+        if (stepUpPassword.isBlank() || stepUpBusy) return
+        stepUpBusy = true
+        stepUpError = null
+        scope.launch {
+            val body = Confirm.newBuilder().setPassword(stepUpPassword).build().toByteArray()
+            val reply = shell.sendStatus("POST", "/v1/auth/confirm", body)
+            stepUpBusy = false
+            stepUpPassword = ""
+            if (reply.status in 200..299) {
+                stepUpPending = null
+                stepUpError = null
+                when (pending) {
+                    PendingStepUp.LoadDevices -> loadDevices()
+                    PendingStepUp.RemoveOtherDevices -> removeOtherDevices()
+                    is PendingStepUp.RemoveDevice -> removeDeviceById(pending.id)
+                    PendingStepUp.DeleteAccount -> deleteAccount()
+                }
+            } else {
+                stepUpError = word("error.sign_in")
+            }
+        }
+    }
 
     LaunchedEffect(seen.active, signedIn) {
         historyCleared = false
@@ -132,8 +227,8 @@ fun SettingsScreen(
                 subBg = style["background"] ?: "none"
             }
         }
-        shell.read("/v1/devices", DeviceList::parseFrom)?.let { list ->
-            devices = list.devicesList
+        if (canEditSettings) {
+            loadDevices()
         }
         shell.read("/v1/account", Account::parseFrom)?.let { loaded ->
             account = loaded
@@ -148,14 +243,6 @@ fun SettingsScreen(
         sendSetting(SettingKey.SETTING_KEY_SUBTITLE_STYLE, """{"size":"$size","color":"$color","background":"$bg"}""")
     }
 
-    fun refreshDevices() {
-        scope.launch {
-            shell.read("/v1/devices", DeviceList::parseFrom)?.let { list ->
-                devices = list.devicesList
-            }
-        }
-    }
-
     fun languageLabel(code: String?, isSubtitle: Boolean): String {
         if (code.isNullOrBlank()) {
             return if (isSubtitle) word("player.subtitles_off") else word("language.name").ifBlank { seen.language.ifBlank { "en" } }
@@ -165,6 +252,11 @@ fun SettingsScreen(
 
     BackHandler {
         when {
+            stepUpPending != null -> {
+                stepUpPending = null
+                stepUpPassword = ""
+                stepUpError = null
+            }
             confirm != null -> {
                 confirm = null
                 removeDevice = null
@@ -386,6 +478,13 @@ fun SettingsScreen(
                     SettingsInfoRow(word("help.server"), seen.server)
                 }
                 Spacer(Modifier.height(4.dp))
+                if (canEditSettings) {
+                    SettingsActionRow(
+                        label = word("settings.pair_tv"),
+                        value = "",
+                        onClick = { shell.go(Address.ACTIVATE) },
+                    )
+                }
                 SettingsActionRow(
                     label = word("menu.help"),
                     value = "",
@@ -404,6 +503,12 @@ fun SettingsScreen(
                             value = "",
                             warn = true,
                             onClick = { confirm = ConfirmKind.SIGN_OUT_EVERYWHERE },
+                        )
+                        SettingsActionRow(
+                            label = word("settings.delete_account"),
+                            value = "",
+                            warn = true,
+                            onClick = { confirm = ConfirmKind.DELETE_ACCOUNT },
                         )
                     }
                 } else {
@@ -463,6 +568,82 @@ fun SettingsScreen(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+
+            if (stepUpPending != null) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .imePadding()
+                        .padding(horizontal = edge, vertical = 8.dp)
+                        .clip(cardShape)
+                        .background(Plate)
+                        .border(1.dp, Accent.copy(alpha = 0.6f), cardShape)
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        word("settings.confirm_identity"),
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    OutlinedTextField(
+                        value = stepUpPassword,
+                        onValueChange = {
+                            stepUpPassword = it
+                            stepUpError = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text(word("signin.password")) },
+                        singleLine = true,
+                        enabled = !stepUpBusy,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
+                            imeAction = ImeAction.Done,
+                        ),
+                        keyboardActions = KeyboardActions(onDone = { submitStepUp() }),
+                    )
+                    stepUpError?.takeIf { it.isNotBlank() }?.let { message ->
+                        Text(message, color = Join, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(Corner.BUTTON.dp))
+                                .background(Raised)
+                                .clickable(enabled = !stepUpBusy) {
+                                    stepUpPending = null
+                                    stepUpPassword = ""
+                                    stepUpError = null
+                                }
+                                .saysItsWords()
+                                .padding(vertical = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(word("common.cancel"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(Corner.BUTTON.dp))
+                                .background(Accent)
+                                .clickable(enabled = !stepUpBusy && stepUpPassword.isNotBlank()) {
+                                    submitStepUp()
+                                }
+                                .saysItsWords()
+                                .padding(vertical = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(word("common.done"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
             }
 
             Column(
@@ -573,6 +754,7 @@ fun SettingsScreen(
                 ConfirmKind.SIGN_OUT_EVERYWHERE -> word("settings.sign_out_everywhere.ask")
                 ConfirmKind.SIGN_OUT_OTHERS -> word("settings.devices_sign_out_others.ask")
                 ConfirmKind.REMOVE_DEVICE -> word("settings.device_remove.ask")
+                ConfirmKind.DELETE_ACCOUNT -> word("settings.delete_account.ask")
             }
             val confirmLabel = when (activeConfirm) {
                 ConfirmKind.CLEAR_HISTORY -> word("settings.clear_history")
@@ -580,6 +762,7 @@ fun SettingsScreen(
                 ConfirmKind.SIGN_OUT_EVERYWHERE -> word("settings.sign_out_everywhere")
                 ConfirmKind.SIGN_OUT_OTHERS -> word("settings.devices_sign_out_others")
                 ConfirmKind.REMOVE_DEVICE -> word("settings.device_remove")
+                ConfirmKind.DELETE_ACCOUNT -> word("settings.delete_account")
             }
             Box(
                 Modifier
@@ -632,14 +815,15 @@ fun SettingsScreen(
                                         ConfirmKind.SIGN_OUT -> shell.act(ActionSignOut(everywhere = false))
                                         ConfirmKind.SIGN_OUT_EVERYWHERE -> shell.act(ActionSignOut(everywhere = true))
                                         ConfirmKind.SIGN_OUT_OTHERS -> scope.launch {
-                                            shell.write("DELETE", "/v1/devices")
-                                            refreshDevices()
+                                            removeOtherDevices()
                                         }
                                         ConfirmKind.REMOVE_DEVICE -> removeDevice?.let { target ->
                                             scope.launch {
-                                                shell.write("DELETE", "/v1/devices?id=${target.id}")
-                                                refreshDevices()
+                                                removeDeviceById(target.id)
                                             }
+                                        }
+                                        ConfirmKind.DELETE_ACCOUNT -> scope.launch {
+                                            deleteAccount()
                                         }
                                     }
                                     confirm = null

@@ -6,7 +6,7 @@
 //! beside it and the control takes the nearest key the server really has. Nothing here invents
 //! English, and nothing here is silent.
 
-use contract::account::{DeviceDecision, Profile, SignUp};
+use contract::account::{DeviceDecision, Profile, RecoveryFinish, RecoveryStart, SignUp};
 use contract::address;
 use contract::core_msg::{Action, HttpMethod};
 use contract::error::ErrorBody;
@@ -131,11 +131,54 @@ pub fn SignIn() -> impl IntoView {
     let email = RwSignal::new(String::new());
     let password = RwSignal::new(String::new());
     let code = RwSignal::new(String::new());
+    let new_password = RwSignal::new(String::new());
     let sent = RwSignal::new(false);
+    let recovering = RwSignal::new(false);
+    let recovery_sent = RwSignal::new(false);
+    let recovery_error = RwSignal::new(false);
     let joining = RwSignal::new(false);
     let submit = move |event: leptos::ev::SubmitEvent| {
         event.prevent_default();
-        if sent.get() {
+        if recovering.get() {
+            recovery_error.set(false);
+            if recovery_sent.get() {
+                let body = host::write(&RecoveryFinish {
+                    email: email.get(),
+                    code: code.get(),
+                    new_password: new_password.get(),
+                });
+                host::ask(
+                    HttpMethod::Post,
+                    "/v1/auth/recovery/finish",
+                    body,
+                    move |status, _| {
+                        if (200..300).contains(&status) {
+                            password.set(new_password.get_untracked());
+                            new_password.set(String::new());
+                            code.set(String::new());
+                            recovery_sent.set(false);
+                            recovering.set(false);
+                        } else {
+                            recovery_error.set(true);
+                        }
+                    },
+                );
+            } else {
+                let body = host::write(&RecoveryStart { email: email.get() });
+                host::ask(
+                    HttpMethod::Post,
+                    "/v1/auth/recovery/start",
+                    body,
+                    move |status, _| {
+                        if (200..300).contains(&status) {
+                            recovery_sent.set(true);
+                        } else {
+                            recovery_error.set(true);
+                        }
+                    },
+                );
+            }
+        } else if sent.get() {
             host::act(Action::SignInCode {
                 email: email.get(),
                 code: code.get(),
@@ -148,6 +191,7 @@ pub fn SignIn() -> impl IntoView {
         }
     };
     let send_code = move |_| {
+        recovering.set(false);
         sent.set(true);
         host::act(Action::SendCode { email: email.get() });
     };
@@ -159,11 +203,22 @@ pub fn SignIn() -> impl IntoView {
                     view! { <Join/> }.into_any()
                 } else {
                     view! {
-                        <h1>{label_text(shared, "door.sign_in")}</h1>
+                        <h1>{move || label_text(shared, if recovering.get() { "signin.reset_password" } else { "door.sign_in" })}</h1>
                         <form on:submit=submit>
                             <Field id="signin-email" label="signin.email" kind="email"
                                 fills="username" value=email/>
-                            {move || if sent.get() {
+                            {move || if recovering.get() {
+                                if recovery_sent.get() {
+                                    view! {
+                                        <Field id="recovery-code" label=CODE_FIELD numeric=true
+                                            fills="one-time-code" value=code/>
+                                        <Field id="recovery-password" label="signin.new_password"
+                                            kind="password" fills="new-password" least=8 value=new_password/>
+                                    }.into_any()
+                                } else {
+                                    ().into_any()
+                                }
+                            } else if sent.get() {
                                 view! {
                                     <Field id="signin-code" label=CODE_FIELD numeric=true
                                         fills="one-time-code" value=code/>
@@ -174,18 +229,43 @@ pub fn SignIn() -> impl IntoView {
                                         kind="password" fills="current-password" value=password/>
                                 }.into_any()
                             }}
+                            {move || recovery_error.get().then(|| view! {
+                                <p class="problem" role="alert">{label_text(shared, "problem-failed")}</p>
+                            })}
                             <button class="solid" type="submit">
-                                {label_text(shared, "door.sign_in")}
+                                {move || label_text(shared, if recovering.get() { "signin.reset_password" } else { "door.sign_in" })}
                             </button>
                         </form>
                         <div class="door-links">
-                            {move || maybe_text(shared, CODE_SEND).map(|words| view! {
-                                <button class="plain" on:click=send_code>{words}</button>
-                            })}
-                            <button class="plain" on:click=move |_| joining.set(true)>
+                            {move || (!recovering.get()).then(|| maybe_text(shared, CODE_SEND).map(|words| view! {
+                                <button class="plain" type="button" on:click=send_code>{words}</button>
+                            }))}
+                            {move || if recovering.get() {
+                                view! {
+                                    <button class="plain" type="button" on:click=move |_| {
+                                        recovering.set(false);
+                                        recovery_sent.set(false);
+                                        recovery_error.set(false);
+                                    }>
+                                        {label_text(shared, "door.sign_in")}
+                                    </button>
+                                }.into_any()
+                            } else {
+                                view! {
+                                    <button class="plain" type="button" on:click=move |_| {
+                                        sent.set(false);
+                                        recovering.set(true);
+                                        recovery_sent.set(false);
+                                        recovery_error.set(false);
+                                    }>
+                                        {label_text(shared, "signin.forgot")}
+                                    </button>
+                                }.into_any()
+                            }}
+                            <button class="plain" type="button" on:click=move |_| joining.set(true)>
                                 {label_text(shared, "door.join")}
                             </button>
-                            <button class="plain" on:click=move |_| host::go(address::HELP)>
+                            <button class="plain" type="button" on:click=move |_| host::go(address::HELP)>
                                 {move || label_text(shared, "door.help")}
                             </button>
                         </div>
@@ -666,7 +746,7 @@ pub fn Profiles() -> impl IntoView {
 
 #[cfg(test)]
 mod tests {
-    use super::{CODE_FIELD, CODE_SEND, name_parts, plain_code, refused_label};
+    use super::{name_parts, plain_code, refused_label};
     use crate::surfaces::tests_support::english;
 
     #[test]
@@ -776,18 +856,16 @@ mod tests {
             "say.pin",
             "say.profile_locked",
             "settings.account_name",
+            "signin.code",
+            "signin.code.send",
             "signin.email",
+            "signin.forgot",
+            "signin.new_password",
             "signin.password",
+            "signin.reset_password",
             "signin.step2",
         ] {
             assert!(book.contains_key(label), "strings/en.json has no {label}");
-        }
-        for missing in [CODE_FIELD, CODE_SEND] {
-            assert!(
-                !book.contains_key(missing),
-                "{missing} is in strings/en.json now: move it to the list above and the \
-                 email-code way in starts working"
-            );
         }
     }
 

@@ -341,12 +341,25 @@ public protocol Shell: AnyObject {
 }
 
 extension Shell {
-    public func read(_ path: String) async -> Data? {
+    public func askStatus(_ path: String) async -> (Int, Data) {
         await withCheckedContinuation { continuation in
             ask(path) { status, body in
-                continuation.resume(returning: (200...299).contains(status) ? body : nil)
+                continuation.resume(returning: (status, body))
             }
         }
+    }
+
+    public func sendStatus(_ method: String, _ path: String, _ body: Data = Data()) async -> (Int, Data) {
+        await withCheckedContinuation { continuation in
+            send(method, path, body) { status, answer in
+                continuation.resume(returning: (status, answer))
+            }
+        }
+    }
+
+    public func read(_ path: String) async -> Data? {
+        let (status, body) = await askStatus(path)
+        return (200...299).contains(status) ? body : nil
     }
 
     /// A read, as the message it holds, or nil when the read or the message failed.
@@ -356,10 +369,7 @@ extension Shell {
     }
 
     public func write(_ method: String, _ path: String, _ body: Data = Data()) async -> Data? {
-        await withCheckedContinuation { continuation in
-            send(method, path, body) { status, answer in
-                continuation.resume(returning: (200...299).contains(status) ? answer : nil)
-            }
-        }
+        let (status, answer) = await sendStatus(method, path, body)
+        return (200...299).contains(status) ? answer : nil
     }
 }

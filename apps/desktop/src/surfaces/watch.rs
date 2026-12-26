@@ -272,6 +272,42 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         &surface.text("player.forward_10"),
         Ask::Act(Action::Seek { to_ms: fwd_target }),
     );
+    // Top-right playback speed control (cycles 1× → 1.25× → 1.5× → 2× → 0.75× → 0.5× → 1×).
+    let current_rate = surface
+        .play
+        .as_ref()
+        .and_then(|play| play.rate_percent)
+        .unwrap_or(100);
+    let next_rate = match current_rate {
+        100 => 125,
+        125 => 150,
+        150 => 200,
+        200 => 75,
+        75 => 50,
+        _ => 100,
+    };
+    let rate_label = match current_rate {
+        50 => "0.5×",
+        75 => "0.75×",
+        100 => "1×",
+        125 => "1.25×",
+        150 => "1.5×",
+        200 => "2×",
+        _ => "1×",
+    };
+    door::button(
+        scene,
+        Rect::new(
+            (wide - margin - small_wide).max(margin),
+            margin,
+            small_wide,
+            pill,
+        ),
+        Ink::Surface,
+        Ink::Text,
+        rate_label,
+        Ask::Act(Action::SetRate { percent: next_rate }),
+    );
     bx += small_wide + sizes::GUTTER;
     if surface.position_ms > 5_000 {
         door::button(
@@ -284,9 +320,55 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         );
     }
 
-    // Track selection pills when the driver reported audio or subtitle tracks.
+    // Track selection pills when the driver or Core sidecar subtitles reported tracks.
     let mut tx = (wide - margin - small_wide).max(margin);
     let track_y = (bottom_y - pill - sizes::GUTTER).max(margin + pill + sizes::GUTTER);
+    let active_sidecar = surface
+        .play
+        .as_ref()
+        .and_then(|play| play.active_subtitle_file.as_deref());
+    if let Some(subtitles) = surface
+        .play
+        .as_ref()
+        .and_then(|play| play.subtitles.as_ref())
+    {
+        if let Some(active) = active_sidecar
+            && subtitles
+                .languages
+                .iter()
+                .any(|lang| lang.files.len() > 1 && lang.files.iter().any(|f| f.id == active))
+        {
+            door::button(
+                scene,
+                Rect::new(tx, track_y, small_wide, pill),
+                Ink::Raised,
+                Ink::Text,
+                &surface.text("player.next_subtitle"),
+                Ask::Act(Action::NextSubtitleFile),
+            );
+            tx = (tx - small_wide - sizes::GUTTER).max(margin);
+        }
+        for lang in subtitles.languages.iter().take(2) {
+            if let Some(first) = lang.files.first() {
+                let label = if lang.label.is_empty() {
+                    lang.lang.as_str()
+                } else {
+                    lang.label.as_str()
+                };
+                door::button(
+                    scene,
+                    Rect::new(tx, track_y, small_wide, pill),
+                    Ink::Raised,
+                    Ink::Text,
+                    label,
+                    Ask::Act(Action::SelectText {
+                        track: Some(first.id.clone()),
+                    }),
+                );
+                tx = (tx - small_wide - sizes::GUTTER).max(margin);
+            }
+        }
+    }
     for track in surface.text_tracks.iter().take(2) {
         let label = track
             .label

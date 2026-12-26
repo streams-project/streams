@@ -35,6 +35,8 @@ public struct Phone: View {
             Door(shell: shell, seen: seen)
         } else if target == .signIn {
             SignIn(shell: shell, seen: seen)
+        } else if target == .activate {
+            ActivateView(shell: shell, seen: seen)
         } else if target == .profiles {
             GateView(shell: shell, seen: seen)
         } else if target == .title {

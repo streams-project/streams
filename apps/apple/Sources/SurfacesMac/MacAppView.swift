@@ -58,6 +58,8 @@ public struct MacAppView: SwiftUI.View {
             MacDoorView(shell: shell, seen: seen)
         case .signIn:
             MacSignInView(shell: shell, seen: seen)
+        case .activate:
+            MacActivateView(shell: shell, seen: seen)
         case .profiles:
             MacProfilesView(shell: shell, seen: seen)
         case .title:

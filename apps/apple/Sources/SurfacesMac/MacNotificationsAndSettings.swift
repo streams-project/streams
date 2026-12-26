@@ -167,6 +167,12 @@ struct MacNotificationsView: SwiftUI.View {
 }
 
 struct MacSettingsView: SwiftUI.View {
+    private enum StepUpAction: Equatable {
+        case loadDevices
+        case removeDevice(String)
+        case deleteAccount
+    }
+
     let shell: Shell
     let seen: Seen
 
@@ -175,6 +181,12 @@ struct MacSettingsView: SwiftUI.View {
     @State private var account: Account?
     @State private var loading = true
     @State private var historyCleared = false
+    @State private var pendingStepUp: StepUpAction? = nil
+    @State private var stepUpPassword = ""
+    @State private var stepUpBusy = false
+    @State private var stepUpError: String? = nil
+    @State private var confirmDeleteAccount = false
+    @State private var deletingAccount = false
 
     private let subtitleSizes = [0, 1, 2]
     private let subtitleColors = ["#ffffff", "#ffd54f"]
@@ -208,6 +220,10 @@ struct MacSettingsView: SwiftUI.View {
                 if loading {
                     ProgressView().tint(.white).frame(maxWidth: .infinity, minHeight: 140)
                 } else {
+                    if pendingStepUp != nil {
+                        stepUpCard
+                    }
+
                     card(macFallbackWord(seen, "settings.playback", "Playback")) {
                         Toggle(macFallbackWord(seen, "settings.autoplay_next", "Autoplay next episode"), isOn: Binding(
                             get: { settings?.autoplayNext ?? true },
@@ -271,13 +287,7 @@ struct MacSettingsView: SwiftUI.View {
                                     Spacer()
                                     if !device.current {
                                         Button(macFallbackWord(seen, "settings.device_remove", "Sign Out")) {
-                                            Task {
-                                                let encoded = device.id.addingPercentEncoding(
-                                                    withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-._~"))
-                                                ) ?? device.id
-                                                _ = await shell.write("DELETE", "/v1/devices?id=\(encoded)")
-                                                await reloadDevices()
-                                            }
+                                            Task { await removeDevice(device.id) }
                                         }
                                         .foregroundStyle(Join)
                                     }
@@ -300,6 +310,16 @@ struct MacSettingsView: SwiftUI.View {
                         HStack(spacing: 12) {
                             Text(seen.server.isEmpty ? "Local" : seen.server).brand(13, 400).foregroundStyle(Muted)
                             Spacer()
+                            Button { shell.go(Address.activate) } label: {
+                                Text(macFallbackWord(seen, "settings.pair_tv", "Sign in on TV"))
+                                    .brand(13, 700)
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 14)
+                                    .frame(height: 34)
+                                    .background(Raised, in: RoundedRectangle(cornerRadius: min(Corner.button, 10)))
+                            }
+                            .buttonStyle(.plain)
+
                             Button { shell.act(.signOut(ActionSignOut(everywhere: false))) } label: {
                                 Text(macFallbackWord(seen, "settings.device_remove", "Sign Out"))
                                     .brand(13, 700)
@@ -320,11 +340,30 @@ struct MacSettingsView: SwiftUI.View {
                             }
                             .buttonStyle(.plain)
                         }
+
+                        Divider().overlay(Color.white.opacity(0.08))
+
+                        HStack {
+                            Button { confirmDeleteAccount = true } label: {
+                                Text(macFallbackWord(seen, "settings.delete_account", "Delete account"))
+                                    .brand(13, 700)
+                                    .foregroundStyle(Join)
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(deletingAccount)
+                            Spacer()
+                        }
                     }
                 }
             }
             .padding(28)
             .frame(maxWidth: 760, alignment: .leading)
+        }
+        .alert(macFallbackWord(seen, "settings.delete_account.ask", "Permanently delete your account, all profiles, and viewing history?"), isPresented: $confirmDeleteAccount) {
+            Button(macFallbackWord(seen, "common.cancel", "Cancel"), role: .cancel) {}
+            Button(macFallbackWord(seen, "settings.delete_account", "Delete account"), role: .destructive) {
+                Task { await deleteAccount() }
+            }
         }
         .task {
             if settings == nil {
@@ -339,10 +378,118 @@ struct MacSettingsView: SwiftUI.View {
         }
     }
 
+    private var stepUpCard: some SwiftUI.View {
+        card(macFallbackWord(seen, "settings.confirm_identity", "Confirm your password to continue")) {
+            SecureField(macFallbackWord(seen, "signin.password", "Password"), text: $stepUpPassword)
+                .textFieldStyle(.plain)
+                .padding(10)
+                .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field))
+                .foregroundStyle(.white)
+                .accessibilityLabel(macFallbackWord(seen, "signin.password", "Password"))
+                .onSubmit { Task { await confirmStepUp() } }
+
+            if let stepUpError, !stepUpError.isEmpty {
+                Text(stepUpError)
+                    .brand(12, 500)
+                    .foregroundStyle(Join)
+            }
+
+            HStack(spacing: 10) {
+                Button {
+                    Task { await confirmStepUp() }
+                } label: {
+                    Group {
+                        if stepUpBusy {
+                            ProgressView().tint(Back).scaleEffect(0.75)
+                        } else {
+                            Text(macFallbackWord(seen, "common.done", "Done"))
+                                .brand(13, 700)
+                                .foregroundStyle(Back)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .frame(height: 34)
+                    .background(Color.white, in: RoundedRectangle(cornerRadius: min(Corner.button, 10)))
+                }
+                .buttonStyle(.plain)
+                .disabled(stepUpBusy || stepUpPassword.isEmpty)
+
+                Button {
+                    pendingStepUp = nil
+                    stepUpPassword = ""
+                    stepUpError = nil
+                } label: {
+                    Text(macFallbackWord(seen, "common.cancel", "Cancel"))
+                        .brand(13, 600)
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .frame(height: 34)
+                        .background(Raised, in: RoundedRectangle(cornerRadius: min(Corner.button, 10)))
+                }
+                .buttonStyle(.plain)
+                .disabled(stepUpBusy)
+            }
+        }
+    }
+
     private func reloadDevices() async {
-        if let d = await shell.read("/v1/devices"),
-           let list = try? DeviceList(serializedBytes: d) {
+        let (status, data) = await shell.askStatus("/v1/devices")
+        if status == 403 {
+            pendingStepUp = .loadDevices
+        } else if (200...299).contains(status),
+                  let list = try? DeviceList(serializedBytes: data) {
             devices = list.devices
+        }
+    }
+
+    private func removeDevice(_ id: String) async {
+        let encoded = id.addingPercentEncoding(
+            withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-._~"))
+        ) ?? id
+        let (status, _) = await shell.sendStatus("DELETE", "/v1/devices?id=\(encoded)")
+        if status == 403 {
+            pendingStepUp = .removeDevice(id)
+        } else if (200...299).contains(status) {
+            await reloadDevices()
+        }
+    }
+
+    private func deleteAccount() async {
+        deletingAccount = true
+        let (status, _) = await shell.sendStatus("DELETE", "/v1/account")
+        deletingAccount = false
+        if status == 403 {
+            pendingStepUp = .deleteAccount
+        } else if (200...299).contains(status) {
+            shell.act(.signOut(ActionSignOut(everywhere: false)))
+        }
+    }
+
+    private func confirmStepUp() async {
+        guard !stepUpPassword.isEmpty, let action = pendingStepUp else { return }
+        stepUpBusy = true
+        stepUpError = nil
+        let body = (try? Confirm.with { $0.password = stepUpPassword }.serializedData()) ?? Data()
+        let (status, reply) = await shell.sendStatus("POST", "/v1/auth/confirm", body)
+        stepUpBusy = false
+        if (200...299).contains(status) {
+            pendingStepUp = nil
+            stepUpPassword = ""
+            stepUpError = nil
+            switch action {
+            case .loadDevices:
+                await reloadDevices()
+            case .removeDevice(let id):
+                await removeDevice(id)
+            case .deleteAccount:
+                await deleteAccount()
+            }
+        } else {
+            if let err = try? ErrorBody(serializedBytes: reply), !err.label.isEmpty {
+                stepUpError = macFallbackWord(seen, err.label, "That email or password is not right.")
+            } else {
+                stepUpError = macFallbackWord(seen, "error.sign_in", "That email or password is not right.")
+            }
         }
     }
 

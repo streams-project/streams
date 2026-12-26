@@ -24,11 +24,8 @@ struct MacWatchView: SwiftUI.View {
 
     @State private var showControls = true
     @State private var showTracks = false
-    @State private var rate = 100
     @State private var volume = 100
     @State private var muted = false
-
-    private let rates = [75, 100, 125, 150, 200]
 
     private var activeSkipWindow: TimeWindow? {
         let pos = UInt64(max(0, seen.positionMs))
@@ -44,6 +41,9 @@ struct MacWatchView: SwiftUI.View {
         let failed = state == .failed
         let stillAsking = seen.play?.stillAsking == true
         let titleName = seen.detail?.name ?? ""
+        let ratePercent = currentRatePercent(for: seen.play)
+        let activeSidecar = activeSidecarFileId(for: seen.play)
+        let hasMultipleSidecars = activeSidecarHasMultipleFiles(for: seen.play)
 
         ZStack {
             Color.black.ignoresSafeArea()
@@ -52,6 +52,14 @@ struct MacWatchView: SwiftUI.View {
                 .ignoresSafeArea()
                 .accessibilityHidden(true)
             #endif
+
+            SidecarSubtitleOverlay(
+                shell: shell,
+                fileId: activeSidecar,
+                positionMs: seen.positionMs,
+                bottomPadding: showControls ? 150 : 48,
+                fontSize: 22
+            )
 
             if buffering && !failed {
                 ProgressView().tint(.white).scaleEffect(1.3)
@@ -297,16 +305,19 @@ struct MacWatchView: SwiftUI.View {
                             Spacer()
 
                             Menu {
-                                ForEach(rates, id: \.self) { value in
-                                    Button("\(Double(value) / 100.0, specifier: "%.2g")×") {
-                                        rate = value
-                                        shell.player.command(DriverCommand.with {
-                                            $0.rate = DriverCommand.Rate.with { $0.percent = UInt32(value) }
-                                        })
+                                ForEach(playbackRates, id: \.self) { value in
+                                    Button {
+                                        shell.act(.setRate(ActionSetRate(percent: value)))
+                                    } label: {
+                                        if ratePercent == value {
+                                            Label(playbackRateLabel(value), systemImage: "checkmark")
+                                        } else {
+                                            Text(playbackRateLabel(value))
+                                        }
                                     }
                                 }
                             } label: {
-                                Text("\(Double(rate) / 100.0, specifier: "%.2g")×")
+                                Text(playbackRateLabel(ratePercent))
                                     .brand(13, 700)
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, 12)
@@ -315,6 +326,24 @@ struct MacWatchView: SwiftUI.View {
                             }
                             .menuStyle(.borderlessButton)
                             .fixedSize()
+                            .help(macFallbackWord(seen, "player.speed", "Playback speed"))
+                            .accessibilityLabel(macFallbackWord(seen, "player.speed", "Playback speed"))
+                            .accessibilityValue(playbackRateLabel(ratePercent))
+
+                            if hasMultipleSidecars {
+                                Button {
+                                    shell.act(.nextSubtitleFile(ActionNextSubtitleFile()))
+                                } label: {
+                                    Text(macFallbackWord(seen, "player.next_subtitle", "Try another subtitle"))
+                                        .brand(13, 600)
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 12)
+                                        .frame(height: 36)
+                                        .background(Raised.opacity(0.85), in: RoundedRectangle(cornerRadius: Corner.button))
+                                }
+                                .buttonStyle(.plain)
+                                .saysItsWords()
+                            }
 
                             Button { showTracks.toggle() } label: {
                                 HStack(spacing: 6) {
@@ -352,7 +381,11 @@ struct MacWatchView: SwiftUI.View {
     }
 
     private var tracksPopover: some SwiftUI.View {
-        VStack(alignment: .leading, spacing: 14) {
+        let activeSidecar = activeSidecarFileId(for: seen.play)
+        let sidecars = sidecarLanguages(for: seen.play)
+        let hasSelectedText = activeSidecar != nil || seen.text.contains(where: \.selected)
+
+        return VStack(alignment: .leading, spacing: 14) {
             Text(macFallbackWord(seen, "player.audio", "Audio")).brand(13, 700).foregroundStyle(Muted)
             if seen.audio.isEmpty {
                 Text(macFallbackWord(seen, "settings.off", "Default")).brand(13, 400).foregroundStyle(.white)
@@ -377,7 +410,11 @@ struct MacWatchView: SwiftUI.View {
             Button {
                 shell.act(.selectText(ActionSelectText(track: nil)))
             } label: {
-                Text(macFallbackWord(seen, "player.subtitles_off", "Off")).foregroundStyle(.white)
+                HStack {
+                    Text(macFallbackWord(seen, "player.subtitles_off", "Off")).foregroundStyle(.white)
+                    Spacer()
+                    if !hasSelectedText { Icon("icon_check", 14, tint: Accent) }
+                }
             }
             .buttonStyle(.plain)
             ForEach(seen.text, id: \.id) { track in
@@ -387,8 +424,34 @@ struct MacWatchView: SwiftUI.View {
                     HStack {
                         Text(track.hasLabel ? track.label : (track.hasLang ? track.lang : track.id)).foregroundStyle(.white)
                         Spacer()
-                        if track.selected { Icon("icon_check", 14, tint: Accent) }
+                        if activeSidecar == nil && track.selected { Icon("icon_check", 14, tint: Accent) }
                     }
+                }
+                .buttonStyle(.plain)
+            }
+            ForEach(sidecars, id: \.lang) { language in
+                if let firstFile = language.files.first {
+                    let selected = activeSidecar != nil && language.files.contains { $0.id == activeSidecar }
+                    Button {
+                        shell.act(.selectText(ActionSelectText(track: firstFile.id)))
+                    } label: {
+                        HStack {
+                            Text(language.label.isEmpty ? language.lang : language.label).foregroundStyle(.white)
+                            Spacer()
+                            if selected { Icon("icon_check", 14, tint: Accent) }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            if activeSidecarHasMultipleFiles(for: seen.play) {
+                Divider()
+                Button {
+                    shell.act(.nextSubtitleFile(ActionNextSubtitleFile()))
+                } label: {
+                    Text(macFallbackWord(seen, "player.next_subtitle", "Try another subtitle"))
+                        .brand(13, 600)
+                        .foregroundStyle(Accent)
                 }
                 .buttonStyle(.plain)
             }

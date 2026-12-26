@@ -362,6 +362,8 @@ button { cursor: pointer; border: 0; background: none; }
 .watch-top, .watch-bottom { position: absolute; inset-inline: 0; padding: calc(var(--unit) * 5) var(--edge); transition: opacity 200ms linear; }
 .watch-top { top: 0; background: linear-gradient(rgb(0 0 0 / 60%), transparent); }
 .watch-skip { position: absolute; inset-inline-end: var(--edge); bottom: calc(var(--unit) * 24); }
+.watch-cue { position: absolute; inset-inline: var(--edge); bottom: calc(var(--unit) * 22); display: flex; justify-content: center; pointer-events: none; text-align: center; }
+.watch-cue-text { max-width: 48ch; padding: calc(var(--unit) * 1.5) calc(var(--unit) * 3); border-radius: var(--radius-field); line-height: 1.35; white-space: pre-line; text-shadow: 0 1px 4px rgb(0 0 0 / 85%); }
 .watch-bottom { bottom: 0; background: linear-gradient(transparent, rgb(0 0 0 / 70%));
   & input[type="range"] { width: 100%; accent-color: var(--join); }
 }

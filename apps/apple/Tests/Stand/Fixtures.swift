@@ -85,20 +85,26 @@ extension Contract.Screen {
 
 extension Contract.PlayView {
     public init(
+        activeSubtitleFile: String? = nil,
         attempt: String? = nil,
         episode: Contract.EpisodeRef? = nil,
         nextEpisode: Contract.EpisodeRef? = nil,
+        ratePercent: Int? = nil,
         state: Contract.PlayState? = nil,
         stillAsking: Bool? = nil,
+        subtitles: Contract.SubtitleList? = nil,
         title: Contract.TitleKey? = nil,
         windows: [Contract.TimeWindow]? = nil
     ) {
         self = .with {
+            if let activeSubtitleFile { $0.activeSubtitleFile = activeSubtitleFile }
             if let attempt { $0.attempt = attempt }
             if let episode { $0.episode = episode }
             if let nextEpisode { $0.nextEpisode = nextEpisode }
+            if let ratePercent { $0.ratePercent = UInt32(ratePercent) }
             if let state { $0.state = state }
             if let stillAsking { $0.stillAsking = stillAsking }
+            if let subtitles { $0.subtitles = subtitles }
             if let title { $0.title = title }
             if let windows { $0.windows = windows }
         }

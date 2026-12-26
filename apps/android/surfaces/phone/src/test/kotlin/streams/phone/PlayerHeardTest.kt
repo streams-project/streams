@@ -18,20 +18,28 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import streams.ports.ActionNextSubtitleFile
 import streams.ports.ActionPause
 import streams.ports.ActionSeek
 import streams.ports.ActionSelectAudio
 import streams.ports.ActionSelectText
+import streams.ports.ActionSetRate
 import streams.ports.ActionUnpause
 import contract.Address
+import contract.v1.Cue
 import contract.v1.EpisodeRef
 import contract.v1.PlayState
 import contract.v1.PlayView
+import contract.v1.SubtitleBody
+import contract.v1.SubtitleFile
+import contract.v1.SubtitleLanguage
+import contract.v1.SubtitleList
 import contract.v1.TimeWindow
 import contract.v1.TitleKey
 import contract.v1.Track
 import contract.v1.WindowKind
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -481,6 +489,110 @@ class PlayerHeardTest {
         assertTrue(
             "second right double-tap should chain +10s to 50s, got ${shell.acted}",
             shell.acted.any { it == ActionSeek(toMs = 50_000) },
+        )
+    }
+
+    @Test
+    fun `playback speed picker shows active rate and emits ActionSetRate`() {
+        assertEquals(100, activeRatePercent(null))
+        assertEquals("0.5x", formatRate(50))
+        assertEquals("0.75x", formatRate(75))
+        assertEquals("1.0x", formatRate(100))
+        assertEquals("1.25x", formatRate(125))
+        assertEquals("1.5x", formatRate(150))
+        assertEquals("2.0x", formatRate(200))
+
+        val base = playing(PlayState.PLAY_STATE_PAUSED)
+        val seen = base.copy(play = base.play!!.toBuilder().setRatePercent(125).build())
+        val shell = Showing(seen)
+        heardOn(seen, shell = shell, holdClock = false)
+
+        compose.onNodeWithText("1.25x").assertIsDisplayed()
+        compose.onNodeWithText(words.getValue("player.speed")).performClick()
+        compose.waitForIdle()
+
+        assertEquals(emptyList<String>(), silentControls(compose.onRoot().fetchSemanticsNode()))
+        compose.onNodeWithText("0.5x").assertIsDisplayed()
+        compose.onNodeWithText("0.75x").assertIsDisplayed()
+        compose.onNodeWithText("1.0x").assertIsDisplayed()
+        compose.onNodeWithText("1.5x").assertIsDisplayed().performClick()
+        compose.waitForIdle()
+
+        assertEquals(listOf(ActionSetRate(percent = 150)), shell.acted)
+    }
+
+    @Test
+    fun `sidecar subtitles fetch cues, render active cue overlay, and dispatch select and cycle actions`() {
+        val cues = listOf(
+            Cue.newBuilder().setStartMs(5_000).setEndMs(10_000).setText("Earlier line").build(),
+            Cue.newBuilder().setStartMs(12_000).setEndMs(18_000).setText("Active caption line").build(),
+            Cue.newBuilder().setStartMs(20_000).setEndMs(25_000).setText("Later line").build(),
+        )
+        assertNull(activeCueAt(cues, 4_999))
+        assertEquals("Earlier line", activeCueAt(cues, 5_000)?.text)
+        assertNull(activeCueAt(cues, 10_000))
+        assertEquals("Active caption line", activeCueAt(cues, 15_000)?.text)
+
+        val subtitles = SubtitleList.newBuilder()
+            .addLanguages(
+                SubtitleLanguage.newBuilder()
+                    .setLang("en")
+                    .setLabel("English")
+                    .addFiles(SubtitleFile.newBuilder().setId("sub-en-1"))
+                    .addFiles(SubtitleFile.newBuilder().setId("sub-en-2")),
+            )
+            .addLanguages(
+                SubtitleLanguage.newBuilder()
+                    .setLang("fr")
+                    .setLabel("French")
+                    .addFiles(SubtitleFile.newBuilder().setId("sub-fr-1")),
+            )
+            .build()
+        val base = playing(
+            PlayState.PLAY_STATE_PAUSED,
+            positionMs = 15_000,
+            text = listOf(
+                Track.newBuilder().setId("0:0").setLabel("Spanish").setLang("es").setSelected(false).build(),
+            ),
+        )
+        val seen = base.copy(
+            play = base.play!!.toBuilder()
+                .setSubtitles(subtitles)
+                .setActiveSubtitleFile("sub-en-1")
+                .build(),
+        )
+        val shell = Showing(seen)
+        heardOn(seen, shell = shell, holdClock = false)
+
+        compose.runOnIdle {
+            shell.answerWhere(
+                200,
+                SubtitleBody.newBuilder().addAllCues(cues).setLastEndMs(25_000).build().toByteArray(),
+            ) { it == "/v1/subtitles/sub-en-1" }
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Active caption line").assertIsDisplayed()
+        assertEquals(0, compose.onAllNodesWithContentDescription("Earlier line").fetchSemanticsNodes().size)
+
+        compose.onNodeWithText(words.getValue("player.subtitles")).performClick()
+        compose.waitForIdle()
+        assertEquals(emptyList<String>(), silentControls(compose.onRoot().fetchSemanticsNode()))
+
+        compose.onNodeWithText("Spanish").assertIsDisplayed()
+        compose.onNodeWithText("English").assertIsDisplayed()
+        compose.onNodeWithText("French").assertIsDisplayed().performClick()
+        compose.onNodeWithText(words.getValue("player.next_subtitle")).assertIsDisplayed().performClick()
+        compose.onNodeWithText(words.getValue("player.subtitles_off")).performClick()
+        compose.waitForIdle()
+
+        assertEquals(
+            listOf(
+                ActionSelectText(track = "sub-fr-1"),
+                ActionNextSubtitleFile,
+                ActionSelectText(track = null),
+            ),
+            shell.acted,
         )
     }
 }

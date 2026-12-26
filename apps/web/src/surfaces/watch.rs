@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use contract::account::ProfileSettings;
 use contract::command::{Command, SettingKey};
 use contract::core_msg::{Action, HttpMethod, PlayState, PlayView, SessionState};
-use contract::play::{TimeWindow, WindowKind};
+use contract::play::{Cue, SubtitleBody, TimeWindow, WindowKind};
 use leptos::html::Div;
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
@@ -175,6 +175,17 @@ fn skip_offer(play: &PlayView, at_ms: u64) -> Option<SkipOffer> {
         label: "player.next",
         target: SkipTarget::Next(watch_address(play.title, Some(episode))),
     })
+}
+
+/// The active sidecar subtitle cue text for `time_ms`, joined across simultaneous lines.
+fn active_cue_text(cues: &[Cue], time_ms: u64) -> Option<String> {
+    let mut lines = Vec::new();
+    for cue in cues {
+        if cue.start_ms <= time_ms && time_ms < cue.end_ms && !cue.text.trim().is_empty() {
+            lines.push(cue.text.trim());
+        }
+    }
+    (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
 /// The active skip offer for the current playback state and clock, with its localized words.
@@ -481,6 +492,8 @@ pub fn Watch() -> impl IntoView {
     let captions_open = RwSignal::new(false);
     let caption_edited = RwSignal::new(false);
     let loaded_profile = RwSignal::new(None::<String>);
+    let sidecar_cues = RwSignal::new(Vec::<Cue>::new());
+    let loaded_sub_file = RwSignal::new(None::<String>);
 
     let clear_idle = move || {
         if let Some(handle) = idle_timer.try_update(Option::take).flatten() {
@@ -543,6 +556,60 @@ pub fn Watch() -> impl IntoView {
             style.color.wire(),
             style.background.wire(),
         );
+    });
+    // Sync playback speed display with Core's PlayView.rate_percent.
+    Effect::new(move |_| {
+        let current_rate = shared
+            .play
+            .with(|play| play.as_ref().and_then(|p| p.rate_percent).unwrap_or(100));
+        rate.set(u16::try_from(current_rate).unwrap_or(100));
+    });
+    // Fetch sidecar subtitle cues from `/v1/subtitles/{file}` whenever Core selects a file.
+    let active_sub_file = Memo::new(move |_| {
+        shared
+            .play
+            .with(|play| play.as_ref().and_then(|p| p.active_subtitle_file.clone()))
+    });
+    Effect::new(move |_| {
+        let wanted = active_sub_file.get();
+        if loaded_sub_file.get_untracked() == wanted {
+            return;
+        }
+        loaded_sub_file.set(wanted.clone());
+        let Some(file_id) = wanted else {
+            sidecar_cues.set(Vec::new());
+            return;
+        };
+        let encoded: String = js_sys::encode_uri_component(&file_id).into();
+        let path = format!("/v1/subtitles/{encoded}");
+        let expected = file_id.clone();
+        host::ask(HttpMethod::Get, &path, None, move |status, bytes| {
+            if loaded_sub_file.try_get_untracked().flatten().as_deref() != Some(expected.as_str()) {
+                return;
+            }
+            if (200..300).contains(&status)
+                && let Some(body) = host::read::<SubtitleBody>(&bytes)
+            {
+                sidecar_cues.set(body.cues);
+            } else {
+                sidecar_cues.set(Vec::new());
+            }
+        });
+    });
+    let sidecar_has_more = Memo::new(move |_| {
+        shared.play.with(|play| {
+            let Some(play) = play.as_ref() else {
+                return false;
+            };
+            let Some(active) = play.active_subtitle_file.as_deref() else {
+                return false;
+            };
+            play.subtitles.as_ref().is_some_and(|list| {
+                list.languages
+                    .iter()
+                    .any(|lang| lang.files.len() > 1 && lang.files.iter().any(|f| f.id == active))
+            })
+        })
     });
     let state = Memo::new(move |_| {
         shared
@@ -781,6 +848,25 @@ pub fn Watch() -> impl IntoView {
                     {move || label_text(shared, "player.back")}
                 </button>
             </div>
+            {move || {
+                let time_ms = shared.clock.get().time_ms;
+                let style = caption_style.get();
+                sidecar_cues
+                    .with(|cues| active_cue_text(cues, time_ms))
+                    .map(|text| {
+                        let inline = format!(
+                            "font-size:{};color:{};background:{};",
+                            style.size.css(),
+                            style.color.css(),
+                            style.background.css()
+                        );
+                        view! {
+                            <div class="watch-cue" aria-live="off">
+                                <span class="watch-cue-text" style=inline>{text}</span>
+                            </div>
+                        }
+                    })
+            }}
             {move || active_skip(shared).map(|(words, offer)| view! {
                 <button
                     class="solid watch-skip"
@@ -881,7 +967,7 @@ pub fn Watch() -> impl IntoView {
                     </div>
                     <select
                         class="watch-rate"
-                        aria-label="Playback speed"
+                        aria-label=move || label_text(shared, "player.speed")
                         prop:value=move || rate.get().to_string()
                         on:change=move |event| {
                             if let Ok(next) = event_target_value(&event).parse::<u16>() {
@@ -907,18 +993,63 @@ pub fn Watch() -> impl IntoView {
                             }).collect_view()}
                         </select>
                     })}
-                    {move || (!shared.text.with(Vec::is_empty)).then(|| view! {
-                        <select aria-label=move || label_text(shared, "player.subtitles") on:change=move |event| {
-                            let track = event_target_value(&event);
-                            let track = (!track.is_empty()).then_some(track);
-                            host::act(Action::SelectText { track });
-                        }>
-                            <option value="">{move || label_text(shared, "player.subtitles_off")}</option>
-                            {shared.text.get().into_iter().map(|track| {
-                                let name = track.label.or(track.lang).unwrap_or_else(|| track.id.clone());
-                                view! { <option value=track.id>{name}</option> }
-                            }).collect_view()}
-                        </select>
+                    {move || {
+                        let embedded = shared.text.get();
+                        let sidecar_langs = shared.play.with(|play| {
+                            play.as_ref()
+                                .and_then(|p| p.subtitles.as_ref())
+                                .map(|list| list.languages.clone())
+                                .unwrap_or_default()
+                        });
+                        let active_sidecar = active_sub_file.get();
+                        let selected_value = active_sidecar
+                            .or_else(|| {
+                                embedded
+                                    .iter()
+                                    .find(|track| track.selected)
+                                    .map(|track| track.id.clone())
+                            })
+                            .unwrap_or_default();
+                        let has_any = !embedded.is_empty()
+                            || sidecar_langs.iter().any(|lang| !lang.files.is_empty());
+                        has_any.then(|| {
+                            view! {
+                                <select
+                                    aria-label=move || label_text(shared, "player.subtitles")
+                                    prop:value=selected_value
+                                    on:change=move |event| {
+                                        let track = event_target_value(&event);
+                                        let track = (!track.is_empty()).then_some(track);
+                                        host::act(Action::SelectText { track });
+                                        wake();
+                                    }
+                                >
+                                    <option value="">{move || label_text(shared, "player.subtitles_off")}</option>
+                                    {embedded.into_iter().map(|track| {
+                                        let name = track.label.or(track.lang).unwrap_or_else(|| track.id.clone());
+                                        view! { <option value=track.id>{name}</option> }
+                                    }).collect_view()}
+                                    {sidecar_langs.into_iter().filter_map(|lang| {
+                                        let first = lang.files.first()?;
+                                        let id = first.id.clone();
+                                        let label = if lang.label.is_empty() { lang.lang } else { lang.label };
+                                        Some(view! { <option value=id>{label}</option> })
+                                    }).collect_view()}
+                                </select>
+                            }
+                        })
+                    }}
+                    {move || sidecar_has_more.get().then(|| view! {
+                        <button
+                            class="plain"
+                            type="button"
+                            on:click=move |_| {
+                                host::act(Action::NextSubtitleFile);
+                                wake();
+                            }
+                        >
+                            {move || label_text(shared, "player.next_subtitle")}
+                        </button>
                     })}
                     <button
                         class="plain"
@@ -953,16 +1084,42 @@ pub fn Watch() -> impl IntoView {
 #[cfg(test)]
 mod tests {
     use contract::core_msg::{PlayState, PlayView};
-    use contract::play::{TimeWindow, WindowKind};
+    use contract::play::{Cue, TimeWindow, WindowKind};
     use contract::{EpisodeRef, TitleKey, TitleKind};
     use leptos::prelude::{Owner, Set};
 
     use super::{
-        SEEK_MS, SkipOffer, SkipTarget, active_skip, clock_text, should_handle_player_key,
-        skip_offer,
+        SEEK_MS, SkipOffer, SkipTarget, active_cue_text, active_skip, clock_text,
+        should_handle_player_key, skip_offer,
     };
     use crate::state::{Clock, Shared};
     use crate::surfaces::tests_support::{english, numbers, source};
+
+    #[test]
+    fn active_cue_text_selects_and_joins_overlapping_sidecar_cues() {
+        let cues = vec![
+            Cue {
+                start_ms: 1_000,
+                end_ms: 3_000,
+                text: String::from("Hello world"),
+            },
+            Cue {
+                start_ms: 2_000,
+                end_ms: 4_000,
+                text: String::from("Second line"),
+            },
+        ];
+        assert_eq!(active_cue_text(&cues, 999), None);
+        assert_eq!(
+            active_cue_text(&cues, 1_500).as_deref(),
+            Some("Hello world")
+        );
+        assert_eq!(
+            active_cue_text(&cues, 2_500).as_deref(),
+            Some("Hello world\nSecond line")
+        );
+        assert_eq!(active_cue_text(&cues, 4_000), None);
+    }
 
     #[test]
     fn player_keyboard_shortcuts_do_not_hijack_interactive_targets() {
@@ -1201,9 +1358,11 @@ mod tests {
             "player.forward_10",
             "player.full_screen",
             "player.next",
+            "player.next_subtitle",
             "player.restart",
             "player.skip_intro",
             "player.skip_recap",
+            "player.speed",
             "player.still",
             "player.still.no",
             "player.still.yes",
