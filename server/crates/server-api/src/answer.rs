@@ -129,6 +129,16 @@ fn cache_control_header(keep: Keep) -> Option<HeaderValue> {
     }
 }
 
+/// Name the request headers a `public` answer was made from, beyond those of its encoding, so a
+/// held copy is not handed to a request it was not made for.
+#[must_use]
+pub fn varying(mut response: Response, names: &'static str) -> Response {
+    response
+        .headers_mut()
+        .append(VARY, HeaderValue::from_static(names));
+    response
+}
+
 fn accepts_brotli(headers: &HeaderMap) -> bool {
     let Some(raw) = headers
         .get(axum::http::header::ACCEPT_ENCODING)
