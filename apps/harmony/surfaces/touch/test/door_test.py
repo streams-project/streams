@@ -65,27 +65,31 @@ def suite_wiring() -> None:
     )
 
     ok(
-        "DoorScreen displays seen.brand and branches on seen.accountsRequired",
-        "Text(this.seen.brand)" in door_text and "!this.seen.accountsRequired" in door_text,
+        "DoorScreen displays seen.brand and carries no guest accountsRequired/HOME button (96fbcb2a)",
+        "Text(this.seen.brand)" in door_text
+        and "accountsRequired" not in door_text
+        and "ADDRESS.HOME" not in door_text,
     )
     ok(
-        "DoorScreen opens Home via ADDRESS.HOME with nav.home when accounts are not required",
-        "this.shell.go(ADDRESS.HOME)" in door_text and "word(this.seen, 'nav.home')" in door_text,
+        "DoorScreen opens Sign In via ADDRESS.SIGN_IN and Get Help via ADDRESS.HELP",
+        "this.shell.go(ADDRESS.SIGN_IN)" in door_text
+        and "word(this.seen, 'door.sign_in')" in door_text
+        and "this.shell.go(ADDRESS.HELP)" in door_text
+        and "word(this.seen, 'door.help')" in door_text,
     )
     ok(
-        "DoorScreen opens Sign In via ADDRESS.SIGN_IN with door.sign_in",
-        "this.shell.go(ADDRESS.SIGN_IN)" in door_text and "word(this.seen, 'door.sign_in')" in door_text,
-    )
-    ok(
-        "SignInScreen renders email and password TextInput fields with InputType and accessible labels",
+        "SignInScreen renders email, password, and verification code TextInput fields with accessible labels",
         "InputType.Email" in door_text
         and "InputType.Password" in door_text
         and "accessibilityText(word(this.seen, 'signin.email'))" in door_text
-        and "accessibilityText(word(this.seen, 'signin.password'))" in door_text,
+        and "accessibilityText(word(this.seen, 'signin.password'))" in door_text
+        and "accessibilityText(word(this.seen, 'signin.code'))" in door_text,
     )
     ok(
-        "SignInScreen dispatches signInAction through shell.act on submit",
-        "this.shell.act(signInAction(this.email, this.password))" in door_text,
+        "SignInScreen dispatches signInAction, sendCodeAction, and signInCodeAction through shell.act",
+        "this.shell.act(signInAction(this.email, this.password))" in door_text
+        and "this.shell.act(sendCodeAction(" in door_text
+        and "this.shell.act(signInCodeAction(" in door_text,
     )
     ok(
         "SignInScreen renders seen.notice in JOIN color when present",
@@ -106,12 +110,13 @@ def suite_wiring() -> None:
         ".accessibilityGroup(true)" in door_text and ".accessibilityText(this.label)" in door_text,
     )
     ok(
-        "contract/effects.ts builds signInAction",
+        "contract/effects.ts builds signInAction, sendCodeAction, and signInCodeAction",
         "export function signInAction(email: string, password: string): Action" in effects_text
-        and "action: 'sign_in'" in effects_text,
+        and "export function sendCodeAction(email: string): Action" in effects_text
+        and "export function signInCodeAction(email: string, code: string): Action" in effects_text,
     )
 
-    keys = ("nav.home", "door.sign_in", "signin.email", "signin.password")
+    keys = ("door.sign_in", "door.help", "signin.email", "signin.password", "signin.code", "signin.code.send")
     locales = sorted(STRINGS.glob("*.json"))
     ok("all 18 locale files are present", len(locales) == 18, f"found {len(locales)}")
     for key in keys:

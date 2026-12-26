@@ -60,7 +60,7 @@ def suite_wiring() -> None:
     )
     ok(
         "Watch.ets draws the skip pill even when the timeline bar has hidden after the timeout",
-        "if (skipWindow(this.seen) !== null || this.shown)" in watch_text
+        "if ((skipWindow(this.seen) !== null || this.shown)" in watch_text
         and "if (skipWindow(this.seen) !== null)" in watch_text,
     )
     ok(
@@ -80,13 +80,41 @@ def suite_wiring() -> None:
         "this.shell.act(playing ? pauseAction() : unpauseAction())" in watch_text,
     )
     ok(
-        "contract/effects.ts builds pauseAction, unpauseAction and seekAction",
+        "Watch.ets wires playback speed picker to setRateAction and sidecar subtitle cycling to nextSubtitleFileAction",
+        "this.shell.act(setRateAction(percent))" in watch_text
+        and "this.shell.act(nextSubtitleFileAction())" in watch_text
+        and "'/v1/subtitles/'" in watch_text
+        and "readSubtitleBody(body)" in watch_text,
+    )
+    ok(
+        "Watch.ets handles failed retry/back and still_asking overlays",
+        "word(this.seen, 'problem.retry')" in watch_text
+        and "word(this.seen, 'player.still')" in watch_text
+        and "word(this.seen, 'player.still.yes')" in watch_text
+        and "word(this.seen, 'player.still.no')" in watch_text,
+    )
+    ok(
+        "contract/effects.ts builds pauseAction, unpauseAction, seekAction, setRateAction, and nextSubtitleFileAction",
         "export function pauseAction()" in effects_text
         and "export function unpauseAction()" in effects_text
-        and "export function seekAction(toMs: number)" in effects_text,
+        and "export function seekAction(toMs: number)" in effects_text
+        and "export function setRateAction(percent: number)" in effects_text
+        and "export function nextSubtitleFileAction()" in effects_text,
     )
 
-    keys = ("player.skip_intro", "player.skip_recap", "say.pause", "common.play", "say.position")
+    keys = (
+        "player.skip_intro",
+        "player.skip_recap",
+        "player.speed",
+        "player.next_subtitle",
+        "player.still",
+        "player.still.yes",
+        "player.still.no",
+        "problem.retry",
+        "say.pause",
+        "common.play",
+        "say.position",
+    )
     locales = sorted(STRINGS.glob("*.json"))
     ok("all 18 locale files are present", len(locales) == 18, f"found {len(locales)}")
     for key in keys:
@@ -106,6 +134,8 @@ def strip_types_for_node(ts_code: str) -> str:
     """Extracts the pure functions from Watch.ets and Words.ets as plain JS for node."""
     code = no_comments(ts_code)
     code = re.sub(r"^import\s+[\s\S]*?;\s*$", "", code, flags=re.M)
+    code = re.sub(r"\bexport\s+interface\s+[A-Za-z_][A-Za-z0-9_]*\s*\{[\s\S]*?\n\}", "", code)
+    code = re.sub(r"\bexport\s+const\b", "const", code)
     code = re.sub(r"\bexport\s+function\b", "function", code)
     code = re.sub(r"\bexport\s+class\b", "class", code)
     code = re.sub(r"\bstatic\s+([A-Za-z_][A-Za-z0-9_]*)\s*:\s*[^=]+=", r"static \1 =", code)
@@ -120,7 +150,8 @@ def strip_types_for_node(ts_code: str) -> str:
         strip_sig,
         code,
     )
-    code = re.sub(r"\bconst\s+([A-Za-z_][A-Za-z0-9_]*)\s*:\s*[^=]+=", r"const \1 =", code)
+    code = re.sub(r"\b(?:const|let)\s+([A-Za-z_][A-Za-z0-9_]*)\s*:\s*[^=]+=", lambda m: m.group(0).split(":")[0] + " =", code)
+    code = re.sub(r"([A-Za-z_][A-Za-z0-9_]*)!(?=[\s,;.)\]])", r"\1", code)
     return code
 
 
@@ -134,12 +165,14 @@ def suite_runtime() -> None:
 
     words_src = (TOUCH / "Words.ets").read_text(encoding="utf-8")
     watch_src = (TOUCH / "Watch.ets").read_text(encoding="utf-8")
-    watch_pure = watch_src.split("class PictureSurface")[0]
+    before_surface, after_surface = watch_src.split("class PictureSurface")
+    helpers_tail = after_surface.split("@ComponentV2")[0].split("onSurfaceCreated(surfaceId: string): void {\n    this.shell.player.picture(surfaceId);\n  }\n}")[-1]
+    watch_pure = before_surface + "\n" + helpers_tail
     effects_src = (HARMONY / "contract/effects.ts").read_text(encoding="utf-8")
     effects_pure = "\n".join(
         m.group(0)
         for m in re.finditer(
-            r"export function (?:pauseAction|unpauseAction|seekAction)\b.*?\n\}",
+            r"export function (?:pauseAction|unpauseAction|seekAction|setRateAction|nextSubtitleFileAction)\b.*?\n\}",
             effects_src,
             flags=re.S,
         )
@@ -204,6 +237,44 @@ check('skipTargetMs falls back to end_ms when seek_to_ms is absent', skipTargetM
 const seek = seekAction(skipTargetMs(windows[1]));
 check('seekAction carries action seek and to_ms', seek.action === 'seek' && seek.to_ms === 58000);
 check('pauseAction and unpauseAction carry their contract names', pauseAction().action === 'pause' && unpauseAction().action === 'unpause');
+check('setRateAction and nextSubtitleFileAction carry their contract payloads',
+  setRateAction(150).action === 'set_rate' && setRateAction(150).percent === 150 && nextSubtitleFileAction().action === 'next_subtitle_file');
+
+check('activeRatePercent defaults to 100 and reads positive rate_percent',
+  activeRatePercent(null) === 100 && activeRatePercent({ state: 'playing', title: 'tv:1' }) === 100 && activeRatePercent({ state: 'playing', title: 'tv:1', rate_percent: 125 }) === 125);
+check('formatRate formats all six standard rates cleanly',
+  PLAYBACK_RATES.map(formatRate).join(',') === '0.5x,0.75x,1.0x,1.25x,1.5x,2.0x');
+
+const subSeen = {
+  text: [
+    { id: '0', lang: 'en', label: 'English (Stream)', selected: true },
+    { id: '1', lang: 'fr', label: 'French', selected: false },
+  ],
+  play: {
+    state: 'playing',
+    title: 'tv:1',
+    active_subtitle_file: 'sub-en-2',
+    subtitles: {
+      languages: [
+        { lang: 'en', label: 'English', files: [{ id: 'sub-en-1' }, { id: 'sub-en-2', hearing_impaired: true }] },
+        { lang: 'ar', label: 'Arabic', files: [{ id: 'sub-ar-1' }] },
+        { lang: 'fr', label: 'French Sidecar', files: [{ id: 'sub-fr-1' }] },
+      ],
+    },
+  },
+};
+const opts = subtitleOptions(subSeen);
+check('subtitleOptions suppresses duplicate embedded language when sidecar is active and appends non-duplicate sidecars',
+  opts.length === 3
+  && opts[0].id === '1' && opts[0].selected === false
+  && opts[1].id === 'sub-en-2' && opts[1].selected === true && opts[1].sidecar === true
+  && opts[2].id === 'sub-ar-1' && opts[2].selected === false);
+check('canCycleSubtitleFile is true only when active_subtitle_file has sibling files',
+  canCycleSubtitleFile(subSeen.play) === true
+  && canCycleSubtitleFile({ ...subSeen.play, active_subtitle_file: 'sub-ar-1' }) === false);
+check('activeCueTextAt joins overlapping cues inside [start_ms, end_ms)',
+  activeCueTextAt([{ start_ms: 1000, end_ms: 3000, text: 'Line 1' }, { start_ms: 2000, end_ms: 4000, text: 'Line 2' }], 2500) === 'Line 1\nLine 2'
+  && activeCueTextAt([{ start_ms: 1000, end_ms: 3000, text: 'Line 1' }], 3000) === '');
 
 console.log(JSON.stringify(results));
 """

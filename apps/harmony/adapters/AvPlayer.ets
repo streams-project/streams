@@ -21,6 +21,7 @@ export class AvPlayer implements Player {
   private generation: number = 0;
   private state: string = 'idle';
   private pendingStartMs: number = 0;
+  private pendingRatePercent: number = 100;
   private sentFirstFrame: boolean = false;
   private lastPositionMs: number = 0;
   private durationMs: number = 0;
@@ -79,8 +80,9 @@ export class AvPlayer implements Player {
       }
       case 'rate': {
         const rateCmd = asDriverRate(given);
+        this.pendingRatePercent = rateCmd.percent > 0 ? rateCmd.percent : 100;
         if (this.av !== null && (this.state === 'prepared' || this.state === 'playing' || this.state === 'paused' || this.state === 'completed')) {
-          const speed = this.toPlaybackSpeed(rateCmd.percent);
+          const speed = this.toPlaybackSpeed(this.pendingRatePercent);
           try {
             this.av.setSpeed(speed);
           } catch (_err) {
@@ -144,6 +146,9 @@ export class AvPlayer implements Player {
   }
 
   private toPlaybackSpeed(percent: number): media.PlaybackSpeed {
+    if (percent <= 62) {
+      return media.PlaybackSpeed.SPEED_FORWARD_0_50_X;
+    }
     if (percent <= 85) {
       return media.PlaybackSpeed.SPEED_FORWARD_0_75_X;
     }
@@ -169,6 +174,7 @@ export class AvPlayer implements Player {
     this.durationMs = 0;
     this.videoWidth = 0;
     this.selectedTextTrack = -1;
+    this.pendingRatePercent = 100;
     const active = this.av;
     this.av = null;
     this.state = 'released';
@@ -251,6 +257,12 @@ export class AvPlayer implements Player {
         if (this.pendingStartMs > 0) {
           player.seek(Math.round(this.pendingStartMs));
           this.pendingStartMs = 0;
+        }
+        if (this.pendingRatePercent !== 100) {
+          try {
+            player.setSpeed(this.toPlaybackSpeed(this.pendingRatePercent));
+          } catch (_err) {
+          }
         }
         player.play().catch(() => {
           this.emit(gen, errorDriverEvent('decode'));
