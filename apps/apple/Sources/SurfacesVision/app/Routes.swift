@@ -20,14 +20,6 @@ struct DoorView: SwiftUI.View {
                 }
                 .buttonStyle(.plain)
                 .reachable(corner: Round.field)
-
-                if !seen.accountsRequired {
-                    Button { shell.go(Address.home) } label: {
-                        WordButton(word: words["nav.home"] ?? "", icon: "icon_home", dark: false)
-                    }
-                    .buttonStyle(.plain)
-                    .reachable(corner: Round.field)
-                }
             }
             Spacer()
         }

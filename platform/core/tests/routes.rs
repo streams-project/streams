@@ -114,18 +114,20 @@ fn c131_an_unknown_answer_waits_and_nothing_is_drawn() {
         home: Target::Home,
     };
     assert_eq!(decide("/browse", &who).target, Target::Wait);
-    assert_eq!(decide("/", &who).target, Target::Start);
+    assert_eq!(decide("/", &who).target, Target::Wait);
     assert_eq!(decide("/nowhere", &who).target, Target::NotFound);
 }
 
 #[test]
-fn c108_with_accounts_off_a_visitor_stays_on_a_members_page() {
+fn c108_with_accounts_off_a_visitor_lands_straight_on_home() {
     let who = Who {
         member: false,
         accounts_required: Some(false),
         moved: &[],
         home: Target::Home,
     };
+    assert_eq!(decide("/", &who).target, Target::Home);
+    assert_eq!(decide("", &who).target, Target::Home);
     assert_eq!(decide("/browse", &who).target, Target::Home);
 }
 

@@ -703,3 +703,106 @@ fn c108_c131_a_hello_with_no_ttl_is_not_read_again_at_once() {
         "a ttl of 0 is no reason to ask again at once: {out:?}"
     );
 }
+
+#[test]
+fn accounts_off_lands_straight_on_home_and_ignores_visitor_401_without_kicking_to_sign_in() {
+    let text = include_str!("../../contract/fixtures/2026-11-05/valid/Hello.basic.json");
+    let mut hello: Hello = serde_json::from_str(text).unwrap();
+    hello.features.accounts_required = false;
+    let hello_body = Wire::Proto.write(&hello).unwrap();
+
+    let mut core = core();
+    let first = step(&mut core, 0, Vec::new());
+    assert_eq!(
+        first
+            .view
+            .as_ref()
+            .and_then(|v| v.route.as_ref())
+            .map(|r| r.target),
+        Some(Target::Wait),
+        "first step starts in Wait: {first:?}"
+    );
+    let hello_id = effect_id(&first, "/v1/hello");
+    // Answer the startup secret reads as empty (signed out) before /v1/hello returns.
+    let secret_answers: Vec<_> = first
+        .effects
+        .iter()
+        .filter_map(|effect| match &effect.body {
+            EffectBody::Secret { .. } => Some(ev(json!({
+                "id": effect.id,
+                "type": "secret_done",
+                "ok": true,
+                "value": null
+            }))),
+            _ => None,
+        })
+        .collect();
+    let after_secrets = step(&mut core, 1, secret_answers);
+    assert_ne!(
+        after_secrets
+            .view
+            .as_ref()
+            .and_then(|v| v.route.as_ref())
+            .map(|r| r.target),
+        Some(Target::Start),
+        "must not flash Door before knowing accounts_required: {after_secrets:?}"
+    );
+    // Open `/` before /v1/hello answers: stays in Wait, never flashes Door.
+    let before_hello = step(
+        &mut core,
+        2,
+        vec![ev(json!({"type": "address", "address": "/"}))],
+    );
+    assert_ne!(
+        before_hello
+            .view
+            .as_ref()
+            .and_then(|v| v.route.as_ref())
+            .map(|r| r.target),
+        Some(Target::Start),
+        "must not flash Door before knowing accounts_required: {before_hello:?}"
+    );
+
+    // Once /v1/hello reports accounts_required = false, `/` settles straight to Home.
+    let settled = step(
+        &mut core,
+        3,
+        vec![http_done(&hello_id, 200, Some(hello_body))],
+    );
+    assert_eq!(
+        settled
+            .view
+            .as_ref()
+            .and_then(|v| v.route.as_ref())
+            .map(|r| r.target),
+        Some(Target::Home),
+        "accounts_required = false must land straight on Home, never Door: {settled:?}"
+    );
+
+    // An optimistic surface probe to a signed-in-only route (e.g. /v1/profiles/me/settings)
+    // returning 401 while signed out in accounts-off mode must NOT kick the viewer to SignIn.
+    let probe = step(
+        &mut core,
+        4,
+        vec![ev(json!({
+            "id": "a-settings",
+            "type": "action",
+            "action": {
+                "action": "request",
+                "method": "GET",
+                "path": "/v1/profiles/me/settings"
+            }
+        }))],
+    );
+    let settings_id = effect_id(&probe, "/v1/profiles/me/settings");
+    let after_401 = step(&mut core, 5, vec![http_done(&settings_id, 401, None)]);
+    assert_ne!(
+        after_401
+            .view
+            .as_ref()
+            .and_then(|v| v.route.as_ref())
+            .map(|r| r.target),
+        Some(Target::SignIn),
+        "visitor 401 on optional settings probe must never kick to SignIn: {after_401:?}"
+    );
+}

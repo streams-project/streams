@@ -114,7 +114,7 @@ private fun DrawScope.glow() {
 }
 
 /** Where the focus can be on the landing: the top row, the showreel card's buttons, a title card's button. */
-private enum class Stop { HOME, TAB, TOP_SIGN_IN, HELP, SIGN_IN, JOIN, LOOK_ROUND, WATCH }
+private enum class Stop { HOME, TAB, TOP_SIGN_IN, HELP, SIGN_IN, JOIN, WATCH }
 
 /** Cards sit this far apart: 1542 wide and 39 between, so the next one shows at 1653. */
 private const val CARD_STEP = 1581
@@ -247,7 +247,6 @@ private fun Landing(shell: Shell, seen: Seen, opening: Boolean, roll: Boolean, r
     val context = LocalContext.current
     // As in the reference, Get started holds the focus when the landing first shows.
     var at by remember { mutableStateOf(Stop.JOIN) }
-    if (at == Stop.LOOK_ROUND && seen.accountsRequired) at = Stop.JOIN
     // Which card is in view: 0 is the showreel, then the trending titles.
     var page by remember { mutableIntStateOf(0) }
     var cards by remember { mutableStateOf<List<TitleDetail>?>(null) }
@@ -304,12 +303,7 @@ private fun Landing(shell: Shell, seen: Seen, opening: Boolean, roll: Boolean, r
         at = cardStop()
     }
 
-    fun showreelStops(): List<Stop> = buildList {
-        add(Stop.HELP)
-        add(Stop.SIGN_IN)
-        add(Stop.JOIN)
-        if (!seen.accountsRequired) add(Stop.LOOK_ROUND)
-    }
+    fun showreelStops(): List<Stop> = listOf(Stop.HELP, Stop.SIGN_IN, Stop.JOIN)
 
     fun press(word: Word): Boolean {
         val onTop = at == Stop.HOME || at == Stop.TAB || at == Stop.TOP_SIGN_IN
@@ -351,7 +345,6 @@ private fun Landing(shell: Shell, seen: Seen, opening: Boolean, roll: Boolean, r
                     Word.OK -> shell.go(
                         when (at) {
                             Stop.HELP -> Address.HELP
-                            Stop.LOOK_ROUND -> Address.HOME
                             else -> Address.SIGN_IN
                         },
                     )
@@ -471,10 +464,6 @@ private fun Landing(shell: Shell, seen: Seen, opening: Boolean, roll: Boolean, r
                 Ask(words["door.sign_in"].orEmpty(), at == Stop.SIGN_IN, Color.White, Back)
                 Spacer(Modifier.width(32.ref))
                 Ask(words["door.join"].orEmpty(), at == Stop.JOIN, Join, Color.White)
-                if (!seen.accountsRequired) {
-                    Spacer(Modifier.width(32.ref))
-                    Ask(words["nav.home"].orEmpty(), at == Stop.LOOK_ROUND, Color.White, Back)
-                }
             }
         }
         // Each title card is built when it is near: the one in view and one each side.

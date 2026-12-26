@@ -163,15 +163,11 @@ fn stack(wide: f64, headings: f64, lines: f64, fields: f64, buttons: f64) -> f64
         + 2.0 * sizes::hero_inset(wide)
 }
 
-/// The landing: the brand's name and a way in, which is all the phone's door has.
+/// The landing: only reached when accounts are required (`platform/core/src/routes.rs` routes `/`
+/// straight to Home when accounts are off), so it offers sign-in and never a guest Home button.
 pub(super) fn landing(surface: &Surface, scene: &mut Scene) {
     let wide = scene.window.wide;
-    let open = surface
-        .hello
-        .as_ref()
-        .is_some_and(|hello| !hello.features.accounts_required);
-    let buttons = if open { 2.0 } else { 1.0 };
-    let high = stack(wide, 1.0, 0.0, 0.0, buttons);
+    let high = stack(wide, 1.0, 0.0, 0.0, 1.0);
     let card = card(scene, high);
     let inset = sizes::hero_inset(wide);
     let mut at = Rect::new(
@@ -181,26 +177,14 @@ pub(super) fn landing(surface: &Surface, scene: &mut Scene) {
         0.0,
     );
     at.y += heading(scene, at, &surface.text("door.watch")) + GAP;
-    at.y += button(
+    button(
         scene,
         at,
         Ink::Accent,
         Ink::AccentText,
         &surface.text("door.sign_in"),
         Ask::Go(address::SIGN_IN.to_owned()),
-    ) + GAP;
-    // Only where this server lets a visitor look before joining, which is the server's own answer
-    // and never this screen's guess.
-    if open {
-        button(
-            scene,
-            at,
-            Ink::Surface,
-            Ink::Text,
-            &surface.text("nav.home"),
-            Ask::Go(address::HOME.to_owned()),
-        );
-    }
+    );
 }
 
 /// Sign in: an email, a password, and the way in.
@@ -270,43 +254,26 @@ mod tests {
     }
 
     #[test]
-    fn the_landing_offers_the_way_in_and_hides_home_when_accounts_are_required() {
-        let window = Window::new(1440.0, 900.0);
-        let book = english();
-        let mut surface = Surface::new();
-        route(&mut surface, Target::Start);
-        apply_hello(&mut surface, true);
-        let scene = surface.draw(window);
-        assert_eq!(scene.face, Face::Door);
-        assert!(scene.says(&book["door.watch"]));
-        assert!(scene.says(&book["door.sign_in"]));
-        assert!(
-            !scene.says(&book["nav.home"]),
-            "a server that requires an account offered a look round"
-        );
-        assert!(scene.outside().is_empty());
-        let asks = surface.press(window, &book["door.sign_in"]);
-        assert_eq!(asks, vec![Ask::Go(contract::address::SIGN_IN.to_owned())]);
-    }
-
-    #[test]
-    fn the_landing_offers_home_when_accounts_are_not_required() {
+    fn the_landing_offers_sign_in_and_never_draws_a_home_button() {
         let book = english();
         for (wide, high) in WINDOWS {
             let window = Window::new(wide, high);
             let mut surface = Surface::new();
             route(&mut surface, Target::Start);
-            apply_hello(&mut surface, false);
+            apply_hello(&mut surface, true);
             let scene = surface.draw(window);
             assert_eq!(scene.face, Face::Door, "at {wide}");
             assert!(scene.says(&book["door.watch"]), "at {wide}");
             assert!(scene.says(&book["door.sign_in"]), "at {wide}");
-            assert!(scene.says(&book["nav.home"]), "at {wide}");
+            assert!(
+                !scene.says(&book["nav.home"]),
+                "door must never offer a guest Home button at {wide}"
+            );
             assert!(scene.outside().is_empty(), "a part is outside at {wide}");
-            let asks = surface.press(window, &book["nav.home"]);
+            let asks = surface.press(window, &book["door.sign_in"]);
             assert_eq!(
                 asks,
-                vec![Ask::Go(contract::address::HOME.to_owned())],
+                vec![Ask::Go(contract::address::SIGN_IN.to_owned())],
                 "at {wide}"
             );
         }

@@ -277,8 +277,12 @@ fun Watch(shell: Shell, seen: Seen) {
         }
     }
     LaunchedEffect(shown) { shell.player.lift(if (shown) WORDS_HIGH else WORDS_LOW) }
-    val kept by produceState<ProfileSettings?>(null) {
-        value = shell.read("/v1/profiles/me/settings", ProfileSettings::parseFrom)
+    val kept by produceState<ProfileSettings?>(null, seen.sessionScope) {
+        value = if (seen.sessionScope != null) {
+            shell.read("/v1/profiles/me/settings", ProfileSettings::parseFrom)
+        } else {
+            null
+        }
     }
     LaunchedEffect(kept) {
         val look = kept?.subtitleStyleMap.orEmpty()

@@ -276,7 +276,8 @@ fn decide_from(address: &str, who: &Who<'_>, follow_next: bool) -> RouteTarget {
     };
     // 3. who may open it
     match found {
-        Place::Start if who.member => target(who.home),
+        Place::Start if who.member || who.accounts_required == Some(false) => target(who.home),
+        Place::Start if who.accounts_required.is_none() => target(Target::Wait),
         Place::SignIn if who.member => next_of(query)
             .filter(|_| follow_next)
             .map_or(target(who.home), |next| decide_from(&next, who, false)),

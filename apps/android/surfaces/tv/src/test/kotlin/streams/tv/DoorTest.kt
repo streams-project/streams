@@ -55,23 +55,7 @@ class DoorTest {
         HeardScreen.words(compose.onRoot().fetchSemanticsNode()).map { it.label }
 
     @Test
-    fun `door shows home pill and opens home on OK when accounts are not required`() {
-        val seen = Seen(server = "https://example.test", words = book, accountsRequired = false)
-        val shell = Watching(seen, stubReel)
-        val opening = OpeningState().apply { over() }
-        compose.setContent { Door(shell, seen, opening) }
-        compose.waitForIdle()
-
-        val homeWord = book.getValue("nav.home")
-        assertTrue("nav.home pill missing when accountsRequired = false: ${wordsOnScreen()}", homeWord in wordsOnScreen())
-
-        right()
-        ok()
-        assertEquals(listOf(Address.HOME), shell.went)
-    }
-
-    @Test
-    fun `door omits home pill and opens sign in when accounts are required`() {
+    fun `door never shows a home pill and opens sign in on OK`() {
         val seen = Seen(server = "https://example.test", words = book, accountsRequired = true)
         val shell = Watching(seen, stubReel)
         val opening = OpeningState().apply { over() }
@@ -79,23 +63,7 @@ class DoorTest {
         compose.waitForIdle()
 
         val homeWord = book.getValue("nav.home")
-        assertFalse("nav.home pill must be omitted when accountsRequired = true", homeWord in wordsOnScreen())
-
-        right()
-        ok()
-        assertEquals(listOf(Address.SIGN_IN), shell.went)
-    }
-
-    /** The server has not said (no hello yet, or none that says): the contract's answer is that accounts are required. */
-    @Test
-    fun `door omits home pill when the server has not said whether accounts are required`() {
-        val seen = Seen(server = "https://example.test", words = book)
-        val shell = Watching(seen, stubReel)
-        val opening = OpeningState().apply { over() }
-        compose.setContent { Door(shell, seen, opening) }
-        compose.waitForIdle()
-
-        assertFalse("nav.home pill must not appear until the server says accounts are off", book.getValue("nav.home") in wordsOnScreen())
+        assertFalse("door must never draw a guest nav.home pill", homeWord in wordsOnScreen())
 
         right()
         ok()
@@ -103,30 +71,8 @@ class DoorTest {
     }
 
     @Test
-    fun `door navigates from LOOK_ROUND to JOIN on Left and clamps when accountsRequired flips true`() {
-        val state = mutableStateOf(Seen(server = "https://example.test", words = book, accountsRequired = false))
-        val shell = Watching(state.value, stubReel)
-        val opening = OpeningState().apply { over() }
-        compose.setContent { Door(shell, state.value, opening) }
-        compose.waitForIdle()
-
-        right() // JOIN -> LOOK_ROUND
-        left() // LOOK_ROUND -> JOIN
-        ok()
-        assertEquals(listOf(Address.SIGN_IN), shell.went)
-
-        right() // JOIN -> LOOK_ROUND again
-        state.value = state.value.copy(accountsRequired = true)
-        compose.waitForIdle()
-        assertFalse(book.getValue("nav.home") in wordsOnScreen())
-
-        ok() // clamped to JOIN -> opens SIGN_IN, not HOME
-        assertEquals(listOf(Address.SIGN_IN, Address.SIGN_IN), shell.went)
-    }
-
-    @Test
-    fun `door navigates past LOOK_ROUND to the first trending card on Right`() {
-        val seen = Seen(server = "https://example.test", words = book, accountsRequired = false)
+    fun `door navigates directly from JOIN to the first trending card on Right`() {
+        val seen = Seen(server = "https://example.test", words = book, accountsRequired = true)
         val shell = Watching(seen, stubReel)
         val opening = OpeningState().apply { over() }
         compose.setContent { Door(shell, seen, opening) }
@@ -138,8 +84,7 @@ class DoorTest {
         shell.answer(200, titles.toByteArray())
         compose.waitForIdle()
 
-        right() // JOIN -> LOOK_ROUND
-        right() // LOOK_ROUND -> TitleCard 1
+        right() // JOIN -> TitleCard 1
         assertTrue("expected trending card name on screen: ${wordsOnScreen()}", "Lantern Hill" in wordsOnScreen())
         ok()
         assertEquals(listOf(Address.SIGN_IN), shell.went)

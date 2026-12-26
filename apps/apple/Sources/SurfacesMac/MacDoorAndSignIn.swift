@@ -42,19 +42,6 @@ struct MacDoorView: SwiftUI.View {
                     }
                     .buttonStyle(.plain)
                     .saysItsWords()
-
-                    if !seen.accountsRequired {
-                        Button { shell.go(Address.home) } label: {
-                            Text(macFallbackWord(seen, "nav.home", "Browse Home"))
-                                .brand(15, 700)
-                                .foregroundStyle(.white)
-                                .frame(minWidth: 160, minHeight: 46)
-                                .background(Raised, in: RoundedRectangle(cornerRadius: Corner.button))
-                                .overlay(RoundedRectangle(cornerRadius: Corner.button).stroke(Color.white.opacity(0.14), lineWidth: 1))
-                        }
-                        .buttonStyle(.plain)
-                        .saysItsWords()
-                    }
                 }
                 Spacer()
             }

@@ -61,27 +61,11 @@ fun Door(shell: Shell, seen: Seen) {
         Text(seen.brand, fontSize = 56.sp, fontWeight = FontWeight.Black)
         Spacer(Modifier.height(32.dp))
         val first = remember { FocusRequester() }
-        if (!seen.accountsRequired) {
-            Button(
-                onClick = { shell.go(Address.HOME) },
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp).focusRequester(first),
-            ) {
-                Text(seen.words["nav.home"].orEmpty())
-            }
-            Spacer(Modifier.height(12.dp))
-            OutlinedButton(
-                onClick = { shell.go(Address.SIGN_IN) },
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-            ) {
-                Text(seen.words["door.sign_in"].orEmpty())
-            }
-        } else {
-            Button(
-                onClick = { shell.go(Address.SIGN_IN) },
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp).focusRequester(first),
-            ) {
-                Text(seen.words["door.sign_in"].orEmpty())
-            }
+        Button(
+            onClick = { shell.go(Address.SIGN_IN) },
+            modifier = Modifier.defaultMinSize(minHeight = 48.dp).focusRequester(first),
+        ) {
+            Text(seen.words["door.sign_in"].orEmpty())
         }
         Spacer(Modifier.height(12.dp))
         TextButton(

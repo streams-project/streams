@@ -587,6 +587,7 @@ impl Core {
         });
         let mut route = match reason {
             EndReason::Everywhere | EndReason::Refused => target(Target::SignIn),
+            _ if self.config.accounts_required() == Some(false) => target(self.home()),
             _ => target(Target::Start),
         };
         if reason == EndReason::Refused {
@@ -951,7 +952,10 @@ impl Core {
             serial,
             retried,
         } = pending;
-        if status == 401 && request.takes_token() {
+        if status == 401
+            && request.takes_token()
+            && (self.session.signed_in() || self.config.accounts_required() != Some(false))
+        {
             self.unauthorized(now, id, request, serial, retried, out);
             return;
         }

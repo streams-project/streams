@@ -66,19 +66,8 @@ fn Field(
 pub fn Landing() -> impl IntoView {
     let shared = expect_context::<Shared>();
     let joining = RwSignal::new(false);
-    // Whether this server lets a visitor look before joining.
-    let open = move || {
-        shared.hello.with(|hello| {
-            hello
-                .as_ref()
-                .is_some_and(|hello| !hello.features.accounts_required)
-        })
-    };
-    // The phone's door is the brand's name and a way in, and nothing else
-    // (`apps/android/surfaces/phone/.../door/Doors.kt:94-107`). What was here was two sentences of
-    // English written into this file - a tagline and a line under it - for which `strings/` has no
-    // key and no surface has an equivalent. They are gone rather than translated into eighteen
-    // languages by an assistant.
+    // The landing only opens when accounts are required (`platform/core/src/routes.rs` sends `/`
+    // straight to Home when accounts are off), so it never offers a guest Home escape hatch.
     view! {
         <div class="door">
             <header class="door-top">
@@ -97,11 +86,6 @@ pub fn Landing() -> impl IntoView {
                             <button class="join" on:click=move |_| joining.set(true)>
                                 {label_text(shared, "door.join")}
                             </button>
-                            {move || open().then(|| view! {
-                                <button class="glass" on:click=move |_| host::go(address::HOME)>
-                                    {label_text(shared, "nav.home")}
-                                </button>
-                            })}
                         </div>
                         <button class="plain door-help" on:click=move |_| host::go(address::HELP)>
                             {move || label_text(shared, "door.help")}

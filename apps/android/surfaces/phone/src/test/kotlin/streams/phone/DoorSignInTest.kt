@@ -31,30 +31,7 @@ class DoorSignInTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun `door offers home button when accounts are not required`() {
-        val seen = Seen(
-            brand = BRAND,
-            server = SERVER,
-            words = words,
-            route = RouteTarget.newBuilder().setTarget(Target.TARGET_START).build(),
-            accountsRequired = false,
-        )
-        val shell = Showing(seen)
-        compose.setContent { Brand { Door(shell, seen) } }
-        statusBar(compose)
-
-        val homeLabel = words.getValue("nav.home")
-        val signInLabel = words.getValue("door.sign_in")
-        compose.onNodeWithText(homeLabel).assertExists()
-        compose.onNodeWithText(signInLabel).assertExists()
-        assertEquals(emptyList<String>(), silentControls(compose.onRoot().fetchSemanticsNode()))
-
-        compose.onNodeWithText(homeLabel).performClick()
-        assertEquals(listOf(Address.HOME), shell.went)
-    }
-
-    @Test
-    fun `door omits home button when accounts are required`() {
+    fun `door offers sign in and never shows a guest home button`() {
         val seen = Seen(
             brand = BRAND,
             server = SERVER,
@@ -69,31 +46,11 @@ class DoorSignInTest {
         val homeLabel = words.getValue("nav.home")
         val signInLabel = words.getValue("door.sign_in")
         assertTrue(
-            "nav.home must not appear when accounts are required",
+            "nav.home must never appear on Door",
             compose.onAllNodesWithText(homeLabel).fetchSemanticsNodes().isEmpty(),
         )
+        assertEquals(emptyList<String>(), silentControls(compose.onRoot().fetchSemanticsNode()))
         compose.onNodeWithText(signInLabel).performClick()
-        assertEquals(listOf(Address.SIGN_IN), shell.went)
-    }
-
-    /** The server has not said (no hello yet, or none that says): the contract's answer is that accounts are required. */
-    @Test
-    fun `door omits home button when the server has not said whether accounts are required`() {
-        val seen = Seen(
-            brand = BRAND,
-            server = SERVER,
-            words = words,
-            route = RouteTarget.newBuilder().setTarget(Target.TARGET_START).build(),
-        )
-        val shell = Showing(seen)
-        compose.setContent { Brand { Door(shell, seen) } }
-        statusBar(compose)
-
-        assertTrue(
-            "nav.home must not appear until the server says accounts are off",
-            compose.onAllNodesWithText(words.getValue("nav.home")).fetchSemanticsNodes().isEmpty(),
-        )
-        compose.onNodeWithText(words.getValue("door.sign_in")).performClick()
         assertEquals(listOf(Address.SIGN_IN), shell.went)
     }
 

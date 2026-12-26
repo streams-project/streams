@@ -202,25 +202,42 @@ fn a_run_begins_with_the_layers_own_files_then_what_was_kept_then_hello() {
 fn a_turn_hands_a_surface_the_views_and_the_targets_the_core_opened() {
     let seen = Seen::default();
     let mut host = host(scripted(Vec::new(), &seen), &seen, true);
-    let turn = host.step(Vec::new());
-    // An unreachable server counts as accounts required, so a visitor is sent to the start screen.
+    let first = host.step(Vec::new());
+    // While /v1/hello is still in flight, Core holds Wait instead of flashing Door.
     assert_eq!(
-        turn.opens
+        first
+            .opens
             .iter()
             .map(|open| open.target)
             .collect::<Vec<_>>(),
-        [Target::Wait, Target::Start]
+        [Target::Wait]
     );
+    // Once the unreachable /v1/hello finishes, an unreachable server counts as accounts required,
+    // so Core moves to the start screen.
+    let mut turns = vec![first];
+    for _ in 0..20 {
+        let turn = host.drain();
+        let saw_start = turn.opens.iter().any(|open| open.target == Target::Start);
+        turns.push(turn);
+        if saw_start {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let opens: Vec<_> = turns
+        .iter()
+        .flat_map(|turn| turn.opens.iter().map(|open| open.target))
+        .collect();
+    assert_eq!(opens, [Target::Wait, Target::Start]);
     assert!(
-        turn.views.iter().any(|view| view
+        turns.iter().flat_map(|t| t.views.iter()).any(|view| view
             .route
             .as_ref()
             .is_some_and(|route| route.target == Target::Start)),
-        "no view carried the start route: {:?}",
-        turn.views
+        "no view carried the start route: {turns:?}",
     );
-    assert!(turn.pages.is_empty());
-    assert!(turn.notices.is_empty());
+    assert!(turns.iter().all(|turn| turn.pages.is_empty()));
+    assert!(turns.iter().all(|turn| turn.notices.is_empty()));
 }
 
 #[test]

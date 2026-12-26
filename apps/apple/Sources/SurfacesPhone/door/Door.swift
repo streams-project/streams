@@ -21,13 +21,6 @@ struct Door: View {
                 }
                 .background(Color.white, in: Capsule()).foregroundStyle(Back)
                 .saysItsWords()
-                if !seen.accountsRequired {
-                    Button { shell.go(Address.home) } label: {
-                        Text(seen.say("nav.home")).brand(17, 700).frame(maxWidth: .infinity, minHeight: 52)
-                    }
-                    .background(Color.white.opacity(0.16), in: Capsule()).foregroundStyle(.white)
-                    .saysItsWords()
-                }
             }
         }
         .padding(24)

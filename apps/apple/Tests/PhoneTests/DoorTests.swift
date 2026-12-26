@@ -15,7 +15,7 @@ import XCTest
 final class DoorTests: XCTestCase {
     private let phone = CGSize(width: 393, height: 852)
 
-    func testAccountsRequiredHidesHomeButtonOnPhoneDoor() {
+    func testPhoneDoorOffersSignInAndNeverShowsHomeButton() {
         let shell = PhoneDoorShell()
         shell.seen.words = phoneWords
         shell.seen.accountsRequired = true
@@ -25,61 +25,12 @@ final class DoorTests: XCTestCase {
         XCTAssertEqual(assetNames(found), [])
         XCTAssertTrue(
             words(found).contains(phoneWords["door.sign_in"]!),
-            "Sign In is still shown when accounts are required"
+            "Sign In is shown on Door"
         )
         XCTAssertFalse(
             words(found).contains(phoneWords["nav.home"]!),
-            "nav.home must be hidden when accounts are required"
+            "nav.home must never appear on Door"
         )
-    }
-
-    func testOpenServerShowsHomeButtonOnPhoneDoorAndNavigatesHome() throws {
-        let shell = PhoneDoorShell()
-        shell.seen.words = phoneWords
-        shell.seen.accountsRequired = false
-
-        let found = heard(Door(shell: shell, seen: shell.seen), size: phone)
-        XCTAssertEqual(silent(found), [])
-        XCTAssertEqual(assetNames(found), [])
-        XCTAssertTrue(words(found).contains(phoneWords["door.sign_in"]!))
-        let homeButton = try XCTUnwrap(
-            saying(found, phoneWords["nav.home"]!),
-            "nav.home must be shown when accounts are not required"
-        )
-        XCTAssertTrue(homeButton.isButton)
-        XCTAssertGreaterThanOrEqual(homeButton.frame.height, 52)
-
-        XCTAssertTrue(
-            activate(Door(shell: shell, seen: shell.seen), size: phone, label: phoneWords["nav.home"]!),
-            "nav.home button could not be activated"
-        )
-        XCTAssertEqual(shell.went, [Address.home])
-    }
-
-    /// What the server's hello says reaches the door: the same `Seen.take` the host calls when a
-    /// hello arrives, driven with the flag true, false and absent. Absent is the contract's "accounts
-    /// are required", so only an explicit false shows Home to somebody with no account.
-    func testTheHelloDecidesWhetherAVisitorIsOfferedHome() throws {
-        for (flag, offered) in [(true, false), (false, true), (nil, false)] as [(Bool?, Bool)] {
-            let shell = PhoneDoorShell()
-            shell.seen.words = phoneWords
-            shell.seen.take(try aHello(accountsRequired: flag))
-            let found = heard(Door(shell: shell, seen: shell.seen), size: phone)
-            XCTAssertTrue(words(found).contains(phoneWords["door.sign_in"]!), "Sign In is always there (flag \(String(describing: flag)))")
-            XCTAssertEqual(
-                words(found).contains(phoneWords["nav.home"]!), offered,
-                "accounts_required \(String(describing: flag)): Home offered must be \(offered)"
-            )
-        }
-    }
-
-    /// Before any hello has arrived the door must not offer Home: a visitor is let in only by a
-    /// server that said so.
-    func testBeforeAnyHelloTheDoorAsksForAnAccount() {
-        let shell = PhoneDoorShell()
-        shell.seen.words = phoneWords
-        XCTAssertTrue(shell.seen.accountsRequired)
-        XCTAssertFalse(words(heard(Door(shell: shell, seen: shell.seen), size: phone)).contains(phoneWords["nav.home"]!))
     }
 }
 
