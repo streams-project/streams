@@ -231,7 +231,7 @@ fn subprocess_player_builds_mpv_and_ffplay_args_and_falls_back_when_missing() {
     let headers = BTreeMap::from([
         (
             String::from("User-Agent"),
-            String::from("StreamsDesktop/1.0"),
+            String::from("DesktopClient/1.0"),
         ),
         (
             String::from("Referer"),
@@ -251,7 +251,7 @@ fn subprocess_player_builds_mpv_and_ffplay_args_and_falls_back_when_missing() {
     assert!(mpv_args.contains(&String::from("--idle=no")));
     assert!(mpv_args.contains(&String::from("--start=12.500")));
     assert!(mpv_args.contains(&String::from("--volume=80")));
-    assert!(mpv_args.contains(&String::from("--user-agent=StreamsDesktop/1.0")));
+    assert!(mpv_args.contains(&String::from("--user-agent=DesktopClient/1.0")));
     assert!(mpv_args.contains(&String::from("--referrer=https://ref.example/")));
     assert!(mpv_args.contains(&String::from(
         "--http-header-fields=X-Custom: abcInjected: 1"

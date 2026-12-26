@@ -119,7 +119,7 @@ fn open_play(config: &Config) -> Result<Option<Play>> {
         };
         finder = finder.with_open_films(films);
     }
-    // Simultaneous stream limiting stays off by default: Streams has no paid tiers, does not proxy
+    // Simultaneous stream limiting stays off by default: this app has no paid tiers, does not proxy
     // video bytes, and `PlayError::TooMany` / heartbeat / stop-release are not wired end to end.
     Ok(Some(Play::new(Arc::new(finder))))
 }

@@ -26,7 +26,7 @@ import {
   RAISED, round,
 } from './Theme';
 import {
-  ICON_BACK, ICON_BELL, ICON_CAST, ICON_CHECK, ICON_LOVE, ICON_LOVE_FILLED, ICON_PLAY, ICON_PLUS,
+  ICON_BACK, ICON_BELL, ICON_CHECK, ICON_LOVE, ICON_LOVE_FILLED, ICON_PLAY, ICON_PLUS,
   ICON_THUMB_DOWN, ICON_THUMB_DOWN_FILLED, ICON_THUMB_UP, ICON_THUMB_UP_FILLED,
 } from './Icons';
 import {
@@ -140,16 +140,12 @@ export struct Title {
     .backgroundColor(BLACK)
   }
 
-  /** The pinned bar: back at the start, cast and close at the end. `title/Title.kt:134-186`. */
+  /** The pinned bar: back at the start, close at the end. `title/Title.kt:134-186`. */
   @Builder
   bar() {
     Row() {
       this.barBox(ICON_BACK, word(this.seen, 'common.back'), true, () => this.shell.back())
       Blank()
-      this.barBox(ICON_CAST, word(this.seen, 'say.cast'), false, () => {
-        // The Kotlin leaves this empty too (`title/Title.kt:161`): casting is not built in either
-        // family. The control is drawn because the reference draws it, and it says what it is.
-      })
       // The reference's close is two lines, which has nothing for a reader to gather, so it is
       // given words (`title/Title.kt:176-177`).
       Stack() {

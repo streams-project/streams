@@ -323,7 +323,6 @@ fn is_broadcaster_group(group: &str) -> bool {
                 | "rbb"
                 | "sr"
                 | "3sat"
-                | "kika"
                 | "phoenix"
                 | "orf"
                 | "srf"

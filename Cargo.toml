@@ -106,6 +106,27 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = 0
 
+# The games' interpreter, built as release builds it, in debug and test builds too. Unoptimised,
+# wasmi made games/host/tests/host.rs the slowest test program in ./check (~38 s vs <1 s). Our own
+# code keeps opt-level 0 and its debug assertions; debug assertions and overflow checks on wasmi
+# stay off as in release to avoid stack overflow in tight wasm `br` loops (games/host/tests/loop.wat).
+[profile.dev.package.wasmi]
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
+[profile.dev.package.wasmi_core]
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
+[profile.dev.package.wasmi_ir]
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
+[profile.dev.package.wasmi_collections]
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
+
 [profile.release]
 opt-level = 3
 lto = "thin"

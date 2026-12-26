@@ -7,7 +7,7 @@ import SurfacesMac
 import SwiftUI
 
 @main
-struct StreamsMacApp: App {
+struct MacApp: App {
     @Environment(\.scenePhase) private var scenePhase
     private let host: CoreHost.Host
 
@@ -33,7 +33,7 @@ struct StreamsMacApp: App {
     }
 
     var body: some Scene {
-        WindowGroup("Streams") {
+        WindowGroup {
             MacAppView(shell: host)
         }
         .defaultSize(width: 1280, height: 800)

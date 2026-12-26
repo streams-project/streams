@@ -94,7 +94,7 @@ private val CanonicalShelves = listOf(
 )
 
 /**
- * Personal entertainment library ("My Streams", `Address.MINE`): renders the actual personal
+ * Personal entertainment library (`nav.mine`, `Address.MINE`): renders the actual personal
  * sections returned by the server (`Continue Watching`, `My List`, `Series & Films You've Liked`,
  * plus honest brand-blue vector empty states when a shelf has no titles yet), a Downloads shortcut
  * card, Notifications access, and a Profile Sheet that separates profile switching/editing,

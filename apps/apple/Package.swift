@@ -24,7 +24,7 @@ let package = Package(
         .library(name: "SurfacesPhone", targets: ["SurfacesPhone"]),
         .library(name: "SurfacesVision", targets: ["SurfacesVision"]),
         .library(name: "SurfacesMac", targets: ["SurfacesMac"]),
-        .executable(name: "StreamsMac", targets: ["StreamsMac"]),
+        .executable(name: "MacApp", targets: ["MacApp"]),
     ],
     targets: [
         .target(
@@ -90,7 +90,7 @@ let package = Package(
             path: "Sources/SurfacesMac"
         ),
         .executableTarget(
-            name: "StreamsMac",
+            name: "MacApp",
             dependencies: ["CoreBridge", "Contract", "Ports", "CoreHost", "Adapters", "SurfacesMac"],
             path: "MacApp/Sources"
         ),

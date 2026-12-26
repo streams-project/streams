@@ -31,10 +31,12 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 10) {
                 Mark(26)
-                Text(seen.brand.isEmpty ? "Streams" : seen.brand)
-                    .brand(16, 800)
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
+                if !seen.brand.isEmpty {
+                    Text(seen.brand)
+                        .brand(16, 800)
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                }
             }
             .padding(.horizontal, 14)
             .padding(.top, 18)
@@ -49,7 +51,7 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
             sidebarRow("icon_play", macFallbackWord(seen, "nav.films", "Films"), active: here == "films") {
                 shell.go(Address.films)
             }
-            sidebarRow("icon_plus", macFallbackWord(seen, "nav.mine", "My Streams"), active: here == "mine" || here == "my-list") {
+            sidebarRow("icon_plus", macFallbackWord(seen, "nav.mine", "My Library"), active: here == "mine" || here == "my-list") {
                 shell.go(Address.mine)
             }
             sidebarRow("icon_search", macFallbackWord(seen, "nav.search", "Search"), active: here == "search") {

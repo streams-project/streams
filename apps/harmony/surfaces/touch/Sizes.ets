@@ -317,10 +317,10 @@ export const SETTLE_MS: number = 350;
 /** Titles the television's search offers before anything is typed. `tv/search/Search.kt:32`. */
 export const OFFERED: number = 12;
 
-/** The More Like This tab: three across, 8 apart, 10 in, 12 down. `title/MoreLike.kt:40-52`. */
+/** The More Like This tab: three across, 8 apart, 12 in on compact screens (`app/Sizes.kt:26-30`), 12 down (`title/MoreLike.kt:38-52`). */
 export const MORE_ACROSS: number = 3;
 export const MORE_GAP: number = 8;
-export const MORE_EDGE_SIDE: number = 10;
+export const MORE_EDGE_SIDE: number = 12;
 export const MORE_EDGE_HIGH: number = 12;
 /** A More Like This tile keeps the row tile's ratio and takes whatever width three columns leave. */
 export const TILE_RATIO: number = TILE_WIDE / TILE_HIGH;

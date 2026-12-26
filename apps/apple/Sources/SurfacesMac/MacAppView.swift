@@ -3,7 +3,7 @@ import Ports
 @_exported import SurfacesShared
 import SwiftUI
 
-/// Root view for the native macOS Streams client. Zero UIKit dependencies.
+/// Root view for the native macOS client. Zero UIKit dependencies.
 public struct MacAppView: SwiftUI.View {
     let shell: Shell
     @State private var toastVisible = false
@@ -111,6 +111,6 @@ func macClock(_ ms: Int64) -> String {
 func macFallbackWord(_ seen: Seen, _ key: String, _ fallback: String) -> String {
     let raw = seen.say(key)
     let value = raw.isEmpty ? fallback : raw
-    let brand = seen.brand.isEmpty ? "Streams" : seen.brand
+    let brand = seen.brand
     return value.replacingOccurrences(of: "{brand}", with: brand)
 }

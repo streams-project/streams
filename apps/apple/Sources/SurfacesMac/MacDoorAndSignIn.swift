@@ -20,9 +20,11 @@ struct MacDoorView: SwiftUI.View {
                 Spacer()
                 VStack(spacing: 14) {
                     Mark(88)
-                    Text(seen.brand.isEmpty ? "Streams" : seen.brand)
-                        .brand(40, 800)
-                        .foregroundStyle(.white)
+                    if !seen.brand.isEmpty {
+                        Text(seen.brand)
+                            .brand(40, 800)
+                            .foregroundStyle(.white)
+                    }
                     if !seen.server.isEmpty {
                         Text(seen.server)
                             .brand(13, 500)

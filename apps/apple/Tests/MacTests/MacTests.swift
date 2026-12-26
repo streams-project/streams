@@ -149,7 +149,7 @@ final class MacTests: XCTestCase {
         let arWords = try Self.loadStrings("ar")
         let shell = MacFakeShell(artDir: "/tmp/streams-apple-e2e/art")
         let seen = shell.seen
-        seen.brand = "Streams"
+        seen.brand = "Example"
         seen.server = "http://127.0.0.1:8080"
         seen.accountsRequired = false
         seen.words = enWords

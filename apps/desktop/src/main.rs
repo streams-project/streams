@@ -16,6 +16,7 @@ use desktop::{Ask, Host, Settings, Surface, Window, server_from_deployment};
 const BRAND_JSON: &str = include_str!("../../../brand.json");
 
 struct Palette {
+    name: String,
     colors: BTreeMap<String, String>,
     radii: BTreeMap<String, f64>,
     font_body: String,
@@ -25,6 +26,11 @@ struct Palette {
 impl Palette {
     fn load() -> Self {
         let value: serde_json::Value = serde_json::from_str(BRAND_JSON).unwrap_or_default();
+        let name = value
+            .get("name")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("")
+            .to_owned();
         let mut colors = BTreeMap::new();
         if let Some(map) = value.get("colors").and_then(serde_json::Value::as_object) {
             for (k, v) in map {
@@ -52,6 +58,7 @@ impl Palette {
             .unwrap_or("Inter")
             .to_owned();
         Self {
+            name,
             colors,
             radii,
             font_body,
@@ -162,10 +169,11 @@ fn scene_to_svg(scene: &Scene, palette: &Palette) -> String {
                 let x = part.rect.x;
                 let y = part.rect.y + part.rect.high * 0.72;
                 let size = (part.rect.high * 0.68).clamp(16.0, 42.0);
+                let brand = escape_xml(&palette.name);
                 let _ = std::fmt::Write::write_fmt(
                     &mut out,
                     format_args!(
-                        r#"<text x="{x:.1}" y="{y:.1}" fill="{fill}" font-family="{}, system-ui, sans-serif" font-size="{size:.1}" font-weight="800">Streams</text>"#,
+                        r#"<text x="{x:.1}" y="{y:.1}" fill="{fill}" font-family="{}, system-ui, sans-serif" font-size="{size:.1}" font-weight="800">{brand}</text>"#,
                         palette.font_display
                     ),
                 );

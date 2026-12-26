@@ -19,7 +19,7 @@ import streams.shared.Accent
 import streams.shared.Join
 import streams.shared.decoration
 
-/** The personal-library empty-state illustrations, drawn in Streams brand blues and white. */
+/** The personal-library empty-state illustrations, drawn in the brand's blues and white. */
 enum class ShelfArt {
     CLOCK,
     CHEST,
@@ -34,7 +34,7 @@ private val BrandActive = Color(0xFF1E3A8A)
 
 /**
  * Vector illustrations for empty personal shelves (Continue Watching clock, My List chest,
- * Liked titles thumbs-up), ported directly from the original Streams shelf artwork using brand
+ * Liked titles thumbs-up), ported directly from the original shelf artwork using brand
  * blue tokens and white highlights.
  */
 @Composable
