@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -594,5 +595,44 @@ class PlayerHeardTest {
             ),
             shell.acted,
         )
+    }
+
+    @Test
+    fun `track picker localizes raw language codes and never exposes internal audio ids`() {
+        val subtitles = SubtitleList.newBuilder()
+            .addLanguages(
+                SubtitleLanguage.newBuilder()
+                    .setLang("ar")
+                    .setLabel("ar")
+                    .addFiles(SubtitleFile.newBuilder().setId("sub-ar-1")),
+            )
+            .addLanguages(
+                SubtitleLanguage.newBuilder()
+                    .setLang("fr")
+                    .setLabel("fr")
+                    .addFiles(SubtitleFile.newBuilder().setId("sub-fr-1")),
+            )
+            .build()
+        val base = playing(
+            PlayState.PLAY_STATE_PAUSED,
+            audio = listOf(Track.newBuilder().setId("1:0").setSelected(true).build()),
+        )
+        val seen = base.copy(
+            play = base.play!!.toBuilder()
+                .setSubtitles(subtitles)
+                .build(),
+        )
+        val shell = Showing(seen)
+        heardOn(seen, shell = shell, holdClock = false)
+
+        compose.onNodeWithText(words.getValue("player.subtitles")).performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Arabic").assertIsDisplayed()
+        compose.onNodeWithText("French").assertIsDisplayed()
+        assertEquals(0, compose.onAllNodesWithText("1:0").fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText("ar").fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText("fr").fetchSemanticsNodes().size)
+        assertEquals(2, compose.onAllNodesWithText(words.getValue("player.audio")).fetchSemanticsNodes().size)
     }
 }

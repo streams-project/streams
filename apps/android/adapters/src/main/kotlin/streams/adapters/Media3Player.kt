@@ -48,6 +48,7 @@ class Media3Player(context: Context) : Player {
     private var released = false
     private var view: PlayerView? = null
     private var look = Look(1, "#ffffff", "none")
+    private var speed = 1f
 
     private val tick = object : Runnable {
         override fun run() {
@@ -119,6 +120,7 @@ class Media3Player(context: Context) : Player {
             .setHandleAudioBecomingNoisy(true)
             .build()
         built.addListener(listener)
+        built.setPlaybackSpeed(speed)
         engine = built
         view?.let { pv ->
             pv.player = built
@@ -129,6 +131,7 @@ class Media3Player(context: Context) : Player {
 
     private fun teardownEngine() {
         main.removeCallbacks(tick)
+        speed = 1f
         view?.keepScreenOn = false
         view?.player = null
         val active = engine ?: return
@@ -191,7 +194,10 @@ class Media3Player(context: Context) : Player {
                 DriverCommand.OpCase.PAUSE -> engine?.pause()
                 DriverCommand.OpCase.SEEK -> engine?.seekTo(given.seek.toMs)
                 DriverCommand.OpCase.VOLUME -> engine?.volume = given.volume.percent / 100f
-                DriverCommand.OpCase.RATE -> engine?.setPlaybackSpeed(given.rate.percent / 100f)
+                DriverCommand.OpCase.RATE -> {
+                    speed = (given.rate.percent / 100f).coerceIn(0.25f, 4f)
+                    engine?.setPlaybackSpeed(speed)
+                }
                 DriverCommand.OpCase.SELECT_AUDIO -> choose(C.TRACK_TYPE_AUDIO, given.selectAudio.track)
                 DriverCommand.OpCase.SELECT_TEXT ->
                     choose(C.TRACK_TYPE_TEXT, given.selectText.takeIf { it.hasTrack() }?.track)

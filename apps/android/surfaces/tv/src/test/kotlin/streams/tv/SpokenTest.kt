@@ -189,7 +189,7 @@ class SpokenTest {
             if (calls > 0) census[path] = calls
         }
         assertEquals(SPOKEN, census.toMap())
-        assertEquals(28, census.values.sum())
+        assertEquals(29, census.values.sum())
     }
 
     /** Every `.kt` file of this surface's main source, with its comments blanked out. */
@@ -227,6 +227,7 @@ class SpokenTest {
             "title/Reactions.kt" to 1,
             "title/TitlePage.kt" to 3,
             "watch/Moments.kt" to 1,
+            "watch/TrackPanel.kt" to 1,
             "watch/TrackStrip.kt" to 1,
             "watch/Watch.kt" to 4,
         )
