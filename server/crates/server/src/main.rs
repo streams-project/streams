@@ -17,7 +17,9 @@ use server_domain::AccountStore;
 use server_domain::limits::DEFAULT_LIMITS;
 use server_library::{Library, LibraryStore, PgLibrary};
 use server_pages::Pages;
-use server_play::{BatchedPlayLog, HttpFinder, OpenFilms, PgPlayLog, Play};
+use server_play::{
+    BatchedPlayLog, HttpFinder, OpenFilms, PgPlayLog, PgStreamStore, Play, STREAMS_MAX_DEFAULT,
+};
 use server_rules::Tier;
 use server_rules::answer::Images;
 use tracing::{info, warn};
@@ -94,7 +96,7 @@ async fn open_accounts(config: &Config) -> Result<Option<(Door, Library, sqlx::P
     Ok(Some((door, Library::new(books, clock), pool)))
 }
 
-fn open_play(config: &Config) -> Result<Option<Play>> {
+fn open_play(config: &Config, pool: Option<&sqlx::PgPool>) -> Result<Option<Play>> {
     if !config.playback_ready() {
         return Ok(None);
     }
@@ -119,7 +121,14 @@ fn open_play(config: &Config) -> Result<Option<Play>> {
         };
         finder = finder.with_open_films(films);
     }
-    Ok(Some(Play::new(Arc::new(finder))))
+    let mut play = Play::new(Arc::new(finder));
+    if let Some(pool) = pool {
+        play = play.limiting(
+            Arc::new(PgStreamStore::new(pool.clone())),
+            STREAMS_MAX_DEFAULT,
+        );
+    }
+    Ok(Some(play))
 }
 
 fn open_mail(config: &Config) -> Result<Option<Arc<dyn MailSender>>> {
@@ -153,7 +162,7 @@ async fn serve(config: Config) -> Result<()> {
         Some((door, library, pool)) => (Some(door), Some(library), Some(pool)),
         None => (None, None, None),
     };
-    let play = open_play(&config)?;
+    let play = open_play(&config, pool.as_ref())?;
     let mail = open_mail(&config)?;
     let web_root = config.web_root.clone();
     let mut state = AppState::new(config, door, data, library);

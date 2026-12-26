@@ -368,7 +368,10 @@ struct SettingsView: View {
 
     private func removeDevice(_ id: String) {
         Task {
-            _ = await shell.write("DELETE", "/v1/devices/\(id)", "")
+            let encoded = id.addingPercentEncoding(
+                withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-._~"))
+            ) ?? id
+            _ = await shell.write("DELETE", "/v1/devices?id=\(encoded)", "")
             if let refreshed = await shell.read("/v1/devices"),
                let parsed = try? JSONDecoder().decode(DeviceList.self, from: Data(refreshed.utf8)) {
                 devices = parsed.devices

@@ -41,9 +41,7 @@ let package = Package(
         ),
         .target(
             name: "Contract",
-            path: "Sources/Contract",
-            // Preserve untracked ABI 2 migration artifacts untouched while `main` exports ABI 1 JSON.
-            exclude: ["ContractMetadata.swift", "ContractWords.swift"]
+            path: "Sources/Contract"
         ),
         .target(
             name: "Ports",

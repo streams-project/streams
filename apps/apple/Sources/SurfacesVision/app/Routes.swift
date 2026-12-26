@@ -442,7 +442,10 @@ struct SettingsView: SwiftUI.View {
                                 if !device.current {
                                     Button {
                                         Task {
-                                            _ = await shell.write("DELETE", "/v1/devices/\(device.id)", "")
+                                            let encoded = device.id.addingPercentEncoding(
+                                                withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-._~"))
+                                            ) ?? device.id
+                                            _ = await shell.write("DELETE", "/v1/devices?id=\(encoded)", "")
                                             await loadDevices()
                                         }
                                     } label: {

@@ -200,11 +200,7 @@ impl Door {
         }
         let (first, last) = (new.first_name.trim(), new.last_name.trim());
         let name_max = limits.name_max as usize;
-        if first.is_empty()
-            || last.is_empty()
-            || first.chars().count() > name_max
-            || last.chars().count() > name_max
-        {
+        if first.is_empty() || first.chars().count() > name_max || last.chars().count() > name_max {
             return Err(DoorError::BadValue("name"));
         }
         let email = new.email.trim();

@@ -106,7 +106,7 @@ struct HelpView: View {
         checkResult = nil
         let start = Date()
         Task {
-            let answer = await shell.read("/v1/health")
+            let answer = await shell.read("/v1/ready")
             let ms = max(1, Int(Date().timeIntervalSince(start) * 1000))
             if answer != nil {
                 checkResult = seen.say("help.check.ok").fill("brand", seen.brand).fill("ms", ms)

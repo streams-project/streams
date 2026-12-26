@@ -271,7 +271,10 @@ struct MacSettingsView: SwiftUI.View {
                                     if !device.current {
                                         Button(macFallbackWord(seen, "settings.device_remove", "Sign Out")) {
                                             Task {
-                                                _ = await shell.write("DELETE", "/v1/devices/\(device.id)", "")
+                                                let encoded = device.id.addingPercentEncoding(
+                                                    withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-._~"))
+                                                ) ?? device.id
+                                                _ = await shell.write("DELETE", "/v1/devices?id=\(encoded)", "")
                                                 await reloadDevices()
                                             }
                                         }
@@ -449,7 +452,7 @@ struct MacHelpView: SwiftUI.View {
         result = nil
         let started = Date()
         Task {
-            let reply = await shell.read("/v1/health")
+            let reply = await shell.read("/v1/ready")
             let ms = max(1, Int(Date().timeIntervalSince(started) * 1000))
             if reply != nil {
                 result = macFallbackWord(seen, "help.check.ok", "{brand} answered in {ms} ms.")
