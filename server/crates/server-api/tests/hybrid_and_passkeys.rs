@@ -876,3 +876,30 @@ async fn passkeys_require_step_up_and_refuse_kids_sessions() {
     assert_eq!(no_step_del.status, StatusCode::FORBIDDEN);
     assert_eq!(no_step_del.body["label"], "error.step_up_required");
 }
+
+/// Recovery is how an account is taken back, so a token a stranger already holds must stop there
+/// and then, not when it lapses. A token verified in memory reads no session row, so only the
+/// account's permission epoch can end it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_recovery_ends_every_ht1_token_at_once() {
+    let mut server = harness_with_auth(&[]);
+    enable_hybrid(&mut server, true);
+    let email = "recovered@example.com";
+    let (stolen, _) = sign_up_and_in(&server, email, None).await;
+    assert!(stolen.starts_with("ht1."), "{stolen}");
+    let before = get("/v1/profiles").token(&stolen).on(&server.state).await;
+    assert_eq!(before.status, StatusCode::OK, "{}", before.body);
+
+    let finished = call(Method::POST, "/v1/auth/recovery/finish")
+        .json(json!({
+            "email": email,
+            "code": server_accounts::auth::MEMORY_CODE,
+            "new_password": "a brand new password"
+        }))
+        .on(&server.state)
+        .await;
+    assert_eq!(finished.status, StatusCode::OK, "{}", finished.body);
+
+    let after = get("/v1/profiles").token(&stolen).on(&server.state).await;
+    assert_eq!(after.status, StatusCode::UNAUTHORIZED, "{}", after.body);
+}

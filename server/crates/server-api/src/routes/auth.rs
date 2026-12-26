@@ -202,13 +202,14 @@ pub async fn recovery_finish(
     headers: HeaderMap,
     Body(asked): Body<RecoveryFinish>,
 ) -> ApiResult<Response> {
-    deadline::store(door(&state)?.recovery_finish(
+    let account = deadline::store(door(&state)?.recovery_finish(
         &asked.email,
         &asked.code,
         &asked.new_password,
         &from.address,
     ))
     .await?;
+    state.bump_account_epoch_now(account).await;
     send(&headers, &Done { done: true }, Keep::Never)
 }
 

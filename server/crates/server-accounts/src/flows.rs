@@ -290,7 +290,8 @@ impl Door {
         }
     }
 
-    /// Set a new password with a recovery code, with no old password. Every session ends.
+    /// Set a new password with a recovery code, with no old password. Every session ends. The
+    /// account is named so the caller can also end the tokens that are verified without a row.
     ///
     /// # Errors
     /// `Refused` for a bad code, `BadValue` for a short password.
@@ -300,7 +301,7 @@ impl Door {
         code: &str,
         password: &str,
         address: &str,
-    ) -> Result<(), DoorError> {
+    ) -> Result<AccountId, DoorError> {
         self.meter_sign_in(email, address)?;
         if (password.chars().count() as u32) < self.limits().password_min {
             return Err(DoorError::BadValue("password"));
@@ -308,7 +309,8 @@ impl Door {
         // The code is taken first, so a stranger who knows an address cannot end its sessions by
         // guessing, and the password is written after them, so the two cannot come apart.
         let who = self.auth()?.take_recovery(email.trim(), code).await?;
-        self.credential_changed(who.account, None, password).await
+        self.credential_changed(who.account, None, password).await?;
+        Ok(who.account)
     }
 
     /// The one way a password is set. The service is asked about the password before anything
