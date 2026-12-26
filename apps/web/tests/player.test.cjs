@@ -8,6 +8,7 @@ const playerSource = readFileSync(join(__dirname, "../player.js"), "utf8");
 
 function harness(frameCallbacks, Hls, options = {}) {
   const listeners = new Map();
+  const gestures = new Map();
   const frames = [];
   const cancelled = [];
   const reports = [];
@@ -23,7 +24,7 @@ function harness(frameCallbacks, Hls, options = {}) {
     textTracks: options.textTracks,
     canPlayType: options.canPlayType || (() => "maybe"),
     addEventListener(name, listener) { listeners.set(name, listener); },
-    load() {},
+    load() { options.onLoad?.(); },
     pause() {},
     removeAttribute() {},
     play() { return Promise.resolve(); },
@@ -48,7 +49,7 @@ function harness(frameCallbacks, Hls, options = {}) {
       if (tag === "video") return video;
       return { tag, src: "", async: false, onload: null, onerror: null };
     },
-    addEventListener() {},
+    addEventListener(name, listener) { gestures.set(name, listener); },
   };
   runInNewContext(playerSource, { window, document, Promise });
   const player = window.webPlayer;
@@ -61,8 +62,21 @@ function harness(frameCallbacks, Hls, options = {}) {
   };
   const playing = () => emit("playing");
   const kinds = () => reports.map(([generation, event]) => [generation, event.kind]);
-  return { player, video, frames, cancelled, reports, kinds, injected, emit, playing };
+  const gesture = name => gestures.get(name)();
+  return { player, video, frames, cancelled, reports, kinds, injected, emit, playing, gesture };
 }
+
+test("the first keyboard or pointer gesture does not reload an open source", () => {
+  for (const event of ["keydown", "pointerdown"]) {
+    let loads = 0;
+    const { player, playing, gesture } = harness(false, undefined, { onLoad: () => loads++ });
+    player.open("clip.mp4", 0, 1);
+    playing();
+    const before = loads;
+    gesture(event);
+    equal(loads, before, event);
+  }
+});
 
 test("the first composed frame is reported once per source", () => {
   const { player, frames, kinds, playing } = harness(true);
@@ -174,12 +188,12 @@ test("native HLS exposes and switches audio and subtitle tracks when hls.js is a
     deepEqual(trackEvent[1], {
       kind: "tracks",
       audio: [
-        { id: "0", lang: "en", label: "English" },
-        { id: "1", lang: "es", label: "Spanish" },
+        { id: "0", lang: "en", label: "English", selected: true },
+        { id: "1", lang: "es", label: "Spanish", selected: false },
       ],
       text: [
-        { id: "1", lang: "en", label: "English CC" },
-        { id: "2", lang: "fr", label: "French" },
+        { id: "1", lang: "en", label: "English CC", selected: false },
+        { id: "2", lang: "fr", label: "French", selected: false },
       ],
     });
     player.audio("1");
@@ -188,8 +202,13 @@ test("native HLS exposes and switches audio and subtitle tracks when hls.js is a
     player.text("2");
     equal(textTracks[1].mode, "disabled");
     equal(textTracks[2].mode, "showing");
+    const latestTracks = [...reports].reverse().find(([, event]) => event.kind === "tracks");
+    equal(latestTracks[1].audio[1].selected, true);
+    equal(latestTracks[1].text[1].selected, true);
     player.text(null);
     equal(textTracks[2].mode, "disabled");
+    const clearedTracks = [...reports].reverse().find(([, event]) => event.kind === "tracks");
+    equal(clearedTracks[1].text[1].selected, false);
   });
 });
 
@@ -285,4 +304,51 @@ test("detach silences subsequent callbacks", () => {
   player.detach();
   playing();
   deepEqual(kinds(), []);
+});
+
+test("paused seek emits immediate position and 250ms buckets keep subtitles in sync", () => {
+  const { player, video, reports, emit } = harness(true, undefined, { readyState: 2, duration: 120 });
+  player.open("clip.mp4", 0, 14);
+  video.currentTime = 0.1;
+  emit("timeupdate");
+  video.currentTime = 0.35;
+  emit("timeupdate");
+  // Seeking while paused triggers 'seeked' without continuous 'timeupdate'.
+  player.pause();
+  player.seek(2400);
+  emit("seeked");
+  const times = reports
+    .filter(([, event]) => event.kind === "position")
+    .map(([, event]) => event.time_ms);
+  deepEqual(times, [100, 350, 2400]);
+});
+
+test("playback rate persists across source replacement and HLS attach", () => {
+  class Hls {
+    static Events = { ERROR: "error", MANIFEST_PARSED: "manifest" };
+    static ErrorTypes = { NETWORK_ERROR: "networkError", MEDIA_ERROR: "mediaError" };
+    static isSupported() { return true; }
+    constructor() {
+      this.audioTracks = [];
+      this.subtitleTracks = [];
+      this.audioTrack = 0;
+      this.subtitleTrack = -1;
+    }
+    on() {}
+    loadSource() {}
+    attachMedia(el) {
+      // Simulate browser resetting playbackRate to defaultPlaybackRate on media attach.
+      el.playbackRate = el.defaultPlaybackRate ?? 1;
+    }
+    destroy() {}
+  }
+  const { player, video } = harness(true, Hls);
+  player.open("first.mp4", 0, 15);
+  player.rate(150);
+  equal(video.playbackRate, 1.5);
+  // Simulate video.load() in close() resetting playbackRate unless re-applied.
+  video.load = () => { video.playbackRate = 1; };
+  player.open("second.m3u8", 0, 16);
+  equal(video.playbackRate, 1.5);
+  equal(video.defaultPlaybackRate, 1.5);
 });

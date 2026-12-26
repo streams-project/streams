@@ -1,16 +1,45 @@
 //! Account, playback, language, viewing history, and device settings.
 
-use contract::account::{Confirm, DeviceList, DeviceSession, ProfileSettings, ProfileUpdate};
+use contract::account::{
+    CodeSend, Confirm, DeviceList, DeviceSession, Profile, ProfileSettings, ProfileUpdate,
+};
 use contract::address as route_address;
 use contract::command::{Command, SettingKey};
-use contract::core_msg::{Action, HttpMethod, SessionState};
+use contract::core_msg::{Action, HttpMethod, SessionState, SessionView};
+use contract::error::{ErrorBody, ErrorCode};
 use contract::hello::{Language, LanguageList};
 use leptos::prelude::*;
 
-use super::label_text;
+use super::{focus, label_text};
 use crate::host;
 use crate::ports::address;
 use crate::state::Shared;
+
+/// True only when an HTTP 403 carries `ErrorCode::StepUpRequired` (distinct from Kids-profile or
+/// policy refusals that return `ErrorCode::Refused`).
+fn is_step_up_403(status: u32, body: &[u8]) -> bool {
+    status == 403
+        && host::read::<ErrorBody>(body).is_some_and(|err| err.code == ErrorCode::StepUpRequired)
+}
+
+/// True when the active signed-in session belongs to a Kids profile.
+fn active_profile_is_kids(session: Option<&SessionView>, profiles: &[Profile]) -> bool {
+    let Some(profile_id) = session
+        .filter(|s| s.state == SessionState::SignedIn)
+        .and_then(|s| s.profile.as_deref())
+    else {
+        return false;
+    };
+    profiles.iter().any(|p| p.id == profile_id && p.kids)
+}
+
+/// Strip spaces, hyphens, and lowercase letters from a typed one-time verification code.
+fn normalize_step_up_code(raw: &str) -> String {
+    raw.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .collect::<String>()
+        .to_ascii_uppercase()
+}
 
 #[component]
 fn ConfirmRow(
@@ -52,8 +81,11 @@ pub fn Settings() -> impl IntoView {
     let busy_lang = RwSignal::new(false);
     let step_up_open = RwSignal::new(false);
     let step_up_password = RwSignal::new(String::new());
+    let step_up_code = RwSignal::new(String::new());
+    let step_up_use_code = RwSignal::new(false);
     let step_up_error = RwSignal::new(false);
     let step_up_retry = RwSignal::new(None::<String>);
+    let devices_loaded_for = RwSignal::new(None::<String>);
 
     let signed_in = move || {
         shared.session.with(|s| {
@@ -61,6 +93,13 @@ pub fn Settings() -> impl IntoView {
                 .is_some_and(|session| session.state == SessionState::SignedIn)
         })
     };
+    let is_kids = Memo::new(move |_| {
+        shared.session.with(|s| {
+            shared
+                .profiles
+                .with(|profiles| active_profile_is_kids(s.as_ref(), profiles))
+        })
+    });
     let account_email = move || {
         shared
             .session
@@ -72,8 +111,20 @@ pub fn Settings() -> impl IntoView {
             .session
             .with_untracked(|s| s.as_ref().and_then(|session| session.profile.clone()))
     };
+    let _keys = window_event_listener(leptos::ev::keydown, move |event| {
+        if event.key() == "Escape" && step_up_open.get_untracked() {
+            step_up_open.set(false);
+            step_up_password.set(String::new());
+            step_up_code.set(String::new());
+            step_up_use_code.set(false);
+            step_up_error.set(false);
+        }
+    });
 
     let fetch_devices = move || {
+        if is_kids.get_untracked() {
+            return;
+        }
         host::ask(
             HttpMethod::Get,
             "/v1/devices",
@@ -84,10 +135,13 @@ pub fn Settings() -> impl IntoView {
                 {
                     devices_error.set(false);
                     devices.set(list.devices);
-                } else if status == 403 {
+                } else if is_step_up_403(status, &bytes) {
                     step_up_error.set(false);
                     step_up_retry.set(Some(String::from("devices")));
                     step_up_open.set(true);
+                } else if status == 403 {
+                    devices_error.set(false);
+                    devices.set(Vec::new());
                 } else {
                     devices_error.set(true);
                 }
@@ -96,25 +150,30 @@ pub fn Settings() -> impl IntoView {
     };
 
     let delete_account_now = move || {
-        host::ask(HttpMethod::Delete, "/v1/account", None, move |status, _| {
-            if (200..300).contains(&status) {
-                host::act(Action::SignOut { everywhere: true });
-            } else if status == 403 {
-                step_up_error.set(false);
-                step_up_retry.set(Some(String::from("delete_account")));
-                step_up_open.set(true);
-            }
-        });
+        host::ask(
+            HttpMethod::Delete,
+            "/v1/account",
+            None,
+            move |status, bytes| {
+                if (200..300).contains(&status) {
+                    host::act(Action::SignOut { everywhere: true });
+                } else if is_step_up_403(status, &bytes) {
+                    step_up_error.set(false);
+                    step_up_retry.set(Some(String::from("delete_account")));
+                    step_up_open.set(true);
+                }
+            },
+        );
     };
 
     let remove_device_now = move |id_del: String| {
         let encoded: String = js_sys::encode_uri_component(&id_del).into();
         let path = format!("/v1/devices?id={encoded}");
         let retry_tag = format!("remove_device:{id_del}");
-        host::ask(HttpMethod::Delete, &path, None, move |status, _| {
+        host::ask(HttpMethod::Delete, &path, None, move |status, bytes| {
             if (200..300).contains(&status) {
                 fetch_devices();
-            } else if status == 403 {
+            } else if is_step_up_403(status, &bytes) {
                 step_up_error.set(false);
                 step_up_retry.set(Some(retry_tag));
                 step_up_open.set(true);
@@ -127,10 +186,10 @@ pub fn Settings() -> impl IntoView {
             HttpMethod::Delete,
             "/v1/devices?others=true",
             None,
-            move |status, _| {
+            move |status, bytes| {
                 if (200..300).contains(&status) {
                     fetch_devices();
-                } else if status == 403 {
+                } else if is_step_up_403(status, &bytes) {
                     step_up_error.set(false);
                     step_up_retry.set(Some(String::from("remove_others")));
                     step_up_open.set(true);
@@ -139,17 +198,47 @@ pub fn Settings() -> impl IntoView {
         );
     };
 
-    let submit_step_up = move |event: leptos::ev::SubmitEvent| {
-        event.prevent_default();
-        let pw = step_up_password.get_untracked();
-        if pw.is_empty() {
+    let send_step_up_code = move |_| {
+        let email = account_email();
+        if email.trim().is_empty() {
             step_up_error.set(true);
             return;
         }
-        let body = host::write(&Confirm {
-            password: Some(pw),
-            code: None,
+        step_up_error.set(false);
+        let body = host::write(&CodeSend { email });
+        host::ask(HttpMethod::Post, "/v1/auth/code", body, move |status, _| {
+            if (200..300).contains(&status) {
+                step_up_use_code.set(true);
+            } else {
+                step_up_error.set(true);
+            }
         });
+    };
+
+    let submit_step_up = move |event: leptos::ev::SubmitEvent| {
+        event.prevent_default();
+        let payload = if step_up_use_code.get_untracked() {
+            let code = normalize_step_up_code(&step_up_code.get_untracked());
+            if code.is_empty() {
+                step_up_error.set(true);
+                return;
+            }
+            Confirm {
+                password: None,
+                code: Some(code),
+            }
+        } else {
+            let pw = step_up_password.get_untracked();
+            if pw.is_empty() {
+                step_up_error.set(true);
+                return;
+            }
+            Confirm {
+                password: Some(pw),
+                code: None,
+            }
+        };
+        let body = host::write(&payload);
         host::ask(
             HttpMethod::Post,
             "/v1/auth/confirm",
@@ -157,6 +246,8 @@ pub fn Settings() -> impl IntoView {
             move |status, _| {
                 if (200..300).contains(&status) {
                     step_up_password.set(String::new());
+                    step_up_code.set(String::new());
+                    step_up_use_code.set(false);
                     step_up_error.set(false);
                     step_up_open.set(false);
                     match step_up_retry.get_untracked().as_deref() {
@@ -208,8 +299,26 @@ pub fn Settings() -> impl IntoView {
                     }
                 },
             );
-            fetch_devices();
         }
+    });
+    Effect::new(move |_| {
+        let profile = shared
+            .session
+            .with(|s| s.as_ref().and_then(|session| session.profile.clone()));
+        let kids = is_kids.get();
+        if !signed_in() || kids {
+            devices.set(Vec::new());
+            devices_loaded_for.set(None);
+            if kids {
+                step_up_open.set(false);
+            }
+            return;
+        }
+        if devices_loaded_for.get_untracked() == profile && profile.is_some() {
+            return;
+        }
+        devices_loaded_for.set(profile);
+        fetch_devices();
     });
 
     let toggle_next = move |_| {
@@ -273,45 +382,100 @@ pub fn Settings() -> impl IntoView {
                 <h1>{move || label_text(shared, "settings.title")}</h1>
             </header>
             <main class="settings-body">
-                {move || step_up_open.get().then(|| view! {
-                    <section class="settings-card" role="dialog" aria-labelledby="settings-stepup-head">
-                        <h2 id="settings-stepup-head">{move || label_text(shared, "settings.confirm_identity")}</h2>
-                        <form on:submit=submit_step_up>
-                            <p class="field">
-                                <label class="field-name" for="settings-stepup-password">
-                                    {move || label_text(shared, "signin.password")}
-                                </label>
-                                <input
-                                    id="settings-stepup-password"
-                                    type="password"
-                                    autocomplete="current-password"
-                                    required
-                                    bind:value=step_up_password
-                                />
-                            </p>
-                            {move || step_up_error.get().then(|| view! {
-                                <p class="settings-note" role="alert">{label_text(shared, "problem-failed")}</p>
-                            })}
-                            <div class="row-of-buttons">
-                                <button class="solid" type="submit">
-                                    {move || label_text(shared, "common.done")}
-                                </button>
-                                <button
-                                    class="glass"
-                                    type="button"
-                                    on:click=move |_| {
-                                        step_up_open.set(false);
-                                        step_up_password.set(String::new());
-                                        step_up_error.set(false);
-                                    }
-                                >
-                                    {move || label_text(shared, "common.cancel")}
-                                </button>
-                            </div>
-                        </form>
-                    </section>
+                {move || step_up_open.get().then(|| {
+                    let dialog = NodeRef::<leptos::html::Div>::new();
+                    focus::trap_modal(dialog);
+                    view! {
+                        <div
+                            class="settings-card"
+                            node_ref=dialog
+                            role="dialog"
+                            aria-modal="true"
+                            aria-labelledby="settings-stepup-head"
+                        >
+                            <h2 id="settings-stepup-head">{move || label_text(shared, "settings.confirm_identity")}</h2>
+                            <form on:submit=submit_step_up>
+                                {move || if step_up_use_code.get() {
+                                    view! {
+                                        <p class="field">
+                                            <label class="field-name" for="settings-stepup-code">
+                                                {move || label_text(shared, "signin.code")}
+                                            </label>
+                                            <input
+                                                id="settings-stepup-code"
+                                                type="text"
+                                                inputmode="numeric"
+                                                autocomplete="one-time-code"
+                                                required
+                                                bind:value=step_up_code
+                                            />
+                                        </p>
+                                    }.into_any()
+                                } else {
+                                    view! {
+                                        <p class="field">
+                                            <label class="field-name" for="settings-stepup-password">
+                                                {move || label_text(shared, "signin.password")}
+                                            </label>
+                                            <input
+                                                id="settings-stepup-password"
+                                                type="password"
+                                                autocomplete="current-password"
+                                                required
+                                                bind:value=step_up_password
+                                            />
+                                        </p>
+                                    }.into_any()
+                                }}
+                                {move || step_up_error.get().then(|| view! {
+                                    <p class="trouble" role="alert">{move || label_text(shared, "problem-failed")}</p>
+                                })}
+                                <div class="row-of-buttons">
+                                    <button class="solid" type="submit">
+                                        {move || label_text(shared, "common.done")}
+                                    </button>
+                                    <button
+                                        class="glass"
+                                        type="button"
+                                        on:click=move |_| {
+                                            step_up_open.set(false);
+                                            step_up_password.set(String::new());
+                                            step_up_code.set(String::new());
+                                            step_up_use_code.set(false);
+                                            step_up_error.set(false);
+                                        }
+                                    >
+                                        {move || label_text(shared, "common.cancel")}
+                                    </button>
+                                </div>
+                                <div class="door-links">
+                                    {move || if step_up_use_code.get() {
+                                        view! {
+                                            <button
+                                                class="plain"
+                                                type="button"
+                                                on:click=move |_| {
+                                                    step_up_use_code.set(false);
+                                                    step_up_code.set(String::new());
+                                                    step_up_error.set(false);
+                                                }
+                                            >
+                                                {move || label_text(shared, "signin.password")}
+                                            </button>
+                                        }.into_any()
+                                    } else {
+                                        view! {
+                                            <button class="plain" type="button" on:click=send_step_up_code>
+                                                {move || label_text(shared, "signin.code.send")}
+                                            </button>
+                                        }.into_any()
+                                    }}
+                                </div>
+                            </form>
+                        </div>
+                    }
                 })}
-                {move || signed_in().then(|| view! {
+                {move || (signed_in() && !is_kids.get()).then(|| view! {
                     <section class="settings-card" aria-labelledby="settings-account-head">
                         <h2 id="settings-account-head">{move || label_text(shared, "settings.account")}</h2>
                         <div class="settings-row">
@@ -410,20 +574,26 @@ pub fn Settings() -> impl IntoView {
                             id="settings-language-select"
                             aria-label=move || label_text(shared, "settings.languages")
                             disabled=move || busy_lang.get()
-                            prop:value=move || shared.lang.get()
+                            prop:value=move || {
+                                languages.track();
+                                shared.lang.get()
+                            }
                             on:change=change_language
                         >
                             {move || {
                                 let list = languages.get();
+                                let current = shared.lang.get();
                                 if list.is_empty() {
-                                    let current = shared.lang.get();
-                                    let label = current.clone();
+                                    let label = super::words::readable_language(&current, &current);
                                     return view! {
-                                        <option value=current>{label}</option>
+                                        <option value=current selected=true>{label}</option>
                                     }.into_any();
                                 }
-                                list.into_iter().map(|lang| view! {
-                                    <option value=lang.code>{lang.name}</option>
+                                list.into_iter().map(|lang| {
+                                    let is_selected = lang.code == current;
+                                    view! {
+                                        <option value=lang.code selected=is_selected>{lang.name}</option>
+                                    }
                                 }).collect_view().into_any()
                             }}
                         </select>
@@ -465,7 +635,7 @@ pub fn Settings() -> impl IntoView {
                     </section>
                 })}
 
-                {move || signed_in().then(|| view! {
+                {move || (signed_in() && !is_kids.get()).then(|| view! {
                     <section class="settings-card" aria-labelledby="settings-devices-head">
                         <h2 id="settings-devices-head">{move || label_text(shared, "settings.devices")}</h2>
                         {move || devices_error.get().then(|| view! {
@@ -584,9 +754,81 @@ mod tests {
             "settings.sign_out_everywhere",
             "settings.sign_out_everywhere.ask",
             "settings.title",
+            "signin.code",
+            "signin.code.send",
             "signin.password",
         ] {
             assert!(book.contains_key(key), "strings/en.json has no {key}");
         }
+    }
+
+    #[test]
+    fn step_up_403_distinguishes_step_up_required_from_kids_profile_refusal() {
+        use contract::error::ErrorBody;
+
+        use super::is_step_up_403;
+
+        let wire = |json: &str| {
+            let err: ErrorBody = serde_json::from_str(json).expect("valid ErrorBody");
+            crate::host::write(&err).expect("wire bytes").0
+        };
+
+        let step_up = wire(
+            r#"{"code":"step_up_required","label":"settings.confirm_identity","build":"dev"}"#,
+        );
+        let kids_refused =
+            wire(r#"{"code":"refused","label":"error.kids_profile","build":"dev"}"#);
+
+        assert!(is_step_up_403(403, &step_up));
+        assert!(!is_step_up_403(403, &kids_refused));
+        assert!(!is_step_up_403(401, &step_up));
+        assert!(!is_step_up_403(403, b"not json"));
+    }
+
+    #[test]
+    fn active_profile_is_kids_reflects_signed_in_profile_flag() {
+        use contract::account::Profile;
+        use contract::core_msg::{SessionState, SessionView};
+
+        use super::active_profile_is_kids;
+
+        let profiles = vec![
+            Profile {
+                id: String::from("p-adult"),
+                name: String::from("Ibrahim"),
+                kids: false,
+                main: true,
+                has_pin: false,
+                avatar: None,
+                language: None,
+            },
+            Profile {
+                id: String::from("p-kids"),
+                name: String::from("Kids"),
+                kids: true,
+                main: false,
+                has_pin: false,
+                avatar: None,
+                language: None,
+            },
+        ];
+
+        let kids_session: SessionView = serde_json::from_str(
+            r#"{"state":"signed_in","email":"a@b.test","profile":"p-kids"}"#,
+        )
+        .expect("valid SessionView");
+        let adult_session = SessionView {
+            profile: Some(String::from("p-adult")),
+            ..kids_session.clone()
+        };
+        let signed_out = SessionView {
+            state: SessionState::SignedOut,
+            ..kids_session.clone()
+        };
+
+        assert!(active_profile_is_kids(Some(&kids_session), &profiles));
+        assert!(!active_profile_is_kids(Some(&adult_session), &profiles));
+        assert!(!active_profile_is_kids(Some(&signed_out), &profiles));
+        assert!(!active_profile_is_kids(None, &profiles));
     }
 }

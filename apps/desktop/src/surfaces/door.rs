@@ -9,10 +9,9 @@
 //! in for someone who has an account; the way to make one arrives with those keys.
 
 use contract::address;
-use contract::core_msg::Action;
 
 use super::scene::{Corner, Field, Ink, Mark, Part, Rect, Scene, Touch};
-use super::{Ask, Surface, sizes};
+use super::{Ask, LocalMove, SignInMode, Surface, sizes};
 
 /// How many gaps of running text a card holds between its parts: the gutter the reference
 /// measured between two stacked pills.
@@ -115,6 +114,7 @@ pub(super) fn field(
             mark: Mark::Caret,
             touch: None,
             says: String::new(),
+            focused: false,
         });
     }
     line_high + high
@@ -164,10 +164,13 @@ fn stack(wide: f64, headings: f64, lines: f64, fields: f64, buttons: f64) -> f64
 }
 
 /// The landing: only reached when accounts are required (`platform/core/src/routes.rs` routes `/`
-/// straight to Home when accounts are off), so it offers sign-in and never a guest Home button.
+/// straight to Home when accounts are off), so it offers sign-in and account creation and never a
+/// guest Home button.
 pub(super) fn landing(surface: &Surface, scene: &mut Scene) {
     let wide = scene.window.wide;
-    let high = stack(wide, 1.0, 0.0, 0.0, 1.0);
+    let join_words = surface.text("door.join");
+    let buttons = if join_words.is_empty() { 1.0 } else { 2.0 };
+    let high = stack(wide, 1.0, 0.0, 0.0, buttons);
     let card = card(scene, high);
     let inset = sizes::hero_inset(wide);
     let mut at = Rect::new(
@@ -177,20 +180,37 @@ pub(super) fn landing(surface: &Surface, scene: &mut Scene) {
         0.0,
     );
     at.y += heading(scene, at, &surface.text("door.watch")) + GAP;
-    button(
+    at.y += button(
         scene,
         at,
         Ink::Accent,
         Ink::AccentText,
         &surface.text("door.sign_in"),
         Ask::Go(address::SIGN_IN.to_owned()),
-    );
+    ) + GAP;
+    if !join_words.is_empty() {
+        button(
+            scene,
+            at,
+            Ink::Join,
+            Ink::JoinText,
+            &join_words,
+            Ask::Go(address::SIGN_IN.to_owned()),
+        );
+    }
 }
 
-/// Sign in: an email, a password, and the way in.
+/// Sign in, email-code sign-in, password recovery, and account creation.
 pub(super) fn sign_in(surface: &Surface, scene: &mut Scene) {
     let wide = scene.window.wide;
-    let high = stack(wide, 1.0, 0.0, 2.0, 1.0);
+    let (field_count, btn_count) = match surface.sign_in_mode {
+        SignInMode::Password => (2.0, 4.0),
+        SignInMode::EmailCode => (2.0, 2.0),
+        SignInMode::RecoveryEmail => (1.0, 2.0),
+        SignInMode::RecoveryFinish => (3.0, 2.0),
+        SignInMode::Join => (3.0, 2.0),
+    };
+    let high = stack(wide, 1.0, 0.0, field_count, btn_count);
     let card = card(scene, high);
     let inset = sizes::hero_inset(wide);
     let mut at = Rect::new(
@@ -199,19 +219,190 @@ pub(super) fn sign_in(surface: &Surface, scene: &mut Scene) {
         (card.wide - 2.0 * inset).max(0.0),
         0.0,
     );
-    at.y += heading(scene, at, &surface.text("door.sign_in")) + GAP;
-    at.y += field(surface, scene, at, Field::Email, "signin.email") + GAP;
-    at.y += field(surface, scene, at, Field::Password, "signin.password") + GAP;
-    button(
+    let title_key = match surface.sign_in_mode {
+        SignInMode::RecoveryEmail | SignInMode::RecoveryFinish => "signin.reset_password",
+        SignInMode::Join => "door.join",
+        SignInMode::Password | SignInMode::EmailCode => "door.sign_in",
+    };
+    at.y += heading(scene, at, &surface.text(title_key)) + GAP;
+
+    match surface.sign_in_mode {
+        SignInMode::Password => {
+            at.y += field(surface, scene, at, Field::Email, "signin.email") + GAP;
+            at.y += field(surface, scene, at, Field::Password, "signin.password") + GAP;
+            at.y += button(
+                scene,
+                at,
+                Ink::Accent,
+                Ink::AccentText,
+                &surface.text("door.sign_in"),
+                surface.sign_in_submit_ask(),
+            ) + GAP;
+            at.y += button(
+                scene,
+                at,
+                Ink::Raised,
+                Ink::Text,
+                &surface.text("signin.code.send"),
+                Ask::Local(LocalMove::SignInMode(SignInMode::EmailCode)),
+            ) + GAP;
+            at.y += button(
+                scene,
+                at,
+                Ink::Raised,
+                Ink::Text,
+                &surface.text("signin.forgot"),
+                Ask::Local(LocalMove::SignInMode(SignInMode::RecoveryEmail)),
+            ) + GAP;
+            button(
+                scene,
+                at,
+                Ink::Join,
+                Ink::JoinText,
+                &surface.text("door.join"),
+                Ask::Local(LocalMove::SignInMode(SignInMode::Join)),
+            );
+        }
+        SignInMode::EmailCode => {
+            at.y += field(surface, scene, at, Field::Email, "signin.email") + GAP;
+            at.y += field(surface, scene, at, Field::Code, "signin.code") + GAP;
+            at.y += button(
+                scene,
+                at,
+                Ink::Accent,
+                Ink::AccentText,
+                &surface.text("door.sign_in"),
+                surface.sign_in_submit_ask(),
+            ) + GAP;
+            button(
+                scene,
+                at,
+                Ink::Raised,
+                Ink::Text,
+                &surface.text("signin.password"),
+                Ask::Local(LocalMove::SignInMode(SignInMode::Password)),
+            );
+        }
+        SignInMode::RecoveryEmail => {
+            at.y += field(surface, scene, at, Field::Email, "signin.email") + GAP;
+            at.y += button(
+                scene,
+                at,
+                Ink::Accent,
+                Ink::AccentText,
+                &surface.text("signin.reset_password"),
+                surface.sign_in_submit_ask(),
+            ) + GAP;
+            button(
+                scene,
+                at,
+                Ink::Raised,
+                Ink::Text,
+                &surface.text("door.sign_in"),
+                Ask::Local(LocalMove::SignInMode(SignInMode::Password)),
+            );
+        }
+        SignInMode::RecoveryFinish => {
+            at.y += field(surface, scene, at, Field::Email, "signin.email") + GAP;
+            at.y += field(surface, scene, at, Field::Code, "signin.code") + GAP;
+            at.y += field(
+                surface,
+                scene,
+                at,
+                Field::NewPassword,
+                "signin.new_password",
+            ) + GAP;
+            at.y += button(
+                scene,
+                at,
+                Ink::Accent,
+                Ink::AccentText,
+                &surface.text("signin.reset_password"),
+                surface.sign_in_submit_ask(),
+            ) + GAP;
+            button(
+                scene,
+                at,
+                Ink::Raised,
+                Ink::Text,
+                &surface.text("door.sign_in"),
+                Ask::Local(LocalMove::SignInMode(SignInMode::Password)),
+            );
+        }
+        SignInMode::Join => {
+            at.y += field(surface, scene, at, Field::Name, "settings.account_name") + GAP;
+            at.y += field(surface, scene, at, Field::Email, "signin.email") + GAP;
+            at.y += field(surface, scene, at, Field::Password, "signin.password") + GAP;
+            at.y += button(
+                scene,
+                at,
+                Ink::Join,
+                Ink::JoinText,
+                &surface.text("door.join"),
+                surface.sign_in_submit_ask(),
+            ) + GAP;
+            button(
+                scene,
+                at,
+                Ink::Raised,
+                Ink::Text,
+                &surface.text("door.sign_in"),
+                Ask::Local(LocalMove::SignInMode(SignInMode::Password)),
+            );
+        }
+    }
+}
+
+/// Approve or refuse a television/device sign-in code (`Face::Activate`).
+pub(super) fn activate(surface: &Surface, scene: &mut Scene) {
+    let wide = scene.window.wide;
+    if let Some(done_key) = surface.device_done {
+        let high = stack(wide, 1.0, 0.0, 0.0, 1.0);
+        let card = card(scene, high);
+        let inset = sizes::hero_inset(wide);
+        let mut at = Rect::new(
+            card.x + inset,
+            card.y + inset,
+            (card.wide - 2.0 * inset).max(0.0),
+            0.0,
+        );
+        at.y += heading(scene, at, &surface.text(done_key)) + GAP;
+        button(
+            scene,
+            at,
+            Ink::Accent,
+            Ink::AccentText,
+            &surface.text("nav.home"),
+            Ask::Go(address::HOME.to_owned()),
+        );
+        return;
+    }
+    let high = stack(wide, 1.0, 0.0, 1.0, 2.0);
+    let card = card(scene, high);
+    let inset = sizes::hero_inset(wide);
+    let mut at = Rect::new(
+        card.x + inset,
+        card.y + inset,
+        (card.wide - 2.0 * inset).max(0.0),
+        0.0,
+    );
+    at.y += heading(scene, at, &surface.text("signin.step2")) + GAP;
+    at.y += field(surface, scene, at, Field::Code, "signin.code") + GAP;
+    at.y += button(
         scene,
         at,
         Ink::Accent,
         Ink::AccentText,
-        &surface.text("door.sign_in"),
-        Ask::Act(Action::SignIn {
-            email: surface.text_in(Field::Email).to_owned(),
-            password: surface.text_in(Field::Password).to_owned(),
-        }),
+        &surface.text("common.done"),
+        surface.device_decision_ask(true),
+    ) + GAP;
+    button(
+        scene,
+        at,
+        Ink::Raised,
+        Ink::Text,
+        &surface.text("common.cancel"),
+        surface.device_decision_ask(false),
     );
 }
 
@@ -338,13 +529,67 @@ mod tests {
     fn every_label_the_door_names_is_in_the_strings_file() {
         let book = english();
         for label in [
+            "common.cancel",
+            "common.done",
+            "door.join",
             "door.sign_in",
             "door.watch",
             "nav.home",
+            "settings.account_name",
+            "signin.code",
+            "signin.code.send",
             "signin.email",
+            "signin.forgot",
+            "signin.new_password",
             "signin.password",
+            "signin.reset_password",
+            "signin.step2",
         ] {
             assert!(book.contains_key(label), "strings/en.json has no {label}");
         }
+    }
+
+    #[test]
+    fn sign_in_supports_email_code_password_recovery_and_join_journeys() {
+        let book = english();
+        let window = Window::new(1280.0, 800.0);
+        let mut surface = Surface::new();
+        route(&mut surface, Target::SignIn);
+
+        // Email-code journey requires non-empty email before sending code, then verifies code.
+        surface.write(Field::Email, "viewer@example.test");
+        let send_asks = surface.press(window, &book["signin.code.send"]);
+        assert_eq!(
+            send_asks,
+            vec![Ask::Act(Action::SendCode {
+                email: "viewer@example.test".to_owned(),
+            })]
+        );
+        surface.write(Field::Code, "123-456");
+        let verify_asks = surface.press(window, &book["door.sign_in"]);
+        assert_eq!(
+            verify_asks,
+            vec![Ask::Act(Action::SignInCode {
+                email: "viewer@example.test".to_owned(),
+                code: "123456".to_owned(),
+            })]
+        );
+
+        // Switch back to Password, then into Join and submit signup request.
+        let _ = surface.press(window, &book["signin.password"]);
+        let _ = surface.press(window, &book["door.join"]);
+        surface.write(Field::Name, "Ada Lovelace");
+        surface.write(Field::Password, "secret1234");
+        let join_asks = surface.press(window, &book["door.join"]);
+        assert_eq!(join_asks.len(), 1);
+        assert!(matches!(
+            &join_asks[0],
+            Ask::Request { path, .. } if path == "/v1/auth/signup"
+        ));
+        assert_eq!(
+            surface.text_in(Field::Password),
+            "",
+            "signup must clear typed password immediately"
+        );
     }
 }

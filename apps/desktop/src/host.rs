@@ -166,6 +166,9 @@ pub struct Turn {
     pub notices: Vec<Notice>,
     /// Addresses the core opened by itself.
     pub opens: Vec<RouteTarget>,
+    /// Driver telemetry events (`Position`, `Tracks`, `FirstFrame`, `Ended`, `Error`) processed
+    /// during this turn so the surface can synchronize clock and track selectors.
+    pub driver_events: Vec<contract::driver::DriverEvent>,
     /// How long until the host steps the core again. Absent means no wake. The core names a
     /// monotonic instant on a clock only this host holds, so the wait is handed over instead of
     /// the instant: a surface has no way to read that clock.
@@ -300,6 +303,11 @@ impl Host {
     fn pump(&mut self, events: Vec<Event>, turn: &mut Turn) {
         let mut events = events;
         for _ in 0..STEPS {
+            for event in &events {
+                if let EventBody::Driver { event, .. } = &event.body {
+                    turn.driver_events.push(event.clone());
+                }
+            }
             let input = self.input(events);
             let out = self.machine.step(input);
             events = self.apply(out, turn);

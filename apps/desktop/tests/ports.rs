@@ -294,6 +294,38 @@ fn subprocess_player_builds_mpv_and_ffplay_args_and_falls_back_when_missing() {
         )
     );
 
+    // Explicit playback rates map to `--speed` on mpv/custom and `-af atempo=` on ffplay.
+    let mpv_fast = SubprocessPlayer::build_args_with_rate(
+        PlayerBackend::Mpv,
+        "https://cdn.example/master.m3u8",
+        &BTreeMap::new(),
+        0,
+        100,
+        125,
+        None,
+    );
+    assert!(mpv_fast.contains(&String::from("--speed=1.25")));
+    let ffplay_fast = SubprocessPlayer::build_args_with_rate(
+        PlayerBackend::Ffplay,
+        "https://cdn.example/film.mp4",
+        &BTreeMap::new(),
+        0,
+        100,
+        150,
+        None,
+    );
+    assert!(ffplay_fast.windows(2).any(|w| w == ["-af", "atempo=1.5"]));
+    let custom_slow = SubprocessPlayer::build_args_with_rate(
+        PlayerBackend::Custom,
+        "https://cdn.example/film.mp4",
+        &BTreeMap::new(),
+        0,
+        100,
+        75,
+        None,
+    );
+    assert!(custom_slow.contains(&String::from("--speed=0.75")));
+
     // Missing player binary / empty PATH falls back cleanly with a user-facing message.
     let mut missing = SubprocessPlayer::detect_with(Some("/nonexistent/streams-player"), None);
     assert_eq!(missing.backend(), None);
@@ -386,13 +418,27 @@ fn subprocess_player_launches_seeks_pauses_resumes_and_cleans_up_mock_binary() {
             .unwrap_or(false)
     });
 
-    // 3. Pause stops active process; Play resumes cleanly.
+    // 3. Rate change updates launch speed (`-af atempo=1.5`) on active ffplay subprocess.
+    player.command(DriverCommand::Rate { percent: 150 });
+    assert!(player.is_running());
+    assert!(
+        player
+            .last_launch_args()
+            .is_some_and(|args| args.windows(2).any(|w| w == ["-af", "atempo=1.5"]))
+    );
+
+    // 4. Pause stops active process; Play resumes cleanly with rate preserved.
     player.command(DriverCommand::Pause);
     assert!(!player.is_running());
     player.command(DriverCommand::Play);
     assert!(player.is_running());
+    assert!(
+        player
+            .last_launch_args()
+            .is_some_and(|args| args.windows(2).any(|w| w == ["-af", "atempo=1.5"]))
+    );
 
-    // 4. Close kills child cleanly.
+    // 5. Close kills child cleanly.
     player.command(DriverCommand::Close);
     assert!(!player.is_running());
 

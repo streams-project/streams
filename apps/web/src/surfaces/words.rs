@@ -150,6 +150,107 @@ pub fn filled(shared: Shared, label: &str, name: &str, value: &str) -> Option<St
     Some(fill(&super::maybe_text(shared, label)?, name, value))
 }
 
+/// True when `text` looks like an unexpanded ISO-639 / BCP-47 language tag (`"en"`, `"spa"`,
+/// `"pt-BR"`, `"zh-Hans"`, `"es-419"`) rather than a human-readable language name (`"English"`,
+/// `"Español"`).
+#[must_use]
+pub fn is_raw_language_tag(text: &str) -> bool {
+    let trimmed = text.trim();
+    if trimmed.is_empty() || !trimmed.is_ascii() || trimmed.contains(char::is_whitespace) {
+        return false;
+    }
+    let normalized = trimmed.replace('_', "-");
+    let mut parts = normalized.split('-');
+    let Some(primary) = parts.next() else {
+        return false;
+    };
+    if !(2..=3).contains(&primary.len()) || !primary.chars().all(|c| c.is_ascii_alphabetic()) {
+        return false;
+    }
+    parts.all(|sub| (2..=8).contains(&sub.len()) && sub.chars().all(|c| c.is_ascii_alphanumeric()))
+}
+
+fn language_endonym(tag: &str) -> Option<&'static str> {
+    let norm = tag.trim().replace('_', "-").to_ascii_lowercase();
+    if norm.is_empty() {
+        return None;
+    }
+    match norm.as_str() {
+        "pt-br" => return Some("Português (Brasil)"),
+        "pt-pt" => return Some("Português (Portugal)"),
+        "zh-hans" | "zh-cn" | "zh-sg" => return Some("中文（简体）"),
+        "zh-hant" | "zh-tw" | "zh-hk" => return Some("中文（繁體）"),
+        "es-419" | "es-mx" => return Some("Español (Latinoamérica)"),
+        "es-es" => return Some("Español (España)"),
+        "en-gb" => return Some("English (UK)"),
+        "en-us" => return Some("English (US)"),
+        "fr-ca" => return Some("Français (Canada)"),
+        _ => {}
+    }
+    match norm.split('-').next().unwrap_or(norm.as_str()) {
+        "ar" | "ara" => Some("العربية"),
+        "bn" | "ben" => Some("বাংলা"),
+        "cs" | "ces" | "cze" => Some("Čeština"),
+        "da" | "dan" => Some("Dansk"),
+        "de" | "deu" | "ger" => Some("Deutsch"),
+        "el" | "ell" | "gre" => Some("Ελληνικά"),
+        "en" | "eng" => Some("English"),
+        "es" | "spa" => Some("Español"),
+        "fa" | "fas" | "per" => Some("فارسی"),
+        "fi" | "fin" => Some("Suomi"),
+        "fr" | "fra" | "fre" => Some("Français"),
+        "he" | "iw" | "heb" => Some("עברית"),
+        "hi" | "hin" => Some("हिन्दी"),
+        "hu" | "hun" => Some("Magyar"),
+        "id" | "in" | "ind" => Some("Bahasa Indonesia"),
+        "it" | "ita" => Some("Italiano"),
+        "ja" | "jpn" => Some("日本語"),
+        "ko" | "kor" => Some("한국어"),
+        "ms" | "msa" | "may" => Some("Bahasa Melayu"),
+        "nl" | "nld" | "dut" => Some("Nederlands"),
+        "no" | "nb" | "nn" | "nor" | "nob" => Some("Norsk"),
+        "pl" | "pol" => Some("Polski"),
+        "pt" | "por" => Some("Português"),
+        "ro" | "ron" | "rum" => Some("Română"),
+        "ru" | "rus" => Some("Русский"),
+        "sv" | "swe" => Some("Svenska"),
+        "th" | "tha" => Some("ไทย"),
+        "tr" | "tur" => Some("Türkçe"),
+        "uk" | "ukr" => Some("Українська"),
+        "ur" | "urd" => Some("اردو"),
+        "vi" | "vie" => Some("Tiếng Việt"),
+        "zh" | "zho" | "chi" => Some("中文"),
+        _ => None,
+    }
+}
+
+/// Resolve a media or subtitle language entry into a human-readable native language name.
+///
+/// Subtitle packs frequently populate `label` with raw ISO-639-1/2 or BCP-47 tags (`"ar"`,
+/// `"spa"`, `"pt-BR"`). Descriptive labels (`"English [CC]"`, `"Español (Latinoamérica)"`) are
+/// kept intact; raw tags are mapped to their native endonyms.
+#[must_use]
+pub fn readable_language(code: &str, raw_label: &str) -> String {
+    let trimmed_label = raw_label.trim();
+    if !trimmed_label.is_empty() && !is_raw_language_tag(trimmed_label) {
+        return trimmed_label.to_owned();
+    }
+    if !trimmed_label.is_empty()
+        && let Some(named) = language_endonym(trimmed_label)
+    {
+        return named.to_owned();
+    }
+    let trimmed_code = code.trim();
+    if let Some(named) = language_endonym(trimmed_code) {
+        return named.to_owned();
+    }
+    if !trimmed_label.is_empty() {
+        trimmed_label.to_owned()
+    } else {
+        trimmed_code.to_ascii_uppercase()
+    }
+}
+
 #[cfg(test)]
 pub mod tests {
     use super::{CLOSE_ISOLATE, FORMS_AFTER, OPEN_ISOLATE, fill, in_digits, plural_of};
@@ -393,6 +494,73 @@ pub mod tests {
                 book.keys().any(|key| key.ends_with(&format!(".{form}"))),
                 "no key in strings/en.json ends in .{form}"
             );
+        }
+    }
+
+    #[test]
+    fn readable_language_expands_raw_iso_codes_and_matches_shipped_locales() {
+        use super::{is_raw_language_tag, readable_language};
+
+        assert!(is_raw_language_tag("en"));
+        assert!(is_raw_language_tag("spa"));
+        assert!(is_raw_language_tag("pt-BR"));
+        assert!(is_raw_language_tag("zh_Hans"));
+        assert!(!is_raw_language_tag("English"));
+        assert!(!is_raw_language_tag("Español"));
+        assert!(!is_raw_language_tag("English [CC]"));
+
+        // Raw ISO-639-1/2 and BCP-47 tags coming back in `SubtitleLanguage.label` expand cleanly.
+        assert_eq!(readable_language("ar", "ar"), "العربية");
+        assert_eq!(readable_language("es", "spa"), "Español");
+        assert_eq!(readable_language("en", "eng"), "English");
+        assert_eq!(readable_language("ja", "ja"), "日本語");
+        assert_eq!(readable_language("pt-BR", "pt-BR"), "Português (Brasil)");
+        assert_eq!(readable_language("zh-Hans", ""), "中文（简体）");
+        // Descriptive pack labels are preserved rather than overwritten.
+        assert_eq!(readable_language("en", "English [CC]"), "English [CC]");
+
+        // Every shipped `strings/<lang>.json` endonym agrees with `readable_language`.
+        let strings_dir = super::super::tests_support::repo_root().join("strings");
+        for entry in std::fs::read_dir(strings_dir)
+            .expect("strings dir")
+            .flatten()
+        {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("json") {
+                continue;
+            }
+            let code = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .expect("locale stem");
+            let map: std::collections::BTreeMap<String, String> =
+                serde_json::from_str(&std::fs::read_to_string(&path).expect("locale json"))
+                    .expect("valid locale json");
+            let expected = map.get("language.name").expect("language.name in locale");
+            assert_eq!(
+                &readable_language(code, code),
+                expected,
+                "locale {code} disagreed with strings/{code}.json"
+            );
+        }
+    }
+
+    #[test]
+    fn no_surface_hardcodes_unlocalized_english_ui_copy() {
+        let banned = ["Skip to content", "Mute", "Volume", "LIVE", "−10s", "+10s"];
+        for path in rust_files(&super::super::tests_support::repo_root().join("apps/web/src/surfaces"))
+        {
+            let text = std::fs::read_to_string(&path).expect("surface file reads");
+            let prod = text
+                .split_once("#[cfg(test)]")
+                .map_or(text.as_str(), |cut| cut.0);
+            for word in quoted(prod) {
+                assert!(
+                    !banned.contains(&word.as_str()),
+                    "{} still hardcodes unlocalized UI literal {word:?}",
+                    path.display()
+                );
+            }
         }
     }
 }

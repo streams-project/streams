@@ -65,15 +65,21 @@ pub fn safe_image_url(url: &str) -> Option<&str> {
     None
 }
 
-/// The first safe image URL of the first role that has one.
-pub fn image(images: &[Image], roles: &[ImageRole]) -> Option<String> {
+/// The first safe image URL and its matched role, in caller preference order.
+#[must_use]
+pub fn image_with_role(images: &[Image], roles: &[ImageRole]) -> Option<(String, ImageRole)> {
     roles.iter().find_map(|role| {
         images
             .iter()
             .find(|image| image.role == *role)
             .and_then(|image| safe_image_url(&image.url))
-            .map(str::to_owned)
+            .map(|url| (url.to_owned(), *role))
     })
+}
+
+/// The first safe image URL of the first role that has one.
+pub fn image(images: &[Image], roles: &[ImageRole]) -> Option<String> {
+    image_with_role(images, roles).map(|(url, _)| url)
 }
 
 /// The brand's name, as the server states it.
@@ -627,6 +633,44 @@ mod tests {
             None
         );
         assert_eq!(super::safe_image_url("   "), None);
+    }
+
+    #[test]
+    fn image_with_role_reports_the_matched_role_in_preference_order() {
+        use contract::screen::{Image, ImageRole};
+
+        let poster_only = vec![Image {
+            role: ImageRole::Poster,
+            url: String::from("/img/poster.jpg"),
+            width: None,
+        }];
+        assert_eq!(
+            super::image_with_role(
+                &poster_only,
+                &[ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster]
+            ),
+            Some((String::from("/img/poster.jpg"), ImageRole::Poster))
+        );
+
+        let both = vec![
+            Image {
+                role: ImageRole::Poster,
+                url: String::from("/img/poster.jpg"),
+                width: None,
+            },
+            Image {
+                role: ImageRole::Backdrop,
+                url: String::from("/img/backdrop.jpg"),
+                width: None,
+            },
+        ];
+        assert_eq!(
+            super::image_with_role(
+                &both,
+                &[ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster]
+            ),
+            Some((String::from("/img/backdrop.jpg"), ImageRole::Backdrop))
+        );
     }
 
     #[test]

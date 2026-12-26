@@ -56,6 +56,7 @@ struct ActiveSource {
     position_ms: u64,
     paused: bool,
     volume_percent: u32,
+    rate_percent: u32,
     audio_track: Option<String>,
     text_track: Option<String>,
     started_at: Option<Instant>,
@@ -217,12 +218,43 @@ impl SubprocessPlayer {
         volume_percent: u32,
         ipc_socket: Option<&Path>,
     ) -> Vec<String> {
+        Self::build_args_with_rate(
+            backend,
+            url,
+            headers,
+            start_at_ms,
+            volume_percent,
+            100,
+            ipc_socket,
+        )
+    }
+
+    /// Build CLI arguments including an explicit playback rate percentage (`100` = `1.0x`).
+    #[must_use]
+    pub fn build_args_with_rate(
+        backend: PlayerBackend,
+        url: &str,
+        headers: &BTreeMap<String, String>,
+        start_at_ms: u64,
+        volume_percent: u32,
+        rate_percent: u32,
+        ipc_socket: Option<&Path>,
+    ) -> Vec<String> {
         match backend {
-            PlayerBackend::Mpv => {
-                build_mpv_args(url, headers, start_at_ms, volume_percent, ipc_socket)
+            PlayerBackend::Mpv => build_mpv_args(
+                url,
+                headers,
+                start_at_ms,
+                volume_percent,
+                rate_percent,
+                ipc_socket,
+            ),
+            PlayerBackend::Ffplay => {
+                build_ffplay_args(url, headers, start_at_ms, volume_percent, rate_percent)
             }
-            PlayerBackend::Ffplay => build_ffplay_args(url, headers, start_at_ms, volume_percent),
-            PlayerBackend::Custom => build_custom_args(url, headers, start_at_ms, volume_percent),
+            PlayerBackend::Custom => {
+                build_custom_args(url, headers, start_at_ms, volume_percent, rate_percent)
+            }
         }
     }
 
@@ -272,12 +304,13 @@ impl SubprocessPlayer {
             None
         };
 
-        let mut args = Self::build_args(
+        let mut args = Self::build_args_with_rate(
             kind,
             &active.url,
             &active.headers,
             active.position_ms,
             active.volume_percent,
+            active.rate_percent,
             ipc_socket.as_deref(),
         );
         if kind == PlayerBackend::Mpv {
@@ -335,7 +368,8 @@ impl SubprocessPlayer {
             && let Some(started) = active.started_at.take()
         {
             let elapsed = u64::try_from(started.elapsed().as_millis()).unwrap_or(0);
-            active.position_ms = active.position_ms.saturating_add(elapsed);
+            let scaled = elapsed.saturating_mul(u64::from(active.rate_percent)) / 100;
+            active.position_ms = active.position_ms.saturating_add(scaled);
         }
     }
 
@@ -380,6 +414,7 @@ impl Player for SubprocessPlayer {
                     position_ms: start_at_ms,
                     paused: false,
                     volume_percent: 100,
+                    rate_percent: 100,
                     audio_track: None,
                     text_track: None,
                     started_at: None,
@@ -505,6 +540,29 @@ impl Player for SubprocessPlayer {
                     }
                 }
             }
+            DriverCommand::Rate { percent } => {
+                let clamped = percent.clamp(25, 400);
+                let running = self.is_running();
+                if self.active.is_some() {
+                    self.snapshot_elapsed_ms();
+                }
+                let ipc_sock = self.ipc_socket.clone();
+                if let Some(active) = self.active.as_mut() {
+                    active.rate_percent = clamped;
+                    if running {
+                        let speed = format_rate(clamped);
+                        let cmd = format!("{{\"command\":[\"set_property\",\"speed\",{speed}]}}\n");
+                        if Self::try_mpv_ipc(ipc_sock.as_deref(), &cmd) {
+                            active.started_at = (!active.paused).then(Instant::now);
+                            return;
+                        }
+                    }
+                    let should_respawn = !active.paused && running;
+                    if should_respawn {
+                        self.spawn_active();
+                    }
+                }
+            }
             DriverCommand::Close => {
                 if self.is_running() {
                     let _ =
@@ -548,11 +606,24 @@ fn format_seconds(ms: u64) -> String {
     }
 }
 
+fn format_rate(rate_percent: u32) -> String {
+    let whole = rate_percent / 100;
+    let frac = rate_percent % 100;
+    if frac == 0 {
+        format!("{whole}")
+    } else if frac.is_multiple_of(10) {
+        format!("{whole}.{}", frac / 10)
+    } else {
+        format!("{whole}.{frac:02}")
+    }
+}
+
 fn build_mpv_args(
     url: &str,
     headers: &BTreeMap<String, String>,
     start_at_ms: u64,
     volume_percent: u32,
+    rate_percent: u32,
     ipc_socket: Option<&Path>,
 ) -> Vec<String> {
     let mut args = vec![String::from("--idle=no"), String::from("--no-terminal")];
@@ -561,6 +632,9 @@ fn build_mpv_args(
     }
     if volume_percent < 100 {
         args.push(format!("--volume={volume_percent}"));
+    }
+    if rate_percent != 100 {
+        args.push(format!("--speed={}", format_rate(rate_percent)));
     }
     if let Some(sock) = ipc_socket {
         args.push(format!("--input-ipc-server={}", sock.display()));
@@ -593,6 +667,7 @@ fn build_ffplay_args(
     headers: &BTreeMap<String, String>,
     start_at_ms: u64,
     volume_percent: u32,
+    rate_percent: u32,
 ) -> Vec<String> {
     let mut args = vec![
         String::from("-autoexit"),
@@ -606,6 +681,10 @@ fn build_ffplay_args(
     if volume_percent < 100 {
         args.push(String::from("-volume"));
         args.push(volume_percent.to_string());
+    }
+    if rate_percent != 100 && (50..=200).contains(&rate_percent) {
+        args.push(String::from("-af"));
+        args.push(format!("atempo={}", format_rate(rate_percent)));
     }
     let mut hdr_block = String::new();
     for (k, v) in headers {
@@ -632,6 +711,7 @@ fn build_custom_args(
     headers: &BTreeMap<String, String>,
     start_at_ms: u64,
     volume_percent: u32,
+    rate_percent: u32,
 ) -> Vec<String> {
     let mut args = Vec::new();
     if start_at_ms > 0 {
@@ -639,6 +719,9 @@ fn build_custom_args(
     }
     if volume_percent < 100 {
         args.push(format!("--volume={volume_percent}"));
+    }
+    if rate_percent != 100 {
+        args.push(format!("--speed={}", format_rate(rate_percent)));
     }
     for (k, v) in headers {
         let key = clean_header_part(k);

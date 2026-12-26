@@ -29,15 +29,20 @@ pub mod scene;
 pub mod sizes;
 mod watch;
 
-use std::collections::BTreeMap;
+use std::cell::Cell;
+use std::collections::{BTreeMap, BTreeSet};
 
-use contract::account::Profile;
-use contract::core_msg::{Action, PlayView, RouteTarget, Target, View};
-use contract::driver::Track;
-use contract::error::Notice;
-use contract::hello::{Hello, Strings};
-use contract::play::{TimeWindow, WindowKind};
-use contract::screen::{Nav, NavItem, Screen, ScreenName};
+use contract::Body;
+use contract::TitleKey;
+use contract::account::{DeviceDecision, Profile, RecoveryFinish, RecoveryStart, SignUp};
+use contract::core_msg::{
+    Action, HttpMethod, PlayView, RouteTarget, SessionState, SessionView, Target, View,
+};
+use contract::driver::{DriverEvent, Track};
+use contract::error::{ErrorBody, Notice};
+use contract::hello::{Hello, Strings, TextDirection};
+use contract::play::{Cue, SubtitleBody, TimeWindow, WindowKind};
+use contract::screen::{Nav, NavItem, Screen, ScreenName, TitleDetail};
 
 use crate::host::{Turn, WIRE};
 pub use scene::{Corner, Ink, Letters, Mark, Part, Rect, Touch};
@@ -55,9 +60,37 @@ const FIRST_WORDS: &str = include_str!("../../../../strings/en.json");
 /// The id this surface gives its own request for the words. A reply carries the id of the event
 /// that asked, so the surface names its own and matches the answer by it.
 const WORDS: &str = "surface.words";
+const SUBTITLE_PREFIX: &str = "surface.subtitle:";
+const DETAIL_PREFIX: &str = "surface.detail:";
+const SEARCH_ID: &str = "surface.search";
+const SIGNUP_ID: &str = "surface.signup";
+const RECOVERY_START_ID: &str = "surface.recovery.start";
+const RECOVERY_FINISH_ID: &str = "surface.recovery.finish";
+const DEVICE_APPROVE_ID: &str = "surface.device.approve";
+const DEVICE_DENY_ID: &str = "surface.device.deny";
 
 /// The label a trouble falls back to when the one a refusal named has no words on this server.
 const FAILED: &str = "problem-failed";
+
+/// Sub-mode within `Face::SignIn` so viewers can sign in with password, request/verify an email
+/// sign-in code, recover a forgotten password, or create an account.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SignInMode {
+    #[default]
+    Password,
+    EmailCode,
+    RecoveryEmail,
+    RecoveryFinish,
+    Join,
+}
+
+/// Internal state transition handled directly inside `Surface::does` without leaving the surface.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LocalMove {
+    SignInMode(SignInMode),
+    Speak(String),
+    ToggleAutoplayNext,
+}
 
 /// Which screen is up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,32 +122,57 @@ pub enum Ask {
     Act(Action),
     /// Open this address, as an event the core routes.
     Go(String),
-    /// Send this prepared request and hand the answer back under this id.
+    /// Send this prepared GET request and hand the answer back under this id.
     Read { id: String, path: String },
+    /// Send a prepared request of any HTTP method with an optional wire body and hand the answer
+    /// back under this id.
+    Request {
+        id: String,
+        method: HttpMethod,
+        path: String,
+        body: Option<Body>,
+    },
     /// Move a row on by one page of tiles, or back by one. Nothing leaves this surface for it:
     /// where a row is is this surface's own, as the scroll of the page is, and a shell never sees
     /// one of these.
     Page { section: String, on: bool },
+    /// Update internal surface state (sign-in mode, UI language request). Consumed inside `does`.
+    Local(LocalMove),
 }
 
 /// Everything the core and the server have told these screens, and where the viewer is in them.
 pub struct Surface {
     words: BTreeMap<String, String>,
+    lang: String,
+    rtl: bool,
+    digits: String,
     hello: Option<Hello>,
+    session: Option<SessionView>,
     route: Option<RouteTarget>,
     gate: bool,
     profiles: Vec<Profile>,
     nav: Vec<NavItem>,
     screen: Option<Screen>,
+    detail: Option<TitleDetail>,
+    loaded_detail: Option<TitleKey>,
     notice: Option<Notice>,
     play: Option<PlayView>,
     position_ms: u64,
     duration_ms: u64,
     audio_tracks: Vec<Track>,
     text_tracks: Vec<Track>,
+    loaded_subtitle: Option<String>,
+    sidecar_cues: Vec<Cue>,
+    failed_subtitles: BTreeSet<String>,
+    sign_in_mode: SignInMode,
+    pending_auth: Option<(String, String)>,
+    device_done: Option<&'static str>,
+    autoplay_next: bool,
     /// What is typed in each field. A secret field's text is here and never in a scene.
     typed: BTreeMap<Field, String>,
     caret: Option<Field>,
+    focus: Option<usize>,
+    last_window: Cell<Window>,
     /// The profile whose PIN is being asked for.
     locked: Option<String>,
     /// How far the page of rows is scrolled, in pixels.
@@ -134,26 +192,59 @@ impl Surface {
     /// routes to a screen.
     #[must_use]
     pub fn new() -> Self {
+        let words: BTreeMap<String, String> = serde_json::from_str(FIRST_WORDS).unwrap_or_default();
+        let rtl = words.get("language.dir").is_some_and(|d| d == "rtl");
+        let digits = words
+            .get("language.digits")
+            .cloned()
+            .unwrap_or_else(|| "latn".to_owned());
         Self {
-            words: serde_json::from_str(FIRST_WORDS).unwrap_or_default(),
+            words,
+            lang: String::from("en"),
+            rtl,
+            digits,
             hello: None,
+            session: None,
             route: None,
             gate: false,
             profiles: Vec::new(),
             nav: Vec::new(),
             screen: None,
+            detail: None,
+            loaded_detail: None,
             notice: None,
             play: None,
             position_ms: 0,
             duration_ms: 0,
             audio_tracks: Vec::new(),
             text_tracks: Vec::new(),
+            loaded_subtitle: None,
+            sidecar_cues: Vec::new(),
+            failed_subtitles: BTreeSet::new(),
+            sign_in_mode: SignInMode::Password,
+            pending_auth: None,
+            device_done: None,
+            autoplay_next: true,
             typed: BTreeMap::new(),
             caret: None,
+            focus: None,
+            last_window: Cell::new(Window::new(1280.0, 800.0)),
             locked: None,
             down: 0.0,
             paged: BTreeMap::new(),
         }
+    }
+
+    /// True when the active interface language flows right-to-left (`ar`, `fa`, `he`).
+    #[must_use]
+    pub const fn is_rtl(&self) -> bool {
+        self.rtl
+    }
+
+    /// Active interface language tag (`"en"`, `"ar"`, etc.).
+    #[must_use]
+    pub fn lang(&self) -> &str {
+        &self.lang
     }
 
     /// Which screen is up.
@@ -194,8 +285,40 @@ impl Surface {
         self.text_tracks = text;
     }
 
-    /// Handle a named keyboard key (`Escape`, `Enter`, ` `, `k`, `ArrowLeft`, `ArrowRight`).
+    /// Handle a named keyboard key (`Tab`, `Shift+Tab`, `Escape`, `Enter`, ` `, `k`, `ArrowLeft`, `ArrowRight`).
     pub fn key(&mut self, key: &str) -> Vec<Ask> {
+        if key == "Tab" || key == "Shift+Tab" {
+            self.step_focus(key == "Tab");
+            return Vec::new();
+        }
+        if key == "Escape"
+            && self
+                .route
+                .as_ref()
+                .is_some_and(|r| r.target == Target::Title)
+        {
+            return vec![Ask::Go(contract::address::HOME.to_owned())];
+        }
+        if (key == "Enter" || (key == " " && self.caret.is_none() && self.face() != Face::Watch))
+            && let Some(idx) = self.focus
+        {
+            let scene = self.draw(self.last_window.get());
+            if let Some(part) = scene.parts.get(idx)
+                && let Some(touch) = part.touch.clone()
+            {
+                return match touch {
+                    Touch::Field(field) => {
+                        self.caret = Some(field);
+                        if key == "Enter" {
+                            self.submit()
+                        } else {
+                            Vec::new()
+                        }
+                    }
+                    Touch::Does(ask) => self.does(ask),
+                };
+            }
+        }
         match (self.face(), key) {
             (Face::Watch, "Escape") => vec![Ask::Act(Action::Stop)],
             (Face::Watch, " " | "k") => {
@@ -221,7 +344,7 @@ impl Surface {
                 };
                 vec![Ask::Act(Action::Seek { to_ms })]
             }
-            (Face::SignIn | Face::Gate, "Enter") => self.submit(),
+            (Face::SignIn | Face::Gate | Face::Browse | Face::Activate, "Enter") => self.submit(),
             (Face::Gate, "Escape") if self.locked.is_some() => {
                 self.locked = None;
                 self.caret = None;
@@ -229,6 +352,36 @@ impl Surface {
                 Vec::new()
             }
             _ => Vec::new(),
+        }
+    }
+
+    fn step_focus(&mut self, forward: bool) {
+        let scene = self.draw(self.last_window.get());
+        let interactive: Vec<(usize, Touch)> = scene
+            .parts
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, part)| part.touch.clone().map(|t| (idx, t)))
+            .collect();
+        if interactive.is_empty() {
+            self.focus = None;
+            return;
+        }
+        let next_pos = match self
+            .focus
+            .and_then(|cur| interactive.iter().position(|(idx, _)| *idx == cur))
+        {
+            None if forward => 0,
+            None => interactive.len() - 1,
+            Some(pos) if forward => (pos + 1) % interactive.len(),
+            Some(pos) => (pos + interactive.len() - 1) % interactive.len(),
+        };
+        let (part_idx, touch) = &interactive[next_pos];
+        self.focus = Some(*part_idx);
+        if let Touch::Field(field) = touch {
+            self.caret = Some(*field);
+        } else {
+            self.caret = None;
         }
     }
 
@@ -263,6 +416,25 @@ impl Surface {
     /// menu, and dropped when it is neither. The shapes do not overlap: a page has `name` and
     /// `sections`, a menu has `items`, and neither is optional in the contract.
     pub fn apply(&mut self, turn: &Turn) -> Vec<Ask> {
+        let mut out_asks = Vec::new();
+        for event in &turn.driver_events {
+            match event {
+                DriverEvent::Position {
+                    time_ms,
+                    duration_ms,
+                    ..
+                } => {
+                    self.position_ms = *time_ms;
+                    if let Some(dur) = duration_ms {
+                        self.duration_ms = *dur;
+                    }
+                }
+                DriverEvent::Tracks { audio, text } => {
+                    self.tracks(audio.clone(), text.clone());
+                }
+                _ => {}
+            }
+        }
         for view in &turn.views {
             self.view(view);
         }
@@ -280,22 +452,151 @@ impl Surface {
                 && (200..300).contains(&reply.status)
                 && let Some(strings) = WIRE.read::<Strings>(&reply.body)
             {
+                self.lang = strings.lang;
+                self.rtl = strings.dir == TextDirection::Rtl
+                    || strings.texts.get("language.dir").is_some_and(|d| d == "rtl");
+                self.digits = strings
+                    .texts
+                    .get("language.digits")
+                    .cloned()
+                    .unwrap_or_else(|| "latn".to_owned());
                 self.words = strings.texts;
+            } else if let Some(file_id) = reply.request.strip_prefix(SUBTITLE_PREFIX) {
+                if self.loaded_subtitle.as_deref() == Some(file_id) {
+                    if (200..300).contains(&reply.status)
+                        && let Some(body) = WIRE.read::<SubtitleBody>(&reply.body)
+                    {
+                        self.sidecar_cues = body.cues;
+                    } else {
+                        self.sidecar_cues.clear();
+                        if reply.status == 422 {
+                            self.failed_subtitles.insert(file_id.to_owned());
+                            let has_untried = self
+                                .play
+                                .as_ref()
+                                .and_then(|p| p.subtitles.as_ref())
+                                .and_then(|s| {
+                                    s.languages
+                                        .iter()
+                                        .find(|l| l.files.iter().any(|f| f.id == file_id))
+                                })
+                                .is_some_and(|lang| {
+                                    lang.files.len() > 1
+                                        && lang
+                                            .files
+                                            .iter()
+                                            .any(|f| !self.failed_subtitles.contains(&f.id))
+                                });
+                            if has_untried {
+                                out_asks.push(Ask::Act(Action::NextSubtitleFile));
+                            }
+                        }
+                    }
+                }
+            } else if reply.request.starts_with(DETAIL_PREFIX) {
+                if (200..300).contains(&reply.status)
+                    && let Some(detail) = WIRE.read::<TitleDetail>(&reply.body)
+                {
+                    self.detail = Some(detail);
+                }
+            } else if reply.request == SEARCH_ID {
+                if (200..300).contains(&reply.status)
+                    && let Some(screen) = WIRE.read::<Screen>(&reply.body)
+                {
+                    self.screen = Some(screen);
+                }
+            } else if reply.request == SIGNUP_ID {
+                if (200..300).contains(&reply.status) {
+                    if let Some((email, password)) = self.pending_auth.take() {
+                        self.sign_in_mode = SignInMode::Password;
+                        out_asks.push(Ask::Act(Action::SignIn { email, password }));
+                    }
+                } else {
+                    self.pending_auth = None;
+                    self.notice = Some(refusal_notice(reply.status, &reply.body, "error.sign_up"));
+                }
+            } else if reply.request == RECOVERY_START_ID {
+                if (200..300).contains(&reply.status) {
+                    self.sign_in_mode = SignInMode::RecoveryFinish;
+                } else {
+                    self.notice = Some(refusal_notice(reply.status, &reply.body, FAILED));
+                }
+            } else if reply.request == RECOVERY_FINISH_ID {
+                if (200..300).contains(&reply.status) {
+                    if let Some((email, password)) = self.pending_auth.take() {
+                        self.sign_in_mode = SignInMode::Password;
+                        out_asks.push(Ask::Act(Action::SignIn { email, password }));
+                    }
+                } else {
+                    self.pending_auth = None;
+                    self.notice = Some(refusal_notice(reply.status, &reply.body, FAILED));
+                }
+            } else if reply.request == DEVICE_APPROVE_ID || reply.request == DEVICE_DENY_ID {
+                if (200..300).contains(&reply.status) {
+                    self.device_done = Some(if reply.request == DEVICE_APPROVE_ID {
+                        "common.done"
+                    } else {
+                        "common.cancel"
+                    });
+                } else if reply.status != 401 {
+                    self.notice = Some(refusal_notice(reply.status, &reply.body, "error.code"));
+                }
             }
         }
         if let Some(notice) = turn.notices.last() {
             self.notice = Some(notice.clone());
         }
-        Vec::new()
+        let wanted_title = self
+            .route
+            .as_ref()
+            .filter(|r| r.target == Target::Title)
+            .and_then(|r| r.title);
+        if wanted_title != self.loaded_detail {
+            self.loaded_detail = wanted_title;
+            if let Some(key) = wanted_title {
+                out_asks.push(Ask::Read {
+                    id: format!("{DETAIL_PREFIX}{key}"),
+                    path: format!("/v1/titles/{}/{}", key.kind().word(), key.id()),
+                });
+            } else {
+                self.detail = None;
+            }
+        }
+        let wanted_sub = self
+            .play
+            .as_ref()
+            .and_then(|p| p.active_subtitle_file.clone());
+        if wanted_sub != self.loaded_subtitle {
+            self.loaded_subtitle.clone_from(&wanted_sub);
+            if let Some(file_id) = wanted_sub {
+                out_asks.push(Ask::Read {
+                    id: format!("{SUBTITLE_PREFIX}{file_id}"),
+                    path: format!("/v1/subtitles/{}", url_encode(&file_id)),
+                });
+            } else {
+                self.sidecar_cues.clear();
+            }
+        }
+        out_asks
     }
 
     fn view(&mut self, view: &View) {
-        // `View.session` is read by no screen here. Who is signed in decides which screen the
-        // core routes to, and these screens draw the route; a copy of the session nothing read
-        // would be state that can go stale without anything noticing.
+        if let Some(session) = &view.session {
+            self.session = Some(session.clone());
+        }
         if let Some(route) = &view.route {
+            if let Some(code) = &route.code {
+                self.typed.insert(Field::Code, normalize_code(code));
+            }
+            if route.target != Target::Activate {
+                self.device_done = None;
+            }
+            if route.screen == Some(ScreenName::Search) {
+                self.caret = Some(Field::Search);
+            }
             self.route = Some(route.clone());
             self.notice = None;
+            self.focus = None;
         }
         if let Some(gate) = &view.gate {
             self.gate = gate.ask;
@@ -310,6 +611,9 @@ impl Surface {
             self.hello = Some(hello.clone());
         }
         if let Some(play) = &view.play {
+            if self.play.as_ref().and_then(|p| p.attempt.as_deref()) != play.attempt.as_deref() {
+                self.failed_subtitles.clear();
+            }
             self.play = Some(play.clone());
         }
     }
@@ -317,7 +621,9 @@ impl Surface {
     /// The screen, laid out for a window this size.
     #[must_use]
     pub fn draw(&self, window: Window) -> Scene {
+        self.last_window.set(window);
         let mut scene = Scene::new(self.face(), window);
+        scene.rtl = self.rtl;
         scene.add(Part::plate(
             Rect::new(0.0, 0.0, window.wide, window.high),
             Ink::Background,
@@ -329,13 +635,26 @@ impl Surface {
             Face::Gate => gate::draw(self, &mut scene),
             Face::Browse => browse::draw(self, &mut scene),
             Face::Watch => watch::draw(self, &mut scene),
-            Face::Activate => self.message_card("signin.step2", "common.back", &mut scene),
+            Face::Activate => door::activate(self, &mut scene),
             Face::NotFound => self.message_card("problem.not_found", "nav.home", &mut scene),
             Face::Upgrade => self.message_card("problem.upgrade", "common.back", &mut scene),
             Face::Waiting => browse::waiting(self, &mut scene),
         }
         if let Some(notice) = &self.notice {
             self.notice_bar(notice, &mut scene);
+        }
+        if self.rtl {
+            for part in &mut scene.parts {
+                if part.rect.wide < window.wide {
+                    part.rect.x = (window.wide - part.rect.x - part.rect.wide).max(0.0);
+                }
+            }
+        }
+        if let Some(idx) = self.focus
+            && let Some(part) = scene.parts.get_mut(idx)
+            && part.touch.is_some()
+        {
+            part.focused = true;
         }
         scene
     }
@@ -393,9 +712,72 @@ impl Surface {
                 *at = if on { *at + 1 } else { at.saturating_sub(1) };
                 Vec::new()
             }
+            Ask::Local(LocalMove::SignInMode(mode)) => {
+                self.sign_in_mode = mode;
+                self.notice = None;
+                self.focus = None;
+                if mode == SignInMode::EmailCode {
+                    let email = self.text_in(Field::Email).trim().to_owned();
+                    if email.is_empty() {
+                        self.sign_in_mode = SignInMode::Password;
+                        self.notice = Some(Notice {
+                            label: "error.email".to_owned(),
+                            text: String::new(),
+                            action_label: None,
+                            action_address: None,
+                        });
+                        return Vec::new();
+                    }
+                    self.caret = Some(Field::Code);
+                    return vec![Ask::Act(Action::SendCode { email })];
+                }
+                Vec::new()
+            }
+            Ask::Local(LocalMove::Speak(code)) => {
+                self.lang.clone_from(&code);
+                vec![Self::speak(&code)]
+            }
+            Ask::Local(LocalMove::ToggleAutoplayNext) => {
+                self.autoplay_next = !self.autoplay_next;
+                vec![Ask::Act(Action::Command {
+                    command: contract::command::Command::Setting {
+                        key: contract::command::SettingKey::AutoplayNext,
+                        value: if self.autoplay_next { "true" } else { "false" }.to_owned(),
+                    },
+                })]
+            }
+            Ask::Request {
+                ref id,
+                method: HttpMethod::Post,
+                ..
+            } if id == SIGNUP_ID => {
+                self.pending_auth = Some((
+                    self.text_in(Field::Email).to_owned(),
+                    self.text_in(Field::Password).to_owned(),
+                ));
+                self.forget_secrets();
+                self.caret = None;
+                vec![ask]
+            }
+            Ask::Request {
+                ref id,
+                method: HttpMethod::Post,
+                ..
+            } if id == RECOVERY_FINISH_ID => {
+                self.pending_auth = Some((
+                    self.text_in(Field::Email).to_owned(),
+                    self.text_in(Field::NewPassword).to_owned(),
+                ));
+                self.forget_secrets();
+                self.caret = None;
+                vec![ask]
+            }
+            Ask::Act(Action::SelectText { .. }) => {
+                self.failed_subtitles.clear();
+                self.caret = None;
+                vec![ask]
+            }
             other => {
-                // Whatever this was, it leaves the surface, and nothing a viewer typed in secret
-                // has any reason to outlive it.
                 self.forget_secrets();
                 self.caret = None;
                 vec![other]
@@ -431,22 +813,135 @@ impl Surface {
     /// because what a key does is the screen's and not the layout's.
     pub fn submit(&mut self) -> Vec<Ask> {
         let ask = match self.face() {
-            Face::SignIn => Some(Ask::Act(Action::SignIn {
-                email: self.text_in(Field::Email).to_owned(),
-                password: self.text_in(Field::Password).to_owned(),
-            })),
+            Face::SignIn => Some(self.sign_in_submit_ask()),
             Face::Gate => self.locked.clone().map(|profile| {
                 Ask::Act(Action::EnterProfile {
                     profile,
                     pin: Some(self.text_in(Field::Pin).to_owned()),
                 })
             }),
+            Face::Activate => Some(self.device_decision_ask(true)),
+            Face::Browse
+                if self
+                    .route
+                    .as_ref()
+                    .is_some_and(|r| r.screen == Some(ScreenName::Search)) =>
+            {
+                Some(self.search_submit_ask())
+            }
             _ => None,
         };
         match ask {
             Some(ask) => self.does(ask),
             None => Vec::new(),
         }
+    }
+
+    pub(super) fn sign_in_submit_ask(&self) -> Ask {
+        let email = self.text_in(Field::Email).trim().to_owned();
+        match self.sign_in_mode {
+            SignInMode::Password => Ask::Act(Action::SignIn {
+                email: self.text_in(Field::Email).to_owned(),
+                password: self.text_in(Field::Password).to_owned(),
+            }),
+            SignInMode::EmailCode => Ask::Act(Action::SignInCode {
+                email,
+                code: normalize_code(self.text_in(Field::Code)),
+            }),
+            SignInMode::RecoveryEmail => Ask::Request {
+                id: RECOVERY_START_ID.to_owned(),
+                method: HttpMethod::Post,
+                path: "/v1/auth/recovery/start".to_owned(),
+                body: WIRE.write(&RecoveryStart { email }),
+            },
+            SignInMode::RecoveryFinish => Ask::Request {
+                id: RECOVERY_FINISH_ID.to_owned(),
+                method: HttpMethod::Post,
+                path: "/v1/auth/recovery/finish".to_owned(),
+                body: WIRE.write(&RecoveryFinish {
+                    email,
+                    code: normalize_code(self.text_in(Field::Code)),
+                    new_password: self.text_in(Field::NewPassword).to_owned(),
+                }),
+            },
+            SignInMode::Join => {
+                let (first_name, last_name) = split_full_name(self.text_in(Field::Name));
+                Ask::Request {
+                    id: SIGNUP_ID.to_owned(),
+                    method: HttpMethod::Post,
+                    path: "/v1/auth/signup".to_owned(),
+                    body: WIRE.write(&SignUp {
+                        email,
+                        password: self.text_in(Field::Password).to_owned(),
+                        first_name,
+                        last_name,
+                    }),
+                }
+            }
+        }
+    }
+
+    pub(super) fn device_decision_ask(&self, approve: bool) -> Ask {
+        let user_code = normalize_code(self.text_in(Field::Code));
+        Ask::Request {
+            id: (if approve {
+                DEVICE_APPROVE_ID
+            } else {
+                DEVICE_DENY_ID
+            })
+            .to_owned(),
+            method: HttpMethod::Post,
+            path: (if approve {
+                "/v1/auth/device/approve"
+            } else {
+                "/v1/auth/device/deny"
+            })
+            .to_owned(),
+            body: WIRE.write(&DeviceDecision { user_code }),
+        }
+    }
+
+    pub(super) fn search_submit_ask(&self) -> Ask {
+        let q = url_encode(self.text_in(Field::Search).trim());
+        Ask::Read {
+            id: SEARCH_ID.to_owned(),
+            path: format!("/v1/search?q={q}"),
+        }
+    }
+
+    pub(super) fn signed_in(&self) -> bool {
+        self.session
+            .as_ref()
+            .is_some_and(|s| s.state == SessionState::SignedIn)
+    }
+
+    pub(super) fn active_profile_is_kids(&self) -> bool {
+        let Some(profile_id) = self
+            .session
+            .as_ref()
+            .filter(|s| s.state == SessionState::SignedIn)
+            .and_then(|s| s.profile.as_deref())
+        else {
+            return false;
+        };
+        self.profiles.iter().any(|p| p.id == profile_id && p.kids)
+    }
+
+    /// Format plain ASCII digits using the active locale's digit family (`latn`, `arab`, `arabext`).
+    #[must_use]
+    pub(super) fn in_digits(&self, plain: &str) -> String {
+        let base = match self.digits.as_str() {
+            "arab" => 0x0660_u32,
+            "arabext" => 0x06F0_u32,
+            _ => return plain.to_owned(),
+        };
+        plain
+            .chars()
+            .map(|mark| match mark {
+                '0'..='9' => char::from_u32(base + (mark as u32 - '0' as u32)).unwrap_or(mark),
+                other => other,
+            })
+            .collect()
     }
 
     /// A wheel or a two finger drag on a page of rows.
@@ -537,6 +1032,142 @@ fn here(route: Option<&RouteTarget>, item: &NavItem) -> bool {
         _ => route.screen,
     };
     screen == Some(item.screen) && route.genre.as_deref() == item.genre.as_deref()
+}
+
+pub(super) fn normalize_code(raw: &str) -> String {
+    raw.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .collect::<String>()
+        .to_ascii_uppercase()
+}
+
+fn split_full_name(typed: &str) -> (String, String) {
+    let tidy: Vec<&str> = typed.split_whitespace().collect();
+    match tidy.split_last() {
+        Some((last, [])) => ((*last).to_owned(), String::new()),
+        Some((last, first)) => (first.join(" "), (*last).to_owned()),
+        None => (String::new(), String::new()),
+    }
+}
+
+fn url_encode(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for byte in raw.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(char::from(byte));
+        } else {
+            let hi = char::from_digit(u32::from(byte >> 4), 16)
+                .unwrap_or('0')
+                .to_ascii_uppercase();
+            let lo = char::from_digit(u32::from(byte & 15), 16)
+                .unwrap_or('0')
+                .to_ascii_uppercase();
+            out.push('%');
+            out.push(hi);
+            out.push(lo);
+        }
+    }
+    out
+}
+
+fn refusal_notice(status: u32, body: &[u8], fallback: &'static str) -> Notice {
+    let label = match status {
+        0 => "problem-offline".to_owned(),
+        404 => "error.code".to_owned(),
+        _ => WIRE
+            .read::<ErrorBody>(body)
+            .map_or_else(|| fallback.to_owned(), |err| err.label),
+    };
+    Notice {
+        label,
+        text: String::new(),
+        action_label: None,
+        action_address: None,
+    }
+}
+
+fn is_raw_language_tag(text: &str) -> bool {
+    let trimmed = text.trim();
+    if trimmed.is_empty() || !trimmed.is_ascii() || trimmed.contains(char::is_whitespace) {
+        return false;
+    }
+    let normalized = trimmed.replace('_', "-");
+    let mut parts = normalized.split('-');
+    let Some(primary) = parts.next() else {
+        return false;
+    };
+    if !(2..=3).contains(&primary.len()) || !primary.chars().all(|c| c.is_ascii_alphabetic()) {
+        return false;
+    }
+    parts.all(|sub| (2..=8).contains(&sub.len()) && sub.chars().all(|c| c.is_ascii_alphabetic() || c.is_ascii_digit()))
+}
+
+pub(super) fn readable_language(code: &str, raw_label: &str) -> String {
+    let trimmed_label = raw_label.trim();
+    if !trimmed_label.is_empty() && !is_raw_language_tag(trimmed_label) {
+        return trimmed_label.to_owned();
+    }
+    let lookup = |tag: &str| -> Option<&'static str> {
+        let norm = tag.trim().replace('_', "-").to_ascii_lowercase();
+        if norm.is_empty() {
+            return None;
+        }
+        match norm.as_str() {
+            "pt-br" => return Some("Português (Brasil)"),
+            "pt-pt" => return Some("Português (Portugal)"),
+            "zh-hans" | "zh-cn" | "zh-sg" => return Some("中文（简体）"),
+            "zh-hant" | "zh-tw" | "zh-hk" => return Some("中文（繁體）"),
+            "es-419" | "es-mx" => return Some("Español (Latinoamérica)"),
+            "es-es" => return Some("Español (España)"),
+            _ => {}
+        }
+        match norm.split('-').next().unwrap_or(norm.as_str()) {
+            "ar" | "ara" => Some("العربية"),
+            "cs" | "ces" | "cze" => Some("Čeština"),
+            "da" | "dan" => Some("Dansk"),
+            "de" | "deu" | "ger" => Some("Deutsch"),
+            "el" | "ell" | "gre" => Some("Ελληνικά"),
+            "en" | "eng" => Some("English"),
+            "es" | "spa" => Some("Español"),
+            "fa" | "fas" | "per" => Some("فارسی"),
+            "fi" | "fin" => Some("Suomi"),
+            "fr" | "fra" | "fre" => Some("Français"),
+            "he" | "iw" | "heb" => Some("עברית"),
+            "hi" | "hin" => Some("हिन्दी"),
+            "hu" | "hun" => Some("Magyar"),
+            "id" | "in" | "ind" => Some("Bahasa Indonesia"),
+            "it" | "ita" => Some("Italiano"),
+            "ja" | "jpn" => Some("日本語"),
+            "ko" | "kor" => Some("한국어"),
+            "nl" | "nld" | "dut" => Some("Nederlands"),
+            "no" | "nb" | "nn" | "nor" | "nob" => Some("Norsk"),
+            "pl" | "pol" => Some("Polski"),
+            "pt" | "por" => Some("Português"),
+            "ro" | "ron" | "rum" => Some("Română"),
+            "ru" | "rus" => Some("Русский"),
+            "sv" | "swe" => Some("Svenska"),
+            "th" | "tha" => Some("ไทย"),
+            "tr" | "tur" => Some("Türkçe"),
+            "uk" | "ukr" => Some("Українська"),
+            "vi" | "vie" => Some("Tiếng Việt"),
+            "zh" | "zho" | "chi" => Some("中文"),
+            _ => None,
+        }
+    };
+    if !trimmed_label.is_empty()
+        && let Some(named) = lookup(trimmed_label)
+    {
+        return named.to_owned();
+    }
+    let trimmed_code = code.trim();
+    if let Some(named) = lookup(trimmed_code) {
+        return named.to_owned();
+    }
+    if !trimmed_label.is_empty() {
+        trimmed_label.to_owned()
+    } else {
+        trimmed_code.to_ascii_uppercase()
+    }
 }
 
 /// What a test may read off this repository: the measurements' own source, the brand file and the
@@ -922,5 +1553,36 @@ mod tests {
         surface.apply(&unknown);
         let failed = english()[super::FAILED].clone();
         assert!(surface.draw(window).says(&failed));
+    }
+
+    #[test]
+    fn rtl_strings_mirror_scene_horizontally_and_tab_walks_focus_ring() {
+        let mut surface = Surface::new();
+        route(&mut surface, Target::SignIn);
+        let window = Window::new(1280.0, 800.0);
+
+        surface.key("Tab");
+        let focused_first = surface.draw(window);
+        assert_eq!(
+            focused_first.parts.iter().filter(|p| p.focused).count(),
+            1,
+            "Tab must mark one interactive part focused"
+        );
+        assert_eq!(surface.caret, Some(Field::Email));
+
+        let mut turn = Turn::default();
+        turn.replies.push(Reply {
+            request: super::WORDS.to_owned(),
+            status: 200,
+            body: on_the_wire::<contract::hello::Strings>(
+                r#"{"lang":"ar","dir":"rtl","texts":{"language.dir":"rtl","language.digits":"arab","door.sign_in":"تسجيل الدخول","signin.email":"البريد الإلكتروني","signin.password":"كلمة المرور"}}"#,
+            ),
+        });
+        surface.apply(&turn);
+        assert!(surface.is_rtl());
+        assert_eq!(surface.in_digits("125"), "١٢٥");
+        let rtl_scene = surface.draw(window);
+        assert!(rtl_scene.rtl);
+        assert!(rtl_scene.outside().is_empty());
     }
 }
