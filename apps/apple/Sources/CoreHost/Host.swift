@@ -139,6 +139,10 @@ public final class Host: Shell, @unchecked Sendable {
             self?.sendEvents([Event.with { $0.network = Event.Network.with { $0.online = online } }])
         }
 
+        player.setRemoteHandler { [weak self] action in
+            self?.act(action)
+        }
+
         player.listen { [weak self] generation, event in
             guard let self = self else { return }
             switch event.kind {

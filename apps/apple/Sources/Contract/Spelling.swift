@@ -34,7 +34,10 @@ public enum ContractError: Error { case refused(String) }
 
 extension Action {
     public static func signIn(_ arm: SignIn) -> Action { .with { $0.signIn = arm } }
+    public static func sendCode(_ arm: SendCode) -> Action { .with { $0.sendCode = arm } }
+    public static func signInCode(_ arm: SignInCode) -> Action { .with { $0.signInCode = arm } }
     public static func deviceSignIn(_ arm: DeviceSignIn) -> Action { .with { $0.deviceSignIn = arm } }
+    public static func deviceSignInStop(_ arm: DeviceSignInStop) -> Action { .with { $0.deviceSignInStop = arm } }
     public static func signOut(_ arm: SignOut) -> Action { .with { $0.signOut = arm } }
     public static func enterProfile(_ arm: EnterProfile) -> Action { .with { $0.enterProfile = arm } }
     public static func play(_ arm: Play) -> Action { .with { $0.play = arm } }
@@ -53,7 +56,16 @@ public func ActionSignIn(email: String, password: String) -> Action.SignIn {
     .with { $0.email = email; $0.password = password }
 }
 
+public func ActionSendCode(email: String) -> Action.SendCode {
+    .with { $0.email = email }
+}
+
+public func ActionSignInCode(email: String, code: String) -> Action.SignInCode {
+    .with { $0.email = email; $0.code = code }
+}
+
 public func ActionDeviceSignIn(deviceName: String) -> Action.DeviceSignIn { .with { $0.deviceName = deviceName } }
+public func ActionDeviceSignInStop() -> Action.DeviceSignInStop { .init() }
 
 public func ActionSignOut(everywhere: Bool) -> Action.SignOut { .with { $0.everywhere = everywhere } }
 
