@@ -454,7 +454,10 @@ impl Surface {
             {
                 self.lang = strings.lang;
                 self.rtl = strings.dir == TextDirection::Rtl
-                    || strings.texts.get("language.dir").is_some_and(|d| d == "rtl");
+                    || strings
+                        .texts
+                        .get("language.dir")
+                        .is_some_and(|d| d == "rtl");
                 self.digits = strings
                     .texts
                     .get("language.digits")
@@ -1099,7 +1102,12 @@ fn is_raw_language_tag(text: &str) -> bool {
     if !(2..=3).contains(&primary.len()) || !primary.chars().all(|c| c.is_ascii_alphabetic()) {
         return false;
     }
-    parts.all(|sub| (2..=8).contains(&sub.len()) && sub.chars().all(|c| c.is_ascii_alphabetic() || c.is_ascii_digit()))
+    parts.all(|sub| {
+        (2..=8).contains(&sub.len())
+            && sub
+                .chars()
+                .all(|c| c.is_ascii_alphabetic() || c.is_ascii_digit())
+    })
 }
 
 pub(super) fn readable_language(code: &str, raw_label: &str) -> String {

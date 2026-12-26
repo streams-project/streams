@@ -72,47 +72,63 @@ class BoundServerRules(unittest.TestCase):
             [],
         )
 
-    def test_catches_door_ignoring_accounts_required(self):
+    def test_catches_guest_home_on_door_and_missing_accounts_off_router(self):
         self.assertTrue(
-            bound.check_door_text("Doors.kt", "fun Door() { shell.go(Address.SIGN_IN) }", ("accountsRequired", "Address.HOME"))
-        )
-        self.assertEqual(
             bound.check_door_text(
                 "Doors.kt",
                 "if (!seen.accountsRequired) { shell.go(Address.HOME) }",
                 ("accountsRequired", "Address.HOME"),
+            )
+        )
+        self.assertEqual(
+            bound.check_door_text("Doors.kt", "fun Door() { shell.go(Address.SIGN_IN) }", ("accountsRequired", "Address.HOME")),
+            [],
+        )
+        self.assertTrue(
+            bound.check_router_text(
+                "routes.rs",
+                "Place::Start if who.member => target(who.home)",
+                ("who.accounts_required == Some(false)", "who.accounts_required.is_none()", "Target::Wait"),
+            )
+        )
+        self.assertEqual(
+            bound.check_router_text(
+                "routes.rs",
+                "Place::Start if who.member || who.accounts_required == Some(false) => target(who.home),\n"
+                "Place::Start if who.accounts_required.is_none() => target(Target::Wait),",
+                ("who.accounts_required == Some(false)", "who.accounts_required.is_none()", "Target::Wait"),
             ),
             [],
         )
 
-    def test_catches_comment_or_test_only_accounts_required_and_preserves_url_strings(self):
+    def test_ignores_comment_or_test_mentions_on_door_and_enforces_real_code(self):
         comment_only = (
-            "// Previously checked !seen.accountsRequired and offered Address.HOME\n"
+            "// Accounts-off never opens Door; no accountsRequired or Address.HOME button here.\n"
             "fun Door(shell: Shell) { shell.go(Address.SIGN_IN) }\n"
         )
-        self.assertTrue(bound.check_door_text("Door.kt", comment_only, ("accountsRequired", "Address.HOME")))
+        self.assertEqual(bound.check_door_text("Door.kt", comment_only, ("accountsRequired", "Address.HOME")), [])
 
         test_only = (
             "pub fn landing() { host::go(address::SIGN_IN); }\n"
             "#[cfg(test)]\n"
-            "mod tests { fn t() { let _ = (hello.features.accounts_required, address::HOME); } }\n"
+            "mod tests { fn t() { let _ = hello.features.accounts_required; } }\n"
         )
-        self.assertTrue(bound.check_door_text("door.rs", test_only, ("accounts_required", "address::HOME")))
+        self.assertEqual(bound.check_door_text("door.rs", test_only, ("accounts_required",)), [])
 
-        with_url = (
+        with_guest_home = (
             'const EXAMPLE = "https://streams.example";\n'
-            "export function visitorLanding(accounts_required: boolean) {\n"
-            "  return accounts_required ? ADDRESS.SIGN_IN : ADDRESS.HOME;\n"
+            "export function Door() {\n"
+            "  return !accountsRequired ? ADDRESS.HOME : ADDRESS.SIGN_IN;\n"
             "}\n"
         )
-        self.assertEqual(bound.check_door_text("door.ts", with_url, ("accounts_required", "ADDRESS.HOME")), [])
+        self.assertTrue(bound.check_door_text("Door.tsx", with_guest_home, ("accountsRequired", "ADDRESS.HOME")))
 
-    def test_checks_all_interactive_door_surfaces_including_roku(self):
+    def test_checks_all_interactive_door_surfaces_and_routers(self):
         surfaces = dict(bound.DOOR_SURFACES)
         for expected in (
             "apps/web/src/surfaces/door.rs",
             "apps/desktop/src/surfaces/door.rs",
-            "apps/roku/src/door.ts",
+            "apps/roku/src/screens/Door.tsx",
             "apps/xbox/surfaces/remote/door.cpp",
             "apps/android/surfaces/phone/src/main/kotlin/streams/phone/door/Doors.kt",
             "apps/android/surfaces/tv/src/main/kotlin/streams/tv/door/Door.kt",
@@ -123,6 +139,9 @@ class BoundServerRules(unittest.TestCase):
             "apps/harmony/surfaces/touch/Door.ets",
         ):
             self.assertIn(expected, surfaces)
+        routers = dict(bound.ACCOUNTS_OFF_ROUTERS)
+        self.assertIn("platform/core/src/routes.rs", routers)
+        self.assertIn("apps/roku/src/route.ts", routers)
         self.assertEqual(bound.run_all(bound.ROOT), [])
 
     def test_run_all_positive_and_negative_door_surface_regressions(self):
@@ -130,6 +149,7 @@ class BoundServerRules(unittest.TestCase):
             root = Path(tmp)
             (root / "strings").symlink_to(bound.ROOT / "strings")
             (root / "launcher").symlink_to(bound.ROOT / "launcher")
+            (root / "platform").symlink_to(bound.ROOT / "platform")
             src_apps = bound.ROOT / "apps"
             dst_apps = root / "apps"
             for dirpath, dirnames, filenames in os.walk(src_apps):
@@ -142,19 +162,19 @@ class BoundServerRules(unittest.TestCase):
             self.assertEqual(bound.run_all(root), [])
 
             broken_by_surface = (
-                ("apps/web/src/surfaces/door.rs", "pub fn Landing() { host::go(address::SIGN_IN); }\n"),
-                ("apps/desktop/src/surfaces/door.rs", "pub fn landing() { let _ = Ask::Go(address::SIGN_IN.to_owned()); }\n"),
-                ("apps/roku/src/door.ts", 'import { ADDRESS } from "./contract";\nexport function visitorLanding() { return ADDRESS.SIGN_IN; }\n'),
-                ("apps/xbox/surfaces/remote/door.cpp", "void Landing::pressCard() { opening_ = Opening::SignIn; }\n"),
-                ("apps/android/surfaces/phone/src/main/kotlin/streams/phone/door/Doors.kt", "fun Door(shell: Shell) { shell.go(Address.SIGN_IN) }\n"),
-                ("apps/android/surfaces/tv/src/main/kotlin/streams/tv/door/Door.kt", "fun Door(shell: Shell) { shell.go(Address.SIGN_IN) }\n"),
-                ("apps/apple/Sources/SurfacesPhone/door/Door.swift", "struct Door { func open() { shell.go(Address.sign_in) } }\n"),
-                ("apps/apple/Sources/SurfacesTV/door/Door.swift", "struct Door { func open() { shell.go(Address.sign_in) } }\n"),
-                ("apps/apple/Sources/SurfacesMac/MacDoorAndSignIn.swift", "struct MacDoorView { func open() { shell.go(Address.sign_in) } }\n"),
-                ("apps/apple/Sources/SurfacesVision/app/Routes.swift", "struct DoorView { func open() { shell.go(Address.sign_in) } }\n"),
+                ("apps/web/src/surfaces/door.rs", "pub fn Landing() { if !accounts_required { host::go(address::HOME); } }\n"),
+                ("apps/desktop/src/surfaces/door.rs", "pub fn landing() { if !accounts_required { let _ = Ask::Go(address::HOME.to_owned()); } }\n"),
+                ("apps/roku/src/screens/Door.tsx", 'export function Door() { return !accountsRequired ? ADDRESS.HOME : ADDRESS.SIGN_IN; }\n'),
+                ("apps/xbox/surfaces/remote/door.cpp", "void Landing::pressCard() { if (!accounts_required_) opening_ = Opening::Home; }\n"),
+                ("apps/android/surfaces/phone/src/main/kotlin/streams/phone/door/Doors.kt", "fun Door(shell: Shell) { if (!seen.accountsRequired) shell.go(Address.HOME) }\n"),
+                ("apps/android/surfaces/tv/src/main/kotlin/streams/tv/door/Door.kt", "fun Door(shell: Shell) { if (!seen.accountsRequired) shell.go(Address.HOME) }\n"),
+                ("apps/apple/Sources/SurfacesPhone/door/Door.swift", "struct Door { func open() { if !seen.accountsRequired { shell.go(Address.home) } } }\n"),
+                ("apps/apple/Sources/SurfacesTV/door/Door.swift", "struct Door { func open() { if !seen.accountsRequired { shell.go(Address.home) } } }\n"),
+                ("apps/apple/Sources/SurfacesMac/MacDoorAndSignIn.swift", "struct MacDoorView { func open() { if !seen.accountsRequired { shell.go(Address.home) } } }\n"),
+                ("apps/apple/Sources/SurfacesVision/app/Routes.swift", "struct DoorView { func open() { if !seen.accountsRequired { shell.go(Address.home) } } }\n"),
                 (
                     "apps/harmony/surfaces/touch/Door.ets",
-                    "import { ADDRESS } from '../../contract/contract';\nexport struct DoorScreen { build() { const _ = ADDRESS.SIGN_IN; } }\n",
+                    "import { ADDRESS } from '../../contract/contract';\nexport struct DoorScreen { build() { if (!this.seen.accountsRequired) this.shell.go(ADDRESS.HOME); } }\n",
                 ),
             )
             self.assertEqual([rel for rel, _ in broken_by_surface], [rel for rel, _ in bound.DOOR_SURFACES])
@@ -171,7 +191,7 @@ class BoundServerRules(unittest.TestCase):
                     target.symlink_to(original)
                 self.assertTrue(issues, f"expected {rel} regression to fail run_all")
                 self.assertTrue(
-                    all(rel in issue and "accounts_required handling missing" in issue for issue in issues),
+                    all(rel in issue and "door must not reference" in issue for issue in issues),
                     f"expected only {rel} door issues, got: {issues}",
                 )
 

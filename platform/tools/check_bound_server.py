@@ -10,8 +10,10 @@ invariants added for note 205 / note 208 and the accounts_required audit:
                       `app:server` secret or `SERVER_URL` fallback
   transport security  tracked Android network_security_config and Apple Info.plists never enable
                       app-wide cleartext or `NSAllowsLocalNetworking`
-  accounts_required   every app door surface honours `accounts_required` / `accountsRequired` and
-                      offers Home navigation for visitors when accounts are off
+  accounts_required   core and Roku routers hold Wait while `/v1/hello` is in flight and route `/`
+                      straight to Home when `accounts_required == false` (decision `96fbcb2a`);
+                      interactive door surfaces never render a guest Home button or branch on
+                      `accounts_required` / `accountsRequired`
 """
 
 from __future__ import annotations
@@ -57,11 +59,30 @@ APPLE_PLISTS = (
     "apps/apple/VisionApp/Info.plist",
 )
 
+ACCOUNTS_OFF_ROUTERS = (
+    (
+        "platform/core/src/routes.rs",
+        (
+            "who.accounts_required == Some(false)",
+            "who.accounts_required.is_none()",
+            "Target::Wait",
+        ),
+    ),
+    (
+        "apps/roku/src/route.ts",
+        (
+            "who.accountsRequired === false",
+            "who.accountsRequired === null",
+            'target("wait")',
+        ),
+    ),
+)
+
 DOOR_SURFACES = (
-    ("apps/web/src/surfaces/door.rs", ("accounts_required", "address::HOME")),
-    ("apps/desktop/src/surfaces/door.rs", ("accounts_required", "address::HOME")),
-    ("apps/roku/src/door.ts", ("accounts_required", "ADDRESS.HOME")),
-    ("apps/xbox/surfaces/remote/door.cpp", ("accounts_required", "Opening::Home")),
+    ("apps/web/src/surfaces/door.rs", ("accounts_required",)),
+    ("apps/desktop/src/surfaces/door.rs", ("accounts_required",)),
+    ("apps/roku/src/screens/Door.tsx", ("accountsRequired", "ADDRESS.HOME", "visitorLanding")),
+    ("apps/xbox/surfaces/remote/door.cpp", ("accounts_required", "Opening::Home", "LookRound")),
     ("apps/android/surfaces/phone/src/main/kotlin/streams/phone/door/Doors.kt", ("accountsRequired", "Address.HOME")),
     ("apps/android/surfaces/tv/src/main/kotlin/streams/tv/door/Door.kt", ("accountsRequired", "Address.HOME")),
     ("apps/apple/Sources/SurfacesPhone/door/Door.swift", ("accountsRequired", "Address.home")),
@@ -234,12 +255,21 @@ def _strip_comments_and_tests(rel: str, text: str) -> str:
     return code
 
 
-def check_door_text(rel: str, text: str, tokens: tuple[str, ...]) -> list[str]:
+def check_router_text(rel: str, text: str, tokens: tuple[str, ...]) -> list[str]:
     code = _strip_comments_and_tests(rel, text)
     return [
-        f"{rel}: door does not reference {token!r} (accounts_required handling missing)"
+        f"{rel}: router does not reference {token!r} (accounts-off routing missing)"
         for token in tokens
         if token not in code
+    ]
+
+
+def check_door_text(rel: str, text: str, forbidden: tuple[str, ...]) -> list[str]:
+    code = _strip_comments_and_tests(rel, text)
+    return [
+        f"{rel}: door must not reference {token!r} (accounts-off skips Door in router; no guest Home on Door)"
+        for token in forbidden
+        if token in code
     ]
 
 
@@ -283,12 +313,18 @@ def run_all(root: Path = ROOT) -> list[str]:
             found.append(f"missing {rel}")
         else:
             found += check_apple_plist_text(rel, path.read_text(encoding="utf-8"))
-    for rel, tokens in DOOR_SURFACES:
+    for rel, tokens in ACCOUNTS_OFF_ROUTERS:
         path = root / rel
         if not path.is_file():
             found.append(f"missing {rel}")
         else:
-            found += check_door_text(rel, path.read_text(encoding="utf-8"), tokens)
+            found += check_router_text(rel, path.read_text(encoding="utf-8"), tokens)
+    for rel, forbidden in DOOR_SURFACES:
+        path = root / rel
+        if not path.is_file():
+            found.append(f"missing {rel}")
+        else:
+            found += check_door_text(rel, path.read_text(encoding="utf-8"), forbidden)
     launcher_main = root / LAUNCHER_MAIN
     if not launcher_main.is_file():
         found.append(f"missing {LAUNCHER_MAIN}")
@@ -299,7 +335,10 @@ def run_all(root: Path = ROOT) -> list[str]:
 
 def main() -> int:
     found = run_all(ROOT)
-    print(f"bound-server: checked {len(DOOR_SURFACES)} door surfaces, {len(PORTS_FILES)} ports, {len(HOST_FILES)} hosts")
+    print(
+        f"bound-server: checked {len(ACCOUNTS_OFF_ROUTERS)} routers, "
+        f"{len(DOOR_SURFACES)} door surfaces, {len(PORTS_FILES)} ports, {len(HOST_FILES)} hosts"
+    )
     for issue in found:
         print(issue)
     return 1 if found else 0

@@ -548,7 +548,8 @@ pub mod tests {
     #[test]
     fn no_surface_hardcodes_unlocalized_english_ui_copy() {
         let banned = ["Skip to content", "Mute", "Volume", "LIVE", "−10s", "+10s"];
-        for path in rust_files(&super::super::tests_support::repo_root().join("apps/web/src/surfaces"))
+        for path in
+            rust_files(&super::super::tests_support::repo_root().join("apps/web/src/surfaces"))
         {
             let text = std::fs::read_to_string(&path).expect("surface file reads");
             let prod = text

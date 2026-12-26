@@ -108,6 +108,8 @@ struct Host {
     secrets: BTreeMap<String, Body>,
     began: Instant,
     pages: Vec<Value>,
+    /// Screen bodies served straight from the offline layer's durable store (zero HTTP).
+    cached_pages: Vec<Value>,
     routes: Vec<Value>,
     player: Vec<Value>,
     sent: Vec<String>,
@@ -154,6 +156,7 @@ impl Host {
             secrets: BTreeMap::new(),
             began: Instant::now(),
             pages: Vec::new(),
+            cached_pages: Vec::new(),
             routes: Vec::new(),
             player: Vec::new(),
             sent: Vec::new(),
@@ -421,9 +424,22 @@ impl Host {
             }
             EffectBody::View { body, .. } => {
                 if let Some(body) = body {
-                    let (method, path) = self.asked.get(&body.request).cloned().expect("asked");
-                    let page = self.read(method, &path, 200, body.body.as_bytes());
-                    self.pages.push(page);
+                    if let Some((method, path)) = self.asked.get(&body.request).cloned() {
+                        let page = self.read(method, &path, 200, body.body.as_bytes());
+                        self.pages.push(page);
+                    } else {
+                        // A cache hit in `platform/offline` answers directly from the durable
+                        // store without emitting an `EffectBody::Http`, so `body.request` was
+                        // never recorded in `self.asked`. Decode from the active route target.
+                        let target = self.view["route"]["target"].as_str().unwrap_or("");
+                        let path = match target {
+                            "title" => "/v1/titles/movie/0",
+                            _ => "/v1/screens/home",
+                        };
+                        let page = self.read(HttpMethod::Get, path, 200, body.body.as_bytes());
+                        self.cached_pages.push(page.clone());
+                        self.pages.push(page);
+                    }
                 }
             }
             EffectBody::Log { code, .. } => self.logs.push(code),
@@ -865,9 +881,34 @@ async fn a_layered_core_keeps_home_for_its_ttl() {
     wait_for(&format!("{base}/v1/ready")).await;
 
     let mut host = Host::layered(&base, "00112233445566778899aabbccddeeff", 4_000_000);
+    // With `ACCOUNTS_REQUIRED=false` (`96fbcb2a`), startup routes `/` directly to Home and fetches
+    // `/v1/screens/home` once over HTTP, caching it for its TTL.
     host.step(Vec::new()).await;
+    let home_gets_initial = host
+        .sent
+        .iter()
+        .filter(|s| s.as_str() == "GET /v1/screens/home")
+        .count();
+    assert_eq!(home_gets_initial, 1, "sent: {:?}", host.sent);
+
+    // A second navigation to `/browse` within the TTL must hit the offline store directly (zero
+    // additional `/v1/screens/home` HTTP requests) and still deliver a valid cached `Screen`.
     host.step(vec![json!({"type": "address", "address": "/browse"})])
         .await;
+    let home_gets_after = host
+        .sent
+        .iter()
+        .filter(|s| s.as_str() == "GET /v1/screens/home")
+        .count();
+    assert_eq!(
+        home_gets_after, 1,
+        "expected cache hit, sent: {:?}",
+        host.sent
+    );
+    assert!(
+        !host.cached_pages.is_empty(),
+        "expected cached home screen delivery on second /browse"
+    );
     let home = host.pages.last().cloned().expect("home came back");
     let ttl_s = home["ttl_s"].as_u64().expect("a page carries its ttl");
     assert!(ttl_s > 0, "{home}");

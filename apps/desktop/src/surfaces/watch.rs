@@ -34,7 +34,12 @@ fn watch_pill(scene: &mut Scene, rect: Rect, ink: Ink, on: Ink, text: &str, ask:
     let line_high = font_size + 6.0;
     scene.add(
         Part::words(
-            Rect::new(at.x + 8.0, at.y + (high - line_high) / 2.0, (at.wide - 16.0).max(0.0), line_high),
+            Rect::new(
+                at.x + 8.0,
+                at.y + (high - line_high) / 2.0,
+                (at.wide - 16.0).max(0.0),
+                line_high,
+            ),
             on,
             text,
             font_size,
@@ -553,7 +558,12 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         let cue_wide = sizes::content(wide).min(sizes::READING);
         let cue_high = cue_line + sizes::GUTTER * 2.0;
         let cue_y = (track_y - cue_high - sizes::GUTTER * 2.0).max(margin + pill + sizes::GUTTER);
-        let cue_rect = Rect::new(((wide - cue_wide) / 2.0).max(margin), cue_y, cue_wide, cue_high);
+        let cue_rect = Rect::new(
+            ((wide - cue_wide) / 2.0).max(margin),
+            cue_y,
+            cue_wide,
+            cue_high,
+        );
         scene.add(Part::plate(cue_rect, Ink::Surface, Corner::Field));
         scene.add(
             Part::words(
@@ -890,9 +900,8 @@ mod tests {
         });
         let asks = surface.apply(&turn);
         assert!(
-            asks.iter().any(
-                |a| matches!(a, Ask::Read { path, .. } if path == "/v1/subtitles/es-bad")
-            ),
+            asks.iter()
+                .any(|a| matches!(a, Ask::Read { path, .. } if path == "/v1/subtitles/es-bad")),
             "Surface must fetch active sidecar subtitle file: {asks:?}"
         );
 

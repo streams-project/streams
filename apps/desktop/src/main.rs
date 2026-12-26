@@ -623,7 +623,9 @@ fn ensure_macos_painter(cache_dir: &Path) -> std::io::Result<PathBuf> {
             .arg(&bin_path)
             .status()?;
         if !status.success() {
-            return Err(std::io::Error::other("swiftc failed compiling macOS painter"));
+            return Err(std::io::Error::other(
+                "swiftc failed compiling macOS painter",
+            ));
         }
     }
     Ok(bin_path)
@@ -765,12 +767,7 @@ fn run_macos_window(
         .ok_or_else(|| std::io::Error::other("missing painter stdout"))?;
 
     let initial = surface.draw(window);
-    let line = scene_to_painter_json(
-        &initial,
-        palette,
-        capture_out,
-        capture_out.is_some(),
-    );
+    let line = scene_to_painter_json(&initial, palette, capture_out, capture_out.is_some());
     writeln!(to_win, "{line}")?;
     to_win.flush()?;
 
@@ -781,14 +778,23 @@ fn run_macos_window(
         };
         match ev.get("ev").and_then(serde_json::Value::as_str) {
             Some("click") => {
-                let x = ev.get("x").and_then(serde_json::Value::as_f64).unwrap_or(0.0);
-                let y = ev.get("y").and_then(serde_json::Value::as_f64).unwrap_or(0.0);
+                let x = ev
+                    .get("x")
+                    .and_then(serde_json::Value::as_f64)
+                    .unwrap_or(0.0);
+                let y = ev
+                    .get("y")
+                    .and_then(serde_json::Value::as_f64)
+                    .unwrap_or(0.0);
                 let asks = surface.click(window, x, y);
                 dispatch(host, surface, asks);
                 pump_network(host, surface, 220);
             }
             Some("wheel") => {
-                let dy = ev.get("dy").and_then(serde_json::Value::as_f64).unwrap_or(0.0);
+                let dy = ev
+                    .get("dy")
+                    .and_then(serde_json::Value::as_f64)
+                    .unwrap_or(0.0);
                 surface.wheel(window, dy);
             }
             Some("key") => {

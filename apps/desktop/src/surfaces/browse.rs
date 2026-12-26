@@ -328,7 +328,11 @@ fn tile_at(surface: &Surface, scene: &mut Scene, rect: Rect, tile: &Tile, kind: 
         }
         if let Some(rank) = tile.badges.first().and_then(|badge| badge.rank) {
             let words = surface
-                .filled("badge.ranked", "rank", &surface.in_digits(&rank.to_string()))
+                .filled(
+                    "badge.ranked",
+                    "rank",
+                    &surface.in_digits(&rank.to_string()),
+                )
                 .unwrap_or_default();
             scene.add(
                 Part::words(
@@ -613,11 +617,8 @@ fn settings_page(surface: &Surface, scene: &mut Scene) {
         2.0
     };
     let gaps = 1.0 + line_rows + pill_rows;
-    let card_high = head_high
-        + line_high * line_rows
-        + pill * pill_rows
-        + sizes::GUTTER * gaps
-        + inset * 2.0;
+    let card_high =
+        head_high + line_high * line_rows + pill * pill_rows + sizes::GUTTER * gaps + inset * 2.0;
     let card = super::door::card(scene, card_high);
     let mut at = Rect::new(
         card.x + inset,
@@ -717,7 +718,12 @@ fn title_modal(surface: &Surface, scene: &mut Scene, detail: &TitleDetail) {
     let high = scene.window.high;
     // Full-window backdrop plate under the modal so underlying browse text does not compete.
     scene.add(Part::plate(
-        Rect::new(0.0, sizes::BAR_HIGH, wide, (high - sizes::BAR_HIGH).max(0.0)),
+        Rect::new(
+            0.0,
+            sizes::BAR_HIGH,
+            wide,
+            (high - sizes::BAR_HIGH).max(0.0),
+        ),
         Ink::Background,
         Corner::Square,
     ));
@@ -731,11 +737,12 @@ fn title_modal(surface: &Surface, scene: &mut Scene, detail: &TitleDetail) {
     let card = super::door::card(scene, card_high);
     let header_rect = Rect::new(card.x, card.y, card.wide, art_high);
     scene.add(Part::plate(header_rect, Ink::Raised, Corner::Panel));
-    if let Some(wide_art) = detail
-        .images
-        .iter()
-        .find(|i| matches!(i.role, ImageRole::Backdrop | ImageRole::Still | ImageRole::Art))
-    {
+    if let Some(wide_art) = detail.images.iter().find(|i| {
+        matches!(
+            i.role,
+            ImageRole::Backdrop | ImageRole::Still | ImageRole::Art
+        )
+    }) {
         scene.add(
             Part::picture(header_rect, Corner::Panel, wide_art.url.clone())
                 .saying(detail.name.clone()),

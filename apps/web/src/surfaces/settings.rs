@@ -776,8 +776,7 @@ mod tests {
         let step_up = wire(
             r#"{"code":"step_up_required","label":"settings.confirm_identity","build":"dev"}"#,
         );
-        let kids_refused =
-            wire(r#"{"code":"refused","label":"error.kids_profile","build":"dev"}"#);
+        let kids_refused = wire(r#"{"code":"refused","label":"error.kids_profile","build":"dev"}"#);
 
         assert!(is_step_up_403(403, &step_up));
         assert!(!is_step_up_403(403, &kids_refused));
@@ -813,10 +812,9 @@ mod tests {
             },
         ];
 
-        let kids_session: SessionView = serde_json::from_str(
-            r#"{"state":"signed_in","email":"a@b.test","profile":"p-kids"}"#,
-        )
-        .expect("valid SessionView");
+        let kids_session: SessionView =
+            serde_json::from_str(r#"{"state":"signed_in","email":"a@b.test","profile":"p-kids"}"#)
+                .expect("valid SessionView");
         let adult_session = SessionView {
             profile: Some(String::from("p-adult")),
             ..kids_session.clone()

@@ -1602,9 +1602,7 @@ mod tests {
     fn sidecar_option_state_tracks_cycled_files_and_expands_language_codes() {
         use contract::play::{SubtitleFile, SubtitleLanguage};
 
-        use super::{
-            should_advance_unusable_subtitle, sidecar_option_state, track_display_name,
-        };
+        use super::{should_advance_unusable_subtitle, sidecar_option_state, track_display_name};
 
         let english_subs = SubtitleLanguage {
             lang: String::from("en"),
