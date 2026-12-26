@@ -238,7 +238,9 @@
   }
 
   function unlock() {
-    video.load();
+    // Loading an open source resets its position and can discard the first seek.
+    if (!loaded) video.load();
+    else if (wanted && video.paused) start();
   }
   document.addEventListener("pointerdown", unlock, { once: true, capture: true });
   document.addEventListener("keydown", unlock, { once: true, capture: true });

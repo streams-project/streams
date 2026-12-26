@@ -8,6 +8,7 @@ const playerSource = readFileSync(join(__dirname, "../player.js"), "utf8");
 
 function harness(frameCallbacks, Hls, options = {}) {
   const listeners = new Map();
+  const gestures = new Map();
   const frames = [];
   const cancelled = [];
   const reports = [];
@@ -23,7 +24,7 @@ function harness(frameCallbacks, Hls, options = {}) {
     textTracks: options.textTracks,
     canPlayType: options.canPlayType || (() => "maybe"),
     addEventListener(name, listener) { listeners.set(name, listener); },
-    load() {},
+    load() { options.onLoad?.(); },
     pause() {},
     removeAttribute() {},
     play() { return Promise.resolve(); },
@@ -48,7 +49,7 @@ function harness(frameCallbacks, Hls, options = {}) {
       if (tag === "video") return video;
       return { tag, src: "", async: false, onload: null, onerror: null };
     },
-    addEventListener() {},
+    addEventListener(name, listener) { gestures.set(name, listener); },
   };
   runInNewContext(playerSource, { window, document, Promise });
   const player = window.webPlayer;
@@ -61,8 +62,21 @@ function harness(frameCallbacks, Hls, options = {}) {
   };
   const playing = () => emit("playing");
   const kinds = () => reports.map(([generation, event]) => [generation, event.kind]);
-  return { player, video, frames, cancelled, reports, kinds, injected, emit, playing };
+  const gesture = name => gestures.get(name)();
+  return { player, video, frames, cancelled, reports, kinds, injected, emit, playing, gesture };
 }
+
+test("the first keyboard or pointer gesture does not reload an open source", () => {
+  for (const event of ["keydown", "pointerdown"]) {
+    let loads = 0;
+    const { player, playing, gesture } = harness(false, undefined, { onLoad: () => loads++ });
+    player.open("clip.mp4", 0, 1);
+    playing();
+    const before = loads;
+    gesture(event);
+    equal(loads, before, event);
+  }
+});
 
 test("the first composed frame is reported once per source", () => {
   const { player, frames, kinds, playing } = harness(true);
