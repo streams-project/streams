@@ -60,7 +60,7 @@ fun MoreLike(shell: Shell, seen: Seen, data: TitleDetail) {
                             // A poster and nothing else, as in a row: the title's name is the tile.
                             .says(tile.name),
                     ) {
-                        Art(tall(tile.imagesList), Modifier.fillMaxSize(), TileWide, TileHigh)
+                        Art(tall(tile.imagesList), Modifier.fillMaxSize(), TileWide, TileHigh, fallbackTitle = tile.name)
                     }
                 }
                 repeat(cols - rowTiles.size) {

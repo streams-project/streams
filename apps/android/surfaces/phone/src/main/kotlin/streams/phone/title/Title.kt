@@ -202,7 +202,7 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false) {
                         .clip(RoundedCornerShape(if (expanded) Corner.CARD.dp else 0.dp))
                         .background(Plate),
                 ) {
-                    Art(wide(data.imagesList), Modifier.fillMaxSize())
+                    Art(wide(data.imagesList), Modifier.fillMaxSize(), fallbackTitle = data.name, fallbackTextSize = 20.sp)
                 }
             }
             val detailsBody: @Composable () -> Unit = {
@@ -213,7 +213,8 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false) {
             ) {
                 // Title / logo
                 val logoUrl = data.imagesList?.firstOrNull { it.role == ImageRole.IMAGE_ROLE_LOGO }?.url
-                if (logoUrl != null) {
+                var logoFailed by remember(logoUrl) { mutableStateOf(false) }
+                if (logoUrl != null && !logoFailed) {
                     AsyncImage(
                         model = logoUrl,
                         // The logo is the title's name as a picture. The name is drawn as words
@@ -224,6 +225,7 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false) {
                             .heightIn(max = 80.dp),
                         alignment = Alignment.CenterStart,
                         contentScale = ContentScale.Fit,
+                        onError = { logoFailed = true },
                     )
                 } else {
                     Text(

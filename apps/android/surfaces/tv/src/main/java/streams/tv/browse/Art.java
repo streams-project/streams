@@ -67,7 +67,13 @@ public final class Art extends ImageView {
         void painted(Bitmap picture);
     }
 
+    /** Reports whether this view currently displays a decoded bitmap. */
+    public interface State {
+        void changed(boolean hasPicture);
+    }
+
     private final Source source;
+    private State state;
     private String url = "";
     private int lastRefWide;
     private int lastRefHigh;
@@ -89,6 +95,19 @@ public final class Art extends ImageView {
         Says.onto(this, says == null ? Says.decoration() : Says.says(says));
     }
 
+    public void onState(State listener) {
+        this.state = listener;
+        if (listener != null) {
+            listener.changed(getDrawable() != null);
+        }
+    }
+
+    private void notifyState(boolean hasPicture) {
+        if (state != null) {
+            state.changed(hasPicture);
+        }
+    }
+
     /**
      * Draws this picture, at this reference size. The same url twice is not read twice, which is
      * what keeps a redraw from re-reading every poster on the page.
@@ -103,6 +122,7 @@ public final class Art extends ImageView {
         this.lastRefHigh = refHigh;
         abandon();
         setImageBitmap(null);
+        notifyState(false);
         if (wanted.isEmpty() || source == null) {
             return;
         }
@@ -117,8 +137,15 @@ public final class Art extends ImageView {
                         // The read answers on the thread that asked, which is this one, but a row
                         // the viewer moved off may have asked for something else since. So the
                         // answer is dropped unless it is still the one wanted.
-                        if (picture != null && asked.equals(Art.this.url)) {
+                        if (!asked.equals(Art.this.url)) {
+                            return;
+                        }
+                        if (picture != null) {
                             setImageBitmap(picture);
+                            notifyState(true);
+                        } else {
+                            setImageBitmap(null);
+                            notifyState(false);
                         }
                     }
                 });

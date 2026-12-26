@@ -524,7 +524,7 @@ fun Watch(shell: Shell, seen: Seen) {
                     Pill(backWord, on = true)
                 }
             }
-        } else if (shown) {
+        } else if (shown && !panel.open) {
             Box(Modifier.fillMaxSize().background(Shade))
             TopIcons(controls, if (zone == Reach.TOP) topIndex else -1, words)
             Column(Modifier.align(Alignment.TopEnd).padding(top = 96.ref, end = 124.ref), horizontalAlignment = Alignment.End) {
@@ -537,7 +537,7 @@ fun Watch(shell: Shell, seen: Seen) {
             Bar(seen, aim ?: seen.positionMs, !paused, zone == Reach.BAR, words)
             TrackStrip(choices, if (zone == Reach.TRACKS) track else -1)
         }
-        if (!failed) {
+        if (!failed && !panel.open) {
             age?.let { AgeNote(it) }
             val moment = when {
                 part?.kind == WindowKind.WINDOW_KIND_INTRO -> words["player.skip_intro"]
@@ -546,8 +546,8 @@ fun Watch(shell: Shell, seen: Seen) {
                 else -> null
             }
             moment?.let { MomentPill(it, !shown, shown) }
+            SideLine(side, shell, aim ?: seen.positionMs, playing, shown)
         }
-        SideLine(side, shell, aim ?: seen.positionMs, playing, shown)
         if (panel.open) TrackPanel(panel, seen, sideTracks)
         if (asking) StillAsking(words, stay)
     }

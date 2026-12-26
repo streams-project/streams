@@ -6,6 +6,8 @@ import android.view.KeyEvent
 import android.view.View
 import androidx.activity.ComponentActivity
 import java.io.FileOutputStream
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -421,6 +423,186 @@ class TvJourneyTest {
 
         assertTrue(shell.acted.contains(ActionSelectText(track = "tv-fr-1")))
         assertTrue(shell.acted.contains(ActionNextSubtitleFile))
+    }
+
+    @Test
+    fun `tv track panel localizes raw codes, hides internal audio id, scrolls long list, and suppresses OSD`() {
+        val rawLangs = listOf("ar", "cs", "da", "de", "en", "es", "fa", "fr", "hu", "id", "ja", "ko", "ms", "nl", "tr", "vi")
+        val subtitles = SubtitleList.newBuilder().apply {
+            rawLangs.forEach { code ->
+                addLanguages(
+                    SubtitleLanguage.newBuilder()
+                        .setLang(code)
+                        .setLabel(code)
+                        .addFiles(SubtitleFile.newBuilder().setId("sub-$code-1"))
+                        .apply {
+                            if (code == "en") addFiles(SubtitleFile.newBuilder().setId("sub-$code-2"))
+                        },
+                )
+            }
+        }.build()
+        val key = requireNotNull(titleKey("movie:100"))
+        val seen = Seen(
+            words = book,
+            language = "en",
+            server = "http://box",
+            play = PlayView.newBuilder()
+                .setState(PlayState.PLAY_STATE_PLAYING)
+                .setTitle(key)
+                .setRatePercent(100)
+                .setSubtitles(subtitles)
+                .setActiveSubtitleFile("sub-en-1")
+                .build(),
+            detail = TitleDetail.newBuilder().setName("Copsun Lanbel").setTitle(key).build(),
+            positionMs = 31_000,
+            lengthMs = 634_000,
+            audio = listOf(Track.newBuilder().setId("1:0").setSelected(true).build()),
+        )
+
+        // TrackStrip never exposes raw "1:0" internal Media3 track identifier.
+        val choices = choicesOf(seen)
+        assertTrue("TrackStrip must never show raw '1:0', got: ${choices.map { it.word }}",
+            choices.none { it.word.contains("1:0") })
+        assertEquals(book["player.audio"], choices.first().word)
+
+        // Watch opens TrackPanel via Other... and suppresses underlying OSD controls while open.
+        val shell = Watching(seen)
+        compose.mainClock.autoAdvance = false
+        compose.setContent { streams.shared.Brand { Watch(shell, seen) } }
+        compose.waitForIdle()
+
+        // Navigate BAR -> TRACKS (lands on ticked "Audio with Subtitles" index 1) -> Right to "Other…" -> open TrackPanel.
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        down()
+        compose.mainClock.advanceTimeByFrame()
+        right()
+        compose.mainClock.advanceTimeByFrame()
+        ok()
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        val panelLabels = heard().map { it.label }
+        assertTrue("TrackPanel must show localized Audio, got: $panelLabels",
+            panelLabels.any { it == book["player.audio"] })
+        assertTrue("TrackPanel must localize raw 'ar' to Arabic, got: $panelLabels",
+            panelLabels.any { it == "Arabic" })
+        assertFalse("TrackPanel must not expose raw '1:0' id, got: $panelLabels",
+            panelLabels.any { it == "1:0" })
+        assertFalse("TrackPanel must not expose raw 'ar' code, got: $panelLabels",
+            panelLabels.any { it == "ar" })
+        assertFalse("Underlying OSD Play/Pause transport must be hidden while TrackPanel is open, got: $panelLabels",
+            panelLabels.any { it == book["say.pause"] })
+
+        // Move right to Subtitles column and scroll all the way down to Vietnamese & Try another subtitle.
+        right()
+        repeat(rawLangs.size + 2) {
+            down()
+            compose.mainClock.advanceTimeByFrame()
+        }
+        compose.waitForIdle()
+        val bottomLabels = heard().map { it.label }
+        assertTrue("Scrolling long subtitle list must reach Try another subtitle, got: $bottomLabels",
+            bottomLabels.any { it == book["player.next_subtitle"] })
+        assertTrue("Scrolling long subtitle list must reach Vietnamese, got: $bottomLabels",
+            bottomLabels.any { it == "Vietnamese" })
+
+        // Back closes TrackPanel cleanly WITHOUT exiting Watch and restores OSD.
+        back()
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        assertEquals("Back from TrackPanel must not exit Watch", emptyList<String>(), shell.went)
+        assertTrue("Closing TrackPanel must restore Watch OSD transport",
+            heard().any { it.label == book["say.pause"] })
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w960dp-h540dp-xhdpi")
+    fun `tv 1080p bounded track panel LTR and RTL and empty artwork fallback render cleanly`() {
+        val dir = File(repoRoot(), ".tmp/evidence").apply { mkdirs() }
+        val rawLangs = listOf("ar", "cs", "da", "de", "en", "es", "fa", "fr", "hu", "id", "ja", "ko", "ms", "nl", "tr", "vi")
+        val subtitles = SubtitleList.newBuilder().apply {
+            rawLangs.forEach { code ->
+                addLanguages(
+                    SubtitleLanguage.newBuilder()
+                        .setLang(code)
+                        .setLabel(code)
+                        .addFiles(SubtitleFile.newBuilder().setId("sub-$code-1")),
+                )
+            }
+        }.build()
+        val key = requireNotNull(titleKey("movie:100"))
+        val enSeen = Seen(
+            words = book,
+            language = "en",
+            server = "http://box",
+            play = PlayView.newBuilder()
+                .setState(PlayState.PLAY_STATE_PLAYING)
+                .setTitle(key)
+                .setRatePercent(150)
+                .setSubtitles(subtitles)
+                .setActiveSubtitleFile("sub-en-1")
+                .build(),
+            detail = TitleDetail.newBuilder().setName("Copsun Lanbel").setTitle(key).build(),
+            positionMs = 31_000,
+            lengthMs = 634_000,
+            audio = listOf(Track.newBuilder().setId("1:0").setSelected(true).build()),
+        )
+        val arBook = readWords(File(repoRoot(), "strings/ar.json"))
+        val arSeen = enSeen.copy(words = arBook, language = "ar", rtl = true)
+        val mode = mutableStateOf("en-panel")
+        val panelState = TrackPanelState().apply {
+            show(enSeen)
+            column = 1
+            line = 14 // Scrolled deep into the 16-language list
+        }
+        compose.setContent {
+            streams.shared.Brand {
+                when (mode.value) {
+                    "en-panel" -> TrackPanel(panelState, enSeen, sidecarTracksOf(enSeen.play))
+                    "ar-panel" -> TrackPanel(panelState, arSeen, sidecarTracksOf(arSeen.play))
+                    else -> {
+                        val emptyTiles = (1..8).map { i ->
+                            contract.v1.Tile.newBuilder()
+                                .setTitle(requireNotNull(titleKey("movie:${100 + i}")))
+                                .setName("Sample Film $i")
+                                .build()
+                        }
+                        androidx.compose.foundation.layout.Box(
+                            androidx.compose.ui.Modifier
+                                .fillMaxSize()
+                                .background(androidx.compose.ui.graphics.Color.Black),
+                        ) {
+                            PosterGrid(emptyTiles, focus = 1, left = 566, top = 232)
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        fun snap(name: String) {
+            compose.runOnIdle {
+                val view: View = compose.activity.window.decorView.rootView
+                val bmp = Bitmap.createBitmap(view.width.coerceAtLeast(1), view.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+                view.draw(Canvas(bmp))
+                FileOutputStream(File(dir, name)).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                bmp.recycle()
+            }
+        }
+        snap("host-tv-trackpanel-en-1920x1080.png")
+        compose.runOnIdle {
+            Speaking.digits = "arab"
+            Speaking.code = "ar"
+            mode.value = "ar-panel"
+        }
+        compose.waitForIdle()
+        snap("host-tv-trackpanel-ar-rtl-1920x1080.png")
+        compose.runOnIdle {
+            Speaking.digits = "latn"
+            Speaking.code = "en"
+            mode.value = "empty-art"
+        }
+        compose.waitForIdle()
+        snap("host-tv-postergrid-empty-art-1920x1080.png")
     }
 
     @Test

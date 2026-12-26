@@ -57,7 +57,7 @@ class Main : ComponentActivity() {
             version = "0.1.0",
             server = BuildConfig.SERVER,
             downloads = if (tv) null else PrivateDownloads(this),
-            offlineWordsByLanguage = if (tv) emptyMap() else readOfflineWords(),
+            offlineWordsByLanguage = readOfflineWords(),
         )
         handleDeepLink(intent)
         // A phone draws under its status and gesture bars, as the reference does; the pages pad for them.

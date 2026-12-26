@@ -18,6 +18,8 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -66,6 +68,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
@@ -113,6 +116,9 @@ import streams.shared.Plate
 import streams.shared.R
 import streams.shared.decoration
 import streams.shared.fill
+import streams.shared.formatTrackLabel
+import streams.shared.formatTrackLabels
+import streams.shared.normalizedTrackLanguage
 import streams.shared.number
 import streams.shared.read
 import streams.shared.says
@@ -155,29 +161,36 @@ internal fun subtitleOptions(seen: Seen): List<SubtitleOption> {
     val sidecarLanguages = play?.takeIf { it.hasSubtitles() }?.subtitles?.languagesList.orEmpty()
         .filter { it.filesList.isNotEmpty() }
     val activeSidecarLang = sidecarLanguages.firstOrNull { lang -> lang.filesList.any { it.id == activeSidecarId } }
-    val locale = Locale.forLanguageTag(seen.language.ifEmpty { "en" })
+    val activeSidecarNorm = normalizedTrackLanguage(activeSidecarLang?.lang)
+    val fallbackSubtitle = seen.words["player.subtitles"].orEmpty()
 
     val embedded = distinctTracks(seen.text).filter { emb ->
-        activeSidecarLang == null || !emb.hasLang() || !emb.lang.equals(activeSidecarLang.lang, ignoreCase = true)
+        val embLang = normalizedTrackLanguage(emb.takeIf { it.hasLang() }?.lang)
+        activeSidecarNorm == null || embLang == null || embLang != activeSidecarNorm
     }
-    val embeddedOptions = embedded.map { track ->
+    val embeddedLabels = formatTrackLabels(embedded, seen.language, fallbackSubtitle)
+    val embeddedOptions = embedded.mapIndexed { idx, track ->
         SubtitleOption(
             id = track.id,
-            label = trackName(track, seen.language),
+            label = embeddedLabels[idx],
             selected = activeSidecarId == null && track.selected == true,
             sidecar = false,
         )
     }
     val sidecarOptions = sidecarLanguages.mapNotNull { lang ->
         val isActiveLang = lang == activeSidecarLang
-        if (!isActiveLang && embedded.any { it.hasLang() && it.lang.equals(lang.lang, ignoreCase = true) }) {
+        val langNorm = normalizedTrackLanguage(lang.lang)
+        if (!isActiveLang && langNorm != null && embedded.any { normalizedTrackLanguage(it.takeIf { t -> t.hasLang() }?.lang) == langNorm }) {
             return@mapNotNull null
         }
         val fileId = if (isActiveLang) activeSidecarId!! else lang.filesList.first().id
-        val display = lang.lang.takeIf { it.isNotBlank() }
-            ?.let { Locale.forLanguageTag(it).getDisplayLanguage(locale) }
-            ?.takeIf { it.isNotBlank() }
-        val label = lang.label.takeIf { it.isNotBlank() } ?: display ?: lang.lang
+        val label = formatTrackLabel(
+            lang = lang.lang,
+            label = lang.label,
+            id = fileId,
+            uiLanguage = seen.language,
+            fallback = fallbackSubtitle,
+        )
         SubtitleOption(
             id = fileId,
             label = label,
@@ -253,15 +266,20 @@ internal fun seekTargetMs(positionMs: Long, lengthMs: Long, deltaMs: Long): Long
 }
 
 internal fun distinctTracks(tracks: List<Track>): List<Track> =
-    tracks.groupBy { if (it.hasLang()) it.lang else it.id }.values.map { same -> same.firstOrNull { it.selected == true } ?: same.first() }
+    tracks.groupBy { track ->
+        normalizedTrackLanguage(track.takeIf { it.hasLang() }?.lang) ?: track.id
+    }.values.map { same -> same.firstOrNull { it.selected == true } ?: same.first() }
 
-internal fun trackName(track: Track, language: String): String {
-    val locale = Locale.forLanguageTag(language.ifEmpty { "en" })
-    val word = track.takeIf { it.hasLang() }?.lang?.let { Locale.forLanguageTag(it).getDisplayLanguage(locale) }
-    return word?.takeIf { it.isNotBlank() } ?: track.label?.takeIf { it.isNotBlank() } ?: track.id
-}
+internal fun trackName(track: Track, language: String, fallback: String = ""): String =
+    formatTrackLabel(
+        lang = track.takeIf { it.hasLang() }?.lang,
+        label = track.label,
+        id = track.id,
+        uiLanguage = language,
+        fallback = fallback,
+    )
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
     val words = seen.words
@@ -437,20 +455,29 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
         sidecarCues = body?.cuesList.orEmpty()
     }
     val latestCuePositionMs by rememberUpdatedState(activeMs)
-    LaunchedEffect(sidecarCues, activeSubtitleFile, activeMs, playing) {
+    fun currentCueMs(): Long {
+        val live = shell.player.now()
+        return if (live > 0L) live else latestCuePositionMs
+    }
+    LaunchedEffect(sidecarCues, activeSubtitleFile, playing) {
         if (sidecarCues.isEmpty() || activeSubtitleFile == null) {
             activeCueText = null
             return@LaunchedEffect
         }
-        fun currentMs(): Long {
-            val live = shell.player.now()
-            return if (live > 0L) live else latestCuePositionMs
-        }
-        activeCueText = activeCueAt(sidecarCues, currentMs())?.text?.takeIf { it.isNotBlank() }
+        activeCueText = activeCueAt(sidecarCues, currentCueMs())?.text?.takeIf { it.isNotBlank() }
         if (playing) {
             while (true) {
                 delay(CUE_POLL_MS)
-                activeCueText = activeCueAt(sidecarCues, currentMs())?.text?.takeIf { it.isNotBlank() }
+                activeCueText = activeCueAt(sidecarCues, currentCueMs())?.text?.takeIf { it.isNotBlank() }
+            }
+        }
+    }
+    LaunchedEffect(sidecarCues, activeSubtitleFile, activeMs, playing) {
+        if (!playing) {
+            activeCueText = if (sidecarCues.isEmpty() || activeSubtitleFile == null) {
+                null
+            } else {
+                activeCueAt(sidecarCues, currentCueMs())?.text?.takeIf { it.isNotBlank() }
             }
         }
     }
@@ -544,13 +571,23 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
         AndroidView({ shell.player.picture(it) as View }, Modifier.fillMaxSize().decoration())
 
         if (!failed && !stillAsking) {
+            val shortLandscape = LocalConfiguration.current.screenHeightDp < 540
             activeCueText?.let { cueText ->
-                Box(
+                val cueModifier = if (shown && !locked && shortLandscape) {
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(horizontal = 24.dp)
+                        .padding(top = 64.dp)
+                } else {
                     Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
                         .padding(horizontal = 24.dp)
                         .padding(bottom = if (shown && !locked) 172.dp else 32.dp)
+                }
+                Box(
+                    cueModifier
                         .widthIn(max = 640.dp)
                         .clip(RoundedCornerShape(Corner.CHIP.dp))
                         .background(Color.Black.copy(alpha = 0.72f))
@@ -983,13 +1020,12 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                             stateDescription = position
                         },
                 )
-                Row(
+                FlowRow(
                     Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
                         .padding(top = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Row(
                         Modifier
@@ -1427,6 +1463,7 @@ private fun TrackPickerSheet(
 ) {
     val words = seen.words
     val sounds = distinctTracks(seen.audio)
+    val soundLabels = formatTrackLabels(sounds, seen.language, words["player.audio"].orEmpty())
     val lines = subtitleOptions(seen)
     val noneSelected = lines.none { it.selected }
     val showNextSubtitle = canCycleSubtitleFile(seen.play)
@@ -1496,10 +1533,10 @@ private fun TrackPickerSheet(
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(bottom = 8.dp),
                     )
-                    sounds.forEach { sound ->
+                    sounds.forEachIndexed { index, sound ->
                         val chosen = sound.selected == true
                         TrackOptionRow(
-                            label = trackName(sound, seen.language),
+                            label = soundLabels[index],
                             chosen = chosen,
                             chosenState = words["say.chosen"].orEmpty(),
                             onClick = { shell.act(ActionSelectAudio(track = sound.id)) },

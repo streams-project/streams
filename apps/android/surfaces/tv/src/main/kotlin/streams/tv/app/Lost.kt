@@ -79,7 +79,7 @@ fun Reaching(shell: Shell, seen: Seen) {
 fun Lost(shell: Shell, seen: Seen) {
     val words = seen.words
     val trouble = words["error.no_server"]
-    val again = words["say.try_again"]
+    val again = words["say.try_again"]?.takeIf { it.isNotEmpty() } ?: seen.offlineWords["problem.retry"]
     // What the remote is on, said when the screen opens and again whenever it changes. The address
     // is last and never missing, so this is never the empty string -- an empty `says` leaves the
     // one focusable node on the screen unnamed, which is the defect next door in the player.

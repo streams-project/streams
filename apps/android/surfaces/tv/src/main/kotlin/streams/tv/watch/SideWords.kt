@@ -61,14 +61,14 @@ fun BoxScope.SideLine(
 ) {
     var line by remember { mutableStateOf<String?>(null) }
     val latestPos by rememberUpdatedState(positionMs)
-    LaunchedEffect(words.cues, positionMs, playing) {
+    fun currentMs(): Long {
+        val live = shell.player.now()
+        return if (live > 0L) live else latestPos
+    }
+    LaunchedEffect(words.cues, playing) {
         if (words.cues.isEmpty()) {
             line = null
             return@LaunchedEffect
-        }
-        fun currentMs(): Long {
-            val live = shell.player.now()
-            return if (live > 0L) live else latestPos
         }
         line = cueAt(words.cues, currentMs())?.text?.takeIf { it.isNotBlank() }
         if (playing) {
@@ -76,6 +76,11 @@ fun BoxScope.SideLine(
                 delay(POLL_MS)
                 line = cueAt(words.cues, currentMs())?.text?.takeIf { it.isNotBlank() }
             }
+        }
+    }
+    LaunchedEffect(words.cues, positionMs, playing) {
+        if (!playing) {
+            line = if (words.cues.isEmpty()) null else cueAt(words.cues, currentMs())?.text?.takeIf { it.isNotBlank() }
         }
     }
     line?.let {

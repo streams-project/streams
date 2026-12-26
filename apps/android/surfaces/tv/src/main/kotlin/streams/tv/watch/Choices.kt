@@ -2,9 +2,11 @@ package streams.tv
 
 import contract.v1.PlayView
 import contract.v1.Track
-import java.util.Locale
 import streams.ports.Seen
 import streams.shared.fill
+import streams.shared.formatTrackLabel
+import streams.shared.formatTrackLabels
+import streams.shared.normalizedTrackLanguage
 
 val PLAYBACK_RATES = listOf(50, 75, 100, 125, 150, 200)
 
@@ -24,7 +26,7 @@ fun formatRate(percent: Int): String {
 fun canCycleSubtitleFile(play: PlayView?): Boolean {
     val activeId = play?.takeIf { it.hasActiveSubtitleFile() }?.activeSubtitleFile?.takeIf { it.isNotBlank() }
         ?: return false
-    val languages = play.takeIf { it.hasSubtitles() }?.subtitles?.languagesList.orEmpty()
+    val languages = play?.takeIf { it.hasSubtitles() }?.subtitles?.languagesList.orEmpty()
     return languages.any { lang -> lang.filesList.size > 1 && lang.filesList.any { it.id == activeId } }
 }
 
@@ -58,30 +60,42 @@ class Choice(
 /** True for the track in play. */
 val Track.playing: Boolean get() = selected == true
 
-/** What a viewer reads for a track: its language, as sources often label tracks for machines. */
-fun nameOf(track: Track, language: String): String {
-    val locale = Locale.forLanguageTag(language.ifEmpty { "en" })
-    val word = track.lang.takeIf { track.hasLang() && track.lang.isNotBlank() }
-        ?.let { Locale.forLanguageTag(it).getDisplayLanguage(locale) }
-    return track.label.takeIf { it.isNotBlank() && !track.id.contains(':') }
-        ?: word?.takeIf { it.isNotBlank() }
-        ?: track.label.takeIf { it.isNotBlank() }
-        ?: track.id
-}
+/** What a viewer reads for a track: localized display language name, never raw codes or engine IDs. */
+fun nameOf(track: Track, language: String, fallback: String = ""): String =
+    formatTrackLabel(
+        lang = track.takeIf { it.hasLang() }?.lang,
+        label = track.label,
+        id = track.id,
+        uiLanguage = language,
+        fallback = fallback,
+    )
+
+/** Localized display labels for a list of audio or subtitle tracks. */
+fun namesOf(tracks: List<Track>, language: String, fallback: String): List<String> =
+    formatTrackLabels(tracks, language, fallback)
 
 /** One line per language, keeping the track in play when several share a language. */
 fun oneOfEach(tracks: List<Track>): List<Track> =
-    tracks.groupBy { if (it.hasLang()) it.lang else it.id }.values.map { same -> same.firstOrNull { it.playing } ?: same.first() }
+    tracks.groupBy { track ->
+        normalizedTrackLanguage(track.takeIf { it.hasLang() }?.lang) ?: track.id
+    }.values.map { same -> same.firstOrNull { it.playing } ?: same.first() }
 
 /** The stream's own subtitles, then the server's sidecar files for languages the stream lacks. */
 fun linesOf(seen: Seen, files: List<Track> = sidecarTracksOf(seen.play)): List<Track> {
     val own = oneOfEach(seen.text)
     val activeSidecar = files.firstOrNull { it.playing }
+    val activeSidecarLang = normalizedTrackLanguage(activeSidecar?.takeIf { it.hasLang() }?.lang)
     val kept = own
-        .filter { emb -> activeSidecar == null || !emb.hasLang() || !emb.lang.equals(activeSidecar.lang, ignoreCase = true) }
+        .filter { emb ->
+            val embLang = normalizedTrackLanguage(emb.takeIf { it.hasLang() }?.lang)
+            activeSidecarLang == null || embLang == null || embLang != activeSidecarLang
+        }
         .map { if (activeSidecar != null) it.toBuilder().setSelected(false).build() else it }
     val extra = files.filter { file ->
-        file.playing || kept.none { it.hasLang() && it.lang.equals(file.lang, ignoreCase = true) }
+        val fileLang = normalizedTrackLanguage(file.takeIf { it.hasLang() }?.lang)
+        file.playing || fileLang == null || kept.none { emb ->
+            normalizedTrackLanguage(emb.takeIf { it.hasLang() }?.lang) == fileLang
+        }
     }
     return kept + extra
 }
@@ -89,16 +103,24 @@ fun linesOf(seen: Seen, files: List<Track> = sidecarTracksOf(seen.play)): List<T
 /** The short list: this sound alone, this sound with its subtitles, speed, and everything else. */
 fun choicesOf(seen: Seen, files: List<Track> = sidecarTracksOf(seen.play)): List<Choice> {
     val sounds = oneOfEach(seen.audio)
+    val soundLabels = namesOf(sounds, seen.language, seen.words["player.audio"].orEmpty())
     val lines = linesOf(seen, files)
     val rate = activeRatePercent(seen.play)
     val speedWord = seen.words["player.speed"].orEmpty()
     val speedLabel = if (speedWord.isNotEmpty()) "$speedWord ${formatRate(rate)}" else formatRate(rate)
     return buildList {
-        val sound = sounds.firstOrNull { it.playing } ?: sounds.firstOrNull()
+        val soundIndex = sounds.indexOfFirst { it.playing }.takeIf { it >= 0 } ?: if (sounds.isNotEmpty()) 0 else -1
+        val sound = sounds.getOrNull(soundIndex)
         if (sound != null && (sounds.size >= 2 || lines.isNotEmpty())) {
             val reading = lines.firstOrNull { it.playing }
-            val name = nameOf(sound, seen.language)
-            val same = lines.firstOrNull { it.lang == sound.lang } ?: lines.firstOrNull { it.lang == seen.language }
+            val name = soundLabels.getOrNull(soundIndex).orEmpty()
+            val soundLang = normalizedTrackLanguage(sound.takeIf { it.hasLang() }?.lang)
+            val uiLang = normalizedTrackLanguage(seen.language)
+            val same = soundLang?.let { lang ->
+                lines.firstOrNull { normalizedTrackLanguage(it.takeIf { t -> t.hasLang() }?.lang) == lang }
+            } ?: uiLang?.let { lang ->
+                lines.firstOrNull { normalizedTrackLanguage(it.takeIf { t -> t.hasLang() }?.lang) == lang }
+            }
             add(Choice(name, sound, null, reading == null))
             same?.let {
                 val word = seen.words["player.with_subtitles"].orEmpty().fill("audio", name)

@@ -523,7 +523,7 @@ fun SearchScreen(
                                 .clickable { shell.go(titleAddress(tile.title)) }
                                 .says(tile.name),
                         ) {
-                            Art(tall(tile.imagesList), Modifier.fillMaxSize(), TileWide, TileHigh)
+                            Art(tall(tile.imagesList), Modifier.fillMaxSize(), TileWide, TileHigh, fallbackTitle = tile.name)
                         }
                     }
                 }

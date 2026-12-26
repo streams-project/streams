@@ -164,14 +164,16 @@ private fun TitleCard(title: TitleDetail, words: Map<String, String>, current: B
         Box(Modifier.fillMaxSize().background(fromStart(*TitleSide)))
         Box(Modifier.fillMaxSize().background(TitleFoot))
         val logo = title.imagesList.firstOrNull { it.role == ImageRole.IMAGE_ROLE_LOGO }?.url
+        var logoFailed by remember(logo) { mutableStateOf(false) }
         Box(Modifier.offset(INSET.ref, 424.ref).size(520.ref, 180.ref), contentAlignment = Alignment.BottomStart) {
-            if (logo != null) {
+            if (logo != null && !logoFailed) {
                 AsyncImage(
                     logo,
                     title.name,
                     Modifier.sizeIn(maxWidth = 520.ref, maxHeight = 180.ref),
                     alignment = Alignment.BottomStart,
                     contentScale = ContentScale.Fit,
+                    onError = { logoFailed = true },
                 )
             } else {
                 Text(title.name, fontSize = 64.refType, lineHeight = 70.refType, fontWeight = FontWeight.ExtraBold, maxLines = 2)
