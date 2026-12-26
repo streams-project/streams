@@ -409,7 +409,9 @@ public struct Watch: View {
         let skipOffer = activeSkipOffer(play: play, positionMs: seen.positionMs)
         let ratePercent = currentRatePercent(for: play)
         let activeSidecar = activeSidecarFileId(for: play)
+        let activeSidecarLang = activeSidecarLanguage(for: play)?.lang
         let hasMultipleSidecars = activeSidecarHasMultipleFiles(for: play)
+        let subtitleStyle = SubtitleStyleConfig(from: kept?.subtitleStyle)
 
         func toggle() {
             shell.act(playing ? .pause(ActionPause()) : .unpause(ActionUnpause()))
@@ -437,9 +439,11 @@ public struct Watch: View {
             SidecarSubtitleOverlay(
                 shell: shell,
                 fileId: activeSidecar,
+                languageCode: activeSidecarLang,
                 positionMs: seen.positionMs,
-                bottomPadding: shown ? 150 : 36,
-                fontSize: 18
+                bottomPadding: skipOffer != nil ? (shown ? 202 : 92) : (shown ? 150 : 36),
+                fontSize: 18,
+                style: subtitleStyle
             )
 
             if !failed && !asking {
@@ -495,11 +499,31 @@ public struct Watch: View {
                     .padding(.horizontal, 16)
                     .padding(.top, 12)
                     Spacer()
-                    Text(seen.notice ?? seen.say("error.no_source"))
-                        .brand(16, 600)
-                        .foregroundStyle(.white)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 24)
+                    VStack(spacing: 16) {
+                        Text(seen.notice ?? seen.say("error.no_source"))
+                            .brand(16, 600)
+                            .foregroundStyle(.white)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 24)
+                        if !seen.say("problem.retry").isEmpty {
+                            Button {
+                                if let play, play.hasTitle {
+                                    shell.act(.play(ActionPlay(episode: play.hasEpisode ? play.episode : nil, title: play.title)))
+                                } else {
+                                    shell.retry()
+                                }
+                            } label: {
+                                Text(seen.say("problem.retry"))
+                                    .brand(15, 700)
+                                    .foregroundStyle(Back)
+                                    .padding(.horizontal, 24)
+                                    .frame(height: 44)
+                                    .background(Color.white, in: RoundedRectangle(cornerRadius: min(Corner.button, 22)))
+                            }
+                            .buttonStyle(.plain)
+                            .saysItsWords()
+                        }
+                    }
                     Spacer()
                 }
             } else if asking {
@@ -691,100 +715,112 @@ public struct Watch: View {
                                         .decoration()
                                 }
 
-                                HStack(spacing: 16) {
-                                    Button {
-                                        locked = true
-                                        shown = true
-                                        woke += 1
-                                    } label: {
-                                        HStack(spacing: 6) {
-                                            Icon("icon_lock_open", 18, tint: .white)
-                                            Text(seen.say("player.lock"))
-                                                .brand(13, 600)
-                                                .foregroundStyle(.white)
-                                        }
-                                        .padding(.horizontal, 12)
-                                        .frame(height: 40)
-                                        .contentShape(Rectangle())
-                                    }
-                                    .buttonStyle(.plain)
-                                    .saysItsWords()
-
-                                    Menu {
-                                        ForEach(playbackRates, id: \.self) { value in
+                                VStack(spacing: 8) {
+                                    if hasMultipleSidecars {
+                                        HStack {
+                                            Spacer()
                                             Button {
                                                 woke += 1
-                                                shell.act(.setRate(ActionSetRate(percent: value)))
+                                                shell.act(.nextSubtitleFile(ActionNextSubtitleFile()))
                                             } label: {
-                                                if ratePercent == value {
-                                                    Label(playbackRateLabel(value), systemImage: "checkmark")
-                                                } else {
-                                                    Text(playbackRateLabel(value))
-                                                }
+                                                Text(seen.say("player.next_subtitle"))
+                                                    .brand(12, 600)
+                                                    .foregroundStyle(.white)
+                                                    .lineLimit(1)
+                                                    .padding(.horizontal, 12)
+                                                    .frame(height: 34)
+                                                    .background(Raised.opacity(0.88), in: RoundedRectangle(cornerRadius: min(Corner.button, 12)))
                                             }
+                                            .buttonStyle(.plain)
+                                            .saysItsWords()
+                                            Spacer()
                                         }
-                                    } label: {
-                                        Text(playbackRateLabel(ratePercent))
-                                            .brand(13, 700)
-                                            .foregroundStyle(.white)
-                                            .padding(.horizontal, 10)
-                                            .frame(height: 40)
-                                            .background(Raised.opacity(0.85), in: RoundedRectangle(cornerRadius: min(Corner.button, 12)))
                                     }
-                                    .accessibilityLabel(seen.say("player.speed"))
-                                    .accessibilityValue(playbackRateLabel(ratePercent))
 
-                                    if hasMultipleSidecars {
+                                    HStack(spacing: 8) {
                                         Button {
+                                            locked = true
+                                            shown = true
                                             woke += 1
-                                            shell.act(.nextSubtitleFile(ActionNextSubtitleFile()))
                                         } label: {
-                                            Text(seen.say("player.next_subtitle"))
-                                                .brand(13, 600)
-                                                .foregroundStyle(.white)
-                                                .padding(.horizontal, 10)
-                                                .frame(height: 40)
-                                                .background(Raised.opacity(0.85), in: RoundedRectangle(cornerRadius: min(Corner.button, 12)))
+                                            HStack(spacing: 5) {
+                                                Icon("icon_lock_open", 18, tint: .white)
+                                                Text(seen.say("player.lock"))
+                                                    .brand(12, 600)
+                                                    .foregroundStyle(.white)
+                                                    .lineLimit(1)
+                                                    .minimumScaleFactor(0.75)
+                                            }
+                                            .padding(.horizontal, 8)
+                                            .frame(height: 40)
+                                            .contentShape(Rectangle())
                                         }
                                         .buttonStyle(.plain)
                                         .saysItsWords()
-                                    }
 
-                                    Button {
-                                        woke += 1
-                                        trackSheetOpen = true
-                                    } label: {
-                                        HStack(spacing: 6) {
-                                            Icon("icon_subtitles", 18, tint: .white)
-                                            Text(seen.say("player.subtitles"))
-                                                .brand(13, 600)
+                                        Menu {
+                                            ForEach(playbackRates, id: \.self) { value in
+                                                Button {
+                                                    woke += 1
+                                                    shell.act(.setRate(ActionSetRate(percent: value)))
+                                                } label: {
+                                                    if ratePercent == value {
+                                                        Label(playbackRateLabel(value), systemImage: "checkmark")
+                                                    } else {
+                                                        Text(playbackRateLabel(value))
+                                                    }
+                                                }
+                                            }
+                                        } label: {
+                                            Text(playbackRateLabel(ratePercent))
+                                                .brand(12, 700)
                                                 .foregroundStyle(.white)
+                                                .fixedSize()
+                                                .padding(.horizontal, 10)
+                                                .frame(height: 36)
+                                                .background(Raised.opacity(0.85), in: RoundedRectangle(cornerRadius: min(Corner.button, 12)))
                                         }
-                                        .padding(.horizontal, 12)
-                                        .frame(height: 40)
-                                        .contentShape(Rectangle())
-                                    }
-                                    .buttonStyle(.plain)
-                                    .buttonSays(sayBoth(seen.say("player.audio"), seen.say("player.subtitles")))
+                                        .accessibilityLabel(seen.say("player.speed"))
+                                        .accessibilityValue(playbackRateLabel(ratePercent))
 
-                                    if shell.player.isPictureInPictureSupported {
                                         Button {
                                             woke += 1
-                                            shell.player.togglePictureInPicture()
+                                            trackSheetOpen = true
                                         } label: {
-                                            Image(systemName: shell.player.isPictureInPictureActive ? "pip.exit" : "pip.enter")
-                                                .font(.system(size: 16, weight: .semibold))
-                                                .foregroundStyle(.white)
-                                                .frame(width: 40, height: 40)
-                                                .contentShape(Rectangle())
+                                            HStack(spacing: 5) {
+                                                Icon("icon_subtitles", 18, tint: .white)
+                                                Text(seen.say("player.subtitles"))
+                                                    .brand(12, 600)
+                                                    .foregroundStyle(.white)
+                                                    .lineLimit(1)
+                                                    .minimumScaleFactor(0.75)
+                                            }
+                                            .padding(.horizontal, 8)
+                                            .frame(height: 40)
+                                            .contentShape(Rectangle())
                                         }
                                         .buttonStyle(.plain)
-                                        .buttonSays(seen.say("player.pip"))
-                                    }
+                                        .buttonSays(sayBoth(seen.say("player.audio"), seen.say("player.subtitles")))
 
-                                    AirPlayPicker(player: shell.player)
-                                        .frame(width: 36, height: 36)
-                                        .accessibilityLabel(seen.say("player.cast"))
+                                        if shell.player.isPictureInPictureSupported {
+                                            Button {
+                                                woke += 1
+                                                shell.player.togglePictureInPicture()
+                                            } label: {
+                                                Image(systemName: shell.player.isPictureInPictureActive ? "pip.exit" : "pip.enter")
+                                                    .font(.system(size: 16, weight: .semibold))
+                                                    .foregroundStyle(.white)
+                                                    .frame(width: 38, height: 38)
+                                                    .contentShape(Rectangle())
+                                            }
+                                            .buttonStyle(.plain)
+                                            .buttonSays(seen.say("player.pip"))
+                                        }
+
+                                        AirPlayPicker(player: shell.player)
+                                            .frame(width: 34, height: 34)
+                                            .accessibilityLabel(seen.say("player.cast"))
+                                    }
                                 }
                             }
                         }

@@ -83,6 +83,7 @@ private final class RecordingPlayer: Player {
     var isPipSupported = true
     var nowPlayingUpdates: [(title: String, subtitle: String?, durationMs: Int64, positionMs: Int64, isPlaying: Bool)] = []
     private var listener: ((Int64, DriverEvent) -> Void)?
+    private(set) var remoteHandler: ((Action) -> Void)?
 
     func command(_ given: DriverCommand) {
         commands.append(given)
@@ -90,6 +91,14 @@ private final class RecordingPlayer: Player {
 
     func listen(_ report: @escaping (Int64, DriverEvent) -> Void) {
         listener = report
+    }
+
+    func emit(_ generation: Int64, _ event: DriverEvent) {
+        listener?(generation, event)
+    }
+
+    func setRemoteHandler(_ handler: @escaping (Action) -> Void) {
+        remoteHandler = handler
     }
 
     func picture(_ context: Any) -> Any { NSObject() }
@@ -625,5 +634,144 @@ final class HostTests: XCTestCase {
             try await Task.sleep(nanoseconds: 20_000_000)
         }
         XCTAssertEqual(host.seen.play?.hasActiveSubtitleFile, false)
+
+        // 7. ActionStop emits DriverCommand.close so leaving Watch stops audio.
+        host.act(.stop(ActionStop()))
+        for _ in 0..<60 {
+            if player.commands.contains(where: { if case .close = $0.op { return true }; return false }) { break }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertTrue(player.commands.contains { if case .close = $0.op { return true }; return false })
+    }
+
+    @MainActor
+    func testAccountsOffSkipsDoorAndAccountsOnShowsDoorAndHostWiresRemoteHandler() async throws {
+        let (helloOff, _) = try makeHelloFixture(accountsRequired: false)
+        let (helloOn, _) = try makeHelloFixture(accountsRequired: true)
+        let stringsBytes = try makeStringsBytes(["common.play": "Play"])
+        let navBytes = try Nav.with {
+            $0.items = [NavItem(id: "home", label: "Home", screen: .home)]
+        }.serializedData()
+        let homeBytes = try Screen.with {
+            $0.name = .home
+            $0.ttlS = 60
+        }.serializedData()
+
+        let playerOff = RecordingPlayer()
+        let hostOff = Host(
+            network: FakeNetwork { call in
+                if call.url.hasSuffix("/v1/hello") { return .reply(status: 200, body: helloOff, etag: nil) }
+                if call.url.contains("/v1/strings/") { return .reply(status: 200, body: stringsBytes, etag: nil) }
+                if call.url.hasSuffix("/v1/nav") { return .reply(status: 200, body: navBytes, etag: nil) }
+                if call.url.hasSuffix("/v1/screens/home") { return .reply(status: 200, body: homeBytes, etag: nil) }
+                return .reply(status: 404, body: Data(), etag: nil)
+            },
+            secrets: MemorySecrets(),
+            store: MemoryStore(),
+            player: playerOff,
+            reel: NullReel(),
+            pictures: NullPictures(),
+            deviceClass: .desktop,
+            form: .desktop,
+            version: "0.1.0",
+            os: ThisDevice.os,
+            server: "http://127.0.0.1:8080"
+        )
+        for _ in 0..<80 {
+            if hostOff.seen.route?.target == .home && hostOff.seen.screen != nil { break }
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
+        XCTAssertEqual(hostOff.seen.route?.target, .home, "accounts_required=false must route straight to Home, never Door")
+        XCTAssertNotNil(hostOff.seen.screen, "accounts_required=false must load Home screen")
+        XCTAssertNotNil(playerOff.remoteHandler, "Host.init must wire player.setRemoteHandler for all Apple platforms")
+
+        let hostOn = Host(
+            network: FakeNetwork { call in
+                if call.url.hasSuffix("/v1/hello") { return .reply(status: 200, body: helloOn, etag: nil) }
+                if call.url.contains("/v1/strings/") { return .reply(status: 200, body: stringsBytes, etag: nil) }
+                return .reply(status: 404, body: Data(), etag: nil)
+            },
+            secrets: MemorySecrets(),
+            store: MemoryStore(),
+            player: RecordingPlayer(),
+            reel: NullReel(),
+            pictures: NullPictures(),
+            deviceClass: .desktop,
+            form: .desktop,
+            version: "0.1.0",
+            os: ThisDevice.os,
+            server: "http://127.0.0.1:8080"
+        )
+        for _ in 0..<80 {
+            if hostOn.seen.route?.target == .start { break }
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
+        XCTAssertEqual(hostOn.seen.route?.target, .start, "accounts_required=true must route to Door (.start)")
+    }
+
+    @MainActor
+    func testRealAvPlayerRateActualPositionAndResetAcrossTitles() async throws {
+        let mp4Path = "/tmp/streams-apple-e2e/sample.mp4"
+        guard FileManager.default.fileExists(atPath: mp4Path) else {
+            throw XCTSkip("Local fixture \(mp4Path) missing")
+        }
+
+        let av = AvPlayer()
+        var sawFirstFrameGen1 = false
+        var sawFirstFrameGen2 = false
+        av.listen { gen, ev in
+            if case .firstFrame = ev.kind {
+                if gen == 1 { sawFirstFrameGen1 = true }
+                if gen == 2 { sawFirstFrameGen2 = true }
+            }
+        }
+
+        av.command(DriverCommand.with {
+            $0.open = DriverCommand.Open.with {
+                $0.generation = 1
+                $0.headers = Headers()
+                $0.startAtMs = 0
+                $0.url = "file://\(mp4Path)"
+            }
+        })
+        for _ in 0..<100 {
+            if sawFirstFrameGen1 { break }
+            try await Task.sleep(nanoseconds: 30_000_000)
+        }
+        XCTAssertTrue(sawFirstFrameGen1, "Expected gen 1 firstFrame on real sample.mp4")
+
+        // Change speed to 2.0x and measure real position advancement over 600ms wall clock.
+        av.command(DriverCommand.with { $0.rate = DriverCommand.Rate.with { $0.percent = 200 } })
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(av.currentRate, 2.0, accuracy: 0.05)
+        let posBeforeFast = av.now()
+        try await Task.sleep(nanoseconds: 600_000_000)
+        let posAfterFast = av.now()
+        let deltaFast = posAfterFast - posBeforeFast
+        print("METRICS avplayer_2x_delta_ms_in_600ms=\(deltaFast)")
+        XCTAssertGreaterThanOrEqual(deltaFast, 850, "2.0x playback over 600ms wall time should advance >= 850ms of media")
+
+        // Change speed to 0.5x and verify AvPlayer honors sub-1.0x speed.
+        av.command(DriverCommand.with { $0.rate = DriverCommand.Rate.with { $0.percent = 50 } })
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(av.currentRate, 0.5, accuracy: 0.05)
+
+        // Close and open a brand new title without sending .rate -> must reset to 1.0x, not inherit 0.5x!
+        av.command(DriverCommand.with { $0.close = DriverCommand.Close() })
+        av.command(DriverCommand.with {
+            $0.open = DriverCommand.Open.with {
+                $0.generation = 2
+                $0.headers = Headers()
+                $0.startAtMs = 0
+                $0.url = "file://\(mp4Path)"
+            }
+        })
+        for _ in 0..<100 {
+            if sawFirstFrameGen2 { break }
+            try await Task.sleep(nanoseconds: 30_000_000)
+        }
+        XCTAssertTrue(sawFirstFrameGen2, "Expected gen 2 firstFrame on real sample.mp4")
+        XCTAssertEqual(av.currentRate, 1.0, accuracy: 0.05, "Opening a new title must reset AVPlayer rate to 1.0x")
+        av.command(DriverCommand.with { $0.close = DriverCommand.Close() })
     }
 }

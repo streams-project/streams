@@ -100,16 +100,15 @@ struct MacSearchView: SwiftUI.View {
                                     ZStack {
                                         RoundedRectangle(cornerRadius: Corner.card)
                                             .fill(Plate)
+                                        Text(String(tile.name.prefix(2)).uppercased())
+                                            .brand(22, 800)
+                                            .foregroundStyle(Muted.opacity(0.5))
                                         if let url = wide(tile.images) ?? tall(tile.images) {
-                                            Art(shell.pictures, url, box: CGSize(width: 220, height: 124))
+                                            Art(shell.pictures, url, box: CGSize(width: 240, height: 135))
                                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                        } else {
-                                            Text(String(tile.name.prefix(2)).uppercased())
-                                                .brand(22, 800)
-                                                .foregroundStyle(Muted.opacity(0.7))
                                         }
                                     }
-                                    .frame(height: 124)
+                                    .aspectRatio(16 / 9, contentMode: .fit)
                                     .clipShape(RoundedRectangle(cornerRadius: Corner.card))
                                     Text(tile.name).brand(13, 600).foregroundStyle(.white).lineLimit(1)
                                 }

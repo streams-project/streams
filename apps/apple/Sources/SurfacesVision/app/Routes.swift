@@ -455,23 +455,32 @@ struct SettingsView: SwiftUI.View {
                     .forward(Depth.panel)
                 }
 
-                HStack(spacing: 16) {
-                    Button { shell.go(Address.profiles) } label: {
-                        WordButton(word: words["profiles.choose"] ?? "", icon: "icon_user", dark: false)
-                    }
-                    .buttonStyle(.plain)
-                    .reachable(corner: Round.field)
+                if seen.active != nil || !seen.profiles.isEmpty {
+                    HStack(spacing: 16) {
+                        Button { shell.go(Address.profiles) } label: {
+                            WordButton(word: words["profiles.choose"] ?? "", icon: "icon_user", dark: false)
+                        }
+                        .buttonStyle(.plain)
+                        .reachable(corner: Round.field)
 
-                    Button { shell.act(.signOut(ActionSignOut(everywhere: false))) } label: {
-                        WordButton(word: words["settings.device_remove"] ?? "", icon: "icon_leave", dark: true)
+                        Button { shell.go(Address.activate) } label: {
+                            WordButton(word: words["settings.pair_tv"] ?? "", icon: "icon_cast", dark: false)
+                        }
+                        .buttonStyle(.plain)
+                        .reachable(corner: Round.field)
+
+                        Button { shell.act(.signOut(ActionSignOut(everywhere: false))) } label: {
+                            WordButton(word: words["settings.device_remove"] ?? "", icon: "icon_leave", dark: true)
+                        }
+                        .buttonStyle(.plain)
+                        .reachable(corner: Round.field)
                     }
-                    .buttonStyle(.plain)
-                    .reachable(corner: Round.field)
                 }
             }
             .padding(28)
         }
         .task {
+            guard seen.active != nil || !seen.profiles.isEmpty else { return }
             if let s = await shell.read("/v1/profiles/me/settings") {
                 settings = try? ProfileSettings(serializedBytes: s)
             }
@@ -498,5 +507,186 @@ struct SettingsView: SwiftUI.View {
                 _ = await shell.write("PATCH", "/v1/profiles/me/settings", body)
             }
         }
+    }
+}
+
+struct ActivateView: SwiftUI.View {
+    let shell: Shell
+    let seen: Seen
+
+    @State private var code = ""
+    @State private var sending = false
+    @State private var done = false
+    @State private var errorMessage: String?
+
+    var body: some SwiftUI.View {
+        let words = seen.words
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 16) {
+                Button { shell.back() } label: {
+                    WordButton(word: words["common.back"] ?? "", icon: "icon_back", dark: false)
+                }
+                .buttonStyle(.plain)
+                .reachable(corner: Round.field)
+
+                Text(words["settings.pair_tv"] ?? "")
+                    .brand(24, 700)
+                    .foregroundStyle(Ink)
+                    .accessibilityAddTraits(.isHeader)
+            }
+
+            if done {
+                Text(words["common.done"] ?? "").brand(16, 600).foregroundStyle(Ink)
+                Button { shell.back() } label: {
+                    WordButton(word: words["common.back"] ?? "", icon: "icon_back", dark: true)
+                }
+                .buttonStyle(.plain)
+                .reachable(corner: Round.field)
+            } else {
+                Text(words["signin.step2"] ?? "").brand(15, 500).foregroundStyle(InkSoft)
+                TextField("", text: $code, prompt: Text(words["signin.code"] ?? ""))
+                    .padding(16)
+                    .plate(Round.field)
+                    .accessibilityLabel(words["signin.code"] ?? "")
+                if let errorMessage, !errorMessage.isEmpty {
+                    Text(errorMessage).brand(14, 500).foregroundStyle(Join)
+                }
+                HStack(spacing: 14) {
+                    Button { Task { await decide("/v1/auth/device/approve") } } label: {
+                        WordButton(word: words["common.done"] ?? "", icon: "icon_check", dark: true)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(sending || code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .reachable(corner: Round.field)
+
+                    Button { Task { await decide("/v1/auth/device/deny") } } label: {
+                        WordButton(word: words["common.cancel"] ?? "", icon: "icon_back", dark: false)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(sending || code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .reachable(corner: Round.field)
+                }
+            }
+        }
+        .padding(32)
+        .frame(maxWidth: 520)
+        .plate(Round.panel)
+        .forward(Depth.panel)
+        .onAppear {
+            if code.isEmpty, let initial = seen.route.flatMap({ $0.hasCode ? $0.code : nil }) {
+                code = initial
+            }
+        }
+    }
+
+    private func decide(_ path: String) async {
+        let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard !trimmed.isEmpty else { return }
+        sending = true
+        errorMessage = nil
+        let body = (try? DeviceDecision.with { $0.userCode = trimmed }.serializedData()) ?? Data()
+        let (status, reply) = await shell.sendStatus("POST", path, body)
+        sending = false
+        if (200...299).contains(status) {
+            done = true
+        } else if let err = try? ErrorBody(serializedBytes: reply), !err.label.isEmpty {
+            errorMessage = seen.say(err.label)
+        } else {
+            errorMessage = seen.say("error.code")
+        }
+    }
+}
+
+struct HelpView: SwiftUI.View {
+    let shell: Shell
+    let seen: Seen
+
+    @State private var checking = false
+    @State private var result: String?
+
+    var body: some SwiftUI.View {
+        let words = seen.words
+        VStack(alignment: .leading, spacing: 20) {
+            HStack(spacing: 16) {
+                Button { shell.back() } label: {
+                    WordButton(word: words["common.back"] ?? "", icon: "icon_back", dark: false)
+                }
+                .buttonStyle(.plain)
+                .reachable(corner: Round.field)
+
+                Text(words["help.title"] ?? "")
+                    .brand(26, 700)
+                    .foregroundStyle(Ink)
+                    .accessibilityAddTraits(.isHeader)
+            }
+
+            VStack(alignment: .leading, spacing: 10) {
+                Text(words["help.server"] ?? "").brand(15, 700).foregroundStyle(Ink)
+                Text(seen.server).brand(14, 400).foregroundStyle(InkSoft)
+            }
+            .padding(20)
+            .plate(Round.panel)
+
+            VStack(alignment: .leading, spacing: 12) {
+                Text(words["help.network"] ?? "").brand(15, 700).foregroundStyle(Ink)
+                Text(words["help.check.hint"] ?? "").brand(14, 400).foregroundStyle(InkSoft)
+                Button { Task { await check() } } label: {
+                    WordButton(word: words["help.check"] ?? "", icon: "icon_check", dark: true)
+                }
+                .buttonStyle(.plain)
+                .disabled(checking)
+                .reachable(corner: Round.field)
+                if let result {
+                    Text(result).brand(14, 500).foregroundStyle(InkSoft)
+                }
+            }
+            .padding(20)
+            .plate(Round.panel)
+            Spacer(minLength: 0)
+        }
+        .padding(28)
+    }
+
+    private func check() async {
+        checking = true
+        result = nil
+        let started = Date()
+        let ok = await shell.read("/v1/ready") != nil
+        let ms = max(1, Int(Date().timeIntervalSince(started) * 1000))
+        result = ok
+            ? seen.say("help.check.ok").fill("brand", seen.brand).fill("ms", ms)
+            : seen.say("help.check.fail").fill("brand", seen.brand)
+        checking = false
+    }
+}
+
+struct VisionProblemView: SwiftUI.View {
+    let heading: String
+    let detail: String
+    let actionWord: String?
+    let action: (() -> Void)?
+
+    var body: some SwiftUI.View {
+        VStack(spacing: 16) {
+            Text(heading)
+                .brand(26, 700)
+                .foregroundStyle(Ink)
+                .accessibilityAddTraits(.isHeader)
+            Text(detail)
+                .brand(15, 500)
+                .foregroundStyle(InkSoft)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 460)
+            if let actionWord, !actionWord.isEmpty, let action {
+                Button(action: action) {
+                    WordButton(word: actionWord, icon: "icon_home", dark: true)
+                }
+                .buttonStyle(.plain)
+                .reachable(corner: Round.field)
+            }
+        }
+        .padding(32)
+        .plate(Round.panel)
+        .forward(Depth.panel)
     }
 }

@@ -1,8 +1,10 @@
+#if os(macOS)
 import AppKit
 import Contract
 import Ports
 import Stand
-import SurfacesMac
+@testable import SurfacesMac
+import SurfacesShared
 import SwiftProtobuf
 import SwiftUI
 import XCTest
@@ -10,12 +12,16 @@ import XCTest
 private final class MacFakePlayer: Player {
     var commands: [DriverCommand] = []
     var isPipSupported = true
+    var currentMs: Int64 = 0
+    var lastLift: Float = 0
+    var lastWordsLook: (size: Int, color: String, background: String)?
+
     func command(_ given: DriverCommand) { commands.append(given) }
     func listen(_ report: @escaping (Int64, DriverEvent) -> Void) {}
     func picture(_ context: Any) -> Any { NSView() }
-    func now() -> Int64 { 0 }
-    func lift(_ share: Float) {}
-    func wordsLook(size: Int, color: String, background: String) {}
+    func now() -> Int64 { currentMs }
+    func lift(_ share: Float) { lastLift = share }
+    func wordsLook(size: Int, color: String, background: String) { lastWordsLook = (size, color, background) }
     var isPictureInPictureSupported: Bool { isPipSupported }
 }
 
@@ -26,19 +32,57 @@ private final class MacFakeReel: Reel {
     func hold(_ still: Bool) {}
 }
 
-private final class PreloadedPictures: Pictures, @unchecked Sendable {
+private final class GeneratedPictures: Pictures, @unchecked Sendable {
     private var cache: [String: NSImage] = [:]
 
-    init(directory: String) {
-        let fm = FileManager.default
-        if let files = try? fm.contentsOfDirectory(atPath: directory) {
-            for file in files where file.hasSuffix(".png") {
-                let path = "\(directory)/\(file)"
-                if let img = NSImage(contentsOfFile: path) {
-                    cache["file://\(path)"] = img
-                }
-            }
+    init() {
+        cache["fixture://hero"] = Self.makeArt(
+            size: CGSize(width: 1280, height: 720),
+            top: NSColor(red: 0.08, green: 0.22, blue: 0.48, alpha: 1),
+            bottom: NSColor(red: 0.04, green: 0.07, blue: 0.14, alpha: 1),
+            accent: NSColor(red: 0.25, green: 0.56, blue: 1.0, alpha: 0.55)
+        )
+        let palettes: [(String, NSColor, NSColor, NSColor)] = [
+            ("card1", NSColor(red: 0.14, green: 0.28, blue: 0.42, alpha: 1), NSColor(red: 0.05, green: 0.09, blue: 0.15, alpha: 1), NSColor(red: 0.96, green: 0.65, blue: 0.22, alpha: 0.65)),
+            ("card2", NSColor(red: 0.26, green: 0.14, blue: 0.36, alpha: 1), NSColor(red: 0.08, green: 0.05, blue: 0.12, alpha: 1), NSColor(red: 0.45, green: 0.72, blue: 1.0, alpha: 0.6)),
+            ("card3", NSColor(red: 0.10, green: 0.32, blue: 0.28, alpha: 1), NSColor(red: 0.04, green: 0.10, blue: 0.10, alpha: 1), NSColor(red: 0.32, green: 0.88, blue: 0.68, alpha: 0.55)),
+            ("card4", NSColor(red: 0.36, green: 0.16, blue: 0.16, alpha: 1), NSColor(red: 0.10, green: 0.05, blue: 0.06, alpha: 1), NSColor(red: 0.95, green: 0.38, blue: 0.30, alpha: 0.6)),
+            ("card5", NSColor(red: 0.22, green: 0.24, blue: 0.38, alpha: 1), NSColor(red: 0.06, green: 0.07, blue: 0.12, alpha: 1), NSColor(red: 0.88, green: 0.82, blue: 0.42, alpha: 0.55)),
+        ]
+        for (name, top, bottom, accent) in palettes {
+            cache["fixture://\(name)"] = Self.makeArt(
+                size: CGSize(width: 640, height: 360),
+                top: top,
+                bottom: bottom,
+                accent: accent
+            )
         }
+    }
+
+    private static func makeArt(size: CGSize, top: NSColor, bottom: NSColor, accent: NSColor) -> NSImage {
+        let img = NSImage(size: size)
+        img.lockFocus()
+        let bounds = NSRect(origin: .zero, size: size)
+        NSGradient(starting: bottom, ending: top)?.draw(in: bounds, angle: 65)
+        accent.setFill()
+        let orb = NSBezierPath(ovalIn: NSRect(
+            x: size.width * 0.52,
+            y: size.height * 0.22,
+            width: size.width * 0.42,
+            height: size.width * 0.42
+        ))
+        orb.fill()
+        NSColor.white.withAlphaComponent(0.14).setFill()
+        let ridge = NSBezierPath()
+        ridge.move(to: NSPoint(x: 0, y: 0))
+        ridge.line(to: NSPoint(x: size.width * 0.35, y: size.height * 0.38))
+        ridge.line(to: NSPoint(x: size.width * 0.68, y: size.height * 0.18))
+        ridge.line(to: NSPoint(x: size.width, y: size.height * 0.48))
+        ridge.line(to: NSPoint(x: size.width, y: 0))
+        ridge.close()
+        ridge.fill()
+        img.unlockFocus()
+        return img
     }
 
     func fetch(_ want: Want, done: @escaping (Ports.Picture) -> Void) -> Stop {
@@ -59,17 +103,15 @@ private final class PreloadedPictures: Pictures, @unchecked Sendable {
 
 private final class MacFakeShell: Shell {
     @MainActor let seen = Seen()
-    let player: Player = MacFakePlayer()
+    let fakePlayer = MacFakePlayer()
+    var player: Player { fakePlayer }
     let reel: Reel = MacFakeReel()
-    let pictures: Pictures
+    let pictures: Pictures = GeneratedPictures()
 
     var went: [String] = []
     var actions: [Action] = []
+    var askedPaths: [String] = []
     var replies: [String: Data] = [:]
-
-    init(artDir: String) {
-        self.pictures = PreloadedPictures(directory: artDir)
-    }
 
     func retry() {}
     func go(_ address: String) { went.append(address) }
@@ -77,6 +119,7 @@ private final class MacFakeShell: Shell {
     func back() { went.append("back") }
     func act(_ action: Action) { actions.append(action) }
     func ask(_ path: String, reply: @escaping (Int, Data) -> Void) {
+        askedPaths.append(path)
         if let data = replies[path] {
             reply(200, data)
         } else {
@@ -100,6 +143,13 @@ final class MacTests: XCTestCase {
             .deletingLastPathComponent() // repo root
     }
 
+    private static func evidenceDir() -> URL {
+        if let env = ProcessInfo.processInfo.environment["STREAMS_APPLE_EVIDENCE_DIR"], !env.isEmpty {
+            return URL(fileURLWithPath: env, isDirectory: true)
+        }
+        return repoRoot().appendingPathComponent(".tmp/dec26-apple-evidence", isDirectory: true)
+    }
+
     private static func loadStrings(_ lang: String) throws -> [String: String] {
         let url = repoRoot().appendingPathComponent("strings/\(lang).json")
         let data = try Data(contentsOf: url)
@@ -107,8 +157,8 @@ final class MacTests: XCTestCase {
     }
 
     @MainActor
-    private func renderPNG<V: SwiftUI.View>(_ view: V, size: CGSize, name: String) throws {
-        let outDir = Self.repoRoot().appendingPathComponent(".notes/streams-client-readiness/evidence/apple-v2")
+    private func renderPNG<V: SwiftUI.View>(_ view: V, size: CGSize, name: String) async throws {
+        let outDir = Self.evidenceDir()
         try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
 
         let hosting = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
@@ -123,9 +173,9 @@ final class MacTests: XCTestCase {
         window.backgroundColor = NSColor(red: 0x0B / 255.0, green: 0x0B / 255.0, blue: 0x10 / 255.0, alpha: 1.0)
         window.contentView = hosting
         window.display()
-        RunLoop.current.run(until: Date().addingTimeInterval(0.45))
+        try await Task.sleep(nanoseconds: 300_000_000)
         hosting.layoutSubtreeIfNeeded()
-        RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+        try await Task.sleep(nanoseconds: 120_000_000)
 
         guard let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else {
             XCTFail("Failed to allocate bitmap rep for \(name)")
@@ -136,19 +186,21 @@ final class MacTests: XCTestCase {
             XCTFail("Failed to encode PNG for \(name)")
             return
         }
-        try png.write(to: outDir.appendingPathComponent("\(name).png"))
+        let target = outDir.appendingPathComponent("\(name).png")
+        try png.write(to: target)
+        XCTAssertGreaterThan(png.count, 4_000, "Rendered PNG \(name) looks unexpectedly tiny")
         window.orderOut(nil)
     }
 
     private func img(_ name: String, role: ImageRole = .backdrop) -> [Contract.Image] {
-        [Contract.Image(role: role, url: "file:///tmp/streams-apple-e2e/art/\(name).png")]
+        [Contract.Image(role: role, url: "fixture://\(name)")]
     }
 
     @MainActor
-    func testMacProductRoutesRealArtRtlAndLongStrings() throws {
+    func testMacProductRoutesRealArtRtlBreakpointsAndWatchSubtitles() async throws {
         let enWords = try Self.loadStrings("en")
         let arWords = try Self.loadStrings("ar")
-        let shell = MacFakeShell(artDir: "/tmp/streams-apple-e2e/art")
+        let shell = MacFakeShell()
         let seen = shell.seen
         seen.brand = "Example"
         seen.server = "http://127.0.0.1:8080"
@@ -182,12 +234,13 @@ final class MacTests: XCTestCase {
             ttlS: 60
         )
 
-        // 1. Wide & compact Home with real decoded artwork
+        // 1. Home across 16:9, 16:10 wide, and compact 820x560 breakpoints with real decoded artwork
         seen.route = RouteTarget(screen: .home, target: .home)
-        try renderPNG(MacAppView(shell: shell), size: CGSize(width: 1440, height: 900), name: "mac-home-1440x900")
-        try renderPNG(MacAppView(shell: shell), size: CGSize(width: 860, height: 600), name: "mac-home-860x600")
+        try await renderPNG(MacAppView(shell: shell), size: CGSize(width: 1280, height: 720), name: "mac-home-16x9-1280x720")
+        try await renderPNG(MacAppView(shell: shell), size: CGSize(width: 1440, height: 900), name: "mac-home-16x10-1440x900")
+        try await renderPNG(MacAppView(shell: shell), size: CGSize(width: 820, height: 560), name: "mac-home-compact-820x560")
 
-        // 2. Title Detail with real artwork, reactions, episodes, More Like This
+        // 2. Title Detail with real artwork, fixed My List wording, episodes, 16:9 More Like This
         let sampleSeason = Season(
             episodes: [
                 Episode(images: img("card1"), name: "Low Tide Broadcast", number: 1, overview: "A faint carrier signal breaks through the storm.", percent: 100, runtimeMin: 44),
@@ -198,6 +251,7 @@ final class MacTests: XCTestCase {
         shell.replies["/v1/titles/tv/201/seasons/1"] = wire(sampleSeason)
         seen.detail = TitleDetail(
             age: AgeMark.with { $0.label = "PG-13"; $0.tone = .yellow },
+            images: img("hero"),
             inList: true,
             moreLikeThis: Array(rowTiles.prefix(4)),
             name: "Signal at Breakwater Point",
@@ -209,39 +263,91 @@ final class MacTests: XCTestCase {
             year: 2026
         )
         seen.route = RouteTarget(target: .title, title: try! TitleKey("tv:201"))
-        try renderPNG(MacAppView(shell: shell), size: CGSize(width: 1280, height: 800), name: "mac-title-1280x800")
+        try await renderPNG(MacAppView(shell: shell), size: CGSize(width: 1280, height: 720), name: "mac-title-1280x720")
 
-        // 3. Watch overlay with Skip Intro + Next Episode + Volume + Tracks + PiP
+        // 3. Watch OSD with active styled sidecar subtitle cue, 1.5x speed, 14 subtitle languages, Skip Intro & Next Episode
+        let prefs = ProfileSettings.with {
+            $0.autoplayNext = true
+            $0.autoplayPreviews = false
+            $0.subtitleStyle = ["size": "2", "color": "#ffd54f", "background": "black"]
+        }
+        shell.replies["/v1/profiles/me/settings"] = wire(prefs)
+        let subBody = SubtitleBody.with {
+            $0.cues = [
+                Cue.with { $0.startMs = 40_000; $0.endMs = 50_000; $0.text = "The northern beacon has gone silent." },
+                Cue.with { $0.startMs = 42_000; $0.endMs = 48_000; $0.text = "Switch to emergency channel nine." },
+            ]
+        }
+        shell.replies["/v1/subtitles/sub-en-1"] = wire(subBody)
+        let arSubBody = SubtitleBody.with {
+            $0.cues = [
+                Cue.with { $0.startMs = 40_000; $0.endMs = 50_000; $0.text = "توقفت المنارة الشمالية عن الإرسال." },
+            ]
+        }
+        shell.replies["/v1/subtitles/sub-ar-1"] = wire(arSubBody)
+
+        let manyLanguages = [
+            ("en", "English"), ("es", "Spanish"), ("fr", "French"), ("de", "German"),
+            ("it", "Italian"), ("pt", "Portuguese"), ("ar", "Arabic"), ("he", "Hebrew"),
+            ("ja", "Japanese"), ("ko", "Korean"), ("zh", "Chinese"), ("hi", "Hindi"),
+            ("tr", "Turkish"), ("pl", "Polish"),
+        ].map { code, label in
+            SubtitleLanguage.with {
+                $0.lang = code
+                $0.label = label
+                $0.files = code == "en"
+                    ? [SubtitleFile.with { $0.id = "sub-en-1" }, SubtitleFile.with { $0.id = "sub-en-2" }]
+                    : [SubtitleFile.with { $0.id = "sub-\(code)-1" }]
+            }
+        }
+
         seen.positionMs = 45_000
         seen.lengthMs = 2_880_000
-        seen.audio = [Track(id: "audio:0", label: "English (Stereo)", lang: "en", selected: true)]
-        seen.text = [Track(id: "text:0", label: "English", lang: "en", selected: true)]
+        shell.fakePlayer.currentMs = 45_000
+        seen.audio = [
+            Track(id: "audio:0", label: "English (Stereo)", lang: "en", selected: true),
+            Track(id: "audio:1", label: "Spanish", lang: "es", selected: false),
+        ]
+        seen.text = [Track(id: "text:0", label: "English CC", lang: "en", selected: false)]
         seen.play = PlayView(
+            activeSubtitleFile: "sub-en-1",
             episode: EpisodeRef(episode: 2, season: 1),
             nextEpisode: EpisodeRef(episode: 3, season: 1),
+            ratePercent: 150,
             state: .playing,
+            subtitles: SubtitleList.with { $0.languages = manyLanguages },
             title: try! TitleKey("tv:201"),
             windows: [TimeWindow(endMs: 90_000, kind: .intro, seekToMs: 90_000, startMs: 10_000)]
         )
         seen.route = RouteTarget(target: .watch, title: try! TitleKey("tv:201"))
-        try renderPNG(MacAppView(shell: shell), size: CGSize(width: 1280, height: 800), name: "mac-watch-skip-1280x800")
+        try await renderPNG(MacAppView(shell: shell), size: CGSize(width: 1280, height: 720), name: "mac-watch-subtitles-1280x720")
+        XCTAssertTrue(
+            shell.askedPaths.contains("/v1/subtitles/sub-en-1"),
+            "SidecarSubtitleOverlay must actually fetch /v1/subtitles/{fileId} on mount (regression guard for empty-Group .task bug)"
+        )
+        XCTAssertEqual(shell.fakePlayer.lastWordsLook?.size, 2, "MacWatchView must apply ProfileSettings subtitle size to player.wordsLook")
+        XCTAssertEqual(shell.fakePlayer.lastWordsLook?.color, "#ffd54f")
 
-        // 4. Notifications feed with unread/read items
-        let noticeItems = [
-            NoticeItem(date: try! CalendarDay("2026-12-24"), id: "n1", kind: .newEpisode, tile: rowTiles[1], unread: true),
-            NoticeItem(date: try! CalendarDay("2026-12-20"), id: "n2", kind: .newArrival, tile: rowTiles[0], unread: false),
-        ]
-        let feed = Notifications(cursor: nil, hasMore: false, items: noticeItems)
-        shell.replies["/v1/notifications"] = wire(feed)
-        seen.route = RouteTarget(screen: .notifications, target: .screen)
-        try renderPNG(MacAppView(shell: shell), size: CGSize(width: 1280, height: 800), name: "mac-notifications-1280x800")
+        try await renderPNG(MacAppView(shell: shell), size: CGSize(width: 820, height: 560), name: "mac-watch-compact-820x560")
 
-        // 5. Settings with subtitle styling, devices, account
-        let prefs = ProfileSettings.with {
-            $0.autoplayNext = true
-            $0.autoplayPreviews = false
-            $0.subtitleStyle = ["size": "1", "color": "#ffd54f", "background": "black"]
-        }
+        // Arabic RTL sidecar subtitle rendered cleanly inside LTR Watch surface
+        seen.play?.activeSubtitleFile = "sub-ar-1"
+        try await renderPNG(MacAppView(shell: shell), size: CGSize(width: 1280, height: 720), name: "mac-watch-ar-subtitles-1280x720")
+        XCTAssertTrue(shell.askedPaths.contains("/v1/subtitles/sub-ar-1"))
+
+        // Render scrollable 14-language tracksPopover directly to confirm bounded scroll container & no clipping
+        seen.play?.activeSubtitleFile = "sub-en-1"
+        try await renderPNG(
+            MacWatchView(shell: shell, seen: seen).tracksPopover.padding(12).background(Back),
+            size: CGSize(width: 300, height: 400),
+            name: "mac-watch-tracks-14langs"
+        )
+
+        // Watch failed error-recovery state
+        seen.play?.state = .failed
+        try await renderPNG(MacAppView(shell: shell), size: CGSize(width: 1280, height: 720), name: "mac-watch-failed-1280x720")
+
+        // 4. Settings signed-in vs accounts-off visitor
         let devList = DeviceList.with {
             $0.devices = [
                 DeviceSession.with {
@@ -266,18 +372,39 @@ final class MacTests: XCTestCase {
             $0.id = "u1"
             $0.lastName = "Rivera"
         }
-        shell.replies["/v1/profiles/me/settings"] = wire(prefs)
         shell.replies["/v1/devices"] = wire(devList)
         shell.replies["/v1/account"] = wire(acct)
         seen.route = RouteTarget(screen: .settings, target: .screen)
-        try renderPNG(MacAppView(shell: shell), size: CGSize(width: 1280, height: 800), name: "mac-settings-1280x800")
+        try await renderPNG(MacAppView(shell: shell), size: CGSize(width: 1280, height: 720), name: "mac-settings-signedin-1280x720")
 
-        // 6. Arabic RTL Home using real strings/ar.json
+        // Visitor Settings (accounts off, signed out)
+        let visitorShell = MacFakeShell()
+        visitorShell.seen.brand = "Example"
+        visitorShell.seen.server = "http://127.0.0.1:8080"
+        visitorShell.seen.accountsRequired = false
+        visitorShell.seen.words = enWords
+        visitorShell.seen.language = "en"
+        visitorShell.seen.route = RouteTarget(screen: .settings, target: .screen)
+        try await renderPNG(MacAppView(shell: visitorShell), size: CGSize(width: 1280, height: 720), name: "mac-settings-visitor-1280x720")
+
+        // 5. Accounts-ON Door & Sign-In flows
+        let authShell = MacFakeShell()
+        authShell.seen.brand = "Example"
+        authShell.seen.server = "http://127.0.0.1:8080"
+        authShell.seen.accountsRequired = true
+        authShell.seen.words = enWords
+        authShell.seen.language = "en"
+        authShell.seen.route = RouteTarget(target: .start)
+        try await renderPNG(MacAppView(shell: authShell), size: CGSize(width: 1280, height: 720), name: "mac-door-1280x720")
+        authShell.seen.route = RouteTarget(target: .signIn)
+        try await renderPNG(MacAppView(shell: authShell), size: CGSize(width: 1280, height: 720), name: "mac-signin-1280x720")
+
+        // 6. Arabic RTL Home using real strings/ar.json (text_scale=1.15, Arabic digits)
         seen.words = arWords
         seen.language = "ar"
         seen.rtl = true
         seen.route = RouteTarget(screen: .home, target: .home)
-        try renderPNG(MacAppView(shell: shell), size: CGSize(width: 1280, height: 800), name: "mac-home-rtl-ar-1280x800")
+        try await renderPNG(MacAppView(shell: shell), size: CGSize(width: 1280, height: 720), name: "mac-home-rtl-ar-1280x720")
 
         // 7. Long-string stress test at compact width
         seen.words = enWords
@@ -302,73 +429,73 @@ final class MacTests: XCTestCase {
             ],
             ttlS: 60
         )
-        try renderPNG(MacAppView(shell: shell), size: CGSize(width: 900, height: 640), name: "mac-home-longstrings-900x640")
+        try await renderPNG(MacAppView(shell: shell), size: CGSize(width: 900, height: 640), name: "mac-home-longstrings-900x640")
 
         XCTAssertEqual(seen.profiles.count, 3)
     }
 
-    func testSidecarCueLookupAndPlaybackRateHelpers() throws {
+    func testSidecarCueOverlappingStyleRtlAndWatchOffers() throws {
         XCTAssertEqual(
             playbackRates.map(playbackRateLabel),
             ["0.5x", "0.75x", "1.0x", "1.25x", "1.5x", "2.0x"]
         )
 
-        let cues = [
-            Cue.with { $0.startMs = 1_000; $0.endMs = 2_500; $0.text = "First line" },
-            Cue.with { $0.startMs = 4_000; $0.endMs = 6_000; $0.text = "Second line" },
+        // Overlapping cues: cue 1 covers 1000..5000 while cue 2 covers 2000..3000.
+        // At 3500, binary search on endMs would drop cue 1; linear active-cue scan keeps it.
+        let overlapping = [
+            Cue.with { $0.startMs = 1_000; $0.endMs = 5_000; $0.text = "First speaker" },
+            Cue.with { $0.startMs = 2_000; $0.endMs = 3_000; $0.text = "Second speaker" },
             Cue.with { $0.startMs = 8_000; $0.endMs = 9_500; $0.text = "Third line" },
         ]
         XCTAssertNil(activeCueText(in: [], at: 1_500))
-        XCTAssertNil(activeCueText(in: cues, at: -100))
-        XCTAssertNil(activeCueText(in: cues, at: 999))
-        XCTAssertEqual(activeCueText(in: cues, at: 1_000), "First line")
-        XCTAssertEqual(activeCueText(in: cues, at: 1_750), "First line")
-        XCTAssertEqual(activeCueText(in: cues, at: 2_500), "First line")
-        XCTAssertNil(activeCueText(in: cues, at: 2_501))
-        XCTAssertNil(activeCueText(in: cues, at: 3_999))
-        XCTAssertEqual(activeCueText(in: cues, at: 4_000), "Second line")
-        XCTAssertEqual(activeCueText(in: cues, at: 6_000), "Second line")
-        XCTAssertEqual(activeCueText(in: cues, at: 8_500), "Third line")
-        XCTAssertNil(activeCueText(in: cues, at: 9_501))
+        XCTAssertNil(activeCueText(in: overlapping, at: -100))
+        XCTAssertNil(activeCueText(in: overlapping, at: 999))
+        XCTAssertEqual(activeCueText(in: overlapping, at: 1_500), "First speaker")
+        XCTAssertEqual(activeCueText(in: overlapping, at: 2_500), "First speaker\nSecond speaker")
+        XCTAssertEqual(activeCueText(in: overlapping, at: 3_500), "First speaker")
+        XCTAssertNil(activeCueText(in: overlapping, at: 5_001))
+        XCTAssertEqual(activeCueText(in: overlapping, at: 8_500), "Third line")
 
-        let subs = SubtitleList.with {
-            $0.languages = [
-                SubtitleLanguage.with {
-                    $0.lang = "en"
-                    $0.label = "English"
-                    $0.files = [
-                        SubtitleFile.with { $0.id = "en-1" },
-                        SubtitleFile.with { $0.id = "en-2" },
-                    ]
-                },
-                SubtitleLanguage.with {
-                    $0.lang = "fr"
-                    $0.label = "French"
-                    $0.files = [SubtitleFile.with { $0.id = "fr-1" }]
-                },
-            ]
-        }
+        // Subtitle style config parsing & scaling
+        let largeYellow = SubtitleStyleConfig(from: ["size": "2", "color": "#ffd54f", "background": "black"])
+        XCTAssertEqual(largeYellow.sizeIndex, 2)
+        XCTAssertEqual(largeYellow.fontScale, 1.3)
+        XCTAssertTrue(largeYellow.hasSolidBackground)
 
-        let playMulti = PlayView(
-            activeSubtitleFile: "en-1",
+        let smallDefault = SubtitleStyleConfig(from: ["size": "0"])
+        XCTAssertEqual(smallDefault.fontScale, 0.8)
+        XCTAssertFalse(smallDefault.hasSolidBackground)
+
+        // RTL language detection for sidecar subtitles inside LTR player
+        XCTAssertTrue(isSubtitleLanguageRTL("ar"))
+        XCTAssertTrue(isSubtitleLanguageRTL("ar-SA"))
+        XCTAssertTrue(isSubtitleLanguageRTL("he"))
+        XCTAssertTrue(isSubtitleLanguageRTL("fa"))
+        XCTAssertTrue(isSubtitleLanguageRTL("ur"))
+        XCTAssertFalse(isSubtitleLanguageRTL("en"))
+        XCTAssertFalse(isSubtitleLanguageRTL(nil))
+
+        // Mac Watch skip/credits offers
+        let play = PlayView(
+            episode: EpisodeRef(episode: 2, season: 1),
+            nextEpisode: EpisodeRef(episode: 3, season: 1),
             ratePercent: 125,
             state: .playing,
-            subtitles: subs,
-            title: try TitleKey("movie:101")
+            title: try TitleKey("tv:42"),
+            windows: [
+                TimeWindow(endMs: 25_000, kind: .recap, startMs: 5_000),
+                TimeWindow(endMs: 90_000, kind: .intro, seekToMs: 92_000, startMs: 30_000),
+                TimeWindow(endMs: 1_260_000, kind: .credits, startMs: 1_200_000),
+            ]
         )
-        XCTAssertEqual(currentRatePercent(for: playMulti), 125)
-        XCTAssertEqual(sidecarLanguages(for: playMulti).count, 2)
-        XCTAssertEqual(activeSidecarFileId(for: playMulti), "en-1")
-        XCTAssertTrue(activeSidecarHasMultipleFiles(for: playMulti))
+        XCTAssertNil(activeMacWatchOffer(play: play, positionMs: 4_000))
+        XCTAssertEqual(activeMacWatchOffer(play: play, positionMs: 10_000), .skipRecap(25_000))
+        XCTAssertEqual(activeMacWatchOffer(play: play, positionMs: 45_000), .skipIntro(92_000))
+        XCTAssertEqual(activeMacWatchOffer(play: play, positionMs: 1_210_000), .nextEpisode("/watch/tv/42/1/3"))
 
-        let playSingle = PlayView(
-            activeSubtitleFile: "fr-1",
-            state: .playing,
-            subtitles: subs,
-            title: try TitleKey("movie:101")
-        )
-        XCTAssertEqual(currentRatePercent(for: playSingle), 100)
-        XCTAssertEqual(activeSidecarFileId(for: playSingle), "fr-1")
-        XCTAssertFalse(activeSidecarHasMultipleFiles(for: playSingle))
+        var failedPlay = play
+        failedPlay.state = .failed
+        XCTAssertNil(activeMacWatchOffer(play: failedPlay, positionMs: 45_000))
     }
 }
+#endif

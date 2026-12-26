@@ -211,5 +211,6 @@ public struct SignIn: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .remote(says: hereIs) { press($0) }
         .onAppear { shell.act(.deviceSignIn(ActionDeviceSignIn(deviceName: UIDevice.current.model))) }
+        .onDisappear { shell.act(.deviceSignInStop(ActionDeviceSignInStop())) }
     }
 }

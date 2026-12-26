@@ -4,7 +4,7 @@ import Ports
 import SurfacesShared
 import SwiftUI
 
-private let pollMs: UInt64 = 200
+private let pollMs: UInt64 = 100
 private let raisedBottom: CGFloat = 220
 private let restingBottom: CGFloat = 70
 
@@ -22,24 +22,34 @@ func coreSidecarTracks(for play: PlayView?) -> [Track] {
 struct SideLine: View {
     let shell: Shell
     let fileId: String?
+    let languageCode: String?
     let positionMs: Int64
     let raised: Bool
+    let style: SubtitleStyleConfig
 
     @State private var cues: [Cue] = []
     @State private var liveMs: Int64? = nil
 
     var body: some View {
         let line = activeCueText(in: cues, at: liveMs ?? positionMs)
+        let scaledSize = (40 * style.fontScale).rounded()
+        let lineHeight = (50 * style.fontScale).rounded()
+        let isRTL = isSubtitleLanguageRTL(languageCode)
         ZStack {
             if let line {
                 Text(line)
-                    .brand(40).lines(40, 50)
-                    .foregroundStyle(.white)
+                    .brand(scaledSize).lines(scaledSize, lineHeight)
+                    .foregroundStyle(style.foregroundColor)
                     .multilineTextAlignment(.center)
+                    .shadow(color: style.hasSolidBackground ? .clear : .black.opacity(0.9), radius: 4, x: 0, y: 2)
                     .padding(.horizontal, 16.ref)
                     .padding(.vertical, 6.ref)
-                    .background(Color.black.opacity(0.6), in: shapeOf(Round.chip))
+                    .background(
+                        Color.black.opacity(style.hasSolidBackground ? 0.92 : 0.6),
+                        in: shapeOf(Round.chip)
+                    )
                     .frame(maxWidth: 1500.ref)
+                    .environment(\.layoutDirection, isRTL ? .rightToLeft : .leftToRight)
             }
         }
         .padding(.bottom, (raised ? raisedBottom : restingBottom).ref)

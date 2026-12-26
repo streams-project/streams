@@ -59,7 +59,7 @@ public final class ToldPictures: Pictures, @unchecked Sendable {
         lock.unlock()
     }
 
-    public func fetch(_ want: Want, done: @escaping (Picture) -> Void) -> Stop {
+    public func fetch(_ want: Want, done: @escaping (Ports.Picture) -> Void) -> Stop {
         lock.lock()
         askedFor.append(want)
         let answer = self.answer
@@ -89,7 +89,7 @@ public final class ToldPictures: Pictures, @unchecked Sendable {
         done()
     }
 
-    public func kept(_ want: Want) -> Picture? {
+    public func kept(_ want: Want) -> Ports.Picture? {
         lock.lock()
         defer { lock.unlock() }
         return held[want].map { .painted($0) }

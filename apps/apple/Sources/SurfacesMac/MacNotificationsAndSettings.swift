@@ -209,6 +209,7 @@ struct MacSettingsView: SwiftUI.View {
         let currentColor = (style["color"] ?? "#ffffff").lowercased()
         let currentBg = style["background"] ?? "none"
         let sizeKeys = ["settings.size_small", "settings.size_medium", "settings.size_large"]
+        let isSignedIn = seen.active != nil || !seen.profiles.isEmpty || account != nil
 
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
@@ -235,16 +236,18 @@ struct MacSettingsView: SwiftUI.View {
                             set: { v in save { $0.autoplayPreviews = v } }
                         ))
                         .tint(Accent)
-                        Button {
-                            shell.act(.command(ActionCommand(command: .clearHistory(CommandClearHistory()))))
-                            historyCleared = true
-                        } label: {
-                            Text(macFallbackWord(seen, historyCleared ? "settings.cleared" : "settings.clear_history", historyCleared ? "Viewing history cleared." : "Clear viewing history"))
-                                .brand(13, 600)
-                                .foregroundStyle(historyCleared ? Muted : Join)
+                        if isSignedIn {
+                            Button {
+                                shell.act(.command(ActionCommand(command: .clearHistory(CommandClearHistory()))))
+                                historyCleared = true
+                            } label: {
+                                Text(macFallbackWord(seen, historyCleared ? "settings.cleared" : "settings.clear_history", historyCleared ? "Viewing history cleared." : "Clear viewing history"))
+                                    .brand(13, 600)
+                                    .foregroundStyle(historyCleared ? Muted : Join)
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(historyCleared)
                         }
-                        .buttonStyle(.plain)
-                        .disabled(historyCleared)
                     }
 
                     card(macFallbackWord(seen, "settings.subtitles", "Subtitles")) {
@@ -274,84 +277,92 @@ struct MacSettingsView: SwiftUI.View {
                         }
                     }
 
-                    card(macFallbackWord(seen, "settings.devices", "Devices")) {
-                        if let devices, !devices.isEmpty {
-                            ForEach(devices, id: \.id) { device in
-                                HStack {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(device.name).brand(14, 700).foregroundStyle(.white)
-                                        Text(device.current ? macFallbackWord(seen, "settings.device_current", "This device") : device.`class`.word)
-                                            .brand(12, 400)
-                                            .foregroundStyle(Muted)
-                                    }
-                                    Spacer()
-                                    if !device.current {
-                                        Button(macFallbackWord(seen, "settings.device_remove", "Sign Out")) {
-                                            Task { await removeDevice(device.id) }
+                    if isSignedIn {
+                        card(macFallbackWord(seen, "settings.devices", "Devices")) {
+                            if let devices, !devices.isEmpty {
+                                ForEach(devices, id: \.id) { device in
+                                    HStack {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(device.name).brand(14, 700).foregroundStyle(.white)
+                                            Text(device.current ? macFallbackWord(seen, "settings.device_current", "This device") : device.`class`.word)
+                                                .brand(12, 400)
+                                                .foregroundStyle(Muted)
                                         }
-                                        .foregroundStyle(Join)
+                                        Spacer()
+                                        if !device.current {
+                                            Button(macFallbackWord(seen, "settings.device_remove", "Sign Out")) {
+                                                Task { await removeDevice(device.id) }
+                                            }
+                                            .foregroundStyle(Join)
+                                        }
                                     }
                                 }
-                            }
-                        } else {
-                            Text(macFallbackWord(seen, "help.contact.none", "No connected devices."))
-                                .brand(14, 400)
-                                .foregroundStyle(Muted)
-                        }
-                    }
-
-                    card(macFallbackWord(seen, "settings.account", "Account")) {
-                        if let account {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("\(account.firstName) \(account.lastName)").brand(14, 700).foregroundStyle(.white)
-                                Text(account.email).brand(13, 400).foregroundStyle(Muted)
+                            } else {
+                                Text(macFallbackWord(seen, "help.contact.none", "No connected devices."))
+                                    .brand(14, 400)
+                                    .foregroundStyle(Muted)
                             }
                         }
-                        HStack(spacing: 12) {
-                            Text(seen.server.isEmpty ? "Local" : seen.server).brand(13, 400).foregroundStyle(Muted)
-                            Spacer()
-                            Button { shell.go(Address.activate) } label: {
-                                Text(macFallbackWord(seen, "settings.pair_tv", "Sign in on TV"))
-                                    .brand(13, 700)
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 14)
-                                    .frame(height: 34)
-                                    .background(Raised, in: RoundedRectangle(cornerRadius: min(Corner.button, 10)))
-                            }
-                            .buttonStyle(.plain)
 
-                            Button { shell.act(.signOut(ActionSignOut(everywhere: false))) } label: {
-                                Text(macFallbackWord(seen, "settings.device_remove", "Sign Out"))
-                                    .brand(13, 700)
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 14)
-                                    .frame(height: 34)
-                                    .background(Raised, in: RoundedRectangle(cornerRadius: min(Corner.button, 10)))
+                        card(macFallbackWord(seen, "settings.account", "Account")) {
+                            if let account {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("\(account.firstName) \(account.lastName)").brand(14, 700).foregroundStyle(.white)
+                                    Text(account.email).brand(13, 400).foregroundStyle(Muted)
+                                }
                             }
-                            .buttonStyle(.plain)
+                            HStack(spacing: 12) {
+                                Text(seen.server.isEmpty ? "Local" : seen.server).brand(13, 400).foregroundStyle(Muted)
+                                Spacer()
+                                Button { shell.go(Address.activate) } label: {
+                                    Text(macFallbackWord(seen, "settings.pair_tv", "Sign in on TV"))
+                                        .brand(13, 700)
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 14)
+                                        .frame(height: 34)
+                                        .background(Raised, in: RoundedRectangle(cornerRadius: min(Corner.button, 10)))
+                                }
+                                .buttonStyle(.plain)
 
-                            Button { shell.act(.signOut(ActionSignOut(everywhere: true))) } label: {
-                                Text(macFallbackWord(seen, "settings.sign_out_everywhere", "Sign out everywhere"))
-                                    .brand(13, 700)
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 14)
-                                    .frame(height: 34)
-                                    .background(Join, in: RoundedRectangle(cornerRadius: min(Corner.button, 10)))
+                                Button { shell.act(.signOut(ActionSignOut(everywhere: false))) } label: {
+                                    Text(macFallbackWord(seen, "settings.device_remove", "Sign Out"))
+                                        .brand(13, 700)
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 14)
+                                        .frame(height: 34)
+                                        .background(Raised, in: RoundedRectangle(cornerRadius: min(Corner.button, 10)))
+                                }
+                                .buttonStyle(.plain)
+
+                                Button { shell.act(.signOut(ActionSignOut(everywhere: true))) } label: {
+                                    Text(macFallbackWord(seen, "settings.sign_out_everywhere", "Sign out everywhere"))
+                                        .brand(13, 700)
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 14)
+                                        .frame(height: 34)
+                                        .background(Join, in: RoundedRectangle(cornerRadius: min(Corner.button, 10)))
+                                }
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
+
+                            Divider().overlay(Color.white.opacity(0.08))
+
+                            HStack {
+                                Button { confirmDeleteAccount = true } label: {
+                                    Text(macFallbackWord(seen, "settings.delete_account", "Delete account"))
+                                        .brand(13, 700)
+                                        .foregroundStyle(Join)
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(deletingAccount)
+                                Spacer()
+                            }
                         }
-
-                        Divider().overlay(Color.white.opacity(0.08))
-
-                        HStack {
-                            Button { confirmDeleteAccount = true } label: {
-                                Text(macFallbackWord(seen, "settings.delete_account", "Delete account"))
-                                    .brand(13, 700)
-                                    .foregroundStyle(Join)
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(deletingAccount)
-                            Spacer()
+                    } else {
+                        card(macFallbackWord(seen, "help.server", "Server")) {
+                            Text(seen.server.isEmpty ? "Local" : seen.server)
+                                .brand(13, 500)
+                                .foregroundStyle(.white)
                         }
                     }
                 }
@@ -367,12 +378,15 @@ struct MacSettingsView: SwiftUI.View {
         }
         .task {
             if settings == nil {
-                async let s = shell.read("/v1/profiles/me/settings")
-                async let a = shell.read("/v1/account")
-                let (sRaw, aRaw) = await (s, a)
-                if let sRaw { settings = try? ProfileSettings(serializedBytes: sRaw) }
-                if let aRaw { account = try? Account(serializedBytes: aRaw) }
-                await reloadDevices()
+                let signedIn = seen.active != nil || !seen.profiles.isEmpty
+                if signedIn {
+                    async let s = shell.read("/v1/profiles/me/settings")
+                    async let a = shell.read("/v1/account")
+                    let (sRaw, aRaw) = await (s, a)
+                    if let sRaw { settings = try? ProfileSettings(serializedBytes: sRaw) }
+                    if let aRaw { account = try? Account(serializedBytes: aRaw) }
+                    await reloadDevices()
+                }
                 loading = false
             }
         }
