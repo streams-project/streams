@@ -541,17 +541,16 @@ Two smaller things, recorded because they were looked at and are not what they s
    (`keys.h`, `search.h::LetterKeys`) now has its C++ key map and unit suite tested without Windows;
    what stays unbuilt on Xbox is the Direct2D/Win2D UWP drawing shell and WinRT ports/adapters
    once a Windows toolchain is available.
-11. **Whether a trending card should open its title on a server that asks for no accounts.** The
-   look round is built because the browser has one and the brief asked for it. What is **not**
-   built is the other reading of the same flag: today OK on a trending title's card answers
-   `Opening::SignIn` on every server, including one that wants no accounts, where the title is
-   there to be watched. Both television twins send it to sign in unconditionally and no twin does
-   otherwise, so this port did not invent it. Unblocked by the lead or the owner saying which.
+11. ~~**Whether a trending card should open its title on a server that asks for no accounts.**~~
+   **Answered on 2026-12-26 (`96fbcb2a`)**: when `accounts_required == false`, the core holds
+   `Target::Wait` while `/v1/hello` is in flight and routes `/` directly to `Target::Home`, skipping
+   the Welcome/Door journey altogether. The Door landing opens only when `accounts_required == true`
+   and carries no guest `Home` / `LookRound` stop.
 12. **A notice from the server against the step it belongs to.** `cardsOf(arrived, season)` on the
    two television title pages is the shape for an answer that may arrive for a state the page has
    since left. Nothing in `door.h` needs it: the one answer the landing waits for,
-   `/v1/public/trending`, is keyed on no state, and `Landing::arrived` takes the titles and the
-   server's flag together. The place the shape would apply on this screen is the sign in notice --
+   `/v1/public/trending`, is keyed on no state, and `Landing::arrived` takes the titles directly.
+   The place the shape would apply on this screen is the sign in notice --
    a refusal that lands after the viewer has cancelled back to the email step is drawn under the
    wrong field in both twins -- and the notice is the shell's and the core's, above this file.
 13. **What a screen reader is handed, on any of these screens.** `Place.java` has `says` and this

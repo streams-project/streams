@@ -147,10 +147,12 @@ int main(int argc, char **argv) {
             "player.hint",
             "player.love",
             "player.next",
+            "player.next_subtitle",
             "player.other",
             "player.restart",
             "player.skip_intro",
             "player.skip_recap",
+            "player.speed",
             "player.still",
             "player.still.no",
             "player.still.yes",
@@ -401,11 +403,13 @@ int main(int argc, char **argv) {
 
         const std::vector<Choice> strip =
                 streams::watch::choicesOf(audio, text, files, "en", book);
-        ok(strip.size() == 3 && strip[0].ticked && !strip[1].ticked && strip[2].other,
-           "two audio languages and two subtitle languages build three strip choices");
+        ok(strip.size() == 4 && strip[0].ticked && !strip[1].ticked && strip[2].other &&
+               strip[3].speed && !strip[3].ticked,
+           "two audio languages and two subtitle languages build three track choices plus speed");
         ok(strip[1].word == streams::watch::fill(book.at("player.with_subtitles"), "audio", "English") &&
-               strip[2].word == book.at("player.other"),
-           "using player.with_subtitles and player.other from strings/en.json");
+               strip[2].word == book.at("player.other") &&
+               strip[3].word == book.at("player.speed") + " 1.0x",
+           "using player.with_subtitles, player.other, and player.speed from strings/en.json");
 
         ok(press(player, "D", book) == Did::Moved && player.zone() == Reach::Tracks &&
                player.track() == 0,
@@ -427,11 +431,86 @@ int main(int argc, char **argv) {
                player.hasChosenText() && player.chosenText().id == "file:es" &&
                player.chosenText().isFile(),
            "Down twice then OK picks the server sidecar subtitle track");
+        ok(press(player, "R", book) == Did::Moved && player.panel().column() == 2 &&
+               player.panel().line() == 2 && player.saying(book) == "1.0x",
+           "Right from subtitles moves to the speed column on 1.0x");
+        ok(press(player, "DDO", book) == Did::Rate && player.chosenRatePercent() == 150,
+           "Down twice then OK in the speed column emits Did::Rate at 150 percent (1.5x)");
+        ok(press(player, "L", book) == Did::Moved && player.panel().column() == 1,
+           "Left in the speed column returns to the subtitles column");
         ok(press(player, "L", book) == Did::Moved && player.panel().column() == 0 &&
                player.panel().open(),
            "Left in the subtitles column returns to the audio column");
         ok(press(player, "L", book) == Did::Moved && !player.panel().open(),
            "and Left in the audio column closes the panel, matching TrackPanel.swift");
+    }
+
+    // ----------------------------- PlayView sidecar subtitles, file cycling, cues, and speed pill
+    {
+        ok(streams::watch::formatRate(50) == "0.5x" &&
+               streams::watch::formatRate(75) == "0.75x" &&
+               streams::watch::formatRate(100) == "1.0x" &&
+               streams::watch::formatRate(125) == "1.25x" &&
+               streams::watch::formatRate(150) == "1.5x" &&
+               streams::watch::formatRate(200) == "2.0x",
+           "formatRate formats all six standard playback speeds cleanly");
+
+        Play withSubs = seriesPlay();
+        withSubs.rate_percent = 125;
+        withSubs.active_subtitle_file = "sub-en-1";
+        withSubs.subtitles = {
+            streams::watch::SubtitleLanguage{
+                "en",
+                "English",
+                {{"sub-en-1", false}, {"sub-en-2", true}},
+            },
+            streams::watch::SubtitleLanguage{
+                "ar",
+                "Arabic",
+                {{"sub-ar-1", false}},
+            },
+        };
+        Watch player(withSubs);
+        player.tracks(
+            {trackOf("a-en", "en", "English", true)},
+            {trackOf("emb-en", "en", "English (Embedded)", true)},
+            {},
+            "en");
+        player.setCues({
+            streams::watch::Cue{1000, 3500, "First line"},
+            streams::watch::Cue{2000, 4000, "Second line"},
+        });
+
+        const std::vector<Track> sidecars = streams::watch::sidecarTracksOf(withSubs);
+        ok(sidecars.size() == 2 && sidecars[0].id == "sub-en-1" && sidecars[0].playing() &&
+               sidecars[0].isFile() && !sidecars[1].playing(),
+           "sidecarTracksOf maps Play.subtitles + active_subtitle_file to real file-ID tracks");
+
+        const std::vector<Track> merged =
+            streams::watch::linesOf({trackOf("emb-en", "en", "English (Embedded)", true)}, sidecars);
+        ok(merged.size() == 2 && merged[0].id == "sub-en-1" && merged[1].id == "sub-ar-1",
+           "linesOf suppresses duplicate embedded language when a sidecar track is active");
+
+        ok(streams::watch::canCycleSubtitleFile(withSubs),
+           "canCycleSubtitleFile holds when active_subtitle_file has sibling files in its language");
+
+        player.tick(2500, 1260000);
+        ok(player.cue() == "First line\nSecond line",
+           "overlapping sidecar subtitle cues at position_ms join with a newline");
+        player.tick(4000, 1260000);
+        ok(player.cue().empty(), "sidecar cues hide at their exclusive end_ms");
+
+        // Strip: English, English with Subtitles (ticked), Other, Try another subtitle, Speed 1.25x (ticked)
+        ok(press(player, "D", book) == Did::Moved && player.zone() == Reach::Tracks &&
+               player.track() == 1,
+           "Down enters the strip on the active sidecar subtitle choice");
+        ok(press(player, "RRO", book) == Did::NextSubtitleFile,
+           "choosing Try another subtitle from the strip emits Did::NextSubtitleFile");
+        ok(press(player, "RO", book) == Did::Moved && player.panel().open() &&
+               player.panel().column() == 2 && player.panel().line() == 3,
+           "choosing Playback speed 1.25x opens the panel directly in column 2 at 1.25x");
+        ok(press(player, "LDDDO", book) == Did::NextSubtitleFile,
+           "Left into Subtitles then Down to Try another subtitle emits Did::NextSubtitleFile");
     }
 
     if (failures > 0) {

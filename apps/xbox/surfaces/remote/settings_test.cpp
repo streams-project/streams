@@ -125,6 +125,9 @@ int main(int argc, char **argv) {
             "settings.cleared",
             "settings.color_white",
             "settings.color_yellow",
+            "settings.confirm_identity",
+            "settings.delete_account",
+            "settings.delete_account.ask",
             "settings.device_current",
             "settings.device_remove",
             "settings.device_remove.ask",
@@ -349,13 +352,34 @@ int main(int argc, char **argv) {
 
         press(settings, "LD", book);
         const auto acctRows = settings.rows(book);
-        ok(settings.section() == Section::Account && acctRows.size() == 2 &&
-               acctRows[0].value == "viewer@host.example" && acctRows[1].value == "Sam Ple",
-           "Account displays email and trimmed full name");
+        ok(settings.section() == Section::Account && acctRows.size() == 3 &&
+               acctRows[0].value == "viewer@host.example" && acctRows[1].value == "Sam Ple" &&
+               acctRows[2].action == Action::AskDeleteAccount && acctRows[2].warn,
+           "Account displays email, trimmed full name, and warning Delete account row");
         ok(press(settings, "RO", book) == Settings::Did::Nothing,
-           "Account rows are read-only");
+           "Account email and name rows are read-only");
+        ok(press(settings, "DDO", book) == Settings::Did::Moved && settings.confirming() &&
+               settings.confirmAction() == Action::AskDeleteAccount &&
+               std::string(settings.confirmPromptKey()) == "settings.delete_account.ask",
+           "OK on Delete account opens settings.delete_account.ask confirmation on Cancel");
+        ok(press(settings, "UO", book) == Settings::Did::DeleteAccount && !settings.confirming(),
+           "confirming AskDeleteAccount emits DeleteAccount");
 
-        press(settings, "LD", book);
+        // When the server responds 403 step_up_required, the shell opens step-up password entry.
+        settings.requestStepUp();
+        ok(settings.askingStepUp() &&
+               settings.saying(book) == book.at("settings.confirm_identity"),
+           "requestStepUp opens the 60-key password step-up prompt");
+        settings.stepUpKeys().hold("hunter2");
+        ok(press(settings, "DDDDDLLLLLLLLLLRO", book) == Settings::Did::StepUpSubmitted &&
+               !settings.askingStepUp() && settings.stepUpPassword() == "hunter2" &&
+               settings.stepUpKeys().text().empty(),
+           "Done on step-up keyboard submits password and clears keyboard buffer");
+        ok(press(settings, "L", book) == Settings::Did::Moved &&
+               settings.stepUpPassword().empty(),
+           "step-up password is forgotten automatically on the next press");
+
+        press(settings, "D", book);
         ok(settings.section() == Section::About &&
                press(settings, "ROUO", book) == Settings::Did::SignOutEverywhere,
            "About offers Sign Out Everywhere behind confirmation");

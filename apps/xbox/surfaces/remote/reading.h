@@ -111,6 +111,10 @@ watch::Window windowOf(const contract::TimeWindow &window);
 // flattened into `watch::Window`.
 std::vector<watch::Window> windowsOf(const std::vector<contract::TimeWindow> &windows);
 
+// `contract::SubtitleList` and `contract::SubtitleBody`, flattened for `streams::watch`.
+std::vector<watch::SubtitleLanguage> subtitlesOf(const contract::SubtitleList &list);
+std::vector<watch::Cue> cuesOf(const contract::SubtitleBody &body);
+
 // `contract::PlayView`, flattened into `watch::Play`.
 watch::Play playOf(const contract::PlayView &view);
 

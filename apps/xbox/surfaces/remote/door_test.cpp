@@ -77,11 +77,6 @@ Card title(const std::string &key) {
 
 std::vector<Card> three() { return {title("tv:a"), title("mv:b"), title("tv:c")}; }
 
-// What the server said about accounts. Given to the landing, never written in it: absence reads
-// true, and applying that default is the contract reader's job.
-constexpr bool Required = true;
-constexpr bool Open = false;
-
 // To the Cancel and the Done buttons of the keyboard from wherever the remote is on it: down to
 // the last row, left to the first button, and for Done one step right.
 const char *ToCancel = "DDDDDLLLLLLLLLLO";
@@ -93,19 +88,17 @@ int main() {
     // ================================================================== the landing
     // ------------------------------------------------------------------ where it opens
     {
-        Landing landing(three(), Required);
+        Landing landing(three());
         ok(landing.at() == Stop::Join && landing.page() == 0,
            "the landing opens on Get Started, on the showreel card, as the reference has it");
         ok(!landing.raised(),
            "with the brand's lockup still at the top left rather than the row of controls");
         ok(openCard(landing) == "<the showreel>", "and no title's card in view");
-        ok(!landing.openServer(),
-           "a server that asks for accounts says so, and the landing is given the answer");
     }
 
     // ------------------------------------------------------------------ the showreel card
     {
-        Landing landing(three(), Required);
+        Landing landing(three());
         ok(say(landing, "L") == Did::Moved && landing.at() == Stop::SignIn,
            "Left off Get Started is Sign In");
         ok(say(landing, "L") == Did::Moved && landing.at() == Stop::Help,
@@ -121,7 +114,7 @@ int main() {
 
     // ------------------------------------------------------------------ what each one opens
     {
-        Landing landing(three(), Required);
+        Landing landing(three());
         ok(say(landing, "O") == Did::Opens && landing.opening() == Opening::SignIn,
            "Get Started opens the sign in screen -- both twins send it there, so the join flow a "
            "browser has does not exist on a television yet");
@@ -133,7 +126,7 @@ int main() {
 
     // ------------------------------------------------------------------ the row above the cards
     {
-        Landing landing(three(), Required);
+        Landing landing(three());
         ok(say(landing, "U") == Did::Moved && landing.at() == Stop::Home,
            "Up from the showreel card is the house at the top left");
         ok(landing.raised(),
@@ -152,7 +145,7 @@ int main() {
     }
 
     {
-        Landing landing(three(), Required);
+        Landing landing(three());
         say(landing, "LL");
         ok(landing.at() == Stop::Help, "the remote is on Get Help");
         ok(say(landing, "UD") == Did::Moved && landing.at() == Stop::Join,
@@ -161,7 +154,7 @@ int main() {
     }
 
     {
-        Landing landing(std::vector<Card>(), Required);
+        Landing landing(std::vector<Card>{});
         say(landing, "U");
         ok(landing.at() == Stop::Home, "on a server with no trending titles the row is the house");
         ok(say(landing, "R") == Did::Nothing && landing.at() == Stop::Home,
@@ -174,7 +167,7 @@ int main() {
 
     // ------------------------------------------------------------------ the trending cards
     {
-        Landing landing(three(), Required);
+        Landing landing(three());
         ok(say(landing, "R") == Did::Moved && landing.page() == 1 && landing.at() == Stop::Watch,
            "Right past Get Started brings the first title's card in, on its one button");
         ok(openCard(landing) == "tv:a", "which is the first trending title");
@@ -202,7 +195,7 @@ int main() {
     }
 
     {
-        Landing landing(three(), Required);
+        Landing landing(three());
         say(landing, "URO");
         ok(landing.page() == 1 && landing.at() == Stop::Watch,
            "OK on the tab brings the first title's card in");
@@ -217,7 +210,7 @@ int main() {
 
     // ------------------------------------------------------------------ Back
     {
-        Landing landing(three(), Required);
+        Landing landing(three());
         ok(say(landing, "UB") == Did::Moved && landing.at() == Stop::Join,
            "Back from the row returns to the card in view");
         ok(say(landing, "RRB") == Did::Moved && landing.page() == 0 && landing.at() == Stop::Join,
@@ -230,68 +223,40 @@ int main() {
            "the landing itself does not move when it says so");
     }
 
-    // ------------------------------------------------------------------ a look round, where the server allows one
+    // ------------------------------------------------------------------ no guest stop on the showreel
     {
-        Landing landing(three(), Open);
-        ok(landing.openServer(), "a server that asks for no accounts says so");
-        ok(say(landing, "R") == Did::Moved && landing.at() == Stop::LookRound,
-           "and Right off Get Started is a way straight in, before any card comes along");
-        ok(say(landing, "O") == Did::Opens && landing.opening() == Opening::Home,
-           "which opens the home page with no account at all. Neither television twin reads "
-           "`Features.accounts_required`; the browser does, and the core routes on it");
-        ok(say(landing, "L") == Did::Moved && landing.at() == Stop::Join,
-           "Left off it is Get Started again");
-        ok(say(landing, "RR") == Did::Moved && landing.page() == 1,
-           "and Right past it still brings the first title's card in");
-    }
-
-    {
-        Landing landing(three(), Required);
+        Landing landing(three());
         ok(say(landing, "RRRR") == Did::Nothing && landing.page() == 3,
-           "on a server that asks for accounts there is no such stop to walk through");
-        Landing empty(std::vector<Card>(), Open);
-        ok(say(empty, "R") == Did::Moved && empty.at() == Stop::LookRound,
-           "and a server with no trending titles at all still offers it");
-        ok(say(empty, "R") == Did::Nothing && empty.at() == Stop::LookRound,
-           "with nothing past it");
+           "the showreel has only Help, Sign In, and Get Started: accounts-off skips Door altogether");
     }
 
     // ------------------------------------------------------------------ a fresh answer
     {
-        Landing landing(three(), Required);
+        Landing landing(three());
         say(landing, "RRR");
         ok(landing.page() == 3, "the remote is on the last of three cards");
-        landing.arrived({title("tv:a")}, Required);
+        landing.arrived({title("tv:a")});
         ok(landing.page() == 1 && openCard(landing) == "tv:a" && landing.at() == Stop::Watch,
            "an answer with fewer titles moves it to the last card there is");
-        landing.arrived(std::vector<Card>(), Required);
+        landing.arrived(std::vector<Card>{});
         ok(landing.page() == 0 && landing.at() == Stop::Join,
            "and an answer with none puts it back on the showreel's own stop");
     }
 
     {
-        Landing landing(three(), Required);
+        Landing landing(three());
         say(landing, "RU");
         say(landing, "R");
         ok(landing.at() == Stop::TopSignIn, "the remote is on the way to sign in at the top right");
-        landing.arrived(std::vector<Card>(), Required);
+        landing.arrived(std::vector<Card>{});
         ok(landing.at() == Stop::Home,
            "an answer with no titles takes both that stop and the tab away, and the house is what "
            "is left of the row");
     }
 
-    {
-        Landing landing(three(), Open);
-        say(landing, "R");
-        ok(landing.at() == Stop::LookRound, "the remote is on the look round");
-        landing.arrived(three(), Required);
-        ok(landing.at() == Stop::Join && !landing.openServer(),
-           "and a server that turns out to want accounts after all takes it away from under them");
-    }
-
     // ------------------------------------------------------------------ a held direction
     {
-        Landing landing(three(), Required);
+        Landing landing(three());
         say(landing, "LL");
         int moved = 0;
         for (int again = 0; again < 20; ++again) {
@@ -303,7 +268,7 @@ int main() {
            "a held Left at Get Help says the same word twenty times and nothing happens twenty "
            "times: a direction repeats on a controller, so every edge has to be idempotent");
 
-        Landing crossing(three(), Required);
+        Landing crossing(three());
         say(crossing, "RRR");
         ok(crossing.page() == 3, "the remote is on the last card");
         ok(say(crossing, "LLLLL") == Did::Moved && crossing.page() == 0 &&
