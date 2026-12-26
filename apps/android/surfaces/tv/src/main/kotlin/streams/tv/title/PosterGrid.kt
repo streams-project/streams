@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalDensity
 import contract.v1.Tile
 import streams.shared.Raised
 import streams.shared.ref
+import streams.shared.refType
 
 /** Posters in one line of the grid. */
 const val POSTERS_ACROSS = 4
@@ -60,7 +61,14 @@ fun PosterGrid(tiles: List<Tile>, focus: Int, left: Int, top: Int) {
                         .background(Raised)
                         .says(tile.name, index == focus),
                 ) {
-                    Art(tall(tile.imagesList), Modifier.fillMaxSize(), WIDE.ref, HIGH.ref)
+                    Art(
+                        tall(tile.imagesList),
+                        Modifier.fillMaxSize(),
+                        WIDE.ref,
+                        HIGH.ref,
+                        fallbackTitle = tile.name,
+                        fallbackTextSize = 26.refType,
+                    )
                     TileBadges(tile, Modifier.align(Alignment.BottomStart).padding(12.ref))
                     if (index == focus) Box(Modifier.fillMaxSize().border(4.ref, Color.White, shape))
                 }

@@ -345,7 +345,7 @@ private fun ContinueCard(
                     },
                 ),
         ) {
-            Art(tall(tile.imagesList), Modifier.fillMaxSize(), TileWide, ContinueHigh)
+            Art(tall(tile.imagesList), Modifier.fillMaxSize(), TileWide, ContinueHigh, fallbackTitle = tile.name)
             val percent = tile.percent
             Box(
                 Modifier
@@ -449,7 +449,7 @@ private fun TileCard(
         Modifier.size(TileWide, TileHigh).clip(shape).background(Raised)
             .clickable(onClick = open).says(says),
     ) {
-        Art(tall(tile.imagesList), Modifier.fillMaxSize(), TileWide, TileHigh)
+        Art(tall(tile.imagesList), Modifier.fillMaxSize(), TileWide, TileHigh, fallbackTitle = tile.name)
 
         if (rank != null) {
             Text(
@@ -576,7 +576,7 @@ private fun FullPageGrid(
                             }
                             .says(tile.name),
                     ) {
-                        Art(tall(tile.imagesList), Modifier.fillMaxSize(), TileWide, TileHigh)
+                        Art(tall(tile.imagesList), Modifier.fillMaxSize(), TileWide, TileHigh, fallbackTitle = tile.name)
                     }
                 }
             }

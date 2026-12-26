@@ -45,9 +45,15 @@ final class Cards {
         /** And its height, the same line. */
         static final int HIGH = 504;
 
+        private static final int FALLBACK_INSET = 20;
+
+        private final View fallbackWash;
+        private final View fallbackAccent;
+        private final TextView fallbackName;
         private final Art art;
         private View chips;
         private String[] lastBadges;
+        private boolean hasPicture;
 
         Poster(Context context, Art.Source pictures) {
             super(context);
@@ -58,14 +64,48 @@ final class Cards {
             setClipChildren(true);
             setClipToOutline(true);
             setBackground(Round.plate(context, Round.CARD, Ink.RAISED));
+
+            fallbackWash = new View(context);
+            fallbackWash.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            fallbackWash.setBackground(Shade.down(
+                    new int[] {0xFF1A233A, Ink.RAISED}, new float[] {0f, 1f}));
+            addView(fallbackWash, RefLayout.at(0, 0, WIDE, HIGH));
+
+            fallbackAccent = new View(context);
+            fallbackAccent.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            fallbackAccent.setBackground(Round.pill(context, 6, Ink.ACCENT));
+            addView(fallbackAccent, RefLayout.at(FALLBACK_INSET, 0, 44, 6));
+
+            fallbackName = Type.story(context, 28, 34, 3, Ink.white(92));
+            fallbackName.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            addView(fallbackName, RefLayout.at(FALLBACK_INSET, 0, WIDE - 2 * FALLBACK_INSET, RefLayout.WRAP));
+
             art = new Art(context, pictures, null);
+            art.onState(new Art.State() {
+                @Override
+                public void changed(boolean painted) {
+                    hasPicture = painted;
+                    updateFallbackVisibility();
+                }
+            });
             addView(art, RefLayout.at(0, 0, WIDE, HIGH));
+        }
+
+        private void updateFallbackVisibility() {
+            boolean showFallback = !hasPicture && fallbackName.getText().length() > 0;
+            int vis = showFallback ? VISIBLE : GONE;
+            fallbackWash.setVisibility(vis);
+            fallbackAccent.setVisibility(vis);
+            fallbackName.setVisibility(vis);
         }
 
         /** Points this tile at a title. Nothing is read twice, so a redraw is not a re-read. */
         void show(Feed.Card card) {
+            String title = card == null ? "" : card.name;
+            fallbackName.setText(title);
             art.show(card == null ? "" : card.tall, WIDE, HIGH);
-            Says.onto(this, Says.says(card == null ? "" : card.name));
+            updateFallbackVisibility();
+            Says.onto(this, Says.says(title));
             String[] nextBadges = card == null ? null : card.badges;
             if (!Arrays.equals(nextBadges, lastBadges)) {
                 lastBadges = nextBadges == null ? null : Arrays.copyOf(nextBadges, nextBadges.length);
@@ -86,13 +126,25 @@ final class Cards {
         @Override
         protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
             super.onLayout(changed, left, top, right, bottom);
+            int inset = Ref.px(this, FALLBACK_INSET);
+            int badgeClear = chips != null ? chips.getMeasuredHeight() + Ref.px(this, 24) : inset;
+            if (fallbackName.getVisibility() == VISIBLE) {
+                int nameY = getHeight() - badgeClear - fallbackName.getMeasuredHeight();
+                int nameX = isMirrored() ? getWidth() - inset - fallbackName.getMeasuredWidth() : inset;
+                fallbackName.layout(nameX, nameY, nameX + fallbackName.getMeasuredWidth(),
+                        nameY + fallbackName.getMeasuredHeight());
+                int accentY = nameY - Ref.px(this, 14) - fallbackAccent.getMeasuredHeight();
+                int accentX = isMirrored() ? getWidth() - inset - fallbackAccent.getMeasuredWidth() : inset;
+                fallbackAccent.layout(accentX, accentY, accentX + fallbackAccent.getMeasuredWidth(),
+                        accentY + fallbackAccent.getMeasuredHeight());
+            }
             if (chips != null) {
                 // The badge row measures itself, so its top is only known here. `BottomStart` plus
                 // `padding(12.ref)` at `Rows.kt:64` is the tile's foot less the badge's own height
                 // and less the same inset.
-                int inset = Ref.px(this, 12);
-                int y = getHeight() - inset - chips.getMeasuredHeight();
-                int x = isMirrored() ? getWidth() - inset - chips.getMeasuredWidth() : inset;
+                int chipInset = Ref.px(this, 12);
+                int y = getHeight() - chipInset - chips.getMeasuredHeight();
+                int x = isMirrored() ? getWidth() - chipInset - chips.getMeasuredWidth() : chipInset;
                 chips.layout(x, y, x + chips.getMeasuredWidth(), y + chips.getMeasuredHeight());
             }
         }

@@ -80,6 +80,7 @@ fun Television(shell: Shell) {
                     // server had gone drew 9 nodes, 0 focusable and 0 words, for as long as anyone
                     // looked at it (notes/239). `Reaching` is `Waiting` plus an end to the wait.
                     target == null || target == Target.TARGET_WAIT -> Reaching(shell, seen)
+                    target == Target.TARGET_START && seen.words.isEmpty() -> Reaching(shell, seen)
                     target == Target.TARGET_START -> Door(shell, seen, opening)
                     target == Target.TARGET_SIGN_IN -> SignIn(shell, seen)
                     target == Target.TARGET_PROFILES -> Profiles(shell, seen, inside)

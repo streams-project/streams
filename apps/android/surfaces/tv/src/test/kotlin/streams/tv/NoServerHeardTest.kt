@@ -139,6 +139,26 @@ class NoServerHeardTest {
         val text = withoutComments(File(repoRoot(), TELEVISION).readText())
         val branch = theOne(Regex("""target == null \|\| target == Target\.TARGET_WAIT -> (\w+)\("""), text, "the waiting branch")
         assertEquals("Reaching", branch.groupValues[1])
+        assertTrue(
+            "offline cached START route with empty words must also route through Reaching rather than blank Door pills",
+            text.contains("target == Target.TARGET_START && seen.words.isEmpty() -> Reaching("),
+        )
+    }
+
+    @Test
+    fun `offline retry button falls back to bundled offlineWords when server strings never arrived`() {
+        compose.mainClock.autoAdvance = false
+        val seen = Seen(
+            server = ADDRESS,
+            words = emptyMap(),
+            offlineWords = mapOf("problem.retry" to book.getValue("problem.retry")),
+        )
+        compose.setContent { Lost(Watching(seen), seen) }
+        val heard = heard()
+        assertTrue(
+            "Lost screen should surface bundled problem.retry when words are empty, got: $heard",
+            heard.any { it.label.contains(book.getValue("problem.retry")) },
+        )
     }
 
     /** The centre of a remote's ring, pressed down: this surface acts on key down. */
