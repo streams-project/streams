@@ -78,13 +78,15 @@ pub fn Landing() -> impl IntoView {
             </header>
             <main class="door-card">
                 {move || if joining.get() {
-                    view! { <Join/> }.into_any()
+                    view! {
+                        <Join on_sign_in=Callback::new(move |()| host::go(address::SIGN_IN))/>
+                    }.into_any()
                 } else {
                     view! {
-                        <h1>{label_text(shared, "door.watch")}</h1>
+                        <h1>{move || label_text(shared, "door.watch")}</h1>
                         <div class="row-of-buttons">
                             <button class="join" on:click=move |_| joining.set(true)>
-                                {label_text(shared, "door.join")}
+                                {move || label_text(shared, "door.join")}
                             </button>
                         </div>
                         <button class="plain door-help" on:click=move |_| host::go(address::HELP)>
@@ -119,45 +121,58 @@ pub fn SignIn() -> impl IntoView {
     let sent = RwSignal::new(false);
     let recovering = RwSignal::new(false);
     let recovery_sent = RwSignal::new(false);
-    let recovery_error = RwSignal::new(false);
+    let trouble = RwSignal::new(None::<String>);
     let joining = RwSignal::new(false);
     let submit = move |event: leptos::ev::SubmitEvent| {
         event.prevent_default();
+        trouble.set(None);
         if recovering.get() {
-            recovery_error.set(false);
             if recovery_sent.get() {
+                let target_email = email.get();
+                let next_pw = new_password.get();
                 let body = host::write(&RecoveryFinish {
-                    email: email.get(),
-                    code: code.get(),
-                    new_password: new_password.get(),
+                    email: target_email.clone(),
+                    code: plain_code(&code.get()),
+                    new_password: next_pw.clone(),
                 });
                 host::ask(
                     HttpMethod::Post,
                     "/v1/auth/recovery/finish",
                     body,
-                    move |status, _| {
+                    move |status, bytes| {
                         if (200..300).contains(&status) {
-                            password.set(new_password.get_untracked());
+                            password.set(next_pw.clone());
                             new_password.set(String::new());
                             code.set(String::new());
                             recovery_sent.set(false);
                             recovering.set(false);
+                            host::act(Action::SignIn {
+                                email: target_email,
+                                password: next_pw,
+                            });
                         } else {
-                            recovery_error.set(true);
+                            trouble.set(Some(refused_label(status, &bytes)));
                         }
                     },
                 );
             } else {
-                let body = host::write(&RecoveryStart { email: email.get() });
+                let target_email = email.get();
+                if target_email.trim().is_empty() {
+                    trouble.set(Some(String::from("error.email")));
+                    return;
+                }
+                let body = host::write(&RecoveryStart {
+                    email: target_email,
+                });
                 host::ask(
                     HttpMethod::Post,
                     "/v1/auth/recovery/start",
                     body,
-                    move |status, _| {
+                    move |status, bytes| {
                         if (200..300).contains(&status) {
                             recovery_sent.set(true);
                         } else {
-                            recovery_error.set(true);
+                            trouble.set(Some(refused_label(status, &bytes)));
                         }
                     },
                 );
@@ -165,7 +180,7 @@ pub fn SignIn() -> impl IntoView {
         } else if sent.get() {
             host::act(Action::SignInCode {
                 email: email.get(),
-                code: code.get(),
+                code: plain_code(&code.get()),
             });
         } else {
             host::act(Action::SignIn {
@@ -175,16 +190,26 @@ pub fn SignIn() -> impl IntoView {
         }
     };
     let send_code = move |_| {
+        let target_email = email.get_untracked();
+        if target_email.trim().is_empty() {
+            trouble.set(Some(String::from("error.email")));
+            return;
+        }
+        trouble.set(None);
         recovering.set(false);
         sent.set(true);
-        host::act(Action::SendCode { email: email.get() });
+        host::act(Action::SendCode {
+            email: target_email,
+        });
     };
     view! {
         <div class="door">
             <header class="door-top"><Logo/></header>
             <main class="door-card">
                 {move || if joining.get() {
-                    view! { <Join/> }.into_any()
+                    view! {
+                        <Join on_sign_in=Callback::new(move |()| joining.set(false))/>
+                    }.into_any()
                 } else {
                     view! {
                         <h1>{move || label_text(shared, if recovering.get() { "signin.reset_password" } else { "door.sign_in" })}</h1>
@@ -213,8 +238,8 @@ pub fn SignIn() -> impl IntoView {
                                         kind="password" fills="current-password" value=password/>
                                 }.into_any()
                             }}
-                            {move || recovery_error.get().then(|| view! {
-                                <p class="problem" role="alert">{label_text(shared, "problem-failed")}</p>
+                            {move || trouble.get().map(|label| view! {
+                                <p class="trouble" role="alert">{move || label_text(shared, &label)}</p>
                             })}
                             <button class="solid" type="submit">
                                 {move || label_text(shared, if recovering.get() { "signin.reset_password" } else { "door.sign_in" })}
@@ -224,14 +249,23 @@ pub fn SignIn() -> impl IntoView {
                             {move || (!recovering.get()).then(|| maybe_text(shared, CODE_SEND).map(|words| view! {
                                 <button class="plain" type="button" on:click=send_code>{words}</button>
                             }))}
+                            {move || (!recovering.get() && sent.get()).then(|| view! {
+                                <button class="plain" type="button" on:click=move |_| {
+                                    sent.set(false);
+                                    code.set(String::new());
+                                    trouble.set(None);
+                                }>
+                                    {move || label_text(shared, "signin.password")}
+                                </button>
+                            })}
                             {move || if recovering.get() {
                                 view! {
                                     <button class="plain" type="button" on:click=move |_| {
                                         recovering.set(false);
                                         recovery_sent.set(false);
-                                        recovery_error.set(false);
+                                        trouble.set(None);
                                     }>
-                                        {label_text(shared, "door.sign_in")}
+                                        {move || label_text(shared, "door.sign_in")}
                                     </button>
                                 }.into_any()
                             } else {
@@ -240,14 +274,14 @@ pub fn SignIn() -> impl IntoView {
                                         sent.set(false);
                                         recovering.set(true);
                                         recovery_sent.set(false);
-                                        recovery_error.set(false);
+                                        trouble.set(None);
                                     }>
-                                        {label_text(shared, "signin.forgot")}
+                                        {move || label_text(shared, "signin.forgot")}
                                     </button>
                                 }.into_any()
                             }}
                             <button class="plain" type="button" on:click=move |_| joining.set(true)>
-                                {label_text(shared, "door.join")}
+                                {move || label_text(shared, "door.join")}
                             </button>
                             <button class="plain" type="button" on:click=move |_| host::go(address::HELP)>
                                 {move || label_text(shared, "door.help")}
@@ -278,7 +312,7 @@ fn name_parts(typed: &str) -> (String, String) {
 }
 
 #[component]
-fn Join() -> impl IntoView {
+fn Join(#[prop(optional)] on_sign_in: Option<Callback<()>>) -> impl IntoView {
     let shared = expect_context::<Shared>();
     let name = RwSignal::new(String::new());
     let email = RwSignal::new(String::new());
@@ -323,10 +357,22 @@ fn Join() -> impl IntoView {
             <Field id="join-password" label="signin.password" kind="password"
                 fills="new-password" least=8 value=password/>
             {move || trouble.get().map(|label| view! {
-                <p class="trouble" role="alert">{label_text(shared, label)}</p>
+                <p class="trouble" role="alert">{move || label_text(shared, label)}</p>
             })}
             <button class="join" type="submit">{move || label_text(shared, "door.join")}</button>
         </form>
+        <div class="door-links">
+            <button
+                class="plain"
+                type="button"
+                on:click=move |_| match on_sign_in {
+                    Some(cb) => cb.run(()),
+                    None => host::go(address::SIGN_IN),
+                }
+            >
+                {move || label_text(shared, "door.sign_in")}
+            </button>
+        </div>
     }
 }
 
@@ -474,6 +520,23 @@ pub fn Profiles() -> impl IntoView {
     let edit_name = RwSignal::new(String::new());
     let confirm_delete = RwSignal::new(false);
     let trouble = RwSignal::new(None::<&'static str>);
+    let active_is_kids = Memo::new(move |_| {
+        let active_id = shared
+            .session
+            .with(|s| s.as_ref().and_then(|session| session.profile.clone()));
+        active_id.is_some_and(|id| {
+            shared
+                .profiles
+                .with(|list| list.iter().any(|p| p.id == id && p.kids))
+        })
+    });
+    Effect::new(move |_| {
+        if active_is_kids.get() && managing.get_untracked() {
+            managing.set(false);
+            adding.set(false);
+            editing.set(None);
+        }
+    });
 
     let refresh_profiles = move || {
         host::ask(
@@ -709,21 +772,23 @@ pub fn Profiles() -> impl IntoView {
                     })}
                 </form>
             }))}
-            <button
-                class="glass"
-                type="button"
-                on:click=move |_| {
-                    let next = !managing.get_untracked();
-                    managing.set(next);
-                    adding.set(false);
-                    editing.set(None);
-                    confirm_delete.set(false);
-                    trouble.set(None);
-                    pin_for.set(None);
-                }
-            >
-                {move || label_text(shared, if managing.get() { "common.done" } else { "profiles.manage" })}
-            </button>
+            {move || (!active_is_kids.get()).then(|| view! {
+                <button
+                    class="glass"
+                    type="button"
+                    on:click=move |_| {
+                        let next = !managing.get_untracked();
+                        managing.set(next);
+                        adding.set(false);
+                        editing.set(None);
+                        confirm_delete.set(false);
+                        trouble.set(None);
+                        pin_for.set(None);
+                    }
+                >
+                    {move || label_text(shared, if managing.get() { "common.done" } else { "profiles.manage" })}
+                </button>
+            })}
         </div>
     }
 }

@@ -1,17 +1,17 @@
 //! The player page. The core runs the session; this draws its state and passes on the controls.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use contract::account::ProfileSettings;
 use contract::command::{Command, SettingKey};
 use contract::core_msg::{Action, HttpMethod, PlayState, PlayView, SessionState};
-use contract::play::{Cue, SubtitleBody, TimeWindow, WindowKind};
+use contract::play::{Cue, SubtitleBody, SubtitleLanguage, TimeWindow, WindowKind};
 use leptos::html::Div;
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::Closure;
 
-use super::words::{fill, in_digits};
+use super::words::{fill, in_digits, readable_language};
 use super::{focus, label_text, maybe_text, watch_address};
 use crate::host;
 use crate::ports::{address, player};
@@ -186,6 +186,60 @@ fn active_cue_text(cues: &[Cue], time_ms: u64) -> Option<String> {
         }
     }
     (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
+/// Human-readable display name for an embedded audio or subtitle track.
+fn track_display_name(label: Option<&str>, lang: Option<&str>, fallback_id: &str) -> String {
+    let resolved = readable_language(lang.unwrap_or(""), label.unwrap_or(""));
+    if resolved.is_empty() {
+        fallback_id.to_owned()
+    } else {
+        resolved
+    }
+}
+
+/// Compute `(option_value_file_id, option_label, is_selected)` for a sidecar subtitle language.
+///
+/// When `active_file` is one of `lang.files` (including after `Action::NextSubtitleFile` cycles
+/// past `files[0]`), the menu entry binds its `value` to that active file id so the menu stays
+/// synchronized and displays `(k/n)` in the interface's digits when multiple files exist.
+fn sidecar_option_state(
+    lang: &SubtitleLanguage,
+    active_file: Option<&str>,
+    digits: &str,
+) -> Option<(String, String, bool)> {
+    let first = lang.files.first()?;
+    let base = readable_language(&lang.lang, &lang.label);
+    let base = if base.is_empty() {
+        first.id.clone()
+    } else {
+        base
+    };
+    if let Some(active) = active_file
+        && let Some(idx) = lang.files.iter().position(|f| f.id == active)
+    {
+        let label = if lang.files.len() > 1 {
+            format!(
+                "{base} ({}/{})",
+                in_digits(&(idx + 1).to_string(), digits),
+                in_digits(&lang.files.len().to_string(), digits)
+            )
+        } else {
+            base
+        };
+        return Some((lang.files[idx].id.clone(), label, true));
+    }
+    Some((first.id.clone(), base, false))
+}
+
+/// True when an unusable sidecar subtitle response (`422 error.subtitle_unusable`) should
+/// automatically advance to the next candidate file for the same language.
+const fn should_advance_unusable_subtitle(
+    status: u32,
+    failed_in_lang: usize,
+    total_in_lang: usize,
+) -> bool {
+    status == 422 && total_in_lang > 1 && failed_in_lang < total_in_lang
 }
 
 /// The active skip offer for the current playback state and clock, with its localized words.
@@ -494,6 +548,8 @@ pub fn Watch() -> impl IntoView {
     let loaded_profile = RwSignal::new(None::<String>);
     let sidecar_cues = RwSignal::new(Vec::<Cue>::new());
     let loaded_sub_file = RwSignal::new(None::<String>);
+    let failed_sub_files = RwSignal::new(BTreeSet::<String>::new());
+    let tracked_attempt = RwSignal::new(None::<String>);
 
     let clear_idle = move || {
         if let Some(handle) = idle_timer.try_update(Option::take).flatten() {
@@ -564,6 +620,16 @@ pub fn Watch() -> impl IntoView {
             .with(|play| play.as_ref().and_then(|p| p.rate_percent).unwrap_or(100));
         rate.set(u16::try_from(current_rate).unwrap_or(100));
     });
+    // Reset per-attempt unusable subtitle tracking when playback starts a new session.
+    Effect::new(move |_| {
+        let attempt = shared
+            .play
+            .with(|play| play.as_ref().and_then(|p| p.attempt.clone()));
+        if tracked_attempt.get_untracked() != attempt {
+            tracked_attempt.set(attempt);
+            failed_sub_files.set(BTreeSet::new());
+        }
+    });
     // Fetch sidecar subtitle cues from `/v1/subtitles/{file}` whenever Core selects a file.
     let active_sub_file = Memo::new(move |_| {
         shared
@@ -593,6 +659,31 @@ pub fn Watch() -> impl IntoView {
                 sidecar_cues.set(body.cues);
             } else {
                 sidecar_cues.set(Vec::new());
+                if status == 422 {
+                    let mut failed_set = failed_sub_files.get_untracked();
+                    failed_set.insert(expected.clone());
+                    let (failed_in_lang, total_in_lang) = shared.play.with_untracked(|play| {
+                        play.as_ref()
+                            .and_then(|p| p.subtitles.as_ref())
+                            .and_then(|list| {
+                                list.languages
+                                    .iter()
+                                    .find(|lang| lang.files.iter().any(|f| f.id == expected))
+                            })
+                            .map_or((0, 0), |lang| {
+                                let failed_count = lang
+                                    .files
+                                    .iter()
+                                    .filter(|f| failed_set.contains(&f.id))
+                                    .count();
+                                (failed_count, lang.files.len())
+                            })
+                    });
+                    failed_sub_files.set(failed_set);
+                    if should_advance_unusable_subtitle(status, failed_in_lang, total_in_lang) {
+                        host::act(Action::NextSubtitleFile);
+                    }
+                }
             }
         });
     });
@@ -906,7 +997,9 @@ pub fn Watch() -> impl IntoView {
                         disabled=is_live
                         on:click=move |_| seek_by(-(SEEK_MS as i64))
                     >
-                        "−10s"
+                        <span aria-hidden="true">
+                            {move || format!("↺ {}", in_digits("10", &shared.digits.get()))}
+                        </span>
                     </button>
                     <button
                         class="plain"
@@ -921,11 +1014,11 @@ pub fn Watch() -> impl IntoView {
                         disabled=is_live
                         on:click=move |_| seek_by(SEEK_MS as i64)
                     >
-                        "+10s"
+                        <span aria-hidden="true">
+                            {move || format!("{} ↻", in_digits("10", &shared.digits.get()))}
+                        </span>
                     </button>
                     <span class="watch-clock">{position_says}</span>
-                    {move || (is_live() && !failed() && state.get() == Some(PlayState::Playing))
-                        .then(|| view! { <span class="watch-live">"LIVE"</span> })}
                     {move || (!is_live() && shared.clock.get().time_ms > 5_000).then(|| view! {
                         <button
                             class="plain"
@@ -941,21 +1034,34 @@ pub fn Watch() -> impl IntoView {
                     <span class="grow"></span>
                     <div class="watch-volume">
                         <button
-                            class="plain"
-                            aria-label=move || if silent.get() { label_text(shared, "player.unmute") } else { String::from("Mute") }
+                            class="plain watch-mute"
+                            aria-label=move || label_text(shared, if silent.get() { "player.unmute" } else { "player.audio" })
+                            aria-pressed=move || if silent.get() { "true" } else { "false" }
                             on:click=move |_| {
                                 toggle_mute();
                                 wake();
                             }
                         >
-                            {move || if silent.get() { label_text(shared, "player.unmute") } else { String::from("Mute") }}
+                            {move || if silent.get() {
+                                view! {
+                                    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
+                                        <path fill="currentColor" d="M11 5 6 9H3v6h3l5 4V5Zm5.59 7L14 9.41 15.41 8 18 10.59 20.59 8 22 9.41 19.41 12 22 14.59 20.59 16 18 13.41 15.41 16 14 14.59 16.59 12Z"/>
+                                    </svg>
+                                }.into_any()
+                            } else {
+                                view! {
+                                    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
+                                        <path fill="currentColor" d="M11 5 6 9H3v6h3l5 4V5Zm4.5 7a4.5 4.5 0 0 0-2.5-4.03v8.05A4.48 4.48 0 0 0 15.5 12ZM13 3.23v2.06a7 7 0 0 1 0 13.42v2.06a9 9 0 0 0 0-17.54Z"/>
+                                    </svg>
+                                }.into_any()
+                            }}
                         </button>
                         <input
                             type="range"
                             min="0"
                             max="100"
                             step="5"
-                            aria-label="Volume"
+                            aria-label=move || label_text(shared, "player.audio")
                             prop:value=move || if silent.get() { "0".to_owned() } else { volume.get().to_string() }
                             on:input=move |event| {
                                 if let Ok(next) = event_target_value(&event).parse::<u8>() {
@@ -980,21 +1086,45 @@ pub fn Watch() -> impl IntoView {
                         }
                     >
                         {RATE_STEPS.into_iter().map(|(percent, label)| view! {
-                            <option value=percent.to_string()>{label}</option>
+                            <option
+                                value=percent.to_string()
+                                selected=move || rate.get() == percent
+                            >
+                                {move || in_digits(label, &shared.digits.get())}
+                            </option>
                         }).collect_view()}
                     </select>
-                    {move || (shared.audio.with(Vec::len) > 1).then(|| view! {
-                        <select aria-label=move || label_text(shared, "player.audio") on:change=move |event| {
-                            host::act(Action::SelectAudio { track: event_target_value(&event) });
-                        }>
-                            {shared.audio.get().into_iter().map(|track| {
-                                let name = track.label.or(track.lang).unwrap_or_else(|| track.id.clone());
-                                view! { <option value=track.id>{name}</option> }
-                            }).collect_view()}
-                        </select>
+                    {move || (shared.audio.with(Vec::len) > 1).then(|| {
+                        let tracks = shared.audio.get();
+                        let selected_audio = tracks
+                            .iter()
+                            .find(|t| t.selected)
+                            .map(|t| t.id.clone())
+                            .unwrap_or_default();
+                        view! {
+                            <select
+                                aria-label=move || label_text(shared, "player.audio")
+                                prop:value=selected_audio
+                                on:change=move |event| {
+                                    host::act(Action::SelectAudio { track: event_target_value(&event) });
+                                    wake();
+                                }
+                            >
+                                {tracks.into_iter().map(|track| {
+                                    let name = track_display_name(
+                                        track.label.as_deref(),
+                                        track.lang.as_deref(),
+                                        &track.id,
+                                    );
+                                    let is_sel = track.selected;
+                                    view! { <option value=track.id selected=is_sel>{name}</option> }
+                                }).collect_view()}
+                            </select>
+                        }
                     })}
                     {move || {
                         let embedded = shared.text.get();
+                        let digits = shared.digits.get();
                         let sidecar_langs = shared.play.with(|play| {
                             play.as_ref()
                                 .and_then(|p| p.subtitles.as_ref())
@@ -1003,6 +1133,7 @@ pub fn Watch() -> impl IntoView {
                         });
                         let active_sidecar = active_sub_file.get();
                         let selected_value = active_sidecar
+                            .clone()
                             .or_else(|| {
                                 embedded
                                     .iter()
@@ -1010,6 +1141,7 @@ pub fn Watch() -> impl IntoView {
                                     .map(|track| track.id.clone())
                             })
                             .unwrap_or_default();
+                        let is_off = selected_value.is_empty();
                         let has_any = !embedded.is_empty()
                             || sidecar_langs.iter().any(|lang| !lang.files.is_empty());
                         has_any.then(|| {
@@ -1020,20 +1152,30 @@ pub fn Watch() -> impl IntoView {
                                     on:change=move |event| {
                                         let track = event_target_value(&event);
                                         let track = (!track.is_empty()).then_some(track);
+                                        failed_sub_files.set(BTreeSet::new());
                                         host::act(Action::SelectText { track });
                                         wake();
                                     }
                                 >
-                                    <option value="">{move || label_text(shared, "player.subtitles_off")}</option>
+                                    <option value="" selected=is_off>
+                                        {move || label_text(shared, "player.subtitles_off")}
+                                    </option>
                                     {embedded.into_iter().map(|track| {
-                                        let name = track.label.or(track.lang).unwrap_or_else(|| track.id.clone());
-                                        view! { <option value=track.id>{name}</option> }
+                                        let name = track_display_name(
+                                            track.label.as_deref(),
+                                            track.lang.as_deref(),
+                                            &track.id,
+                                        );
+                                        let is_sel = active_sidecar.is_none() && track.selected;
+                                        view! { <option value=track.id selected=is_sel>{name}</option> }
                                     }).collect_view()}
                                     {sidecar_langs.into_iter().filter_map(|lang| {
-                                        let first = lang.files.first()?;
-                                        let id = first.id.clone();
-                                        let label = if lang.label.is_empty() { lang.lang } else { lang.label };
-                                        Some(view! { <option value=id>{label}</option> })
+                                        let (id, label, is_sel) = sidecar_option_state(
+                                            &lang,
+                                            active_sidecar.as_deref(),
+                                            &digits,
+                                        )?;
+                                        Some(view! { <option value=id selected=is_sel>{label}</option> })
                                     }).collect_view()}
                                 </select>
                             }
@@ -1454,5 +1596,57 @@ mod tests {
             ),
             "apps/web/style.css must style video::cue with --cue-size, --cue-color, and --cue-bg"
         );
+    }
+
+    #[test]
+    fn sidecar_option_state_tracks_cycled_files_and_expands_language_codes() {
+        use contract::play::{SubtitleFile, SubtitleLanguage};
+
+        use super::{
+            should_advance_unusable_subtitle, sidecar_option_state, track_display_name,
+        };
+
+        let english_subs = SubtitleLanguage {
+            lang: String::from("en"),
+            label: String::from("en"),
+            files: vec![
+                SubtitleFile {
+                    id: String::from("en-1"),
+                    hearing_impaired: false,
+                },
+                SubtitleFile {
+                    id: String::from("en-2"),
+                    hearing_impaired: true,
+                },
+            ],
+        };
+
+        // Inactive language binds to its first candidate file and shows human-readable endonym.
+        assert_eq!(
+            sidecar_option_state(&english_subs, None, "latn"),
+            Some((String::from("en-1"), String::from("English"), false))
+        );
+        // Active first candidate marks selected and numbers the candidate `(1/2)`.
+        assert_eq!(
+            sidecar_option_state(&english_subs, Some("en-1"), "latn"),
+            Some((String::from("en-1"), String::from("English (1/2)"), true))
+        );
+        // Cycling via `NextSubtitleFile` to `en-2` updates `<option value>` to `en-2` and `(2/2)`.
+        assert_eq!(
+            sidecar_option_state(&english_subs, Some("en-2"), "arab"),
+            Some((String::from("en-2"), String::from("English (٢/٢)"), true))
+        );
+
+        assert_eq!(track_display_name(Some("spa"), Some("es"), "t1"), "Español");
+        assert_eq!(
+            track_display_name(Some("English [CC]"), Some("en"), "t2"),
+            "English [CC]"
+        );
+
+        // HTTP 422 auto-advances only while untried candidates remain for that language.
+        assert!(should_advance_unusable_subtitle(422, 1, 2));
+        assert!(!should_advance_unusable_subtitle(422, 2, 2));
+        assert!(!should_advance_unusable_subtitle(422, 1, 1));
+        assert!(!should_advance_unusable_subtitle(500, 1, 3));
     }
 }

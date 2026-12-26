@@ -15,7 +15,7 @@ use leptos::html::Article;
 use leptos::prelude::*;
 
 use super::words::{counted, filled, number};
-use super::{focus, image, label_text, maybe_text, title_address, watch_address};
+use super::{focus, image_with_role, label_text, maybe_text, title_address, watch_address};
 use crate::host;
 use crate::ports::address;
 use crate::state::Shared;
@@ -188,18 +188,27 @@ fn Episodes(title: TitleKey, seasons: Vec<u32>) -> impl IntoView {
 }
 
 fn like_this(tile: Tile) -> impl IntoView {
-    let picture = image(
+    let picture = image_with_role(
         &tile.images,
         &[ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster],
     );
+    let img_failed = RwSignal::new(false);
     let address = title_address(tile.title);
     let name = tile.name;
     let says = name.clone();
     view! {
         <button class="card" aria-label=says on:click=move |_| host::go(&address)>
-            {match picture {
-                Some(url) => view! {
-                    <img class="card-img" src=url alt="" loading="lazy" decoding="async"/>
+            {move || match picture.clone().filter(|_| !img_failed.get()) {
+                Some((url, role)) => view! {
+                    <img
+                        class="card-img"
+                        class:card-img-poster=role == ImageRole::Poster
+                        src=url
+                        alt=""
+                        loading="lazy"
+                        decoding="async"
+                        on:error=move |_| img_failed.set(true)
+                    />
                 }.into_any(),
                 None => view! { <span class="card-name">{name.clone()}</span> }.into_any(),
             }}
@@ -264,10 +273,11 @@ fn DetailsPanel(detail: contract::screen::TitleDetail) -> impl IntoView {
     focus::trap_modal(panel);
     let listed = RwSignal::new(detail.in_list);
     let reminded = RwSignal::new(detail.reminder_set);
-    let picture = image(
+    let picture = image_with_role(
         &detail.images,
         &[ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster],
     );
+    let img_failed = RwSignal::new(false);
     let title = detail.title;
     let rating = detail.rating;
     let seasons: Vec<u32> = detail.seasons.iter().map(|season| season.number).collect();
@@ -317,8 +327,15 @@ fn DetailsPanel(detail: contract::screen::TitleDetail) -> impl IntoView {
                     <span aria-hidden="true">"×"</span>
                 </button>
                 <div class="panel-art">
-                    {picture.map(|url| view! {
-                        <img class="panel-art-img" src=url alt="" decoding="async"/>
+                    {move || picture.clone().filter(|_| !img_failed.get()).map(|(url, role)| view! {
+                        <img
+                            class="panel-art-img"
+                            class:card-img-poster=role == ImageRole::Poster
+                            src=url
+                            alt=""
+                            decoding="async"
+                            on:error=move |_| img_failed.set(true)
+                        />
                     })}
                     <div class="panel-title">
                         <h1>{detail.name.clone()}</h1>

@@ -14,7 +14,8 @@ use super::door::Logo;
 use super::search::SearchBox;
 use super::words::{fill, filled, number};
 use super::{
-    empty, focus, image, label_text, maybe_text, notifications, title, title_address, watch_address,
+    empty, focus, image_with_role, label_text, maybe_text, notifications, title, title_address,
+    watch_address,
 };
 use crate::host;
 use crate::state::Shared;
@@ -263,11 +264,17 @@ fn Bell() -> impl IntoView {
 fn Top() -> impl IntoView {
     let shared = expect_context::<Shared>();
     let scrolled = RwSignal::new(false);
+    let more_open = RwSignal::new(false);
     let _listener = window_event_listener(leptos::ev::scroll, move |_| {
         let y = web_sys::window()
             .and_then(|w| w.scroll_y().ok())
             .unwrap_or(0.0);
         scrolled.set(y > 8.0);
+    });
+    let _keys = window_event_listener(leptos::ev::keydown, move |event| {
+        if event.key() == "Escape" && more_open.get_untracked() {
+            more_open.set(false);
+        }
     });
     let signed_in = move || {
         shared.session.with(|session| {
@@ -315,22 +322,89 @@ fn Top() -> impl IntoView {
                     view! {
                         <Bell/>
                         <button class="link top-extra" on:click=move |_| host::go(address::SETTINGS)>
-                            {label_text(shared, "menu.settings")}
+                            {move || label_text(shared, "menu.settings")}
                         </button>
                         <button class="link top-extra" on:click=move |_| host::go(address::PROFILES)>
-                            {label_text(shared, "menu.switch")}
+                            {move || label_text(shared, "menu.switch")}
                         </button>
-                        <button class="link" on:click=move |_| host::act(Action::SignOut { everywhere: false })>
-                            {label_text(shared, "menu.sign_out")}
+                        <button class="link top-extra" on:click=move |_| host::act(Action::SignOut { everywhere: false })>
+                            {move || label_text(shared, "menu.sign_out")}
                         </button>
                     }.into_any()
                 } else {
                     view! {
+                        <button class="link top-extra" on:click=move |_| host::go(address::SETTINGS)>
+                            {move || label_text(shared, "menu.settings")}
+                        </button>
                         <button class="link" on:click=move |_| host::go(address::SIGN_IN)>
-                            {label_text(shared, "door.sign_in")}
+                            {move || label_text(shared, "door.sign_in")}
                         </button>
                     }.into_any()
                 }}
+                <div class="top-more">
+                    <button
+                        class="link top-more-btn"
+                        type="button"
+                        aria-label=move || label_text(shared, "say.more_options")
+                        aria-haspopup="menu"
+                        aria-expanded=move || if more_open.get() { "true" } else { "false" }
+                        on:click=move |_| more_open.update(|open| *open = !*open)
+                    >
+                        <span aria-hidden="true">"⋯"</span>
+                    </button>
+                    {move || more_open.get().then(|| view! {
+                        <div class="top-menu" role="menu">
+                            {move || signed_in().then(|| view! {
+                                <button
+                                    class="plain"
+                                    type="button"
+                                    role="menuitem"
+                                    on:click=move |_| {
+                                        more_open.set(false);
+                                        host::go(address::PROFILES);
+                                    }
+                                >
+                                    {move || label_text(shared, "menu.switch")}
+                                </button>
+                            })}
+                            <button
+                                class="plain"
+                                type="button"
+                                role="menuitem"
+                                on:click=move |_| {
+                                    more_open.set(false);
+                                    host::go(address::SETTINGS);
+                                }
+                            >
+                                {move || label_text(shared, "menu.settings")}
+                            </button>
+                            <button
+                                class="plain"
+                                type="button"
+                                role="menuitem"
+                                on:click=move |_| {
+                                    more_open.set(false);
+                                    host::go(address::HELP);
+                                }
+                            >
+                                {move || label_text(shared, "menu.help")}
+                            </button>
+                            {move || signed_in().then(|| view! {
+                                <button
+                                    class="plain"
+                                    type="button"
+                                    role="menuitem"
+                                    on:click=move |_| {
+                                        more_open.set(false);
+                                        host::act(Action::SignOut { everywhere: false });
+                                    }
+                                >
+                                    {move || label_text(shared, "menu.sign_out")}
+                                </button>
+                            })}
+                        </div>
+                    })}
+                </div>
             </div>
         </header>
     }
@@ -363,10 +437,11 @@ fn tile_says(shared: Shared, tile: &Tile, rank: Option<u32>) -> String {
 #[component]
 fn Card(tile: Tile, #[prop(default = None)] rank: Option<u32>) -> impl IntoView {
     let shared = expect_context::<Shared>();
-    let picture = image(
+    let picture = image_with_role(
         &tile.images,
         &[ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster],
     );
+    let img_failed = RwSignal::new(false);
     let address = title_address(tile.title);
     let percent = tile.percent;
     let name = tile.name.clone();
@@ -375,9 +450,17 @@ fn Card(tile: Tile, #[prop(default = None)] rank: Option<u32>) -> impl IntoView 
     view! {
         <div class="tile">
             <button class="card" on:click=move |_| host::go(&address) aria-label=says>
-                {match picture {
-                    Some(url) => view! {
-                        <img class="card-img" src=url alt="" loading="lazy" decoding="async"/>
+                {move || match picture.clone().filter(|_| !img_failed.get()) {
+                    Some((url, role)) => view! {
+                        <img
+                            class="card-img"
+                            class:card-img-poster=role == ImageRole::Poster
+                            src=url
+                            alt=""
+                            loading="lazy"
+                            decoding="async"
+                            on:error=move |_| img_failed.set(true)
+                        />
                     }.into_any(),
                     None => view! { <span class="card-name">{name.clone()}</span> }.into_any(),
                 }}
@@ -455,10 +538,11 @@ fn Hero(section: Section) -> impl IntoView {
     let Some(tile) = section.tiles.first().cloned() else {
         return ().into_any();
     };
-    let picture = image(
+    let picture = image_with_role(
         &tile.images,
         &[ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster],
     );
+    let img_failed = RwSignal::new(false);
     let key = tile.title;
     let details = title_address(key);
     let play_hero = move |_| {
@@ -470,8 +554,16 @@ fn Hero(section: Section) -> impl IntoView {
     };
     view! {
         <section class="hero">
-            {picture.map(|url| view! {
-                <img class="hero-img" src=url alt="" fetchpriority="high" decoding="async"/>
+            {move || picture.clone().filter(|_| !img_failed.get()).map(|(url, role)| view! {
+                <img
+                    class="hero-img"
+                    class:hero-img-poster=role == ImageRole::Poster
+                    src=url
+                    alt=""
+                    fetchpriority="high"
+                    decoding="async"
+                    on:error=move |_| img_failed.set(true)
+                />
             })}
             <div class="hero-text">
                 <h1>{tile.name.clone()}</h1>
@@ -923,7 +1015,7 @@ pub fn Browse() -> impl IntoView {
     };
     let asked = RwSignal::new(String::new());
     view! {
-        <a class="skip-link" href="#main-content">"Skip to content"</a>
+        <a class="skip-link" href="#main-content">{move || label_text(shared, "nav.home")}</a>
         <Top/>
         <main id="main-content" class="page" tabindex="-1">
             {move || searching().then(|| view! { <SearchBox asked=asked/> })}

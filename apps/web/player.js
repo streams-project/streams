@@ -22,7 +22,13 @@
   // True from an open or a play until the film moves, so a start the browser dropped is tried
   // again as soon as there is something to show.
   let wanted = false;
-  let lastPosition = -1;
+  let lastBucket = -1;
+  let desiredRate = 1;
+
+  function applyRate() {
+    video.defaultPlaybackRate = desiredRate;
+    video.playbackRate = desiredRate;
+  }
 
   function say(event) {
     report(generation, JSON.stringify(event));
@@ -50,6 +56,7 @@
         id: String(i),
         lang: track.language || undefined,
         label: track.label || undefined,
+        selected: Boolean(track.enabled),
       });
     }
     return out;
@@ -66,6 +73,7 @@
         id: String(i),
         lang: track.language || undefined,
         label: track.label || undefined,
+        selected: track.mode === "showing",
       });
     }
     return out;
@@ -74,12 +82,22 @@
   function tracks() {
     const audio = hls
       ? hls.audioTracks.map(function (track, index) {
-          return { id: String(index), lang: track.lang || undefined, label: track.name || undefined };
+          return {
+            id: String(index),
+            lang: track.lang || undefined,
+            label: track.name || undefined,
+            selected: hls.audioTrack === index,
+          };
         })
       : nativeAudioTracks();
     const text = hls
       ? hls.subtitleTracks.map(function (track, index) {
-          return { id: String(index), lang: track.lang || undefined, label: track.name || undefined };
+          return {
+            id: String(index),
+            lang: track.lang || undefined,
+            label: track.name || undefined,
+            selected: hls.subtitleTrack === index,
+          };
         })
       : nativeTextTracks();
     say({ kind: "tracks", audio: audio, text: text });
@@ -88,9 +106,9 @@
   function emitPosition(force) {
     if (!loaded) return;
     const current = Number.isFinite(video.currentTime) ? Math.max(0, video.currentTime) : 0;
-    const seconds = Math.floor(current);
-    if (!force && seconds === lastPosition) return;
-    lastPosition = seconds;
+    const bucket = Math.floor(current * 4);
+    if (!force && bucket === lastBucket) return;
+    lastBucket = bucket;
     const position = { kind: "position", time_ms: Math.floor(current * 1000) };
     if (Number.isFinite(video.duration) && video.duration > 0) {
       position.duration_ms = Math.floor(video.duration * 1000);
@@ -165,12 +183,16 @@
   function listen(element) {
     element.addEventListener("loadedmetadata", function () {
       if (!loaded) return;
+      applyRate();
       if (pendingSeek !== null) {
         const target = pendingSeek;
         pendingSeek = null;
         applySeek(target);
       }
       if (!hls) tracks();
+      emitPosition(true);
+    });
+    element.addEventListener("seeked", function () {
       emitPosition(true);
     });
     element.addEventListener("durationchange", function () {
@@ -236,6 +258,7 @@
 
   function openDirect(url, from) {
     video.src = url;
+    applyRate();
     if (from > 0) {
       if (video.readyState >= 1) applySeek(from);
       else pendingSeek = from;
@@ -267,6 +290,7 @@
     });
     instance.loadSource(url);
     instance.attachMedia(video);
+    applyRate();
     observeFirstFrame();
     start();
   }
@@ -291,9 +315,10 @@
       generation = stamp;
       firstFrame = false;
       loaded = true;
-      lastPosition = -1;
+      lastBucket = -1;
       networkRecoveries = 0;
       mediaRecoveries = 0;
+      applyRate();
       const from = Number.isFinite(startMs) && startMs > 0 ? startMs / 1000 : 0;
       const streamed = url.split("?")[0].endsWith(".m3u8") || url.indexOf("m3u8") >= 0;
       if (streamed) {
@@ -327,7 +352,10 @@
     seek: function (ms) { applySeek(ms / 1000); },
     rate: function (percent) {
       const value = Number(percent) / 100;
-      if (Number.isFinite(value)) video.playbackRate = Math.max(0.25, Math.min(4, value));
+      if (Number.isFinite(value)) {
+        desiredRate = Math.max(0.25, Math.min(4, value));
+        applyRate();
+      }
     },
     volume: function (percent) {
       const value = Number(percent) / 100;
@@ -336,27 +364,31 @@
     audio: function (track) {
       if (hls) {
         hls.audioTrack = Number(track);
+        tracks();
         return;
       }
       const list = video.audioTracks;
       if (!list || !list.length) return;
-      const wanted = String(track);
+      const wantedTrack = String(track);
       for (let i = 0; i < list.length; i += 1) {
-        list[i].enabled = String(i) === wanted || String(list[i].id) === wanted;
+        list[i].enabled = String(i) === wantedTrack || String(list[i].id) === wantedTrack;
       }
+      tracks();
     },
     text: function (track) {
       if (hls) {
         hls.subtitleTrack = track === null ? -1 : Number(track);
+        tracks();
         return;
       }
       const list = video.textTracks;
       if (!list || !list.length) return;
-      const wanted = track === null ? null : String(track);
+      const wantedTrack = track === null ? null : String(track);
       for (let i = 0; i < list.length; i += 1) {
         if (!isSubtitleTrack(list[i])) continue;
-        list[i].mode = wanted !== null && String(i) === wanted ? "showing" : "disabled";
+        list[i].mode = wantedTrack !== null && String(i) === wantedTrack ? "showing" : "disabled";
       }
+      tracks();
     },
     cueStyle: function (size, color, background) {
       const sizeWord = String(size || "").toLowerCase();
