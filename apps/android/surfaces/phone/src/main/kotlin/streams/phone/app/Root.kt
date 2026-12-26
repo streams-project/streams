@@ -31,9 +31,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import contract.ActionStop
 import contract.Address
-import contract.Target
+import contract.v1.ScreenName
+import contract.v1.Target
+import streams.ports.ActionStop
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -98,35 +99,35 @@ fun Root(shell: Shell, tv: Boolean) {
                     .then(if (run.over) Modifier else Modifier.clearAndSetSemantics {}),
             ) {
             when {
-                target == null || target == Target.WAIT -> if (run.over) Waiting(seen.words)
-                target == Target.START -> Door(shell, seen)
-                target == Target.SIGN_IN -> if (tv) Code(shell, seen) else SignIn(shell, seen)
-                target == Target.PROFILES -> Gate(shell, seen)
-                target == Target.TITLE -> Title(shell, seen, tv = false)
-                target == Target.WATCH -> Watch(shell, seen, tv)
-                target == Target.NOT_FOUND -> ProblemScreen(
+                target == null || target == Target.TARGET_WAIT -> if (run.over) Waiting(seen.words)
+                target == Target.TARGET_START -> Door(shell, seen)
+                target == Target.TARGET_SIGN_IN -> if (tv) Code(shell, seen) else SignIn(shell, seen)
+                target == Target.TARGET_PROFILES -> Gate(shell, seen)
+                target == Target.TARGET_TITLE -> Title(shell, seen, tv = false)
+                target == Target.TARGET_WATCH -> Watch(shell, seen, tv)
+                target == Target.TARGET_NOT_FOUND -> ProblemScreen(
                     heading = seen.words["problem.not_found"].orEmpty(),
                     body = seen.words["problem.not_found.help"].orEmpty(),
                     action = seen.words["nav.home"].orEmpty(),
                     onAction = { shell.go(Address.HOME) },
                 )
-                target == Target.UPGRADE -> ProblemScreen(
+                target == Target.TARGET_UPGRADE -> ProblemScreen(
                     heading = seen.words["problem.upgrade"].orEmpty(),
                     body = seen.words["problem.upgrade.help"].orEmpty(),
                     action = null,
                     onAction = null,
                 )
-                target == Target.SCREEN && seen.route?.screen?.value == "notifications" ->
+                target == Target.TARGET_SCREEN && seen.route?.screen == ScreenName.SCREEN_NAME_NOTIFICATIONS ->
                     NotificationsScreen(shell, seen)
-                target == Target.SCREEN && seen.route?.screen?.value == "search" ->
+                target == Target.TARGET_SCREEN && seen.route?.screen == ScreenName.SCREEN_NAME_SEARCH ->
                     SearchScreen(shell, seen, search)
-                target == Target.SCREEN && seen.route?.screen?.value == "mine" ->
+                target == Target.TARGET_SCREEN && seen.route?.screen == ScreenName.SCREEN_NAME_MINE ->
                     MineScreen(shell, seen, openDownloads)
-                target == Target.SCREEN && seen.route?.screen?.value == "settings" ->
+                target == Target.TARGET_SCREEN && seen.route?.screen == ScreenName.SCREEN_NAME_SETTINGS ->
                     SettingsScreen(shell, seen)
-                target == Target.SCREEN && seen.route?.screen?.value == "help" ->
+                target == Target.TARGET_SCREEN && seen.route?.screen == ScreenName.SCREEN_NAME_HELP ->
                     HelpScreen(shell, seen)
-                target == Target.HOME || target == Target.KIDS_HOME || target == Target.SCREEN ->
+                target == Target.TARGET_HOME || target == Target.TARGET_KIDS_HOME || target == Target.TARGET_SCREEN ->
                     Home(shell, seen, openDownloads)
                 else -> ProblemScreen(
                     heading = seen.words["problem.not_found"].orEmpty(),
@@ -135,8 +136,8 @@ fun Root(shell: Shell, tv: Boolean) {
                     onAction = { shell.go(Address.HOME) },
                 )
             }
-            if (target == Target.TITLE) BackHandler { shell.back() }
-            if (target == Target.WATCH) {
+            if (target == Target.TARGET_TITLE) BackHandler { shell.back() }
+            if (target == Target.TARGET_WATCH) {
                 BackHandler {
                     shell.act(ActionStop)
                     shell.back()
@@ -147,7 +148,7 @@ fun Root(shell: Shell, tv: Boolean) {
             // Cold-start offline entry point: reachable while waiting for an unreachable server or at
             // the door without overlapping Watch, Title, or Home's floating BottomBar.
             val showOfflinePill = canBrowseDownloads && run.over &&
-                (target == null || target == Target.WAIT || target == Target.START)
+                (target == null || target == Target.TARGET_WAIT || target == Target.TARGET_START)
             if (showOfflinePill) {
                 val shape = RoundedCornerShape(Corner.BUTTON.dp)
                 val label = seen.words["downloads.title"]?.takeIf { it.isNotBlank() }

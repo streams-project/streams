@@ -1,7 +1,7 @@
 package streams.phone
 
-import contract.Action
-import contract.Profile
+import contract.v1.Action
+import contract.v1.Profile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import streams.ports.Pictures
@@ -24,9 +24,9 @@ internal class Asked : Shell {
     /** Every path asked for, in order. */
     val asks = mutableListOf<String>()
 
-    private val waiting = mutableListOf<(Int, String) -> Unit>()
+    private val waiting = mutableListOf<(Int, ByteArray) -> Unit>()
 
-    override fun ask(path: String, reply: (status: Int, text: String) -> Unit) {
+    override fun ask(path: String, reply: (status: Int, body: ByteArray) -> Unit) {
         asks += path
         waiting += reply
     }
@@ -35,9 +35,9 @@ internal class Asked : Shell {
     val unanswered: Int get() = waiting.size
 
     /** Answers the oldest ask that is still waiting, as the network would from its own thread. */
-    fun answer(status: Int, text: String) {
+    fun answer(status: Int, body: ByteArray) {
         check(waiting.isNotEmpty()) { "nothing was asked" }
-        waiting.removeAt(0)(status, text)
+        waiting.removeAt(0)(status, body)
     }
 
     override val seen: StateFlow<Seen> = MutableStateFlow(Seen())
@@ -49,7 +49,7 @@ internal class Asked : Shell {
     override fun swap(address: String) = error("not asked for by paging")
     override fun back() = error("not asked for by paging")
     override fun act(action: Action) = error("not asked for by paging")
-    override fun send(method: String, path: String, body: String, reply: (Int, String) -> Unit) =
+    override fun send(method: String, path: String, body: ByteArray, reply: (Int, ByteArray) -> Unit) =
         error("paging reads, it never sends")
     override fun keep(profile: Profile) = error("not asked for by paging")
     override fun keepAll(profiles: List<Profile>) = error("not asked for by paging")

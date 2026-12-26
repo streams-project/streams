@@ -8,14 +8,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import contract.Address
-import contract.DeviceSignInState
-import contract.DeviceSignInView
-import contract.RouteTarget
-import contract.Target
-import java.io.File
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import contract.v1.DeviceSignInState
+import contract.v1.DeviceSignInView
+import contract.v1.RouteTarget
+import contract.v1.Target
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -40,7 +36,7 @@ class DoorSignInTest {
             brand = BRAND,
             server = SERVER,
             words = words,
-            route = RouteTarget(target = Target.START),
+            route = RouteTarget.newBuilder().setTarget(Target.TARGET_START).build(),
             accountsRequired = false,
         )
         val shell = Showing(seen)
@@ -63,7 +59,7 @@ class DoorSignInTest {
             brand = BRAND,
             server = SERVER,
             words = words,
-            route = RouteTarget(target = Target.START),
+            route = RouteTarget.newBuilder().setTarget(Target.TARGET_START).build(),
             accountsRequired = true,
         )
         val shell = Showing(seen)
@@ -87,7 +83,7 @@ class DoorSignInTest {
             brand = BRAND,
             server = SERVER,
             words = words,
-            route = RouteTarget(target = Target.START),
+            route = RouteTarget.newBuilder().setTarget(Target.TARGET_START).build(),
         )
         val shell = Showing(seen)
         compose.setContent { Brand { Door(shell, seen) } }
@@ -107,7 +103,7 @@ class DoorSignInTest {
             brand = BRAND,
             server = SERVER,
             words = words,
-            route = RouteTarget(target = Target.SIGN_IN),
+            route = RouteTarget.newBuilder().setTarget(Target.TARGET_SIGN_IN).build(),
         )
         val shell = Showing(seen)
         compose.setContent { Brand { SignIn(shell, seen) } }
@@ -141,15 +137,14 @@ class DoorSignInTest {
 
     @Test
     fun `code screen localizes waiting, off, and active code states across languages`() {
-        val arabicWords = Json.parseToJsonElement(File(repoRoot(), "strings/ar.json").readText())
-            .jsonObject
-            .mapValues { (_, value) -> value.jsonPrimitive.content.replace("{brand}", BRAND) }
+        val arabicWords = readWords("ar")
+            .mapValues { (_, value) -> value.replace("{brand}", BRAND) }
 
         val waitingSeen = Seen(
             brand = BRAND,
             server = SERVER,
             words = arabicWords,
-            route = RouteTarget(target = Target.SIGN_IN),
+            route = RouteTarget.newBuilder().setTarget(Target.TARGET_SIGN_IN).build(),
             device = null,
         )
         val shell = Showing(waitingSeen)
@@ -161,19 +156,19 @@ class DoorSignInTest {
         compose.onNodeWithText(arabicWords.getValue("signin.getting")).assertExists()
 
         val offSeen = waitingSeen.copy(
-            device = DeviceSignInView(state = DeviceSignInState.OFF),
+            device = DeviceSignInView.newBuilder().setState(DeviceSignInState.DEVICE_SIGN_IN_STATE_OFF).build(),
         )
         shell.show(offSeen)
         compose.waitForIdle()
         compose.onNodeWithText(arabicWords.getValue("signin.off")).assertExists()
 
         val readySeen = waitingSeen.copy(
-            device = DeviceSignInView(
-                state = DeviceSignInState.WAITING,
-                userCode = "ABCD-1234",
-                verificationUri = "$SERVER/link",
-                expiresIn = 600,
-            ),
+            device = DeviceSignInView.newBuilder()
+                .setState(DeviceSignInState.DEVICE_SIGN_IN_STATE_WAITING)
+                .setUserCode("ABCD-1234")
+                .setVerificationUri("$SERVER/link")
+                .setExpiresIn(600)
+                .build(),
         )
         shell.show(readySeen)
         compose.waitForIdle()

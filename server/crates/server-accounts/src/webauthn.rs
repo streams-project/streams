@@ -589,12 +589,13 @@ impl WebAuthnStore for PgWebAuthnStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::token::new_account_id;
 
     #[tokio::test]
     async fn credential_lifecycle_and_sign_count_monotonicity() {
         let store = MemoryWebAuthnStore::default();
-        let user = AccountId::new();
-        let other_user = AccountId::new();
+        let user = new_account_id();
+        let other_user = new_account_id();
         let now = 1_700_000_000_000_u64;
 
         let created = store
@@ -666,7 +667,7 @@ mod tests {
     #[tokio::test]
     async fn challenge_is_single_use_and_checks_purpose_rpid_and_expiry() {
         let store = MemoryWebAuthnStore::default();
-        let user = AccountId::new();
+        let user = new_account_id();
         let now = 1_700_000_000_000_u64;
 
         store

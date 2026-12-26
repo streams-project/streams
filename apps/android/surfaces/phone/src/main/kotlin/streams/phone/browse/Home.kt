@@ -1,5 +1,6 @@
 package streams.phone
 
+import streams.ports.text
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -57,13 +58,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import contract.ActionCommand
+import streams.ports.ActionCommand
 import contract.Address
-import contract.CommandHide
-import contract.CommandList
-import contract.SectionKind
-import contract.Target
-import contract.Tile
+import streams.ports.CommandHide
+import streams.ports.CommandList
+import contract.v1.SectionKind
+import contract.v1.Target
+import contract.v1.Tile
 import java.text.Collator
 import java.util.Locale
 import streams.ports.Seen
@@ -96,11 +97,11 @@ private val ChipScreens = listOf("series", "films", "games", "new")
 fun Home(shell: Shell, seen: Seen, openDownloads: (() -> Unit)? = null) {
     val words = seen.words
     val activePerson = seen.profiles.firstOrNull { it.id == seen.active }
-    val isKids = seen.route?.target == Target.KIDS_HOME || activePerson?.kids == true
-    val here = seen.route?.screen?.value ?: "home"
+    val isKids = seen.route?.target == Target.TARGET_KIDS_HOME || activePerson?.kids == true
+    val here = seen.route?.takeIf { it.hasScreen() }?.screen?.text ?: "home"
     val onHome = here == "home" || here == "kids"
     val pickedGenre = if (here == "genre") {
-        seen.nav.firstOrNull { it.screen.value == "genre" && it.genre == seen.route?.genre }
+        seen.nav.firstOrNull { it.screen.text == "genre" && it.genre == seen.route?.genre }
     } else null
     // Ends on the brand, as the Apple surface does (`SurfacesPhone/browse/Home.swift:55`). Before
     // 2026-11-12 this ended on `words["app.title"].orEmpty()`, so a page the menu has no label for
@@ -108,7 +109,7 @@ fun Home(shell: Shell, seen: Seen, openDownloads: (() -> Unit)? = null) {
     // in `strings/` and is still listed as a deliberate gap by `WordsTest.kt`; the brand is the
     // answer either way, and it is what a person would call this app out loud.
     val title = pickedGenre?.label
-        ?: seen.nav.firstOrNull { it.screen.value == here }?.label
+        ?: seen.nav.firstOrNull { it.screen.text == here }?.label
         ?: words["app.title"]?.takeIf { it.isNotEmpty() }
         ?: seen.brand
 
@@ -124,18 +125,18 @@ fun Home(shell: Shell, seen: Seen, openDownloads: (() -> Unit)? = null) {
     val stamp = pageStamp(screenKey, seen.screen)
     val sections = rememberPage(shell, seen.screen, stamp, list)
     val depth = rememberDepth(shell, stamp)
-    val lead = sections.firstOrNull { it.kind == SectionKind.HERO }?.tiles?.firstOrNull()
+    val lead = sections.firstOrNull { it.kind == SectionKind.SECTION_KIND_HERO }?.tilesList?.firstOrNull()
     val rows = sections.filter { it.kind in RowKinds }
 
     // Whether what is on screen is this route's page. Until it is, the page draws the placeholder
     // rows the reference draws, and goes on drawing them: the reference puts nothing else in an
     // empty body, however long it stays empty (`netflix-reference/00-gaps.md:128-132`).
     val wanted = when (seen.route?.target) {
-        Target.HOME -> "home"
-        Target.KIDS_HOME -> "kids"
-        else -> seen.route?.screen?.value
+        Target.TARGET_HOME -> "home"
+        Target.TARGET_KIDS_HOME -> "kids"
+        else -> seen.route?.takeIf { it.hasScreen() }?.screen?.text
     }
-    val hasScreen = seen.screen != null && (wanted == null || seen.screen?.name?.value == wanted)
+    val hasScreen = seen.screen != null && (wanted == null || seen.screen?.name?.text == wanted)
 
     var tint by remember { mutableStateOf(FirstTint) }
     val shownTint by animateColorAsState(tint, tween(600), label = "tint")
@@ -175,7 +176,7 @@ fun Home(shell: Shell, seen: Seen, openDownloads: (() -> Unit)? = null) {
         Collator.getInstance(Locale.forLanguageTag(seen.language.ifEmpty { "en" }))
     }
     val genres = remember(seen.nav, collator) {
-        seen.nav.filter { it.screen.value == "genre" }
+        seen.nav.filter { it.screen.text == "genre" }
             .sortedWith { a, b -> collator.compare(a.label, b.label) }
     }
 
@@ -214,13 +215,13 @@ fun Home(shell: Shell, seen: Seen, openDownloads: (() -> Unit)? = null) {
                 }
                 item(key = "billboard-gap") { Box(Modifier.height(16.dp)) }
             }
-            val singleGrid = lead == null && rows.size == 1 && rows[0].kind == SectionKind.GRID
+            val singleGrid = lead == null && rows.size == 1 && rows[0].kind == SectionKind.SECTION_KIND_GRID
             if (singleGrid) {
                 val gridSection = rows[0]
                 val gridTiles = depth.tiles(gridSection)
                 itemsIndexed(
                     gridTiles.chunked(gridCols),
-                    key = { idx, rowTiles -> "grid-$idx-${rowTiles.firstOrNull()?.title?.value.orEmpty()}" },
+                    key = { idx, rowTiles -> "grid-$idx-${rowTiles.firstOrNull()?.title?.text.orEmpty()}" },
                 ) { _, rowTiles ->
                     Row(
                         Modifier
@@ -238,7 +239,7 @@ fun Home(shell: Shell, seen: Seen, openDownloads: (() -> Unit)? = null) {
                                     .clickable { open(tile) }
                                     .says(tile.name),
                             ) {
-                                streams.shared.Art(streams.shared.tall(tile.images), Modifier.fillMaxSize(), TileWide, TileHigh)
+                                streams.shared.Art(streams.shared.tall(tile.imagesList), Modifier.fillMaxSize(), TileWide, TileHigh)
                             }
                         }
                         repeat(gridCols - rowTiles.size) {
@@ -252,7 +253,7 @@ fun Home(shell: Shell, seen: Seen, openDownloads: (() -> Unit)? = null) {
                 itemsIndexed(
                     rows,
                     key = { _, section -> section.id },
-                    contentType = { _, section -> section.kind.value },
+                    contentType = { _, section -> section.kind },
                 ) { _, section ->
                     SectionRow(
                         section = section,
@@ -407,7 +408,7 @@ private fun chips(
 ): List<Chip> {
     if (onHome) {
         val pages = ChipScreens.mapNotNull { screen ->
-            seen.nav.firstOrNull { it.screen.value == screen }?.let { item ->
+            seen.nav.firstOrNull { it.screen.text == screen }?.let { item ->
                 Chip(item.label, chosen = false) { go(screen) }
             }
         }
@@ -424,8 +425,8 @@ internal fun phoneBottomBar(
     activeScreen: String,
     openDownloads: (() -> Unit)?,
 ): List<BarItem> = buildList {
-    add(BarItem(R.drawable.icon_home, seen.nav.firstOrNull { it.screen.value == "home" }?.label.orEmpty(), activeScreen == "home") { shell.go(Address.HOME) })
-    seen.nav.firstOrNull { it.screen.value == "clips" }?.let { add(BarItem(R.drawable.icon_clips, it.label, activeScreen == "clips") { shell.go(Address.CLIPS) }) }
+    add(BarItem(R.drawable.icon_home, seen.nav.firstOrNull { it.screen.text == "home" }?.label.orEmpty(), activeScreen == "home") { shell.go(Address.HOME) })
+    seen.nav.firstOrNull { it.screen.text == "clips" }?.let { add(BarItem(R.drawable.icon_clips, it.label, activeScreen == "clips") { shell.go(Address.CLIPS) }) }
     add(BarItem(R.drawable.icon_search, seen.words["nav.search"].orEmpty(), activeScreen == "search") { shell.go(Address.SEARCH) })
     if (openDownloads != null) {
         val label = seen.words["downloads.title"]?.takeIf { it.isNotBlank() }
@@ -433,7 +434,7 @@ internal fun phoneBottomBar(
         add(BarItem(R.drawable.icon_download, label, false, go = openDownloads))
     }
     val person = seen.profiles.firstOrNull { it.id == seen.active } ?: seen.profiles.firstOrNull()
-    seen.nav.firstOrNull { it.screen.value == "mine" }?.let {
+    seen.nav.firstOrNull { it.screen.text == "mine" }?.let {
         add(BarItem(R.drawable.icon_user, it.label, activeScreen == "mine", face = person, server = seen.server) { shell.go(Address.MINE) })
     }
 }

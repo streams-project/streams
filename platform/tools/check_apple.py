@@ -48,7 +48,7 @@ Where the tools are looked for, each believed only once it has answered:
   available simulator is named as not run; the other half still runs.
 
 Two generated files must be in place before any of this compiles, and neither is in git:
-Sources/Contract/Contract.swift and Sources/CoreBridge/include/core.h. Both are copies of tracked
+Sources/Contract/ContractMetadata.swift and Sources/CoreBridge/include/core.h. Both are copies of tracked
 files that `apps/apple/build-core.sh` makes. A clone that has not run it is not a broken clone and
 must not be a red run, so a missing one is a loud not-run like a missing simulator.
 
@@ -79,8 +79,12 @@ SCHEME = "AppleFamily-Package"
 # from, so the message can say what is missing without saying "run a script and hope".
 GENERATED = (
     (
-        APPLE / "Sources" / "Contract" / "Contract.swift",
-        "platform/contract/generated/types/Contract.swift",
+        APPLE / "Sources" / "Contract" / "ContractMetadata.swift",
+        "platform/contract/generated/types/ContractMetadata.swift",
+    ),
+    (
+        APPLE / "Sources" / "Contract" / "ContractWords.swift",
+        "platform/contract/generated/types/ContractWords.swift",
     ),
     (
         APPLE / "Sources" / "CoreBridge" / "include" / "core.h",
@@ -315,6 +319,9 @@ def command(program: str, target: str, udid: str, bundle: Path) -> list[str]:
         f"-only-testing:{target}",
         "-resultBundlePath",
         str(bundle),
+        # The SwiftProtobuf plugin generates the contract types (decision 82, D3); a command line
+        # build cannot click "Trust" on it.
+        "-skipPackagePluginValidation",
         "-quiet",
     ]
 

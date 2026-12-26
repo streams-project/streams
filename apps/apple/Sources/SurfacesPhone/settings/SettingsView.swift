@@ -146,7 +146,7 @@ struct SettingsView: View {
                 HStack(spacing: 8) {
                     ForEach(subtitleSizes, id: \.self) { size in
                         chip(seen.say(sizeKeys[size]), active: currentSize == size) {
-                            update { var s = $0.subtitleStyle ?? [:]; s["size"] = "\(size)"; $0.subtitleStyle = s }
+                            update { var s = $0.subtitleStyle; s["size"] = "\(size)"; $0.subtitleStyle = s }
                         }
                     }
                 }
@@ -160,7 +160,7 @@ struct SettingsView: View {
                     ForEach(subtitleColors, id: \.self) { hex in
                         let key = hex == "#ffd54f" ? "settings.color_yellow" : "settings.color_white"
                         chip(seen.say(key), active: currentColor == hex) {
-                            update { var s = $0.subtitleStyle ?? [:]; s["color"] = hex; $0.subtitleStyle = s }
+                            update { var s = $0.subtitleStyle; s["color"] = hex; $0.subtitleStyle = s }
                         }
                     }
                 }
@@ -173,7 +173,7 @@ struct SettingsView: View {
                 HStack(spacing: 8) {
                     ForEach(subtitleBackgrounds, id: \.self) { bg in
                         chip(seen.say(bg == "black" ? "settings.bg_black" : "settings.bg_none"), active: currentBg == bg) {
-                            update { var s = $0.subtitleStyle ?? [:]; s["background"] = bg; $0.subtitleStyle = s }
+                            update { var s = $0.subtitleStyle; s["background"] = bg; $0.subtitleStyle = s }
                         }
                     }
                 }
@@ -189,7 +189,7 @@ struct SettingsView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(device.name).brand(15, 600).foregroundStyle(.white)
-                            Text(device.`class`.rawValue).brand(12, 400).foregroundStyle(Muted)
+                            Text(device.`class`.word).brand(12, 400).foregroundStyle(Muted)
                         }
                         Spacer()
                         if !device.current {
@@ -331,25 +331,29 @@ struct SettingsView: View {
         async let dReq = shell.read("/v1/devices")
         async let aReq = shell.read("/v1/account")
         let (settingsText, devicesText, accountText) = await (sReq, dReq, aReq)
-        if let settingsText, let parsed = try? JSONDecoder().decode(ProfileSettings.self, from: Data(settingsText.utf8)) {
+        if let settingsText, let parsed = try? ProfileSettings(serializedBytes: settingsText) {
             settings = parsed
         } else {
             failed = settingsText == nil
         }
-        if let devicesText, let parsed = try? JSONDecoder().decode(DeviceList.self, from: Data(devicesText.utf8)) {
+        if let devicesText, let parsed = try? DeviceList(serializedBytes: devicesText) {
             devices = parsed.devices
         }
-        if let accountText, let parsed = try? JSONDecoder().decode(Account.self, from: Data(accountText.utf8)) {
+        if let accountText, let parsed = try? Account(serializedBytes: accountText) {
             account = parsed
         }
         loading = false
     }
 
     private func update(_ mutate: (inout ProfileSettings) -> Void) {
-        var next = settings ?? ProfileSettings(autoplayNext: true, autoplayPreviews: true)
+        var next = settings ?? ProfileSettings.with {
+            $0.autoplayNext = true
+            $0.autoplayPreviews = true
+        }
         mutate(&next)
         settings = next
-        if let style = next.subtitleStyle {
+        if !next.subtitleStyle.isEmpty {
+            let style = next.subtitleStyle
             shell.player.wordsLook(
                 size: Int(style["size"] ?? "") ?? 1,
                 color: style["color"] ?? "#ffffff",
@@ -358,8 +362,7 @@ struct SettingsView: View {
         }
         saving = true
         Task {
-            if let data = try? JSONEncoder().encode(next),
-               let body = String(data: data, encoding: .utf8) {
+            if let body = try? next.serializedData() {
                 _ = await shell.write("PATCH", "/v1/profiles/me/settings", body)
             }
             saving = false
@@ -371,9 +374,9 @@ struct SettingsView: View {
             let encoded = id.addingPercentEncoding(
                 withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-._~"))
             ) ?? id
-            _ = await shell.write("DELETE", "/v1/devices?id=\(encoded)", "")
+            _ = await shell.write("DELETE", "/v1/devices?id=\(encoded)")
             if let refreshed = await shell.read("/v1/devices"),
-               let parsed = try? JSONDecoder().decode(DeviceList.self, from: Data(refreshed.utf8)) {
+               let parsed = try? DeviceList(serializedBytes: refreshed) {
                 devices = parsed.devices
             }
         }

@@ -1,16 +1,17 @@
-//! The six C functions. They carry bytes between the core and a host and hold no rules.
+//! The six C functions (ABI 2): `contract.v1` protobuf bytes in and out, holding no rules.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::{ptr, slice, str};
+use std::{ptr, slice};
 
 #[cfg(not(feature = "layer"))]
 use core_rules::Core as Machine;
-use core_rules::{Step, step_json};
+use core_rules::Step;
+use core_rules::proto::{read_config, read_in, write_out};
 #[cfg(feature = "layer")]
 use offline::Machine;
 
-/// The number `core_abi` gives. It stays frozen; what changes lives inside the messages.
-pub const ABI: u32 = 1;
+/// The number `core_abi` gives (ABI 2: protobuf-only step boundary).
+pub const ABI: u32 = 2;
 /// The step ran and the out pointers hold its message.
 pub const OK: i32 = 0;
 /// The in message did not read. Nothing changed.
@@ -19,6 +20,15 @@ pub const BAD_MESSAGE: i32 = 1;
 pub const PANICKED: i32 = 2;
 /// A pointer was null where one is needed. Nothing changed.
 pub const BAD_CALL: i32 = 3;
+
+/// Why a step gave no message.
+enum Fail {
+    /// The in message did not read. The core never saw it.
+    Unread,
+    /// The step ran and its answer could not be written. The core has moved on, so the host is
+    /// told what a panic tells it: close this handle and open a new one.
+    Lost,
+}
 
 /// One running core. Opaque to a host.
 pub struct CoreHandle {
@@ -39,11 +49,16 @@ fn step_bytes<S: Step>(stepper: &mut S, broken: &mut bool, input: &[u8]) -> Resu
     if *broken {
         return Err(PANICKED);
     }
-    let text = str::from_utf8(input).map_err(|_| BAD_MESSAGE)?;
-    match catch_unwind(AssertUnwindSafe(|| step_json(stepper, text))) {
-        Ok(Ok(output)) => Ok(output.into_bytes().into_boxed_slice()),
-        Ok(Err(_)) => Err(BAD_MESSAGE),
-        Err(_) => {
+    // Read, step and write apart: an answer that cannot be written comes after the step ran,
+    // so it is not "nothing changed".
+    let step = || {
+        let read = read_in(input).map_err(|_| Fail::Unread)?;
+        write_out(&stepper.step(read)).map_err(|_| Fail::Lost)
+    };
+    match catch_unwind(AssertUnwindSafe(step)) {
+        Ok(Ok(output)) => Ok(output.into_boxed_slice()),
+        Ok(Err(Fail::Unread)) => Err(BAD_MESSAGE),
+        Ok(Err(Fail::Lost)) | Err(_) => {
             *broken = true;
             Err(PANICKED)
         }
@@ -79,7 +94,7 @@ pub unsafe extern "C" fn core_free(ptr: *mut u8, len: usize) {
     }
 }
 
-/// Open a core from a config, or null when it does not read.
+/// Open a core from `contract.v1.CoreConfig` bytes, or null when they do not read.
 ///
 /// # Safety
 /// `cfg_ptr` holds `cfg_len` readable bytes.
@@ -89,10 +104,8 @@ pub unsafe extern "C" fn core_open(cfg_ptr: *const u8, cfg_len: usize) -> *mut C
     let Some(bytes) = (unsafe { bytes_at(cfg_ptr, cfg_len) }) else {
         return ptr::null_mut();
     };
-    let Ok(text) = str::from_utf8(bytes) else {
-        return ptr::null_mut();
-    };
-    match catch_unwind(|| Machine::open_json(text)) {
+    let opened = catch_unwind(|| read_config(bytes).and_then(Machine::open));
+    match opened {
         Ok(Ok(machine)) => Box::into_raw(Box::new(CoreHandle {
             machine,
             broken: false,
@@ -156,9 +169,15 @@ pub unsafe extern "C" fn core_close(handle: *mut CoreHandle) {
 mod tests {
     use super::*;
     use contract::core_msg::{CoreIn, CoreOut};
+    use contract_proto::convert::ProtoWire as _;
 
     const IN: &[u8] =
         br#"{"contract":"2026-11-05","type":"core_in","now_ms":0,"mono_ms":0,"events":[]}"#;
+
+    fn in_bytes() -> Vec<u8> {
+        let input: CoreIn = serde_json::from_slice(IN).unwrap();
+        input.encode_proto().unwrap()
+    }
 
     /// Stands in for a fault in the core.
     struct Bomb;
@@ -171,10 +190,47 @@ mod tests {
 
     #[test]
     fn h112_a_panic_comes_back_as_a_status_and_the_handle_stays_refused() {
+        let bytes = in_bytes();
         let mut broken = false;
-        assert_eq!(step_bytes(&mut Bomb, &mut broken, IN).err(), Some(PANICKED));
+        assert_eq!(
+            step_bytes(&mut Bomb, &mut broken, &bytes).err(),
+            Some(PANICKED)
+        );
         assert!(broken);
-        assert_eq!(step_bytes(&mut Bomb, &mut broken, IN).err(), Some(PANICKED));
+        assert_eq!(
+            step_bytes(&mut Bomb, &mut broken, &bytes).err(),
+            Some(PANICKED)
+        );
+    }
+
+    /// Answers with an effect no wire has a number for.
+    struct Unwritable;
+
+    impl Step for Unwritable {
+        fn step(&mut self, input: CoreIn) -> CoreOut {
+            let mut out: CoreOut =
+                serde_json::from_str(r#"{"contract":"2026-11-05","type":"core_out","effects":[]}"#)
+                    .unwrap();
+            out.contract = input.contract;
+            out.effects.push(contract::core_msg::Effect {
+                id: "e1".to_string(),
+                body: contract::core_msg::EffectBody::Unknown,
+            });
+            out
+        }
+    }
+
+    #[test]
+    fn an_answer_that_cannot_be_written_after_the_step_breaks_the_handle() {
+        let bytes = in_bytes();
+        let mut broken = false;
+        let lost = step_bytes(&mut Unwritable, &mut broken, &bytes).err();
+        assert_eq!(lost, Some(PANICKED));
+        assert!(broken);
+        let mut broken = false;
+        let unread = step_bytes(&mut Unwritable, &mut broken, b"junk").err();
+        assert_eq!(unread, Some(BAD_MESSAGE));
+        assert!(!broken);
     }
 
     #[test]

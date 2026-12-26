@@ -102,3 +102,60 @@ pub fn write(items: &[Item]) -> String {
     }
     out
 }
+
+/// `SectionKind` as the schema prefixes its values: `SECTION_KIND_`.
+fn value_prefix(type_name: &str) -> String {
+    let mut out = String::new();
+    let mut before = ' ';
+    for letter in type_name.chars() {
+        if letter.is_ascii_uppercase() && (before.is_ascii_lowercase() || before.is_ascii_digit()) {
+            out.push('_');
+        }
+        out.push(letter.to_ascii_uppercase());
+        before = letter;
+    }
+    out.push('_');
+    out
+}
+
+/// The word of every word enum by the schema's value name, for a client that decodes protobuf
+/// into the domain types above (decision 86). A value this table lacks is a number the build does
+/// not know, which reads as no word. `test` in `src/tests/decode.test.ts` holds the table to the
+/// descriptor both ways.
+#[must_use]
+pub fn write_words(items: &[Item]) -> String {
+    let mut out = String::from("// Generated from the contract. Do not edit.\n\n");
+    out.push_str("export const WORDS: { readonly [type: string]: { readonly [value: string]: string } } = {\n");
+    for item in items {
+        let Shape::Words(words) = &item.shape else {
+            continue;
+        };
+        let prefix = value_prefix(&item.name);
+        let _ = writeln!(out, "  \"contract.v1.{}\": {{", item.name);
+        for word in words {
+            let name = word.to_uppercase().replace('-', "_");
+            let _ = writeln!(out, "    \"{prefix}{name}\": \"{word}\",");
+        }
+        out.push_str("  },\n");
+    }
+    out.push_str("};\n\n");
+    out.push_str(
+        "/** The fields the JSON contract may leave out, by message. A protobuf scalar with no\n * presence reads as its default when absent; this says which of those the contract leaves out\n * rather than carries as false, 0 or empty. */\n",
+    );
+    out.push_str("export const OPTIONAL: { readonly [message: string]: readonly string[] } = {\n");
+    for item in items {
+        let Shape::Struct(fields) = &item.shape else {
+            continue;
+        };
+        let names: Vec<String> = fields
+            .iter()
+            .filter(|field| !field.required)
+            .map(|field| format!("\"{}\"", field.wire))
+            .collect();
+        if !names.is_empty() {
+            let _ = writeln!(out, "  \"{}\": [{}],", item.name, names.join(", "));
+        }
+    }
+    out.push_str("};\n");
+    out
+}

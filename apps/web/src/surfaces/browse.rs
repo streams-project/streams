@@ -210,7 +210,7 @@ impl Depth {
         host::ask(HttpMethod::Get, &path, None, move |status, text| {
             let more = (200..300)
                 .contains(&status)
-                .then(|| serde_json::from_str::<More>(&text).ok())
+                .then(|| host::read::<More>(&text))
                 .flatten();
             if let Some(more) = &more
                 && !more.tiles.is_empty()
@@ -791,7 +791,7 @@ impl Page {
         host::ask(HttpMethod::Get, &path, None, move |status, text| {
             let more = (200..300)
                 .contains(&status)
-                .then(|| serde_json::from_str::<More>(&text).ok())
+                .then(|| host::read::<More>(&text))
                 .flatten();
             if let Some(more) = &more
                 && !more.sections.is_empty()
@@ -1122,10 +1122,12 @@ mod tests {
             .expect("the set closes")
             .0;
         for kind in ROW_KINDS {
-            // The word is the one the kind goes over the wire as, which is the one the generated
-            // Kotlin names its own case by.
+            // The phone reads the schema's Java lite enum, whose cases include the enum prefix.
             let word = serde_json::to_string(&kind).expect("a kind is one word");
-            let there = format!("SectionKind.{}", word.trim_matches('"').to_uppercase());
+            let there = format!(
+                "SectionKind.SECTION_KIND_{}",
+                word.trim_matches('"').to_uppercase()
+            );
             assert!(named.contains(&there), "the phone does not draw {there}");
         }
         assert_eq!(

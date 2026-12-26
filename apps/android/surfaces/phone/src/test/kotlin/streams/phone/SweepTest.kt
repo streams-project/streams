@@ -3,13 +3,12 @@ package streams.phone
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
-import contract.DeviceSignInState
-import contract.DeviceSignInView
-import contract.RouteTarget
-import contract.ScreenName
-import contract.Suggestions
-import contract.Target
-import contract.contractJson
+import contract.v1.DeviceSignInState
+import contract.v1.DeviceSignInView
+import contract.v1.RouteTarget
+import contract.v1.ScreenName
+import contract.v1.Suggestions
+import contract.v1.Target
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -84,7 +83,7 @@ class SweepTest {
     }
 
     private fun seen(target: Target, server: String = SERVER) =
-        Seen(brand = BRAND, server = server, words = words, route = RouteTarget(target = target))
+        Seen(brand = BRAND, server = server, words = words, route = RouteTarget.newBuilder().setTarget(target).build())
 
     @Test fun waiting() {
         // The wait only draws after `LATER_WAIT_MS`: a wait that is over in a blink shows nothing
@@ -98,7 +97,7 @@ class SweepTest {
 
     @Test fun door() {
         sweep("Door", listOf(BRAND, words.getValue("door.sign_in"))) {
-            Door(Showing(), seen(Target.START))
+            Door(Showing(), seen(Target.TARGET_START))
         }
     }
 
@@ -106,26 +105,26 @@ class SweepTest {
         sweep(
             "SignIn",
             listOf(words.getValue("door.sign_in"), words.getValue("signin.email"), words.getValue("signin.password")),
-        ) { SignIn(Showing(), seen(Target.SIGN_IN)) }
+        ) { SignIn(Showing(), seen(Target.TARGET_SIGN_IN)) }
     }
 
     @Test fun code() {
         // With the code in hand, which is the state this screen exists for. Without one it says
         // `signin.getting`, and a sweep that only ever saw that would never read the code out.
-        val device = DeviceSignInView(
-            state = DeviceSignInState.WAITING,
-            userCode = "KHTP-2291",
-            verificationUri = "$SERVER/link",
-            expiresIn = 600,
-        )
+        val device = DeviceSignInView.newBuilder()
+            .setState(DeviceSignInState.DEVICE_SIGN_IN_STATE_WAITING)
+            .setUserCode("KHTP-2291")
+            .setVerificationUri("$SERVER/link")
+            .setExpiresIn(600)
+            .build()
         sweep("Code", listOf(words.getValue("signin.phone"), words.getValue("signin.step2"), "KHTP-2291", "$SERVER/link")) {
-            Code(Showing(), seen(Target.SIGN_IN).copy(device = device))
+            Code(Showing(), seen(Target.TARGET_SIGN_IN).copy(device = device))
         }
     }
 
     @Test fun gate() {
         sweep("Gate", listOf(people[0].name, people[1].name)) {
-            Gate(Showing(), seen(Target.PROFILES).copy(profiles = people))
+            Gate(Showing(), seen(Target.TARGET_PROFILES).copy(profiles = people))
         }
     }
 
@@ -138,7 +137,7 @@ class SweepTest {
                 filmDetail.name,
                 words.getValue("common.play"),
                 words.getValue("list.add"),
-                filmDetail.moreLikeThis.orEmpty().first().name,
+                filmDetail.moreLikeThisList.orEmpty().first().name,
             ),
         ) { Title(Showing(), titleSeen(), tv = false) }
     }
@@ -183,14 +182,14 @@ class SweepTest {
     }
 
     @Test fun search() {
-        val seen = homeSeen().copy(route = RouteTarget(target = Target.SCREEN, screen = ScreenName.SEARCH))
+        val seen = homeSeen().copy(route = RouteTarget.newBuilder().setTarget(Target.TARGET_SCREEN).setScreen(ScreenName.SCREEN_NAME_SEARCH).build())
         val shell = Showing(seen)
         compose.setContent { Brand { SearchScreen(shell, seen) } }
         compose.runOnIdle {
-            shell.answerWhere(200, contractJson.encodeToString(contract.Screen.serializer(), homeScreen)) {
+            shell.answerWhere(200, homeScreen.toByteArray()) {
                 it == "/v1/screens/home"
             }
-            shell.answerWhere(200, contractJson.encodeToString(Suggestions.serializer(), Suggestions(items = listOf(lead.name)))) {
+            shell.answerWhere(200, Suggestions.newBuilder().addAllItems(listOf(lead.name)).build().toByteArray()) {
                 it == "/v1/search/suggest?q="
             }
         }
@@ -221,7 +220,7 @@ class SweepTest {
                 words.getValue("notifications.title"),
                 lead.name,
                 words.getValue("common.play"),
-                homeScreen.sections[1].title.orEmpty(),
+                homeScreen.sectionsList[1].title.orEmpty(),
             ),
         ) { Home(Showing(seen), seen) }
         // The order, which is the thing that was broken: a reader is walked down the page, so the

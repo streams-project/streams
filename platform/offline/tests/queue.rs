@@ -2,7 +2,7 @@
 
 use contract::command::{Command, CommandOp, OpAnswer, Outcome};
 use contract::{EpisodeRef, TitleKey, TitleKind};
-use offline::queue::{Admitted, BATCH_MAX, DEBOUNCE_MS, Hold, Kept, Queue};
+use offline::queue::{Admitted, BATCH_MAX, DEBOUNCE_MS, Hold, Kept, KeptExt as _, Queue};
 
 const SCOPE: &str = "u1/p1";
 const BOOT: &str = "boot-1";

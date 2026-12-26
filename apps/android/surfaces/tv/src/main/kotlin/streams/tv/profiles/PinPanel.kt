@@ -24,9 +24,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import contract.Profile
-import contract.ProfileEnter
-import contract.contractJson
+import contract.v1.Profile
+import contract.v1.ProfileEnter
 import kotlinx.coroutines.launch
 import streams.ports.Seen
 import streams.ports.Shell
@@ -81,7 +80,7 @@ fun PinPanel(
         busy = true
         val pin = digits.joinToString("")
         scope.launch {
-            val body = contractJson.encodeToString(ProfileEnter.serializer(), ProfileEnter(pin = pin))
+            val body = ProfileEnter.newBuilder().setPin(pin).build().toByteArray()
             val answer = shell.write("POST", "/v1/profiles/${person.id}/enter", body)
             busy = false
             if (answer == null) {

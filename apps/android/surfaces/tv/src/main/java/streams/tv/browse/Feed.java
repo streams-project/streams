@@ -9,30 +9,9 @@ import streams.shared.Words;
 /**
  * What a page of rows draws, flattened out of the contract into plain Java.
  *
- * <h2>Why this type exists, which is the one thing to read before changing it</h2>
- * Java source cannot read the contract. Verified on 2026-11-12 with {@code javap} against
- * {@code apps/android/ports/build/classes/kotlin/main}: {@code contract.Tile}'s title getter is
- * {@code getTitle-syqQ2Kk()}, {@code contract.Section}'s kind is {@code getKind-TNS5Z4k()},
- * {@code contract.NavItem}'s screen is {@code getScreen-mbV6UQU()} and {@code contract.Image}'s role
- * is {@code getRole-pIcKOd0()}. A hyphen is not a legal character in a Java identifier, so those
- * four calls cannot be written in this language at all. Note 210 section 4 measured the whole of it
- * -- 69 classes, 184 mangled getters -- and made it wave 0's package S1, which has not landed in the
- * Android build: {@code platform/contract/generated/types/Contract.java} is generated and on disk,
- * but {@code ports/build.gradle.kts:14} adds that folder as a <em>Kotlin</em> source directory and
- * the only class built from it is {@code ContractKt}.
+ * Kotlin supplies the view data from the current published state. {@link Place} and
+ * {@code RowMemory} retain remote focus across arrivals by row ID and title.
  *
- * So one Kotlin file reads the contract and fills this ({@code browse/Reading.kt}), and every other
- * part of this page -- the geometry, the key map, the focus memory, what a screen reader is handed,
- * the drawing -- is Java against these types. It is wave 1's own precedent: {@code RowMemory} takes
- * {@code String[] titles} rather than {@code List<Tile>} for exactly this reason, and says so.
- *
- * <h2>What it is not</h2>
- * Not a cache and not a model: it is one arrival, built fresh each time the core publishes a
- * {@code Seen}, and the screen keeps no reference to the one before. What survives an arrival is
- * where the viewer was, and that lives in {@link Place} and in {@code RowMemory}, keyed by the row's
- * id and the title that was on it, so a reordered answer does not move the focus.
- *
- * <h2>And it carries no words of its own</h2>
  * Every string here is either a title's name from the catalogue, which is already in the viewer's
  * language, or a word the Kotlin seam read out of {@code seen.words}. Nothing in this file is
  * written in English, which is the rule {@code platform/tools/check_strings.py} enforces and

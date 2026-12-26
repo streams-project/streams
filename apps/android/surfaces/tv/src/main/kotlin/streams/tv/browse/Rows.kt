@@ -34,8 +34,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import contract.Section
-import contract.Tile
+import contract.v1.Section
+import contract.v1.Tile
 import streams.ports.Shell
 import streams.shared.Raised
 import streams.shared.ref
@@ -59,7 +59,7 @@ private val CardFoot = Brush.verticalGradient(0f to Color.Transparent, 1f to Col
 @Composable
 private fun Poster(tile: Tile, modifier: Modifier) {
     Box(modifier.size(311.ref, 504.ref).clip(shapeOf(Round.card)).background(Raised).says(tile.name)) {
-        val url = tall(tile.images)
+        val url = tall(tile.imagesList)
         if (url != null) Art(url, Modifier.fillMaxSize())
         TileBadges(tile, Modifier.align(Alignment.BottomStart).padding(12.ref))
     }
@@ -90,7 +90,7 @@ private fun OpenCard(tile: Tile) {
             .background(Raised)
             .saysItsWords(on = true),
     ) {
-        Crossfade(wide(tile.images), animationSpec = tween(SLIDE_MS, easing = LinearEasing), label = "art") { url ->
+        Crossfade(wide(tile.imagesList), animationSpec = tween(SLIDE_MS, easing = LinearEasing), label = "art") { url ->
             Art(url, Modifier.fillMaxSize())
         }
         Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(200.ref).background(CardFoot))
@@ -115,7 +115,7 @@ private fun OpenCard(tile: Tile) {
 @Composable
 fun OpenRow(shell: Shell, words: Map<String, String>, store: DetailStore, section: Section, at: Int) {
     keptWords = words
-    val tiles = section.tiles.orEmpty()
+    val tiles = section.tilesList
     val tile = tiles[at.coerceAtMost(tiles.lastIndex)]
     // In a right to left language the row runs leftwards: every move along it turns.
     val step = with(LocalDensity.current) { STEP.ref.toPx() } * along()
@@ -161,7 +161,7 @@ fun OpenRow(shell: Shell, words: Map<String, String>, store: DetailStore, sectio
  */
 @Composable
 fun NextRow(section: Section, high: Boolean, at: Int = 0) {
-    val tiles = section.tiles.orEmpty()
+    val tiles = section.tilesList
     val top = if (high) 1001 else 998
     Box(Modifier.fillMaxSize().alpha(0.5f)) {
         Text(

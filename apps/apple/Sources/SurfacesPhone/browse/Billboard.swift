@@ -132,7 +132,7 @@ private struct Tags: View {
 
     var body: some View {
         let kind = words[tile.isSeries ? "title.kind.series" : "title.kind.film"] ?? (tile.isSeries ? "Series" : "Film")
-        let tags = tile.tags?.prefix(4) ?? []
+        let tags = tile.tags.prefix(4) ?? []
         let extra = tags.isEmpty ? "" : "  •  " + tags.joined(separator: "  •  ")
         (Text(kind).font(BrandFont.of(14, 700)).foregroundColor(.white) +
          Text(extra).font(BrandFont.of(14, 400)).foregroundColor(tagInk))

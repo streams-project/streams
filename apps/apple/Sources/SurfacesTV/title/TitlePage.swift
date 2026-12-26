@@ -40,12 +40,12 @@ struct TitleBackdrop: View {
 /// The first line of the page says what pressing it will do.
 @MainActor
 private func playWord(_ data: TitleDetail, _ seen: Seen) -> String {
-    let resume = data.resume
-    let episode = resume?.episode
+    let resume = data.hasResume ? data.resume : nil
+    let episode = resume.flatMap { $0.hasEpisode ? $0.episode : nil }
     let key: String
     if !data.isSeries {
         key = resume != nil ? "title.resume" : "common.play"
-    } else if episode != nil && (resume?.positionS ?? 0) > 0 {
+    } else if episode != nil && (resume.map { Int($0.positionS) } ?? 0) > 0 {
         key = "title.continue_episode"
     } else {
         key = "title.play_episode"
@@ -131,7 +131,7 @@ private struct Summary: View {
         // answer to "is it here", and it is the condition the phone's button hangs on and the one
         // `Coming(_:)` states. Last in the menu because Play is first on every title page and this
         // line is about a day that has not come.
-        if data.availableFrom != nil { lines.append(.remind) }
+        if data.hasAvailableFrom { lines.append(.remind) }
         let row = min(line, lines.count - 1)
 
         func play() {
@@ -139,14 +139,15 @@ private struct Summary: View {
                 shell.go(Address.watch + data.path)
                 return
             }
-            if let next = data.resume?.episode {
+            if data.hasResume, data.resume.hasEpisode {
+                let next = data.resume.episode
                 shell.go("\(Address.watch)\(data.path)/\(next.season)/\(next.episode)")
                 return
             }
-            let number = data.seasons?.first?.number ?? 1
+            let number = data.seasons.first?.number ?? 1
             Task {
                 let season = await shell.read("/v1/titles/\(data.path)/seasons/\(number)")
-                    .flatMap { try? JSONDecoder().decode(Season.self, from: Data($0.utf8)) }
+                    .flatMap { try? Season(serializedBytes: $0) }
                 shell.go("\(Address.watch)\(data.path)/\(number)/\(season?.episodes.first?.number ?? 1)")
             }
         }
@@ -240,7 +241,7 @@ private struct Summary: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .remote(says: here) { press($0) }
         .onChange(of: data.title, initial: true) { _, _ in
-            rating = data.rating
+            rating = data.hasRating ? data.rating : nil
             saved = data.inList == true
         }
     }

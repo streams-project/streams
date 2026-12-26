@@ -16,15 +16,18 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
+use axum::Json;
+use axum::Router;
+use axum::body::Bytes;
 use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use axum::{Json, Router};
 use contract::EpisodeRef;
 use contract::TitleKey;
 use contract::finder::{FindAnswer, FindRequest, FinderHealth, FoundSource, SlotHealth};
 use contract::hello::ServiceState;
+use contract_proto::convert::{PROTOBUF_MEDIA_TYPE, ProtoWire};
 use serde::{Deserialize, Serialize};
 
 use crate::cache::{AdaptiveCacheConfig, AdaptiveCachePolicy, CacheLookup, SearchCache};
@@ -406,20 +409,43 @@ pub(crate) fn refused_tokens(tokens: &[String], headers: &HeaderMap) -> Option<R
     None
 }
 
-async fn find(
-    State(finder): State<Arc<Finder>>,
-    headers: HeaderMap,
-    Json(request): Json<FindRequest>,
-) -> Response {
+fn is_protobuf_content_type(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(';').next())
+        .map(str::trim)
+        .is_some_and(|media| media.eq_ignore_ascii_case(PROTOBUF_MEDIA_TYPE))
+}
+
+fn reply<T: ProtoWire>(value: &T) -> Response {
+    let Ok(bytes) = value.encode_proto() else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let mut out = HeaderMap::new();
+    out.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static(PROTOBUF_MEDIA_TYPE),
+    );
+    (StatusCode::OK, out, bytes).into_response()
+}
+
+async fn find(State(finder): State<Arc<Finder>>, headers: HeaderMap, body: Bytes) -> Response {
     if let Some(refusal) = refused_tokens(&finder.settings.tokens, &headers) {
         return refusal;
     }
+    if !is_protobuf_content_type(&headers) {
+        return StatusCode::UNSUPPORTED_MEDIA_TYPE.into_response();
+    }
+    let Ok(request) = FindRequest::decode_proto(&body) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
     // Only a new search. A job handle names a run that already asked, so its answer holds whatever
     // was found before the sources went down, and refusing it would throw that away.
     if let Some(why) = finder.dark() {
         return (StatusCode::SERVICE_UNAVAILABLE, why).into_response();
     }
-    Json(finder.find(&request).await).into_response()
+    reply(&finder.find(&request).await)
 }
 
 async fn rest(
@@ -431,13 +457,13 @@ async fn rest(
         return refusal;
     }
     match finder.job(&job) {
-        Some(run) => Json(run.answer()).into_response(),
+        Some(run) => reply(&run.answer()),
         None => StatusCode::NOT_FOUND.into_response(),
     }
 }
 
-async fn health(State(finder): State<Arc<Finder>>) -> Json<FinderHealth> {
-    Json(FinderHealth {
+async fn health(State(finder): State<Arc<Finder>>) -> Response {
+    reply(&FinderHealth {
         build: finder.settings.build.clone(),
         state: finder.state(),
         slots: finder.slot_health(),

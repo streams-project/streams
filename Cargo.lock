@@ -309,8 +309,10 @@ name = "bridge-c"
 version = "0.0.0"
 dependencies = [
  "contract",
+ "contract-proto",
  "core",
  "offline",
+ "serde_json",
 ]
 
 [[package]]
@@ -564,10 +566,13 @@ dependencies = [
 name = "contract-proto"
 version = "0.0.0"
 dependencies = [
+ "contract",
  "prost",
  "prost-build",
  "prost-reflect",
  "protox",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -861,6 +866,7 @@ dependencies = [
  "offline",
  "rand 0.9.5",
  "reqwest",
+ "serde",
  "serde_json",
  "sha2",
  "tokio",
@@ -1064,6 +1070,7 @@ dependencies = [
  "async-trait",
  "axum",
  "contract",
+ "contract-proto",
  "finder-service",
  "http-body-util",
  "serde",
@@ -1080,6 +1087,7 @@ dependencies = [
  "async-trait",
  "axum",
  "contract",
+ "contract-proto",
  "flate2",
  "http-body-util",
  "net-guard",
@@ -1756,6 +1764,7 @@ dependencies = [
  "bridge-c",
  "bridge-wasm",
  "contract",
+ "contract-proto",
  "core",
  "offline",
  "serde",
@@ -2295,6 +2304,7 @@ name = "offline"
 version = "0.0.0"
 dependencies = [
  "contract",
+ "contract-proto",
  "core",
  "hmac",
  "serde",
@@ -3320,6 +3330,8 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "axum",
+ "contract",
+ "contract-proto",
  "rayon",
  "regex",
  "reqwest",
@@ -3360,6 +3372,7 @@ dependencies = [
  "time",
  "tokio",
  "tracing",
+ "trybuild",
  "uuid",
 ]
 
@@ -3372,6 +3385,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "contract",
+ "contract-proto",
  "ed25519-dalek",
  "http-body-util",
  "moka",
@@ -3473,6 +3487,7 @@ dependencies = [
  "rustc-hash",
  "serde",
  "serde_json",
+ "server-accounts",
  "server-catalog",
  "server-domain",
  "server-library",
@@ -3489,6 +3504,7 @@ version = "0.0.0"
 dependencies = [
  "async-trait",
  "contract",
+ "contract-proto",
  "encoding_rs",
  "finder-open-films",
  "moka",
@@ -5006,8 +5022,11 @@ dependencies = [
  "async-trait",
  "bcrypt",
  "contract",
+ "contract-proto",
+ "core",
  "kit-core",
  "launcher",
+ "offline",
  "reqwest",
  "serde_json",
  "server-accounts",

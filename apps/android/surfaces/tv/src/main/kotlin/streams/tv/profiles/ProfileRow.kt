@@ -21,7 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import contract.Profile
+import contract.v1.Profile
 import streams.shared.Back
 import streams.shared.Muted
 import streams.shared.R

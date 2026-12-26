@@ -1,5 +1,6 @@
 package streams.phone
 
+import streams.ports.titleKey
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -12,16 +13,15 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import coil3.SingletonImageLoader
 import coil3.annotation.DelicateCoilApi
-import contract.RouteTarget
-import contract.Screen
-import contract.ScreenName
-import contract.Section
-import contract.SectionKind
-import contract.Suggestions
-import contract.Target
-import contract.Tile
-import contract.TitleKey
-import contract.contractJson
+import contract.v1.RouteTarget
+import contract.v1.Screen
+import contract.v1.ScreenName
+import contract.v1.Section
+import contract.v1.SectionKind
+import contract.v1.Suggestions
+import contract.v1.Target
+import contract.v1.Tile
+import contract.v1.TitleKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -45,33 +45,30 @@ class SearchTest {
     @get:Rule val compose = createComposeRule()
 
     private fun searchSeen(): Seen = homeSeen().copy(
-        route = RouteTarget(target = Target.SCREEN, screen = ScreenName.SEARCH),
+        route = RouteTarget.newBuilder().setTarget(Target.TARGET_SCREEN).setScreen(ScreenName.SCREEN_NAME_SEARCH).build(),
         screen = null,
     )
 
-    private fun suggestJson(vararg items: String): String =
-        contractJson.encodeToString(Suggestions.serializer(), Suggestions(items = items.toList()))
+    private fun suggestBody(vararg items: String): ByteArray =
+        Suggestions.newBuilder().addAllItems(items.toList()).build().toByteArray()
 
-    private fun screenJson(vararg names: String): String = contractJson.encodeToString(
-        Screen.serializer(),
-        Screen(
-            name = ScreenName.SEARCH,
-            ttlS = 60,
-            sections = listOf(
-                Section(
-                    id = "results",
-                    kind = SectionKind.GRID,
-                    tiles = names.mapIndexed { index, name ->
-                        Tile(name = name, title = TitleKey("movie:${index + 1}"))
-                    },
-                ),
-            ),
-        ),
-    )
+    private fun screenBody(vararg names: String): ByteArray = Screen.newBuilder()
+            .setName(ScreenName.SCREEN_NAME_SEARCH)
+            .setTtlS(60)
+            .addAllSections(listOf(
+                Section.newBuilder()
+                    .setId("results")
+                    .setKind(SectionKind.SECTION_KIND_GRID)
+                    .addAllTiles(names.mapIndexed { index, name ->
+                        Tile.newBuilder().setName(name).setTitle(requireNotNull(titleKey("movie:${index + 1}"))).build()
+                    })
+                    .build(),
+            ))
+            .build().toByteArray()
 
     private fun answerBlankSetup(shell: Showing, vararg recommended: String) {
-        shell.answerWhere(200, screenJson("Home Offer One", "Home Offer Two")) { it == "/v1/screens/home" }
-        shell.answerWhere(200, suggestJson(*recommended)) { it == "/v1/search/suggest?q=" }
+        shell.answerWhere(200, screenBody("Home Offer One", "Home Offer Two")) { it == "/v1/screens/home" }
+        shell.answerWhere(200, suggestBody(*recommended)) { it == "/v1/search/suggest?q=" }
     }
 
     @Test
@@ -95,7 +92,7 @@ class SearchTest {
         assertEquals(emptyList<String>(), silentControls(compose.onRoot().fetchSemanticsNode()))
 
         compose.onNodeWithContentDescription("Home Offer One").performClick()
-        assertEquals(listOf(titleAddress(TitleKey("movie:1"))), shell.went)
+        assertEquals(listOf(titleAddress(requireNotNull(titleKey("movie:1")))), shell.went)
     }
 
     @Test
@@ -150,15 +147,15 @@ class SearchTest {
         assertTrue("/v1/search?q=tw" in shell.asks)
 
         // Newer "tw" answers first
-        shell.answerLatestWhere(200, suggestJson("Twin Film")) { it == "/v1/search/suggest?q=tw" }
-        shell.answerLatestWhere(200, screenJson("Twin Film Movie")) { it == "/v1/search?q=tw" }
+        shell.answerLatestWhere(200, suggestBody("Twin Film")) { it == "/v1/search/suggest?q=tw" }
+        shell.answerLatestWhere(200, screenBody("Twin Film Movie")) { it == "/v1/search?q=tw" }
         compose.waitForIdle()
         assertEquals(listOf("Twin Film"), state.suggestions)
         assertEquals(listOf("Twin Film Movie"), state.results.map { it.name })
 
         // Older "t" arrives late and must be dropped for both suggest and search
-        shell.answerWhere(200, suggestJson("Titanic")) { it == "/v1/search/suggest?q=t" }
-        shell.answerWhere(200, screenJson("Titanic Movie")) { it == "/v1/search?q=t" }
+        shell.answerWhere(200, suggestBody("Titanic")) { it == "/v1/search/suggest?q=t" }
+        shell.answerWhere(200, screenBody("Titanic Movie")) { it == "/v1/search?q=t" }
         compose.waitForIdle()
         assertEquals(listOf("Twin Film"), state.suggestions)
         assertEquals(listOf("Twin Film Movie"), state.results.map { it.name })
@@ -178,8 +175,8 @@ class SearchTest {
         compose.onNode(hasSetTextAction()).performTextInput("tw")
         compose.mainClock.advanceTimeBy(SUGGEST_DEBOUNCE_MS + 20)
         compose.waitForIdle()
-        shell.answerLatestWhere(200, suggestJson("Twin Film", "Twin Peaks")) { it == "/v1/search/suggest?q=tw" }
-        shell.answerLatestWhere(200, screenJson("Draft")) { it == "/v1/search?q=tw" }
+        shell.answerLatestWhere(200, suggestBody("Twin Film", "Twin Peaks")) { it == "/v1/search/suggest?q=tw" }
+        shell.answerLatestWhere(200, screenBody("Draft")) { it == "/v1/search?q=tw" }
         compose.waitForIdle()
 
         shell.asks.clear()
@@ -197,12 +194,12 @@ class SearchTest {
             shell.asks.none { it.startsWith("/v1/search/suggest") },
         )
 
-        shell.answerLatestWhere(200, screenJson("Twin Film Feature")) { it == "/v1/search?q=Twin%20Film" }
+        shell.answerLatestWhere(200, screenBody("Twin Film Feature")) { it == "/v1/search?q=Twin%20Film" }
         compose.mainClock.advanceTimeByFrame()
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Twin Film Feature").assertIsDisplayed()
         compose.onNodeWithContentDescription("Twin Film Feature").performClick()
-        assertEquals(listOf(titleAddress(TitleKey("movie:1"))), shell.went)
+        assertEquals(listOf(titleAddress(requireNotNull(titleKey("movie:1")))), shell.went)
 
         // Clear button resets query back to blank, restores home fallback titles, and debounces suggest mix
         shell.asks.clear()
@@ -235,7 +232,7 @@ class SearchTest {
         compose.waitForIdle()
         assertTrue("/v1/search?q=zzzz" in shell.asks)
 
-        shell.answerLatestWhere(200, screenJson()) { it == "/v1/search?q=zzzz" }
+        shell.answerLatestWhere(200, screenBody()) { it == "/v1/search?q=zzzz" }
         compose.mainClock.advanceTimeByFrame()
         compose.waitForIdle()
         compose.onNodeWithText(words.getValue("error.not_found")).assertIsDisplayed()

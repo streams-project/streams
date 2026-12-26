@@ -517,6 +517,8 @@ mod tests {
             height: Some(720),
             audio: Vec::new(),
             key_system: None,
+            ttl_s: None,
+            cache_scope: None,
         }
     }
 

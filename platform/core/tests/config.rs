@@ -18,6 +18,7 @@ fn start(class: DeviceClass, version: &str) -> CoreConfig {
         os: "sample".to_string(),
         seed: "00112233445566778899aabbccddeeff".to_string(),
         card: None,
+        layer: None,
     }
 }
 

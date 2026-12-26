@@ -1,8 +1,8 @@
 package streams.tv
 
-import contract.Section
-import contract.SectionKind
-import contract.Tile
+import contract.v1.Section
+import contract.v1.SectionKind
+import contract.v1.Tile
 
 /**
  * Which rows a page of the television surface draws, as plain functions of what it was given.
@@ -21,7 +21,7 @@ import contract.Tile
 private const val GAMES = "games"
 
 /** The section kinds this surface draws as a row of tiles. Anything else is not a row. */
-private val RowKinds = setOf(SectionKind.ROW, SectionKind.RANKED, SectionKind.CONTINUE, SectionKind.GRID)
+private val RowKinds = setOf(SectionKind.SECTION_KIND_ROW, SectionKind.SECTION_KIND_RANKED, SectionKind.SECTION_KIND_CONTINUE, SectionKind.SECTION_KIND_GRID)
 
 /**
  * Whether the answer in hand belongs to the page the viewer is on.
@@ -51,9 +51,9 @@ fun rowsOn(
 /** The title the top of a page opens with, or nothing when the page has no hero of its own. */
 fun heroOn(current: String, answer: List<Section>): Tile? =
     filled(if (current == GAMES) emptyList() else answer)
-        .firstOrNull { it.kind == SectionKind.HERO }
-        ?.tiles
+        .firstOrNull { it.kind == SectionKind.SECTION_KIND_HERO }
+        ?.tilesList
         ?.firstOrNull()
 
 /** A section with no tiles is not drawn: a row with no titles in it is an empty line under a name. */
-private fun filled(sections: List<Section>): List<Section> = sections.filter { !it.tiles.isNullOrEmpty() }
+private fun filled(sections: List<Section>): List<Section> = sections.filter { !it.tilesList.isNullOrEmpty() }

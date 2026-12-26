@@ -75,7 +75,7 @@ struct ProfileMenu: View {
             switch picks[at] {
             case .switchProfiles: shell.go(Address.profiles)
             case .other(let other):
-                if other.hasPin {
+                if other.hasPin_p {
                     shell.go(Address.profiles)
                 } else {
                     shell.speak(other.language)

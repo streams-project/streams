@@ -40,8 +40,8 @@ struct TileCard: SwiftUI.View {
                     }
                     VStack(alignment: .leading, spacing: 6) {
                         TileBadges(tile, words)
-                        if let percent = tile.percent, percent > 0 {
-                            Progress(percent: percent, width: box.width - 16)
+                        if tile.hasPercent, tile.percent > 0 {
+                            Progress(percent: Int(tile.percent), width: box.width - 16)
                         }
                     }
                     .padding(8)

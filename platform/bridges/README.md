@@ -1,21 +1,27 @@
 # bridges
 
-Six functions carry UTF-8 JSON between the core and a host. There are no rules here.
+Six functions carry `contract.v1` protobuf between the core and a host (ABI 2, decision 82 D7).
+There are no rules here.
 
-    core_abi()                                   the ABI number
+    core_abi()                                   the ABI number (2)
     core_alloc(len)                              room for len bytes
     core_free(ptr, len)                          give bytes back
-    core_open(cfg_ptr, cfg_len)                  an opaque handle, or null
+    core_open(cfg_ptr, cfg_len)                  a protobuf handle, or null
     core_step(handle, in_ptr, in_len,
               out_ptr_out, out_len_out)          a status; the out bytes go to core_free
     core_close(handle)
 
-Pointers and lengths are i32 on Wasm and native width elsewhere. Time sits in the JSON, so no i64
-crosses a Wasm boundary. The ABI stays frozen; what changes lives inside the messages.
+Pointers and lengths are i32 on Wasm and native width elsewhere. Time sits inside the protobuf
+messages, so no i64 crosses a Wasm boundary. The ABI stays frozen; what changes lives inside the
+messages.
 
-The text given to `core_open` is a core config. A `layer` key beside its keys, holding a
-`LayerConfig`, turns the offline layer on. With no such key the core runs alone. The core never
-reads that key, so it never learns the layer exists.
+The bytes given to `core_open` are a `contract.v1.CoreConfig`. Its `layer`, holding a `LayerConfig`,
+turns the offline layer on. With no `layer` the core runs alone. The core never reads that field, so
+it never learns the layer exists.
+
+Every step takes `contract.v1.CoreIn` bytes and returns `contract.v1.CoreOut` bytes. Measured
+2026-12-07 after removing JSON (D7): `bridge-wasm` is 490,268 bytes raw and 145,607 bytes gzip -9
+(down from 713,128 raw / 194,266 gzip with JSON).
 
 Statuses: 0 ok, 1 the message does not read, 2 the core panicked, 3 a pointer was null.
 
@@ -37,7 +43,7 @@ Leave the layer out on a device with no storage with `--no-default-features`.
     cargo build --locked --release -p bridge-wasm --target wasm32v1-none
 
 The output is `target/wasm32v1-none/release/bridge_wasm.wasm`, called core.wasm below. It imports
-nothing and exports the six functions and `memory`. `src/heap.rs` is its allocator: powers of two,
+nothing and exports the six functions and `memory` (seven with `--features proto`). `src/heap.rs` is its allocator: powers of two,
 one free list per size, memory only grows. A panic traps, so no guard can exist here. The host
 loads the module again and starts from what it stored.
 

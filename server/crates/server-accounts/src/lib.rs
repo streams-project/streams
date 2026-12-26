@@ -17,7 +17,7 @@ pub mod webauthn;
 pub use auth::{AuthError, AuthService, Identity, MemoryAuth};
 pub use built_in::{BuiltInAuth, CODE_DIGITS, CodePost, MailPost};
 pub use clock::SystemClock;
-pub use door::{Door, Member, StepUpMethod};
+pub use door::{Door, Member, ProfileScope, StepUpMethod};
 pub use flows::{
     AccountView, DevicePollState, DeviceStart, Origin, SignUpAsk, SignedIn, email_shape_ok,
 };
@@ -35,7 +35,7 @@ pub use telemetry::{
     AppClass, CoarseDeviceTelemetry, OsFamily, ScreenTier, bucket_app_class,
     bucket_device_telemetry, bucket_os, bucket_screen, subnet_prefix,
 };
-pub use token::new_token;
+pub use token::{new_account_id, new_profile_id, new_session_id, new_token};
 pub use webauthn::{
     MemoryWebAuthnStore, NewWebAuthnChallenge, NewWebAuthnCredential, PgWebAuthnStore,
     WebAuthnChallenge, WebAuthnCredential, WebAuthnError, WebAuthnPurpose, WebAuthnStore,

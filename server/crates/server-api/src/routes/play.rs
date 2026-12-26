@@ -14,15 +14,14 @@ use contract::play::{
 };
 use contract::{EpisodeRef, TitleKey, TitleKind};
 use serde::Deserialize;
-use server_play::health::{fold, today};
+use server_play::health::{day_of, fold};
 use server_play::{
     Drm, DrmError, DrmReply, MAX_CHALLENGE_BYTES, Play, PlayAsk, SubtitleError, SubtitleMeta,
     Subtitles, marks_of, pick_marks, windows_of,
 };
-use server_rules::Viewer;
 
 use crate::answer::{Body, Keep, send, send_cleared};
-use crate::caller::{Caller, Watching, client_class};
+use crate::caller::{Caller, Watching, client_class, viewer_of};
 use crate::error::{ApiError, ApiResult};
 use crate::routes::titles::data;
 use crate::state::Shared;
@@ -43,7 +42,7 @@ pub async fn play(
         return Err(ApiError::off("playback"));
     }
     let set = data(&state)?;
-    let viewer = Viewer::of(&watching.scope)?;
+    let viewer = viewer_of(&watching.scope)?;
     let library = state
         .library
         .as_ref()
@@ -85,7 +84,7 @@ pub async fn more(
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     let set = data(&state)?;
-    let viewer = Viewer::of(&watching.scope)?;
+    let viewer = viewer_of(&watching.scope)?;
     let attempts = gate(&state)?
         .more(&set, &viewer, &watching.scope, &id)
         .await?;
@@ -104,7 +103,7 @@ pub async fn download(
         return Err(ApiError::off("playback"));
     }
     let set = data(&state)?;
-    let viewer = Viewer::of(&watching.scope)?;
+    let viewer = viewer_of(&watching.scope)?;
     let grant = gate(&state)?.download_grant(
         &set,
         &viewer,
@@ -224,7 +223,7 @@ pub async fn list_subtitles(
     let title = TitleKey::parse(&query.title).map_err(|_| ApiError::bad("title"))?;
     let episode = episode_of(query.episode.as_deref())?;
     let set = data(&state)?;
-    let viewer = Viewer::of(&watching.scope)?;
+    let viewer = viewer_of(&watching.scope)?;
     let visible = viewer
         .see(set.as_ref(), packed(title))
         .ok_or_else(|| ApiError::refused("title_refused"))?;
@@ -260,7 +259,7 @@ pub async fn subtitle_file(
     let service = subtitles(&state)?;
     let title = service.title_of(&file).ok_or_else(ApiError::not_found)?;
     let set = data(&state)?;
-    let viewer = Viewer::of(&watching.scope)?;
+    let viewer = viewer_of(&watching.scope)?;
     viewer
         .see(set.as_ref(), packed(title))
         .ok_or_else(|| ApiError::refused("title_refused"))?;
@@ -304,7 +303,11 @@ pub async fn events(
     }
     if let Some(log) = state.log_of_no_one() {
         let class = client_class(&headers);
-        let rows = fold(class_word(class), today(), &asked.events);
+        let rows = fold(
+            class_word(class),
+            day_of(state.clock.now_ms()),
+            &asked.events,
+        );
         if !rows.is_empty() {
             log.health(&rows).await;
             state.invalidate_host_penalties();

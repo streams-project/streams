@@ -31,10 +31,18 @@ declare const __dirname: string;
  * seen. `AbortController` is deliberately absent: that recap names it as something Roku wants
  * natively, which is not the same as having it, and `FetchNetwork` races a clock instead.
  */
+// D5 (2026-12-05), ASSUMED and not verified: a binary request body, `arrayBuffer()` and `headers.get`.
+// Two searches of Roku's pages found nothing that says whether the RSG 2.0 `fetch` has them. `headers`
+// is optional here on purpose: `FetchNetwork` checks the content type only when it is there, and
+// says so in its comment, so a Roku without it loses that one check and nothing else.
 declare function fetch(
   url: string,
-  options?: { method: string; headers: Record<string, string>; body?: string },
-): Promise<{ status: number; text(): Promise<string> }>;
+  options?: { method: string; headers: Record<string, string>; body?: Uint8Array },
+): Promise<{
+  status: number;
+  arrayBuffer(): Promise<ArrayBuffer>;
+  headers?: { get(name: string): string | null };
+}>;
 
 /**
  * Timers, narrowed the same way and for the same reason. Whether a Roku runs timers for a
@@ -45,8 +53,11 @@ declare function setTimeout(run: () => void, ms: number): number;
 declare function clearTimeout(token: number): void;
 
 declare module "node:fs" {
-  /** Only the one call shape the suites use: a whole file, as text. */
+  /** The two call shapes the suites use: a whole file as text, and as bytes. */
   export function readFileSync(path: string, encoding: "utf8"): string;
+  export function readFileSync(path: string): Uint8Array;
+  /** The names in a folder. */
+  export function readdirSync(path: string): string[];
 }
 
 declare module "node:path" {

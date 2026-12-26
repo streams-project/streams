@@ -82,7 +82,7 @@
     },
     "secrets": [
      "device",
-     "session"
+     "session.pb"
     ],
     "sent": [
      "POST /v1/auth/password",

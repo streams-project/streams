@@ -32,7 +32,7 @@ final class SideWords {
     func load(_ shell: Shell, _ title: String, _ episode: String?) async {
         let ask = "/v1/subtitles?title=\(title)" + (episode.map { "&episode=\($0)" } ?? "")
         languages = await shell.read(ask)
-            .flatMap { try? JSONDecoder().decode(SubtitleList.self, from: Data($0.utf8)).languages } ?? []
+            .flatMap { try? SubtitleList(serializedBytes: $0).languages } ?? []
     }
 
     func has(_ language: String) -> Bool { languages.contains { $0.lang == language } }
@@ -46,7 +46,7 @@ final class SideWords {
     func pick(_ shell: Shell, _ language: String, _ lengthMs: Int64) async {
         for file in languages.first(where: { $0.lang == language })?.files ?? [] {
             guard let body = await shell.read("/v1/subtitles/\(file.id)")
-                .flatMap({ try? JSONDecoder().decode(SubtitleBody.self, from: Data($0.utf8)) }) else { continue }
+                .flatMap({ try? SubtitleBody(serializedBytes: $0) }) else { continue }
             let share = lengthMs > 0 ? Double(body.lastEndMs) / Double(lengthMs) : 1
             if share >= shortestShare && share <= longestShare {
                 chosen = language

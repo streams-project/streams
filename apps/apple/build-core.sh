@@ -8,7 +8,11 @@ export PATH="$HOME/.cargo/bin:$PATH"
 python3 "$HERE/write-brand.py"
 mkdir -p "$HERE/Sources/CoreBridge/include" "$HERE/Sources/Contract" "$HERE/target"
 cp "$ROOT/platform/bridges/c/core.h" "$HERE/Sources/CoreBridge/include/core.h"
-cp "$ROOT/platform/contract/generated/types/Contract.swift" "$HERE/Sources/Contract/Contract.swift"
+# The addresses and the versions; the wire types are generated from the protobuf schema by the
+# package's plugin (decision 82). The JSON types in Contract.swift must not be here as well.
+rm -f "$HERE/Sources/Contract/Contract.swift"
+cp "$ROOT/platform/contract/generated/types/ContractMetadata.swift" "$HERE/Sources/Contract/ContractMetadata.swift"
+cp "$ROOT/platform/contract/generated/types/ContractWords.swift" "$HERE/Sources/Contract/ContractWords.swift"
 
 if [ "${1:-}" = "--sync-only" ]; then
     echo "synced ABI 1 core.h and Contract.swift (skipped cargo build)"

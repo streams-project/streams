@@ -151,11 +151,11 @@ struct MacSearchView: SwiftUI.View {
         async let suggestReq = shell.read("/v1/search/suggest?q=\(encoded)")
         async let searchReq = shell.read("/v1/search?q=\(encoded)")
         let (suggestRaw, searchRaw) = await (suggestReq, searchReq)
-        if let suggestRaw, let parsed = try? JSONDecoder().decode(Suggestions.self, from: Data(suggestRaw.utf8)) {
+        if let suggestRaw, let parsed = try? Suggestions(serializedBytes: suggestRaw) {
             suggestions = parsed.items
         }
-        if let searchRaw, let page = try? JSONDecoder().decode(Screen.self, from: Data(searchRaw.utf8)) {
-            results = page.sections.flatMap { $0.tiles ?? [] }
+        if let searchRaw, let page = try? Screen(serializedBytes: searchRaw) {
+            results = page.sections.flatMap(\.tiles)
         } else {
             failed = searchRaw == nil
         }

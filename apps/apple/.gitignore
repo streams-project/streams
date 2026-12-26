@@ -11,6 +11,8 @@ node_modules/
 Brand.xcconfig
 Deployment.xcconfig
 Sources/Contract/Contract.swift
+Sources/Contract/ContractMetadata.swift
+Sources/Contract/ContractWords.swift
 Sources/CoreBridge/include/core.h
 .build/
 DerivedData/

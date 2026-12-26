@@ -2,14 +2,14 @@
 
 mod database;
 
-use server_domain::{AccountId, ProfileId};
+use server_accounts::{new_account_id, new_profile_id};
 use server_library::{LibraryStore, LibraryTx, PgLibrary};
 
 #[tokio::test]
 async fn h53_one_writer_per_profile_keeps_change_numbers_in_order() {
     let db = database::fresh().await;
-    let account = AccountId::new();
-    let profile = ProfileId::new();
+    let account = new_account_id();
+    let profile = new_profile_id();
     sqlx::query("insert into auth.users (id) values ($1)")
         .bind(account.0)
         .execute(&db.pool)

@@ -3,6 +3,7 @@ import Contract
 import CoreHost
 import Foundation
 import Ports
+import SwiftProtobuf
 import XCTest
 
 private final class FakeNetwork: Network, @unchecked Sendable {
@@ -29,16 +30,16 @@ private final class FakeNetwork: Network, @unchecked Sendable {
 
 private final class MemorySecrets: Secrets, @unchecked Sendable {
     private let lock = NSLock()
-    private var values: [String: String] = [:]
+    private var values: [String: Data] = [:]
     var failWrites = false
 
-    func get(_ name: String) -> String? {
+    func get(_ name: String) -> Data? {
         lock.lock(); defer { lock.unlock() }
         return values[name]
     }
 
     @discardableResult
-    func put(_ name: String, _ value: String) -> Bool {
+    func put(_ name: String, _ value: Data) -> Bool {
         lock.lock(); defer { lock.unlock() }
         if failWrites { return false }
         values[name] = value
@@ -53,14 +54,14 @@ private final class MemorySecrets: Secrets, @unchecked Sendable {
 
 private final class MemoryStore: Store, @unchecked Sendable {
     private let lock = NSLock()
-    private var values: [String: String] = [:]
+    private var values: [String: Data] = [:]
 
-    func get(_ key: String) -> String? {
+    func get(_ key: String) -> Data? {
         lock.lock(); defer { lock.unlock() }
         return values[key]
     }
 
-    func put(_ key: String, _ value: String) {
+    func put(_ key: String, _ value: Data) {
         lock.lock(); defer { lock.unlock() }
         values[key] = value
     }
@@ -119,30 +120,54 @@ private final class NullPictures: Pictures, @unchecked Sendable {
     func kept(_ want: Want) -> Ports.Picture? { nil }
 }
 
-private func loadHelloFixture(accountsRequired: Bool?) throws -> (jsonString: String, decoded: Hello) {
-    let repoRoot = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent() // HostTests
-        .deletingLastPathComponent() // Tests
-        .deletingLastPathComponent() // apple
-        .deletingLastPathComponent() // apps
-        .deletingLastPathComponent() // repo root
-    let fixtureURL = repoRoot.appendingPathComponent("platform/contract/fixtures/2026-11-05/valid/Hello.basic.json")
-    var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: fixtureURL)) as? [String: Any])
-    var features = (json["features"] as? [String: Any]) ?? [:]
-    if let accountsRequired {
-        features["accounts_required"] = accountsRequired
-    } else {
-        features.removeValue(forKey: "accounts_required")
+private func makeHelloFixture(accountsRequired: Bool?) throws -> (bytes: Data, decoded: Hello) {
+    let ymd = UInt64(wireVersion.filter(\.isNumber))!
+    let hello = Hello.with {
+        $0.contract = VersionRange.with {
+            $0.min = ContractDate.with { $0.ymd = ymd }
+            $0.max = ContractDate.with { $0.ymd = ymd }
+        }
+        $0.features = Features.with {
+            if let accountsRequired { $0.accountsRequired = accountsRequired }
+        }
+        $0.limits = Limits.with {
+            $0.profilesMax = 5
+            $0.profileNameMax = 24
+            $0.pinDigits = 4
+            $0.passwordMin = 8
+            $0.stepUpS = 300
+            $0.phoneDigitsMin = 7
+            $0.phoneDigitsMax = 15
+            $0.blockedTitleMax = 64
+            $0.blockedTitlesMax = 50
+            $0.nameMax = 64
+            $0.handleMin = 3
+            $0.handleMax = 24
+            $0.codeDigits = 6
+            $0.codeValidS = 300
+            $0.commandBatchMax = 50
+        }
+        $0.playback = true
+        $0.brand = BrandValues.with {
+            $0.name = "Example"
+            $0.supportEmail = "support@example.test"
+        }
+        $0.ttlS = 60
     }
-    json["features"] = features
-    let data = try JSONSerialization.data(withJSONObject: json)
-    let decoded = try JSONDecoder().decode(Hello.self, from: data)
-    return (String(decoding: data, as: UTF8.self), decoded)
+    return (try hello.serializedData(), hello)
+}
+
+private func makeStringsBytes(_ texts: [String: String]) throws -> Data {
+    try Strings.with {
+        $0.lang = "en"
+        $0.dir = .ltr
+        $0.texts = TextMap.with { $0.values = texts }
+    }.serializedData()
 }
 
 final class HostTests: XCTestCase {
-    func testNativeCoreExportsAbi1() {
-        XCTAssertEqual(NativeCore.abi(), 1)
+    func testNativeCoreExportsAbi2() {
+        XCTAssertEqual(NativeCore.abi(), 2)
         XCTAssertEqual(NativeCore.abi(), abiVersion)
     }
 
@@ -162,22 +187,16 @@ final class HostTests: XCTestCase {
 
     @MainActor
     func testHostStartsAndExchangesHelloAndStringsWithRealCore() async throws {
-        let (helloJSON, expectedHello) = try loadHelloFixture(accountsRequired: false)
-        let stringsJSON = """
-        {
-          "lang": "en",
-          "dir": "ltr",
-          "texts": {"common.play": "Play", "home.title": "Home"}
-        }
-        """
+        let (helloBytes, expectedHello) = try makeHelloFixture(accountsRequired: false)
+        let stringsBytes = try makeStringsBytes(["common.play": "Play", "home.title": "Home"])
         let network = FakeNetwork { call in
             if call.url.hasSuffix("/v1/hello") {
-                return .reply(status: 200, text: helloJSON, etag: nil)
+                return .reply(status: 200, body: helloBytes, etag: nil)
             }
             if call.url.contains("/v1/strings/") {
-                return .reply(status: 200, text: stringsJSON, etag: nil)
+                return .reply(status: 200, body: stringsBytes, etag: nil)
             }
-            return .reply(status: 404, text: "{}", etag: nil)
+            return .reply(status: 404, body: Data(), etag: nil)
         }
         let secrets = MemorySecrets()
         let store = MemoryStore()
@@ -212,17 +231,17 @@ final class HostTests: XCTestCase {
 
         // Verify backgrounding while PiP is active does not emit a pause command.
         player.isPipActive = true
-        let pauseCountBefore = player.commands.filter { if case .pause = $0 { return true }; return false }.count
+        let pauseCountBefore = player.commands.filter { if case .pause = $0.op { return true }; return false }.count
         host.shown(false)
         try await Task.sleep(nanoseconds: 100_000_000)
-        let pauseCountAfterPip = player.commands.filter { if case .pause = $0 { return true }; return false }.count
+        let pauseCountAfterPip = player.commands.filter { if case .pause = $0.op { return true }; return false }.count
         XCTAssertEqual(pauseCountBefore, pauseCountAfterPip, "Host.shown(false) must not pause while PiP is active")
     }
 
     @MainActor
     func testSeenTakeDefaultsAccountsRequiredToTrueWhenAbsent() throws {
         let seen = Seen()
-        let (_, hello) = try loadHelloFixture(accountsRequired: nil)
+        let (_, hello) = try makeHelloFixture(accountsRequired: nil)
         seen.take(hello)
         XCTAssertEqual(seen.brand, hello.brand.name)
         XCTAssertTrue(seen.accountsRequired)
@@ -230,14 +249,12 @@ final class HostTests: XCTestCase {
 
     @MainActor
     func testStartupLatencyAndRealAvPlayerPlaybackAndErrorRecovery() async throws {
-        let (helloJSON, expectedHello) = try loadHelloFixture(accountsRequired: false)
-        let stringsJSON = """
-        {"lang":"en","dir":"ltr","texts":{"common.play":"Play","nav.home":"Home"}}
-        """
+        let (helloBytes, expectedHello) = try makeHelloFixture(accountsRequired: false)
+        let stringsBytes = try makeStringsBytes(["common.play": "Play", "nav.home": "Home"])
         let network = FakeNetwork { call in
-            if call.url.hasSuffix("/v1/hello") { return .reply(status: 200, text: helloJSON, etag: nil) }
-            if call.url.contains("/v1/strings/") { return .reply(status: 200, text: stringsJSON, etag: nil) }
-            return .reply(status: 404, text: "{}", etag: nil)
+            if call.url.hasSuffix("/v1/hello") { return .reply(status: 200, body: helloBytes, etag: nil) }
+            if call.url.contains("/v1/strings/") { return .reply(status: 200, body: stringsBytes, etag: nil) }
+            return .reply(status: 404, body: Data(), etag: nil)
         }
         let start = Date()
         let host = Host(
@@ -270,14 +287,14 @@ final class HostTests: XCTestCase {
         let av = AvPlayer()
         var events: [DriverEvent] = []
         var firstFrameMs: Int?
-        var sawTracks: DriverEventTracks?
+        var sawTracks: DriverEvent.Tracks?
         var sawPosition = false
         var sawError = false
         let openStart = Date()
 
         av.listen { gen, ev in
             events.append(ev)
-            switch ev {
+            switch ev.kind {
             case .firstFrame:
                 if gen == 1 && firstFrameMs == nil {
                     firstFrameMs = Int(Date().timeIntervalSince(openStart) * 1000)
@@ -292,12 +309,14 @@ final class HostTests: XCTestCase {
             }
         }
 
-        av.command(.open(DriverCommandOpen(
-            generation: 1,
-            headers: [:],
-            startAtMs: 0,
-            url: "file://\(mp4Path)"
-        )))
+        av.command(DriverCommand.with {
+            $0.open = DriverCommand.Open.with {
+                $0.generation = 1
+                $0.headers = Headers()
+                $0.startAtMs = 0
+                $0.url = "file://\(mp4Path)"
+            }
+        })
 
         for _ in 0..<100 {
             if firstFrameMs != nil && sawTracks != nil && sawPosition { break }
@@ -316,59 +335,86 @@ final class HostTests: XCTestCase {
 
         av.command(.pause(DriverCommandPause()))
         if let textTrack = sawTracks?.text.first {
-            av.command(.selectText(DriverCommandSelectText(track: textTrack.id)))
+            av.command(DriverCommand.with {
+                $0.selectText = DriverCommand.SelectText.with { $0.track = textTrack.id }
+            })
         }
-        av.command(.close(DriverCommandClose()))
+        av.command(DriverCommand.with { $0.close = DriverCommand.Close() })
 
         // Error recovery check on missing file (generation 2)
-        av.command(.open(DriverCommandOpen(
-            generation: 2,
-            headers: [:],
-            startAtMs: 0,
-            url: "file:///tmp/streams-apple-e2e/does-not-exist.mp4"
-        )))
+        av.command(DriverCommand.with {
+            $0.open = DriverCommand.Open.with {
+                $0.generation = 2
+                $0.headers = Headers()
+                $0.startAtMs = 0
+                $0.url = "file:///tmp/streams-apple-e2e/does-not-exist.mp4"
+            }
+        })
         for _ in 0..<60 {
             if sawError { break }
             try await Task.sleep(nanoseconds: 50_000_000)
         }
         print("METRICS avplayer_missing_file_error_reported=\(sawError)")
         XCTAssertTrue(sawError, "Expected .error event from AvPlayer on missing media")
-        av.command(.close(DriverCommandClose()))
+        av.command(DriverCommand.with { $0.close = DriverCommand.Close() })
     }
 
     @MainActor
     func testActionRequestWaitsForCoreTokenRefreshOn401AndResolvesOnRetry() async throws {
-        let (helloJSON, _) = try loadHelloFixture(accountsRequired: true)
-        let stringsJSON = """
-        {"lang":"en","dir":"ltr","texts":{"common.play":"Play"}}
-        """
+        let (helloBytes, _) = try makeHelloFixture(accountsRequired: true)
+        let stringsBytes = try makeStringsBytes(["common.play": "Play"])
+        let oldSignedInBytes = try SignedIn.with {
+            $0.accessToken = "old-access"
+            $0.refreshToken = "refresh-1"
+            $0.expiresIn = 900
+            $0.userID = "u1"
+            $0.email = "ada@example.test"
+        }.serializedData()
+        let freshSignedInBytes = try SignedIn.with {
+            $0.accessToken = "fresh-access"
+            $0.refreshToken = "refresh-2"
+            $0.expiresIn = 900
+            $0.userID = "u1"
+            $0.email = "ada@example.test"
+        }.serializedData()
+        let emptyProfilesBytes = try ProfileList().serializedData()
+        let unauthorizedBytes = try ErrorBody.with {
+            $0.code = .unauthorized
+            $0.label = "error.unauthorized"
+            $0.build = "test"
+        }.serializedData()
+        let expectedDevices = DeviceList.with {
+            $0.devices = [
+                DeviceSession.with {
+                    $0.id = "dev-1"
+                    $0.name = "MacBook Pro"
+                    $0.`class` = .desktop
+                    $0.lastSeenMs = 1_700_000_000_000
+                    $0.current = true
+                }
+            ]
+        }
+        let expectedDevicesBytes = try expectedDevices.serializedData()
+
         let lock = NSLock()
         var devicesCalls = 0
         var refreshCalls = 0
         let network = FakeNetwork { call in
             if call.url.hasSuffix("/v1/hello") {
-                return .reply(status: 200, text: helloJSON, etag: nil)
+                return .reply(status: 200, body: helloBytes, etag: nil)
             }
             if call.url.contains("/v1/strings/") {
-                return .reply(status: 200, text: stringsJSON, etag: nil)
+                return .reply(status: 200, body: stringsBytes, etag: nil)
             }
             if call.url.hasSuffix("/v1/auth/password") {
-                return .reply(
-                    status: 200,
-                    text: #"{"access_token":"old-access","refresh_token":"refresh-1","expires_in":900,"user_id":"u1","email":"ada@example.test"}"#,
-                    etag: nil
-                )
+                return .reply(status: 200, body: oldSignedInBytes, etag: nil)
             }
             if call.url.hasSuffix("/v1/profiles") {
-                return .reply(status: 200, text: #"{"profiles":[]}"#, etag: nil)
+                return .reply(status: 200, body: emptyProfilesBytes, etag: nil)
             }
             if call.url.hasSuffix("/v1/auth/refresh") {
                 lock.lock(); refreshCalls += 1; lock.unlock()
-                return .reply(
-                    status: 200,
-                    text: #"{"access_token":"fresh-access","refresh_token":"refresh-2","expires_in":900,"user_id":"u1","email":"ada@example.test"}"#,
-                    etag: nil
-                )
+                return .reply(status: 200, body: freshSignedInBytes, etag: nil)
             }
             if call.url.hasSuffix("/v1/devices") {
                 lock.lock()
@@ -377,12 +423,12 @@ final class HostTests: XCTestCase {
                 lock.unlock()
                 if n == 1 {
                     XCTAssertEqual(call.headers["Authorization"], "Bearer old-access")
-                    return .reply(status: 401, text: #"{"code":"unauthorized","label":"error.unauthorized"}"#, etag: nil)
+                    return .reply(status: 401, body: unauthorizedBytes, etag: nil)
                 }
                 XCTAssertEqual(call.headers["Authorization"], "Bearer fresh-access")
-                return .reply(status: 200, text: #"{"devices":[]}"#, etag: nil)
+                return .reply(status: 200, body: expectedDevicesBytes, etag: nil)
             }
-            return .reply(status: 404, text: "{}", etag: nil)
+            return .reply(status: 404, body: Data(), etag: nil)
         }
 
         let host = Host(
@@ -411,7 +457,9 @@ final class HostTests: XCTestCase {
         }
 
         let body = await host.read("/v1/devices")
-        XCTAssertEqual(body, #"{"devices":[]}"#, "Expected Host.read to wait for Core's 401 token refresh and return the retried 200 body")
+        XCTAssertEqual(body, expectedDevicesBytes, "Expected Host.read to wait for Core's 401 token refresh and return the retried 200 body")
+        let decoded = try body.map { try DeviceList(serializedBytes: $0) }
+        XCTAssertEqual(decoded, expectedDevices)
         let (finalDevices, finalRefreshes) = lock.withLock { (devicesCalls, refreshCalls) }
         XCTAssertEqual(finalDevices, 2)
         XCTAssertEqual(finalRefreshes, 1)

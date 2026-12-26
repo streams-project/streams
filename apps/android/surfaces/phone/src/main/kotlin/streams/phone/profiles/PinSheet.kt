@@ -39,10 +39,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import contract.ActionEnterProfile
-import contract.Hello
-import contract.Profile
-import contract.contractJson
+import streams.ports.ActionEnterProfile
+import contract.v1.Hello
+import contract.v1.Profile
 import streams.ports.Seen
 import streams.ports.Shell
 import streams.shared.Corner
@@ -66,9 +65,10 @@ fun PinSheet(
     onDismiss: () -> Unit,
 ) {
     val hello by produceState<Hello?>(null) {
-        value = shell.read("/v1/hello")?.let { contractJson.decodeFromString(Hello.serializer(), it) }
+        value = shell.read("/v1/hello", Hello::parseFrom)
     }
-    val count = hello?.limits?.pinDigits?.toInt() ?: DEFAULT_PIN_DIGITS
+    val count = hello?.takeIf { it.hasLimits() }?.limits
+        ?.takeIf { it.hasPinDigits() }?.pinDigits ?: DEFAULT_PIN_DIGITS
     var pin by remember { mutableStateOf("") }
     // How many notices had been said when this sheet submitted a PIN. The notice slot is app wide,
     // so a notice is this sheet's answer only once the count has moved past this.
@@ -83,7 +83,7 @@ fun PinSheet(
     LaunchedEffect(pin) {
         if (pin.length == count) {
             noticesAtSubmit = seen.notices
-            shell.speak(person.language)
+            shell.speak(person.takeIf { it.hasLanguage() }?.language)
             shell.act(ActionEnterProfile(profile = person.id, pin = pin))
             onDismiss()
         }

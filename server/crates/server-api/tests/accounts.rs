@@ -1473,7 +1473,7 @@ async fn tmp8_a_holder_who_turned_moving_off_moves_no_profile() {
 }
 
 #[tokio::test]
-async fn d34_kids_profile_cannot_manage_profiles_account_devices_or_step_up() {
+async fn kids_profile_cannot_manage_profiles_account_devices_or_step_up() {
     let server = harness_with_auth(&[]);
     let signed = new_account(&server, "family@example.test").await;
     let token = signed.access_token.as_str();
@@ -1654,7 +1654,7 @@ async fn d34_kids_profile_cannot_manage_profiles_account_devices_or_step_up() {
 }
 
 #[tokio::test]
-async fn d37_d44_optional_last_name_and_bidi_control_refusal() {
+async fn optional_last_name_and_bidi_control_refusal() {
     let server = harness_with_auth(&[]);
 
     // Bad bidi/ZWSP signup name is refused.

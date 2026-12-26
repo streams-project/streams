@@ -24,11 +24,11 @@ impl FileStore {
 }
 
 impl Store for FileStore {
-    fn get(&self, key: &str) -> Option<String> {
-        std::fs::read_to_string(self.path(key)).ok()
+    fn get(&self, key: &str) -> Option<Vec<u8>> {
+        std::fs::read(self.path(key)).ok()
     }
 
-    fn put(&self, key: &str, value: &str) -> bool {
+    fn put(&self, key: &str, value: &[u8]) -> bool {
         write_whole(&self.path(key), value)
     }
 

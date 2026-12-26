@@ -5,12 +5,13 @@
 
 use std::sync::Arc;
 
+use server_accounts::{new_profile_id, new_session_id};
 use server_domain::limits::DEFAULT_LIMITS;
 use server_domain::pin::{PinCheck, PinOutcome};
 use server_domain::profile::{AVATAR_MAX_CHARS, starting_profiles};
 use server_domain::{
     AccountId, AccountStore, Consent, DeviceCard, DeviceCodeRow, DeviceSession, NewAccount,
-    Profile, ProfileId, ProfileKind, ProfilePatch, SessionId, StoreError, hash_token,
+    Profile, ProfileKind, ProfilePatch, StoreError, hash_token,
 };
 
 /// The time these bodies run at. Any fixed time will do: nothing here reads a real clock.
@@ -36,7 +37,7 @@ pub async fn make_account(store: &Arc<dyn AccountStore>, id: AccountId, email: &
     };
     let profiles = starting_profiles(
         &account,
-        [ProfileId::new(), ProfileId::new()],
+        [new_profile_id(), new_profile_id()],
         &DEFAULT_LIMITS,
     );
     store
@@ -50,7 +51,7 @@ pub async fn make_account(store: &Arc<dyn AccountStore>, id: AccountId, email: &
 /// built from a name no other session uses.
 fn session(account: AccountId, name: &str) -> DeviceSession {
     DeviceSession {
-        id: SessionId::new(),
+        id: new_session_id(),
         account,
         device_name: String::from("test device"),
         access_hash: hash_token(&format!("{name}-access")),
@@ -83,7 +84,7 @@ fn only_name(name: &str) -> ProfilePatch {
 /// # Panics
 /// When the store refuses, or a stale write is taken.
 pub async fn tmt1_a_token_write_that_lost_the_race_changes_nothing(both: &Both<'_>) {
-    let read = session(both.one, &format!("race-{}", SessionId::new()));
+    let read = session(both.one, &format!("race-{}", new_session_id()));
     both.store
         .insert_session(&read)
         .await
@@ -129,7 +130,7 @@ pub async fn tmt1_a_token_write_that_lost_the_race_changes_nothing(both: &Both<'
 /// # Panics
 /// When the store refuses, or both polls win.
 pub async fn n11_an_approved_device_code_is_taken_once(both: &Both<'_>) {
-    let name = format!("device-{}", SessionId::new());
+    let name = format!("device-{}", new_session_id());
     let hash = hash_token(&name);
     let row = DeviceCodeRow {
         device_hash: hash,
@@ -228,7 +229,7 @@ pub async fn tmp8_a_refused_move_changes_nothing(both: &Both<'_>) {
         .len();
     for n in held..5 {
         let filler = Profile {
-            id: ProfileId::new(),
+            id: new_profile_id(),
             account: both.two,
             name: format!("Full {n}"),
             avatar: String::from("default"),
@@ -282,7 +283,7 @@ pub async fn tmp8_a_refused_move_changes_nothing(both: &Both<'_>) {
 /// # Panics
 /// When the store refuses, or a session outlives the call.
 pub async fn tmt2_only_the_session_that_is_kept_survives(both: &Both<'_>) {
-    let run = SessionId::new();
+    let run = new_session_id();
     let mut ids = Vec::new();
     for n in 0..60 {
         let row = session(both.one, &format!("many-{run}-{n}"));
@@ -316,7 +317,7 @@ pub async fn tmt2_only_the_session_that_is_kept_survives(both: &Both<'_>) {
 /// # Panics
 /// When the store refuses, or an answer is wrong.
 pub async fn s57_a_session_of_another_account_is_not_theirs_to_remove(both: &Both<'_>) {
-    let row = session(both.one, &format!("mine-{}", SessionId::new()));
+    let row = session(both.one, &format!("mine-{}", new_session_id()));
     both.store
         .insert_session(&row)
         .await
@@ -371,12 +372,12 @@ pub async fn s55_deleting_an_account_leaves_nothing_of_it(
             .await
             .expect("a PIN");
     }
-    let device = session(both.one, &format!("gone-{}", SessionId::new()));
+    let device = session(both.one, &format!("gone-{}", new_session_id()));
     both.store
         .insert_session(&device)
         .await
         .expect("a session row");
-    let key = format!("device-key-{}", SessionId::new());
+    let key = format!("device-key-{}", new_session_id());
     both.store
         .save_card(&DeviceCard {
             session: device.id,
@@ -392,8 +393,8 @@ pub async fn s55_deleting_an_account_leaves_nothing_of_it(
         .await
         .expect("an audit row");
     let waiting = DeviceCodeRow {
-        device_hash: hash_token(&format!("waiting-{}", SessionId::new())),
-        user_code: SessionId::new().to_string().chars().take(8).collect(),
+        device_hash: hash_token(&format!("waiting-{}", new_session_id())),
+        user_code: new_session_id().to_string().chars().take(8).collect(),
         device_name: String::from("tv"),
         account: None,
         denied: false,

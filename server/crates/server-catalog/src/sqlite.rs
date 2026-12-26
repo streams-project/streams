@@ -1,6 +1,7 @@
 //! Shared read-only SQLite opener applying `query_only = ON` and configurable `mmap_size`.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use rusqlite::{Connection, OpenFlags};
 
@@ -10,13 +11,17 @@ pub const DEFAULT_SQLITE_MMAP_BYTES: u64 = 268_435_456;
 /// Maximum configurable `PRAGMA mmap_size` value (2 GiB) to guard against malformed inputs.
 const MAX_SQLITE_MMAP_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
-/// Resolve configured `STREAMS_SQLITE_MMAP_BYTES` (defaults to `268_435_456`; `0` disables mmap).
+static CONFIGURED_MMAP_BYTES: AtomicU64 = AtomicU64::new(DEFAULT_SQLITE_MMAP_BYTES);
+
+/// Configure the process-wide SQLite `PRAGMA mmap_size` window from the binary entrypoint (`0` disables mmap).
+pub fn set_configured_mmap_bytes(bytes: u64) {
+    CONFIGURED_MMAP_BYTES.store(bytes.min(MAX_SQLITE_MMAP_BYTES), Ordering::Relaxed);
+}
+
+/// Resolve the configured SQLite `PRAGMA mmap_size` window (defaults to `268_435_456`; `0` disables mmap).
 #[must_use]
 pub fn configured_mmap_bytes() -> u64 {
-    std::env::var("STREAMS_SQLITE_MMAP_BYTES")
-        .ok()
-        .and_then(|raw| raw.trim().parse::<u64>().ok())
-        .map_or(DEFAULT_SQLITE_MMAP_BYTES, |v| v.min(MAX_SQLITE_MMAP_BYTES))
+    CONFIGURED_MMAP_BYTES.load(Ordering::Relaxed)
 }
 
 /// Apply `PRAGMA query_only = ON` and `PRAGMA mmap_size = <bytes>` on an already-opened connection.

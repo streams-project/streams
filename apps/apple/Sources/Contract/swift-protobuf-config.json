@@ -1,0 +1,24 @@
+{
+  "invocations": [
+    {
+      "protoPath": "../../../../platform/contract-proto/proto",
+      "protoFiles": [
+        "contract/v1/common.proto",
+        "contract/v1/error.proto",
+        "contract/v1/client.proto",
+        "contract/v1/screen.proto",
+        "contract/v1/play.proto",
+        "contract/v1/driver.proto",
+        "contract/v1/command.proto",
+        "contract/v1/account.proto",
+        "contract/v1/hello.proto",
+        "contract/v1/help.proto",
+        "contract/v1/finder.proto",
+        "contract/v1/notification.proto",
+        "contract/v1/core.proto",
+        "contract/v1/kept.proto"
+      ],
+      "visibility": "Public"
+    }
+  ]
+}

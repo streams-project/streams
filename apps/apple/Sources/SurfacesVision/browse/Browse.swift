@@ -15,13 +15,13 @@ private let rowKinds: Set<SectionKind> = [.row, .ranked, .continue, .grid]
 /// surface, and the two cannot share it until there is somewhere shared to put it.
 @MainActor
 func screenHere(_ seen: Seen) -> Bool {
-    let wanted: String? = switch seen.route?.target {
-    case .home: "home"
-    case .kidsHome: "kids"
-    default: seen.route?.screen?.rawValue
+    let wanted: ScreenName? = switch seen.route?.target {
+    case .home: .home
+    case .kidsHome: .kids
+    default: seen.route.flatMap { $0.hasScreen ? $0.screen : nil }
     }
-    guard let name = seen.screen?.name.rawValue else { return false }
-    return wanted == nil || name == wanted
+    guard let screen = seen.screen else { return false }
+    return wanted == nil || screen.name == wanted
 }
 
 /// The tabs that fit the bar. Genres live on their own pages.
@@ -83,9 +83,9 @@ struct NavBar: SwiftUI.View {
     var body: some SwiftUI.View {
         HStack(spacing: 8) {
             ForEach(tabs, id: \.id) { item in
-                let here = item.screen.rawValue == active
+                let here = item.screen.word == active
                 Button {
-                    go(Address.of(item.screen.rawValue))
+                    go(Address.of(item.screen.word))
                 } label: {
                     Text(item.label)
                         .brand(16, here ? 700 : 500)
@@ -251,13 +251,13 @@ public struct Browse: SwiftUI.View {
     }
 
     private func page(_ data: Contract.Screen, _ width: CGFloat) -> some SwiftUI.View {
-        let current = seen.route?.screen?.rawValue ?? "home"
+        let current = seen.route.flatMap { $0.hasScreen ? $0.screen.word : nil } ?? "home"
         let tabs = tabsOf(seen.nav)
         let person = seen.profiles.first(where: { $0.id == seen.active }) ?? seen.profiles.first
         let read = data.sections + more.extra
         let sections = read.filter { !($0.tiles ?? []).isEmpty }
         let rows = sections.filter { rowKinds.contains($0.kind) }
-        let lead = sections.first(where: { $0.kind == .hero })?.tiles?.first
+        let lead = sections.first(where: { $0.kind == .hero })?.tiles.first
 
         let bar = NavBar(tabs: tabs, active: current, person: person, words: seen.words, go: shell.go)
         return ScrollView {
@@ -302,7 +302,7 @@ public struct Browse: SwiftUI.View {
             let answer = await shell.read("/v1/more/" + mark)
             more.reading = false
             guard let answer,
-                  let got = try? JSONDecoder().decode(More.self, from: Data(answer.utf8)) else { return }
+                  let got = try? More(serializedBytes: answer) else { return }
             more.extra += got.sections ?? []
             more.cursor = got.cursor
         }

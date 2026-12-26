@@ -26,7 +26,7 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
     }
 
     private var sidebar: some SwiftUI.View {
-        let here = seen.route?.screen?.rawValue ?? "home"
+        let here = seen.route.flatMap { $0.hasScreen ? $0.screen.word : nil } ?? "home"
         let isTitle = seen.route?.target == .title
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 10) {
@@ -160,8 +160,8 @@ struct MacBrowseView: SwiftUI.View {
 
     var body: some SwiftUI.View {
         let sections = seen.screen?.sections ?? []
-        let hero = sections.first(where: { $0.kind == .hero })?.tiles?.first
-        let rows = sections.filter { $0.kind != .hero && !($0.tiles ?? []).isEmpty }
+        let hero = sections.first(where: { $0.kind == .hero })?.tiles.first
+        let rows = sections.filter { $0.kind != .hero && !$0.tiles.isEmpty }
         let isMine = seen.route?.screen == .mine || seen.route?.screen == .myList
 
         if seen.screen == nil {
@@ -299,10 +299,10 @@ struct MacBrowseView: SwiftUI.View {
     }
 
     private func rowView(_ section: Contract.Section) -> some SwiftUI.View {
-        let tiles = section.tiles ?? []
+        let tiles = section.tiles
         return VStack(alignment: .leading, spacing: 10) {
-            if let title = section.title, !title.isEmpty {
-                Text(title)
+            if section.hasTitle, !section.title.isEmpty {
+                Text(section.title)
                     .brand(18, 700)
                     .foregroundStyle(.white)
                     .lineLimit(1)
@@ -339,7 +339,8 @@ struct MacBrowseView: SwiftUI.View {
                             .brand(24, 800)
                             .foregroundStyle(Muted.opacity(0.7))
                     }
-                    if let pct = tile.percent, pct > 0 {
+                    if tile.hasPercent, tile.percent > 0 {
+                        let pct = tile.percent
                         VStack {
                             Spacer()
                             GeometryReader { geo in

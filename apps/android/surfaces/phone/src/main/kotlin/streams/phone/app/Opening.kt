@@ -35,7 +35,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import contract.Target
+import contract.v1.Target
 import kotlinx.coroutines.delay
 import streams.ports.Seen
 import streams.shared.Accent
@@ -197,9 +197,9 @@ private fun Spinner(modifier: Modifier) {
 @Composable
 internal fun Opening(seen: Seen, run: OpeningRun) {
     val art = phoneArt()
-    val target = seen.route?.target
-    val known = target != null && target != Target.WAIT
-    val full = known && seen.words.isNotEmpty() && (target != Target.PROFILES || seen.profiles.isNotEmpty())
+    val target = seen.route?.takeIf { it.hasTarget() }?.target
+    val known = target != null && target != Target.TARGET_WAIT
+    val full = known && seen.words.isNotEmpty() && (target != Target.TARGET_PROFILES || seen.profiles.isNotEmpty())
     val knownNow by rememberUpdatedState(known)
     val fullNow by rememberUpdatedState(full)
     val clock = remember { mutableFloatStateOf(0f) }

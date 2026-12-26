@@ -1,5 +1,6 @@
 package streams.phone
 
+import streams.ports.text
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -54,10 +55,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import contract.BadgeKind
-import contract.Section
-import contract.SectionKind
-import contract.Tile
+import contract.v1.BadgeKind
+import contract.v1.Section
+import contract.v1.SectionKind
+import contract.v1.Tile
 import streams.shared.Accent
 import streams.shared.Art
 import streams.shared.Back
@@ -73,7 +74,7 @@ import streams.shared.tall
 import streams.shared.warm
 
 /** The rows a page shows, in the server's order. */
-val RowKinds = setOf(SectionKind.ROW, SectionKind.RANKED, SectionKind.CONTINUE, SectionKind.GRID)
+val RowKinds = setOf(SectionKind.SECTION_KIND_ROW, SectionKind.SECTION_KIND_RANKED, SectionKind.SECTION_KIND_CONTINUE, SectionKind.SECTION_KIND_GRID)
 
 /**
  * Tiles on the reference: 119 x 166.6 dp (5 : 7), every row the same. Measured on 2026-11-11 with
@@ -116,10 +117,10 @@ fun SectionRow(
 ) {
     val rawTiles = depth.tiles(section)
     var hiddenTitles by remember { mutableStateOf(setOf<String>()) }
-    val tiles = rawTiles.filter { it.title.value !in hiddenTitles }
+    val tiles = rawTiles.filter { it.title.text !in hiddenTitles }
     if (tiles.isEmpty()) return
 
-    val hasMore = section.cursor != null || rawTiles.size > 10
+    val hasMore = section.hasCursor() || rawTiles.size > 10
     var gridOpen by remember { mutableStateOf(false) }
 
     fun onTitleTap() {
@@ -139,7 +140,7 @@ fun SectionRow(
     LaunchedEffect(section.id, tiles.size, reached) {
         depth.reach(section, tiles.size, reached)
         for (place in reached + 1..reached + WARM_AHEAD) {
-            warm(context, tall(tiles.getOrNull(place)?.images), tileBox.first, tileBox.second)
+            warm(context, tall(tiles.getOrNull(place)?.imagesList), tileBox.first, tileBox.second)
         }
     }
 
@@ -192,11 +193,11 @@ fun SectionRow(
         ) {
             itemsIndexed(
                 tiles,
-                key = { _, tile -> tile.title.value },
+                key = { _, tile -> tile.title.text },
             ) { index, tile ->
                 when (section.kind) {
-                    SectionKind.RANKED -> {
-                        val rank = tile.badges.orEmpty().firstOrNull { it.rank != null }?.rank ?: (index + 1).toLong()
+                    SectionKind.SECTION_KIND_RANKED -> {
+                        val rank = tile.badgesList.orEmpty().firstOrNull { it.hasRank() }?.rank ?: (index + 1)
                         RankedTileCard(
                             rank = rank,
                             tile = tile,
@@ -204,20 +205,20 @@ fun SectionRow(
                             open = { open(tile) },
                         )
                     }
-                    SectionKind.CONTINUE -> {
+                    SectionKind.SECTION_KIND_CONTINUE -> {
                         ContinueCard(
                             tile = tile,
                             words = words,
                             open = { open(tile) },
                             openInfo = { openInfo?.invoke(tile) ?: open(tile) },
                             onRemove = {
-                                hiddenTitles = hiddenTitles + tile.title.value
+                                hiddenTitles = hiddenTitles + tile.title.text
                                 onRemove?.invoke(tile)
                             },
                         )
                     }
                     else -> {
-                        val rank = tile.badges.orEmpty().firstOrNull { it.rank != null }?.rank
+                        val rank = tile.badgesList.orEmpty().firstOrNull { it.hasRank() }?.rank
                         TileCard(
                             tile = tile,
                             rank = rank,
@@ -249,7 +250,7 @@ fun SectionRow(
  */
 @Composable
 private fun RankedTileCard(
-    rank: Long,
+    rank: Int,
     tile: Tile,
     words: Map<String, String>,
     open: () -> Unit,
@@ -330,7 +331,7 @@ private fun ContinueCard(
     ) {
         // Art with progress bar. The bar is drawn, so how far in the viewer is has to be said:
         // a reader otherwise hears the same words for a title half watched and one not started.
-        val watched = tile.percent?.coerceIn(0L, 100L)
+        val watched = tile.takeIf { it.hasPercent() }?.percent?.coerceIn(0, 100)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -344,8 +345,8 @@ private fun ContinueCard(
                     },
                 ),
         ) {
-            Art(tall(tile.images), Modifier.fillMaxSize(), TileWide, ContinueHigh)
-            val percent = tile.percent ?: 0L
+            Art(tall(tile.imagesList), Modifier.fillMaxSize(), TileWide, ContinueHigh)
+            val percent = tile.percent
             Box(
                 Modifier
                     .align(Alignment.BottomStart)
@@ -355,7 +356,7 @@ private fun ContinueCard(
             ) {
                 Box(
                     Modifier
-                        .fillMaxWidth(percent.coerceIn(0L, 100L) / 100f)
+                        .fillMaxWidth(percent.coerceIn(0, 100) / 100f)
                         .height(3.dp)
                         .background(Accent),
                 )
@@ -434,8 +435,8 @@ private fun ContinueCard(
 @Composable
 private fun TileCard(
     tile: Tile,
-    rank: Long?,
-    percent: Long?,
+    rank: Int?,
+    percent: Int?,
     words: Map<String, String>,
     open: () -> Unit,
     says: String = tile.name,
@@ -448,7 +449,7 @@ private fun TileCard(
         Modifier.size(TileWide, TileHigh).clip(shape).background(Raised)
             .clickable(onClick = open).says(says),
     ) {
-        Art(tall(tile.images), Modifier.fillMaxSize(), TileWide, TileHigh)
+        Art(tall(tile.imagesList), Modifier.fillMaxSize(), TileWide, TileHigh)
 
         if (rank != null) {
             Text(
@@ -462,7 +463,7 @@ private fun TileCard(
                 fontWeight = FontWeight.Bold,
             )
         }
-        if (tile.badges.orEmpty().any { it.kind == BadgeKind.NEW }) {
+        if (tile.badgesList.orEmpty().any { it.kind == BadgeKind.BADGE_KIND_NEW }) {
             Text(
                 words["badge.new"] ?: "New",
                 Modifier
@@ -483,7 +484,7 @@ private fun TileCard(
                     .height(3.dp)
                     .background(Color.White.copy(alpha = 0.3f)),
             ) {
-                Box(Modifier.fillMaxWidth(percent.coerceIn(0L, 100L) / 100f).height(3.dp).background(Accent))
+                Box(Modifier.fillMaxWidth(percent.coerceIn(0, 100) / 100f).height(3.dp).background(Accent))
             }
         }
     }
@@ -562,7 +563,7 @@ private fun FullPageGrid(
                 verticalArrangement = Arrangement.spacedBy(TileGap),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                items(tiles, key = { it.title.value }) { tile ->
+                items(tiles, key = { it.title.text }) { tile ->
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -575,7 +576,7 @@ private fun FullPageGrid(
                             }
                             .says(tile.name),
                     ) {
-                        Art(tall(tile.images), Modifier.fillMaxSize(), TileWide, TileHigh)
+                        Art(tall(tile.imagesList), Modifier.fillMaxSize(), TileWide, TileHigh)
                     }
                 }
             }

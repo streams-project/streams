@@ -169,8 +169,9 @@ def untested() -> list[tuple[str, Path, str]]:
 
     Without this a module with no `src/test` was never built here at all: `:core` holds the host
     that steps the core and `:app` plugs every adapter in, and a compile error in either passed
-    this check green. Compiling them costs seconds; the Rust core is built by `:core`'s native
-    tasks, which compiling sources does not reach.
+    this check green (found 2026-12-04, while the host moved to bytes). Compiling them costs
+    seconds; the Rust core is built by `:core`'s native tasks, which compiling sources does not
+    reach.
     """
     found = []
     for path in sorted(set(A_MODULE.findall(SETTINGS.read_text()))):

@@ -1,0 +1,1 @@
+# Keeps src/main/cpp present so hvigor enables native CMake tasks (which point at ../../core/cpp/CMakeLists.txt).

@@ -1,4 +1,5 @@
 #if canImport(UIKit)
+import Foundation
 import Contract
 import Heard
 import Ports
@@ -233,7 +234,7 @@ final class SpeechTests: XCTestCase {
     /// The card names the title once, and the two buttons inside it keep their own words.
     func testTheBillboardNamesTheTitleAndKeepsItsTwoButtons() {
         let (shell, seen) = homeSeen()
-        let lead = (seen.screen?.sections ?? []).first { $0.kind == .hero }!.tiles!.first!
+        let lead = (seen.screen?.sections ?? []).first { $0.kind == .hero }!.tiles.first!
         let found = heard(
             Billboard(
                 shell: shell, tile: lead, words: seen.words, saved: false,
@@ -251,7 +252,7 @@ final class SpeechTests: XCTestCase {
     /// A tile is a picture with no words on it, and the title's name is what a reader has to hear.
     func testATileIsReadAsItsTitleAndNotAsItsPicture() {
         let (_, seen) = homeSeen()
-        let tile = (seen.screen?.sections ?? []).first { $0.kind == .row }!.tiles!.first!
+        let tile = (seen.screen?.sections ?? []).first { $0.kind == .row }!.tiles.first!
         let found = heard(
             TileCard(
                 pictures: ToldPictures(), tile: tile, wide: tileWide, high: tileHigh, rank: nil,
@@ -269,8 +270,8 @@ final class SpeechTests: XCTestCase {
     func testARankedTileSaysItsPlaceAndTheNumeralIsNotRead() {
         let (_, seen) = homeSeen()
         let row = (seen.screen?.sections ?? []).first { $0.kind == .ranked }!
-        let tile = row.tiles![1]
-        let rank = tile.badges!.first!.rank!
+        let tile = row.tiles[1]
+        let rank = Int(tile.badges.first!.rank)
         let found = heard(
             RankedTileCard(pictures: ToldPictures(), rank: rank, tile: tile, words: seen.words, open: {}),
             size: phone
@@ -286,7 +287,7 @@ final class SpeechTests: XCTestCase {
     /// which is the one thing on it a person listening cannot see at all.
     func testAContinueTileSaysHowFarThroughItIs() {
         let (_, seen) = homeSeen()
-        let tile = (seen.screen?.sections ?? []).first { $0.kind == .continue }!.tiles!.first!
+        let tile = (seen.screen?.sections ?? []).first { $0.kind == .continue }!.tiles.first!
         let found = heard(
             ContinueCard(
                 pictures: ToldPictures(), tile: tile, words: seen.words, open: {}, openInfo: {},
@@ -298,7 +299,7 @@ final class SpeechTests: XCTestCase {
         XCTAssertEqual(assetNames(found), [], "a continue tile reads a picture's file name")
         XCTAssertTrue(
             words(found).contains(
-                seen.words["say.watched"]!.fill("title", tile.name).fill("percent", tile.percent!)
+                seen.words["say.watched"]!.fill("title", tile.name).fill("percent", Int(tile.percent))
             ),
             "the picture says the title and how much of it has been watched"
         )
@@ -321,10 +322,10 @@ final class SpeechTests: XCTestCase {
             SectionRow(pictures: ToldPictures(), section: long, words: seen.words, open: { _ in }),
             size: phone
         )
-        XCTAssertEqual(words(shortHeard), [short.title!], "a row that opens nothing is its own name")
+        XCTAssertEqual(words(shortHeard), [short.title], "a row that opens nothing is its own name")
         XCTAssertEqual(
             words(longHeard),
-            [seen.words["say.see_all"]!.fill("row", long.title!)],
+            [seen.words["say.see_all"]!.fill("row", long.title)],
             "a row that opens says so, in the words the strings give for it"
         )
     }
@@ -537,7 +538,7 @@ final class SpeechTests: XCTestCase {
             PhoneSkipOffer(labelKey: "player.next", target: .next("/watch/tv/42/1/3"))
         )
         var finale = play
-        finale.nextEpisode = nil
+        finale.clearNextEpisode()
         XCTAssertNil(activeSkipOffer(play: finale, positionMs: 1_210_000))
 
         // Render and activate Skip Intro.
@@ -780,8 +781,8 @@ private final class RecordingPlayerShell: Shell {
     func swap(_ address: String) { swapped.append(address) }
     func back() { backs += 1 }
     func act(_ action: Action) { acted.append(action) }
-    func ask(_ path: String, reply: @escaping (Int, String) -> Void) { reply(0, "") }
-    func send(_ method: String, _ path: String, _ body: String, reply: @escaping (Int, String) -> Void) { reply(0, "") }
+    func ask(_ path: String, reply: @escaping (Int, Data) -> Void) { reply(0, Data()) }
+    func send(_ method: String, _ path: String, _ body: Data, reply: @escaping (Int, Data) -> Void) { reply(0, Data()) }
     func keep(_ profile: Profile) {}
     func keepAll(_ profiles: [Profile]) {}
     func speak(_ language: String?) {}

@@ -284,7 +284,7 @@ impl DesktopGamesRunner {
         snapshot.verify(&snapshot.profile_id, &snapshot.game_id)?;
         let key = save_store_key(&snapshot.profile_id, &snapshot.game_id);
         let encoded = encode_snapshot_json(snapshot);
-        if !store.put(&key, &encoded) {
+        if !store.put(&key, encoded.as_bytes()) {
             return Err(DesktopGameError::Persistence(format!(
                 "store refused save write for `{key}`"
             )));
@@ -302,7 +302,10 @@ impl DesktopGamesRunner {
         let Some(raw) = store.get(&key) else {
             return Ok(None);
         };
-        let snapshot = decode_snapshot_json(&raw)?;
+        let text = std::str::from_utf8(&raw).map_err(|err| {
+            DesktopGameError::Persistence(format!("invalid UTF-8 save snapshot for `{key}`: {err}"))
+        })?;
+        let snapshot = decode_snapshot_json(text)?;
         snapshot.verify(profile_id, game.id())?;
         Ok(Some(snapshot))
     }

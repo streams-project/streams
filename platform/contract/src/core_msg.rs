@@ -9,6 +9,7 @@ use alloc::vec::Vec;
 use serde::{Deserialize, Serialize};
 
 use crate::account::ProfileList;
+use crate::body::Body;
 use crate::client::{CapabilityCard, CoreMode, DeviceClass, Form};
 use crate::command::Command;
 use crate::driver::{DriverCommand, DriverEvent};
@@ -214,11 +215,13 @@ wire! {
         /// What this device can do. The core sends its hash after sign in.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub card: Option<CapabilityCard>,
+        /// Asks for the offline layer. Absent, the core runs alone. The core itself never reads
+        /// it; the bridge's machine does.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub layer: Option<LayerConfig>,
     }
 
-    /// Asks `core_open` for the offline layer. A host sets it as the `layer` key of the text it
-    /// gives `core_open`, next to the `CoreConfig` keys. With no `layer` key the core runs alone,
-    /// and the core itself never reads this key.
+    /// Asks `core_open` for the offline layer, as `CoreConfig.layer`.
     pub struct LayerConfig {
         /// Names this boot. It changes when monotonic time restarts.
         pub boot_id: String,
@@ -266,7 +269,7 @@ wire! {
             method: HttpMethod,
             path: String,
             #[serde(default, skip_serializing_if = "Option::is_none")]
-            body: Option<String>,
+            body: Option<Body>,
         },
         #[serde(other)]
         #[cfg_attr(feature = "schema", schemars(skip))]
@@ -284,19 +287,19 @@ wire! {
             headers: BTreeMap<String, String>,
             /// Absent when the body went to the screen.
             #[serde(default, skip_serializing_if = "Option::is_none")]
-            body: Option<String>,
+            body: Option<Body>,
         },
         /// An http effect got no answer at all.
         HttpFailed { reason: NoAnswerReason },
         StoreDone {
             #[serde(default, skip_serializing_if = "Option::is_none")]
-            value: Option<String>,
+            value: Option<Body>,
             #[serde(default, skip_serializing_if = "Vec::is_empty")]
             keys: Vec<String>,
         },
         SecretDone {
             #[serde(default, skip_serializing_if = "Option::is_none")]
-            value: Option<String>,
+            value: Option<Body>,
         },
         TimerFired,
         /// The host cannot perform this effect.
@@ -352,7 +355,7 @@ wire! {
             #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
             headers: BTreeMap<String, String>,
             #[serde(default, skip_serializing_if = "Option::is_none")]
-            body: Option<String>,
+            body: Option<Body>,
             deadline_ms: u32,
             class: HttpClass,
             to: BodyTarget,
@@ -365,13 +368,13 @@ wire! {
             #[serde(default, skip_serializing_if = "Option::is_none")]
             key: Option<String>,
             #[serde(default, skip_serializing_if = "Option::is_none")]
-            value: Option<String>,
+            value: Option<Body>,
         },
         Secret {
             op: SecretOp,
             name: String,
             #[serde(default, skip_serializing_if = "Option::is_none")]
-            value: Option<String>,
+            value: Option<Body>,
         },
         Timer {
             op: TimerOp,
@@ -403,7 +406,7 @@ wire! {
     pub struct ScreenBody {
         /// Id of the http effect this answers.
         pub request: String,
-        pub body: String,
+        pub body: Body,
         /// True when this copy is past its ttl and was kept for when the network is gone.
         #[serde(default)]
         pub stale: bool,

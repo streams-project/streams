@@ -22,9 +22,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import contract.Form
-import kotlinx.serialization.decodeFromString
-import kotlinx.serialization.json.Json
+import contract.v1.Form
+import org.json.JSONObject
 import streams.adapters.FileStore
 import streams.adapters.HttpNetwork
 import streams.adapters.CoilPictures
@@ -54,7 +53,7 @@ class Main : ComponentActivity() {
             reel = Media3Reel(),
             pictures = CoilPictures(this),
             deviceClass = ThisDevice.deviceClass(this),
-            form = if (tv) Form.TV else Form.PHONE,
+            form = if (tv) Form.FORM_TV else Form.FORM_PHONE,
             version = "0.1.0",
             server = BuildConfig.SERVER,
             downloads = if (tv) null else PrivateDownloads(this),
@@ -91,9 +90,17 @@ class Main : ComponentActivity() {
     private fun readOfflineWords(): Map<String, Map<String, String>> =
         runCatching {
             assets.list("offline-words").orEmpty().associate { filename ->
-                filename.removeSuffix(".json") to assets.open("offline-words/$filename").bufferedReader().use {
-                    Json.decodeFromString<Map<String, String>>(it.readText())
+                val raw = assets.open("offline-words/$filename").bufferedReader().use { it.readText() }
+                val json = JSONObject(raw)
+                val map = buildMap {
+                    val keys = json.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        val value = json.optString(key, "")
+                        if (value.isNotEmpty()) put(key, value)
+                    }
                 }
+                filename.removeSuffix(".json") to map
             }
         }.getOrDefault(emptyMap())
 

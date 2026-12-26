@@ -48,22 +48,21 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import contract.Account
-import contract.ActionSignOut
 import contract.Address
-import contract.Hello
-import contract.HelpArticle
-import contract.HelpBlock
-import contract.HelpBlockKind
-import contract.HelpHome
-import contract.HelpLine
-import contract.HelpPolicy
-import contract.HelpSection
-import contract.contractJson
+import contract.v1.Account
+import contract.v1.Hello
+import contract.v1.HelpArticle
+import contract.v1.HelpBlock
+import contract.v1.HelpBlockKind
+import contract.v1.HelpHome
+import contract.v1.HelpLine
+import contract.v1.HelpPolicy
+import contract.v1.HelpSection
 import kotlinx.coroutines.launch
 import streams.phone.WidthClass
 import streams.phone.pageEdge
 import streams.phone.widthClass
+import streams.ports.ActionSignOut
 import streams.ports.Seen
 import streams.ports.Shell
 import streams.shared.Accent
@@ -110,32 +109,22 @@ fun HelpScreen(shell: Shell, seen: Seen) {
 
     val account by produceState<Account?>(null, signedIn) {
         if (signedIn) {
-            value = shell.read("/v1/account")?.let {
-                runCatching { contractJson.decodeFromString(Account.serializer(), it) }.getOrNull()
-            }
+            value = shell.read("/v1/account", Account::parseFrom)
         }
     }
     val hello by produceState<Hello?>(null) {
-        value = shell.read("/v1/hello")?.let {
-            runCatching { contractJson.decodeFromString(Hello.serializer(), it) }.getOrNull()
-        }
+        value = shell.read("/v1/hello", Hello::parseFrom)
     }
     val helpHome by produceState<HelpHome?>(null, seen.language) {
         val query = seen.language.takeIf { it.isNotBlank() }?.let { "?lang=$it" }.orEmpty()
-        value = shell.read("/v1/help$query")?.let {
-            runCatching { contractJson.decodeFromString(HelpHome.serializer(), it) }.getOrNull()
-        }
+        value = shell.read("/v1/help$query", HelpHome::parseFrom)
     }
     val readerSections by produceState<List<HelpSection>?>(null, reader, seen.language) {
         val target = reader ?: return@produceState
         val query = seen.language.takeIf { it.isNotBlank() }?.let { "?lang=$it" }.orEmpty()
         value = when (target) {
-            is HelpReader.Article -> shell.read("/v1/help/articles/${target.slug}$query")?.let {
-                runCatching { contractJson.decodeFromString(HelpArticle.serializer(), it).sections }.getOrNull()
-            }
-            is HelpReader.Policy -> shell.read("/v1/help/policies/${target.id}$query")?.let {
-                runCatching { contractJson.decodeFromString(HelpPolicy.serializer(), it).sections }.getOrNull()
-            }
+            is HelpReader.Article -> shell.read("/v1/help/articles/${target.slug}$query", HelpArticle::parseFrom)?.sectionsList
+            is HelpReader.Policy -> shell.read("/v1/help/policies/${target.id}$query", HelpPolicy::parseFrom)?.sectionsList
         }
     }
 
@@ -202,10 +191,10 @@ fun HelpScreen(shell: Shell, seen: Seen) {
 
             // Help Centre articles & policies
             val home = helpHome
-            val allArticles = home?.topics.orEmpty().flatMap { topic ->
-                topic.groups.flatMap { it.articles }
+            val allArticles = home?.topicsList.orEmpty().flatMap { topic ->
+                topic.groupsList.flatMap { it.articlesList }
             }
-            val policies = home?.policies.orEmpty()
+            val policies = home?.policiesList.orEmpty()
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -268,7 +257,7 @@ fun HelpScreen(shell: Shell, seen: Seen) {
                         HelpInfoRow(word("help.account_email"), email)
                     }
                 }
-                val support = hello?.brand?.supportEmail.orEmpty()
+                val support = hello?.takeIf { it.hasBrand() }?.brand?.takeIf { it.hasSupportEmail() }?.supportEmail.orEmpty()
                 HelpInfoRow(
                     word("help.contact"),
                     support.ifBlank { word("help.contact.none") },
@@ -360,10 +349,10 @@ fun HelpScreen(shell: Shell, seen: Seen) {
                             verticalArrangement = Arrangement.spacedBy(16.dp),
                         ) {
                             sections.forEach { section ->
-                                section.title?.let { sectionTitle ->
+                                section.takeIf { it.hasTitle() }?.title?.let { sectionTitle ->
                                     Text(sectionTitle, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                                 }
-                                section.blocks.forEach { block ->
+                                section.blocksList.forEach { block ->
                                     HelpBlockView(block)
                                 }
                             }
@@ -452,8 +441,8 @@ fun HelpScreen(shell: Shell, seen: Seen) {
 }
 
 private fun markedLine(line: HelpLine): AnnotatedString = buildAnnotatedString {
-    line.runs.forEach { run ->
-        if (run.bold == true) {
+    line.runsList.forEach { run ->
+        if (run.bold) {
             withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(run.text) }
         } else {
             append(run.text)
@@ -463,12 +452,12 @@ private fun markedLine(line: HelpLine): AnnotatedString = buildAnnotatedString {
 
 @Composable
 private fun HelpBlockView(block: HelpBlock) {
-    val lines = block.lines.orEmpty()
+    val lines = block.linesList
     when (block.kind) {
-        HelpBlockKind.HEADING -> lines.firstOrNull()?.let {
+        HelpBlockKind.HELP_BLOCK_KIND_HEADING -> lines.firstOrNull()?.let {
             Text(markedLine(it), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
         }
-        HelpBlockKind.STEPS -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        HelpBlockKind.HELP_BLOCK_KIND_STEPS -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             lines.forEachIndexed { idx, line ->
                 Row {
                     Text("${idx + 1}.", Modifier.width(26.dp), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
@@ -476,7 +465,7 @@ private fun HelpBlockView(block: HelpBlock) {
                 }
             }
         }
-        HelpBlockKind.LIST -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        HelpBlockKind.HELP_BLOCK_KIND_LIST -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             lines.forEach { line ->
                 Row {
                     Text("•", Modifier.width(20.dp), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
@@ -484,7 +473,7 @@ private fun HelpBlockView(block: HelpBlock) {
                 }
             }
         }
-        HelpBlockKind.NOTE -> lines.firstOrNull()?.let {
+        HelpBlockKind.HELP_BLOCK_KIND_NOTE -> lines.firstOrNull()?.let {
             Box(
                 Modifier
                     .fillMaxWidth()
@@ -495,7 +484,7 @@ private fun HelpBlockView(block: HelpBlock) {
                 Text(markedLine(it), color = Color.White.copy(alpha = 0.9f), fontSize = 14.sp, lineHeight = 20.sp)
             }
         }
-        HelpBlockKind.PARAGRAPH -> lines.firstOrNull()?.let {
+        HelpBlockKind.HELP_BLOCK_KIND_PARAGRAPH -> lines.firstOrNull()?.let {
             Text(markedLine(it), color = Color.White.copy(alpha = 0.9f), fontSize = 15.sp, lineHeight = 22.sp)
         }
         else -> Unit

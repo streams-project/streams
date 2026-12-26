@@ -43,15 +43,15 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import contract.AvatarSets
-import contract.Hello
-import contract.Profile
-import contract.ProfileCreate
-import contract.ProfileList
-import contract.contractJson
+import contract.v1.AvatarSets
+import contract.v1.Hello
+import contract.v1.Profile
+import contract.v1.ProfileCreate
+import contract.v1.ProfileList
 import kotlinx.coroutines.launch
 import streams.ports.Seen
 import streams.ports.Shell
+import streams.ports.readOrNull
 import streams.shared.Accent
 import streams.shared.Art
 import streams.shared.Back
@@ -86,16 +86,16 @@ fun AddProfile(
     val words = seen.words
 
     val hello by produceState<Hello?>(null) {
-        value = shell.read("/v1/hello")?.let { contractJson.decodeFromString(Hello.serializer(), it) }
+        value = shell.read("/v1/hello", Hello::parseFrom)
     }
-    val nameMax = hello?.limits?.profileNameMax?.toInt() ?: DEFAULT_NAME_MAX
+    val nameMax = hello?.takeIf { it.hasLimits() }?.limits
+        ?.takeIf { it.hasProfileNameMax() }?.profileNameMax ?: DEFAULT_NAME_MAX
 
     val defaultAvatar by produceState<String?>(null) {
         val firstId = seen.profiles.firstOrNull()?.id
         if (firstId != null) {
-            val sets = shell.read("/v1/profiles/$firstId/avatars")
-                ?.let { contractJson.decodeFromString(AvatarSets.serializer(), it) }
-            value = sets?.sets?.firstOrNull()?.pictures?.firstOrNull()?.path
+            val sets = shell.read("/v1/profiles/$firstId/avatars", AvatarSets::parseFrom)
+            value = sets?.setsList?.firstOrNull()?.picturesList?.firstOrNull()?.path
         }
     }
 
@@ -110,16 +110,11 @@ fun AddProfile(
         if (saving) return
         saving = true
         scope.launch {
-            val body = contractJson.encodeToString(
-                ProfileCreate.serializer(),
-                ProfileCreate(kids = kids, name = trimmed),
-            )
+            val body = ProfileCreate.newBuilder().setKids(kids).setName(trimmed).build().toByteArray()
             val answer = shell.write("POST", "/v1/profiles", body)
-            if (answer != null) {
-                val created = contractJson.decodeFromString(Profile.serializer(), answer)
-                val listJson = shell.read("/v1/profiles")
-                val updated = listJson
-                    ?.let { contractJson.decodeFromString(ProfileList.serializer(), it).profiles }
+            val created = answer?.let { readOrNull { Profile.parseFrom(it) } }
+            if (created != null) {
+                val updated = shell.read("/v1/profiles", ProfileList::parseFrom)?.profilesList
                     ?: (seen.profiles + created)
                 shell.keepAll(updated)
                 leave()

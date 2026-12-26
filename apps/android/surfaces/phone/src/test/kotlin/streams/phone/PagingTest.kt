@@ -1,13 +1,13 @@
 package streams.phone
 
-import contract.More
-import contract.Screen
-import contract.ScreenName
-import contract.Section
-import contract.SectionKind
-import contract.Tile
-import contract.TitleKey
-import contract.contractJson
+import streams.ports.titleKey
+import contract.v1.More
+import contract.v1.Screen
+import contract.v1.ScreenName
+import contract.v1.Section
+import contract.v1.SectionKind
+import contract.v1.Tile
+import contract.v1.TitleKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -25,14 +25,20 @@ import org.junit.Test
  * answered inside `ask` would close that gap and every test would pass against the broken code.
  */
 class PagingTest {
-    private fun tile(name: String, key: String) = Tile(name = name, title = TitleKey(key))
+    private fun tile(name: String, key: String) = Tile.newBuilder().setName(name).setTitle(requireNotNull(titleKey(key))).build()
 
     private fun row(id: String, cursor: String?, tiles: List<Tile> = listOf(tile("A", "movie:1"))) =
-        Section(id = id, kind = SectionKind.ROW, title = id, tiles = tiles, cursor = cursor)
+        Section.newBuilder()
+            .setId(id)
+            .setKind(SectionKind.SECTION_KIND_ROW)
+            .setTitle(id)
+            .addAllTiles(tiles)
+            .apply { cursor?.let(::setCursor) }
+            .build()
 
     /** What the server would send back: a part of a row, and the cursor for the part after it. */
-    private fun part(cursor: String?, tiles: List<Tile>): String =
-        contractJson.encodeToString(More.serializer(), More(cursor = cursor, tiles = tiles))
+    private fun part(cursor: String?, tiles: List<Tile>): ByteArray =
+        More.newBuilder().apply { cursor?.let(::setCursor) }.addAllTiles(tiles).build().toByteArray()
 
     /**
      * The defect watched on a device: two requests for `page-...-36` and two for `-48` in one scroll
@@ -78,7 +84,7 @@ class PagingTest {
         val row = row("r1", "c1")
 
         depth.reach(row, 15, 14)
-        asked.answer(500, "")
+        asked.answer(500, byteArrayOf())
         depth.reach(row, 15, 14)
         depth.reach(row, 15, 14)
 
@@ -165,7 +171,12 @@ class PagingTest {
     }
 
     private fun screen(cursor: String?, sections: List<Section>) =
-        Screen(name = ScreenName("home"), sections = sections, ttlS = 60, cursor = cursor)
+        Screen.newBuilder()
+            .setName(ScreenName.SCREEN_NAME_HOME)
+            .addAllSections(sections)
+            .setTtlS(60)
+            .apply { cursor?.let(::setCursor) }
+            .build()
 
     /**
      * The stamp names the answer a page's read parts belong to. Two answers that are the same answer
@@ -176,7 +187,7 @@ class PagingTest {
     fun `the same answer stamps the same`() {
         val held = screen("c1", listOf(row("r1", "c1")))
 
-        assertEquals(pageStamp("home", held), pageStamp("home", held.copy()))
+        assertEquals(pageStamp("home", held), pageStamp("home", held.toBuilder().build()))
     }
 
     /**
@@ -189,10 +200,10 @@ class PagingTest {
     fun `an answer built again stamps differently`() {
         val held = screen("c1", listOf(row("r1", "c1")))
 
-        assertNotEquals(pageStamp("home", held), pageStamp("home", held.copy(cursor = "c9")))
+        assertNotEquals(pageStamp("home", held), pageStamp("home", held.toBuilder().setCursor("c9").build()))
         assertNotEquals(
             pageStamp("home", held),
-            pageStamp("home", held.copy(sections = held.sections + row("r2", null))),
+            pageStamp("home", held.toBuilder().addAllSections(listOf(row("r2", null))).build()),
         )
         assertNotEquals(pageStamp("home", held), pageStamp("home", null))
     }

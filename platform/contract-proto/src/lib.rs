@@ -28,6 +28,10 @@ pub mod contract {
 }
 
 pub mod rules;
+pub mod ttl;
+
+#[cfg(feature = "convert")]
+pub mod convert;
 
 // Generated code is not hand tidied, and these two lints are the whole reason this
 // attribute exists. `single_match` fires on the five `match &m.field { None =>

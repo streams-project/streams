@@ -23,7 +23,7 @@ use server_domain::{DoorError, IssuedTokens, SessionId};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
-use crate::answer::{Body, Keep, send};
+use crate::answer::{Body, Keep, send, send_json};
 use crate::caller::{Caller, ClientOrigin};
 use crate::deadline;
 use crate::error::{ApiError, ApiResult};
@@ -476,7 +476,7 @@ pub async fn passkey_register_start(
         user_id: Some(member.account().to_string()),
         expires_in: PASSKEY_CHALLENGE_TTL_S,
     };
-    send(&headers, &answer, Keep::Never)
+    send_json(&headers, &answer, Keep::Never)
 }
 
 /// `POST /v1/auth/passkeys/register/finish`.
@@ -484,7 +484,7 @@ pub async fn passkey_register_finish(
     State(state): State<Shared>,
     Caller(member): Caller,
     headers: HeaderMap,
-    Body(asked): Body<PasskeyRegisterFinishAsk>,
+    axum::Json(asked): axum::Json<PasskeyRegisterFinishAsk>,
 ) -> ApiResult<Response> {
     let d = door(&state)?;
     deadline::store(d.require_not_kids(&member)).await?;
@@ -544,7 +544,7 @@ pub async fn passkey_register_finish(
     })
     .await?;
 
-    send(&headers, &PasskeyView::from(created), Keep::Never)
+    send_json(&headers, &PasskeyView::from(created), Keep::Never)
 }
 
 /// `POST /v1/auth/passkeys/login/start`.
@@ -578,7 +578,7 @@ pub async fn passkey_login_start(
         user_id: None,
         expires_in: PASSKEY_CHALLENGE_TTL_S,
     };
-    send(&headers, &answer, Keep::Never)
+    send_json(&headers, &answer, Keep::Never)
 }
 
 /// `POST /v1/auth/passkeys/login/finish`.
@@ -586,7 +586,7 @@ pub async fn passkey_login_finish(
     State(state): State<Shared>,
     from: ClientOrigin,
     headers: HeaderMap,
-    Body(asked): Body<PasskeyLoginFinishAsk>,
+    axum::Json(asked): axum::Json<PasskeyLoginFinishAsk>,
 ) -> ApiResult<Response> {
     let challenge_bytes = decode_b64(&asked.challenge, "challenge")?;
     let cred_bytes = decode_b64(&asked.credential_id, "credential_id")?;

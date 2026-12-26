@@ -55,7 +55,7 @@ echo "== the bridge against a real static library built for $host"
 CARGO_INCREMENTAL=0 cargo build --locked --profile native -p bridge-c --target "$host"
 $cc $flags $include "$glue/napi_bridge.c" "$glue/test/napi_stub.c" "$glue/test/bridge_smoke.c" \
     "target/$host/native/libbridge_c.a" -o "$out/smoke"
-"$out/smoke"
+"$out/smoke" platform/contract-proto/fixtures/2026-12-05
 
 echo
 echo "== the touch surface read against what it was written from"
@@ -68,6 +68,12 @@ python3 apps/harmony/surfaces/touch/test/watch_test.py
 echo
 echo "== the touch door, sign-in, and route switch"
 python3 apps/harmony/surfaces/touch/test/door_test.py
+
+if command -v node >/dev/null 2>&1; then
+    echo
+    echo "== the Harmony protobuf wire codec against all 229 fixtures"
+    node apps/harmony/contract/test/wire_test.mjs
+fi
 
 echo
 echo "all four held. Nothing here ran HarmonyOS, DevEco, a compiler for ArkTS or a Huawei device,"

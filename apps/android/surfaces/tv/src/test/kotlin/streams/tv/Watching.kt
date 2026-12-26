@@ -1,9 +1,9 @@
 package streams.tv
 
-import contract.Action
-import contract.DriverCommand
-import contract.DriverEvent
-import contract.Profile
+import contract.v1.Action
+import contract.v1.DriverCommand
+import contract.v1.DriverEvent
+import contract.v1.Profile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import streams.ports.NoPictures
@@ -54,34 +54,34 @@ internal class Watching(seen: Seen = Seen(), private val filmReel: Reel? = null)
     /** Everything the screen asked the player to do, in order. */
     val commanded = mutableListOf<DriverCommand>()
 
-    private val replies = mutableListOf<Pair<String, (Int, String) -> Unit>>()
+    private val replies = mutableListOf<Pair<String, (Int, ByteArray) -> Unit>>()
 
     /** Puts a new state in front of the screen, as the core would. */
     fun show(next: Seen) { state.value = next }
 
-    override fun ask(path: String, reply: (status: Int, text: String) -> Unit) {
+    override fun ask(path: String, reply: (status: Int, body: ByteArray) -> Unit) {
         asks += path
         replies += path to reply
     }
 
     /** Answers the oldest ask still waiting, as the server would. */
-    fun answer(status: Int, text: String) {
+    fun answer(status: Int, body: ByteArray) {
         check(replies.isNotEmpty()) { "nothing was asked" }
-        replies.removeAt(0).second(status, text)
+        replies.removeAt(0).second(status, body)
     }
 
     /** Answers the oldest waiting ask whose path matches [predicate]. */
-    fun answerWhere(status: Int, text: String, predicate: (String) -> Boolean) {
+    fun answerWhere(status: Int, body: ByteArray, predicate: (String) -> Boolean) {
         val index = replies.indexOfFirst { predicate(it.first) }
         check(index >= 0) { "no pending ask matched among ${replies.map { it.first }}" }
-        replies.removeAt(index).second(status, text)
+        replies.removeAt(index).second(status, body)
     }
 
     /** Answers the newest waiting ask whose path matches [predicate]. */
-    fun answerLatestWhere(status: Int, text: String, predicate: (String) -> Boolean) {
+    fun answerLatestWhere(status: Int, body: ByteArray, predicate: (String) -> Boolean) {
         val index = replies.indexOfLast { predicate(it.first) }
         check(index >= 0) { "no pending ask matched among ${replies.map { it.first }}" }
-        replies.removeAt(index).second(status, text)
+        replies.removeAt(index).second(status, body)
     }
 
     override val pictures: Pictures = NoPictures
@@ -135,7 +135,7 @@ internal class Watching(seen: Seen = Seen(), private val filmReel: Reel? = null)
     override fun back() { went += "back" }
     override fun retry() { retries += 1 }
     override fun act(action: Action) { acted += action }
-    override fun send(method: String, path: String, body: String, reply: (Int, String) -> Unit) =
+    override fun send(method: String, path: String, body: ByteArray, reply: (Int, ByteArray) -> Unit) =
         error("a screen reading test reads, it never sends")
     override fun keep(profile: Profile) = Unit
     override fun keepAll(profiles: List<Profile>) = Unit

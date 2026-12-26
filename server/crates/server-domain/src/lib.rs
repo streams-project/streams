@@ -1,6 +1,6 @@
 //! Pure server domain types, value rules, and port traits.
 //!
-//! Zero I/O, database, network, ambient clock, or password-hashing dependencies live here.
+//! Zero I/O, database, network, ambient clock, OS randomness, or password-hashing dependencies live here.
 
 pub mod catalog;
 pub mod clock;
@@ -10,7 +10,6 @@ pub mod limits;
 pub mod meter;
 pub mod pin;
 pub mod profile;
-pub mod scope;
 pub mod session;
 pub mod store;
 pub mod token;
@@ -31,7 +30,6 @@ pub use profile::{
     AccountId, NewAccount, Profile, ProfileId, ProfileKind, ProfileLimitsRow, ProfilePatch,
     SessionId, main_profile_name, starting_profiles,
 };
-pub use scope::ProfileScope;
 pub use session::{Consent, DeviceSession, IssuedTokens, RefreshOutcome};
 pub use store::{AccountNames, AccountStore, DeviceCard, DeviceCodeRow, StoreResult};
 pub use token::{TokenHash, derive_next, hash_token};

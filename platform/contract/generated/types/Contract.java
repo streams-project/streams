@@ -20,7 +20,7 @@ public final class Contract {
     }
 
     public static final String WIRE_VERSION = "2026-11-05";
-    public static final int ABI_VERSION = 1;
+    public static final int ABI_VERSION = 2;
 
     /** Every address the apps open. */
     public static final class Address {
@@ -1988,6 +1988,46 @@ public final class Contract {
             $count = Json.key($out, $count, "support_email");
             Json.text($out, supportEmail);
             $out.append('}');
+        }
+    }
+
+    /** Whether a resolved source link may be reused across viewers on the server. Absent defaults to `Private` (fail-closed: never shared across users). */
+    public static final class CacheScope implements Wire {
+        public static final CacheScope PRIVATE = new CacheScope("private");
+        public static final CacheScope SHARED = new CacheScope("shared");
+
+        private final String value;
+
+        public CacheScope(String value) {
+            this.value = value;
+        }
+
+        public String value() {
+            return value;
+        }
+
+        public static CacheScope read(Object $json) {
+            return new CacheScope(Json.asText($json));
+        }
+
+        @Override
+        public void write(StringBuilder $out) {
+            Json.text($out, value);
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof CacheScope && (((CacheScope) other).value).equals(value);
+        }
+
+        @Override
+        public int hashCode() {
+            return value.hashCode();
+        }
+
+        @Override
+        public String toString() {
+            return value;
         }
     }
 
@@ -4458,18 +4498,20 @@ public final class Contract {
         private final DeviceClass class_;
         private final WireDate contract;
         private final Form form;
+        private final LayerConfig layer;
         private final CoreMode mode;
         private final String os;
         private final String seed;
         private final CoreConfigTag type;
         private final String version;
 
-        public CoreConfig(String app, CapabilityCard card, DeviceClass class_, WireDate contract, Form form, CoreMode mode, String os, String seed, CoreConfigTag type, String version) {
+        public CoreConfig(String app, CapabilityCard card, DeviceClass class_, WireDate contract, Form form, LayerConfig layer, CoreMode mode, String os, String seed, CoreConfigTag type, String version) {
             this.app = app;
             this.card = card;
             this.class_ = class_;
             this.contract = contract;
             this.form = form;
+            this.layer = layer;
             this.mode = mode;
             this.os = os;
             this.seed = seed;
@@ -4502,6 +4544,15 @@ public final class Contract {
             return form;
         }
 
+        /** Asks for the offline layer. Absent, the core runs alone. The core itself never reads it; the bridge's machine does. */
+        public boolean hasLayer() {
+            return layer != null;
+        }
+
+        public LayerConfig getLayer() {
+            return layer == null ? null : layer;
+        }
+
         public CoreMode getMode() {
             return mode;
         }
@@ -4530,22 +4581,24 @@ public final class Contract {
             Object $raw2 = Json.need($fields, "class", "CoreConfig");
             Object $raw3 = Json.need($fields, "contract", "CoreConfig");
             Object $raw4 = Json.need($fields, "form", "CoreConfig");
-            Object $raw5 = Json.need($fields, "mode", "CoreConfig");
-            Object $raw6 = Json.need($fields, "os", "CoreConfig");
-            Object $raw7 = Json.need($fields, "seed", "CoreConfig");
-            Object $raw8 = Json.need($fields, "type", "CoreConfig");
-            Object $raw9 = Json.need($fields, "version", "CoreConfig");
+            Object $raw5 = Json.at($fields, "layer");
+            Object $raw6 = Json.need($fields, "mode", "CoreConfig");
+            Object $raw7 = Json.need($fields, "os", "CoreConfig");
+            Object $raw8 = Json.need($fields, "seed", "CoreConfig");
+            Object $raw9 = Json.need($fields, "type", "CoreConfig");
+            Object $raw10 = Json.need($fields, "version", "CoreConfig");
             return new CoreConfig(
                     Json.asText($raw0),
                     $raw1 == null ? null : CapabilityCard.read($raw1),
                     DeviceClass.read($raw2),
                     WireDate.read($raw3),
                     Form.read($raw4),
-                    CoreMode.read($raw5),
-                    Json.asText($raw6),
+                    $raw5 == null ? null : LayerConfig.read($raw5),
+                    CoreMode.read($raw6),
                     Json.asText($raw7),
-                    CoreConfigTag.read($raw8),
-                    Json.asText($raw9));
+                    Json.asText($raw8),
+                    CoreConfigTag.read($raw9),
+                    Json.asText($raw10));
         }
 
         @Override
@@ -4564,6 +4617,10 @@ public final class Contract {
             contract.write($out);
             $count = Json.key($out, $count, "form");
             form.write($out);
+            if (layer != null) {
+                $count = Json.key($out, $count, "layer");
+                layer.write($out);
+            }
             $count = Json.key($out, $count, "mode");
             mode.write($out);
             $count = Json.key($out, $count, "os");
@@ -9042,23 +9099,27 @@ public final class Contract {
     /** One source as facts. The server turns these into ranked attempts. */
     public static final class FoundSource implements Wire {
         private final List<String> audio;
+        private final CacheScope cacheScope;
         private final String container;
         private final String group;
         private final Map<String, String> headers;
         private final Long height;
         private final KeySystem keySystem;
         private final AttemptKind kind;
+        private final Long ttlS;
         private final String url;
         private final boolean verified;
 
-        public FoundSource(List<String> audio, String container, String group, Map<String, String> headers, Long height, KeySystem keySystem, AttemptKind kind, String url, boolean verified) {
+        public FoundSource(List<String> audio, CacheScope cacheScope, String container, String group, Map<String, String> headers, Long height, KeySystem keySystem, AttemptKind kind, Long ttlS, String url, boolean verified) {
             this.audio = audio;
+            this.cacheScope = cacheScope;
             this.container = container;
             this.group = group;
             this.headers = headers;
             this.height = height;
             this.keySystem = keySystem;
             this.kind = kind;
+            this.ttlS = ttlS;
             this.url = url;
             this.verified = verified;
         }
@@ -9073,6 +9134,15 @@ public final class Contract {
 
         public String getAudio(int $index) {
             return audio.get($index);
+        }
+
+        /** Whether a cached link may be reused across viewers. Absent defaults to `Private`. */
+        public boolean hasCacheScope() {
+            return cacheScope != null;
+        }
+
+        public CacheScope getCacheScope() {
+            return cacheScope == null ? null : cacheScope;
         }
 
         public boolean hasContainer() {
@@ -9116,6 +9186,15 @@ public final class Contract {
             return kind;
         }
 
+        /** How many seconds this link remains valid (e.g. 86400 for 24h+ links). Absent means do not cache past the play session. */
+        public boolean hasTtlS() {
+            return ttlS != null;
+        }
+
+        public long getTtlS() {
+            return ttlS == null ? 0L : ttlS;
+        }
+
         public String getUrl() {
             return url;
         }
@@ -9127,24 +9206,28 @@ public final class Contract {
         public static FoundSource read(Object $json) {
             Map<String, Object> $fields = Json.object($json);
             Object $raw0 = Json.at($fields, "audio");
-            Object $raw1 = Json.at($fields, "container");
-            Object $raw2 = Json.need($fields, "group", "FoundSource");
-            Object $raw3 = Json.need($fields, "headers", "FoundSource");
-            Object $raw4 = Json.at($fields, "height");
-            Object $raw5 = Json.at($fields, "key_system");
-            Object $raw6 = Json.need($fields, "kind", "FoundSource");
-            Object $raw7 = Json.need($fields, "url", "FoundSource");
-            Object $raw8 = Json.need($fields, "verified", "FoundSource");
+            Object $raw1 = Json.at($fields, "cache_scope");
+            Object $raw2 = Json.at($fields, "container");
+            Object $raw3 = Json.need($fields, "group", "FoundSource");
+            Object $raw4 = Json.need($fields, "headers", "FoundSource");
+            Object $raw5 = Json.at($fields, "height");
+            Object $raw6 = Json.at($fields, "key_system");
+            Object $raw7 = Json.need($fields, "kind", "FoundSource");
+            Object $raw8 = Json.at($fields, "ttl_s");
+            Object $raw9 = Json.need($fields, "url", "FoundSource");
+            Object $raw10 = Json.need($fields, "verified", "FoundSource");
             return new FoundSource(
                     $raw0 == null ? null : Json.list($raw0, $x0 -> Json.asText($x0)),
-                    $raw1 == null ? null : Json.asText($raw1),
-                    Json.asText($raw2),
-                    Json.map($raw3, $x0 -> Json.asText($x0)),
-                    $raw4 == null ? null : Long.valueOf(Json.asLong($raw4)),
-                    $raw5 == null ? null : KeySystem.read($raw5),
-                    AttemptKind.read($raw6),
-                    Json.asText($raw7),
-                    Json.asBool($raw8));
+                    $raw1 == null ? null : CacheScope.read($raw1),
+                    $raw2 == null ? null : Json.asText($raw2),
+                    Json.asText($raw3),
+                    Json.map($raw4, $x0 -> Json.asText($x0)),
+                    $raw5 == null ? null : Long.valueOf(Json.asLong($raw5)),
+                    $raw6 == null ? null : KeySystem.read($raw6),
+                    AttemptKind.read($raw7),
+                    $raw8 == null ? null : Long.valueOf(Json.asLong($raw8)),
+                    Json.asText($raw9),
+                    Json.asBool($raw10));
         }
 
         @Override
@@ -9161,6 +9244,10 @@ public final class Contract {
                     Json.text($out, audio.get($i0));
                 }
                 $out.append(']');
+            }
+            if (cacheScope != null) {
+                $count = Json.key($out, $count, "cache_scope");
+                cacheScope.write($out);
             }
             if (container != null) {
                 $count = Json.key($out, $count, "container");
@@ -9186,6 +9273,10 @@ public final class Contract {
             }
             $count = Json.key($out, $count, "kind");
             kind.write($out);
+            if (ttlS != null) {
+                $count = Json.key($out, $count, "ttl_s");
+                $out.append(ttlS);
+            }
             $count = Json.key($out, $count, "url");
             Json.text($out, url);
             $count = Json.key($out, $count, "verified");
@@ -10916,7 +11007,7 @@ public final class Contract {
         }
     }
 
-    /** Asks `core_open` for the offline layer. A host sets it as the `layer` key of the text it gives `core_open`, next to the `CoreConfig` keys. With no `layer` key the core runs alone, and the core itself never reads this key. */
+    /** Asks `core_open` for the offline layer, as `CoreConfig.layer`. */
     public static final class LayerConfig implements Wire {
         private final String bootId;
         private final long storageBytes;

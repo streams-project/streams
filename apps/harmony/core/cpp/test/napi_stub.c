@@ -27,7 +27,7 @@
 
 enum { Room = 64 };
 
-enum Kind { KindUndefined, KindNumber, KindText };
+enum Kind { KindUndefined, KindNumber, KindText, KindBuffer };
 
 struct napi_value__ {
     enum Kind kind;
@@ -113,6 +113,22 @@ napi_value stub_text(const char *bytes, size_t len) {
 
 napi_value stub_say(const char *text) { return stub_text(text, strlen(text)); }
 
+napi_value stub_buffer(const uint8_t *bytes, size_t len) {
+    napi_value made = fresh(KindBuffer);
+    if (made == NULL) {
+        return NULL;
+    }
+    made->bytes = (char *)malloc(len + 1);
+    if (made->bytes == NULL) {
+        return NULL;
+    }
+    if (len > 0 && bytes != NULL) {
+        memcpy(made->bytes, bytes, len);
+    }
+    made->len = len;
+    return made;
+}
+
 napi_value stub_number(int64_t value) {
     napi_value made = fresh(KindNumber);
     if (made != NULL) {
@@ -126,6 +142,14 @@ int stub_is_undefined(napi_value value) {
 }
 
 int stub_is_text(napi_value value) { return value != NULL && value->kind == KindText; }
+
+int stub_is_buffer(napi_value value) { return value != NULL && value->kind == KindBuffer; }
+
+size_t stub_buffer_len(napi_value value) { return value == NULL ? 0 : value->len; }
+
+const uint8_t *stub_buffer_bytes(napi_value value) {
+    return value == NULL ? NULL : (const uint8_t *)value->bytes;
+}
 
 int stub_is_number(napi_value value) { return value != NULL && value->kind == KindNumber; }
 
@@ -224,6 +248,30 @@ napi_status napi_create_string_utf8(napi_env env, const char *str, size_t length
         return napi_generic_failure;
     }
     *result = made;
+    return napi_ok;
+}
+
+napi_status napi_create_arraybuffer(napi_env env, size_t byte_length, void **data,
+                                    napi_value *result) {
+    (void)env;
+    napi_value made = stub_buffer(NULL, byte_length);
+    if (made == NULL) {
+        return napi_generic_failure;
+    }
+    memset(made->bytes, 0, byte_length);
+    *data = made->bytes;
+    *result = made;
+    return napi_ok;
+}
+
+napi_status napi_get_arraybuffer_info(napi_env env, napi_value arraybuffer, void **data,
+                                      size_t *byte_length) {
+    (void)env;
+    if (arraybuffer == NULL || arraybuffer->kind != KindBuffer) {
+        return napi_arraybuffer_expected;
+    }
+    *data = arraybuffer->bytes;
+    *byte_length = arraybuffer->len;
     return napi_ok;
 }
 

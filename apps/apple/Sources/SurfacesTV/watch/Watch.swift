@@ -207,9 +207,9 @@ public struct Watch: View {
         let asking = play?.stillAsking == true
         let choices = choicesOf(seen, side.tracks)
         let part = seen.windowNow([.intro, .recap])
-        let closing = play?.nextEpisode != nil ? seen.windowNow([.credits]) : nil
+        let next = play.flatMap { $0.hasNextEpisode ? $0.nextEpisode : nil }
+        let closing = next != nil ? seen.windowNow([.credits]) : nil
         let age = seen.windowNow([.ageCard])?.text
-        let next = play?.nextEpisode
         let controls: [Control] = next != nil ? [.back, .restart, .next] : [.back, .restart]
 
         func toggle() { shell.act(paused ? .unpause(ActionUnpause()) : .pause(ActionPause())) }
@@ -237,7 +237,7 @@ public struct Watch: View {
                 return
             }
             shell.act(.selectText(ActionSelectText(track: nil)))
-            guard let language = line.lang else { return }
+            guard let language = line.hasLang ? line.lang : nil else { return }
             shell.act(.command(ActionCommand(command: .setting(CommandSetting(key: .subtitleLanguage, value: language)))))
             Task { await side.pick(shell, language, seen.lengthMs) }
         }
@@ -274,7 +274,7 @@ public struct Watch: View {
             awake += 1
             if failed { return true }
             if word == .ok && zone == .bar && wasHidden {
-                if let part { shell.act(.seek(ActionSeek(toMs: part.seekToMs ?? part.endMs))) } else if closing != nil { goNext() } else { toggle() }
+                if let part { shell.act(.seek(ActionSeek(toMs: Int(part.hasSeekToMs ? part.seekToMs : part.endMs)))) } else if closing != nil { goNext() } else { toggle() }
                 return true
             }
             switch zone {
@@ -379,7 +379,7 @@ public struct Watch: View {
                 // shorthand - "S2: E4" - that means nothing read on its own.
                 VStack(alignment: .trailing, spacing: 0) {
                     Text(detail?.name ?? "").brand(34, 700).foregroundStyle(.white)
-                    if let episode = play?.episode {
+                    if let episode = play.flatMap({ $0.hasEpisode ? $0.episode : nil }) {
                         Text("S\(episode.season): E\(episode.episode)").brand(30).foregroundStyle(.white.opacity(0.75))
                     }
                 }
@@ -421,22 +421,22 @@ public struct Watch: View {
             guard let key = play?.title else { return }
             if let have = seen.detail, have.title == key { detail = have } else {
                 detail = await shell.read("/v1/titles/" + key.rawValue.replacingOccurrences(of: ":", with: "/"))
-                    .flatMap { try? JSONDecoder().decode(TitleDetail.self, from: Data($0.utf8)) }
+                    .flatMap { try? TitleDetail(serializedBytes: $0) }
             }
-            rated = detail?.rating
+            rated = detail.flatMap { $0.hasRating ? $0.rating : nil }
         }
         .task {
             kept = await shell.read("/v1/profiles/me/settings")
-                .flatMap { try? JSONDecoder().decode(ProfileSettings.self, from: Data($0.utf8)) }
+                .flatMap { try? ProfileSettings(serializedBytes: $0) }
         }
         .onChange(of: kept) { _, now in
             let look = now?.subtitleStyle ?? [:]
             shell.player.wordsLook(size: Int(look["size"] ?? "") ?? 1, color: look["color"] ?? "#ffffff", background: look["background"] ?? "none")
         }
         // A language the stream lacks may be a file on the server.
-        .task(id: "\(play?.title.rawValue ?? "") \(play?.episode?.episode ?? 0) \(seen.lengthMs > 0) \(kept != nil)") {
+        .task(id: "\(play?.title.rawValue ?? "") \(play.flatMap { $0.hasEpisode ? $0.episode : nil }?.episode ?? 0) \(seen.lengthMs > 0) \(kept != nil)") {
             guard let key = play?.title else { return }
-            let episode = play?.episode.map { "\($0.season):\($0.episode)" }
+            let episode = play.flatMap { $0.hasEpisode ? $0.episode : nil }.map { "\($0.season):\($0.episode)" }
             if side.tracks.isEmpty { await side.load(shell, key.rawValue, episode) }
             guard let wanted = kept?.subtitleLanguage else { return }
             let inStream = seen.text.contains { $0.lang == wanted }
@@ -445,7 +445,7 @@ public struct Watch: View {
             }
         }
         // When the next episode is starting, the state moves on and this never reaches the back.
-        .task(id: "\(play?.state.rawValue ?? "") \(asking)") {
+        .task(id: "\(play?.state.word ?? "") \(asking)") {
             guard play?.state == .ended && !asking else { return }
             try? await Task.sleep(nanoseconds: UInt64(endedWait * 1e9))
             if !Task.isCancelled { shell.back() }

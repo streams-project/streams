@@ -38,7 +38,7 @@ struct ProfileRow: View {
             if on {
                 HStack(spacing: 16.ref) {
                     Text(person.name).brand(40, 700).foregroundStyle(.white)
-                    if person.hasPin { Icon("icon_locked", 32, tint: Muted) }
+                    if person.hasPin_p { Icon("icon_locked", 32, tint: Muted) }
                 }
                 .offset(x: 420.ref, y: 74.ref)
             }
@@ -48,7 +48,7 @@ struct ProfileRow: View {
         // A padlock says a PIN is wanted; the pencil says this press edits rather than enters. Both
         // are pictures, and the second only appears on the row the remote is on, so which of the
         // two a press will do is the thing a person listening most needs told.
-        .says(person.hasPin && !lockedWord.isEmpty ? lockedWord : person.name, on: on)
+        .says(person.hasPin_p && !lockedWord.isEmpty ? lockedWord : person.name, on: on)
         .accessibilityValue(on && pencil ? pencilWord : "")
     }
 }

@@ -1,8 +1,9 @@
-import Adapters
 import AppKit
 import Contract
 import Ports
+import Stand
 import SurfacesMac
+import SwiftProtobuf
 import SwiftUI
 import XCTest
 
@@ -64,7 +65,7 @@ private final class MacFakeShell: Shell {
 
     var went: [String] = []
     var actions: [Action] = []
-    var replies: [String: String] = [:]
+    var replies: [String: Data] = [:]
 
     init(artDir: String) {
         self.pictures = PreloadedPictures(directory: artDir)
@@ -75,14 +76,14 @@ private final class MacFakeShell: Shell {
     func swap(_ address: String) { went.append(address) }
     func back() { went.append("back") }
     func act(_ action: Action) { actions.append(action) }
-    func ask(_ path: String, reply: @escaping (Int, String) -> Void) {
-        if let text = replies[path] {
-            reply(200, text)
+    func ask(_ path: String, reply: @escaping (Int, Data) -> Void) {
+        if let data = replies[path] {
+            reply(200, data)
         } else {
-            reply(404, "{}")
+            reply(404, Data())
         }
     }
-    func send(_ method: String, _ path: String, _ body: String, reply: @escaping (Int, String) -> Void) { reply(200, "{}") }
+    func send(_ method: String, _ path: String, _ body: Data, reply: @escaping (Int, Data) -> Void) { reply(200, Data()) }
     func keep(_ profile: Profile) {}
     func keepAll(_ profiles: [Profile]) {}
     func speak(_ language: String?) {}
@@ -194,9 +195,9 @@ final class MacTests: XCTestCase {
             ],
             number: 1
         )
-        shell.replies["/v1/titles/tv/201/seasons/1"] = String(decoding: try JSONEncoder().encode(sampleSeason), as: UTF8.self)
+        shell.replies["/v1/titles/tv/201/seasons/1"] = wire(sampleSeason)
         seen.detail = TitleDetail(
-            age: AgeMark(label: "PG-13", tone: .yellow),
+            age: AgeMark.with { $0.label = "PG-13"; $0.tone = .yellow },
             inList: true,
             moreLikeThis: Array(rowTiles.prefix(4)),
             name: "Signal at Breakwater Point",
@@ -231,20 +232,43 @@ final class MacTests: XCTestCase {
             NoticeItem(date: try! CalendarDay("2026-12-20"), id: "n2", kind: .newArrival, tile: rowTiles[0], unread: false),
         ]
         let feed = Notifications(cursor: nil, hasMore: false, items: noticeItems)
-        shell.replies["/v1/notifications"] = String(decoding: try JSONEncoder().encode(feed), as: UTF8.self)
+        shell.replies["/v1/notifications"] = wire(feed)
         seen.route = RouteTarget(screen: .notifications, target: .screen)
         try renderPNG(MacAppView(shell: shell), size: CGSize(width: 1280, height: 800), name: "mac-notifications-1280x800")
 
         // 5. Settings with subtitle styling, devices, account
-        let prefs = ProfileSettings(autoplayNext: true, autoplayPreviews: false, subtitleStyle: ["size": "1", "color": "#ffd54f", "background": "black"])
-        let devList = DeviceList(devices: [
-            DeviceSession(class: .desktop, current: true, id: "d1", lastSeenMs: 1_700_000_000_000, name: "MacBook Pro"),
-            DeviceSession(class: .tv, current: false, id: "d2", lastSeenMs: 1_699_900_000_000, name: "Living Room Apple TV"),
-        ])
-        let acct = Account(email: "viewer@example.invalid", firstName: "Alex", id: "u1", lastName: "Rivera")
-        shell.replies["/v1/profiles/me/settings"] = String(decoding: try JSONEncoder().encode(prefs), as: UTF8.self)
-        shell.replies["/v1/devices"] = String(decoding: try JSONEncoder().encode(devList), as: UTF8.self)
-        shell.replies["/v1/account"] = String(decoding: try JSONEncoder().encode(acct), as: UTF8.self)
+        let prefs = ProfileSettings.with {
+            $0.autoplayNext = true
+            $0.autoplayPreviews = false
+            $0.subtitleStyle = ["size": "1", "color": "#ffd54f", "background": "black"]
+        }
+        let devList = DeviceList.with {
+            $0.devices = [
+                DeviceSession.with {
+                    $0.`class` = .desktop
+                    $0.current = true
+                    $0.id = "d1"
+                    $0.lastSeenMs = 1_700_000_000_000
+                    $0.name = "MacBook Pro"
+                },
+                DeviceSession.with {
+                    $0.`class` = .tv
+                    $0.current = false
+                    $0.id = "d2"
+                    $0.lastSeenMs = 1_699_900_000_000
+                    $0.name = "Living Room Apple TV"
+                },
+            ]
+        }
+        let acct = Account.with {
+            $0.email = "viewer@example.invalid"
+            $0.firstName = "Alex"
+            $0.id = "u1"
+            $0.lastName = "Rivera"
+        }
+        shell.replies["/v1/profiles/me/settings"] = wire(prefs)
+        shell.replies["/v1/devices"] = wire(devList)
+        shell.replies["/v1/account"] = wire(acct)
         seen.route = RouteTarget(screen: .settings, target: .screen)
         try renderPNG(MacAppView(shell: shell), size: CGSize(width: 1280, height: 800), name: "mac-settings-1280x800")
 

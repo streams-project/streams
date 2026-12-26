@@ -1,4 +1,5 @@
-/* The core's six functions, as Java sees them. Bytes go in and bytes come out, and no rules live here. */
+/* The core's functions, as Java sees them. Bytes go in and bytes come out, and no rules live here.
+ * ABI 2 `core_open` speaks contract.v1 protobuf everywhere (decision 82, D7). */
 #include <jni.h>
 #include <stdint.h>
 #include "core.h"

@@ -6,20 +6,13 @@ import androidx.compose.ui.input.key.NativeKeyEvent
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyPress
-import contract.Episode
-import contract.EpisodeRef
-import contract.Resume
-import contract.RouteTarget
-import contract.Season
-import contract.SeasonSummary
-import contract.Target
-import contract.TitleDetail
-import contract.TitleKey
-import contract.contractJson
+import contract.v1.Episode
+import contract.v1.EpisodeRef
+import contract.v1.Resume
+import contract.v1.Season
+import contract.v1.SeasonSummary
+import contract.v1.TitleDetail
 import java.io.File
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -49,26 +42,24 @@ import streams.ports.Seen
 class TitleKeysTest {
     @get:Rule val compose = createComposeRule()
 
-    private val key = TitleKey("tv:9")
+    private val key = keyOf("tv:9")
 
     /** The real words, so a card is read as a viewer hears it and not as a literal written here. */
     private val book: Map<String, String> by lazy {
-        Json.parseToJsonElement(File(repoRoot(), "strings/en.json").readText()).jsonObject
-            .mapValues { (_, word) -> word.jsonPrimitive.content }
+        readWords(File(repoRoot(), "strings/en.json"))
     }
 
-    private fun series(seasons: List<Long>, resume: Resume? = null) = TitleDetail(
-        name = "A series",
-        title = key,
-        seasons = seasons.map { SeasonSummary(episodeCount = 10, number = it) },
-        resume = resume,
-    )
+    private fun series(seasons: List<Int>, resume: Resume? = null) =
+        TitleDetail.newBuilder().setName("A series").setTitle(key).apply {
+            addAllSeasons(seasons.map { SeasonSummary.newBuilder().setEpisodeCount(10).setNumber(it).build() })
+            resume?.let(::setResume)
+        }.build()
 
     /** A season's answer, as the server sends it: `/v1/titles/tv/9/seasons/<n>`. */
-    private fun answer(number: Long, count: Int) = contractJson.encodeToString(
-        Season.serializer(),
-        Season(number = number, episodes = (1..count).map { Episode(name = "Name $it", number = it.toLong()) }),
-    )
+    private fun answer(number: Int, count: Int) =
+        Season.newBuilder().setNumber(number)
+            .addAllEpisodes((1..count).map { Episode.newBuilder().setName("Name $it").setNumber(it).build() })
+            .build().toByteArray()
 
     private fun press(code: Int) {
         compose.onRoot().performKeyPress(KeyEvent(NativeKeyEvent(android.view.KeyEvent.ACTION_DOWN, code)))
@@ -118,7 +109,7 @@ class TitleKeysTest {
      */
     @Test
     fun `no card of the season before it is drawn while a season is being read`() {
-        val shell = episodesPage(series(listOf(1L, 2L)))
+        val shell = episodesPage(series(listOf(1, 2)))
         assertEquals(listOf("/v1/titles/tv/9/seasons/1"), shell.asks)
         shell.answer(200, answer(1, 7))
         compose.waitForIdle()
@@ -148,7 +139,7 @@ class TitleKeysTest {
      */
     @Test
     fun `a season that has not answered plays nothing, however long Down is held`() {
-        val shell = episodesPage(series(listOf(1L, 2L)))
+        val shell = episodesPage(series(listOf(1, 2)))
         shell.answer(200, answer(1, 7))
         compose.waitForIdle()
         left()
@@ -179,7 +170,7 @@ class TitleKeysTest {
      */
     @Test
     fun `down before the first season answers leaves the remote on its first card`() {
-        val shell = episodesPage(series(listOf(1L)))
+        val shell = episodesPage(series(listOf(1)))
         down()
         shell.answer(200, answer(1, 3))
         compose.waitForIdle()
@@ -193,7 +184,7 @@ class TitleKeysTest {
     /** Down still walks the cards and stops at the last, so the floor is a bound and not a brake. */
     @Test
     fun `down walks the cards and stops at the last`() {
-        val shell = episodesPage(series(listOf(1L)))
+        val shell = episodesPage(series(listOf(1)))
         shell.answer(200, answer(1, 3))
         compose.waitForIdle()
         repeat(5) { down() }
@@ -205,8 +196,9 @@ class TitleKeysTest {
     /** The page still opens on the episode the viewer is on, which is what the pair is read for. */
     @Test
     fun `the page opens on the episode the viewer left off at`() {
-        val resume = Resume(episode = EpisodeRef(episode = 5, season = 2), positionS = 120)
-        val shell = episodesPage(series(listOf(1L, 2L), resume))
+        val resume = Resume.newBuilder().setEpisode(EpisodeRef.newBuilder().setEpisode(5).setSeason(2))
+            .setPositionS(120).build()
+        val shell = episodesPage(series(listOf(1, 2), resume))
         assertEquals(listOf("/v1/titles/tv/9/seasons/2"), shell.asks)
         shell.answer(200, answer(2, 7))
         compose.waitForIdle()

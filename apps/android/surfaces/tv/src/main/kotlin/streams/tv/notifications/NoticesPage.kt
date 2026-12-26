@@ -11,7 +11,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
-import contract.TitleKey
+import contract.v1.NotificationRead
+import streams.ports.titleKey
 import streams.ports.Seen
 import streams.ports.Shell
 import streams.shared.titleAddress
@@ -22,18 +23,7 @@ import streams.tv.notifications.Spot
 /**
  * The notifications feed.
  *
- * ## What is in this file, and what is not
- * The screen is `notifications/NoticesView.java`: the layout, the key map, the focus memory, the
- * measured geometry, what a screen reader is handed and the drawing. `notifications/Notices.java`
- * reads `GET /v1/notifications` itself -- it needs no Kotlin seam, which `browse/Browse.kt`'s does,
- * because `contract.Contract.Notifications` is a plain Java class (note 240).
- *
- * So what is left here is smaller than `Browse.kt`'s share and is the same two things: the
- * `AndroidView` that holds the screen, and the suspending work. The suspending work is a shell that
- * speaks in callbacks and coroutines -- `shell.read` is a `suspend fun` and `shell.send` takes a
- * reply -- and neither can be called from Java against the Kotlin arm of the contract. `Browse.kt`
- * states the end this wrapper has: wave 3 turns `app/Main.kt`'s `setContent` into `setContentView`
- * and every one of these becomes an `addView`.
+ * The Java view owns the layout and remote focus. This wrapper connects it to the shell.
  *
  * ## Where the viewer is, across a visit
  * `Spot` is kept in `LocalPages` under this screen's own key, for the run of the app, exactly as a
@@ -98,10 +88,7 @@ private const val READ = "/v1/notifications/read"
 /**
  * What the screen asks of the shell: an address to open, a notice to mark read, and the way out.
  *
- * The address is built by `shared/Addresses.kt`'s own `titleAddress`, which takes a `TitleKey` --
- * a `@JvmInline value class` the Java cannot name -- so the key is wrapped here rather than the
- * address being spelled out. One statement of how an address is built, which is what
- * `check_patterns.py` protects.
+ * The notice key passes through the shared title address builder.
  */
 private fun asking(
     shell: Shell,
@@ -109,10 +96,7 @@ private fun asking(
     onRead: (String) -> Unit,
 ): NoticesView.Asked = object : NoticesView.Asked {
     override fun chose(notice: Notices.Notice) {
-        // The key is a string by the time it reaches here, and `TitleKey`'s own `require` is what
-        // decides whether it is one. A key this build cannot name opens nothing rather than
-        // throwing: a notice from a newer server must not be able to kill the screen it is on.
-        val key = runCatching { TitleKey(notice.key) }.getOrNull() ?: return
+        val key = titleKey(notice.key) ?: return
         shell.go(titleAddress(key))
     }
 
@@ -123,7 +107,7 @@ private fun asking(
         // count is asked for again, so the bell on the bar behind this screen agrees with the page;
         // and the feed this file holds is marked too, because the screen marked the `Spot`'s copy
         // and the next arrival would hand the unread one straight back.
-        shell.send("POST", READ, """{"up_to":"${notice.id}"}""") { _, _ ->
+        shell.send("POST", READ, NotificationRead.newBuilder().setUpTo(notice.id).build().toByteArray()) { _, _ ->
             shell.refreshNotifications()
         }
         onRead(notice.id)

@@ -43,15 +43,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import contract.ActionCommand
-import contract.ActionEnterProfile
-import contract.ActionSignOut
 import contract.Address
-import contract.CommandHide
-import contract.Profile
-import contract.Section
+import contract.v1.Profile
+import contract.v1.Section
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import streams.ports.ActionCommand
+import streams.ports.ActionEnterProfile
+import streams.ports.ActionSignOut
+import streams.ports.CommandHide
+import streams.ports.text
 import streams.phone.BottomBar
 import streams.phone.RowKinds
 import streams.phone.SectionRow
@@ -124,9 +125,10 @@ fun MineScreen(
 
     val downloadsAdapter = shell.downloads
     val downloadScope = seen.sessionScope
-    LaunchedEffect(downloadsAdapter, downloadScope, seen.active) {
-        savedDownloadCount = if (downloadsAdapter != null && !downloadScope.isNullOrBlank()) {
-            withContext(Dispatchers.IO) { downloadsAdapter.list(downloadScope).size }
+    val serverBase = seen.server.trimEnd('/')
+    LaunchedEffect(downloadsAdapter, serverBase, downloadScope, seen.active) {
+        savedDownloadCount = if (downloadsAdapter != null && !downloadScope.isNullOrBlank() && serverBase.isNotBlank()) {
+            withContext(Dispatchers.IO) { downloadsAdapter.list("$serverBase/$downloadScope").size }
         } else {
             0
         }
@@ -136,14 +138,14 @@ fun MineScreen(
     val stamp = pageStamp("mine:${seen.active.orEmpty()}", seen.screen)
     val sections = rememberPage(shell, seen.screen, stamp, list)
     val depth = rememberDepth(shell, stamp)
-    val hasMineScreen = seen.screen?.name?.value == "mine"
+    val hasMineScreen = seen.screen?.takeIf { it.hasName() }?.name?.text == "mine"
     val sectionById = remember(sections, hasMineScreen) {
         if (hasMineScreen) sections.associateBy { it.id } else emptyMap()
     }
     val canonicalIds = remember { CanonicalShelves.map { it.id }.toSet() }
     val extraSections = remember(sections, hasMineScreen) {
         if (hasMineScreen) {
-            sections.filter { it.id !in canonicalIds && it.kind in RowKinds && !it.tiles.isNullOrEmpty() }
+            sections.filter { it.id !in canonicalIds && it.kind in RowKinds && it.tilesList.isNotEmpty() }
         } else {
             emptyList()
         }
@@ -170,7 +172,7 @@ fun MineScreen(
         return
     }
 
-    val pageLabel = seen.nav.firstOrNull { it.screen.value == "mine" }?.label?.takeIf { it.isNotBlank() }
+    val pageLabel = seen.nav.firstOrNull { it.screen.text == "mine" }?.label?.takeIf { it.isNotBlank() }
         ?: word("nav.mine").ifBlank { seen.brand }
     val cardShape = RoundedCornerShape(Corner.CARD.dp)
 
@@ -354,7 +356,7 @@ fun MineScreen(
                     }
                 } else {
                     items(CanonicalShelves, key = { it.id }) { spec ->
-                        val section: Section? = sectionById[spec.id]?.takeIf { !it.tiles.isNullOrEmpty() }
+                        val section: Section? = sectionById[spec.id]?.takeIf { it.tilesList.isNotEmpty() }
                         if (section != null) {
                             SectionRow(
                                 section = section,

@@ -34,6 +34,9 @@ napi_value stub_text(const char *bytes, size_t len);
 /* A string from a C literal. */
 napi_value stub_say(const char *text);
 
+/* An ArrayBuffer of exactly `len` bytes, which is how protobuf crosses. */
+napi_value stub_buffer(const uint8_t *bytes, size_t len);
+
 /* A number, which is how a handle crosses. */
 napi_value stub_number(int64_t value);
 
@@ -41,6 +44,9 @@ napi_value stub_number(int64_t value);
 int stub_is_undefined(napi_value value);
 int stub_is_text(napi_value value);
 int stub_is_number(napi_value value);
+int stub_is_buffer(napi_value value);
+size_t stub_buffer_len(napi_value value);
+const uint8_t *stub_buffer_bytes(napi_value value);
 size_t stub_text_len(napi_value value);
 const char *stub_text_bytes(napi_value value);
 int64_t stub_number_of(napi_value value);

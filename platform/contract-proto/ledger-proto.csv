@@ -10,3 +10,7 @@ N13,contract.v1.NotificationCount
 N13,contract.v1.NotificationRead
 N13,contract.v1.Command.Remind
 N13,contract.v1.Change.Remind
+C2,contract.v1.KeptCommand
+C7,contract.v1.KeptSession
+C100,contract.v1.KeptIndex
+C100,contract.v1.KeptEntry

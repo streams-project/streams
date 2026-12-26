@@ -1,6 +1,6 @@
 //! Kept answers. Each test names the behaviour or defect it covers.
 
-use offline::cache::{Cache, Entry, key_of};
+use offline::cache::{Cache, Entry, EntryExt as _, key_of};
 
 const BOOT: &str = "boot-1";
 

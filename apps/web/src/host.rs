@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
+use contract::Body;
 use contract::client::{CoreMode, DeviceClass, Form};
 use contract::core_msg::{
     Action, CoreConfig, CoreConfigTag, CoreIn, CoreOut, Effect, EffectBody, Event, EventBody,
@@ -10,7 +11,8 @@ use contract::core_msg::{
 };
 use contract::screen::ScreenName;
 use contract::version::WireDate;
-use core_rules::{Core, Step};
+use core_rules::wire::Wired;
+use core_rules::{Core, Step, Wire};
 use js_sys::Date;
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
@@ -21,7 +23,7 @@ use crate::adapters::{address, language, network, player, secrets, timers};
 use crate::state::Shared;
 
 /// A form's answer: the status, then the body.
-type Reply = Box<dyn FnOnce(u32, String)>;
+type Reply = Box<dyn FnOnce(u32, Vec<u8>)>;
 
 /// Activity counts at most this often, the same rate as the other three hosts.
 const TOUCH_EVERY_MS: u64 = 10_000;
@@ -60,15 +62,23 @@ fn mono_ms() -> u64 {
     window().performance().map_or(0, |clock| clock.now() as u64)
 }
 
+fn hex_bytes(bytes: &[u8]) -> String {
+    let mut digits = String::with_capacity(bytes.len() * 2);
+    for &byte in bytes {
+        digits.push(char::from_digit(u32::from(byte >> 4), 16).unwrap_or('0'));
+        digits.push(char::from_digit(u32::from(byte & 0x0f), 16).unwrap_or('0'));
+    }
+    digits
+}
+
 fn seed() -> String {
-    let mut bytes = [0_u8; 16];
-    let crypto = web_sys::window()
-        .and_then(|w| w.crypto().ok())
-        .expect("Web Crypto API is required for a random seed");
-    crypto
+    let mut bytes = [0u8; 16];
+    window()
+        .crypto()
+        .expect("browser provides Web Crypto API")
         .get_random_values_with_u8_array(&mut bytes)
-        .expect("crypto.getRandomValues failed");
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+        .expect("crypto.getRandomValues fills 16 bytes");
+    hex_bytes(&bytes)
 }
 
 /// The form this browser draws in. The contract says a browser on a phone is class web, form
@@ -100,6 +110,21 @@ fn sync_path(shared: Shared) {
     shared.path.set(address::pathname());
 }
 
+/// The wire this app speaks to the server, through the core and for every answer a screen reads
+/// itself (decision 82). Protobuf: the core asks for it, and every body here is read and written
+/// through the same seam the core uses.
+pub const WIRE: Wire = Wire::Proto;
+
+/// An answer a screen asked for, read on this app's wire.
+pub fn read<T: Wired>(bytes: &[u8]) -> Option<T> {
+    WIRE.read(bytes)
+}
+
+/// A request body, written on this app's wire.
+pub fn write<T: Wired>(value: &T) -> Option<Body> {
+    WIRE.write(value)
+}
+
 /// Open the core once and start it at the address the page was opened on.
 pub fn start(shared: Shared) {
     let config = CoreConfig {
@@ -113,8 +138,9 @@ pub fn start(shared: Shared) {
         os: String::from("browser"),
         seed: seed(),
         card: None,
+        layer: None,
     };
-    let machine = Core::open(config).expect("the seed is 32 hex digits");
+    let machine = Core::open_with(config, WIRE).expect("the seed is 32 hex digits");
     HOST.with_borrow_mut(|host| {
         *host = Some(Host {
             machine,
@@ -155,7 +181,7 @@ pub fn read_words(shared: Shared, lang: &str) {
             }
             return;
         }
-        let Ok(strings) = serde_json::from_str::<contract::hello::Strings>(&text) else {
+        let Some(strings) = read::<contract::hello::Strings>(&text) else {
             return;
         };
         let rtl = strings.dir == contract::hello::TextDirection::Rtl;
@@ -245,9 +271,7 @@ pub fn count_notices(shared: Shared) {
             if !(200..300).contains(&status) {
                 return;
             }
-            if let Ok(count) =
-                serde_json::from_str::<contract::notification::NotificationCount>(&text)
-            {
+            if let Some(count) = read::<contract::notification::NotificationCount>(&text) {
                 shared.unread.set(count.unread);
             }
         },
@@ -347,8 +371,8 @@ pub fn act(action: Action) {
 pub fn ask(
     method: HttpMethod,
     path: &str,
-    body: Option<String>,
-    reply: impl FnOnce(u32, String) + 'static,
+    body: Option<Body>,
+    reply: impl FnOnce(u32, Vec<u8>) + 'static,
 ) {
     let id = HOST.with_borrow_mut(|host| {
         let host = host.as_mut().expect("the host started");
@@ -559,7 +583,7 @@ fn perform(effect: Effect, results: &mut Vec<Event>) {
     }
 }
 
-pub fn hand_reply(id: &str, status: u32, text: String) {
+pub fn hand_reply(id: &str, status: u32, text: Vec<u8>) {
     let waiting =
         HOST.with_borrow_mut(|host| host.as_mut().and_then(|host| host.replies.remove(id)));
     if let Some(reply) = waiting {
@@ -567,16 +591,16 @@ pub fn hand_reply(id: &str, status: u32, text: String) {
     }
 }
 
-pub fn keep_page(path: &str, text: &str) {
+pub fn keep_page(path: &str, text: &[u8]) {
     let Some(shared) = shared() else { return };
     if path.starts_with("/v1/nav") {
-        if let Ok(nav) = serde_json::from_str::<contract::screen::Nav>(text) {
+        if let Some(nav) = read::<contract::screen::Nav>(text) {
             shared.nav.set(nav.items);
         }
     } else if path.starts_with("/v1/screens/") {
-        shared.screen.set(serde_json::from_str(text).ok());
+        shared.screen.set(read(text));
     } else if path.contains("/titles/") {
-        shared.detail.set(serde_json::from_str(text).ok());
+        shared.detail.set(read(text));
     }
 }
 
@@ -584,7 +608,7 @@ pub fn keep_page(path: &str, text: &str) {
 mod tests {
     use contract::core_msg::{SessionState, SessionView};
 
-    use super::{form_of, should_count_notices};
+    use super::{form_of, hex_bytes, should_count_notices};
 
     fn session(state: SessionState) -> SessionView {
         SessionView {
@@ -622,5 +646,17 @@ mod tests {
         assert!(should_count_notices(false, Some(&signed_in)));
         assert!(!should_count_notices(true, Some(&signed_in)));
         assert!(!should_count_notices(true, Some(&signed_out)));
+    }
+
+    #[test]
+    fn seed_hex_encodes_16_random_bytes_as_32_lowercase_hex_digits() {
+        let bytes = [
+            0x00, 0x0f, 0x10, 0xab, 0xcd, 0xef, 0x01, 0x23, 0x45, 0x67, 0x89, 0x9a, 0xbc, 0xde,
+            0xf0, 0xff,
+        ];
+        let encoded = hex_bytes(&bytes);
+        assert_eq!(encoded, "000f10abcdef01234567899abcdef0ff");
+        assert_eq!(encoded.len(), 32);
+        assert!(encoded.bytes().all(|b| b.is_ascii_hexdigit()));
     }
 }

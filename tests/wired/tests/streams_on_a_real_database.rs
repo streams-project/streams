@@ -8,6 +8,7 @@ mod database;
 
 use std::sync::Arc;
 
+use server_accounts::{new_account_id, new_profile_id, new_session_id};
 use server_domain::{AccountId, ProfileId, SessionId};
 use server_play::{Claim, PgStreamStore, StreamKey, StreamStore};
 use sqlx::PgPool;
@@ -22,8 +23,8 @@ struct World {
 }
 
 async fn world(pool: &PgPool, devices: usize) -> World {
-    let account = AccountId::new();
-    let profile = ProfileId::new();
+    let account = new_account_id();
+    let profile = new_profile_id();
     sqlx::query("insert into auth.users (id, email) values ($1, $2)")
         .bind(account.0)
         .bind(format!("{}@streams.test", account.0))
@@ -43,7 +44,7 @@ async fn world(pool: &PgPool, devices: usize) -> World {
         .expect("a profile");
     let mut sessions = Vec::new();
     for n in 0..devices {
-        let id = SessionId::new();
+        let id = new_session_id();
         sqlx::query(
             "insert into device_sessions (id, user_id, device_name, access_hash, \
              access_expires_at, refresh_current, refresh_next, refresh_salt, last_seen_at, \

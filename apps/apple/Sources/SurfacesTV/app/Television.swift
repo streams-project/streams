@@ -70,7 +70,7 @@ public struct Television: View {
                     UpgradeProblem(seen: seen)
                 case .home, .kidsHome, .screen:
                     BrowseOrProblem(shell: shell, seen: seen)
-                        .id("\(seen.route?.screen?.rawValue ?? "home") \(seen.route?.genre ?? "")")
+                        .id("\(seen.route.flatMap { $0.hasScreen ? $0.screen : nil }?.word ?? "home") \(seen.route?.genre ?? "")")
                 case .wait:
                     Color.clear
                 default:

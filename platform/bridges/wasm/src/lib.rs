@@ -1,5 +1,6 @@
-//! The six functions as raw WebAssembly exports, plus the allocator and panic handler a module
-//! with no std needs. They carry bytes and hold no rules.
+//! The six functions as raw WebAssembly exports (ABI 2: `contract.v1` protobuf bytes in and out),
+//! plus the allocator and panic handler a module with no std needs. They carry bytes and hold no
+//! rules.
 
 #![cfg_attr(target_arch = "wasm32", no_std)]
 
@@ -14,18 +15,19 @@ pub mod exports {
     use core::arch::wasm32::{memory_grow, unreachable};
     use core::panic::PanicInfo;
     use core::ptr::{self, NonNull};
-    use core::{slice, str};
+    use core::slice;
 
     #[cfg(not(feature = "layer"))]
     use core_rules::Core as Machine;
-    use core_rules::step_json;
+    use core_rules::Step as _;
+    use core_rules::proto::{read_config, read_in, write_out};
     #[cfg(feature = "layer")]
     use offline::Machine;
 
     use crate::heap::{Grow, Heap, PAGE};
 
-    /// The number `core_abi` gives. It stays frozen; what changes lives inside the messages.
-    pub const ABI: u32 = 1;
+    /// The number `core_abi` gives (ABI 2: protobuf-only step boundary).
+    pub const ABI: u32 = 2;
     /// The step ran and the out pointers hold its message.
     pub const OK: i32 = 0;
     /// The in message did not read. Nothing changed.
@@ -97,7 +99,7 @@ pub mod exports {
         }
     }
 
-    /// Open a core from a config, or 0 when it does not read.
+    /// Open a core from `contract.v1.CoreConfig` bytes, or 0 when they do not read.
     ///
     /// # Safety
     /// `cfg_ptr` holds `cfg_len` readable bytes.
@@ -105,8 +107,8 @@ pub mod exports {
     pub unsafe extern "C" fn core_open(cfg_ptr: *const u8, cfg_len: usize) -> *mut CoreHandle {
         // SAFETY: passed on from this function's own promise.
         let bytes = unsafe { bytes_at(cfg_ptr, cfg_len) };
-        let text = bytes.and_then(|bytes| str::from_utf8(bytes).ok());
-        match text.map(Machine::open_json) {
+        let read = bytes.map(|bytes| read_config(bytes).and_then(Machine::open));
+        match read {
             Some(Ok(machine)) => Box::into_raw(Box::new(CoreHandle { machine })),
             _ => ptr::null_mut(),
         }
@@ -137,13 +139,15 @@ pub mod exports {
         let Some(input) = input else {
             return BAD_CALL;
         };
-        let Ok(text) = str::from_utf8(input) else {
+        // Read, step and write apart. An answer that cannot be written comes after the step
+        // ran, so it traps as a panic does: the host loads the module again.
+        let Ok(read) = read_in(input) else {
             return BAD_MESSAGE;
         };
-        let Ok(output) = step_json(&mut open.machine, text) else {
-            return BAD_MESSAGE;
+        let Ok(output) = write_out(&open.machine.step(read)) else {
+            unreachable();
         };
-        let output = output.into_bytes().into_boxed_slice();
+        let output = output.into_boxed_slice();
         let len = output.len();
         // SAFETY: both out addresses were checked above.
         unsafe {

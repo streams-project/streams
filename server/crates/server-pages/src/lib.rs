@@ -26,5 +26,5 @@ pub mod tags;
 pub mod titles;
 pub mod words;
 
-pub use build::{PageCheck, PageError, Pages, Personal, ScreenAsk};
+pub use build::{PageCheck, PageError, Pages, Personal, ScreenAsk, set_games_enabled_default};
 pub use reading::personal_of;

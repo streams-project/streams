@@ -7,6 +7,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.foundation.layout.fillMaxSize
 import streams.ports.Seen
 import streams.ports.Shell
+import streams.ports.text
 import streams.tv.browse.WaitingView
 
 /**
@@ -29,14 +30,12 @@ import streams.tv.browse.WaitingView
  * yet, which is what a run with no server looks like - draws the black body alone rather than a
  * bar with nothing in it.
  *
- * The drawing is `browse/WaitingView.java`. What is left here is the same data seam `Browse` keeps,
- * for the same reason: `it.screen.value` on a `NavItem` is `getScreen-mbV6UQU()` in the bytecode and
- * cannot be written in Java (`browse/Reading.kt`).
+ * The drawing is in `browse/WaitingView.java`.
  */
 @Composable
 fun Waiting(shell: Shell, seen: Seen) {
     val tabs = tabsOf(seen.nav)
-    val current = seen.route?.screen?.value ?: "home"
+    val current = seen.route?.takeIf { it.hasScreen() }?.screen?.text ?: "home"
     val person = seen.profiles.firstOrNull { it.id == seen.active } ?: seen.profiles.firstOrNull()
     // The face and the mark are pictures, so this screen needs the port even though it has nothing
     // else on it. `shell` was not passed to the Compose version and both its call sites had one;
@@ -45,7 +44,7 @@ fun Waiting(shell: Shell, seen: Seen) {
     val pictures = remember(shell) { ShellArt(shell) }
     val feed = feedOf(
         tabs = tabs,
-        active = tabs.indexOfFirst { it.screen.value == current },
+        active = tabs.indexOfFirst { it.screen.text == current },
         person = person,
         server = seen.server,
         rows = emptyList(),

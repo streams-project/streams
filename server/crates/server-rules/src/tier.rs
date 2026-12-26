@@ -1,6 +1,6 @@
 //! The age tier of a profile.
 
-use server_domain::{Profile, ProfileKind, ProfileScope};
+use server_domain::{Profile, ProfileKind};
 use thiserror::Error;
 
 /// A tier, narrowest first.
@@ -45,16 +45,7 @@ impl Tier {
         }
     }
 
-    /// The tier in force for a profile: the saved limit wins over the older level, and a Kids
-    /// profile never rises above PG.
-    ///
-    /// # Errors
-    /// Neither value can be read.
-    pub fn of_scope(scope: &ProfileScope) -> Result<Self, RuleError> {
-        Self::of_parts(scope.age_limit(), scope.maturity(), scope.kind())
-    }
-
-    /// The tier of a profile row, by the same rule as [`Tier::of_scope`], for answers given before
+    /// The tier of a profile row, by the same rule as [`Tier::of_parts`], for answers given before
     /// anyone has entered a profile.
     ///
     /// # Errors
@@ -63,7 +54,12 @@ impl Tier {
         Self::of_parts(&row.age_limit, &row.maturity, row.kind)
     }
 
-    fn of_parts(age_limit: &str, maturity: &str, kind: ProfileKind) -> Result<Self, RuleError> {
+    /// The tier in force for plain profile facts: the saved limit wins over the older level, and a
+    /// Kids profile never rises above PG.
+    ///
+    /// # Errors
+    /// Neither value can be read.
+    pub fn of_parts(age_limit: &str, maturity: &str, kind: ProfileKind) -> Result<Self, RuleError> {
         let tier = Self::from_rating(age_limit)
             .or_else(|| Self::from_maturity(maturity))
             .ok_or(RuleError)?;
@@ -129,8 +125,8 @@ mod tests {
 
     fn row(kind: ProfileKind, limit: &str) -> Profile {
         Profile {
-            id: ProfileId::new(),
-            account: AccountId::new(),
+            id: ProfileId::parse("00000000-0000-0000-0000-000000000001").expect("id"),
+            account: AccountId::parse("00000000-0000-0000-0000-000000000002").expect("id"),
             name: String::from("P"),
             avatar: String::from("default"),
             kind,

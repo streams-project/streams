@@ -13,7 +13,6 @@ use contract::play::{
     PlayEventName, PlayEvents, TimeWindow, WindowKind,
 };
 use contract::{EpisodeRef, TitleKey};
-use serde::{Deserialize, Serialize};
 
 use crate::Now;
 
@@ -1052,8 +1051,7 @@ impl Play {
 }
 
 /// Target device class for playback resource, bitrate, and buffer budgets.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DevicePlaybackProfile {
     ConstrainedTv,
     Mobile,
@@ -1062,8 +1060,7 @@ pub enum DevicePlaybackProfile {
 }
 
 /// Adaptive streaming vs direct file preference within the device's playback budget.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AdaptivePolicy {
     PreferAdaptiveWithinBudget,
     PreferDirectWithinBudget,
@@ -1071,15 +1068,12 @@ pub enum AdaptivePolicy {
 }
 
 /// Resource, resolution, bitrate, and container budget derived from a [`DevicePlaybackProfile`].
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlaybackBudget {
     pub profile: DevicePlaybackProfile,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_height: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_bitrate_kbps: Option<u32>,
     pub target_forward_buffer_ms: u32,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub preferred_containers: Vec<String>,
     pub adaptive_policy: AdaptivePolicy,
 }

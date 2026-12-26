@@ -22,10 +22,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import coil3.compose.AsyncImage
-import contract.ActionEnterProfile
-import contract.Hello
-import contract.Profile
-import contract.contractJson
+import streams.ports.ActionEnterProfile
+import contract.v1.Hello
+import contract.v1.Profile
 import streams.ports.Seen
 import streams.ports.Shell
 import streams.shared.ref
@@ -40,11 +39,12 @@ private const val DEFAULT_PIN_DIGITS = 4
 fun Profiles(shell: Shell, seen: Seen, fromInside: Boolean = false) {
     val list = seen.profiles
     val hello by produceState<Hello?>(null) {
-        value = shell.read("/v1/hello")?.let { contractJson.decodeFromString(Hello.serializer(), it) }
+        value = shell.read("/v1/hello", Hello::parseFrom)
     }
-    val profilesMax = hello?.limits?.profilesMax?.toInt() ?: DEFAULT_PROFILES_MAX
-    val nameMax = hello?.limits?.profileNameMax?.toInt() ?: DEFAULT_NAME_MAX
-    val pinDigits = hello?.limits?.pinDigits?.toInt() ?: DEFAULT_PIN_DIGITS
+    val limits = hello?.takeIf { it.hasLimits() }?.limits
+    val profilesMax = limits?.takeIf { it.hasProfilesMax() }?.profilesMax ?: DEFAULT_PROFILES_MAX
+    val nameMax = limits?.takeIf { it.hasProfileNameMax() }?.profileNameMax ?: DEFAULT_NAME_MAX
+    val pinDigits = limits?.takeIf { it.hasPinDigits() }?.pinDigits ?: DEFAULT_PIN_DIGITS
     val canAdd = list.size < profilesMax
 
     var at by remember { mutableIntStateOf(0) }

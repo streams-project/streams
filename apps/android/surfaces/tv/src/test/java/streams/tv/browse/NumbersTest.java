@@ -6,6 +6,9 @@ import static org.junit.Assert.assertTrue;
 
 import java.util.regex.Matcher;
 import org.junit.Test;
+import contract.v1.Tile;
+import streams.ports.WireKt;
+import streams.shared.AddressesKt;
 import streams.shared.Ink;
 import streams.tv.views.Ref;
 import streams.tv.views.Round;
@@ -56,7 +59,6 @@ public class NumbersTest {
     private final String browse = Source.code(Source.KOTLIN + "/browse/Browse.kt");
     private final String round = Source.code(Source.KOTLIN + "/app/Round.kt");
     private final String theme = Source.code(Source.SHARED + "/Theme.kt");
-    private final String addresses = Source.code(Source.SHARED + "/Addresses.kt");
 
     private final String rowsJava = Source.code(Source.JAVA + "/browse/RowsView.java");
     private final String cardsJava = Source.code(Source.JAVA + "/browse/Cards.java");
@@ -390,7 +392,7 @@ public class NumbersTest {
         assertEquals("six tabs fit the bar",
                 Source.number("\\.take\\((\\d+)\\)", bar, "how many tabs fit"), BarView.TABS);
         assertTrue("and a genre is not one of them",
-                bar.contains("it.screen.value != \"genre\""));
+                bar.contains("it.screen.text != \"genre\""));
         assertEquals("genre", BarView.NOT_A_TAB);
 
         assertTrue("the mark still sits a margin and a bar height in from the far edge",
@@ -600,21 +602,16 @@ public class NumbersTest {
         assertEquals(128, Ink.dim(Ink.MUTED, 50) >>> 24);
     }
 
-    /**
-     * A series is a title whose key starts with the four characters {@code shared/Addresses.kt:17}
-     * tests for, which is what the hero's Play asks before it plays anything.
-     */
     @Test
     public void the_series_test_came_across() {
-        Matcher said = Source.theOne("startsWith\\(\"([a-z]+:)\"\\)", addresses,
-                "the series prefix in Addresses.kt");
-        Feed.Card series = new Feed.Card(said.group(1) + "9", "", "", "", null);
-        Feed.Card film = new Feed.Card("movie:9", "", "", "", null);
-        assertTrue(series.series());
-        assertTrue("the Java has to test for the same prefix",
-                Source.code(Source.JAVA + "/browse/Feed.java")
-                        .contains("key.startsWith(\"" + said.group(1) + "\")"));
-        assertTrue("and for nothing else", !film.series());
+        Tile series = Tile.newBuilder().setTitle(WireKt.titleKey("tv:9")).build();
+        Tile film = Tile.newBuilder().setTitle(WireKt.titleKey("movie:9")).build();
+        Feed.Card seriesCard = new Feed.Card(WireKt.getText(series.getTitle()), "", "", "", null);
+        Feed.Card filmCard = new Feed.Card(WireKt.getText(film.getTitle()), "", "", "", null);
+        assertTrue(seriesCard.series());
+        assertFalse(filmCard.series());
+        assertEquals(AddressesKt.isSeries(series), seriesCard.series());
+        assertEquals(AddressesKt.isSeries(film), filmCard.series());
     }
 
     // --- the parts duplicated from tv/parts, held to their originals -----------------------------

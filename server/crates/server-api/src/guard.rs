@@ -133,13 +133,23 @@ fn enter(state: &Shared, request: &Request) -> ApiResult<()> {
 }
 
 /// The layer around every route.
-pub async fn guard(State(state): State<Shared>, request: Request, next: Next) -> Response {
+pub async fn guard(State(state): State<Shared>, mut request: Request, next: Next) -> Response {
     let build = state.config.build.clone();
+    // Never trust a client-supplied internal marker header.
+    request.headers_mut().remove(crate::answer::DEV_JSON_HEADER);
+    let dev_json = state.config.dev_json && !crate::answer::wants_protobuf(request.headers());
+    if dev_json {
+        request.headers_mut().insert(
+            crate::answer::DEV_JSON_HEADER,
+            axum::http::HeaderValue::from_static("1"),
+        );
+    }
+    let protobuf = !dev_json;
     let group = RouteGroup::classify(request.uri().path());
     let started = Instant::now();
     let response = if let Ok(_slot) = state.in_flight.clone().try_acquire_owned() {
         if let Err(error) = enter(&state, &request) {
-            finish_failure(error.into_response(), &build)
+            finish_failure(error.into_response(), &build, protobuf)
         } else {
             let deadline = Duration::from_millis(state.deadline_ms);
             let inner = match tokio::time::timeout(deadline, next.run(request)).await {
@@ -148,11 +158,11 @@ pub async fn guard(State(state): State<Shared>, request: Request, next: Next) ->
                     ApiError::busy(ErrorCode::DeadlineExceeded, "deadline", 2).into_response()
                 }
             };
-            finish_failure(inner, &build)
+            finish_failure(inner, &build, protobuf)
         }
     } else {
         let shed = ApiError::busy(ErrorCode::Overloaded, "overloaded", 2);
-        finish_failure(shed.into_response(), &build)
+        finish_failure(shed.into_response(), &build, protobuf)
     };
     state
         .metrics

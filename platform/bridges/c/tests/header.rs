@@ -204,7 +204,7 @@ fn a_changed_signature_in_either_place_fails_the_compare() {
         ("int32_t core_step", "uint32_t core_step"),
         ("uint8_t **out_ptr_out", "uint8_t *out_ptr_out"),
         ("in_len", "len"),
-        ("#define CORE_ABI 1", "#define CORE_ABI 2"),
+        ("#define CORE_ABI 2", "#define CORE_ABI 3"),
         ("#define CORE_BAD_CALL 3", "#define CORE_BAD_CALL 4"),
     ] {
         assert!(header.contains(from), "{from}");

@@ -31,9 +31,9 @@ struct MacWatchView: SwiftUI.View {
     private let rates = [75, 100, 125, 150, 200]
 
     private var activeSkipWindow: TimeWindow? {
-        let pos = Int(seen.positionMs)
-        return seen.play?.windows?.first { w in
-            (w.kind == .intro || w.kind == .recap) && w.seekToMs != nil && pos >= w.startMs && pos < w.endMs
+        let pos = UInt64(max(0, seen.positionMs))
+        return seen.play?.windows.first { w in
+            (w.kind == .intro || w.kind == .recap) && w.hasSeekToMs && pos >= w.startMs && pos < w.endMs
         }
     }
 
@@ -139,7 +139,7 @@ struct MacWatchView: SwiftUI.View {
                                 .foregroundStyle(.white)
                                 .lineLimit(1)
                         }
-                        if let ep = seen.play?.episode {
+                        if let ep = seen.play.flatMap({ $0.hasEpisode ? $0.episode : nil }) {
                             Text("S\(ep.season) E\(ep.episode)")
                                 .brand(13, 600)
                                 .foregroundStyle(Muted)
@@ -162,7 +162,8 @@ struct MacWatchView: SwiftUI.View {
                     // Contextual Skip Intro/Recap & Next Episode pills
                     HStack {
                         Spacer()
-                        if let skip = activeSkipWindow, let toMs = skip.seekToMs {
+                        if let skip = activeSkipWindow, skip.hasSeekToMs {
+                            let toMs = Int(skip.seekToMs)
                             let labelKey = skip.kind == .recap ? "player.skip_recap" : "player.skip_intro"
                             Button {
                                 shell.act(.seek(ActionSeek(toMs: toMs)))
@@ -177,7 +178,9 @@ struct MacWatchView: SwiftUI.View {
                             .buttonStyle(.plain)
                             .saysItsWords()
                         }
-                        if let next = seen.play?.nextEpisode, let titleKey = seen.play?.title {
+                        if let play = seen.play, play.hasNextEpisode, play.hasTitle {
+                            let next = play.nextEpisode
+                            let titleKey = play.title
                             Button {
                                 let path = macTitlePath(titleKey)
                                 shell.go("\(Address.watch)\(path)/\(next.season)/\(next.episode)")
@@ -264,7 +267,9 @@ struct MacWatchView: SwiftUI.View {
 
                             Button {
                                 muted.toggle()
-                                shell.player.command(.volume(DriverCommandVolume(percent: muted ? 0 : volume)))
+                                shell.player.command(DriverCommand.with {
+                                    $0.volume = DriverCommand.Volume.with { $0.percent = UInt32(muted ? 0 : volume) }
+                                })
                             } label: {
                                 Icon(muted || volume == 0 ? "icon_muted" : "icon_speaker", 20, tint: .white)
                                     .frame(width: 36, height: 36)
@@ -279,7 +284,9 @@ struct MacWatchView: SwiftUI.View {
                                     set: { next in
                                         volume = Int(next)
                                         muted = volume == 0
-                                        shell.player.command(.volume(DriverCommandVolume(percent: volume)))
+                                        shell.player.command(DriverCommand.with {
+                                            $0.volume = DriverCommand.Volume.with { $0.percent = UInt32(volume) }
+                                        })
                                     }
                                 ),
                                 in: 0...100
@@ -293,7 +300,9 @@ struct MacWatchView: SwiftUI.View {
                                 ForEach(rates, id: \.self) { value in
                                     Button("\(Double(value) / 100.0, specifier: "%.2g")×") {
                                         rate = value
-                                        shell.player.command(.rate(DriverCommandRate(percent: value)))
+                                        shell.player.command(DriverCommand.with {
+                                            $0.rate = DriverCommand.Rate.with { $0.percent = UInt32(value) }
+                                        })
                                     }
                                 }
                             } label: {
@@ -353,9 +362,9 @@ struct MacWatchView: SwiftUI.View {
                         shell.act(.selectAudio(ActionSelectAudio(track: track.id)))
                     } label: {
                         HStack {
-                            Text(track.label ?? track.lang ?? track.id).foregroundStyle(.white)
+                            Text(track.hasLabel ? track.label : (track.hasLang ? track.lang : track.id)).foregroundStyle(.white)
                             Spacer()
-                            if track.selected == true { Icon("icon_check", 14, tint: Accent) }
+                            if track.selected { Icon("icon_check", 14, tint: Accent) }
                         }
                     }
                     .buttonStyle(.plain)
@@ -376,9 +385,9 @@ struct MacWatchView: SwiftUI.View {
                     shell.act(.selectText(ActionSelectText(track: track.id)))
                 } label: {
                     HStack {
-                        Text(track.label ?? track.lang ?? track.id).foregroundStyle(.white)
+                        Text(track.hasLabel ? track.label : (track.hasLang ? track.lang : track.id)).foregroundStyle(.white)
                         Spacer()
-                        if track.selected == true { Icon("icon_check", 14, tint: Accent) }
+                        if track.selected { Icon("icon_check", 14, tint: Accent) }
                     }
                 }
                 .buttonStyle(.plain)

@@ -61,7 +61,7 @@ pub async fn report_health(state: &Shared) {
     let Some(log) = state.log_of_no_one() else {
         return;
     };
-    let since = server_play::health::days_back(HEALTH_DAYS);
+    let since = server_play::health::days_back(state.clock.now_ms(), HEALTH_DAYS);
     for line in server_play::health::lines(&log.health_since(since).await) {
         info!("Playback: {line}");
     }

@@ -1,5 +1,7 @@
 package streams.phone
 
+import streams.shared.read
+import streams.ports.text
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -44,12 +46,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import contract.Address
-import contract.Episode
-import contract.Season
-import contract.TitleDetail
-import contract.contractJson
-import kotlin.coroutines.resume
-import kotlinx.coroutines.suspendCancellableCoroutine
+import contract.v1.Episode
+import contract.v1.Season
+import contract.v1.TitleDetail
 import streams.ports.Seen
 import streams.ports.Shell
 import streams.shared.Accent
@@ -65,11 +64,6 @@ import streams.shared.saysItsWords
 import streams.shared.number
 import streams.shared.wide
 
-suspend fun Shell.read(path: String): String? = suspendCancellableCoroutine { waiting ->
-    ask(path) { status, text ->
-        if (waiting.isActive) waiting.resume(text.takeIf { status in 200..299 })
-    }
-}
 
 /**
  * A series' episodes tab: a season chip that opens a full-screen selector, and rows of episodes.
@@ -77,8 +71,8 @@ suspend fun Shell.read(path: String): String? = suspendCancellableCoroutine { wa
 @Composable
 fun Episodes(shell: Shell, seen: Seen, data: TitleDetail) {
     val words = seen.words
-    val seasons = data.seasons.orEmpty()
-    val resumeSeason = data.resume?.episode?.season
+    val seasons = data.seasonsList.orEmpty()
+    val resumeSeason = data.takeIf { it.hasResume() }?.resume?.takeIf { it.hasEpisode() }?.episode?.season
     var chosenSeasonIndex by remember(data.title) {
         val idx = seasons.indexOfFirst { it.number == resumeSeason }
         mutableIntStateOf(if (idx >= 0) idx else 0)
@@ -89,9 +83,9 @@ fun Episodes(shell: Shell, seen: Seen, data: TitleDetail) {
     val seasonNumber = currentSeason?.number ?: 1
 
     val episodes by produceState(emptyList<Episode>(), data.title, seasonNumber) {
-        val path = data.title.value.replace(':', '/')
-        value = shell.read("/v1/titles/$path/seasons/$seasonNumber")
-            ?.let { contractJson.decodeFromString(Season.serializer(), it).episodes }
+        val path = data.title.text.replace(':', '/')
+        value = shell.read("/v1/titles/$path/seasons/$seasonNumber", Season::parseFrom)
+            ?.episodesList
             .orEmpty()
     }
 
@@ -141,7 +135,7 @@ fun Episodes(shell: Shell, seen: Seen, data: TitleDetail) {
                 EpisodeRow(
                     episode = episode,
                     seasonNumber = seasonNumber,
-                    dataPath = data.title.value.replace(':', '/'),
+                    dataPath = data.title.text.replace(':', '/'),
                     shell = shell,
                 )
             }
@@ -215,7 +209,7 @@ fun Episodes(shell: Shell, seen: Seen, data: TitleDetail) {
  * episode number and name bold, runtime, synopsis below.
  */
 @Composable
-private fun EpisodeRow(episode: Episode, seasonNumber: Long, dataPath: String, shell: Shell) {
+private fun EpisodeRow(episode: Episode, seasonNumber: Int, dataPath: String, shell: Shell) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -240,7 +234,7 @@ private fun EpisodeRow(episode: Episode, seasonNumber: Long, dataPath: String, s
                     .background(Plate),
             ) {
                 // The reference's episode thumbnail, 130.0 x 80.0 dp, asked for at that size.
-                Art(wide(episode.images), Modifier.fillMaxSize(), 130.dp, 80.dp)
+                Art(wide(episode.imagesList), Modifier.fillMaxSize(), 130.dp, 80.dp)
                 // The play circle over the thumbnail: the row it sits in is already the control
                 // that plays the episode, so this is a picture of what tapping does, not a control.
                 Box(
@@ -260,7 +254,7 @@ private fun EpisodeRow(episode: Episode, seasonNumber: Long, dataPath: String, s
                     )
                 }
                 val percent = episode.percent
-                if (percent != null && percent > 0) {
+                if (percent > 0) {
                     val fraction = (percent / 100f).coerceIn(0f, 1f)
                     Box(
                         modifier = Modifier
@@ -289,7 +283,7 @@ private fun EpisodeRow(episode: Episode, seasonNumber: Long, dataPath: String, s
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                episode.runtimeMin?.takeIf { it > 0 }?.let { rm ->
+                episode.runtimeMin.takeIf { it > 0 }?.let { rm ->
                     Text(
                         text = "${number(rm)}m",
                         color = Muted,

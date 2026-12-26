@@ -86,7 +86,7 @@ struct MacProfilesView: SwiftUI.View {
         Button {
             if managing {
                 editingProfile = profile
-            } else if profile.hasPin {
+            } else if profile.hasPin_p {
                 pinTarget = profile
             } else {
                 shell.act(.enterProfile(ActionEnterProfile(profile: profile.id)))
@@ -100,8 +100,8 @@ struct MacProfilesView: SwiftUI.View {
                         Text(String(profile.name.prefix(1)).uppercased())
                             .brand(40, 800)
                             .foregroundStyle(.white)
-                        if let avatar = profile.avatar, !avatar.isEmpty {
-                            Art(shell.pictures, avatar, box: CGSize(width: 112, height: 112))
+                        if profile.hasAvatar, !profile.avatar.isEmpty {
+                            Art(shell.pictures, profile.avatar, box: CGSize(width: 112, height: 112))
                         }
                         if managing {
                             Color.black.opacity(0.48)
@@ -127,7 +127,7 @@ struct MacProfilesView: SwiftUI.View {
                         .brand(14, 700)
                         .foregroundStyle(.white)
                         .lineLimit(1)
-                    if profile.hasPin {
+                    if profile.hasPin_p {
                         Icon("icon_locked", 12, tint: Muted)
                     }
                 }
@@ -222,7 +222,7 @@ private struct MacProfileEditorSheet: SwiftUI.View {
                 if let existing, seen.profiles.count > 1 {
                     Button(role: .destructive) {
                         Task {
-                            if await shell.write("DELETE", "/v1/profiles/\(existing.id)", "") != nil {
+                            if await shell.write("DELETE", "/v1/profiles/\(existing.id)") != nil {
                                 shell.keepAll(seen.profiles.filter { $0.id != existing.id })
                                 onDone()
                             }
@@ -245,19 +245,33 @@ private struct MacProfileEditorSheet: SwiftUI.View {
     }
 
     private func save() {
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return }
         saving = true
         Task {
-            var payload: [String: Any] = ["name": name.trimmingCharacters(in: .whitespaces), "kids": isKids]
-            if pin.count == 4 { payload["pin"] = pin }
-            if let data = try? JSONSerialization.data(withJSONObject: payload),
-               let body = String(data: data, encoding: .utf8) {
-                let reply = existing != nil
-                    ? await shell.write("PATCH", "/v1/profiles/\(existing!.id)", body)
-                    : await shell.write("POST", "/v1/profiles", body)
-                if let reply, let updated = try? JSONDecoder().decode(Profile.self, from: Data(reply.utf8)) {
-                    if existing != nil { shell.keep(updated) } else { shell.keepAll(seen.profiles + [updated]) }
-                    onDone()
+            let reply: Data?
+            if let existing {
+                let body = (try? ProfileUpdate.with {
+                    $0.name = trimmed
+                    $0.kids = isKids
+                }.serializedData()) ?? Data()
+                reply = await shell.write("PATCH", "/v1/profiles/\(existing.id)", body)
+            } else {
+                let body = (try? ProfileCreate.with {
+                    $0.name = trimmed
+                    $0.kids = isKids
+                }.serializedData()) ?? Data()
+                reply = await shell.write("POST", "/v1/profiles", body)
+            }
+            if let reply, var updated = try? Profile(serializedBytes: reply) {
+                if pin.count == 4 {
+                    let pinBody = (try? PinSet.with { $0.pin = pin }.serializedData()) ?? Data()
+                    if await shell.write("PUT", "/v1/profiles/\(updated.id)/pin", pinBody) != nil {
+                        updated.hasPin_p = true
+                    }
                 }
+                if existing != nil { shell.keep(updated) } else { shell.keepAll(seen.profiles + [updated]) }
+                onDone()
             }
             saving = false
         }

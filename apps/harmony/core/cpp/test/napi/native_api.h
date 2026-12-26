@@ -8,7 +8,8 @@
  *
  *   js_native_api_types.h  napi_env, napi_value, napi_callback_info, napi_callback, napi_status,
  *                          napi_property_attributes, napi_property_descriptor
- *   js_native_api.h        napi_get_undefined, napi_create_int32, napi_create_int64,
+ *   js_native_api.h        napi_create_arraybuffer, napi_get_arraybuffer_info (added 2026-12-05,
+ *                          read from the same file that day), napi_get_undefined, napi_create_int32, napi_create_int64,
  *                          napi_create_string_utf8, napi_get_value_int64,
  *                          napi_get_value_string_utf8, napi_get_cb_info, napi_throw_error,
  *                          napi_define_properties
@@ -125,6 +126,12 @@ NAPI_EXTERN napi_status NAPI_CDECL napi_get_value_int64(napi_env env, napi_value
 NAPI_EXTERN napi_status NAPI_CDECL napi_get_value_string_utf8(napi_env env, napi_value value,
                                                               char *buf, size_t bufsize,
                                                               size_t *result);
+
+NAPI_EXTERN napi_status NAPI_CDECL napi_create_arraybuffer(napi_env env, size_t byte_length,
+                                                           void **data, napi_value *result);
+
+NAPI_EXTERN napi_status NAPI_CDECL napi_get_arraybuffer_info(napi_env env, napi_value arraybuffer,
+                                                             void **data, size_t *byte_length);
 
 NAPI_EXTERN napi_status NAPI_CDECL napi_get_cb_info(napi_env env, napi_callback_info cbinfo,
                                                     size_t *argc, napi_value *argv,

@@ -50,8 +50,8 @@ private func aNotice(
 
 /// A feed as the server sends one: the wire text, so the screen's own decode is under test and not
 /// stepped over.
-private func asWire(_ feed: Notifications) throws -> String {
-    String(decoding: try JSONEncoder().encode(feed), as: UTF8.self)
+private func asWire(_ feed: Notifications) throws -> Data {
+    wire(feed)
 }
 
 /// A `Shell` that answers what it was given and keeps everything a screen asked it to do.
@@ -62,18 +62,18 @@ private func asWire(_ feed: Notifications) throws -> String {
 final class TellingShell: Shell {
     let seen: Seen
     /// What `GET` answers, by path. A path not in here answers 404, as a server would.
-    var answers: [String: String] = [:]
+    var answers: [String: Data] = [:]
     let shown = ToldPictures()
     var pictures: Pictures { shown }
 
     private(set) var asked: [String] = []
     private(set) var went: [String] = []
-    private(set) var sent: [(method: String, path: String, body: String)] = []
+    private(set) var sent: [(method: String, path: String, body: Data)] = []
     private(set) var acted: [Action] = []
     private(set) var backs = 0
     private(set) var refreshed = 0
 
-    init(seen: Seen, answers: [String: String] = [:]) {
+    init(seen: Seen, answers: [String: Data] = [:]) {
         self.seen = seen
         self.answers = answers
     }
@@ -81,7 +81,7 @@ final class TellingShell: Shell {
     /// Which way each reminder command this screen sent was turning.
     var reminders: [Bool] {
         acted.compactMap { action in
-            guard case let .command(what) = action, case let .remind(remind) = what.command else { return nil }
+            guard case let .command(what)? = action.action, case let .remind(remind)? = what.command.command else { return nil }
             return remind.on
         }
     }
@@ -93,13 +93,13 @@ final class TellingShell: Shell {
     func swap(_ address: String) { went.append(address) }
     func back() { backs += 1 }
     func act(_ action: Action) { acted.append(action) }
-    func ask(_ path: String, reply: @escaping (Int, String) -> Void) {
+    func ask(_ path: String, reply: @escaping (Int, Data) -> Void) {
         asked.append(path)
-        if let body = answers[path] { reply(200, body) } else { reply(404, "") }
+        if let body = answers[path] { reply(200, body) } else { reply(404, Data()) }
     }
-    func send(_ method: String, _ path: String, _ body: String, reply: @escaping (Int, String) -> Void) {
+    func send(_ method: String, _ path: String, _ body: Data, reply: @escaping (Int, Data) -> Void) {
         sent.append((method, path, body))
-        reply(200, "")
+        reply(200, Data())
     }
     func keep(_ profile: Profile) {}
     func keepAll(_ profiles: [Profile]) {}
@@ -321,7 +321,7 @@ final class NoticesTests: XCTestCase {
         var spot = Spot(aFeed([try aNotice("1", "Dune")], cursor: "c1", more: true))
         spot.andThen(aFeed([try aNotice("2", "Arrival")], cursor: nil, more: false))
         XCTAssertEqual(spot.feed.items.map(\.id), ["1", "2"], "the page did not join on the end")
-        XCTAssertFalse(spot.feed.hasMore, "the feed still claims a page the later answer says is not there")
+        XCTAssertFalse(spot.feed.hasMore_p, "the feed still claims a page the later answer says is not there")
         XCTAssertEqual(spot.chosen?.id, "1", "joining a page moved the focus")
     }
 
@@ -350,11 +350,11 @@ final class NoticesTests: XCTestCase {
     func testTheFiveKindsAreTheContractsOwnFiveKeys() throws {
         let said = try strings()
         for kind in [NoticeKind.coming, .reminderLive, .newArrival, .newSeason, .newEpisode] {
-            XCTAssertEqual(noticeKey(kind), "notification.\(kind.rawValue)")
-            XCTAssertNotNil(said[noticeKey(kind)], "strings/en.json has no words for \(kind.rawValue)")
+            XCTAssertEqual(noticeKey(kind), "notification.\(kind.word)")
+            XCTAssertNotNil(said[noticeKey(kind)], "strings/en.json has no words for \(kind.word)")
         }
         XCTAssertEqual(
-            noticeKey(NoticeKind(rawValue: "something_this_build_has_never_heard_of")), "",
+            noticeKey(NoticeKind.UNRECOGNIZED(99)), "",
             "a kind this build does not know was given a key, so a viewer would be shown its wire value"
         )
     }
@@ -543,7 +543,7 @@ final class NoticesTests: XCTestCase {
     /// what happened and when.
     func testAKindThisBuildDoesNotKnowIsLeftOutRatherThanShown() throws {
         let said = try strings()
-        let strange = NoticeKind(rawValue: "a_kind_from_a_newer_server")
+        let strange = NoticeKind.UNRECOGNIZED(98)
         let found = heard(
             NoticeLine(
                 pictures: ToldPictures(),
@@ -701,7 +701,7 @@ final class NoticesTests: XCTestCase {
         XCTAssertEqual(shell.sent.map(\.path), ["/v1/notifications/read"], "the notice was not marked read")
         XCTAssertEqual(shell.sent.first?.method, "POST")
         XCTAssertEqual(
-            shell.sent.first?.body, #"{"up_to":"2"}"#,
+            shell.sent.first.flatMap { try? NotificationRead(serializedBytes: $0.body).upTo }, "2",
             "the id told to the server is not the notice the remote was on"
         )
         XCTAssertEqual(shell.refreshed, 1, "the unread count was not read again")

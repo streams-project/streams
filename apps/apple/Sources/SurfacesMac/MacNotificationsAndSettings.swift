@@ -136,7 +136,8 @@ struct MacNotificationsView: SwiftUI.View {
         if let idx = items.firstIndex(where: { $0.id == item.id }) {
             items[idx].unread = false
         }
-        shell.send("POST", "/v1/notifications/read", "{\"up_to\":\"\(item.id)\"}") { _, _ in
+        let body = (try? NotificationRead.with { $0.upTo = item.id }.serializedData()) ?? Data()
+        shell.send("POST", "/v1/notifications/read", body) { _, _ in
             shell.refreshNotifications()
         }
     }
@@ -145,10 +146,10 @@ struct MacNotificationsView: SwiftUI.View {
         loading = true
         failed = false
         if let raw = await shell.read("/v1/notifications"),
-           let feed = try? JSONDecoder().decode(Notifications.self, from: Data(raw.utf8)) {
+           let feed = try? Notifications(serializedBytes: raw) {
             items = feed.items
-            cursor = feed.cursor
-            hasMore = feed.hasMore
+            cursor = feed.hasCursor ? feed.cursor : nil
+            hasMore = feed.hasMore_p
         } else {
             failed = true
         }
@@ -157,10 +158,10 @@ struct MacNotificationsView: SwiftUI.View {
 
     private func loadMore(_ c: String) async {
         if let raw = await shell.read("/v1/notifications?cursor=\(c)"),
-           let feed = try? JSONDecoder().decode(Notifications.self, from: Data(raw.utf8)) {
+           let feed = try? Notifications(serializedBytes: raw) {
             items.append(contentsOf: feed.items)
-            cursor = feed.cursor
-            hasMore = feed.hasMore
+            cursor = feed.hasCursor ? feed.cursor : nil
+            hasMore = feed.hasMore_p
         }
     }
 }
@@ -235,7 +236,7 @@ struct MacSettingsView: SwiftUI.View {
                             Text(macFallbackWord(seen, "settings.subtitle_size", "Text size")).brand(13, 600).foregroundStyle(Muted).frame(width: 110, alignment: .leading)
                             ForEach(subtitleSizes, id: \.self) { size in
                                 chip(macFallbackWord(seen, sizeKeys[size], "\(size + 1)"), active: currentSize == size) {
-                                    save { var s = $0.subtitleStyle ?? [:]; s["size"] = "\(size)"; $0.subtitleStyle = s }
+                                    save { var s = $0.subtitleStyle; s["size"] = "\(size)"; $0.subtitleStyle = s }
                                 }
                             }
                         }
@@ -243,7 +244,7 @@ struct MacSettingsView: SwiftUI.View {
                             Text(macFallbackWord(seen, "settings.subtitle_color", "Text color")).brand(13, 600).foregroundStyle(Muted).frame(width: 110, alignment: .leading)
                             ForEach(subtitleColors, id: \.self) { hex in
                                 chip(macFallbackWord(seen, hex == "#ffd54f" ? "settings.color_yellow" : "settings.color_white", hex == "#ffd54f" ? "Yellow" : "White"), active: currentColor == hex) {
-                                    save { var s = $0.subtitleStyle ?? [:]; s["color"] = hex; $0.subtitleStyle = s }
+                                    save { var s = $0.subtitleStyle; s["color"] = hex; $0.subtitleStyle = s }
                                 }
                             }
                         }
@@ -251,7 +252,7 @@ struct MacSettingsView: SwiftUI.View {
                             Text(macFallbackWord(seen, "settings.subtitle_background", "Background")).brand(13, 600).foregroundStyle(Muted).frame(width: 110, alignment: .leading)
                             ForEach(subtitleBackgrounds, id: \.self) { bg in
                                 chip(macFallbackWord(seen, bg == "black" ? "settings.bg_black" : "settings.bg_none", bg == "black" ? "Black" : "None"), active: currentBg == bg) {
-                                    save { var s = $0.subtitleStyle ?? [:]; s["background"] = bg; $0.subtitleStyle = s }
+                                    save { var s = $0.subtitleStyle; s["background"] = bg; $0.subtitleStyle = s }
                                 }
                             }
                         }
@@ -263,7 +264,7 @@ struct MacSettingsView: SwiftUI.View {
                                 HStack {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(device.name).brand(14, 700).foregroundStyle(.white)
-                                        Text(device.current ? macFallbackWord(seen, "settings.device_current", "This device") : device.`class`.rawValue)
+                                        Text(device.current ? macFallbackWord(seen, "settings.device_current", "This device") : device.`class`.word)
                                             .brand(12, 400)
                                             .foregroundStyle(Muted)
                                     }
@@ -274,7 +275,7 @@ struct MacSettingsView: SwiftUI.View {
                                                 let encoded = device.id.addingPercentEncoding(
                                                     withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-._~"))
                                                 ) ?? device.id
-                                                _ = await shell.write("DELETE", "/v1/devices?id=\(encoded)", "")
+                                                _ = await shell.write("DELETE", "/v1/devices?id=\(encoded)")
                                                 await reloadDevices()
                                             }
                                         }
@@ -330,8 +331,8 @@ struct MacSettingsView: SwiftUI.View {
                 async let s = shell.read("/v1/profiles/me/settings")
                 async let a = shell.read("/v1/account")
                 let (sRaw, aRaw) = await (s, a)
-                if let sRaw { settings = try? JSONDecoder().decode(ProfileSettings.self, from: Data(sRaw.utf8)) }
-                if let aRaw { account = try? JSONDecoder().decode(Account.self, from: Data(aRaw.utf8)) }
+                if let sRaw { settings = try? ProfileSettings(serializedBytes: sRaw) }
+                if let aRaw { account = try? Account(serializedBytes: aRaw) }
                 await reloadDevices()
                 loading = false
             }
@@ -340,16 +341,20 @@ struct MacSettingsView: SwiftUI.View {
 
     private func reloadDevices() async {
         if let d = await shell.read("/v1/devices"),
-           let list = try? JSONDecoder().decode(DeviceList.self, from: Data(d.utf8)) {
+           let list = try? DeviceList(serializedBytes: d) {
             devices = list.devices
         }
     }
 
     private func save(_ mutate: (inout ProfileSettings) -> Void) {
-        var next = settings ?? ProfileSettings(autoplayNext: true, autoplayPreviews: true)
+        var next = settings ?? ProfileSettings.with {
+            $0.autoplayNext = true
+            $0.autoplayPreviews = true
+        }
         mutate(&next)
         settings = next
-        if let style = next.subtitleStyle {
+        if !next.subtitleStyle.isEmpty {
+            let style = next.subtitleStyle
             shell.player.wordsLook(
                 size: Int(style["size"] ?? "") ?? 1,
                 color: style["color"] ?? "#ffffff",
@@ -357,8 +362,7 @@ struct MacSettingsView: SwiftUI.View {
             )
         }
         Task {
-            if let data = try? JSONEncoder().encode(next),
-               let body = String(data: data, encoding: .utf8) {
+            if let body = try? next.serializedData() {
                 _ = await shell.write("PATCH", "/v1/profiles/me/settings", body)
             }
         }

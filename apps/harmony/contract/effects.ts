@@ -38,18 +38,19 @@
 // TypeScript, `Extract` is exactly the right tool and the members keep the generator's own field
 // names.
 import {
-  Action, Command, CoreConfig, CoreIn, CoreOut, DeviceClass, DriverEvent, Effect, Event, Form,
-  Rating, TitleKey, WIRE_VERSION,
+  Action, Command, CoreConfig, CoreIn, CoreOut, DeviceClass, DriverCommand, DriverEvent, Effect,
+  ErrorClass, Event, Form, Rating, TitleKey, Track, WIRE_VERSION,
 } from './contract';
+import { decode, encode } from './wire';
 
-/** The `http` member of `Effect`. */
-export type EffectHttp = Extract<Effect, { kind: 'http' }>;
+/** The `http` member of `Effect` with raw binary `body`. */
+export type EffectHttp = Omit<Extract<Effect, { kind: 'http' }>, 'body'> & { body?: ArrayBuffer };
 
-/** The `store` member of `Effect`. */
-export type EffectStore = Extract<Effect, { kind: 'store' }>;
+/** The `store` member of `Effect` with raw binary `value`. */
+export type EffectStore = Omit<Extract<Effect, { kind: 'store' }>, 'value'> & { value?: ArrayBuffer };
 
-/** The `secret` member of `Effect`. */
-export type EffectSecret = Extract<Effect, { kind: 'secret' }>;
+/** The `secret` member of `Effect` with raw binary `value`. */
+export type EffectSecret = Omit<Extract<Effect, { kind: 'secret' }>, 'value'> & { value?: ArrayBuffer };
 
 /** The `player` member of `Effect`. */
 export type EffectPlayer = Extract<Effect, { kind: 'player' }>;
@@ -68,15 +69,15 @@ export function effectKind(effect: Effect): string {
 }
 
 export function asHttp(effect: Effect): EffectHttp {
-  return effect as EffectHttp;
+  return effect as unknown as EffectHttp;
 }
 
 export function asStore(effect: Effect): EffectStore {
-  return effect as EffectStore;
+  return effect as unknown as EffectStore;
 }
 
 export function asSecret(effect: Effect): EffectSecret {
-  return effect as EffectSecret;
+  return effect as unknown as EffectSecret;
 }
 
 export function asPlayer(effect: Effect): EffectPlayer {
@@ -122,21 +123,21 @@ export function unsupportedEvent(id: string): Event {
   return { type: 'unsupported', id };
 }
 
-export function storeDoneEvent(id: string, value?: string, keys?: string[]): Event {
-  return { type: 'store_done', id, value, keys };
+export function storeDoneEvent(id: string, value?: ArrayBuffer, keys?: string[]): Event {
+  return { type: 'store_done', id, value, keys } as unknown as Event;
 }
 
-export function secretDoneEvent(id: string, value?: string): Event {
-  return { type: 'secret_done', id, value };
+export function secretDoneEvent(id: string, value?: ArrayBuffer): Event {
+  return { type: 'secret_done', id, value } as unknown as Event;
 }
 
 export function httpDoneEvent(
   id: string,
   status: number,
-  body?: string,
+  body?: ArrayBuffer,
   headers?: Record<string, string>,
 ): Event {
-  return { type: 'http_done', id, status, body, headers };
+  return { type: 'http_done', id, status, body, headers } as unknown as Event;
 }
 
 export function httpFailedEvent(id: string, reason: string): Event {
@@ -197,8 +198,76 @@ export function stopAction(): Action {
   return { action: 'stop' };
 }
 
-export function requestAction(method: string, path: string, body?: string): Action {
-  return { action: 'request', method, path, body };
+export function requestAction(method: string, path: string, body?: ArrayBuffer): Action {
+  return { action: 'request', method, path, body } as unknown as Action;
+}
+
+// --- player commands and driver events -----------------------------------------------------------
+
+export type DriverOpen = Extract<DriverCommand, { op: 'open' }>;
+export type DriverSeek = Extract<DriverCommand, { op: 'seek' }>;
+export type DriverRate = Extract<DriverCommand, { op: 'rate' }>;
+export type DriverVolume = Extract<DriverCommand, { op: 'volume' }>;
+export type DriverSelectAudio = Extract<DriverCommand, { op: 'select_audio' }>;
+export type DriverSelectText = Extract<DriverCommand, { op: 'select_text' }>;
+
+export function asDriverOpen(cmd: DriverCommand): DriverOpen {
+  return cmd as DriverOpen;
+}
+
+export function asDriverSeek(cmd: DriverCommand): DriverSeek {
+  return cmd as DriverSeek;
+}
+
+export function asDriverRate(cmd: DriverCommand): DriverRate {
+  return cmd as DriverRate;
+}
+
+export function asDriverVolume(cmd: DriverCommand): DriverVolume {
+  return cmd as DriverVolume;
+}
+
+export function asDriverSelectAudio(cmd: DriverCommand): DriverSelectAudio {
+  return cmd as DriverSelectAudio;
+}
+
+export function asDriverSelectText(cmd: DriverCommand): DriverSelectText {
+  return cmd as DriverSelectText;
+}
+
+export function firstFrameDriverEvent(): DriverEvent {
+  return { kind: 'first_frame' };
+}
+
+export function positionDriverEvent(
+  timeMs: number,
+  durationMs?: number,
+  hasPicture?: boolean,
+  videoWidth?: number,
+): DriverEvent {
+  return {
+    kind: 'position',
+    time_ms: timeMs,
+    duration_ms: durationMs,
+    has_picture: hasPicture,
+    video_width: videoWidth,
+  };
+}
+
+export function stalledDriverEvent(): DriverEvent {
+  return { kind: 'stalled' };
+}
+
+export function endedDriverEvent(): DriverEvent {
+  return { kind: 'ended' };
+}
+
+export function tracksDriverEvent(audio: Track[], text: Track[]): DriverEvent {
+  return { kind: 'tracks', audio, text };
+}
+
+export function errorDriverEvent(errorClass: ErrorClass): DriverEvent {
+  return { kind: 'error', class: errorClass };
 }
 
 // --- what crosses the ABI ------------------------------------------------------------------------
@@ -208,15 +277,15 @@ export function requestAction(method: string, path: string, body?: string): Acti
 // and `CoreIn.events` is an array of anonymous union members. A host that built either literal in
 // an `.ets` file would be writing a type ArkTS cannot name.
 
-/** The config the core is opened with. `WIRE_VERSION` fills the contract field. */
-export function coreConfigText(
+/** The config the core is opened with, encoded as protobuf bytes. `WIRE_VERSION` fills contract. */
+export function coreConfigBytes(
   app: string,
   deviceClass: DeviceClass,
   form: Form,
   os: string,
   seedHex: string,
   version: string,
-): string {
+): ArrayBuffer {
   const config: CoreConfig = {
     app,
     class: deviceClass,
@@ -228,11 +297,11 @@ export function coreConfigText(
     type: 'core_config',
     version,
   };
-  return JSON.stringify(config);
+  return encode('contract.v1.CoreConfig', config);
 }
 
-/** One batch of events, as the core reads it. */
-export function coreInText(events: Event[], monoMs: number, nowMs: number): string {
+/** One batch of events, encoded as protobuf bytes for `step`. */
+export function coreInBytes(events: Event[], monoMs: number, nowMs: number): ArrayBuffer {
   const input: CoreIn = {
     contract: WIRE_VERSION,
     events,
@@ -240,13 +309,13 @@ export function coreInText(events: Event[], monoMs: number, nowMs: number): stri
     now_ms: nowMs,
     type: 'core_in',
   };
-  return JSON.stringify(input);
+  return encode('contract.v1.CoreIn', input);
 }
 
-/** What the core answered. Null when the answer is not JSON, which a host treats as a refusal. */
-export function readCoreOut(text: string): CoreOut | null {
+/** What the core answered, decoded from protobuf bytes. Null when malformed. */
+export function readCoreOut(bytes: ArrayBuffer): CoreOut | null {
   try {
-    return JSON.parse(text) as CoreOut;
+    return decode<CoreOut>('contract.v1.CoreOut', bytes);
   } catch {
     return null;
   }

@@ -288,7 +288,7 @@ tasks.matching { task ->
     name.startsWith("assemble") ||
         name.startsWith("bundle") ||
         name.startsWith("install") ||
-        name.startsWith("package") ||
+        (name.startsWith("package") && !name.endsWith("Resources") && !name.endsWith("Assets") && !name.contains("UnitTest")) ||
         (wantsAppPackage && name.startsWith("pre") && name.endsWith("Build"))
 }.configureEach {
     dependsOn(requireBoundServer)

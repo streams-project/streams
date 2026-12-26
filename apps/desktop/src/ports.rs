@@ -25,7 +25,8 @@ pub struct Call {
     pub method: HttpMethod,
     pub url: String,
     pub headers: BTreeMap<String, String>,
-    pub body: Option<String>,
+    /// Bytes, in the media type the core named in `headers`.
+    pub body: Option<Vec<u8>>,
     pub deadline_ms: u32,
 }
 
@@ -35,7 +36,7 @@ pub enum Answer {
         status: u32,
         /// The one answer header the core and the offline layer read.
         etag: Option<String>,
-        text: String,
+        body: Vec<u8>,
     },
     NoReply {
         reason: NoAnswerReason,
@@ -55,22 +56,22 @@ pub trait Network: Send + Sync {
 
 /// What the core keeps between runs: the session and the device key, by name.
 pub trait Secrets: Send + Sync {
-    fn get(&self, name: &str) -> Option<String>;
+    fn get(&self, name: &str) -> Option<Vec<u8>>;
 
     /// False when the store refused the write. The caller must say so rather than pretend: a
     /// session token that was never written signs the viewer out at the next launch with no
     /// signal, and the core keeps the token in memory instead when it hears the truth.
-    fn put(&self, name: &str, value: &str) -> bool;
+    fn put(&self, name: &str, value: &[u8]) -> bool;
 
     fn delete(&self, name: &str);
 }
 
 /// What the core's offline layer keeps between runs: waiting commands and kept pages.
 pub trait Store: Send + Sync {
-    fn get(&self, key: &str) -> Option<String>;
+    fn get(&self, key: &str) -> Option<Vec<u8>>;
 
     /// False when the write was refused, which tells the layer it is not durable here.
-    fn put(&self, key: &str, value: &str) -> bool;
+    fn put(&self, key: &str, value: &[u8]) -> bool;
 
     fn delete(&self, key: &str);
 

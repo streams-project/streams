@@ -1,6 +1,6 @@
 //! Account, playback, language, viewing history, and device settings.
 
-use contract::account::{DeviceList, DeviceSession, ProfileSettings};
+use contract::account::{DeviceList, DeviceSession, ProfileSettings, ProfileUpdate};
 use contract::command::{Command, SettingKey};
 use contract::core_msg::{Action, HttpMethod, SessionState};
 use contract::hello::{Language, LanguageList};
@@ -68,16 +68,21 @@ pub fn Settings() -> impl IntoView {
     };
 
     let fetch_devices = move || {
-        host::ask(HttpMethod::Get, "/v1/devices", None, move |status, text| {
-            if (200..300).contains(&status)
-                && let Ok(list) = serde_json::from_str::<DeviceList>(&text)
-            {
-                devices_error.set(false);
-                devices.set(list.devices);
-            } else {
-                devices_error.set(true);
-            }
-        });
+        host::ask(
+            HttpMethod::Get,
+            "/v1/devices",
+            None,
+            move |status, bytes| {
+                if (200..300).contains(&status)
+                    && let Some(list) = host::read::<DeviceList>(&bytes)
+                {
+                    devices_error.set(false);
+                    devices.set(list.devices);
+                } else {
+                    devices_error.set(true);
+                }
+            },
+        );
     };
 
     Effect::new(move |_| {
@@ -89,9 +94,9 @@ pub fn Settings() -> impl IntoView {
             HttpMethod::Get,
             "/v1/languages",
             None,
-            move |status, text| {
+            move |status, bytes| {
                 if (200..300).contains(&status)
-                    && let Ok(list) = serde_json::from_str::<LanguageList>(&text)
+                    && let Some(list) = host::read::<LanguageList>(&bytes)
                 {
                     languages.set(list.languages);
                 }
@@ -102,9 +107,9 @@ pub fn Settings() -> impl IntoView {
                 HttpMethod::Get,
                 "/v1/profiles/me/settings",
                 None,
-                move |status, text| {
+                move |status, bytes| {
                     if (200..300).contains(&status)
-                        && let Ok(settings) = serde_json::from_str::<ProfileSettings>(&text)
+                        && let Some(settings) = host::read::<ProfileSettings>(&bytes)
                     {
                         autoplay_next.set(settings.autoplay_next);
                         autoplay_previews.set(settings.autoplay_previews);
@@ -143,10 +148,14 @@ pub fn Settings() -> impl IntoView {
         busy_lang.set(true);
         host::read_words(shared, &code);
         if let Some(profile_id) = active_profile_id() {
-            let encoded = serde_json::to_string(&code).unwrap_or_else(|_| String::from("\"en\""));
-            let body = format!(r#"{{"language":{encoded}}}"#);
+            let body = host::write(&ProfileUpdate {
+                name: None,
+                kids: None,
+                avatar: None,
+                language: Some(code.clone()),
+            });
             let path = format!("/v1/profiles/{profile_id}");
-            host::ask(HttpMethod::Patch, &path, Some(body), move |_, _| {
+            host::ask(HttpMethod::Patch, &path, body, move |_, _| {
                 busy_lang.set(false);
             });
             shared.profiles.update(|list| {

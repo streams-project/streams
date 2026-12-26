@@ -50,6 +50,7 @@ import streams.phone.pageEdge
 import streams.ports.SavedDownload
 import streams.ports.Seen
 import streams.ports.Shell
+import streams.ports.text
 import streams.shared.Accent
 import streams.shared.Back
 import streams.shared.Corner
@@ -178,8 +179,8 @@ fun DownloadsScreen(shell: Shell, seen: Seen, onBack: () -> Unit) {
                     contentPadding = PaddingValues(horizontal = edge, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(items, key = { "${it.title.value}:${it.episode?.season}:${it.episode?.episode}" }) { item ->
-                        val title = item.label?.takeIf { it.isNotBlank() } ?: item.title.value
+                    items(items, key = { "${it.title.text}:${it.episode?.season}:${it.episode?.episode}" }) { item ->
+                        val title = item.label?.takeIf { it.isNotBlank() } ?: item.title.text
                         val subtitle = item.episode?.let { "S${it.season} · E${it.episode}" }
                         val cardShape = RoundedCornerShape(Corner.CARD.dp)
                         Row(

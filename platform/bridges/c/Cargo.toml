@@ -20,3 +20,5 @@ offline = { path = "../../offline", optional = true }
 
 [dev-dependencies]
 contract = { path = "../../contract" }
+contract-proto = { path = "../../contract-proto", features = ["convert"] }
+serde_json.workspace = true

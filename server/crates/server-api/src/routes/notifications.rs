@@ -10,10 +10,9 @@ use contract::notification::NotificationRead;
 use serde::Deserialize;
 use server_catalog::DataSet;
 use server_library::Library;
-use server_rules::Viewer;
 
 use crate::answer::{Body, Keep, send};
-use crate::caller::Watching;
+use crate::caller::{Watching, viewer_of};
 use crate::deadline;
 use crate::error::{ApiError, ApiResult};
 use crate::state::Shared;
@@ -50,7 +49,7 @@ pub async fn list(
     let store = lib.store();
     let profile = watching.scope.profile();
 
-    let viewer = Viewer::of(&watching.scope)?;
+    let viewer = viewer_of(&watching.scope)?;
     let now_ms = state.clock.now_ms();
 
     let reminded = deadline::store(store.reminders(profile, 100)).await?;
@@ -82,7 +81,7 @@ pub async fn count(
     let store = lib.store();
     let profile = watching.scope.profile();
 
-    let viewer = Viewer::of(&watching.scope)?;
+    let viewer = viewer_of(&watching.scope)?;
     let now_ms = state.clock.now_ms();
 
     let reminded = deadline::store(store.reminders(profile, 100)).await?;

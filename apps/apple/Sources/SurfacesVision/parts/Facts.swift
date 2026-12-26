@@ -15,15 +15,15 @@ import SwiftUI
 /// this surface's own, so there is no second home for a number here -- only for a list.
 private func facts(_ detail: TitleDetail, _ words: [String: String]) -> [String] {
     var out: [String] = []
-    if let genre = detail.genres?.first { out.append(genre) }
-    if let year = detail.year { out.append(number(year)) }
-    let seasons = detail.seasons?.count ?? 0
+    if let genre = detail.genres.first { out.append(genre) }
+    if let year = detail.hasYear ? detail.year : nil { out.append(number(year)) }
+    let seasons = detail.seasons.count ?? 0
     if seasons > 0 {
         out.append(words.counted("title.season", seasons))
-    } else if let minutes = detail.runtimeMin, minutes > 0 {
-        out.append(formatLength(words, minutes))
+    } else if let minutes = detail.hasRuntimeMin ? detail.runtimeMin : nil, minutes > 0 {
+        out.append(formatLength(words, Int(minutes)))
     }
-    if let age = detail.age {
+    if let age = detail.hasAge ? detail.age : nil {
         out.append(words["age.\(age.label)"] ?? number(age.label))
     }
     return out

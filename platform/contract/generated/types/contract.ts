@@ -1,7 +1,7 @@
 // Generated from the contract. Do not edit.
 
 export const WIRE_VERSION = "2026-11-05";
-export const ABI_VERSION = 1;
+export const ABI_VERSION = 2;
 /** Every address the apps open. */
 export const ADDRESS = {
   START: "/",
@@ -200,6 +200,9 @@ export interface BrandValues {
   name: string;
   support_email: string;
 }
+
+/** Whether a resolved source link may be reused across viewers on the server. Absent defaults to `Private` (fail-closed: never shared across users). */
+export type CacheScope = "private" | "shared" | (string & {});
 
 /** A day of the calendar, YYYY-MM-DD. The app writes it out in the viewer's own words. */
 export type CalendarDay = `${number}-${number}-${number}`;
@@ -480,6 +483,8 @@ export interface CoreConfig {
   class: DeviceClass;
   contract: WireDate;
   form: Form;
+  /** Asks for the offline layer. Absent, the core runs alone. The core itself never reads it; the bridge's machine does. */
+  layer?: LayerConfig;
   mode: CoreMode;
   os: string;
   /** Hex digits, at least 32. */
@@ -955,6 +960,8 @@ export type Form = "phone" | "tablet" | "desktop" | "tv" | (string & {});
 /** One source as facts. The server turns these into ranked attempts. */
 export interface FoundSource {
   audio?: string[];
+  /** Whether a cached link may be reused across viewers. Absent defaults to `Private`. */
+  cache_scope?: CacheScope;
   container?: string;
   group: string;
   headers: Record<string, string>;
@@ -962,6 +969,8 @@ export interface FoundSource {
   /** Key system a protected source requires. The server holds every licence address. */
   key_system?: KeySystem;
   kind: AttemptKind;
+  /** How many seconds this link remains valid (e.g. 86400 for 24h+ links). Absent means do not cache past the play session. */
+  ttl_s?: number;
   url: string;
   verified: boolean;
 }
@@ -1142,7 +1151,7 @@ export interface LanguageList {
   languages: Language[];
 }
 
-/** Asks `core_open` for the offline layer. A host sets it as the `layer` key of the text it gives `core_open`, next to the `CoreConfig` keys. With no `layer` key the core runs alone, and the core itself never reads this key. */
+/** Asks `core_open` for the offline layer, as `CoreConfig.layer`. */
 export interface LayerConfig {
   /** Names this boot. It changes when monotonic time restarts. */
   boot_id: string;

@@ -179,7 +179,7 @@ impl Ahead {
         host::ask(HttpMethod::Get, &path, None, move |status, body| {
             let answer = (200..300)
                 .contains(&status)
-                .then(|| serde_json::from_str::<Suggestions>(&body).ok())
+                .then(|| host::read::<Suggestions>(&body))
                 .flatten();
             self.landed(mine, answer.map(|answer| answer.items).unwrap_or_default());
         });
@@ -223,7 +223,7 @@ pub fn SearchBox(asked: RwSignal<String>) -> impl IntoView {
         let path = format!("/v1/search?q={query}");
         host::ask(HttpMethod::Get, &path, None, move |status, body| {
             if (200..300).contains(&status)
-                && let Ok(screen) = serde_json::from_str::<Screen>(&body)
+                && let Some(screen) = host::read::<Screen>(&body)
             {
                 shared.screen.set(Some(screen));
             }

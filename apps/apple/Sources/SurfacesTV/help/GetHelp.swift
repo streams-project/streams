@@ -1,5 +1,6 @@
 import Contract
 import Ports
+import SwiftProtobuf
 import SwiftUI
 import UIKit
 
@@ -20,8 +21,8 @@ private enum Line: String, CaseIterable {
 /// Lines that need an account.
 private let memberOnly: Set<Line> = [.member, .signOut]
 
-private func decode<T: Decodable>(_ type: T.Type, _ text: String?) -> T? {
-    text.flatMap { try? JSONDecoder().decode(type, from: Data($0.utf8)) }
+private func decode<T: SwiftProtobuf.Message>(_ type: T.Type, _ text: Data?) -> T? {
+    text.flatMap { try? type.init(serializedBytes: $0) }
 }
 
 /// A thing about this device or account: what it is, and what it says.

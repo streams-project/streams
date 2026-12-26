@@ -17,6 +17,7 @@ arc-swap.workspace = true
 axum.workspace = true
 base64.workspace = true
 contract.workspace = true
+contract-proto = { workspace = true, features = ["convert"] }
 ed25519-dalek.workspace = true
 moka.workspace = true
 rand.workspace = true

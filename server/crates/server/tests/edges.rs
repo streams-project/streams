@@ -10,12 +10,16 @@ const ALLOWED: &[(&str, &[&str])] = &[
     ("server-accounts", &["server-domain"]),
     ("server-catalog", &["server-domain"]),
     ("server-rules", &["server-domain", "contract"]),
-    ("server-library", &["server-domain", "contract"]),
+    (
+        "server-library",
+        &["server-domain", "server-accounts", "contract"],
+    ),
     ("server-help", &["contract"]),
     (
         "server-pages",
         &[
             "server-domain",
+            "server-accounts",
             "server-rules",
             "server-catalog",
             "server-library",
@@ -26,6 +30,7 @@ const ALLOWED: &[(&str, &[&str])] = &[
         "server-play",
         &[
             "server-domain",
+            "server-accounts",
             "server-rules",
             "server-catalog",
             "server-library",
@@ -204,4 +209,37 @@ fn h77_handlers_live_in_a_library_so_tests_reach_them() {
     let binary = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/main.rs");
     let text = std::fs::read_to_string(binary).expect("source");
     assert!(!text.contains(".route("), "routes belong in server-api");
+}
+
+#[test]
+fn pure_server_logic_reads_no_os_clock() {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let forbidden = [
+        "SystemTime::now",
+        "OffsetDateTime::now_utc",
+        "OffsetDateTime::now_local",
+        "Utc::now",
+        "Local::now",
+    ];
+    for name in ["server-rules", "server-pages", "server-play"] {
+        let mut stack = vec![crates.join(name).join("src")];
+        while let Some(folder) = stack.pop() {
+            for entry in std::fs::read_dir(folder).expect("folder") {
+                let path = entry.expect("entry").path();
+                if path.is_dir() {
+                    stack.push(path);
+                } else if path.extension().is_some_and(|ext| ext == "rs") {
+                    let text = std::fs::read_to_string(&path).expect("source");
+                    let prod = text.split("#[cfg(test)]").next().unwrap_or("");
+                    for needle in forbidden {
+                        assert!(
+                            !prod.contains(needle),
+                            "{} reads OS clock directly via {needle}; inject time through Context/Clock instead",
+                            path.display()
+                        );
+                    }
+                }
+            }
+        }
+    }
 }

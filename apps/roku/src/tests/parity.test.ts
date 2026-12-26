@@ -27,6 +27,11 @@ import {
   startAtMs,
   toCommandOp,
 } from "../playback";
+import { fromBinary } from "../../wire/runtime/index.js";
+import { CommandBatchSchema } from "../../wire/contract/v1/command_pb";
+import { HelloSchema, StringsSchema } from "../../wire/contract/v1/hello_pb";
+import { NavSchema, ScreenSchema } from "../../wire/contract/v1/screen_pb";
+import { encode } from "../encode";
 import type { Answer, Call, Clock, Launch, Network, Stop, Store } from "../ports";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
@@ -75,10 +80,10 @@ const PARITY = JSON.parse(readFileSync(PARITY_PATH, "utf8")) as ParityFixture;
 const MAIN_PROFILE = JSON.parse(readFileSync(join(CORPUS, "valid", "Profile.main.json"), "utf8")) as Profile;
 const KIDS_PROFILE = JSON.parse(readFileSync(join(CORPUS, "valid", "Profile.kids.json"), "utf8")) as Profile;
 const LIMITS = JSON.parse(readFileSync(join(CORPUS, "valid", "ProfileLimits.basic.json"), "utf8")) as ProfileLimits;
-const HOME = readFileSync(join(CORPUS, "valid", "Screen.home.json"), "utf8");
-const HELLO = readFileSync(join(CORPUS, "valid", "Hello.basic.json"), "utf8");
-const NAV = readFileSync(join(CORPUS, "valid", "Nav.basic.json"), "utf8");
-const ENGLISH = readFileSync(join(CORPUS, "valid", "Strings.en.json"), "utf8");
+const HOME = encode(ScreenSchema, JSON.parse(readFileSync(join(CORPUS, "valid", "Screen.home.json"), "utf8")));
+const HELLO = encode(HelloSchema, JSON.parse(readFileSync(join(CORPUS, "valid", "Hello.basic.json"), "utf8")));
+const NAV = encode(NavSchema, JSON.parse(readFileSync(join(CORPUS, "valid", "Nav.basic.json"), "utf8")));
+const ENGLISH = encode(StringsSchema, JSON.parse(readFileSync(join(CORPUS, "valid", "Strings.en.json"), "utf8")));
 
 class FakeNetwork implements Network {
   readonly asked: { call: Call; done: (answer: Answer) => void }[] = [];
@@ -88,12 +93,12 @@ class FakeNetwork implements Network {
     this.asked.push({ call, done });
   }
 
-  answer(ending: string, status: number, text: string): boolean {
+  answer(ending: string, status: number, body: Uint8Array): boolean {
     for (let i = 0; i < this.asked.length; i += 1) {
       const one = this.asked[i];
       if (one !== undefined && one.call.url.endsWith(ending) && !this.handled.has(i)) {
         this.handled.add(i);
-        one.done({ kind: "reply", status, text });
+        one.done({ kind: "reply", status, body });
         return true;
       }
     }
@@ -253,21 +258,21 @@ describe("Roku watch session lifecycle, CommandOp envelope, and EnterProfile gat
       },
     });
     const sent = network.asked[network.asked.length - 1];
-    expect(JSON.parse(sent?.call.body ?? "null")).toEqual({
-      ops: [
-        {
-          op_id: "rk-1-1",
-          age_ms: 0,
-          command: "position",
-          title: "movie:1001",
-          position_s: 120,
-          duration_s: 3600,
-          watch_session_id: wsId,
-          intent: "progress",
-          base_version: 1,
-        },
-      ],
-    });
+    expect(sent?.call.body instanceof Uint8Array).toBe(true);
+    const batch = fromBinary(CommandBatchSchema, sent?.call.body ?? new Uint8Array());
+    expect(batch.ops).toHaveLength(1);
+    const op = batch.ops[0];
+    expect(op?.opId).toBe("rk-1-1");
+    expect(Number(op?.ageMs)).toBe(0);
+    expect(op?.command?.command.case).toBe("position");
+    if (op?.command?.command.case === "position") {
+      expect(op.command.command.value.title?.kind).toBe(1);
+      expect(op.command.command.value.title?.id).toBe("1001");
+      expect(op.command.command.value.positionS).toBe(120);
+      expect(op.command.command.value.durationS).toBe(3600);
+      expect(op.command.command.value.watchSessionId).toBe(wsId);
+      expect(Number(op.command.command.value.baseVersion)).toBe(1);
+    }
 
     // Switch profile -> EnterProfile gate stops active playback and clears prior profile state
     host.setProfile([MAIN_PROFILE, KIDS_PROFILE], KIDS_PROFILE.id, LIMITS);

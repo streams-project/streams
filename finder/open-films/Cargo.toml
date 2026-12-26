@@ -26,5 +26,6 @@ url = "2"
 
 [dev-dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+contract-proto.workspace = true
 http-body-util = "0.1"
 tower = { version = "0.5", features = ["util"] }

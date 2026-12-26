@@ -55,7 +55,7 @@ struct ProfileFeature: View {
             try? await Task.sleep(nanoseconds: settle * 1_000_000)
             if Task.isCancelled { return }
             guard let text = await shell.read("/v1/profiles/\(id)/feature"),
-                  let tile = try? JSONDecoder().decode(Tile.self, from: Data(text.utf8)) else { return }
+                  let tile = try? Tile(serializedBytes: text) else { return }
             kept[id] = tile
             if !Task.isCancelled { withAnimation(.linear(duration: fade)) { shown = tile } }
         }

@@ -10,11 +10,10 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import contract.More
-import contract.Screen
-import contract.Section
-import contract.Tile
-import contract.contractJson
+import contract.v1.More
+import contract.v1.Screen
+import contract.v1.Section
+import contract.v1.Tile
 import streams.ports.Shell
 
 /**
@@ -66,14 +65,14 @@ private data class Reading(val cursor: String?, val asking: Boolean = false)
  * stopped growing or asked again for a cursor whose tiles it was already showing.
  */
 fun pageStamp(key: String, screen: Screen?): String =
-    "$key|${screen?.cursor}|${screen?.sections?.size ?: 0}"
+    "$key|${screen?.takeIf { it.hasCursor() }?.cursor}|${screen?.sectionsList?.size ?: 0}"
 
 /** The sections of this page as the viewer can reach them: the answer's, plus every part read since. */
 @Composable
 fun rememberPage(shell: Shell, screen: Screen?, stamp: String, list: LazyListState): List<Section> {
-    val base = screen?.sections.orEmpty()
+    val base = screen?.sectionsList.orEmpty()
     var parts by remember(stamp) { mutableStateOf(emptyList<Section>()) }
-    var reading by remember(stamp) { mutableStateOf(Reading(screen?.cursor)) }
+    var reading by remember(stamp) { mutableStateOf(Reading(screen?.takeIf { it.hasCursor() }?.cursor)) }
 
     val near by remember(list) {
         derivedStateOf {
@@ -89,10 +88,10 @@ fun rememberPage(shell: Shell, screen: Screen?, stamp: String, list: LazyListSta
         reading = Reading(next, asking = true)
         shell.ask("/v1/more/$next") { status, text ->
             val more = read(status, text)
-            if (more != null) parts = parts + more.sections.orEmpty()
+            if (more != null) parts = parts + more.sectionsList.orEmpty()
             // A part that does not arrive stops this page. Asking the same cursor again on the next
             // frame would be a loop against a server that has already said no.
-            reading = Reading(more?.cursor)
+            reading = Reading(more?.takeIf { it.hasCursor() }?.cursor)
         }
     }
 
@@ -118,8 +117,8 @@ class Depth internal constructor(private val shell: Shell) {
 
     /** Every title of this row the viewer can reach. */
     fun tiles(section: Section): List<Tile> {
-        val got = parts[section.id] ?: return section.tiles.orEmpty()
-        return (section.tiles.orEmpty() + got).distinctBy { it.title }
+        val got = parts[section.id] ?: return section.tilesList.orEmpty()
+        return (section.tilesList.orEmpty() + got).distinctBy { it.title }
     }
 
     /** The row says how far the viewer has flung; the next part is read once the end is near. */
@@ -127,16 +126,16 @@ class Depth internal constructor(private val shell: Shell) {
         if (held <= 0 || lastVisible < held - TILES_AHEAD) return
         val id = section.id
         val next = synchronized(reading) {
-            val now = reading[id] ?: Reading(section.cursor)
+            val now = reading[id] ?: Reading(section.takeIf { it.hasCursor() }?.cursor)
             if (now.asking || now.cursor == null) return
             reading[id] = now.copy(asking = true)
             now.cursor
         }
         shell.ask("/v1/more/$next") { status, text ->
             val more = read(status, text)
-            if (more != null) parts[id] = parts[id].orEmpty() + more.tiles.orEmpty()
+            if (more != null) parts[id] = parts[id].orEmpty() + more.tilesList.orEmpty()
             // As with a page: what did not arrive is not asked for twice.
-            synchronized(reading) { reading[id] = Reading(more?.cursor) }
+            synchronized(reading) { reading[id] = Reading(more?.takeIf { it.hasCursor() }?.cursor) }
         }
     }
 }
@@ -149,7 +148,7 @@ class Depth internal constructor(private val shell: Shell) {
 fun rememberDepth(shell: Shell, stamp: String): Depth = remember(shell, stamp) { Depth(shell) }
 
 /** A part, or nothing at all: a refusal and a body that does not parse are the same answer here. */
-private fun read(status: Int, text: String): More? {
+private fun read(status: Int, text: ByteArray): More? {
     if (status !in 200..299) return null
-    return runCatching { contractJson.decodeFromString(More.serializer(), text) }.getOrNull()
+    return runCatching { More.parseFrom(text) }.getOrNull()
 }

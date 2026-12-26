@@ -21,7 +21,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import contract.Profile
+import contract.v1.Profile
 import kotlinx.coroutines.delay
 import streams.shared.Face
 import kotlin.math.roundToInt

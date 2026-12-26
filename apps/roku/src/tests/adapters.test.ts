@@ -36,19 +36,24 @@ class FakeClock implements Clock {
 /** A `fetch` a test drives: it hands back a promise and the two ways to settle it. */
 function waitingFetch(): {
   ask: typeof fetch;
-  answer: (status: number, text: string) => void;
+  answer: (status: number, body: Uint8Array, type?: string | null) => void;
   fail: (reason: string) => void;
-  seen: { url: string; options?: { method: string; headers: Record<string, string>; body?: string } }[];
+  seen: { url: string; options?: { method: string; headers: Record<string, string>; body?: Uint8Array } }[];
 } {
+  type Reply = {
+    status: number;
+    arrayBuffer(): Promise<ArrayBuffer>;
+    headers?: { get(name: string): string | null };
+  };
   const seen: {
     url: string;
-    options?: { method: string; headers: Record<string, string>; body?: string };
+    options?: { method: string; headers: Record<string, string>; body?: Uint8Array };
   }[] = [];
-  let settle: (answer: { status: number; text(): Promise<string> }) => void = () => {};
+  let settle: (answer: Reply) => void = () => {};
   let refuse: (reason: unknown) => void = () => {};
-  const ask = ((url: string, options?: { method: string; headers: Record<string, string>; body?: string }) => {
+  const ask = ((url: string, options?: { method: string; headers: Record<string, string>; body?: Uint8Array }) => {
     seen.push(options === undefined ? { url } : { url, options });
-    return new Promise<{ status: number; text(): Promise<string> }>((keep, drop) => {
+    return new Promise<Reply>((keep, drop) => {
       settle = keep;
       refuse = drop;
     });
@@ -56,8 +61,13 @@ function waitingFetch(): {
   return {
     ask,
     seen,
-    answer: (status: number, text: string) =>
-      settle({ status, text: () => Promise.resolve(text) }),
+    // `type` is the answer's content type; `null` is an answer that has no such header at all.
+    answer: (status: number, body: Uint8Array, type: string | null = "application/x-protobuf") =>
+      settle({
+        status,
+        arrayBuffer: () => Promise.resolve(body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength) as ArrayBuffer),
+        headers: { get: (name: string) => (name === "content-type" ? type : null) },
+      }),
     fail: (reason: string) => refuse(new Error(reason)),
   };
 }
@@ -83,13 +93,13 @@ describe("the network, over fetch", () => {
     const clock = new FakeClock();
     const asked = waitingFetch();
     new FetchNetwork(clock, asked.ask).send(
-      { ...CALL, method: "POST", headers: { "content-type": "application/json" }, body: "{}" },
+      { ...CALL, method: "POST", headers: { "content-type": "application/x-protobuf" }, body: new Uint8Array([1, 2, 3]) },
       () => {},
     );
     expect(asked.seen).toHaveLength(1);
     expect(asked.seen[0]?.url).toBe("https://streams.example/v1/nav");
     expect(asked.seen[0]?.options?.method).toBe("POST");
-    expect(asked.seen[0]?.options?.body).toBe("{}");
+    expect(Array.from(asked.seen[0]?.options?.body ?? [])).toEqual([1, 2, 3]);
   });
 
   it("sends no body at all for a read, rather than an empty one", () => {
@@ -109,10 +119,40 @@ describe("the network, over fetch", () => {
     const asked = waitingFetch();
     const got: Answer[] = [];
     new FetchNetwork(clock, asked.ask).send(CALL, (answer) => got.push(answer));
-    asked.answer(200, "{}");
+    asked.answer(200, new Uint8Array([7, 8]));
     return settled(() => {
-      expect(got).toEqual([{ kind: "reply", status: 200, text: "{}" }]);
+      expect(got).toEqual([{ kind: "reply", status: 200, body: new Uint8Array([7, 8]) }]);
       expect(clock.waiting[0]?.stopped).toBe(true);
+    });
+  });
+
+  it("answers with no answer when a success is not protobuf, rather than hand JSON to the decoder", () => {
+    const asked = waitingFetch();
+    const got: Answer[] = [];
+    new FetchNetwork(new FakeClock(), asked.ask).send(CALL, (answer) => got.push(answer));
+    asked.answer(200, new Uint8Array([123, 125]), "application/json");
+    return settled(() => {
+      expect(got.map((one) => one.kind)).toEqual(["none"]);
+    });
+  });
+
+  it("lets an answer through that carries no content type, since it cannot be told from one", () => {
+    const asked = waitingFetch();
+    const got: Answer[] = [];
+    new FetchNetwork(new FakeClock(), asked.ask).send(CALL, (answer) => got.push(answer));
+    asked.answer(200, new Uint8Array([1]), null);
+    return settled(() => {
+      expect(got.map((one) => one.kind)).toEqual(["reply"]);
+    });
+  });
+
+  it("passes an error status through whatever its type, for the host to read", () => {
+    const asked = waitingFetch();
+    const got: Answer[] = [];
+    new FetchNetwork(new FakeClock(), asked.ask).send(CALL, (answer) => got.push(answer));
+    asked.answer(503, new Uint8Array([]), "text/html");
+    return settled(() => {
+      expect(got.map((one) => one.kind)).toEqual(["reply"]);
     });
   });
 
@@ -133,7 +173,7 @@ describe("the network, over fetch", () => {
     const got: Answer[] = [];
     new FetchNetwork(clock, asked.ask).send(CALL, (answer) => got.push(answer));
     clock.pass();
-    asked.answer(200, "{}");
+    asked.answer(200, new Uint8Array([1]));
     return settled(() => {
       expect(got).toHaveLength(1);
       expect(got[0]?.kind).toBe("none");

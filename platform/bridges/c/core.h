@@ -1,4 +1,5 @@
-/* The six functions of the core. They carry UTF-8 JSON bytes and hold no rules.
+/* The six functions of the core (ABI 2). They carry `contract.v1` protobuf bytes and hold no rules:
+ * `CoreConfig` to `core_open`, `CoreIn` in and `CoreOut` out of `core_step`.
  */
 #ifndef CORE_H
 #define CORE_H
@@ -10,7 +11,7 @@
 extern "C" {
 #endif
 
-#define CORE_ABI 1
+#define CORE_ABI 2
 
 #define CORE_OK 0
 #define CORE_BAD_MESSAGE 1

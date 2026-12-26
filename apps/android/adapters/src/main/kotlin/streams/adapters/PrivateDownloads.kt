@@ -4,9 +4,9 @@ import android.content.Context
 import android.net.Uri
 import android.system.Os
 import android.system.OsConstants
-import contract.DownloadGrant
-import contract.EpisodeRef
-import contract.TitleKey
+import contract.v1.DownloadGrant
+import contract.v1.EpisodeRef
+import contract.v1.TitleKey
 import java.io.File
 import java.io.FileOutputStream
 import java.io.RandomAccessFile
@@ -21,6 +21,8 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import streams.ports.Downloads
 import streams.ports.SavedDownload
+import streams.ports.text
+import streams.ports.titleKey
 
 /** Stores explicitly authorized, direct media files in this app's private files directory. */
 class PrivateDownloads internal constructor(
@@ -36,7 +38,8 @@ class PrivateDownloads internal constructor(
     }
 
     override fun download(scope: String, grant: DownloadGrant, label: String?): Boolean {
-        val key = key(scope, grant.title, grant.episode)
+        val episode = grant.takeIf { it.hasEpisode() }?.episode
+        val key = key(scope, grant.title, episode)
         enterAsset(key)
         try {
             return synchronized(itemLocks.computeIfAbsent(key) { Any() }) {
@@ -50,7 +53,7 @@ class PrivateDownloads internal constructor(
                     readMeta(meta)?.let { it.digest == grant.sha256 && it.bytes == grant.totalBytes && sha256(dest) == grant.sha256 } == true
                 ) {
                     if (System.currentTimeMillis() >= grant.expiresAtMs) return@synchronized false
-                    if (writeMeta(meta, grant.expiresAtMs, grant.sha256, scope, grant.totalBytes, grant.title, grant.episode, label)) {
+                    if (writeMeta(meta, grant.expiresAtMs, grant.sha256, scope, grant.totalBytes, grant.title, episode, label)) {
                         rememberIntegrity(key, dest, grant.sha256)
                         return@synchronized true
                     }
@@ -166,7 +169,7 @@ class PrivateDownloads internal constructor(
                         }
                         return@synchronized false
                     }
-                    check(writeMeta(metatmp, grant.expiresAtMs, grant.sha256, scope, grant.totalBytes, grant.title, grant.episode, label))
+                    check(writeMeta(metatmp, grant.expiresAtMs, grant.sha256, scope, grant.totalBytes, grant.title, episode, label))
                     makePrivate(tmp)
                     makePrivate(metatmp)
 
@@ -256,11 +259,11 @@ class PrivateDownloads internal constructor(
                 if (metadata.scopeHash != hash(scope) || metadata.expires <= System.currentTimeMillis()) return@mapNotNull null
                 val lines = runCatching { file.readText(Charsets.UTF_8).split('\n') }.getOrNull() ?: return@mapNotNull null
                 if (lines.size < 6) return@mapNotNull null
-                val title = runCatching { TitleKey(String(Base64.getDecoder().decode(lines[4]), Charsets.UTF_8)) }.getOrNull() ?: return@mapNotNull null
-                val season = lines[5].toLongOrNull()
-                val episode = lines.getOrNull(6)?.toLongOrNull()
+                val title = runCatching { titleKey(String(Base64.getDecoder().decode(lines[4]), Charsets.UTF_8)) }.getOrNull() ?: return@mapNotNull null
+                val season = lines[5].toIntOrNull()
+                val episode = lines.getOrNull(6)?.toIntOrNull()
                 val label = lines.getOrNull(7)?.takeIf { it.isNotEmpty() }?.let { runCatching { String(Base64.getDecoder().decode(it), Charsets.UTF_8) }.getOrNull() }
-                val ref = if (season != null && episode != null) runCatching { EpisodeRef(episode = episode, season = season) }.getOrNull() else null
+                val ref = if (season != null && episode != null) EpisodeRef.newBuilder().setSeason(season).setEpisode(episode).build() else null
                 if (key(scope, title, ref) != key || ready(scope, title, ref) == null) return@mapNotNull null
                 SavedDownload(title, ref, label)
             }.toList()
@@ -305,7 +308,7 @@ class PrivateDownloads internal constructor(
     private fun strongEtag(tag: String) = tag.matches(Regex("\"[!#-~\\x80-\\xFF]*\""))
 
     private fun key(scope: String, title: TitleKey, episode: EpisodeRef?) =
-        hash("$scope\n${title.value}\n${episode?.season ?: ""}\n${episode?.episode ?: ""}")
+        hash("$scope\n${title.text}\n${episode?.season ?: ""}\n${episode?.episode ?: ""}")
     private fun dataFile(key: String) = File(folder, "$key.media")
     private fun metaFile(key: String) = File(folder, "$key.meta")
     private fun hash(value: String) = MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
@@ -319,9 +322,9 @@ class PrivateDownloads internal constructor(
     }
 
     private fun writeMeta(file: File, expires: Long, digest: String, scope: String, bytes: Long, title: TitleKey, episode: EpisodeRef?, label: String?): Boolean = runCatching {
-        require(title.value.length <= MAX_TITLE_LENGTH && (label?.length ?: 0) <= MAX_LABEL_LENGTH)
+        require(title.text.length <= MAX_TITLE_LENGTH && (label?.length ?: 0) <= MAX_LABEL_LENGTH)
         FileOutputStream(file).use { stream ->
-            val encodedTitle = Base64.getEncoder().encodeToString(title.value.toByteArray(Charsets.UTF_8))
+            val encodedTitle = Base64.getEncoder().encodeToString(title.text.toByteArray(Charsets.UTF_8))
             val encodedLabel = label?.let { Base64.getEncoder().encodeToString(it.toByteArray(Charsets.UTF_8)) }.orEmpty()
             stream.write("$expires\n$digest\n${hash(scope)}\n$bytes\n$encodedTitle\n${episode?.season ?: ""}\n${episode?.episode ?: ""}\n$encodedLabel".toByteArray(Charsets.UTF_8))
             check(file.length() <= MAX_META_BYTES)

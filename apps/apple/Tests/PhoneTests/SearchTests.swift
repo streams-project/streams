@@ -121,12 +121,12 @@ final class SearchTests: XCTestCase {
             ],
             ttlS: 60
         )
-        let answers: [String: String] = [
-            "/v1/screens/home": try encodeWire(homeScreen),
-            "/v1/search/suggest?q=": try encodeWire(Suggestions(items: ["Recommended Mix"])),
-            "/v1/search/suggest?q=tw": try encodeWire(Suggestions(items: ["Twin Film", "Twin Peaks"])),
-            "/v1/search?q=tw": try encodeWire(twResults),
-            "/v1/search?q=Twin%20Peaks": try encodeWire(twinPeaksResults),
+        let answers: [String: Data] = [
+            "/v1/screens/home": wire(homeScreen),
+            "/v1/search/suggest?q=": wire(Suggestions(items: ["Recommended Mix"])),
+            "/v1/search/suggest?q=tw": wire(Suggestions(items: ["Twin Film", "Twin Peaks"])),
+            "/v1/search?q=tw": wire(twResults),
+            "/v1/search?q=Twin%20Peaks": wire(twinPeaksResults),
         ]
         let shell = SearchTellingShell(seen: seen, answers: answers)
         let state = SearchState()
@@ -207,9 +207,9 @@ final class SearchTests: XCTestCase {
 
     func testPhonePreservesSearchStateAcrossTitleVisitAndResetsOnProfileSwitch() throws {
         let (_, baseSeen) = searchSeen()
-        let answers: [String: String] = [
-            "/v1/search/suggest?q=tw": try encodeWire(Suggestions(items: ["Twin Film"])),
-            "/v1/search?q=tw": try encodeWire(Screen(
+        let answers: [String: Data] = [
+            "/v1/search/suggest?q=tw": wire(Suggestions(items: ["Twin Film"])),
+            "/v1/search?q=tw": wire(Screen(
                 name: .search,
                 sections: [section("results", "Results", .grid, [tile("Twin Film", "movie:3")])],
                 ttlS: 60
@@ -242,9 +242,6 @@ final class SearchTests: XCTestCase {
         XCTAssertNil(findPhoneElement(in: host.view, label: phoneWords["say.delete"]!))
     }
 
-    private func encodeWire<T: Encodable>(_ value: T) throws -> String {
-        String(decoding: try JSONEncoder().encode(value), as: UTF8.self)
-    }
 
     private func hostPhone<V: SwiftUI.View>(_ view: V) -> (window: UIWindow, view: UIView, controller: UIHostingController<V>) {
         _ = heard(EmptyView(), size: phone)
@@ -318,13 +315,13 @@ private func activatePhoneElement(in view: UIView, label: String) -> Bool {
 @MainActor
 private final class SearchTellingShell: Shell {
     let seen: Seen
-    let answers: [String: String]
+    let answers: [String: Data]
     let shown = ToldPictures()
     private(set) var asked: [String] = []
     private(set) var went: [String] = []
     private(set) var backs = 0
 
-    init(seen: Seen, answers: [String: String]) {
+    init(seen: Seen, answers: [String: Data]) {
         self.seen = seen
         self.answers = answers
     }
@@ -337,12 +334,12 @@ private final class SearchTellingShell: Shell {
     func swap(_ address: String) { went.append(address) }
     func back() { backs += 1 }
     func act(_ action: Action) {}
-    func ask(_ path: String, reply: @escaping (Int, String) -> Void) {
+    func ask(_ path: String, reply: @escaping (Int, Data) -> Void) {
         asked.append(path)
-        if let body = answers[path] { reply(200, body) } else { reply(404, "") }
+        if let body = answers[path] { reply(200, body) } else { reply(404, Data()) }
     }
-    func send(_ method: String, _ path: String, _ body: String, reply: @escaping (Int, String) -> Void) {
-        reply(200, "")
+    func send(_ method: String, _ path: String, _ body: Data, reply: @escaping (Int, Data) -> Void) {
+        reply(200, Data())
     }
     func keep(_ profile: Profile) {}
     func keepAll(_ profiles: [Profile]) {}

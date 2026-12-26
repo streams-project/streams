@@ -2,8 +2,16 @@
 //! the viewer's blocked names apply last, per request, when each title is turned into a tile.
 
 use std::collections::HashMap as StdMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
+
+static DEFAULT_GAMES_ENABLED: AtomicBool = AtomicBool::new(false);
+
+/// Configure the process-wide default for the opt-in Games surface from the binary entrypoint.
+pub fn set_games_enabled_default(enabled: bool) {
+    DEFAULT_GAMES_ENABLED.store(enabled, Ordering::Relaxed);
+}
 
 use contract::EpisodeRef;
 use contract::TitleKind;
@@ -286,11 +294,8 @@ impl Pages {
     }
 
     fn games_enabled(&self) -> bool {
-        self.games_enabled.unwrap_or_else(|| {
-            std::env::var("STREAMS_GAMES_ENABLED")
-                .ok()
-                .is_some_and(|v| matches!(v.trim(), "1" | "true" | "TRUE" | "yes" | "on"))
-        })
+        self.games_enabled
+            .unwrap_or_else(|| DEFAULT_GAMES_ENABLED.load(Ordering::Relaxed))
     }
 
     /// The picture of one episode, under this set's image address.

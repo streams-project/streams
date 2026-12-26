@@ -29,9 +29,12 @@ public struct Profiles: View {
 
     public var body: some View {
         let list = seen.profiles
-        let profilesMax = hello?.limits.profilesMax ?? defaultProfilesMax
-        let nameMax = hello?.limits.profileNameMax ?? defaultNameMax
-        let pinDigits = hello?.limits.pinDigits ?? defaultPinDigits
+        // A hello with no limits, or a limit it does not carry, keeps the default: a missing number
+        // read as 0 would allow no profiles at all.
+        let limits = hello.flatMap { $0.hasLimits ? $0.limits : nil }
+        let profilesMax = limits.flatMap { $0.hasProfilesMax ? Int($0.profilesMax) : nil } ?? defaultProfilesMax
+        let nameMax = limits.flatMap { $0.hasProfileNameMax ? Int($0.profileNameMax) : nil } ?? defaultNameMax
+        let pinDigits = limits.flatMap { $0.hasPinDigits ? Int($0.pinDigits) : nil } ?? defaultPinDigits
         let canAdd = list.count < profilesMax
         let maxIndex = canAdd ? list.count : list.count - 1
 
@@ -62,7 +65,7 @@ public struct Profiles: View {
                 chooser(list, feature, canAdd, maxIndex)
             }
         }
-        .task { hello = await shell.read("/v1/hello").flatMap { try? JSONDecoder().decode(Hello.self, from: Data($0.utf8)) } }
+        .task { hello = await shell.read("/v1/hello").flatMap { try? Hello(serializedBytes: $0) } }
         .onChange(of: list.map(\.id)) { _, ids in
             // A profile just made takes the focus once it is in the list.
             if let wanted, let found = ids.firstIndex(of: wanted) {
@@ -92,7 +95,7 @@ public struct Profiles: View {
             case .right: pencil = false
             case .ok:
                 if let person {
-                    if person.hasPin { locked = person }
+                    if person.hasPin_p { locked = person }
                     else if pencil { editing = person }
                     else {
                         shell.speak(person.language)
@@ -114,7 +117,7 @@ public struct Profiles: View {
         // rather than where the remote is, so it is said too.
         let hereIs = person.map { who in
             sayBoth(
-                who.hasPin ? seen.say("say.profile_locked").fill("name", who.name) : who.name,
+                who.hasPin_p ? seen.say("say.profile_locked").fill("name", who.name) : who.name,
                 pencil ? seen.say("profile.edit") : nil
             )
         } ?? seen.say("profile.add")

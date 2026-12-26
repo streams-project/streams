@@ -12,7 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import contract.Profile
+import contract.v1.Profile
 import streams.shared.ref
 import streams.shared.refType
 

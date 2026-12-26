@@ -29,6 +29,10 @@ else()
   message(FATAL_ERROR "OHOS_ARCH is '${OHOS_ARCH}', which is neither arm64-v8a nor x86_64")
 endif()
 
+if(NOT DEFINED CORE_FOLDER OR CORE_FOLDER STREQUAL "")
+  set(CORE_FOLDER "${CMAKE_CURRENT_SOURCE_DIR}/../../../../target")
+endif()
+
 add_library(bridge_c STATIC IMPORTED)
 set_target_properties(bridge_c PROPERTIES IMPORTED_LOCATION ${CORE_FOLDER}/${CORE_TARGET}/native/libbridge_c.a)
 

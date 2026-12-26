@@ -8,13 +8,14 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use contract::Body;
 use contract::client::{CoreMode, DeviceClass, Form};
 use contract::core_msg::{
     BodyTarget, CoreConfig, CoreConfigTag, CoreIn, CoreOut, Effect, EffectBody, Event, EventBody,
     LayerConfig, RouteTarget, ScreenBody, SecretOp, StoreOp, TimerOp, View,
 };
 use contract::error::Notice;
-use core_rules::Step;
+use core_rules::{Step, Wire};
 use offline::Machine;
 use rand::Rng as _;
 use tokio::runtime::{Builder, Runtime};
@@ -146,7 +147,8 @@ impl std::error::Error for Opening {}
 pub struct Reply {
     pub request: String,
     pub status: u32,
-    pub body: String,
+    /// On [`WIRE`].
+    pub body: Vec<u8>,
 }
 
 /// What one turn of the core left for a surface to draw. Every part is a contract type or an
@@ -217,7 +219,7 @@ impl Host {
     }
 
     fn new(settings: &Settings, runtime: Runtime, ports: Ports) -> Result<Self, Opening> {
-        let machine = Machine::open_json(&open_text(settings)?).map_err(|_| Opening::Config)?;
+        let machine = Machine::open_with(config(settings), WIRE).map_err(|_| Opening::Config)?;
         let (back, inbox) = channel();
         let Ports {
             network,
@@ -368,7 +370,7 @@ impl Host {
                     method,
                     url: format!("{}{path}", self.server),
                     headers,
-                    body,
+                    body: body.map(|body| body.0),
                     deadline_ms,
                 };
                 let back = self.back.clone();
@@ -412,13 +414,14 @@ impl Host {
         }
     }
 
-    fn secret(&self, op: SecretOp, name: &str, value: Option<String>) -> EventBody {
+    fn secret(&self, op: SecretOp, name: &str, value: Option<Body>) -> EventBody {
         match op {
             SecretOp::Get => EventBody::SecretDone {
-                value: self.secrets.get(name),
+                value: self.secrets.get(name).map(Body),
             },
             SecretOp::Put => {
-                if self.secrets.put(name, &value.unwrap_or_default()) {
+                let value = value.unwrap_or_default();
+                if self.secrets.put(name, value.as_bytes()) {
                     EventBody::SecretDone { value: None }
                 } else {
                     EventBody::Unsupported
@@ -431,15 +434,16 @@ impl Host {
         }
     }
 
-    fn stored(&self, op: StoreOp, key: Option<String>, value: Option<String>) -> EventBody {
+    fn stored(&self, op: StoreOp, key: Option<String>, value: Option<Body>) -> EventBody {
         let key = key.unwrap_or_default();
         match op {
             StoreOp::Get => EventBody::StoreDone {
-                value: self.store.get(&key),
+                value: self.store.get(&key).map(Body),
                 keys: Vec::new(),
             },
             StoreOp::Put => {
-                if self.store.put(&key, &value.unwrap_or_default()) {
+                let value = value.unwrap_or_default();
+                if self.store.put(&key, value.as_bytes()) {
                     EventBody::StoreDone {
                         value: None,
                         keys: Vec::new(),
@@ -502,11 +506,11 @@ fn messages(id: String, to: BodyTarget, carried_token: bool, answer: Answer) -> 
             Back::Reply(Reply {
                 request: id.clone(),
                 status: 0,
-                body: String::new(),
+                body: Vec::new(),
             }),
             Back::Event(answered(id, EventBody::HttpFailed { reason })),
         ],
-        Answer::Reply { status, etag, text } => {
+        Answer::Reply { status, etag, body } => {
             let good = (200..300).contains(&status);
             let to_screen = to == BodyTarget::Screen && good;
             let mut headers = BTreeMap::new();
@@ -517,7 +521,7 @@ fn messages(id: String, to: BodyTarget, carried_token: bool, answer: Answer) -> 
             if to_screen {
                 out.push(Back::Page(ScreenBody {
                     request: id.clone(),
-                    body: text.clone(),
+                    body: Body(body.clone()),
                     stale: false,
                 }));
             }
@@ -528,7 +532,7 @@ fn messages(id: String, to: BodyTarget, carried_token: bool, answer: Answer) -> 
                 out.push(Back::Reply(Reply {
                     request: id.clone(),
                     status,
-                    body: text.clone(),
+                    body: body.clone(),
                 }));
             }
             out.push(Back::Event(answered(
@@ -536,7 +540,7 @@ fn messages(id: String, to: BodyTarget, carried_token: bool, answer: Answer) -> 
                 EventBody::HttpDone {
                     status,
                     headers,
-                    body: (!to_screen && !text.is_empty()).then_some(text),
+                    body: (!to_screen && !body.is_empty()).then_some(Body(body)),
                 },
             )));
             out
@@ -557,14 +561,18 @@ fn hex(bytes: usize) -> String {
     digits
 }
 
-/// The text `core_open` reads: the core's config, and a `layer` key beside it that turns the
-/// offline layer on. The core never reads that key, so it never learns the layer is there.
+/// The wire this host speaks, through the core and for every answer a surface reads itself
+/// (decision 82): protobuf.
+pub const WIRE: Wire = Wire::Proto;
+
+/// The core's config, with a `layer` that turns the offline layer on. The core never reads that
+/// field, so it never learns the layer is there.
 ///
 /// No capability card is sent. A card has to state the screen in pixels and what the player opens,
 /// and this host has neither a window nor a player; a card full of zeros would make the server
 /// filter on figures nobody measured. Every other family sends none either.
-fn open_text(settings: &Settings) -> Result<String, Opening> {
-    let config = CoreConfig {
+fn config(settings: &Settings) -> CoreConfig {
+    CoreConfig {
         contract: contract::version::WireDate::default(),
         tag: CoreConfigTag::default(),
         class: DeviceClass::Desktop,
@@ -575,18 +583,11 @@ fn open_text(settings: &Settings) -> Result<String, Opening> {
         os: std::env::consts::OS.to_owned(),
         seed: hex(16),
         card: None,
-    };
-    let layer = LayerConfig {
-        boot_id: hex(8),
-        storage_bytes: settings.storage_bytes,
-    };
-    let mut open = serde_json::to_value(&config).map_err(|_| Opening::Config)?;
-    let keys = open.as_object_mut().ok_or(Opening::Config)?;
-    keys.insert(
-        "layer".to_owned(),
-        serde_json::to_value(&layer).map_err(|_| Opening::Config)?,
-    );
-    Ok(open.to_string())
+        layer: Some(LayerConfig {
+            boot_id: hex(8),
+            storage_bytes: settings.storage_bytes,
+        }),
+    }
 }
 
 #[cfg(test)]
@@ -594,7 +595,7 @@ mod tests {
     use contract::core_msg::{BodyTarget, EventBody, NoAnswerReason};
 
     use super::{
-        Answer, Back, DEPLOYMENT_FILE, DeploymentError, Reply, Settings, messages, open_text,
+        Answer, Back, DEPLOYMENT_FILE, DeploymentError, Reply, Settings, config, messages,
         server_from_deployment,
     };
 
@@ -612,7 +613,7 @@ mod tests {
                 Back::Page(body) => {
                     assert_eq!(body.request, "ask-1");
                     assert!(!body.stale);
-                    page = Some(body.body);
+                    page = body.body.into_text();
                 }
                 Back::Reply(one) => {
                     assert_eq!(one.request, "ask-1");
@@ -631,7 +632,7 @@ mod tests {
         Answer::Reply {
             status,
             etag: Some(String::from("\"w-7\"")),
-            text: String::from(text),
+            body: text.as_bytes().to_vec(),
         }
     }
 
@@ -641,7 +642,7 @@ mod tests {
         assert_eq!(page, None);
         assert_eq!(
             reply.map(|one| (one.status, one.body)),
-            Some((200, String::from("{\"ok\":1}")))
+            Some((200, b"{\"ok\":1}".to_vec()))
         );
         match event {
             Some(EventBody::HttpDone {
@@ -651,7 +652,10 @@ mod tests {
             }) => {
                 assert_eq!(status, 200);
                 assert_eq!(headers.get("etag").map(String::as_str), Some("\"w-7\""));
-                assert_eq!(body.as_deref(), Some("{\"ok\":1}"));
+                assert_eq!(
+                    body.as_ref().and_then(contract::Body::as_text),
+                    Some("{\"ok\":1}")
+                );
             }
             other => panic!("the core was given {other:?}"),
         }
@@ -677,7 +681,10 @@ mod tests {
         match event {
             Some(EventBody::HttpDone { status, body, .. }) => {
                 assert_eq!(status, 409);
-                assert_eq!(body.as_deref(), Some("{\"code\":\"busy\"}"));
+                assert_eq!(
+                    body.as_ref().and_then(contract::Body::as_text),
+                    Some("{\"code\":\"busy\"}")
+                );
             }
             other => panic!("the core was given {other:?}"),
         }
@@ -714,7 +721,7 @@ mod tests {
         assert_eq!(page, None);
         assert_eq!(
             held.map(|one| (one.status, one.body)),
-            Some((0, String::new()))
+            Some((0, Vec::new()))
         );
         assert!(matches!(
             event,
@@ -734,8 +741,7 @@ mod tests {
 
     #[test]
     fn the_config_says_desktop_class_and_desktop_form() {
-        let text = open_text(&settings()).expect("the config is well formed");
-        let read: serde_json::Value = serde_json::from_str(&text).expect("it reads back");
+        let read = serde_json::to_value(config(&settings())).expect("the config is well formed");
         assert_eq!(read["class"], "desktop");
         assert_eq!(read["form"], "desktop");
         assert_eq!(read["mode"], "local");
@@ -747,10 +753,8 @@ mod tests {
 
     #[test]
     fn every_run_gets_its_own_seed_and_boot_id() {
-        let one: serde_json::Value =
-            serde_json::from_str(&open_text(&settings()).expect("one")).expect("reads");
-        let two: serde_json::Value =
-            serde_json::from_str(&open_text(&settings()).expect("two")).expect("reads");
+        let one = serde_json::to_value(config(&settings())).expect("one");
+        let two = serde_json::to_value(config(&settings())).expect("two");
         assert_ne!(one["seed"], two["seed"]);
         assert_ne!(one["layer"]["boot_id"], two["layer"]["boot_id"]);
     }

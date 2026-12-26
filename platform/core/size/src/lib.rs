@@ -1,10 +1,7 @@
-//! One export per codec, over the real core, so the linker keeps both paths and
-//! the difference between two builds is the codec and nothing else.
+//! One export over the real protobuf core, for size measurement.
 //!
 //! The allocator and the panic handler come from `bridge-wasm`, which this crate
-//! depends on, so the module measured here is the shipped module plus these
-//! exports. A build with no features and a build with `--features proto` differ by
-//! the proto path alone.
+//! depends on, so the module measured here is the shipped module plus this export.
 #![no_std]
 #![cfg_attr(not(target_arch = "wasm32"), allow(unused_extern_crates))]
 
@@ -20,11 +17,7 @@ mod wasm {
     extern crate alloc;
 
     use alloc::vec::Vec;
-    use core::{ptr, slice, str};
-
-    /// A config the core accepts, so each call can open one and step it without a
-    /// handle table of its own. The seed is the only random input a core gets.
-    const CONFIG: &str = r#"{"app":"a","class":"web","contract":"2026-11-05","form":"desktop","mode":"local","os":"o","seed":"00112233445566778899aabbccddeeff","type":"core_config","version":"1.0.0"}"#;
+    use core::{ptr, slice};
 
     unsafe fn input<'a>(at: *const u8, len: usize) -> Option<&'a [u8]> {
         if len == 0 {
@@ -53,41 +46,20 @@ mod wasm {
         0
     }
 
-    /// One step over JSON, the path that ships today.
-    #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn size_step_json(
-        at: *const u8,
-        len: usize,
-        out_ptr: *mut *mut u8,
-        out_len: *mut usize,
-    ) -> i32 {
-        // SAFETY: the host's promise about its own pointers.
-        let Some(bytes) = (unsafe { input(at, len) }) else {
-            return 3;
-        };
-        let Ok(text) = str::from_utf8(bytes) else {
-            return 1;
-        };
-        let Ok(mut machine) = core_rules::Core::open_json(CONFIG) else {
-            return 1;
-        };
-        let Ok(answer) = core_rules::step_json(&mut machine, text) else {
-            return 1;
-        };
-        // SAFETY: as above.
-        unsafe { give(answer.into_bytes(), out_ptr, out_len) }
-    }
-
-    /// The same step over contract message bytes.
-    #[cfg(feature = "proto")]
+    /// One step over contract message bytes.
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn size_step_proto(
+        cfg_at: *const u8,
+        cfg_len: usize,
         at: *const u8,
         len: usize,
         out_ptr: *mut *mut u8,
         out_len: *mut usize,
     ) -> i32 {
         // SAFETY: the host's promise about its own pointers.
+        let Some(cfg) = (unsafe { input(cfg_at, cfg_len) }) else {
+            return 3;
+        };
         let Some(bytes) = (unsafe { input(at, len) }) else {
             return 3;
         };
@@ -95,7 +67,7 @@ mod wasm {
         if core_rules::proto::check_in(bytes).is_err() {
             return 1;
         }
-        let Ok(mut machine) = core_rules::Core::open_json(CONFIG) else {
+        let Ok(mut machine) = core_rules::Core::open_proto(cfg) else {
             return 1;
         };
         let Ok(answer) = core_rules::proto::step_proto(&mut machine, bytes) else {

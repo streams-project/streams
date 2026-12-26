@@ -9,17 +9,16 @@ pub mod gate;
 pub mod net;
 mod pairing;
 pub mod player;
-#[cfg(feature = "proto")]
 pub mod proto;
 pub mod routes;
 mod session;
+pub mod wire;
 
 use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
-use contract::TitleKey;
 use contract::account::{
     CodeSend, CodeSignIn, DeviceCardAnswer, DeviceCardRequest, DeviceCode, DeviceCodeRequest,
     DeviceTokenAnswer, DeviceTokenRequest, PasswordSignIn, ProfileEnter, ProfileEntered,
@@ -36,6 +35,7 @@ use contract::hello::Hello;
 use contract::play::{Marks, MoreAttempts, PlayAnswer, PlayRequest};
 use contract::screen::ScreenName;
 use contract::version::WireDate;
+use contract::{Body, TitleKey};
 
 use config::{Config, Standing};
 use gate::Gate;
@@ -43,7 +43,8 @@ use net::{Backoff, Held, Net, Pending, Problem, Purpose, Request};
 use pairing::{Due, Pairing};
 use player::{Player, Tick};
 use routes::{Who, decide, safe_next, target};
-use session::{DEVICE_SECRET, Kept, SESSION_SECRET, Session};
+use session::{DEVICE_SECRET, Kept, Session};
+pub use wire::Wire;
 
 /// The two times every input carries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,15 +62,6 @@ pub trait Step {
 /// A message that could not be read or written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BadMessage;
-
-/// Step with JSON in and JSON out.
-///
-/// # Errors
-/// An in message that does not read. State is unchanged.
-pub fn step_json<S: Step>(stepper: &mut S, input: &str) -> Result<String, BadMessage> {
-    let input: CoreIn = serde_json::from_str(input).map_err(|_| BadMessage)?;
-    serde_json::to_string(&stepper.step(input)).map_err(|_| BadMessage)
-}
 
 #[derive(Default)]
 struct Out {
@@ -115,6 +107,8 @@ pub struct Core {
     visible: bool,
     run: String,
     next_op: u64,
+    /// What every body this handle writes or reads is (decision 82).
+    wire: Wire,
 }
 
 impl Core {
@@ -123,6 +117,15 @@ impl Core {
     /// # Errors
     /// A seed that is not at least 32 hex digits.
     pub fn open(start: CoreConfig) -> Result<Self, BadMessage> {
+        Self::open_with(start, Wire::Proto)
+    }
+
+    /// Start from the config, with every body on `wire`. A JSON handle is what [`Self::open`]
+    /// gives; a protobuf handle asks for and sends `application/x-protobuf` everywhere.
+    ///
+    /// # Errors
+    /// A seed that is not at least 32 hex digits.
+    pub fn open_with(start: CoreConfig, wire: Wire) -> Result<Self, BadMessage> {
         let seed = start.seed.as_str();
         if seed.len() < 32 || !seed.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             return Err(BadMessage);
@@ -131,7 +134,7 @@ impl Core {
         let session = Session::new(seed);
         let config = Config::new(start);
         Ok(Self {
-            net: Net::new(&config),
+            net: Net::new(&config, wire),
             gate: Gate::new(config.form()),
             config,
             session,
@@ -150,22 +153,15 @@ impl Core {
             visible: true,
             run,
             next_op: 0,
+            wire,
         })
-    }
-
-    /// Start from a JSON config.
-    ///
-    /// # Errors
-    /// A config that does not read, or a bad seed.
-    pub fn open_json(start: &str) -> Result<Self, BadMessage> {
-        Self::open(serde_json::from_str(start).map_err(|_| BadMessage)?)
     }
 
     fn secret(
         &mut self,
         op: SecretOp,
         name: &str,
-        value: Option<String>,
+        value: Option<Body>,
         wait: SecretWait,
         out: &mut Out,
     ) {
@@ -185,14 +181,10 @@ impl Core {
     }
 
     fn keep_session(&mut self, out: &mut Out) {
-        if let Some(text) = self.session.kept_text(self.gate.last_seen()) {
-            self.secret(
-                SecretOp::Put,
-                SESSION_SECRET,
-                Some(text),
-                SecretWait::Write,
-                out,
-            );
+        let kept = self.session.kept(self.gate.last_seen());
+        if let Some(body) = kept.and_then(|kept| self.wire.write(&kept)) {
+            let name = self.wire.session_secret();
+            self.secret(SecretOp::Put, name, Some(body), SecretWait::Write, out);
         }
     }
 
@@ -200,13 +192,8 @@ impl Core {
         self.gate.seen(now.wall_ms);
         // The device key comes first: a kept session uses it as soon as it is back.
         self.secret(SecretOp::Get, DEVICE_SECRET, None, SecretWait::Device, out);
-        self.secret(
-            SecretOp::Get,
-            SESSION_SECRET,
-            None,
-            SecretWait::Session,
-            out,
-        );
+        let name = self.wire.session_secret();
+        self.secret(SecretOp::Get, name, None, SecretWait::Session, out);
         self.send_hello(now, out);
         self.go(now, target(Target::Wait), false, out);
     }
@@ -261,7 +248,7 @@ impl Core {
         let body = RefreshRequest {
             refresh_token: self.session.refresh_token().to_string(),
         };
-        let Ok(body) = serde_json::to_string(&body) else {
+        let Some(body) = self.wire.write(&body) else {
             return;
         };
         let request =
@@ -485,7 +472,7 @@ impl Core {
             age_ms: Some(0),
             command,
         };
-        let Ok(body) = serde_json::to_string(&CommandBatch { ops: vec![op] }) else {
+        let Some(body) = self.wire.write(&CommandBatch { ops: vec![op] }) else {
             return;
         };
         let request =
@@ -510,9 +497,10 @@ impl Core {
                 out,
             );
         }
-        if let Some((play_id, Ok(body))) = tick
+        let wire = self.wire;
+        if let Some((play_id, Some(body))) = tick
             .marks
-            .map(|(play_id, marks)| (play_id, serde_json::to_string(&marks)))
+            .map(|(play_id, marks)| (play_id, wire.write(&marks)))
         {
             let path = format!("/v1/play/{play_id}/marks");
             let purpose = Purpose::Marks(self.player.serial());
@@ -522,9 +510,9 @@ impl Core {
         // What the play did at its hosts, sent once as the session closes. It names a host, an
         // attempt and three numbers, and no title, episode or viewer, because the server folds it
         // into counts per host and a title would make that a record of what someone watched.
-        if let Some((play_id, Ok(body))) = tick
+        if let Some((play_id, Some(body))) = tick
             .events
-            .map(|(play_id, events)| (play_id, serde_json::to_string(&events)))
+            .map(|(play_id, events)| (play_id, wire.write(&events)))
         {
             let path = format!("/v1/play/{play_id}/events");
             let request = Request::new(HttpMethod::Post, path, Purpose::Events).with_body(body);
@@ -558,7 +546,7 @@ impl Core {
             return;
         }
         self.run_tick(now, tick, out);
-        let Ok(body) = serde_json::to_string(&PlayRequest { title, episode }) else {
+        let Some(body) = self.wire.write(&PlayRequest { title, episode }) else {
             return;
         };
         let request =
@@ -575,13 +563,8 @@ impl Core {
         self.net.forget_session();
         self.gate.clear();
         self.nav_loaded = false;
-        self.secret(
-            SecretOp::Delete,
-            SESSION_SECRET,
-            None,
-            SecretWait::Write,
-            out,
-        );
+        let name = self.wire.session_secret();
+        self.secret(SecretOp::Delete, name, None, SecretWait::Write, out);
         out.view.session = Some(self.session.view());
         out.view.gate = Some(GateView { ask: false });
         out.view.profiles = Some(ProfileList {
@@ -605,7 +588,7 @@ impl Core {
         let mut tick = Tick::default();
         self.player.stop(&mut tick);
         self.run_tick(now, tick, out);
-        if let Ok(body) = serde_json::to_string(&SignOut { everywhere }) {
+        if let Some(body) = self.wire.write(&SignOut { everywhere }) {
             let request = Request::new(HttpMethod::Post, "/v1/auth/signout", Purpose::SignOut)
                 .with_body(body);
             let id = self.net.new_id();
@@ -635,15 +618,15 @@ impl Core {
         let Some(card) = self.config.card() else {
             return;
         };
-        let Ok(text) = serde_json::to_string(card) else {
-            return;
-        };
+        // The hash is over the card's bytes on this handle's wire. Only this core computes it, so
+        // a handle that moves to protobuf sends the card again once.
+        let text = self.wire.bytes_of(card);
         let body = DeviceCardRequest {
             device_key: self.session.device_key().to_string(),
-            card_hash: format!("{:016x}", fnv(text.as_bytes())),
+            card_hash: format!("{:016x}", fnv(&text)),
             card: whole.then(|| card.clone()),
         };
-        if let Ok(body) = serde_json::to_string(&body) {
+        if let Some(body) = self.wire.write(&body) {
             let request =
                 Request::new(HttpMethod::Post, "/v1/devices/me", Purpose::Card).with_body(body);
             self.send(now, request, out);
@@ -668,7 +651,7 @@ impl Core {
                 );
             }
             Action::SendCode { email } => {
-                if let Ok(body) = serde_json::to_string(&CodeSend { email }) {
+                if let Some(body) = self.wire.write(&CodeSend { email }) {
                     let request =
                         Request::new(HttpMethod::Post, "/v1/auth/code", Purpose::CodeSent)
                             .with_body(body);
@@ -695,7 +678,7 @@ impl Core {
                 let mut tick = Tick::default();
                 self.player.stop(&mut tick);
                 self.run_tick(now, tick, out);
-                if let Ok(body) = serde_json::to_string(&ProfileEnter { pin }) {
+                if let Some(body) = self.wire.write(&ProfileEnter { pin }) {
                     let path = format!("/v1/profiles/{profile}/enter");
                     let request =
                         Request::new(HttpMethod::Post, path, Purpose::Enter).with_body(body);
@@ -734,8 +717,8 @@ impl Core {
         }
     }
 
-    fn post_sign_in<T: serde::Serialize>(&mut self, now: Now, path: &str, body: &T, out: &mut Out) {
-        if let Ok(body) = serde_json::to_string(body) {
+    fn post_sign_in<T: wire::Wired>(&mut self, now: Now, path: &str, body: &T, out: &mut Out) {
+        if let Some(body) = self.wire.write(body) {
             let request = Request::new(HttpMethod::Post, path, Purpose::SignIn).with_body(body);
             self.send(now, request, out);
         }
@@ -846,26 +829,29 @@ impl Core {
         }
     }
 
-    fn secret_done(&mut self, now: Now, wait: SecretWait, value: Option<String>, out: &mut Out) {
+    fn restore_session(&mut self, now: Now, kept: Kept, out: &mut Out) {
+        if let Some(seen_ms) = kept.seen_ms {
+            self.gate.restore(seen_ms);
+        }
+        self.session.restore(kept);
+        self.pairing.stop();
+        self.gate.set_active(self.session.profile().is_some());
+        out.view.session = Some(self.session.view());
+        self.refresh(out);
+        self.send(
+            now,
+            Request::new(HttpMethod::Get, "/v1/profiles", Purpose::Profiles),
+            out,
+        );
+        self.send_card(now, false, out);
+    }
+
+    fn secret_done(&mut self, now: Now, wait: SecretWait, value: Option<Body>, out: &mut Out) {
         match wait {
             SecretWait::Session => {
-                match value.and_then(|text| serde_json::from_str::<Kept>(&text).ok()) {
-                    Some(kept) => {
-                        if let Some(seen_ms) = kept.seen_ms {
-                            self.gate.restore(seen_ms);
-                        }
-                        self.session.restore(kept);
-                        self.pairing.stop();
-                        self.gate.set_active(self.session.profile().is_some());
-                        out.view.session = Some(self.session.view());
-                        self.refresh(out);
-                        self.send(
-                            now,
-                            Request::new(HttpMethod::Get, "/v1/profiles", Purpose::Profiles),
-                            out,
-                        );
-                        self.send_card(now, false, out);
-                    }
+                let kept = value.and_then(|kept| self.wire.read::<Kept>(kept.as_bytes()));
+                match kept {
+                    Some(kept) => self.restore_session(now, kept, out),
                     None => {
                         self.session.none_kept();
                         out.view.session = Some(self.session.view());
@@ -873,14 +859,17 @@ impl Core {
                 }
                 self.settle(now, out);
             }
-            SecretWait::Device => match value.filter(|key| !key.is_empty()) {
+            SecretWait::Device => match value
+                .and_then(|key| String::from_utf8(key.0).ok())
+                .filter(|key| !key.is_empty())
+            {
                 Some(key) => self.session.set_device_key(key),
                 None => {
                     let key = self.session.device_key().to_string();
                     self.secret(
                         SecretOp::Put,
                         DEVICE_SECRET,
-                        Some(key),
+                        Some(key.into()),
                         SecretWait::Write,
                         out,
                     );
@@ -931,14 +920,14 @@ impl Core {
         id: String,
         pending: Pending,
         status: u32,
-        body: Option<String>,
+        body: Option<Body>,
         out: &mut Out,
     ) {
         let error: Option<ErrorBody> = if (200..300).contains(&status) {
             None
         } else {
-            body.as_deref()
-                .and_then(|text| serde_json::from_str(text).ok())
+            body.as_ref()
+                .and_then(|body| self.wire.read(body.as_bytes()))
         };
         let Pending {
             request,
@@ -989,33 +978,34 @@ impl Core {
         }
     }
 
-    fn answer(&mut self, now: Now, purpose: Purpose, body: Option<String>, out: &mut Out) {
-        let text = body.unwrap_or_default();
+    fn answer(&mut self, now: Now, purpose: Purpose, body: Option<Body>, out: &mut Out) {
+        let text = body.unwrap_or_default().0;
+        let wire = self.wire;
         match purpose {
-            Purpose::Hello => match serde_json::from_str::<Hello>(&text) {
-                Ok(hello) => self.hello_read(now, hello, out),
-                Err(_) => self.hello_failed(now, Problem::Failed, out),
+            Purpose::Hello => match wire.read::<Hello>(&text) {
+                Some(hello) => self.hello_read(now, hello, out),
+                None => self.hello_failed(now, Problem::Failed, out),
             },
-            Purpose::Refresh => match serde_json::from_str::<SignedIn>(&text) {
-                Ok(answer) => {
+            Purpose::Refresh => match wire.read::<SignedIn>(&text) {
+                Some(answer) => {
                     self.session.accept(answer, now);
                     out.view.session = Some(self.session.view());
                     self.keep_session(out);
                     self.release_held(out);
                 }
-                Err(_) => self.refresh_missed(now, out),
+                None => self.refresh_missed(now, out),
             },
-            Purpose::SignIn => match serde_json::from_str::<SignedIn>(&text) {
-                Ok(answer) => self.signed_in(now, answer, out),
-                Err(_) => self.label_notice(Problem::Failed.label(), out),
+            Purpose::SignIn => match wire.read::<SignedIn>(&text) {
+                Some(answer) => self.signed_in(now, answer, out),
+                None => self.label_notice(Problem::Failed.label(), out),
             },
-            Purpose::DeviceCode(serial) => match serde_json::from_str::<DeviceCode>(&text) {
-                Ok(code) => self.pairing.code_read(serial, code, now.mono_ms),
-                Err(_) => self.pairing.no_answer(serial, None, now.mono_ms),
+            Purpose::DeviceCode(serial) => match wire.read::<DeviceCode>(&text) {
+                Some(code) => self.pairing.code_read(serial, code, now.mono_ms),
+                None => self.pairing.no_answer(serial, None, now.mono_ms),
             },
             Purpose::DevicePoll(serial) => self.device_polled(now, serial, &text, out),
             Purpose::Profiles => {
-                if let Ok(list) = serde_json::from_str::<ProfileList>(&text) {
+                if let Some(list) = wire.read::<ProfileList>(&text) {
                     self.gate.set_profiles(list.profiles.len());
                     out.view.profiles = Some(list);
                     // the question needs this count, and after a restart it may be due now
@@ -1023,39 +1013,42 @@ impl Core {
                 }
             }
             Purpose::Enter => {
-                if let Ok(entered) = serde_json::from_str::<ProfileEntered>(&text) {
+                if let Some(entered) = wire.read::<ProfileEntered>(&text) {
                     self.entered(now, entered, out);
                 }
             }
             Purpose::Card => {
-                if serde_json::from_str::<DeviceCardAnswer>(&text).is_ok_and(|a| a.send_card) {
+                if wire
+                    .read::<DeviceCardAnswer>(&text)
+                    .is_some_and(|a| a.send_card)
+                {
                     self.send_card(now, true, out);
                 }
             }
             Purpose::Play(serial) => {
                 let deadline = self.config.start_deadline_ms();
                 let mut tick = Tick::default();
-                match serde_json::from_str::<PlayAnswer>(&text) {
-                    Ok(answer) => {
+                match wire.read::<PlayAnswer>(&text) {
+                    Some(answer) => {
                         self.player.answer(serial, answer, now, deadline, &mut tick);
                     }
-                    Err(_) => self.player.request_failed(serial, &mut tick),
+                    None => self.player.request_failed(serial, &mut tick),
                 }
                 self.run_tick(now, tick, out);
             }
             Purpose::More(serial) => {
                 let deadline = self.config.start_deadline_ms();
                 let mut tick = Tick::default();
-                match serde_json::from_str::<MoreAttempts>(&text) {
-                    Ok(answer) => {
+                match wire.read::<MoreAttempts>(&text) {
+                    Some(answer) => {
                         self.player.more(serial, answer, now, deadline, &mut tick);
                     }
-                    Err(_) => self.player.request_failed(serial, &mut tick),
+                    None => self.player.request_failed(serial, &mut tick),
                 }
                 self.run_tick(now, tick, out);
             }
             Purpose::Marks(serial) => {
-                if let Ok(marks) = serde_json::from_str::<Marks>(&text) {
+                if let Some(marks) = wire.read::<Marks>(&text) {
                     let mut tick = Tick::default();
                     self.player.marks(serial, marks.windows, &mut tick);
                     self.run_tick(now, tick, out);
@@ -1072,9 +1065,9 @@ impl Core {
 
     /// One answer to a poll. Tokens that arrive after a stop are dropped, because the viewer left
     /// this screen, and the session they opened ends with the server's idle limit.
-    fn device_polled(&mut self, now: Now, serial: u32, text: &str, out: &mut Out) {
-        match serde_json::from_str::<DeviceTokenAnswer>(text) {
-            Ok(DeviceTokenAnswer {
+    fn device_polled(&mut self, now: Now, serial: u32, text: &[u8], out: &mut Out) {
+        match self.wire.read::<DeviceTokenAnswer>(text) {
+            Some(DeviceTokenAnswer {
                 signed_in: Some(answer),
                 ..
             }) => {
@@ -1082,7 +1075,7 @@ impl Core {
                     self.signed_in(now, answer, out);
                 }
             }
-            Ok(DeviceTokenAnswer {
+            Some(DeviceTokenAnswer {
                 poll: Some(word), ..
             }) => self.pairing.polled(serial, word, now.mono_ms),
             _ => self.pairing.no_answer(serial, None, now.mono_ms),
@@ -1269,16 +1262,16 @@ impl Core {
             Some(Due::Code(device_name)) => (
                 "/v1/auth/device/code",
                 Purpose::DeviceCode(serial),
-                serde_json::to_string(&DeviceCodeRequest { device_name }),
+                self.wire.write(&DeviceCodeRequest { device_name }),
             ),
             Some(Due::Token(device_code)) => (
                 "/v1/auth/device/token",
                 Purpose::DevicePoll(serial),
-                serde_json::to_string(&DeviceTokenRequest { device_code }),
+                self.wire.write(&DeviceTokenRequest { device_code }),
             ),
             None => return,
         };
-        if let Ok(body) = body {
+        if let Some(body) = body {
             let request = Request::new(HttpMethod::Post, path, purpose).with_body(body);
             self.send(now, request, out);
         }
@@ -1325,9 +1318,26 @@ impl Step for Core {
 }
 
 fn screen_word(name: ScreenName) -> Option<String> {
-    serde_json::to_value(name)
-        .ok()
-        .and_then(|value| value.as_str().map(ToString::to_string))
+    let word = match name {
+        ScreenName::Home => "home",
+        ScreenName::Films => "films",
+        ScreenName::Series => "series",
+        ScreenName::Genre => "genre",
+        ScreenName::New => "new",
+        ScreenName::MyList => "my-list",
+        ScreenName::Mine => "mine",
+        ScreenName::Kids => "kids",
+        ScreenName::Search => "search",
+        ScreenName::Notifications => "notifications",
+        ScreenName::Activity => "activity",
+        ScreenName::Games => "games",
+        ScreenName::Clips => "clips",
+        ScreenName::Language => "language",
+        ScreenName::Help => "help",
+        ScreenName::Settings => "settings",
+        _ => return None,
+    };
+    Some(word.to_string())
 }
 
 /// A small stable hash of the card, so a change can be noticed. It proves nothing.

@@ -44,8 +44,7 @@ public:
     // The ABI number the linked library carries. A host checks it against CORE_ABI before opening.
     static std::uint32_t abi();
 
-    // True when the config read and a handle exists. A config that does not read gives no handle,
-    // which is the one failure a host must report to a viewer rather than retry.
+    // True when the `contract.v1.CoreConfig` protobuf read and a handle exists.
     bool open(const std::string &config);
     bool isOpen() const { return handle_ != nullptr; }
 

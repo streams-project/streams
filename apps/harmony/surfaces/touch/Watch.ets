@@ -212,7 +212,7 @@ export struct Watch {
     this.shell.swap(watchEpisodeAddress(play.title, play.next_episode.season, play.next_episode.episode));
   }
 
-  private position(): string {
+  private positionLabel(): string {
     if (this.seen.lengthMs > 0) {
       const at = fill(word(this.seen, 'say.position'), 'at', clock(this.seen.positionMs));
       return fill(at, 'length', clock(this.seen.lengthMs));
@@ -314,7 +314,7 @@ export struct Watch {
     })
     .accessibilityGroup(true)
     .accessibilityText(word(this.seen, this.seen.play?.state === 'playing' ? 'say.pause' : 'common.play'))
-    .accessibilityDescription(this.position())
+    .accessibilityDescription(this.positionLabel())
   }
 
   @Builder
@@ -362,7 +362,7 @@ export struct Watch {
       bottom: LengthMetrics.vp(WATCH_BAR_PAD_HIGH),
     })
     .alignItems(VerticalAlign.Center)
-    .position({ top: 0, start: 0 })
+    .position({ top: LengthMetrics.vp(0), start: LengthMetrics.vp(0) })
   }
 
   @Builder
@@ -399,7 +399,7 @@ export struct Watch {
       .accessibilityGroup(true)
       .accessibilityLevel(READ_ANYWAY)
       .accessibilityText(word(this.seen, this.seen.play?.state === 'playing' ? 'say.pause' : 'common.play'))
-      .accessibilityDescription(this.position())
+      .accessibilityDescription(this.positionLabel())
 
       Stack() {
         Image(ICON_FORWARD_10)
@@ -605,7 +605,7 @@ export struct Watch {
     .width('100%')
     .alignItems(HorizontalAlign.Start)
     .accessibilityGroup(true)
-    .accessibilityText(this.position())
+    .accessibilityText(this.positionLabel())
   }
 
   @Builder

@@ -19,7 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import contract.TitleDetail
+import contract.v1.TitleDetail
 import streams.ports.Seen
 import streams.ports.Shell
 import streams.shared.ref
@@ -34,7 +34,7 @@ internal fun MoreLike(
     memory: TitleMemory? = null,
     leave: () -> Unit,
 ) {
-    val tiles = data.moreLikeThis.orEmpty()
+    val tiles = data.moreLikeThisList
     var at by remember { mutableIntStateOf(if (tiles.isEmpty()) 0 else (memory?.moreAt ?: 0).coerceIn(0, tiles.lastIndex)) }
     BackHandler(onBack = leave)
     val here = tiles.getOrNull(at)?.name ?: seen.words["title.more_like"]

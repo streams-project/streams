@@ -20,8 +20,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import coil3.compose.AsyncImage
-import contract.NavItem
-import contract.Profile
+import contract.v1.NavItem
+import contract.v1.Profile
+import streams.ports.text
 import streams.shared.Back
 import streams.shared.R
 import streams.shared.ref
@@ -39,7 +40,7 @@ private const val BAR_HIGH = 64
 private const val FACE = 48
 
 /** The tabs that fit the bar. Genres live on their own pages. */
-fun tabsOf(nav: List<NavItem>): List<NavItem> = nav.filter { it.screen.value != "genre" }.take(6)
+fun tabsOf(nav: List<NavItem>): List<NavItem> = nav.filter { it.screen.text != "genre" }.take(6)
 
 @Composable
 private fun Tab(item: NavItem, active: Boolean, on: Boolean) {

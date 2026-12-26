@@ -14,7 +14,7 @@ use contract::error::ErrorCode;
 use contract::hello::ServiceState;
 use serde::Serialize;
 
-use crate::answer::{Keep, send};
+use crate::answer::{Keep, send_json};
 use crate::error::{ApiError, ApiResult};
 use crate::guard::wire_range;
 use crate::routes::start::ready_value;
@@ -166,7 +166,7 @@ pub async fn health(State(state): State<Shared>, headers: HeaderMap) -> ApiResul
     let live = state.live.values();
     let wire = wire_range();
 
-    let day = server_play::health::today();
+    let day = server_play::health::day_of(state.clock.now_ms());
     let (available, hosts) = match state.log_of_no_one() {
         Some(log) => {
             let summaries = log.health_summary(day).await;
@@ -310,7 +310,7 @@ pub async fn health(State(state): State<Shared>, headers: HeaderMap) -> ApiResul
         features_off,
     };
 
-    send(&headers, &snapshot, Keep::Never)
+    send_json(&headers, &snapshot, Keep::Never)
 }
 
 /// `GET /internal/metrics`: lock-free per-route-group request, 5xx error, and latency-bucket snapshot.
@@ -319,5 +319,5 @@ pub async fn metrics(State(state): State<Shared>, headers: HeaderMap) -> ApiResu
     let snapshot = state
         .metrics
         .snapshot(state.config.max_in_flight_requests());
-    send(&headers, &snapshot, Keep::Never)
+    send_json(&headers, &snapshot, Keep::Never)
 }

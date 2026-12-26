@@ -917,6 +917,7 @@ mod tests {
         let f429 = Fetched {
             status: 429,
             bytes: br#"{"retry_after": 19}"#.to_vec(),
+            content_type: None,
         };
         let err = map_status_to_failed("prov", &f429, Duration::from_secs(60)).unwrap_err();
         assert_eq!(err.retry_after(), Some(Duration::from_secs(19)));
@@ -924,18 +925,21 @@ mod tests {
         let f503 = Fetched {
             status: 503,
             bytes: Vec::new(),
+            content_type: None,
         };
         assert!(map_status_to_failed("prov", &f503, Duration::from_secs(60)).is_err());
 
         let f404 = Fetched {
             status: 404,
             bytes: Vec::new(),
+            content_type: None,
         };
         assert!(!map_status_to_failed("prov", &f404, Duration::from_secs(60)).unwrap());
 
         let f200 = Fetched {
             status: 200,
             bytes: b"{}".to_vec(),
+            content_type: None,
         };
         assert!(map_status_to_failed("prov", &f200, Duration::from_secs(60)).unwrap());
     }
@@ -1041,6 +1045,8 @@ mod tests {
             height,
             audio: Vec::new(),
             key_system: None,
+            ttl_s: None,
+            cache_scope: None,
         }
     }
 

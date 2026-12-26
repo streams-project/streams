@@ -80,10 +80,10 @@ private final class PageFocus {
 
     private func keep(_ at: Int) {
         guard let section = rows[safe: row] else { return }
-        columns[section.id] = (at, section.tiles?[safe: at]?.title)
+        columns[section.id] = (at, section.tiles[safe: at]?.title)
     }
 
-    private var lastColumn: Int { (rows.indices.contains(row) ? rows[row].tiles?.count ?? 0 : 0) - 1 }
+    private var lastColumn: Int { (rows.indices.contains(row) ? rows[row].tiles.count ?? 0 : 0) - 1 }
 
     func press(_ word: Word) -> Bool {
         switch word {
@@ -176,9 +176,9 @@ public struct Browse: View {
     }
 
     private func waiting() -> some View {
-        let current = seen.route?.screen?.rawValue ?? "home"
+        let current = seen.route.flatMap { $0.hasScreen ? $0.screen : nil }?.word ?? "home"
         let tabs = tabsOf(seen.nav)
-        let active = max(0, tabs.firstIndex(where: { $0.screen.rawValue == current }) ?? 0)
+        let active = max(0, tabs.firstIndex(where: { $0.screen.word == current }) ?? 0)
         let person = seen.profiles.first(where: { $0.id == seen.active }) ?? seen.profiles.first
         return ZStack(alignment: .topLeading) {
             Color.black
@@ -207,9 +207,9 @@ public struct Browse: View {
     }
 
     private func page(_ data: Contract.Screen) -> some View {
-        let current = seen.route?.screen?.rawValue ?? "home"
+        let current = seen.route.flatMap { $0.hasScreen ? $0.screen : nil }?.word ?? "home"
         let tabs = tabsOf(seen.nav)
-        let active = max(0, tabs.firstIndex(where: { $0.screen.rawValue == current }) ?? 0)
+        let active = max(0, tabs.firstIndex(where: { $0.screen.word == current }) ?? 0)
         let person = seen.profiles.first(where: { $0.id == seen.active }) ?? seen.profiles.first
         // A page is drawn from what was kept and then from the fresh answer. The focus belongs to the page.
         // Each page keeps where the viewer was for the run of the app, so coming back from a title lands
@@ -221,7 +221,7 @@ public struct Browse: View {
         let read = data.sections + (kept?.extra ?? [])
         let sections = current == "games" ? [] : read.filter { !($0.tiles ?? []).isEmpty }
         let rows = sections.filter { rowKinds.contains($0.kind) }
-        let lead = sections.first(where: { $0.kind == .hero })?.tiles?.first
+        let lead = sections.first(where: { $0.kind == .hero })?.tiles.first
         let focus = kept ?? {
             let made = PageFocus(rows: rows, tabs: tabs.count, active: active, hero: lead != nil)
             memory.pages[key] = made
@@ -242,9 +242,9 @@ public struct Browse: View {
                 // landed; this is the line that lets a viewer reach it.
                 shell.go(Address.notifications)
             } else if focus.place == .top {
-                if tabs.indices.contains(focus.tab) { shell.go(Address.of(tabs[focus.tab].screen.rawValue)) }
+                if tabs.indices.contains(focus.tab) { shell.go(Address.of(tabs[focus.tab].screen.word)) }
             } else if focus.place == .row {
-                if rows.indices.contains(focus.row), let tile = rows[focus.row].tiles?[safe: focus.column] {
+                if rows.indices.contains(focus.row), let tile = rows[focus.row].tiles[safe: focus.column] {
                     shell.go(titleAddress(tile.title))
                 }
             } else if let lead {
@@ -278,7 +278,7 @@ public struct Browse: View {
                 return sayBoth(seen.say(focus.button == 1 ? "common.more_info" : "common.play"), lead.name)
             case .row:
                 guard let row = rows[safe: focus.row] else { return "" }
-                return sayBoth(row.tiles?[safe: focus.column]?.name, row.title)
+                return sayBoth(row.tiles[safe: focus.column]?.name, row.title)
             }
         }
 
@@ -348,7 +348,7 @@ public struct Browse: View {
             let answer = await shell.read("/v1/more/" + mark)
             focus.reading = false
             guard let answer,
-                  let more = try? JSONDecoder().decode(More.self, from: Data(answer.utf8)) else { return }
+                  let more = try? More(serializedBytes: answer) else { return }
             focus.extra += more.sections ?? []
             focus.cursor = more.cursor
         }

@@ -12,6 +12,11 @@ path = "src/lib.rs"
 
 [dev-dependencies]
 contract = { workspace = true }
+# The wired host drives the real ABI 2 C boundary over protobuf (decision 82, D7).
+# the core's `proto` feature on in workspace test builds; the wasm and size checks build apart.
+contract-proto = { path = "../../platform/contract-proto", features = ["convert"] }
+core-rules = { path = "../../platform/core", package = "core" }
+offline = { path = "../../platform/offline" }
 kit-core = { path = "../../platform/kit/core" }
 launcher = { path = "../../launcher" }
 reqwest = { workspace = true }
@@ -21,7 +26,7 @@ server-accounts = { workspace = true }
 server-domain = { workspace = true }
 server-library = { workspace = true }
 server-play = { workspace = true }
-uuid = { workspace = true }
+uuid = { workspace = true, features = ["v4"] }
 sqlx = { workspace = true }
 serde_json = { version = "1", features = ["std"] }
 server-catalog = { workspace = true, features = ["sample"] }

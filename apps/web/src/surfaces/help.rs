@@ -106,9 +106,9 @@ pub fn Help() -> impl IntoView {
             return;
         }
         started.set(true);
-        host::ask(HttpMethod::Get, "/v1/help", None, move |status, text| {
+        host::ask(HttpMethod::Get, "/v1/help", None, move |status, body| {
             if (200..300).contains(&status)
-                && let Ok(parsed) = serde_json::from_str::<HelpHome>(&text)
+                && let Some(parsed) = host::read::<HelpHome>(&body)
             {
                 home.set(Some(parsed));
             } else {
@@ -120,9 +120,9 @@ pub fn Help() -> impl IntoView {
     let open_article = Callback::new(move |slug: String| {
         let encoded: String = js_sys::encode_uri_component(&slug).into();
         let path = format!("/v1/help/articles/{encoded}");
-        host::ask(HttpMethod::Get, &path, None, move |status, text| {
+        host::ask(HttpMethod::Get, &path, None, move |status, body| {
             if (200..300).contains(&status)
-                && let Ok(article) = serde_json::from_str::<HelpArticle>(&text)
+                && let Some(article) = host::read::<HelpArticle>(&body)
             {
                 current.set(HelpView::Article(article));
             }
@@ -132,9 +132,9 @@ pub fn Help() -> impl IntoView {
     let open_policy = Callback::new(move |id: String| {
         let encoded: String = js_sys::encode_uri_component(&id).into();
         let path = format!("/v1/help/policies/{encoded}");
-        host::ask(HttpMethod::Get, &path, None, move |status, text| {
+        host::ask(HttpMethod::Get, &path, None, move |status, body| {
             if (200..300).contains(&status)
-                && let Ok(policy) = serde_json::from_str::<HelpPolicy>(&text)
+                && let Some(policy) = host::read::<HelpPolicy>(&body)
             {
                 current.set(HelpView::Policy(policy));
             }
@@ -151,9 +151,9 @@ pub fn Help() -> impl IntoView {
         }
         let encoded: String = js_sys::encode_uri_component(trimmed).into();
         let path = format!("/v1/help/search?q={encoded}");
-        host::ask(HttpMethod::Get, &path, None, move |status, text| {
+        host::ask(HttpMethod::Get, &path, None, move |status, body| {
             if (200..300).contains(&status)
-                && let Ok(found) = serde_json::from_str::<HelpResults>(&text)
+                && let Some(found) = host::read::<HelpResults>(&body)
             {
                 current.set(HelpView::Home);
                 results.set(Some(found));

@@ -1,7 +1,7 @@
 package streams.phone
 
-import contract.Action
-import contract.Profile
+import contract.v1.Action
+import contract.v1.Profile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import streams.ports.NoPictures
@@ -39,31 +39,31 @@ internal class Showing(seen: Seen = Seen()) : Shell {
     /** Everything the screen asked the core to do, in order. */
     val acted = mutableListOf<Action>()
 
-    private val waiting = mutableListOf<Pair<String, (Int, String) -> Unit>>()
+    private val waiting = mutableListOf<Pair<String, (Int, ByteArray) -> Unit>>()
 
-    override fun ask(path: String, reply: (status: Int, text: String) -> Unit) {
+    override fun ask(path: String, reply: (status: Int, body: ByteArray) -> Unit) {
         asks += path
         waiting += path to reply
     }
 
     /** Answers the oldest ask still waiting, as the network would. */
-    fun answer(status: Int, text: String) {
+    fun answer(status: Int, body: ByteArray) {
         check(waiting.isNotEmpty()) { "nothing was asked" }
-        waiting.removeAt(0).second(status, text)
+        waiting.removeAt(0).second(status, body)
     }
 
     /** Answers the oldest waiting ask whose path matches [predicate]. */
-    fun answerWhere(status: Int, text: String, predicate: (String) -> Boolean) {
+    fun answerWhere(status: Int, body: ByteArray, predicate: (String) -> Boolean) {
         val index = waiting.indexOfFirst { predicate(it.first) }
         check(index >= 0) { "no pending ask matched among ${waiting.map { it.first }}" }
-        waiting.removeAt(index).second(status, text)
+        waiting.removeAt(index).second(status, body)
     }
 
     /** Answers the newest waiting ask whose path matches [predicate]. */
-    fun answerLatestWhere(status: Int, text: String, predicate: (String) -> Boolean) {
+    fun answerLatestWhere(status: Int, body: ByteArray, predicate: (String) -> Boolean) {
         val index = waiting.indexOfLast { predicate(it.first) }
         check(index >= 0) { "no pending ask matched among ${waiting.map { it.first }}" }
-        waiting.removeAt(index).second(status, text)
+        waiting.removeAt(index).second(status, body)
     }
 
     override val pictures: Pictures = NoPictures
@@ -73,8 +73,8 @@ internal class Showing(seen: Seen = Seen()) : Shell {
      * whichever screen reached it first, which is how a sweep comes to cover less than it claims.
      */
     override val player: Player = object : Player {
-        override fun command(given: contract.DriverCommand) = Unit
-        override fun listen(report: (Long, contract.DriverEvent) -> Unit) = Unit
+        override fun command(given: contract.v1.DriverCommand) = Unit
+        override fun listen(report: (Long, contract.v1.DriverEvent) -> Unit) = Unit
         // A real View, because that is what the port's contract means by "an object only the
         // surface's own toolkit understands" on Android: `Watch.kt:85` does
         // `AndroidView({ shell.player.picture(it) as View })`. A fake returning `Any()` compiles,
@@ -92,7 +92,7 @@ internal class Showing(seen: Seen = Seen()) : Shell {
     override fun back() { went += "back" }
     override fun retry() = error("a screen reading test is already connected")
     override fun act(action: Action) { acted += action }
-    override fun send(method: String, path: String, body: String, reply: (Int, String) -> Unit) =
+    override fun send(method: String, path: String, body: ByteArray, reply: (Int, ByteArray) -> Unit) =
         error("a screen reading test reads, it never sends")
     override fun keep(profile: Profile) = Unit
     override fun keepAll(profiles: List<Profile>) = Unit

@@ -194,14 +194,14 @@ public struct Notices: View {
 
     /// `POST /v1/notifications/read`'s body, built from the contract's own type rather than
     /// written out as text.
-    private func readBody(_ id: String) -> String {
-        guard let json = try? JSONEncoder().encode(NotificationRead(upTo: id)) else { return "" }
-        return String(decoding: json, as: UTF8.self)
+    private func readBody(_ id: String) -> Data {
+        (try? NotificationRead.with { $0.upTo = id }.serializedData()) ?? Data()
     }
 
     /// The next page, when the server says there is one and nothing is already asking.
     private func more() async {
-        guard !reading, spot.feed.hasMore, let cursor = spot.feed.cursor, !cursor.isEmpty else { return }
+        guard !reading, spot.feed.hasMore_p, spot.feed.hasCursor, !spot.feed.cursor.isEmpty else { return }
+        let cursor = spot.feed.cursor
         reading = true
         if let answer = await read("\(feedPath)?cursor=\(cursor)") { spot.andThen(answer) }
         reading = false
@@ -209,6 +209,6 @@ public struct Notices: View {
 
     private func read(_ path: String) async -> Notifications? {
         guard let text = await shell.read(path) else { return nil }
-        return try? JSONDecoder().decode(Notifications.self, from: Data(text.utf8))
+        return try? Notifications(serializedBytes: text)
     }
 }

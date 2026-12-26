@@ -23,7 +23,7 @@ func detailOf(_ shell: Shell, _ store: DetailStore, _ title: TitleKey) async -> 
     try? await Task.sleep(nanoseconds: settleMs * 1_000_000)
     if Task.isCancelled { return nil }
     guard let text = await shell.read(detailPath(title)),
-          let detail = try? JSONDecoder().decode(TitleDetail.self, from: Data(text.utf8)) else { return nil }
+          let detail = try? TitleDetail(serializedBytes: text) else { return nil }
     store.kept[title] = detail
     return detail
 }

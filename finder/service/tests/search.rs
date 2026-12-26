@@ -12,6 +12,7 @@ use contract::EpisodeRef;
 use contract::finder::{FindAnswer, FindOutcome, FindRequest, FinderHealth, FoundSource};
 use contract::hello::ServiceState;
 use contract::play::AttemptKind;
+use contract_proto::convert::{PROTOBUF_MEDIA_TYPE, ProtoWire};
 use finder_service::{Failed, Finder, Provider, Settings, router};
 use http_body_util::BodyExt;
 use tower::ServiceExt;
@@ -73,6 +74,8 @@ fn source(url: &str) -> FoundSource {
         height: None,
         audio: Vec::new(),
         key_system: None,
+        ttl_s: None,
+        cache_scope: None,
     }
 }
 
@@ -217,22 +220,26 @@ async fn a_failing_provider_rests_and_the_others_carry_on() {
     assert_eq!(good.calls.load(Ordering::SeqCst), 7);
 }
 
-fn asking(body: String, token: Option<&str>) -> Request<Body> {
-    let mut request = Request::post("/v1/find").header(header::CONTENT_TYPE, "application/json");
+fn asking(req: &FindRequest, token: Option<&str>) -> Request<Body> {
+    let mut request = Request::post("/v1/find")
+        .header(header::CONTENT_TYPE, PROTOBUF_MEDIA_TYPE)
+        .header(header::ACCEPT, PROTOBUF_MEDIA_TYPE);
     if let Some(token) = token {
         request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
     }
-    request.body(Body::from(body)).expect("a request")
+    request
+        .body(Body::from(req.encode_proto().expect("proto")))
+        .expect("a request")
 }
 
-async fn body<T: serde::de::DeserializeOwned>(answer: axum::response::Response) -> T {
+async fn body<T: ProtoWire>(answer: axum::response::Response) -> T {
     let bytes = answer
         .into_body()
         .collect()
         .await
         .expect("a body")
         .to_bytes();
-    serde_json::from_slice(&bytes).expect("json")
+    T::decode_proto(&bytes).expect("protobuf")
 }
 
 #[tokio::test]
@@ -240,15 +247,12 @@ async fn the_routes_check_the_token_and_read_the_rest_by_job() {
     let quick = Scripted::new("quick", 0, Some("https://a.test/1"));
     let slow = Scripted::new("slow", 150, Some("https://b.test/1"));
     let app = router(Arc::new(finder(vec![quick, slow])));
-    let text = serde_json::to_string(&ask(5000)).expect("json");
+    let req = ask(5000);
 
-    let wrong = app
-        .clone()
-        .oneshot(asking(text.clone(), Some("wrong")))
-        .await;
+    let wrong = app.clone().oneshot(asking(&req, Some("wrong"))).await;
     assert_eq!(wrong.expect("answers").status(), StatusCode::UNAUTHORIZED);
 
-    let first = app.clone().oneshot(asking(text, Some("right"))).await;
+    let first = app.clone().oneshot(asking(&req, Some("right"))).await;
     let first: FindAnswer = body(first.expect("answers")).await;
     let job = first.job.expect("a job");
 
@@ -276,8 +280,8 @@ async fn with_no_token_set_finding_is_off_and_health_says_so() {
         off,
         vec![Scripted::new("a", 0, Some("https://a.test/1"))],
     )));
-    let text = serde_json::to_string(&ask(100)).expect("json");
-    let answer = app.clone().oneshot(asking(text, Some("any"))).await;
+    let req = ask(100);
+    let answer = app.clone().oneshot(asking(&req, Some("any"))).await;
     assert_eq!(
         answer.expect("answers").status(),
         StatusCode::SERVICE_UNAVAILABLE
@@ -415,13 +419,13 @@ async fn the_published_episode_request_does_not_join_another_episode_s_search() 
 async fn with_every_provider_resting_the_answer_is_not_a_not_found() {
     let bad = Scripted::failing("bad");
     let app = router(Arc::new(finder(vec![bad.clone()])));
-    let text = serde_json::to_string(&ask(300)).expect("json");
+    let req = ask(300);
 
     // Five failures in a row are what rests a provider, and until then it is still asked.
     for _ in 0..5 {
         let answer = app
             .clone()
-            .oneshot(asking(text.clone(), Some("right")))
+            .oneshot(asking(&req, Some("right")))
             .await
             .expect("answers");
         assert_eq!(answer.status(), StatusCode::OK);
@@ -436,7 +440,7 @@ async fn with_every_provider_resting_the_answer_is_not_a_not_found() {
 
     let dark = app
         .clone()
-        .oneshot(asking(text, Some("right")))
+        .oneshot(asking(&req, Some("right")))
         .await
         .expect("answers");
     assert_eq!(dark.status(), StatusCode::SERVICE_UNAVAILABLE);
@@ -459,10 +463,10 @@ async fn with_every_provider_resting_the_answer_is_not_a_not_found() {
 #[tokio::test]
 async fn a_finder_with_no_providers_says_so_rather_than_not_found() {
     let app = router(Arc::new(finder(Vec::new())));
-    let text = serde_json::to_string(&ask(300)).expect("json");
+    let req = ask(300);
     let answer = app
         .clone()
-        .oneshot(asking(text, Some("right")))
+        .oneshot(asking(&req, Some("right")))
         .await
         .expect("answers");
     assert_eq!(answer.status(), StatusCode::SERVICE_UNAVAILABLE);
@@ -587,18 +591,18 @@ async fn rate_limited_provider_rests_immediately_and_reports_slot_health() {
     let rl = Arc::new(RateLimited(AtomicU32::new(0)));
     let good = Scripted::new("good", 0, Some("https://ok.test/1.m3u8"));
     let app = router(Arc::new(finder(vec![rl.clone(), good])));
-    let text = serde_json::to_string(&ask(300)).expect("json");
+    let req = ask(300);
 
     // First call triggers 429 -> rests immediately (no waiting for 5 failures).
     let r1 = app
         .clone()
-        .oneshot(asking(text.clone(), Some("right")))
+        .oneshot(asking(&req, Some("right")))
         .await
         .expect("answers");
     assert_eq!(r1.status(), StatusCode::OK);
     let r2 = app
         .clone()
-        .oneshot(asking(text, Some("right")))
+        .oneshot(asking(&req, Some("right")))
         .await
         .expect("answers");
     assert_eq!(r2.status(), StatusCode::OK);
@@ -894,7 +898,11 @@ async fn post_invalidate_evicts_entries_tightens_adaptive_ttl_and_swr_refreshes_
         .await
         .unwrap();
     assert_eq!(inv_resp.status(), StatusCode::OK);
-    let reply: InvalidateReply = body(inv_resp).await;
+    let inv_bytes = http_body_util::BodyExt::collect(inv_resp.into_body())
+        .await
+        .expect("body")
+        .to_bytes();
+    let reply: InvalidateReply = serde_json::from_slice(&inv_bytes).expect("invalidate json");
     assert_eq!(reply.evicted, 1);
     assert_eq!(reply.providers_penalized, vec!["counting".to_owned()]);
 

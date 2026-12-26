@@ -64,14 +64,14 @@ struct MacTitleView: SwiftUI.View {
                                 .lineLimit(2)
 
                             HStack(spacing: 10) {
-                                if let year = detail.year {
-                                    Text(number(year)).brand(13, 600).foregroundStyle(Muted)
+                                if detail.hasYear {
+                                    Text(number(Int(detail.year))).brand(13, 600).foregroundStyle(Muted)
                                 }
-                                if let mins = detail.runtimeMin {
-                                    Text(formatLength(seen.words, mins)).brand(13, 600).foregroundStyle(Muted)
+                                if detail.hasRuntimeMin {
+                                    Text(formatLength(seen.words, Int(detail.runtimeMin))).brand(13, 600).foregroundStyle(Muted)
                                 }
-                                if let age = detail.age?.label, !age.isEmpty {
-                                    Text(age)
+                                if detail.hasAge, !detail.age.label.isEmpty {
+                                    Text(detail.age.label)
                                         .brand(11, 700)
                                         .foregroundStyle(.white)
                                         .padding(.horizontal, 6)
@@ -80,8 +80,8 @@ struct MacTitleView: SwiftUI.View {
                                 }
                             }
 
-                            if let synopsis = detail.overview, !synopsis.isEmpty {
-                                Text(synopsis)
+                            if detail.hasOverview, !detail.overview.isEmpty {
+                                Text(detail.overview)
                                     .brand(14, 400)
                                     .foregroundStyle(.white.opacity(0.88))
                                     .lineLimit(3)
@@ -89,13 +89,14 @@ struct MacTitleView: SwiftUI.View {
                             }
 
                             HStack(spacing: 10) {
-                                if detail.availableFrom == nil {
+                                if !detail.hasAvailableFrom {
                                     Button {
-                                        if isSeries, let resume = detail.resume?.episode {
+                                        if isSeries, detail.hasResume, detail.resume.hasEpisode {
+                                            let resume = detail.resume.episode
                                             shell.go("\(Address.watch)\(path)/\(resume.season)/\(resume.episode)")
                                         } else if isSeries {
-                                            let seasonNum = selectedSeason ?? detail.seasons?.first?.number ?? 1
-                                            let epNum = episodes.first?.number ?? 1
+                                            let seasonNum = selectedSeason ?? detail.seasons.first.map { Int($0.number) } ?? 1
+                                            let epNum = episodes.first.map { Int($0.number) } ?? 1
                                             shell.go("\(Address.watch)\(path)/\(seasonNum)/\(epNum)")
                                         } else {
                                             shell.go(Address.watch + path)
@@ -103,7 +104,7 @@ struct MacTitleView: SwiftUI.View {
                                     } label: {
                                         HStack(spacing: 8) {
                                             Icon("icon_play", 16, tint: Back)
-                                            Text(macFallbackWord(seen, detail.resume != nil ? "title.resume" : "common.play", detail.resume != nil ? "Resume" : "Play"))
+                                            Text(macFallbackWord(seen, detail.hasResume ? "title.resume" : "common.play", detail.hasResume ? "Resume" : "Play"))
                                                 .brand(14, 700)
                                                 .foregroundStyle(Back)
                                         }
@@ -157,7 +158,8 @@ struct MacTitleView: SwiftUI.View {
                         .padding(28)
                     }
 
-                    if isSeries, let seasons = detail.seasons, !seasons.isEmpty {
+                    if isSeries, !detail.seasons.isEmpty {
+                        let seasons = detail.seasons
                         VStack(alignment: .leading, spacing: 14) {
                             HStack(spacing: 8) {
                                 Text(macFallbackWord(seen, "title.episodes_more", "Episodes"))
@@ -165,11 +167,11 @@ struct MacTitleView: SwiftUI.View {
                                     .foregroundStyle(.white)
                                 Spacer()
                                 Picker("", selection: Binding(
-                                    get: { selectedSeason ?? seasons.first?.number ?? 1 },
+                                    get: { selectedSeason ?? seasons.first.map { Int($0.number) } ?? 1 },
                                     set: { next in selectedSeason = next; Task { await loadSeason(detail, next) } }
                                 )) {
                                     ForEach(seasons, id: \.number) { s in
-                                        Text(macFallbackWord(seen, "title.season.number", "Season {n}").fill("n", s.number)).tag(s.number)
+                                        Text(macFallbackWord(seen, "title.season.number", "Season {n}").fill("n", Int(s.number))).tag(Int(s.number))
                                     }
                                 }
                                 .frame(width: 180)
@@ -177,7 +179,7 @@ struct MacTitleView: SwiftUI.View {
 
                             ForEach(episodes, id: \.number) { ep in
                                 Button {
-                                    let seasonNum = selectedSeason ?? seasons.first?.number ?? 1
+                                    let seasonNum = selectedSeason ?? seasons.first.map { Int($0.number) } ?? 1
                                     shell.go("\(Address.watch)\(path)/\(seasonNum)/\(ep.number)")
                                 } label: {
                                     HStack(spacing: 14) {
@@ -190,7 +192,8 @@ struct MacTitleView: SwiftUI.View {
                                             } else {
                                                 Icon("icon_play", 20, tint: .white.opacity(0.75))
                                             }
-                                            if let pct = ep.percent, pct > 0 {
+                                            if ep.hasPercent, ep.percent > 0 {
+                                                let pct = ep.percent
                                                 VStack {
                                                     Spacer()
                                                     GeometryReader { geo in
@@ -207,17 +210,17 @@ struct MacTitleView: SwiftUI.View {
                                         .clipShape(RoundedRectangle(cornerRadius: Corner.card))
 
                                         VStack(alignment: .leading, spacing: 4) {
-                                            Text("\(number(ep.number)). \(ep.name)")
+                                            Text("\(number(Int(ep.number))). \(ep.name)")
                                                 .brand(15, 700)
                                                 .foregroundStyle(.white)
                                                 .lineLimit(1)
-                                            if let desc = ep.overview, !desc.isEmpty {
-                                                Text(desc).brand(13, 400).foregroundStyle(Muted).lineLimit(2)
+                                            if ep.hasOverview, !ep.overview.isEmpty {
+                                                Text(ep.overview).brand(13, 400).foregroundStyle(Muted).lineLimit(2)
                                             }
                                         }
                                         Spacer()
-                                        if let mins = ep.runtimeMin {
-                                            Text(formatLength(seen.words, mins)).brand(12, 500).foregroundStyle(Muted)
+                                        if ep.hasRuntimeMin {
+                                            Text(formatLength(seen.words, Int(ep.runtimeMin))).brand(12, 500).foregroundStyle(Muted)
                                         }
                                     }
                                     .padding(10)
@@ -229,7 +232,8 @@ struct MacTitleView: SwiftUI.View {
                         }
                     }
 
-                    if let more = detail.moreLikeThis, !more.isEmpty {
+                    if !detail.moreLikeThis.isEmpty {
+                        let more = detail.moreLikeThis
                         VStack(alignment: .leading, spacing: 12) {
                             Text(macFallbackWord(seen, "title.more_like", "More Like This"))
                                 .brand(18, 700)
@@ -268,10 +272,10 @@ struct MacTitleView: SwiftUI.View {
                 .padding(28)
             }
             .task(id: detail.title.rawValue) {
-                inList = detail.inList ?? false
-                reminded = detail.reminderSet ?? false
-                rating = detail.rating
-                if isSeries, let first = detail.seasons?.first?.number {
+                inList = detail.inList
+                reminded = detail.reminderSet
+                rating = detail.hasRating ? detail.rating : nil
+                if isSeries, let first = detail.seasons.first.map({ Int($0.number) }) {
                     selectedSeason = first
                     await loadSeason(detail, first)
                 }
@@ -297,7 +301,7 @@ struct MacTitleView: SwiftUI.View {
     private func loadSeason(_ detail: TitleDetail, _ number: Int) async {
         let path = macTitlePath(detail.title)
         if let text = await shell.read("/v1/titles/\(path)/seasons/\(number)"),
-           let season = try? JSONDecoder().decode(Season.self, from: Data(text.utf8)) {
+           let season = try? Season(serializedBytes: text) {
             episodes = season.episodes
         }
     }

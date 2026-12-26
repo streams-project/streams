@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use reqwest::Url;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
-use reqwest::header::{ACCEPT_ENCODING, CONTENT_ENCODING, CONTENT_TYPE, LOCATION};
+use reqwest::header::{ACCEPT, ACCEPT_ENCODING, CONTENT_ENCODING, CONTENT_TYPE, LOCATION};
 use thiserror::Error;
 
 /// How long a connection may take to open, whatever the whole call's deadline is.
@@ -272,6 +272,7 @@ enum Method {
     Get,
     Head,
     PostJson(Vec<u8>),
+    PostProtobuf(Vec<u8>),
     Propfind(u8),
 }
 
@@ -314,6 +315,7 @@ fn clean_header_part(value: &str) -> String {
 pub struct Ask {
     url: String,
     method: Method,
+    accept: Option<String>,
     bearer: Option<String>,
     query: Vec<(String, String)>,
     headers: Vec<(String, String)>,
@@ -326,6 +328,7 @@ impl Ask {
         Self {
             url: url.into(),
             method: Method::Get,
+            accept: None,
             bearer: None,
             query: Vec::new(),
             headers: Vec::new(),
@@ -352,6 +355,15 @@ impl Ask {
         }
     }
 
+    /// Post binary protobuf bytes (`application/x-protobuf`). Redirects are refused like `post_json`.
+    #[must_use]
+    pub fn post_protobuf(url: impl Into<String>, body: Vec<u8>) -> Self {
+        Self {
+            method: Method::PostProtobuf(body),
+            ..Self::get(url)
+        }
+    }
+
     /// List a WebDAV collection at this depth (`0` or `1`). Refuses redirects like `post_json`.
     #[must_use]
     pub fn propfind(url: impl Into<String>, depth: u8) -> Self {
@@ -359,6 +371,13 @@ impl Ask {
             method: Method::Propfind(depth),
             ..Self::get(url)
         }
+    }
+
+    /// Set the `Accept` request header.
+    #[must_use]
+    pub fn accept(mut self, media: &str) -> Self {
+        self.accept = Some(media.to_owned());
+        self
     }
 
     /// Carry a service token. Stripped automatically on cross-origin redirects.
@@ -395,6 +414,7 @@ impl Ask {
 pub struct Fetched {
     pub status: u16,
     pub bytes: Vec<u8>,
+    pub content_type: Option<String>,
 }
 
 impl Fetched {
@@ -536,8 +556,17 @@ impl Guard {
                 .and_then(|value| value.to_str().ok())
                 .map(str::to_owned);
             let Some(next) = moved.then_some(next).flatten() else {
+                let content_type = answer
+                    .headers()
+                    .get(CONTENT_TYPE)
+                    .and_then(|value| value.to_str().ok())
+                    .map(str::to_owned);
                 let bytes = self.read(answer, limits).await?;
-                return Ok(Fetched { status, bytes });
+                return Ok(Fetched {
+                    status,
+                    bytes,
+                    content_type,
+                });
             };
             if !ask.method.may_follow_redirect() {
                 return Err(Refusal::Hops);
@@ -589,6 +618,10 @@ impl Guard {
                 .post(url.clone())
                 .header(CONTENT_TYPE, "application/json")
                 .body(body.clone()),
+            Method::PostProtobuf(body) => client
+                .post(url.clone())
+                .header(CONTENT_TYPE, "application/x-protobuf")
+                .body(body.clone()),
             Method::Propfind(depth) => {
                 let method =
                     reqwest::Method::from_bytes(b"PROPFIND").map_err(|_| Refusal::Broken)?;
@@ -597,6 +630,9 @@ impl Guard {
                     .header("Depth", depth.to_string())
             }
         };
+        if let Some(accept) = &ask.accept {
+            call = call.header(ACCEPT, accept);
+        }
         if !ask.query.is_empty() {
             call = call.query(&ask.query);
         }

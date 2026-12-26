@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use launcher::postgres::{Postgres, install};
 use server_accounts::{
-    BuiltInAuth, DevicePollState, Door, MailPost, Member, PgStore, StepUpMethod,
+    BuiltInAuth, DevicePollState, Door, MailPost, Member, PgStore, StepUpMethod, new_account_id,
 };
 use server_domain::limits::DEFAULT_LIMITS;
 use server_domain::{AccountId, AccountStore, DoorError, ManualClock, NewAccount, hash_token};
@@ -39,7 +39,7 @@ struct Person {
 
 async fn person(door: &Door, pool: &sqlx::PgPool, email: &str) -> Person {
     let account = NewAccount {
-        id: AccountId::new(),
+        id: new_account_id(),
         email: email.into(),
         first_name: "Pg".into(),
         last_name: "Test".into(),

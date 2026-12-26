@@ -1,8 +1,8 @@
 //! What a page reads about a profile, in one place, so consent is decided once.
 
 use contract::{Rating, TitleKey, TitleKind};
+use server_accounts::ProfileScope;
 use server_catalog::catalog::item_key;
-use server_domain::ProfileScope;
 use server_library::{Library, LibraryError};
 
 use crate::build::Personal;

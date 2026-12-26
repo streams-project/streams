@@ -11,6 +11,7 @@ workspace = true
 [dependencies]
 async-trait.workspace = true
 contract.workspace = true
+contract-proto = { workspace = true, features = ["convert"] }
 encoding_rs.workspace = true
 finder-open-films = { path = "../../../finder/open-films" }
 moka.workspace = true
@@ -21,6 +22,7 @@ net-guard = { path = "../../../platform/base/net-guard" }
 regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+server-accounts.workspace = true
 server-catalog.workspace = true
 server-domain.workspace = true
 server-library.workspace = true
@@ -31,8 +33,7 @@ thiserror.workspace = true
 time.workspace = true
 tokio.workspace = true
 tracing.workspace = true
-uuid.workspace = true
+uuid = { workspace = true, features = ["v4"] }
 
 [dev-dependencies]
-server-accounts.workspace = true
 server-catalog = { workspace = true, features = ["sample"] }

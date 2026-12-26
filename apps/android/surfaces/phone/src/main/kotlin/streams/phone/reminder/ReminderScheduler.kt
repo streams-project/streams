@@ -1,5 +1,6 @@
 package streams.phone.reminder
 
+import streams.ports.text
 import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
@@ -9,7 +10,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import contract.TitleKey
+import contract.v1.TitleKey
 import java.util.Calendar
 import streams.shared.R
 
@@ -62,12 +63,12 @@ object ReminderScheduler {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         val intent = Intent(context, ReminderReceiver::class.java).apply {
             action = "streams.action.REMINDER"
-            putExtra("title_key", titleKey.value)
+            putExtra("title_key", titleKey.text)
             putExtra("title_name", titleName)
         }
         val pending = PendingIntent.getBroadcast(
             context,
-            titleKey.value.hashCode(),
+            titleKey.text.hashCode(),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -102,7 +103,7 @@ object ReminderScheduler {
         }
         val pending = PendingIntent.getBroadcast(
             context,
-            titleKey.value.hashCode(),
+            titleKey.text.hashCode(),
             intent,
             PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
         )

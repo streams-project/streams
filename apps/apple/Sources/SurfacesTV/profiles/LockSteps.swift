@@ -1,11 +1,12 @@
 import Contract
 import Ports
+import SwiftProtobuf
 import SwiftUI
 
 private enum LockStep { case password, first, second }
 
-private func json<T: Encodable>(_ value: T) -> String {
-    String(data: (try? JSONEncoder().encode(value)) ?? Data(), encoding: .utf8) ?? "{}"
+private func json<T: SwiftProtobuf.Message>(_ value: T) -> Data {
+    (try? value.serializedData()) ?? Data()
 }
 
 /// A password check first, then choosing and confirming a PIN, or clearing the one there is.
@@ -28,22 +29,22 @@ struct EditLock: View {
         if busy { return }
         busy = true
         Task {
-            guard await shell.write("PUT", "/v1/profiles/\(person.id)/pin", json(PinSet(pin: pin))) != nil else {
+            guard await shell.write("PUT", "/v1/profiles/\(person.id)/pin", json(PinSet.with { if let pin { $0.pin = pin } })) != nil else {
                 refused = true
                 busy = false
                 return
             }
             let hasPin = pin != nil
             let read = await shell.read("/v1/profiles")
-                .flatMap { try? JSONDecoder().decode(ProfileList.self, from: Data($0.utf8)).profiles }
+                .flatMap { try? ProfileList(serializedBytes: $0).profiles }
             let updated = read ?? seen.profiles.map { profile in
                 var changed = profile
-                if profile.id == person.id { changed.hasPin = hasPin }
+                if profile.id == person.id { changed.hasPin_p = hasPin }
                 return changed
             }
             shell.keepAll(updated)
             var fallback = person
-            fallback.hasPin = hasPin
+            fallback.hasPin_p = hasPin
             finish(updated.first { $0.id == person.id } ?? fallback)
         }
     }
@@ -52,13 +53,13 @@ struct EditLock: View {
         if busy { return }
         busy = true
         Task {
-            let answer = await shell.write("POST", "/v1/auth/confirm", json(Confirm(password: password)))
+            let answer = await shell.write("POST", "/v1/auth/confirm", json(Confirm.with { $0.password = password }))
             // The password is done with, whatever the answer was.
             keys.text = ""
             busy = false
             if answer == nil {
                 refused = true
-            } else if person.hasPin {
+            } else if person.hasPin_p {
                 savePin(nil)
             } else {
                 refused = false
@@ -80,7 +81,7 @@ struct EditLock: View {
             let next = seen.say("common.next")
             ZStack(alignment: .topLeading) {
                 PageHead(
-                    title: seen.say(person.hasPin ? "profile.lock.remove" : "profile.lock"),
+                    title: seen.say(person.hasPin_p ? "profile.lock.remove" : "profile.lock"),
                     help: seen.say("profile.lock.password.help")
                 )
                 Keyboard(state: keys, cancel: cancel, done: next, words: seen.words)

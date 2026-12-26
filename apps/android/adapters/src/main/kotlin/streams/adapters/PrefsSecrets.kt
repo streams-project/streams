@@ -28,14 +28,15 @@ class PrefsSecrets internal constructor(
 
     private val prefs = context.getSharedPreferences("secrets", Context.MODE_PRIVATE)
 
-    override fun get(name: String): String? {
+    override fun get(name: String): ByteArray? {
         val raw = prefs.getString(name, null) ?: return null
         if (!raw.startsWith(PREFIX)) {
-            // One-time migration from legacy plaintext storage. Best effort: if the Keystore
-            // succeeds, overwrite on disk with ciphertext; still return the value so upgrades
-            // do not force an unexpected sign-out.
-            put(name, raw)
-            return raw
+            // One-time migration from legacy unencrypted storage (plaintext text or b64-marked bytes).
+            // Best effort: if the Keystore succeeds, overwrite on disk with ciphertext; still return
+            // the bytes so upgrades do not force an unexpected sign-out.
+            val bytes = SecretText.read(raw)
+            put(name, bytes)
+            return bytes
         }
         return decrypt(name, raw.substring(PREFIX.length))
     }
@@ -43,7 +44,7 @@ class PrefsSecrets internal constructor(
     // Written before this returns, and the disk's answer is passed on. A session token lost to a
     // killed app ends the session, so a write that did not land (or could not be encrypted) must
     // be reported honestly as false, never silently downgraded to plaintext.
-    override fun put(name: String, value: String): Boolean {
+    override fun put(name: String, value: ByteArray): Boolean {
         val encoded = encrypt(name, value) ?: return false
         return prefs.edit().putString(name, PREFIX + encoded).commit()
     }
@@ -52,21 +53,21 @@ class PrefsSecrets internal constructor(
         prefs.edit().remove(name).commit()
     }
 
-    private fun encrypt(name: String, plaintext: String): String? = runCatching {
+    private fun encrypt(name: String, plaintext: ByteArray): String? = runCatching {
         val key = keySupplier.secretKey()
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, key)
         val iv = cipher.iv
         require(iv != null && iv.size == IV_BYTES) { "unexpected GCM IV length" }
         cipher.updateAAD(name.toByteArray(Charsets.UTF_8))
-        val ciphertext = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
+        val ciphertext = cipher.doFinal(plaintext)
         val combined = ByteArray(IV_BYTES + ciphertext.size)
         System.arraycopy(iv, 0, combined, 0, IV_BYTES)
         System.arraycopy(ciphertext, 0, combined, IV_BYTES, ciphertext.size)
         Base64.getEncoder().encodeToString(combined)
     }.getOrNull()
 
-    private fun decrypt(name: String, encoded: String): String? = runCatching {
+    private fun decrypt(name: String, encoded: String): ByteArray? = runCatching {
         val combined = Base64.getDecoder().decode(encoded)
         if (combined.size < IV_BYTES + TAG_BYTES) return null
         val iv = combined.copyOfRange(0, IV_BYTES)
@@ -75,7 +76,7 @@ class PrefsSecrets internal constructor(
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
         cipher.updateAAD(name.toByteArray(Charsets.UTF_8))
-        String(cipher.doFinal(ciphertext), Charsets.UTF_8)
+        cipher.doFinal(ciphertext)
     }.getOrNull()
 
     private class AndroidKeyStoreKeySupplier : KeySupplier {

@@ -13,7 +13,7 @@ import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.modules.polymorphic
 
 const val WIRE_VERSION = "2026-11-05"
-const val ABI_VERSION = 1
+const val ABI_VERSION = 2
 
 /** Every address the apps open. */
 object Address {
@@ -329,6 +329,16 @@ data class BrandValues(
     @SerialName("name") val name: String,
     @SerialName("support_email") val supportEmail: String,
 )
+
+/** Whether a resolved source link may be reused across viewers on the server. Absent defaults to `Private` (fail-closed: never shared across users). */
+@Serializable
+@JvmInline
+value class CacheScope(val value: String) {
+    companion object {
+        val PRIVATE = CacheScope("private")
+        val SHARED = CacheScope("shared")
+    }
+}
 
 /** A day of the calendar, YYYY-MM-DD. The app writes it out in the viewer's own words. */
 @Serializable
@@ -699,6 +709,8 @@ data class CoreConfig(
     @SerialName("class") val `class`: DeviceClass,
     @SerialName("contract") val contract: WireDate,
     @SerialName("form") val form: Form,
+    /** Asks for the offline layer. Absent, the core runs alone. The core itself never reads it; the bridge's machine does. */
+    @SerialName("layer") val layer: LayerConfig? = null,
     @SerialName("mode") val mode: CoreMode,
     @SerialName("os") val os: String,
     /** Hex digits, at least 32. */
@@ -1425,6 +1437,8 @@ value class Form(val value: String) {
 @Serializable
 data class FoundSource(
     @SerialName("audio") val audio: List<String>? = null,
+    /** Whether a cached link may be reused across viewers. Absent defaults to `Private`. */
+    @SerialName("cache_scope") val cacheScope: CacheScope? = null,
     @SerialName("container") val container: String? = null,
     @SerialName("group") val group: String,
     @SerialName("headers") val headers: Map<String, String>,
@@ -1432,6 +1446,8 @@ data class FoundSource(
     /** Key system a protected source requires. The server holds every licence address. */
     @SerialName("key_system") val keySystem: KeySystem? = null,
     @SerialName("kind") val kind: AttemptKind,
+    /** How many seconds this link remains valid (e.g. 86400 for 24h+ links). Absent means do not cache past the play session. */
+    @SerialName("ttl_s") val ttlS: Long? = null,
     @SerialName("url") val url: String,
     @SerialName("verified") val verified: Boolean,
 )
@@ -1702,7 +1718,7 @@ data class LanguageList(
     @SerialName("languages") val languages: List<Language>,
 )
 
-/** Asks `core_open` for the offline layer. A host sets it as the `layer` key of the text it gives `core_open`, next to the `CoreConfig` keys. With no `layer` key the core runs alone, and the core itself never reads this key. */
+/** Asks `core_open` for the offline layer, as `CoreConfig.layer`. */
 @Serializable
 data class LayerConfig(
     /** Names this boot. It changes when monotonic time restarts. */

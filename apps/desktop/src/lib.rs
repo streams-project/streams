@@ -27,7 +27,7 @@ pub use adapters::{
 };
 pub use games::{BuiltinGame, DesktopGameError, DesktopGameSession, DesktopGamesRunner, GameKey};
 pub use host::{
-    APP, DEPLOYMENT_FILE, DeploymentError, Host, Opening, Ports, Reply, Settings, Turn,
+    APP, DEPLOYMENT_FILE, DeploymentError, Host, Opening, Ports, Reply, Settings, Turn, WIRE,
     server_from_deployment,
 };
 pub use ports::{Answer, Call, Done, DriverReport, Network, Player, Secrets, Store};

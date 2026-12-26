@@ -2,34 +2,39 @@
 // device goes through one of these. They name the same ports as every other family.
 package streams.ports
 
-import contract.Action
-import contract.DeviceSignInView
-import contract.DownloadGrant
-import contract.EpisodeRef
-import contract.DriverCommand
-import contract.DriverEvent
-import contract.Hello
-import contract.NavItem
-import contract.PlayView
-import contract.Profile
-import contract.RouteTarget
-import contract.Screen
-import contract.TitleDetail
-import contract.TitleKey
-import contract.Track
+import contract.v1.Action
+import contract.v1.DeviceSignInView
+import contract.v1.DownloadGrant
+import contract.v1.DriverCommand
+import contract.v1.DriverEvent
+import contract.v1.EpisodeRef
+import contract.v1.Hello
+import contract.v1.NavItem
+import contract.v1.PlayView
+import contract.v1.Profile
+import contract.v1.RouteTarget
+import contract.v1.Screen
+import contract.v1.TitleDetail
+import contract.v1.TitleKey
+import contract.v1.Track
 import kotlinx.coroutines.flow.StateFlow
 
-/** One request. `done` gets a [Reply] or a [NoReply], from any thread. */
-data class Call(
+/**
+ * One request. `done` gets a [Reply] or a [NoReply], from any thread. The body is bytes, and its
+ * media type is in `headers`, as the core named it: JSON or protobuf, whichever the handle speaks.
+ */
+class Call(
     val method: String,
     val url: String,
     val headers: Map<String, String>,
-    val body: String?,
+    val body: ByteArray?,
     val deadlineMs: Long,
 )
 
 sealed interface Answer
-data class Reply(val status: Int, val text: String, val etag: String?) : Answer
+
+/** An answer, whatever its status. */
+class Reply(val status: Int, val body: ByteArray, val etag: String?) : Answer
 data class NoReply(val reason: String) : Answer
 
 interface Network {
@@ -44,21 +49,21 @@ interface Network {
 
 /** What the core keeps between runs. */
 interface Secrets {
-    fun get(name: String): String?
+    fun get(name: String): ByteArray?
 
     /**
      * False when the store refused the write. The caller must say so rather than pretend: a session
      * token that was never written signs the viewer out at the next launch with no signal.
      */
-    fun put(name: String, value: String): Boolean
+    fun put(name: String, value: ByteArray): Boolean
 
     fun drop(name: String)
 }
 
 /** What the core's offline layer keeps between runs: waiting commands and kept pages. */
 interface Store {
-    fun get(key: String): String?
-    fun put(key: String, value: String)
+    fun get(key: String): ByteArray?
+    fun put(key: String, value: ByteArray)
     fun delete(key: String)
     fun keys(prefix: String): List<String>
 }
@@ -172,8 +177,8 @@ interface Pictures {
 interface Downloads {
     fun list(scope: String): List<SavedDownload> = emptyList()
     fun download(scope: String, grant: DownloadGrant, label: String? = null): Boolean
-    fun ready(scope: String, title: contract.TitleKey, episode: EpisodeRef?): String?
-    fun remove(scope: String, title: contract.TitleKey, episode: EpisodeRef?): Boolean
+    fun ready(scope: String, title: TitleKey, episode: EpisodeRef?): String?
+    fun remove(scope: String, title: TitleKey, episode: EpisodeRef?): Boolean
 }
 
 data class SavedDownload(val title: TitleKey, val episode: EpisodeRef?, val label: String? = null)
@@ -244,8 +249,11 @@ data class Seen(
  * about it, and the contract's answer to that is that accounts are required, so it is `true` and
  * not whatever an earlier hello left: a visitor is let in only by a server that says so.
  */
-fun accountsRequiredAfter(hello: Hello?, before: Boolean): Boolean =
-    if (hello == null) before else hello.features.accountsRequired ?: true
+fun accountsRequiredAfter(hello: Hello?, before: Boolean): Boolean = when {
+    hello == null -> before
+    hello.features.hasAccountsRequired() -> hello.features.accountsRequired
+    else -> true
+}
 
 interface Shell {
     val seen: StateFlow<Seen>
@@ -272,9 +280,10 @@ interface Shell {
     fun swap(address: String)
     fun back()
     fun act(action: Action)
-    fun ask(path: String, reply: (status: Int, text: String) -> Unit)
-    /** A change the viewer made. The core adds what the route needs. */
-    fun send(method: String, path: String, body: String, reply: (status: Int, text: String) -> Unit)
+    /** A read. The answer is on the core's wire (protobuf, decision 82): read it with `parseFrom`. */
+    fun ask(path: String, reply: (status: Int, body: ByteArray) -> Unit)
+    /** A change the viewer made. The core adds what the route needs. `body` is a message's bytes. */
+    fun send(method: String, path: String, body: ByteArray, reply: (status: Int, body: ByteArray) -> Unit)
     /** A saved profile, so every screen shows the change. */
     fun keep(profile: Profile)
     /** Replace the kept profile list after adding or deleting a profile. */

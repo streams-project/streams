@@ -5,6 +5,9 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use contract::error::{ErrorBody, ErrorCode};
+use contract::hello::{Hello, Ready, ServiceState};
+use contract_proto::convert::{PROTOBUF_MEDIA_TYPE, ProtoWire};
 use serde_json::Value;
 
 fn folder(name: &str) -> PathBuf {
@@ -40,12 +43,20 @@ fn serve(pairs: &[(&str, String)]) -> Running {
     Running(command.spawn().expect("the binary starts"))
 }
 
-async fn ready(port: u16) -> Value {
+async fn ready(port: u16) -> Ready {
     let started = Instant::now();
     loop {
         let address = format!("http://127.0.0.1:{port}/v1/ready");
         if let Ok(answer) = reqwest::get(&address).await {
-            return answer.json().await.expect("json");
+            assert_eq!(
+                answer
+                    .headers()
+                    .get(reqwest::header::CONTENT_TYPE)
+                    .and_then(|v| v.to_str().ok()),
+                Some(PROTOBUF_MEDIA_TYPE)
+            );
+            let bytes = answer.bytes().await.expect("bytes");
+            return Ready::decode_proto(&bytes).expect("protobuf Ready");
         }
         assert!(
             started.elapsed() < Duration::from_secs(20),
@@ -69,17 +80,22 @@ async fn h68_the_process_serves_ready_and_hello_on_the_sample_with_the_build_nam
         ("BRAND_NAME", String::from("Sample")),
     ]);
     let answer = ready(port).await;
-    assert_eq!(answer["build"], "process-test");
-    assert_eq!(answer["index"], "degraded");
-    assert!(!answer["data_hash"].as_str().unwrap().is_empty());
-    let hello: Value = reqwest::get(format!("http://127.0.0.1:{port}/v1/hello"))
-        .await
-        .unwrap()
-        .json()
+    assert_eq!(answer.build, "process-test");
+    assert_eq!(answer.index, ServiceState::Degraded);
+    assert!(!answer.data_hash.is_empty());
+    let hello_res = reqwest::get(format!("http://127.0.0.1:{port}/v1/hello"))
         .await
         .unwrap();
-    assert_eq!(hello["brand"]["name"], "Sample");
-    assert_eq!(hello["features"]["accounts_required"], true);
+    assert_eq!(
+        hello_res
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok()),
+        Some(PROTOBUF_MEDIA_TYPE)
+    );
+    let hello = Hello::decode_proto(&hello_res.bytes().await.unwrap()).expect("protobuf Hello");
+    assert_eq!(hello.brand.name, "Sample");
+    assert!(hello.features.accounts_required);
 }
 
 #[tokio::test]
@@ -167,8 +183,8 @@ async fn s151_a_set_refused_at_start_leaves_titles_off_and_the_server_up() {
         ("DATA_PUBLIC_KEYS", keys.to_string_lossy().into_owned()),
     ]);
     let answer = ready(port).await;
-    assert_eq!(answer["index"], "down");
-    assert_eq!(answer["data_hash"], "");
+    assert_eq!(answer.index, ServiceState::Down);
+    assert_eq!(answer.data_hash, "");
 }
 
 #[tokio::test]
@@ -183,9 +199,9 @@ async fn h63_h64_with_no_signing_key_the_set_is_not_served_and_the_server_stays_
         ("BUILD_ID", String::from("no-keys")),
     ]);
     let answer = ready(port).await;
-    assert_eq!(answer["build"], "no-keys", "the server answers");
-    assert_eq!(answer["index"], "down", "no set is in use");
-    assert_eq!(answer["data_hash"], "", "no set is in use");
+    assert_eq!(answer.build, "no-keys", "the server answers");
+    assert_eq!(answer.index, ServiceState::Down, "no set is in use");
+    assert_eq!(answer.data_hash, "", "no set is in use");
     let titles = reqwest::get(format!(
         "http://127.0.0.1:{port}/v1/public/titles/movie/{}",
         server_catalog::sample::special::SHARED_ID
@@ -275,4 +291,85 @@ fn config_probe_checks_limits_without_connecting_or_echoing_values() {
         assert!(!error.contains("secret-placeholder"));
         assert!(!String::from_utf8_lossy(&out.stdout).contains("secret-placeholder"));
     }
+}
+
+#[tokio::test]
+async fn live_binary_enforces_protobuf_on_api_routes_and_keeps_ops_health_json() {
+    let dir = folder("proto_shell");
+    let manifest = server_catalog::sample::write_sample(&dir);
+    let keys = server_catalog::sample::write_sample_key(&dir);
+    let port = free_port();
+    let operator = "shell-ops-token-123";
+    let _server = serve(&[
+        ("SERVER_LISTEN", format!("127.0.0.1:{port}")),
+        ("DATA_MANIFEST", manifest.to_string_lossy().into_owned()),
+        ("DATA_PUBLIC_KEYS", keys.to_string_lossy().into_owned()),
+        ("OPERATOR_TOKEN", operator.to_owned()),
+        ("BRAND_NAME", String::from("ShellTest")),
+    ]);
+    let _ = ready(port).await;
+    let client = reqwest::Client::new();
+
+    // Even when a client asks for JSON and tries to spoof x-streams-dev-json, production /v1/*
+    // always answers application/x-protobuf.
+    let hello = client
+        .get(format!("http://127.0.0.1:{port}/v1/hello"))
+        .header("accept", "application/json")
+        .header("x-streams-dev-json", "1")
+        .send()
+        .await
+        .expect("hello");
+    assert_eq!(hello.status(), reqwest::StatusCode::OK);
+    assert_eq!(
+        hello
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok()),
+        Some(PROTOBUF_MEDIA_TYPE)
+    );
+    let parsed_hello = Hello::decode_proto(&hello.bytes().await.expect("bytes")).expect("proto");
+    assert_eq!(parsed_hello.brand.name, "ShellTest");
+
+    // JSON POST on /v1/* is refused with 415 Unsupported Media Type + Protobuf ErrorBody.
+    let refused = client
+        .post(format!("http://127.0.0.1:{port}/v1/auth/password"))
+        .header("api-version", contract::version::WIRE_VERSION)
+        .header("content-type", "application/json")
+        .header("accept", "application/json")
+        .body(r#"{"email":"a@b.test","password":"secret"}"#)
+        .send()
+        .await
+        .expect("sign_in");
+    assert_eq!(
+        refused.status(),
+        reqwest::StatusCode::UNSUPPORTED_MEDIA_TYPE
+    );
+    assert_eq!(
+        refused
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok()),
+        Some(PROTOBUF_MEDIA_TYPE)
+    );
+    let err = ErrorBody::decode_proto(&refused.bytes().await.expect("bytes")).expect("proto err");
+    assert_eq!(err.code, ErrorCode::BadRequest);
+    assert_eq!(err.label, "error.media_type");
+
+    // /internal/health remains JSON for operators.
+    let health = client
+        .get(format!("http://127.0.0.1:{port}/internal/health"))
+        .header("authorization", format!("Bearer {operator}"))
+        .send()
+        .await
+        .expect("health");
+    assert_eq!(health.status(), reqwest::StatusCode::OK);
+    assert_eq!(
+        health
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok()),
+        Some("application/json")
+    );
+    let json: Value = health.json().await.expect("health json");
+    assert_eq!(json["catalogue"]["loaded"], true);
 }

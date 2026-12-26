@@ -11,13 +11,15 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use conformance::{Both, make_account};
-use server_accounts::{AuthError, AuthService, BuiltInAuth, CodePost, Door, PgStore, StepUpMethod};
+use server_accounts::{
+    AuthError, AuthService, BuiltInAuth, CodePost, Door, PgStore, StepUpMethod, new_account_id,
+};
 use server_domain::limits::DEFAULT_LIMITS;
-use server_domain::{AccountId, AccountStore, DoorError, ManualClock, NewAccount, ProfileKind};
+use server_domain::{AccountId, AccountStore, DoorError, ManualClock, NewAccount};
 
 async fn door(pool: &sqlx::PgPool) -> (Door, AccountId) {
     let account = NewAccount {
-        id: AccountId::new(),
+        id: new_account_id(),
         email: "pg@example.test".into(),
         first_name: "Pg".into(),
         last_name: "Test".into(),
@@ -38,7 +40,7 @@ async fn both(pool: &sqlx::PgPool) -> (Arc<dyn AccountStore>, AccountId, Account
     let store: Arc<dyn AccountStore> = Arc::new(PgStore::new(pool.clone()));
     let mut made = Vec::new();
     for _ in 0..2 {
-        let id = AccountId::new();
+        let id = new_account_id();
         sqlx::query("insert into auth.users (id) values ($1)")
             .bind(id.0)
             .execute(pool)
@@ -68,7 +70,7 @@ async fn tmt13_one_right_code_signs_in_once_however_many_ask_at_once() {
     let pool = db.pool.clone();
     let post = Arc::new(Letterbox::default());
     let auth = BuiltInAuth::new(pool, post.clone());
-    let email = format!("{}@example.test", AccountId::new());
+    let email = format!("{}@example.test", new_account_id());
     auth.sign_up(&email, "a-long-enough-password")
         .await
         .expect("an account");
@@ -210,17 +212,16 @@ async fn h60_tmp2_deleting_the_active_profile_clears_the_session_row() {
         .await
         .expect("session");
     let member = door.member(&tokens.access).await.expect("member");
-    let kids = door.profiles(&member).await.expect("profiles");
-    let kids = kids
-        .iter()
-        .find(|row| row.kind == ProfileKind::Kids)
-        .expect("kids")
+    let guest = door
+        .create_profile(&member, "Guest", false)
+        .await
+        .expect("guest profile")
         .id;
-    door.enter_profile(&member, kids, None)
+    door.enter_profile(&member, guest, None)
         .await
         .expect("enter");
     let member = door.member(&tokens.access).await.expect("member");
-    door.delete_profile(&member, kids).await.expect("delete");
+    door.delete_profile(&member, guest).await.expect("delete");
     let member = door.member(&tokens.access).await.expect("member");
     assert_eq!(door.scope(&member).await, Err(DoorError::ProfileRequired));
 }

@@ -43,23 +43,22 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import contract.Account
-import contract.ActionCommand
-import contract.ActionSignOut
 import contract.Address
-import contract.CommandClearHistory
-import contract.CommandSetting
-import contract.DeviceSession
-import contract.DeviceList
-import contract.Language
-import contract.LanguageList
-import contract.ProfileSettings
-import contract.SettingKey
-import contract.contractJson
+import contract.v1.Account
+import contract.v1.DeviceList
+import contract.v1.DeviceSession
+import contract.v1.Language
+import contract.v1.LanguageList
+import contract.v1.ProfileSettings
+import contract.v1.SettingKey
 import kotlinx.coroutines.launch
 import streams.phone.WidthClass
 import streams.phone.pageEdge
 import streams.phone.widthClass
+import streams.ports.ActionCommand
+import streams.ports.ActionSignOut
+import streams.ports.CommandClearHistory
+import streams.ports.CommandSetting
 import streams.ports.Seen
 import streams.ports.Shell
 import streams.shared.Accent
@@ -118,30 +117,26 @@ fun SettingsScreen(
 
     LaunchedEffect(seen.active, signedIn) {
         historyCleared = false
-        shell.read("/v1/languages")?.let { text ->
-            languages = runCatching { contractJson.decodeFromString(LanguageList.serializer(), text).languages }
-                .getOrDefault(emptyList())
+        shell.read("/v1/languages", LanguageList::parseFrom)?.let { list ->
+            languages = list.languagesList
         }
         if (!signedIn) return@LaunchedEffect
-        shell.read("/v1/profiles/me/settings")?.let { text ->
-            runCatching { contractJson.decodeFromString(ProfileSettings.serializer(), text) }.getOrNull()?.let { loaded ->
-                autoplayNext = loaded.autoplayNext
-                autoplayPreviews = loaded.autoplayPreviews
-                audioLang = loaded.audioLanguage
-                subLang = loaded.subtitleLanguage
-                loaded.subtitleStyle?.let { style ->
-                    subSize = style["size"] ?: "1"
-                    subColor = style["color"] ?: "#ffffff"
-                    subBg = style["background"] ?: "none"
-                }
+        shell.read("/v1/profiles/me/settings", ProfileSettings::parseFrom)?.let { loaded ->
+            autoplayNext = loaded.autoplayNext
+            autoplayPreviews = loaded.autoplayPreviews
+            audioLang = loaded.takeIf { it.hasAudioLanguage() }?.audioLanguage
+            subLang = loaded.takeIf { it.hasSubtitleLanguage() }?.subtitleLanguage
+            loaded.subtitleStyleMap.takeIf { it.isNotEmpty() }?.let { style ->
+                subSize = style["size"] ?: "1"
+                subColor = style["color"] ?: "#ffffff"
+                subBg = style["background"] ?: "none"
             }
         }
-        shell.read("/v1/devices")?.let { text ->
-            devices = runCatching { contractJson.decodeFromString(DeviceList.serializer(), text).devices }
-                .getOrDefault(emptyList())
+        shell.read("/v1/devices", DeviceList::parseFrom)?.let { list ->
+            devices = list.devicesList
         }
-        shell.read("/v1/account")?.let { text ->
-            account = runCatching { contractJson.decodeFromString(Account.serializer(), text) }.getOrNull()
+        shell.read("/v1/account", Account::parseFrom)?.let { loaded ->
+            account = loaded
         }
     }
 
@@ -150,14 +145,13 @@ fun SettingsScreen(
     }
 
     fun sendSubtitleStyle(size: String, color: String, bg: String) {
-        sendSetting(SettingKey.SUBTITLE_STYLE, """{"size":"$size","color":"$color","background":"$bg"}""")
+        sendSetting(SettingKey.SETTING_KEY_SUBTITLE_STYLE, """{"size":"$size","color":"$color","background":"$bg"}""")
     }
 
     fun refreshDevices() {
         scope.launch {
-            shell.read("/v1/devices")?.let { text ->
-                devices = runCatching { contractJson.decodeFromString(DeviceList.serializer(), text).devices }
-                    .getOrDefault(emptyList())
+            shell.read("/v1/devices", DeviceList::parseFrom)?.let { list ->
+                devices = list.devicesList
             }
         }
     }
@@ -200,7 +194,7 @@ fun SettingsScreen(
                         value = if (autoplayNext) word("settings.on") else word("settings.off"),
                         onClick = {
                             autoplayNext = !autoplayNext
-                            sendSetting(SettingKey.AUTOPLAY_NEXT, autoplayNext.toString())
+                            sendSetting(SettingKey.SETTING_KEY_AUTOPLAY_NEXT, autoplayNext.toString())
                         },
                     )
                     SettingsActionRow(
@@ -208,7 +202,7 @@ fun SettingsScreen(
                         value = if (autoplayPreviews) word("settings.on") else word("settings.off"),
                         onClick = {
                             autoplayPreviews = !autoplayPreviews
-                            sendSetting(SettingKey.AUTOPLAY_PREVIEWS, autoplayPreviews.toString())
+                            sendSetting(SettingKey.SETTING_KEY_AUTOPLAY_PREVIEWS, autoplayPreviews.toString())
                         },
                     )
                 }
@@ -380,7 +374,10 @@ fun SettingsScreen(
                     account?.email?.takeIf { it.isNotBlank() }?.let { email ->
                         SettingsInfoRow(word("settings.account_email"), email)
                     }
-                    val fullName = listOfNotNull(account?.firstName, account?.lastName).joinToString(" ").trim()
+                    val fullName = listOfNotNull(
+                        account?.takeIf { it.hasFirstName() }?.firstName,
+                        account?.takeIf { it.hasLastName() }?.lastName,
+                    ).joinToString(" ").trim()
                     if (fullName.isNotEmpty()) {
                         SettingsInfoRow(word("settings.account_name"), fullName)
                     }
@@ -528,7 +525,7 @@ fun SettingsScreen(
                                     selected = current.isNullOrBlank(),
                                     onClick = {
                                         subLang = null
-                                        sendSetting(SettingKey.SUBTITLE_LANGUAGE, "")
+                                        sendSetting(SettingKey.SETTING_KEY_SUBTITLE_LANGUAGE, "")
                                         langPicker = null
                                     },
                                 )
@@ -541,10 +538,10 @@ fun SettingsScreen(
                                 onClick = {
                                     if (isSub) {
                                         subLang = lang.code
-                                        sendSetting(SettingKey.SUBTITLE_LANGUAGE, lang.code)
+                                        sendSetting(SettingKey.SETTING_KEY_SUBTITLE_LANGUAGE, lang.code)
                                     } else {
                                         audioLang = lang.code
-                                        sendSetting(SettingKey.AUDIO_LANGUAGE, lang.code)
+                                        sendSetting(SettingKey.SETTING_KEY_AUDIO_LANGUAGE, lang.code)
                                     }
                                     langPicker = null
                                 },
@@ -635,12 +632,12 @@ fun SettingsScreen(
                                         ConfirmKind.SIGN_OUT -> shell.act(ActionSignOut(everywhere = false))
                                         ConfirmKind.SIGN_OUT_EVERYWHERE -> shell.act(ActionSignOut(everywhere = true))
                                         ConfirmKind.SIGN_OUT_OTHERS -> scope.launch {
-                                            shell.write("DELETE", "/v1/devices", "")
+                                            shell.write("DELETE", "/v1/devices")
                                             refreshDevices()
                                         }
                                         ConfirmKind.REMOVE_DEVICE -> removeDevice?.let { target ->
                                             scope.launch {
-                                                shell.write("DELETE", "/v1/devices?id=${target.id}", "")
+                                                shell.write("DELETE", "/v1/devices?id=${target.id}")
                                                 refreshDevices()
                                             }
                                         }

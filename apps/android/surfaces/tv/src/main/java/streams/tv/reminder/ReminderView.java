@@ -99,11 +99,6 @@ public class ReminderView extends RemoteHost implements Words.Bound {
          * The viewer turned the reminder the other way. The host sends {@code CommandRemind} --
          * {@code shell.act(ActionCommand(CommandRemind(on, title)))}, which is what the phone sends
          * at {@code Title.kt:316}.
-         *
-         * It is a seam and not a call from here because {@code Shell.act} takes
-         * {@code contract.Action}, the Kotlin arm of the generated types. Note 240 put the Java arm
-         * in the same jar under different binary names; neither can be passed where the other is
-         * wanted.
          */
         void turn(Coming title, boolean on);
 

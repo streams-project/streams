@@ -215,17 +215,29 @@ impl IntoResponse for ApiError {
 }
 
 /// Write the body of a failure with the build that answered, so no error goes unnamed.
-pub(crate) fn finish_failure(mut response: Response, build: &str) -> Response {
+pub(crate) fn finish_failure(mut response: Response, build: &str, protobuf: bool) -> Response {
     let Some(Failure(mut body)) = response.extensions_mut().remove::<Failure>() else {
         return response;
     };
     body.build = build.to_owned();
     let (mut parts, _) = response.into_parts();
-    let bytes = serde_json::to_vec(&body).unwrap_or_default();
-    parts.headers.insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("application/json"),
-    );
+    parts
+        .headers
+        .insert(header::VARY, HeaderValue::from_static("Accept"));
+    let (content_type, bytes) = if protobuf {
+        (
+            contract_proto::convert::PROTOBUF_MEDIA_TYPE,
+            contract_proto::convert::ProtoWire::encode_proto(&body).unwrap_or_default(),
+        )
+    } else {
+        (
+            "application/json",
+            serde_json::to_vec(&body).unwrap_or_default(),
+        )
+    };
+    parts
+        .headers
+        .insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
     Response::from_parts(parts, axum::body::Body::from(bytes))
 }
 

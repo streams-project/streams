@@ -12,11 +12,31 @@ use contract::finder::{
 use contract::hello::ServiceState;
 use contract::play::AttemptKind;
 use contract::{EpisodeRef, TitleKey};
+use contract_proto::convert::{PROTOBUF_MEDIA_TYPE, ProtoWire};
 use finder_open_films::{OpenFilmDownload, OpenFilms};
 use moka::sync::Cache;
 pub use net_guard::canonical_url_key;
-use net_guard::{Ask, Guard, Limits, MediaRequestKey};
+use net_guard::{Ask, Fetched, Guard, Limits, MediaRequestKey};
 use thiserror::Error;
+
+const FINDER_ACCEPT: &str = PROTOBUF_MEDIA_TYPE;
+
+fn is_protobuf_response(fetched: &Fetched) -> bool {
+    fetched
+        .content_type
+        .as_deref()
+        .and_then(|v| v.split(';').next())
+        .map(str::trim)
+        .is_some_and(|media| media.eq_ignore_ascii_case(PROTOBUF_MEDIA_TYPE))
+}
+
+fn decode_wire<T: ProtoWire>(fetched: &Fetched) -> Option<T> {
+    if is_protobuf_response(fetched) {
+        T::decode_proto(&fetched.bytes).ok()
+    } else {
+        None
+    }
+}
 
 /// Why a finder gave no answer.
 #[derive(Clone, Copy, Debug, Error, PartialEq, Eq)]
@@ -285,6 +305,13 @@ const HEALTH_BUDGET: Duration = Duration::from_millis(1500);
 /// Default hedge window after the first verified playable source arrives from any pack.
 const DEFAULT_HEDGE_WINDOW: Duration = Duration::from_millis(150);
 
+static CONFIGURED_HEDGE_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(150);
+
+/// Configure the process-wide finder hedge window in milliseconds from the binary entrypoint.
+pub fn set_default_hedge_ms(ms: u64) {
+    CONFIGURED_HEDGE_MS.store(ms.min(5_000), std::sync::atomic::Ordering::Relaxed);
+}
+
 /// When a complete (`Found`) verified playable response arrives within this warm-hit cutoff,
 /// tighten the hedge window to [`WARM_SIBLING_DRAIN_WINDOW`] so sibling fast/warm packs still
 /// merge without waiting out the full `hedge_window` for slow `NotFound` packs.
@@ -298,12 +325,12 @@ const WARM_SIBLING_DRAIN_WINDOW: Duration = Duration::from_millis(10);
 const ARCHIVAL_BROADCASTER_HEDGE_WINDOW: Duration = Duration::from_millis(1800);
 
 fn hedge_window_from_env() -> Duration {
-    std::env::var("FINDER_HEDGE_MS")
-        .ok()
-        .and_then(|v| v.trim().parse::<u64>().ok())
-        .map_or(DEFAULT_HEDGE_WINDOW, |ms| {
-            Duration::from_millis(ms.min(5_000))
-        })
+    let ms = CONFIGURED_HEDGE_MS.load(std::sync::atomic::Ordering::Relaxed);
+    if ms == DEFAULT_HEDGE_WINDOW.as_millis() as u64 {
+        DEFAULT_HEDGE_WINDOW
+    } else {
+        Duration::from_millis(ms.min(5_000))
+    }
 }
 
 fn is_broadcaster_group(group: &str) -> bool {
@@ -348,20 +375,10 @@ fn is_verified_playable(source: &FoundSource) -> bool {
 }
 
 fn is_subtitle_only_provider(provider: &str) -> bool {
-    matches!(
-        provider,
-        "opensubtitles"
-            | "opensubtitles-stremio"
-            | "subdl"
-            | "subsource"
-            | "gestdown"
-            | "assrt"
-            | "wikimedia-timedtext"
-            | "mediathek-subs"
-            | "peertube-subs"
-            | "nrk-subs"
-            | "srg-ssr-subs"
-    )
+    provider.ends_with("-subs")
+        || provider.contains("subtitle")
+        || provider.contains("timedtext")
+        || matches!(provider, "subsource" | "gestdown" | "assrt")
 }
 
 fn is_live_only_provider(provider: &str) -> bool {
@@ -750,7 +767,7 @@ impl HttpFinder {
             };
             if let Ok((pack, Ok(found))) = done
                 && found.ok()
-                && let Ok(answer) = serde_json::from_slice::<FindAnswer>(&found.bytes)
+                && let Some(answer) = decode_wire::<FindAnswer>(&found)
             {
                 let has_verified = answer.sources.iter().any(is_verified_playable);
                 if has_verified {
@@ -796,7 +813,7 @@ impl HttpFinder {
                 while let Some(done) = calling.join_next().await {
                     if let Ok((pack, Ok(found))) = done
                         && found.ok()
-                        && let Ok(answer) = serde_json::from_slice::<FindAnswer>(&found.bytes)
+                        && let Some(answer) = decode_wire::<FindAnswer>(&found)
                     {
                         bg_task.push(pack, answer);
                     }
@@ -833,7 +850,7 @@ impl HttpFinder {
             // leave the continuation intact for the caller to retry.
             if let Ok((pack, Ok(found))) = done {
                 if found.ok()
-                    && let Ok(answer) = serde_json::from_slice::<FindAnswer>(&found.bytes)
+                    && let Some(answer) = decode_wire::<FindAnswer>(&found)
                 {
                     answers.push((pack, answer));
                 } else if expires_on_404 && found.status == 404 {
@@ -1023,15 +1040,18 @@ impl Finder for HttpFinder {
                 .finish(Vec::new(), &[], local, None)
                 .ok_or(FinderError::Unavailable);
         }
-        let body = serde_json::to_vec(request).map_err(|_| FinderError::Unavailable)?;
+        let body = request
+            .encode_proto()
+            .map_err(|_| FinderError::Unavailable)?;
         let asks: Vec<(usize, Ask)> = self
             .addresses
             .iter()
             .enumerate()
             .filter(|(pack, _)| self.pack_eligible(*pack, request))
             .map(|(pack, address)| {
-                let ask =
-                    Ask::post_json(format!("{address}/v1/find"), body.clone()).bearer(&self.token);
+                let ask = Ask::post_protobuf(format!("{address}/v1/find"), body.clone())
+                    .accept(FINDER_ACCEPT)
+                    .bearer(&self.token);
                 (pack, ask)
             })
             .collect();
@@ -1076,6 +1096,7 @@ impl Finder for HttpFinder {
                 .map(|target| {
                     let address = &self.addresses[target.pack];
                     let ask = Ask::get(format!("{address}/v1/find/{}", target.segment))
+                        .accept(FINDER_ACCEPT)
                         .bearer(&self.token);
                     (target.pack, ask)
                 })
@@ -1140,25 +1161,23 @@ impl Finder for HttpFinder {
             let address = address.clone();
             let guard = self.guard.clone();
             calling.spawn(async move {
-                let ask = Ask::get(format!("{address}/v1/health"));
+                let ask = Ask::get(format!("{address}/v1/health")).accept(FINDER_ACCEPT);
                 let limits = Limits::provider(ANSWER_BYTES).within(HEALTH_BUDGET);
                 let status = match guard.fetch_with(&ask, limits).await {
-                    Ok(fetched) if fetched.ok() => {
-                        match serde_json::from_slice::<FinderHealth>(&fetched.bytes) {
-                            Ok(parsed) => FinderStatus {
-                                address,
-                                build: Some(parsed.build),
-                                state: parsed.state,
-                                slots: parsed.slots,
-                            },
-                            Err(_) => FinderStatus {
-                                address,
-                                build: None,
-                                state: ServiceState::Degraded,
-                                slots: Vec::new(),
-                            },
-                        }
-                    }
+                    Ok(fetched) if fetched.ok() => match decode_wire::<FinderHealth>(&fetched) {
+                        Some(parsed) => FinderStatus {
+                            address,
+                            build: Some(parsed.build),
+                            state: parsed.state,
+                            slots: parsed.slots,
+                        },
+                        None => FinderStatus {
+                            address,
+                            build: None,
+                            state: ServiceState::Degraded,
+                            slots: Vec::new(),
+                        },
+                    },
                     _ => FinderStatus {
                         address,
                         build: None,
@@ -1210,9 +1229,9 @@ mod tests {
 
     use super::*;
 
-    /// A finder over HTTP that answers this body after this wait. Raw TCP, because what is proved
-    /// here is which addresses were asked and when, not what any library does with them.
-    async fn finder_at(body: String, after: Duration) -> String {
+    /// A finder over HTTP that answers this protobuf payload after this wait. Raw TCP, because what
+    /// is proved here is which addresses were asked and when, not what any library does with them.
+    async fn finder_at(body: Vec<u8>, after: Duration) -> String {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
             .expect("a port");
@@ -1225,12 +1244,13 @@ mod tests {
                     let mut ignored = [0u8; 4096];
                     let _ = stream.read(&mut ignored).await;
                     tokio::time::sleep(after).await;
-                    let reply = format!(
-                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
-                         Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    let head = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: {PROTOBUF_MEDIA_TYPE}\r\n\
+                         Content-Length: {}\r\nConnection: close\r\n\r\n",
                         body.len()
                     );
-                    let _ = stream.write_all(reply.as_bytes()).await;
+                    let _ = stream.write_all(head.as_bytes()).await;
+                    let _ = stream.write_all(&body).await;
                     let _ = stream.flush().await;
                 });
             }
@@ -1238,11 +1258,11 @@ mod tests {
         address
     }
 
-    /// A finder that answers this body and writes down the first line of every request it is
-    /// sent, so a test can prove which finders were asked and which were not.
+    /// A finder that answers this protobuf payload and writes down the first line of every request
+    /// it is sent, so a test can prove which finders were asked and which were not.
     async fn finder_noting(
         status: &'static str,
-        body: String,
+        body: Vec<u8>,
     ) -> (String, std::sync::Arc<Mutex<Vec<String>>>) {
         let seen = std::sync::Arc::new(Mutex::new(Vec::new()));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
@@ -1266,12 +1286,13 @@ mod tests {
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .push(line);
-                    let reply = format!(
-                        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\n\
-                         Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    let reply_head = format!(
+                        "HTTP/1.1 {status}\r\nContent-Type: {PROTOBUF_MEDIA_TYPE}\r\n\
+                         Content-Length: {}\r\nConnection: close\r\n\r\n",
                         body.len()
                     );
-                    let _ = stream.write_all(reply.as_bytes()).await;
+                    let _ = stream.write_all(reply_head.as_bytes()).await;
+                    let _ = stream.write_all(&body).await;
                     let _ = stream.flush().await;
                 });
             }
@@ -1285,15 +1306,21 @@ mod tests {
             .clone()
     }
 
+    fn pb<T: ProtoWire + serde::de::DeserializeOwned>(json: &str) -> Vec<u8> {
+        let value: T = serde_json::from_str(json).expect("fixture json");
+        value.encode_proto().expect("encode proto")
+    }
+
     /// A handle names a job inside one pack, and the follow-up used to be sent to every pack
     /// configured: each one was handed another pack's handle with the service token, and the
     /// whole follow-up budget could be spent on packs that have no such job. One operator with
     /// one pack never saw it, which is why nothing caught it.
     #[tokio::test]
     async fn h78_a_job_handle_goes_only_to_the_finder_that_issued_it() {
-        let holder = r#"{"outcome":"partial","sources":[],"job":"job-of-the-first"}"#;
-        let (first, first_seen) = finder_noting("200 OK", String::from(holder)).await;
-        let (second, second_seen) = finder_noting("200 OK", nothing()).await;
+        let holder =
+            pb::<FindAnswer>(r#"{"outcome":"partial","sources":[],"job":"job-of-the-first"}"#);
+        let (first, first_seen) = finder_noting("200 OK", holder).await;
+        let (second, second_seen) = finder_noting("200 OK", pb::<FindAnswer>(&nothing())).await;
         let finder = HttpFinder::new(&[first.clone(), second.clone()], "token").expect("a finder");
 
         let found = finder.find(&ask(2000)).await.expect("an answer");
@@ -1350,8 +1377,13 @@ mod tests {
 
     #[tokio::test]
     async fn s167_a_finder_that_answers_not_found_does_not_hide_the_one_holding_the_title() {
-        let first = finder_at(nothing(), Duration::ZERO).await;
-        let second = finder_at(holding("https://real.example/master.m3u8"), Duration::ZERO).await;
+        // The order the launcher writes: the open film pack first, which answers for everything.
+        let first = finder_at(pb::<FindAnswer>(&nothing()), Duration::ZERO).await;
+        let second = finder_at(
+            pb::<FindAnswer>(&holding("https://real.example/master.m3u8")),
+            Duration::ZERO,
+        )
+        .await;
         let finder = HttpFinder::new(&[first, second], "token").expect("a finder");
         let found = finder.find(&ask(2000)).await.expect("an answer");
         assert_eq!(found.outcome, FindOutcome::Found);
@@ -1368,8 +1400,11 @@ mod tests {
 
     #[tokio::test]
     async fn local_catalogue_and_remote_pack_keep_their_sources_and_health() {
-        let (remote, requests) =
-            finder_noting("200 OK", holding("https://remote.example/other.m3u8")).await;
+        let (remote, requests) = finder_noting(
+            "200 OK",
+            pb::<FindAnswer>(&holding("https://remote.example/other.m3u8")),
+        )
+        .await;
         let finder = HttpFinder::new(&[remote], "token")
             .unwrap()
             .with_open_films(open_films());
@@ -1420,8 +1455,7 @@ mod tests {
             sources: films.resolve(&request),
             job: None,
         };
-        let (endpoint, requests) =
-            finder_noting("200 OK", serde_json::to_string(&answer).unwrap()).await;
+        let (endpoint, requests) = finder_noting("200 OK", answer.encode_proto().unwrap()).await;
         let remote = HttpFinder::new(&[endpoint], "token").unwrap();
         let local = HttpFinder::new(&[], "").unwrap().with_open_films(films);
         let start = Instant::now();
@@ -1443,7 +1477,7 @@ mod tests {
 
     #[tokio::test]
     async fn s167_the_same_link_from_two_finders_counts_once() {
-        let body = holding("https://same.example/a.m3u8");
+        let body = pb::<FindAnswer>(&holding("https://same.example/a.m3u8"));
         let first = finder_at(body.clone(), Duration::ZERO).await;
         let second = finder_at(body, Duration::ZERO).await;
         let finder = HttpFinder::new(&[first, second], "token").expect("a finder");
@@ -1461,8 +1495,8 @@ mod tests {
     #[tokio::test]
     async fn s167_h78_one_budget_covers_the_whole_fan_out() {
         let slow = Duration::from_millis(300);
-        let first = finder_at(holding("https://a.example/1.m3u8"), slow).await;
-        let second = finder_at(holding("https://b.example/2.m3u8"), slow).await;
+        let first = finder_at(pb::<FindAnswer>(&holding("https://a.example/1.m3u8")), slow).await;
+        let second = finder_at(pb::<FindAnswer>(&holding("https://b.example/2.m3u8")), slow).await;
         let finder = HttpFinder::new(&[first, second], "token").expect("a finder");
         let began = Instant::now();
         let found = finder.find(&ask(400)).await.expect("an answer");
@@ -1505,12 +1539,12 @@ mod tests {
     #[tokio::test]
     async fn health_probes_report_ready_degraded_and_down_finders() {
         let ready = finder_at(
-            r#"{"build":"b-ready","state":"ready"}"#.to_owned(),
+            pb::<FinderHealth>(r#"{"build":"b-ready","state":"ready"}"#),
             Duration::ZERO,
         )
         .await;
         let dark = finder_at(
-            r#"{"build":"b-dark","state":"degraded"}"#.to_owned(),
+            pb::<FinderHealth>(r#"{"build":"b-dark","state":"degraded"}"#),
             Duration::ZERO,
         )
         .await;
@@ -1534,8 +1568,8 @@ mod tests {
     #[tokio::test]
     async fn multiple_partial_finders_keep_each_pack_job_in_the_continuation() {
         async fn scripted_finder(
-            find_body: String,
-            rest_body: String,
+            find_body: Vec<u8>,
+            rest_body: Vec<u8>,
         ) -> (String, std::sync::Arc<Mutex<Vec<String>>>) {
             let seen = std::sync::Arc::new(Mutex::new(Vec::new()));
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
@@ -1569,11 +1603,12 @@ mod tests {
                             rest_body
                         };
                         let reply = format!(
-                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
-                             Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/x-protobuf\r\n\
+                             Content-Length: {}\r\nConnection: close\r\n\r\n",
                             body.len()
                         );
                         let _ = stream.write_all(reply.as_bytes()).await;
+                        let _ = stream.write_all(&body).await;
                         let _ = stream.flush().await;
                     });
                 }
@@ -1582,16 +1617,17 @@ mod tests {
         }
 
         let (first, first_seen) = scripted_finder(
-            String::from(r#"{"outcome":"partial","sources":[{"url":"https://early.example/a.m3u8","kind":"hls","group":"ga","headers":{},"verified":true}],"job":"job-alpha"}"#),
-            holding("https://late-alpha.example/b.m3u8"),
+            pb::<FindAnswer>(r#"{"outcome":"partial","sources":[{"url":"https://early.example/a.m3u8","kind":"hls","group":"ga","headers":{},"verified":true}],"job":"job-alpha"}"#),
+            pb::<FindAnswer>(&holding("https://late-alpha.example/b.m3u8")),
         )
         .await;
         let (second, second_seen) = scripted_finder(
-            String::from(r#"{"outcome":"pending","sources":[],"job":"job-beta"}"#),
-            holding("https://late-beta.example/c.m3u8"),
+            pb::<FindAnswer>(r#"{"outcome":"pending","sources":[],"job":"job-beta"}"#),
+            pb::<FindAnswer>(&holding("https://late-beta.example/c.m3u8")),
         )
         .await;
-        let (third, third_seen) = scripted_finder(nothing(), nothing()).await;
+        let (third, third_seen) =
+            scripted_finder(pb::<FindAnswer>(&nothing()), pb::<FindAnswer>(&nothing())).await;
 
         let finder = HttpFinder::new(&[first, second, third], "token").expect("a finder");
         let initial = finder.find(&ask(2000)).await.expect("initial");
@@ -1635,7 +1671,7 @@ mod tests {
         for pack in 0..8 {
             let (address, requests) = finder_noting(
                 "200 OK",
-                holding(&format!("https://pack{pack}.example/a.m3u8")),
+                pb::<FindAnswer>(&holding(&format!("https://pack{pack}.example/a.m3u8"))),
             )
             .await;
             addresses.push(address);
@@ -1725,8 +1761,9 @@ mod tests {
 
     #[tokio::test]
     async fn expired_pack_job_finishes_without_polling_unrelated_packs() {
-        let (expired, seen_expired) = finder_noting("404 Not Found", String::new()).await;
-        let (unrelated, seen_unrelated) = finder_noting("200 OK", nothing()).await;
+        let (expired, seen_expired) = finder_noting("404 Not Found", Vec::new()).await;
+        let (unrelated, seen_unrelated) =
+            finder_noting("200 OK", pb::<FindAnswer>(&nothing())).await;
         let finder = HttpFinder::new(&[expired, unrelated], "token").unwrap();
         let pending = FindAnswer {
             outcome: FindOutcome::Pending,
@@ -1771,6 +1808,8 @@ mod tests {
                 height: None,
                 audio: Vec::new(),
                 key_system: None,
+                ttl_s: None,
+                cache_scope: None,
             });
         }
         let merged = merge(vec![FindAnswer {
@@ -1794,6 +1833,8 @@ mod tests {
             height: Some(480),
             audio: Vec::new(),
             key_system: None,
+            ttl_s: None,
+            cache_scope: None,
         };
         let high = FoundSource {
             url: String::from("https://cdn.example/v.mp4?a=1&fbclid=xyz"),
@@ -1805,6 +1846,8 @@ mod tests {
             height: Some(1080),
             audio: vec![String::from("en")],
             key_system: None,
+            ttl_s: None,
+            cache_scope: None,
         };
         let other = FoundSource {
             url: String::from("https://other.example/stream.m3u8"),
@@ -1816,6 +1859,8 @@ mod tests {
             height: None,
             audio: Vec::new(),
             key_system: None,
+            ttl_s: None,
+            cache_scope: None,
         };
 
         let merged = merge(vec![
@@ -2028,8 +2073,8 @@ mod tests {
     async fn hedged_early_return_returns_fast_verified_pack_and_keeps_slow_pack_for_more() {
         let fast_body = r#"{"outcome":"found","sources":[{"url":"https://fast.example/film.mp4","kind":"file","group":"internet-archive","headers":{},"verified":true}]}"#;
         let slow_body = r#"{"outcome":"found","sources":[{"url":"https://slow.example/alt.m3u8","kind":"hls","group":"nrk","headers":{},"verified":true}]}"#;
-        let fast = finder_at(String::from(fast_body), Duration::from_millis(10)).await;
-        let slow = finder_at(String::from(slow_body), Duration::from_millis(400)).await;
+        let fast = finder_at(pb::<FindAnswer>(fast_body), Duration::from_millis(10)).await;
+        let slow = finder_at(pb::<FindAnswer>(slow_body), Duration::from_millis(400)).await;
 
         let finder = HttpFinder::new(&[fast, slow], "token")
             .unwrap()
@@ -2055,11 +2100,12 @@ mod tests {
 
     #[tokio::test]
     async fn scope_predicate_skips_disjoint_packs_without_dropping_valid_matches() {
-        let (ep_incompatible, ep_incompat_seen) = finder_noting("200 OK", nothing()).await;
-        let (live_only, live_seen) = finder_noting("200 OK", nothing()).await;
+        let (ep_incompatible, ep_incompat_seen) =
+            finder_noting("200 OK", pb::<FindAnswer>(&nothing())).await;
+        let (live_only, live_seen) = finder_noting("200 OK", pb::<FindAnswer>(&nothing())).await;
         let (valid, valid_seen) = finder_noting(
             "200 OK",
-            String::from(
+            pb::<FindAnswer>(
                 r#"{"outcome":"found","sources":[{"url":"https://valid.example/ep.mp4","kind":"file","group":"internet-archive","headers":{},"verified":true}]}"#,
             ),
         )
@@ -2094,9 +2140,12 @@ mod tests {
     async fn archival_request_waits_past_broadcaster_only_clip_for_archive_pack() {
         let broadcaster_body = r#"{"outcome":"found","sources":[{"url":"https://srf.example/clip.m3u8","kind":"hls","group":"mediathekviewweb:br","headers":{},"verified":true}]}"#;
         let archive_body = r#"{"outcome":"found","sources":[{"url":"https://archive.example/film.mp4","kind":"file","group":"internet-archive","headers":{},"verified":true}]}"#;
-        let broadcaster =
-            finder_at(String::from(broadcaster_body), Duration::from_millis(10)).await;
-        let archive = finder_at(String::from(archive_body), Duration::from_millis(250)).await;
+        let broadcaster = finder_at(
+            pb::<FindAnswer>(broadcaster_body),
+            Duration::from_millis(10),
+        )
+        .await;
+        let archive = finder_at(pb::<FindAnswer>(archive_body), Duration::from_millis(250)).await;
 
         let finder = HttpFinder::new(&[broadcaster, archive], "token")
             .unwrap()
@@ -2116,8 +2165,9 @@ mod tests {
     #[tokio::test]
     async fn fast_warm_found_returns_without_waiting_full_hedge_window() {
         let fast_body = r#"{"outcome":"found","sources":[{"url":"https://fast.example/warm.mp4","kind":"file","group":"internet-archive","headers":{},"verified":true}]}"#;
-        let fast = finder_at(String::from(fast_body), Duration::from_millis(2)).await;
-        let slow_not_found = finder_at(nothing(), Duration::from_millis(500)).await;
+        let fast = finder_at(pb::<FindAnswer>(fast_body), Duration::from_millis(2)).await;
+        let slow_not_found =
+            finder_at(pb::<FindAnswer>(&nothing()), Duration::from_millis(500)).await;
 
         let finder = HttpFinder::new(&[fast, slow_not_found], "token")
             .unwrap()
@@ -2147,9 +2197,10 @@ mod tests {
     async fn fast_warm_found_drains_fast_sibling_before_returning() {
         let fast_a_body = r#"{"outcome":"found","sources":[{"url":"https://a.example/stream.m3u8","kind":"hls","group":"ga","headers":{},"verified":true}]}"#;
         let fast_b_body = r#"{"outcome":"found","sources":[{"url":"https://b.example/video.mp4","kind":"file","group":"gb","headers":{},"verified":true}]}"#;
-        let fast_a = finder_at(String::from(fast_a_body), Duration::from_millis(1)).await;
-        let fast_b = finder_at(String::from(fast_b_body), Duration::from_millis(4)).await;
-        let slow_not_found = finder_at(nothing(), Duration::from_millis(500)).await;
+        let fast_a = finder_at(pb::<FindAnswer>(fast_a_body), Duration::from_millis(1)).await;
+        let fast_b = finder_at(pb::<FindAnswer>(fast_b_body), Duration::from_millis(4)).await;
+        let slow_not_found =
+            finder_at(pb::<FindAnswer>(&nothing()), Duration::from_millis(500)).await;
 
         let finder = HttpFinder::new(&[fast_a, fast_b, slow_not_found], "token")
             .unwrap()
@@ -2166,5 +2217,71 @@ mod tests {
             elapsed < Duration::from_millis(50),
             "expected warm sibling drain < 50ms, got {elapsed:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn http_finder_speaks_protobuf_end_to_end() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("port");
+        let address = format!("http://{}", listener.local_addr().expect("addr"));
+        tokio::spawn(async move {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            while let Ok((mut stream, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 4096];
+                    let n = stream.read(&mut buf).await.unwrap_or(0);
+                    let raw = &buf[..n];
+                    let header_end = raw
+                        .windows(4)
+                        .position(|w| w == b"\r\n\r\n")
+                        .map_or(n, |p| p + 4);
+                    let head = String::from_utf8_lossy(&raw[..header_end]);
+                    let body = &raw[header_end..];
+                    let payload = if head.starts_with("GET /v1/health") {
+                        assert!(
+                            head.to_ascii_lowercase().contains(PROTOBUF_MEDIA_TYPE),
+                            "health probe should advertise protobuf in Accept: {head}"
+                        );
+                        FinderHealth {
+                            build: String::from("proto-finder"),
+                            state: ServiceState::Ready,
+                            slots: Vec::new(),
+                        }
+                        .encode_proto()
+                        .expect("encode health")
+                    } else {
+                        assert!(
+                            head.to_ascii_lowercase().contains(PROTOBUF_MEDIA_TYPE),
+                            "find call should send protobuf Content-Type: {head}"
+                        );
+                        let req = FindRequest::decode_proto(body).expect("decode FindRequest");
+                        assert_eq!(req.name, "A Film");
+                        let answer: FindAnswer =
+                            serde_json::from_str(&holding("https://proto.example/stream.m3u8"))
+                                .expect("answer");
+                        answer.encode_proto().expect("encode FindAnswer")
+                    };
+                    let head_out = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: {PROTOBUF_MEDIA_TYPE}\r\n\
+                         Content-Length: {}\r\nConnection: close\r\n\r\n",
+                        payload.len()
+                    );
+                    let _ = stream.write_all(head_out.as_bytes()).await;
+                    let _ = stream.write_all(&payload).await;
+                    let _ = stream.flush().await;
+                });
+            }
+        });
+
+        let finder = HttpFinder::new(std::slice::from_ref(&address), "token").expect("finder");
+        let found = finder.find(&ask(1_000)).await.expect("protobuf FindAnswer");
+        assert_eq!(found.outcome, FindOutcome::Found);
+        assert_eq!(found.sources[0].url, "https://proto.example/stream.m3u8");
+
+        let statuses = finder.health().await;
+        assert_eq!(statuses.len(), 1);
+        assert_eq!(statuses[0].build.as_deref(), Some("proto-finder"));
+        assert_eq!(statuses[0].state, ServiceState::Ready);
     }
 }

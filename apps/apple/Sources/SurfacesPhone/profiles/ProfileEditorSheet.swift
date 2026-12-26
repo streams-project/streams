@@ -107,20 +107,27 @@ struct ProfileEditorSheet: View {
         saving = true
         error = nil
         Task {
-            var payload: [String: Any] = ["name": trimmed, "kids": isKids]
-            if pin.count == 4 { payload["pin"] = pin }
-            guard let data = try? JSONSerialization.data(withJSONObject: payload),
-                  let body = String(data: data, encoding: .utf8) else {
-                saving = false
-                return
-            }
-            let reply: String?
+            let reply: Data?
             if let existing {
+                let body = (try? ProfileUpdate.with {
+                    $0.name = trimmed
+                    $0.kids = isKids
+                }.serializedData()) ?? Data()
                 reply = await shell.write("PATCH", "/v1/profiles/\(existing.id)", body)
             } else {
+                let body = (try? ProfileCreate.with {
+                    $0.name = trimmed
+                    $0.kids = isKids
+                }.serializedData()) ?? Data()
                 reply = await shell.write("POST", "/v1/profiles", body)
             }
-            if let reply, let updated = try? JSONDecoder().decode(Profile.self, from: Data(reply.utf8)) {
+            if let reply, var updated = try? Profile(serializedBytes: reply) {
+                if pin.count == 4 {
+                    let pinBody = (try? PinSet.with { $0.pin = pin }.serializedData()) ?? Data()
+                    if await shell.write("PUT", "/v1/profiles/\(updated.id)/pin", pinBody) != nil {
+                        updated.hasPin_p = true
+                    }
+                }
                 if existing != nil {
                     shell.keep(updated)
                 } else {
@@ -138,7 +145,7 @@ struct ProfileEditorSheet: View {
         saving = true
         error = nil
         Task {
-            let reply = await shell.write("DELETE", "/v1/profiles/\(profile.id)", "")
+            let reply = await shell.write("DELETE", "/v1/profiles/\(profile.id)")
             if reply != nil {
                 shell.keepAll(seen.profiles.filter { $0.id != profile.id })
                 onDone()

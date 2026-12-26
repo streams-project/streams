@@ -26,7 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import contract.Profile
+import contract.v1.Profile
 import streams.shared.Accent
 import streams.shared.Art
 import streams.shared.Corner

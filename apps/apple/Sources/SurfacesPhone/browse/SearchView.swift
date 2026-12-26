@@ -98,15 +98,15 @@ func phoneSearchQuery(_ typed: String) -> String {
     typed.addingPercentEncoding(withAllowedCharacters: queryAllowedCharacters) ?? ""
 }
 
-func decodeSuggestions(_ text: String?) -> [String] {
-    guard let text, let decoded = try? JSONDecoder().decode(Contract.Suggestions.self, from: Data(text.utf8)) else {
+func decodeSuggestions(_ text: Data?) -> [String] {
+    guard let text, let decoded = try? Contract.Suggestions(serializedBytes: text) else {
         return []
     }
     return decoded.items
 }
 
-func decodeSearchTiles(_ text: String?, limit: Int = .max) -> [Tile] {
-    guard let text, let screen = try? JSONDecoder().decode(Contract.Screen.self, from: Data(text.utf8)) else {
+func decodeSearchTiles(_ text: Data?, limit: Int = .max) -> [Tile] {
+    guard let text, let screen = try? Contract.Screen(serializedBytes: text) else {
         return []
     }
     var seen = Set<TitleKey>()
@@ -279,7 +279,7 @@ struct SearchGrid: View {
                             .frame(width: cell.width, height: cell.height)
                             .clipped()
 
-                        if tile.badges?.contains(where: { $0.kind == .new }) == true {
+                        if tile.badges.contains(where: { $0.kind == .new }) == true {
                             Text(words["badge.new"] ?? "")
                                 .brand(10, 700)
                                 .foregroundStyle(.white)

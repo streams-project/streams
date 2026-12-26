@@ -208,6 +208,8 @@ fn source(film: &OpenFilm) -> FoundSource {
         height: film.height,
         audio: film.audio.clone(),
         key_system: None,
+        ttl_s: None,
+        cache_scope: None,
     }
 }
 

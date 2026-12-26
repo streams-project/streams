@@ -13,38 +13,32 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import contract.Account
-import contract.ActionCommand
-import contract.ActionEnterProfile
-import contract.ActionSignOut
 import contract.Address
-import contract.CommandClearHistory
-import contract.CommandSetting
-import contract.DeviceClass
-import contract.DeviceSession
-import contract.DeviceList
-import contract.HelpArticle
-import contract.HelpBlock
-import contract.HelpBlockKind
-import contract.HelpGroup
-import contract.HelpHome
-import contract.HelpLine
-import contract.HelpLink
-import contract.HelpRun
-import contract.HelpSection
-import contract.HelpTopic
-import contract.Language
-import contract.LanguageList
-import contract.Profile
-import contract.ProfileSettings
-import contract.RouteTarget
-import contract.Screen
-import contract.ScreenName
-import contract.Section
-import contract.SectionKind
-import contract.SettingKey
-import contract.Target
-import contract.contractJson
+import contract.v1.Account
+import contract.v1.DeviceClass
+import contract.v1.DeviceList
+import contract.v1.DeviceSession
+import contract.v1.HelpArticle
+import contract.v1.HelpBlock
+import contract.v1.HelpBlockKind
+import contract.v1.HelpGroup
+import contract.v1.HelpHome
+import contract.v1.HelpLine
+import contract.v1.HelpLink
+import contract.v1.HelpRun
+import contract.v1.HelpSection
+import contract.v1.HelpTopic
+import contract.v1.Language
+import contract.v1.LanguageList
+import contract.v1.Profile
+import contract.v1.ProfileSettings
+import contract.v1.RouteTarget
+import contract.v1.Screen
+import contract.v1.ScreenName
+import contract.v1.Section
+import contract.v1.SectionKind
+import contract.v1.SettingKey
+import contract.v1.Target
 import com.sun.net.httpserver.HttpServer
 import java.io.File
 import java.io.FileOutputStream
@@ -64,7 +58,13 @@ import streams.phone.mine.MineScreen
 import streams.phone.search.SearchScreen
 import streams.phone.search.SearchState
 import streams.phone.settings.SettingsScreen
+import streams.ports.ActionCommand
+import streams.ports.ActionEnterProfile
+import streams.ports.ActionSignOut
+import streams.ports.CommandClearHistory
+import streams.ports.CommandSetting
 import streams.ports.Seen
+import streams.ports.text
 import streams.shared.Brand
 import streams.shared.titleAddress
 
@@ -134,34 +134,35 @@ class MineAndTabletTest {
     }
 
     private fun populatedMineScreen(): Screen {
-        val tiles = homeScreen.sections.flatMap { it.tiles.orEmpty() }.distinctBy { it.title.value }
-        val continueTile = tiles[0].copy(percent = 42)
+        val tiles = homeScreen.sectionsList.flatMap { it.tilesList }.distinctBy { it.title.text }
+        val continueTile = tiles[0].toBuilder().setPercent(42).build()
         val savedTiles = tiles.drop(1).take(3)
         val likedTiles = tiles.take(2)
-        return Screen(
-            name = ScreenName.MINE,
-            ttlS = 60,
-            sections = listOf(
-                Section(
-                    id = "continue",
-                    kind = SectionKind.CONTINUE,
-                    title = words.getValue("row.continue_watching"),
-                    tiles = listOf(continueTile),
-                ),
-                Section(
-                    id = "my-list",
-                    kind = SectionKind.ROW,
-                    title = words.getValue("row.my_list"),
-                    tiles = savedTiles,
-                ),
-                Section(
-                    id = "liked",
-                    kind = SectionKind.ROW,
-                    title = words.getValue("row.liked"),
-                    tiles = likedTiles,
-                ),
-            ),
-        )
+        return Screen.newBuilder()
+            .setName(ScreenName.SCREEN_NAME_MINE)
+            .setTtlS(60)
+            .addSections(
+                Section.newBuilder()
+                    .setId("continue")
+                    .setKind(SectionKind.SECTION_KIND_CONTINUE)
+                    .setTitle(words.getValue("row.continue_watching"))
+                    .addTiles(continueTile),
+            )
+            .addSections(
+                Section.newBuilder()
+                    .setId("my-list")
+                    .setKind(SectionKind.SECTION_KIND_ROW)
+                    .setTitle(words.getValue("row.my_list"))
+                    .addAllTiles(savedTiles),
+            )
+            .addSections(
+                Section.newBuilder()
+                    .setId("liked")
+                    .setKind(SectionKind.SECTION_KIND_ROW)
+                    .setTitle(words.getValue("row.liked"))
+                    .addAllTiles(likedTiles),
+            )
+            .build()
     }
 
     private fun mineSeen(
@@ -169,8 +170,21 @@ class MineAndTabletTest {
         adultAvatar: String? = localBrandAvatarPath(),
         activeKids: Boolean = false,
     ): Seen {
-        val adult = Profile(id = "p1", name = "Ibrahim", avatar = adultAvatar, kids = false, hasPin = false, main = true)
-        val kids = Profile(id = "p2", name = "Maya", avatar = null, kids = true, hasPin = false, main = false)
+        val adult = Profile.newBuilder()
+            .setId("p1")
+            .setName("Ibrahim")
+            .apply { adultAvatar?.let(::setAvatar) }
+            .setKids(false)
+            .setHasPin(false)
+            .setMain(true)
+            .build()
+        val kids = Profile.newBuilder()
+            .setId("p2")
+            .setName("Maya")
+            .setKids(true)
+            .setHasPin(false)
+            .setMain(false)
+            .build()
         val active = if (activeKids) kids else adult
         return Seen(
             words = words,
@@ -183,7 +197,7 @@ class MineAndTabletTest {
             nav = homeSeen().nav,
             screen = screen,
             unreadNotifications = 2,
-            route = RouteTarget(target = Target.SCREEN, screen = ScreenName.MINE),
+            route = RouteTarget.newBuilder().setTarget(Target.TARGET_SCREEN).setScreen(ScreenName.SCREEN_NAME_MINE).build(),
         )
     }
 
@@ -227,7 +241,7 @@ class MineAndTabletTest {
 
     @Test
     fun `mine screen renders original empty shelf cards with monogram fallback when server sections are empty`() {
-        val emptyScreen = Screen(name = ScreenName.MINE, ttlS = 60, sections = emptyList())
+        val emptyScreen = Screen.newBuilder().setName(ScreenName.SCREEN_NAME_MINE).setTtlS(60).build()
         val seen = mineSeen(screen = emptyScreen, adultAvatar = null)
         val shell = Showing(seen)
         compose.setContent { Brand { MineScreen(shell, seen, openDownloads = { }) } }
@@ -264,7 +278,7 @@ class MineAndTabletTest {
 
     @Test
     fun `settings screen supports playback, languages, subtitles, history clear, devices, and sign out`() {
-        val seen = mineSeen().copy(route = RouteTarget(target = Target.SCREEN, screen = ScreenName.SETTINGS))
+        val seen = mineSeen().copy(route = RouteTarget.newBuilder().setTarget(Target.TARGET_SCREEN).setScreen(ScreenName.SCREEN_NAME_SETTINGS).build())
         val shell = Showing(seen)
         compose.setContent { Brand { SettingsScreen(shell, seen) } }
         compose.waitForIdle()
@@ -272,31 +286,40 @@ class MineAndTabletTest {
         compose.runOnIdle {
             shell.answerWhere(
                 200,
-                contractJson.encodeToString(
-                    LanguageList.serializer(),
-                    LanguageList(languages = listOf(Language(code = "en", name = "English"), Language(code = "fr", name = "Français"))),
-                ),
+                LanguageList.newBuilder()
+                    .addLanguages(Language.newBuilder().setCode("en").setName("English"))
+                    .addLanguages(Language.newBuilder().setCode("fr").setName("Français"))
+                    .build().toByteArray(),
             ) { it == "/v1/languages" }
             shell.answerWhere(
                 200,
-                contractJson.encodeToString(
-                    ProfileSettings.serializer(),
-                    ProfileSettings(autoplayNext = true, autoplayPreviews = false, audioLanguage = "en"),
-                ),
+                ProfileSettings.newBuilder()
+                    .setAutoplayNext(true)
+                    .setAutoplayPreviews(false)
+                    .setAudioLanguage("en")
+                    .build().toByteArray(),
             ) { it == "/v1/profiles/me/settings" }
             shell.answerWhere(
                 200,
-                contractJson.encodeToString(
-                    DeviceList.serializer(),
-                    DeviceList(devices = listOf(DeviceSession(id = "d1", name = "Pixel 8", `class` = DeviceClass.PHONE, current = true, lastSeenMs = 1_700_000_000_000))),
-                ),
+                DeviceList.newBuilder()
+                    .addDevices(
+                        DeviceSession.newBuilder()
+                            .setId("d1")
+                            .setName("Pixel 8")
+                            .setClass_(DeviceClass.DEVICE_CLASS_PHONE)
+                            .setCurrent(true)
+                            .setLastSeenMs(1_700_000_000_000),
+                    )
+                    .build().toByteArray(),
             ) { it == "/v1/devices" }
             shell.answerWhere(
                 200,
-                contractJson.encodeToString(
-                    Account.serializer(),
-                    Account(id = "u1", email = "viewer@streams.local", firstName = "Ibrahim", lastName = "Ali"),
-                ),
+                Account.newBuilder()
+                    .setId("u1")
+                    .setEmail("viewer@streams.local")
+                    .setFirstName("Ibrahim")
+                    .setLastName("Ali")
+                    .build().toByteArray(),
             ) { it == "/v1/account" }
         }
         compose.waitForIdle()
@@ -306,14 +329,14 @@ class MineAndTabletTest {
         saveScreenshot("phone-settings-411x914")
 
         compose.onNodeWithText(words.getValue("settings.autoplay_next")).performScrollTo().performClick()
-        assertTrue(shell.acted.contains(ActionCommand(CommandSetting(SettingKey.AUTOPLAY_NEXT, "false"))))
+        assertTrue(shell.acted.contains(ActionCommand(CommandSetting(SettingKey.SETTING_KEY_AUTOPLAY_NEXT, "false"))))
 
         compose.onNodeWithText(words.getValue("settings.subtitle_color")).performScrollTo().performClick()
         assertTrue(
             shell.acted.any {
-                it is ActionCommand && it.command is CommandSetting &&
-                    (it.command as CommandSetting).key == SettingKey.SUBTITLE_STYLE &&
-                    (it.command as CommandSetting).value.contains("#ffff00")
+                it.hasCommand() && it.command.command.hasSetting() &&
+                    it.command.command.setting.key == SettingKey.SETTING_KEY_SUBTITLE_STYLE &&
+                    it.command.command.setting.value.contains("#ffff00")
             },
         )
 
@@ -338,7 +361,7 @@ class MineAndTabletTest {
 
     @Test
     fun `help screen runs live network check and reads server help articles`() {
-        val seen = mineSeen().copy(route = RouteTarget(target = Target.SCREEN, screen = ScreenName.HELP))
+        val seen = mineSeen().copy(route = RouteTarget.newBuilder().setTarget(Target.TARGET_SCREEN).setScreen(ScreenName.SCREEN_NAME_HELP).build())
         val shell = Showing(seen)
         compose.setContent { Brand { HelpScreen(shell, seen) } }
         compose.waitForIdle()
@@ -346,26 +369,19 @@ class MineAndTabletTest {
         compose.runOnIdle {
             shell.answerWhere(
                 200,
-                contractJson.encodeToString(
-                    HelpHome.serializer(),
-                    HelpHome(
-                        popular = emptyList(),
-                        topics = listOf(
-                            HelpTopic(
-                                id = "t1",
-                                title = "Watching",
-                                groups = listOf(
-                                    HelpGroup(
-                                        id = "g1",
-                                        title = "Playback",
-                                        articles = listOf(HelpLink(slug = "offline", title = "Using Downloads")),
-                                    ),
-                                ),
+                HelpHome.newBuilder()
+                    .addTopics(
+                        HelpTopic.newBuilder()
+                            .setId("t1")
+                            .setTitle("Watching")
+                            .addGroups(
+                                HelpGroup.newBuilder()
+                                    .setId("g1")
+                                    .setTitle("Playback")
+                                    .addArticles(HelpLink.newBuilder().setSlug("offline").setTitle("Using Downloads")),
                             ),
-                        ),
-                        policies = emptyList(),
-                    ),
-                ),
+                    )
+                    .build().toByteArray(),
             ) { it.startsWith("/v1/help") && !it.contains("/articles/") }
         }
         compose.waitForIdle()
@@ -376,31 +392,26 @@ class MineAndTabletTest {
 
         compose.onNodeWithText(words.getValue("help.check")).performClick()
         compose.runOnIdle {
-            shell.answerWhere(200, """{"ok":true}""") { it == "/v1/ready" }
+            shell.answerWhere(200, ByteArray(0)) { it == "/v1/ready" }
         }
         compose.waitForIdle()
         compose.onNodeWithText("Using Downloads").performClick()
         compose.runOnIdle {
             shell.answerWhere(
                 200,
-                contractJson.encodeToString(
-                    HelpArticle.serializer(),
-                    HelpArticle(
-                        slug = "offline",
-                        title = "Using Downloads",
-                        sections = listOf(
-                            HelpSection(
-                                title = "Offline Library",
-                                blocks = listOf(
-                                    HelpBlock(
-                                        kind = HelpBlockKind.PARAGRAPH,
-                                        lines = listOf(HelpLine(runs = listOf(HelpRun(text = "Saved downloads play offline.")))),
-                                    ),
-                                ),
+                HelpArticle.newBuilder()
+                    .setSlug("offline")
+                    .setTitle("Using Downloads")
+                    .addSections(
+                        HelpSection.newBuilder()
+                            .setTitle("Offline Library")
+                            .addBlocks(
+                                HelpBlock.newBuilder()
+                                    .setKind(HelpBlockKind.HELP_BLOCK_KIND_PARAGRAPH)
+                                    .addLines(HelpLine.newBuilder().addRuns(HelpRun.newBuilder().setText("Saved downloads play offline."))),
                             ),
-                        ),
-                    ),
-                ),
+                    )
+                    .build().toByteArray(),
             ) { it.startsWith("/v1/help/articles/offline") }
         }
         compose.waitForIdle()
@@ -423,15 +434,15 @@ class MineAndTabletTest {
     @Test
     @Config(sdk = [34], qualifiers = "w1280dp-h800dp-xhdpi")
     fun `tablet expanded layout renders two-column settings screen`() {
-        val seen = mineSeen().copy(route = RouteTarget(target = Target.SCREEN, screen = ScreenName.SETTINGS))
+        val seen = mineSeen().copy(route = RouteTarget.newBuilder().setTarget(Target.TARGET_SCREEN).setScreen(ScreenName.SCREEN_NAME_SETTINGS).build())
         val shell = Showing(seen)
         compose.setContent { Brand { SettingsScreen(shell, seen) } }
         compose.waitForIdle()
         compose.runOnIdle {
-            shell.answerWhere(200, contractJson.encodeToString(LanguageList.serializer(), LanguageList(languages = listOf(Language(code = "en", name = "English"))))) { it == "/v1/languages" }
-            shell.answerWhere(200, contractJson.encodeToString(ProfileSettings.serializer(), ProfileSettings(autoplayNext = true, autoplayPreviews = true))) { it == "/v1/profiles/me/settings" }
-            shell.answerWhere(200, contractJson.encodeToString(DeviceList.serializer(), DeviceList(devices = emptyList()))) { it == "/v1/devices" }
-            shell.answerWhere(200, contractJson.encodeToString(Account.serializer(), Account(id = "u1", email = "viewer@streams.local", firstName = "Ibrahim", lastName = "Ali"))) { it == "/v1/account" }
+            shell.answerWhere(200, LanguageList.newBuilder().addLanguages(Language.newBuilder().setCode("en").setName("English")).build().toByteArray()) { it == "/v1/languages" }
+            shell.answerWhere(200, ProfileSettings.newBuilder().setAutoplayNext(true).setAutoplayPreviews(true).build().toByteArray()) { it == "/v1/profiles/me/settings" }
+            shell.answerWhere(200, DeviceList.getDefaultInstance().toByteArray()) { it == "/v1/devices" }
+            shell.answerWhere(200, Account.newBuilder().setId("u1").setEmail("viewer@streams.local").setFirstName("Ibrahim").setLastName("Ali").build().toByteArray()) { it == "/v1/account" }
         }
         compose.waitForIdle()
         compose.onNodeWithText("viewer@streams.local").assertIsDisplayed()
@@ -474,7 +485,7 @@ class MineAndTabletTest {
     @Config(sdk = [34], qualifiers = "w840dp-h1280dp-xhdpi")
     fun `tablet portrait search uses 6-column expanded grid cleanly`() {
         val seen = Seen(words = words, server = SERVER, brand = BRAND, nav = homeSeen().nav)
-        val state = SearchState().apply { offered = homeScreen.sections.flatMap { it.tiles.orEmpty() } }
+        val state = SearchState().apply { offered = homeScreen.sectionsList.flatMap { it.tilesList } }
         compose.setContent { Brand { SearchScreen(Showing(seen), seen, state) } }
         compose.waitForIdle()
         assertEquals(emptyList<String>(), silentControls(compose.onRoot().fetchSemanticsNode()))

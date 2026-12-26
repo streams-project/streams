@@ -27,11 +27,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import contract.Tile
-import contract.contractJson
-import kotlin.coroutines.resume
+import contract.v1.Tile
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.suspendCancellableCoroutine
 import streams.ports.Shell
 import streams.shared.ref
 import streams.shared.refType
@@ -50,16 +47,8 @@ private fun featureOf(shell: Shell, kept: HashMap<String, Tile>, id: String): St
             return@produceState
         }
         delay(SETTLE_MS)
-        val tile = suspendCancellableCoroutine { waiting ->
-            shell.ask("/v1/profiles/$id/feature") { status, text ->
-                val found = if (status in 200..299) {
-                    contractJson.decodeFromString(Tile.serializer(), text)
-                } else {
-                    null
-                }
-                if (waiting.isActive) waiting.resume(found)
-            }
-        }
+        val tile = shell.read("/v1/profiles/$id/feature", Tile::parseFrom)
+            ?.takeIf { it.hasTitle() && it.hasName() }
         tile?.let {
             kept[id] = it
             value = it
@@ -75,7 +64,7 @@ fun ProfileFeature(shell: Shell, id: String) {
         if (shown != null) {
             Box(Modifier.fillMaxSize()) {
                 Box(Modifier.offset(480.ref, 0.ref).size(1440.ref, 1080.ref)) {
-                    Art(wide(shown.images), Modifier.fillMaxSize())
+                    Art(wide(shown.imagesList), Modifier.fillMaxSize())
                     Box(Modifier.fillMaxSize().background(fromStart(*FromLeft)))
                     Box(Modifier.fillMaxSize().background(FromFoot))
                 }
@@ -93,7 +82,7 @@ fun ProfileFeature(shell: Shell, id: String) {
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        shown.tags.orEmpty().joinToString(" · "),
+                        shown.tagsList.joinToString(" · "),
                         Modifier.padding(top = 10.ref),
                         color = Color.White.copy(alpha = 0.85f),
                         fontSize = 26.refType,

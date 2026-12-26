@@ -18,6 +18,7 @@ pub use drm::{
 pub use finder::{
     Finder, FinderError, FinderJob, FinderReply, FinderStatus, HttpFinder, InvalidCandidate,
     InvalidationDecision, MemoryFinder, ValidatedInvalidator, canonical_url_key,
+    set_default_hedge_ms,
 };
 pub use finder_open_films::OpenFilms;
 pub use gate::{Play, PlayAsk, PlayError};

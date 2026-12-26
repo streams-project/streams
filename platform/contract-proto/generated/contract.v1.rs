@@ -1715,6 +1715,37 @@ impl FindOutcome {
         }
     }
 }
+/// Whether a resolved source link may be reused across viewers on the server.
+/// Absent defaults to PRIVATE (never shared across users). platform/contract/src/finder.rs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum CacheScope {
+    Unspecified = 0,
+    Private = 1,
+    Shared = 2,
+}
+impl CacheScope {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "CACHE_SCOPE_UNSPECIFIED",
+            Self::Private => "CACHE_SCOPE_PRIVATE",
+            Self::Shared => "CACHE_SCOPE_SHARED",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "CACHE_SCOPE_UNSPECIFIED" => Some(Self::Unspecified),
+            "CACHE_SCOPE_PRIVATE" => Some(Self::Private),
+            "CACHE_SCOPE_SHARED" => Some(Self::Shared),
+            _ => None,
+        }
+    }
+}
 /// What a block of an article is. platform/contract/src/help.rs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
@@ -3566,6 +3597,13 @@ pub struct FoundSource {
     /// Key system a protected source requires. Absent for clear sources.
     #[prost(enumeration = "KeySystem", optional, tag = "9")]
     pub key_system: ::core::option::Option<i32>,
+    /// How many seconds this source link remains valid (e.g. 86400 for 24h+ links).
+    /// Absent means do not cache past the play session.
+    #[prost(uint32, optional, tag = "10")]
+    pub ttl_s: ::core::option::Option<u32>,
+    /// Whether a cached source may be reused across users. Absent defaults to PRIVATE.
+    #[prost(enumeration = "CacheScope", optional, tag = "11")]
+    pub cache_scope: ::core::option::Option<i32>,
 }
 /// Answer, possibly partial when the budget ran out.
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -3660,6 +3698,11 @@ pub struct CoreConfig {
     /// What this device can do. The core sends its hash after sign in.
     #[prost(message, optional, tag = "9")]
     pub card: ::core::option::Option<CapabilityCard>,
+    /// Asks for the offline layer. Absent, the core runs alone. The core itself never
+    /// reads it; the bridge's machine does. In JSON it was always the `layer` key
+    /// beside these; since 2026-12-04 it is a declared field, so protobuf can carry it.
+    #[prost(message, optional, tag = "10")]
+    pub layer: ::core::option::Option<LayerConfig>,
 }
 /// Asks `core_open` for the offline layer.
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -3770,8 +3813,8 @@ pub mod action {
         pub method: ::core::option::Option<i32>,
         #[prost(string, optional, tag = "2")]
         pub path: ::core::option::Option<::prost::alloc::string::String>,
-        #[prost(string, optional, tag = "3")]
-        pub body: ::core::option::Option<::prost::alloc::string::String>,
+        #[prost(bytes = "vec", optional, tag = "3")]
+        pub body: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
     }
     #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Action {
@@ -3836,8 +3879,8 @@ pub mod event {
             ::prost::alloc::string::String,
         >,
         /// Absent when the body went to the screen.
-        #[prost(string, optional, tag = "3")]
-        pub body: ::core::option::Option<::prost::alloc::string::String>,
+        #[prost(bytes = "vec", optional, tag = "3")]
+        pub body: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
     }
     /// An http effect got no answer at all.
     #[derive(Clone, Copy, PartialEq, ::prost::Message)]
@@ -3847,15 +3890,15 @@ pub mod event {
     }
     #[derive(Clone, PartialEq, ::prost::Message)]
     pub struct StoreDone {
-        #[prost(string, optional, tag = "1")]
-        pub value: ::core::option::Option<::prost::alloc::string::String>,
+        #[prost(bytes = "vec", optional, tag = "1")]
+        pub value: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
         #[prost(string, repeated, tag = "2")]
         pub keys: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
     }
     #[derive(Clone, PartialEq, ::prost::Message)]
     pub struct SecretDone {
-        #[prost(string, optional, tag = "1")]
-        pub value: ::core::option::Option<::prost::alloc::string::String>,
+        #[prost(bytes = "vec", optional, tag = "1")]
+        pub value: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
     }
     #[derive(Clone, Copy, PartialEq, ::prost::Message)]
     pub struct TimerFired {}
@@ -3964,8 +4007,8 @@ pub struct ScreenBody {
     /// Id of the http effect this answers.
     #[prost(string, optional, tag = "1")]
     pub request: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(string, optional, tag = "2")]
-    pub body: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(bytes = "vec", optional, tag = "2")]
+    pub body: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
     /// True when this copy is past its ttl and was kept for when the network is gone.
     #[prost(bool, tag = "3")]
     pub stale: bool,
@@ -4013,8 +4056,8 @@ pub mod effect {
             ::prost::alloc::string::String,
             ::prost::alloc::string::String,
         >,
-        #[prost(string, optional, tag = "4")]
-        pub body: ::core::option::Option<::prost::alloc::string::String>,
+        #[prost(bytes = "vec", optional, tag = "4")]
+        pub body: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
         #[prost(uint32, optional, tag = "5")]
         pub deadline_ms: ::core::option::Option<u32>,
         #[prost(enumeration = "super::HttpClass", optional, tag = "6")]
@@ -4031,8 +4074,8 @@ pub mod effect {
         pub op: ::core::option::Option<i32>,
         #[prost(string, optional, tag = "2")]
         pub key: ::core::option::Option<::prost::alloc::string::String>,
-        #[prost(string, optional, tag = "3")]
-        pub value: ::core::option::Option<::prost::alloc::string::String>,
+        #[prost(bytes = "vec", optional, tag = "3")]
+        pub value: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
     }
     #[derive(Clone, PartialEq, ::prost::Message)]
     pub struct Secret {
@@ -4040,8 +4083,8 @@ pub mod effect {
         pub op: ::core::option::Option<i32>,
         #[prost(string, optional, tag = "2")]
         pub name: ::core::option::Option<::prost::alloc::string::String>,
-        #[prost(string, optional, tag = "3")]
-        pub value: ::core::option::Option<::prost::alloc::string::String>,
+        #[prost(bytes = "vec", optional, tag = "3")]
+        pub value: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
     }
     #[derive(Clone, Copy, PartialEq, ::prost::Message)]
     pub struct Timer {
@@ -4210,4 +4253,77 @@ pub struct HostedStep {
     pub config: ::core::option::Option<CoreConfig>,
     #[prost(message, optional, tag = "2")]
     pub input: ::core::option::Option<CoreIn>,
+}
+/// What survives a restart of a session. Only the refresh token: the access
+/// token is short lived.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct KeptSession {
+    #[prost(string, optional, tag = "1")]
+    pub refresh_token: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "2")]
+    pub user_id: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "3")]
+    pub email: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "4")]
+    pub profile: ::core::option::Option<::prost::alloc::string::String>,
+    /// True when the kept profile's home is the Kids home.
+    #[prost(bool, tag = "5")]
+    pub kids: bool,
+    /// Wall time of the last activity, so time away reaches across a restart.
+    #[prost(uint64, optional, tag = "6")]
+    pub seen_ms: ::core::option::Option<u64>,
+}
+/// One kept answer of the offline layer. Its body is in the store under
+/// `store_key`.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct KeptEntry {
+    #[prost(string, optional, tag = "1")]
+    pub store_key: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "2")]
+    pub scope: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(uint64, optional, tag = "3")]
+    pub ttl_ms: ::core::option::Option<u64>,
+    #[prost(uint64, optional, tag = "4")]
+    pub stored_mono: ::core::option::Option<u64>,
+    #[prost(string, optional, tag = "5")]
+    pub boot: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "6")]
+    pub etag: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(uint64, optional, tag = "7")]
+    pub bytes: ::core::option::Option<u64>,
+    #[prost(uint64, optional, tag = "8")]
+    pub seq: ::core::option::Option<u64>,
+    /// True after the server said this changed.
+    #[prost(bool, tag = "9")]
+    pub stale: bool,
+}
+/// The part of the offline layer's cache that survives a restart.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct KeptIndex {
+    #[prost(btree_map = "string, message", tag = "1")]
+    pub entries: ::prost::alloc::collections::BTreeMap<
+        ::prost::alloc::string::String,
+        KeptEntry,
+    >,
+    #[prost(btree_map = "string, string", tag = "2")]
+    pub cursors: ::prost::alloc::collections::BTreeMap<
+        ::prost::alloc::string::String,
+        ::prost::alloc::string::String,
+    >,
+    #[prost(uint64, tag = "3")]
+    pub next: u64,
+}
+/// One command the offline layer holds until the server acknowledges it.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct KeptCommand {
+    #[prost(uint64, optional, tag = "1")]
+    pub seq: ::core::option::Option<u64>,
+    #[prost(string, optional, tag = "2")]
+    pub scope: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(message, optional, tag = "3")]
+    pub op: ::core::option::Option<CommandOp>,
+    #[prost(uint64, optional, tag = "4")]
+    pub mono_ms: ::core::option::Option<u64>,
+    #[prost(string, optional, tag = "5")]
+    pub boot: ::core::option::Option<::prost::alloc::string::String>,
 }

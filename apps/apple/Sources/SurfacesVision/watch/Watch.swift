@@ -190,11 +190,11 @@ public struct Watch: SwiftUI.View {
 
             VStack {
                 Spacer(minLength: 0)
-                if let skip = activeSkipWindow, let toMs = skip.seekToMs {
+                if let skip = activeSkipWindow, skip.hasSeekToMs {
                     HStack {
                         Spacer()
                         Button {
-                            shell.act(.seek(ActionSeek(toMs: toMs)))
+                            shell.act(.seek(ActionSeek(toMs: Int(skip.seekToMs))))
                         } label: {
                             WordButton(word: words[skip.kind == .recap ? "player.skip_recap" : "player.skip_intro"] ?? "", icon: "icon_next", dark: true)
                         }
@@ -220,9 +220,9 @@ public struct Watch: SwiftUI.View {
     }
 
     private var activeSkipWindow: TimeWindow? {
-        let pos = Int(seen.positionMs)
-        return seen.play?.windows?.first { w in
-            (w.kind == .intro || w.kind == .recap) && w.seekToMs != nil && pos >= w.startMs && pos < w.endMs
+        let pos = UInt64(max(0, seen.positionMs))
+        return seen.play?.windows.first { w in
+            (w.kind == .intro || w.kind == .recap) && w.hasSeekToMs && pos >= w.startMs && pos < w.endMs
         }
     }
 
@@ -300,7 +300,7 @@ public struct Watch: SwiftUI.View {
                     Button {
                         shell.act(.selectAudio(ActionSelectAudio(track: track.id)))
                     } label: {
-                        WordButton(word: track.label ?? track.lang ?? track.id, icon: track.selected == true ? "icon_check" : "icon_speaker", dark: track.selected == true)
+                        WordButton(word: track.hasLabel ? track.label : (track.hasLang ? track.lang : track.id), icon: track.selected ? "icon_check" : "icon_speaker", dark: track.selected)
                     }
                     .buttonStyle(.plain)
                     .reachable(corner: Round.field)
@@ -321,7 +321,7 @@ public struct Watch: SwiftUI.View {
                     Button {
                         shell.act(.selectText(ActionSelectText(track: track.id)))
                     } label: {
-                        WordButton(word: track.label ?? track.lang ?? track.id, icon: track.selected == true ? "icon_check" : "icon_subtitles", dark: track.selected == true)
+                        WordButton(word: track.hasLabel ? track.label : (track.hasLang ? track.lang : track.id), icon: track.selected ? "icon_check" : "icon_subtitles", dark: track.selected)
                     }
                     .buttonStyle(.plain)
                     .reachable(corner: Round.field)

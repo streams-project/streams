@@ -56,13 +56,24 @@ part_guards() {
 part_rust() {
     run python3 platform/tools/check_layers.py
     run cargo fmt --all -- --check
+    # Single-package check avoids workspace feature unification so `uuid/v4` stays a compiler
+    # error in `server-domain`, not only a `check_layers.py` finding.
+    run cargo check --locked -p server-domain
     # --keep-going, so a crate that does not compile does not hide the others that do not either.
     run cargo clippy --workspace --all-targets --locked --keep-going -- -D warnings
-    # Prebuild the two binaries `tests/wired/tests/core_meets_server.rs` spawns once up front so the
-    # integration tests do not invoke nested `cargo build` or contend on the target lock.
+    # Build the two binaries `tests/wired/tests/core_meets_server.rs` spawns once up front so the
+    # tests do not invoke nested `cargo build` or contend on the target lock.
     run cargo build --locked -p server -p finder-open-films
-    # --no-fail-fast, so one failing test program does not hide the ones after it.
+    # --no-fail-fast, so one failing test program does not hide the ones after it. Plain `cargo test`, not
+    # nextest: measured warm on one tree on 2026-12-04 (x86_64 Mac, 12 threads), the same 1234
+    # tests took 187 s here and 460 s under nextest plus `--doc`. Nextest starts one process per
+    # test, and `tests/wired` then cannot share its one Postgres cluster.
     run env WIRED_BINARIES_READY=1 cargo test --workspace --locked --no-fail-fast
+    # Named, because nothing in the workspace turns these features on in the default graph:
+    # offline authenticated download tests (`chunk-integrity`), and the core/C-bridge protobuf paths.
+    run cargo test --locked -p offline --features chunk-integrity
+    run cargo test --locked -p core --test proto --test proto_fixtures
+    run cargo test --locked -p bridge-c
 }
 
 part_wasm() {
@@ -72,6 +83,7 @@ part_wasm() {
     # notices the day a std dependency arrives in it.
     run cargo build --locked -p core -p contract -p offline -p contract-proto --target wasm32v1-none
     run cargo build --locked -p offline --features chunk-integrity --target wasm32v1-none
+    run cargo build --locked -p contract-proto --features convert --target wasm32v1-none
     run cargo clippy --locked -p bridge-wasm --target wasm32v1-none -- -D warnings
     run cargo test --locked -p bridge-c --no-default-features
 }
@@ -104,11 +116,11 @@ part_contract() {
     run python3 -I tools/check_proto_tie.py --selftest
     # The contract against the schema's own numbers, and the schema's one consumer actually built.
     # On 2026-11-13 a contract change added two types, an enum word and three fields; the schema
-    # gained none of them and `core/src/proto.rs` stopped compiling. Nothing here built it, so the
+    # gained none of them and the core's proto path stopped compiling. Nothing here built it, so the
     # whole feature was broken for a day with every step green. The first line catches the drift,
     # the second catches the break.
     run cargo test --locked -p contract-gen --test proto_schema
-    run cargo build --locked -p core --features proto --target wasm32v1-none
+    run cargo build --locked -p core --target wasm32v1-none
     # The expression every generated client compiles into itself refuses exactly what the core
     # refuses: same text everywhere, same verdict on every fixture, same bound as the Rust constant.
     run python3 tools/check_patterns.py
@@ -137,6 +149,9 @@ part_tools() {
     run python3 tools/test_check_android.py
     run python3 tools/test_check_apple.py
     run python3 tools/test_check_roku.py
+    run python3 tools/test_roku_wire.py
+    run python3 tools/test_xbox_wire.py
+    run python3 tools/test_harmony_wire.py
     run python3 tools/test_check_bound_server.py
     run python3 tools/test_check_layers.py
     run python3 tools/test_check_parts.py
@@ -162,6 +177,19 @@ part_surfaces() {
     # machine this project has today. With node and tsc it is two tsc passes and a node run, and that
     # has never been measured anywhere, because nothing here has ever had a node to measure it with.
     run python3 platform/tools/check_roku.py
+    # Again with the protobuf runtime's `BigInt` switched off: a Roku may not have one, and then every
+    # 64-bit field arrives as a decimal string (`decode.ts` takes both). Only this run holds that path.
+    run env BUF_BIGINT_DISABLE=1 python3 platform/tools/check_roku.py
+
+    # The Roku client's protobuf code (decision 82, D5): regenerated from the schema into a temporary
+    # folder and compared with apps/roku/wire. Needs node, npm, protoc and the network; without them it
+    # says so and still scans the vendored runtime for the generators Hermes does not run.
+    run python3 -I platform/tools/roku_wire.py check
+
+    # The Xbox client's protobuf tables (decision 88, D6c): regenerated from the descriptor, rules.json
+    # and ContractWords.ts and compared with apps/xbox/wire/proto_tables.hpp. Needs nothing but python.
+    run python3 -I platform/tools/xbox_wire.py check
+    run python3 -I platform/tools/harmony_wire.py check
 
     # The HarmonyOS touch surface, read against what it was written from: every number against the
     # Android phone Kotlin that measured it, every colour and corner against brand.json, every word key

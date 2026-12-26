@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use regex::Regex;
-use sqlparser::ast::{CreateTable, Statement};
+use sqlparser::ast::{AlterTableOperation, CreateTable, Statement};
 use sqlparser::dialect::PostgreSqlDialect;
 use sqlparser::parser::Parser;
 
@@ -37,12 +37,27 @@ fn statements(sql: &str) -> Vec<Statement> {
 
 /// Columns by table, from the whole chain.
 fn tables() -> BTreeMap<String, BTreeSet<String>> {
-    let mut found = BTreeMap::new();
+    let mut found: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for (_, sql) in chain() {
         for statement in statements(&sql) {
-            if let Statement::CreateTable(CreateTable { name, columns, .. }) = statement {
-                let columns = columns.iter().map(|c| c.name.value.clone()).collect();
-                found.insert(name.to_string(), columns);
+            match statement {
+                Statement::CreateTable(CreateTable { name, columns, .. }) => {
+                    let entry = found.entry(name.to_string()).or_default();
+                    for column in columns {
+                        entry.insert(column.name.value);
+                    }
+                }
+                Statement::AlterTable {
+                    name, operations, ..
+                } => {
+                    let entry = found.entry(name.to_string()).or_default();
+                    for op in operations {
+                        if let AlterTableOperation::AddColumn { column_def, .. } = op {
+                            entry.insert(column_def.name.value);
+                        }
+                    }
+                }
+                _ => {}
             }
         }
     }

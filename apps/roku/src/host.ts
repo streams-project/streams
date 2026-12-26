@@ -22,29 +22,26 @@
 // Nothing here is a Roku API. Every outside thing is a port, and `src/adapters.ts` is where a
 // Roku is finally named.
 
-import { ROUTE } from "./api";
+import { CLIENT_HEADERS, ROUTE } from "./api";
 import type {
   Action,
   Command,
-  CommandAnswer,
-  CommandBatch,
   CommandOp,
   Features,
   Hello,
-  Nav,
   Profile,
   ProfileLimits,
-  Screen,
   ScreenName,
   Strings,
-  TitleDetail,
 } from "./contract";
 import { ADDRESS } from "./contract";
+import { decodeCommandAnswer, decodeHello, decodeLimits, decodeNav, decodeScreen, decodeStrings, decodeTitle } from "./decode";
+import { encodeOps } from "./encode";
 import { SERVER_KEY, accountsRequiredOf, encryptionOf, serverFrom, tidy, visitorLanding } from "./door";
 import { ASK_MS, LOST_MS } from "./numbers";
 import { WatchSession, toCommandOp } from "./playback";
 import type { Clock, Launch, Network, Player, Reply, Seen, Shell, Stop, Store } from "./ports";
-import { NOTHING_SEEN } from "./ports";
+import { NOTHING_SEEN, WIRE_TYPE } from "./ports";
 import { targetOf } from "./route";
 import { tierOfViewer, type Tier } from "./tier";
 
@@ -76,6 +73,9 @@ export interface Fittings {
  * class of problem `core/Host.kt` solves with a `HandlerThread` and makes this host simpler than
  * either of its twins rather than harder.
  */
+/** The body of a call that got no answer. */
+const NOTHING = new Uint8Array(0);
+
 export class Host implements Shell {
   private state: Seen = NOTHING_SEEN;
   private readonly watchers: ((seen: Seen) => void)[] = [];
@@ -215,11 +215,11 @@ export class Host implements Shell {
     });
     this.fittings.store.put(SERVER_KEY, address);
     this.speak(this.fittings.launch.parameters()[LANGUAGE_PARAMETER] ?? null);
-    this.ofServer(ROUTE.hello(), (text) => {
-      this.applyHello(JSON.parse(text) as Hello);
+    this.ofServer(ROUTE.hello(), (body) => {
+      this.applyHello(decodeHello(body));
     });
-    this.ofServer(ROUTE.nav(), (text) => {
-      this.change({ nav: (JSON.parse(text) as Nav).items });
+    this.ofServer(ROUTE.nav(), (body) => {
+      this.change({ nav: decodeNav(body).items });
     });
     // `arrive` and not `go`: opening a server is not a move the viewer made, and a trail entry
     // here would make Back walk out to the page it is already on.
@@ -263,13 +263,13 @@ export class Host implements Shell {
    * between pages and is dropped only when the server changes. A failure here does not say the
    * app is lost - a menu that did not arrive is a bar with no tabs, not a page with no content.
    */
-  private ofServer(path: string, took: (text: string) => void): void {
+  private ofServer(path: string, took: (body: Uint8Array) => void): void {
     const mine = this.connection;
-    this.ask(path, (status, text) => {
+    this.ask(path, (status, body) => {
       if (mine !== this.connection) return;
       if (status < 200 || status > 299) return;
       try {
-        took(text);
+        took(body);
       } catch {
         // Left alone: an answer this app cannot read is one it has not got.
       }
@@ -286,15 +286,15 @@ export class Host implements Shell {
     if (route.target === "title" && route.title !== undefined) {
       const [kind, id] = route.title.split(":");
       if (kind === undefined || id === undefined) return;
-      return this.fill(ROUTE.title(kind, id), (text) => {
-        this.change({ detail: JSON.parse(text) as TitleDetail });
+      return this.fill(ROUTE.title(kind, id), (body) => {
+        this.change({ detail: decodeTitle(body) });
       });
     }
   }
 
   private page(name: ScreenName): void {
-    this.fill(ROUTE.screen(name), (text) => {
-      this.change({ screen: JSON.parse(text) as Screen });
+    this.fill(ROUTE.screen(name), (body) => {
+      this.change({ screen: decodeScreen(body) });
     });
   }
 
@@ -304,12 +304,12 @@ export class Host implements Shell {
    * A read whose answer fills `Seen`, and which is dropped when it answers for a page the app has
    * already left. `took` is called only for an answer that is still this page's.
    */
-  private fill(path: string, took: (text: string) => void): void {
+  private fill(path: string, took: (body: Uint8Array) => void): void {
     const mine = this.generation;
     this.reading += 1;
     this.change({ reading: true });
     this.wait();
-    this.ask(path, (status, text) => {
+    this.ask(path, (status, body) => {
       if (mine !== this.generation) return;
       this.reading -= 1;
       if (status < 200 || status > 299) {
@@ -317,11 +317,12 @@ export class Host implements Shell {
         return;
       }
       try {
-        took(text);
+        took(body);
       } catch {
         // An answer this app cannot read is an answer it has not got. It is not drawn as half a
-        // page: `JSON.parse` throwing here means the server sent something no version of this
-        // contract describes, and the page stays empty rather than part filled.
+        // page: `decode` throwing here means the server sent something no version of this
+        // contract describes (a required field missing, a bound broken), and the page stays empty
+        // rather than part filled.
         this.change({ reading: this.reading > 0, lost: true });
         return;
       }
@@ -352,26 +353,29 @@ export class Host implements Shell {
     this.call("GET", path, null, reply);
   }
 
-  send(method: string, path: string, body: string, reply: Reply): void {
+  send(method: string, path: string, body: Uint8Array, reply: Reply): void {
     this.call(method, path, body, reply);
   }
 
-  private call(method: string, path: string, body: string | null, reply: Reply): void {
+  private call(method: string, path: string, body: Uint8Array | null, reply: Reply): void {
     if (this.state.server === "") {
-      reply(0, "");
+      reply(0, NOTHING);
       return;
     }
     this.fittings.network.send(
       {
         method,
         url: this.state.server + path,
-        headers: body === null ? {} : { "content-type": "application/json" },
+        headers:
+          body === null
+            ? { ...CLIENT_HEADERS, accept: WIRE_TYPE }
+            : { ...CLIENT_HEADERS, accept: WIRE_TYPE, "content-type": WIRE_TYPE },
         body,
         deadlineMs: ASK_MS,
       },
       (answer) => {
-        if (answer.kind === "none") reply(0, "");
-        else reply(answer.status, answer.text);
+        if (answer.kind === "none") reply(0, NOTHING);
+        else reply(answer.status, answer.body);
       },
     );
   }
@@ -389,7 +393,7 @@ export class Host implements Shell {
 
   private readWords(language: string): void {
     const mine = this.connection;
-    this.ask(ROUTE.strings(language), (status, text) => {
+    this.ask(ROUTE.strings(language), (status, body) => {
       if (mine !== this.connection) return;
       if ((status < 200 || status > 299) && language !== DEFAULT_LANGUAGE) {
         this.readWords(DEFAULT_LANGUAGE);
@@ -398,7 +402,7 @@ export class Host implements Shell {
       if (status < 200 || status > 299) return;
       let read: Strings;
       try {
-        read = JSON.parse(text) as Strings;
+        read = decodeStrings(body);
       } catch {
         return;
       }
@@ -486,9 +490,9 @@ export class Host implements Shell {
     this.change(patch);
     if (selected !== null && limits === null) {
       const mine = this.connection;
-      this.ofServer(ROUTE.profileLimits(selected.id), (text) => {
+      this.ofServer(ROUTE.profileLimits(selected.id), (body) => {
         if (mine !== this.connection || this.state.active !== selected.id) return;
-        const loaded = JSON.parse(text) as ProfileLimits;
+        const loaded = decodeLimits(body);
         this.change({
           limits: loaded,
           tier: tierOfViewer(selected, loaded, this.features),
@@ -570,20 +574,19 @@ export class Host implements Shell {
       ...entry.op,
       age_ms: entry.ageMs,
     }));
-    const payload: CommandBatch = { ops };
     const sentIds = new Set(ops.map((op) => op.op_id));
     const epoch = this.commandEpoch;
     const conn = this.connection;
     this.commandInFlight = true;
-    this.send("POST", ROUTE.commands(), JSON.stringify(payload), (status, text) => {
+    this.send("POST", ROUTE.commands(), encodeOps(ops as unknown as Record<string, unknown>[]), (status, body) => {
       if (epoch !== this.commandEpoch || conn !== this.connection) return;
       this.commandInFlight = false;
       if (status >= 200 && status <= 299) {
         this.lastCommandError = null;
         const settled = new Set<string>();
         try {
-          const parsed = JSON.parse(text) as Partial<CommandAnswer>;
-          if (Array.isArray(parsed.answers)) {
+          const parsed = body.length > 0 ? decodeCommandAnswer(body) : null;
+          if (parsed !== null && Array.isArray(parsed.answers)) {
             for (const answer of parsed.answers) {
               if (
                 answer.outcome === "applied" ||

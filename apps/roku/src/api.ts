@@ -17,7 +17,23 @@
 // The route paths have no generated source at all and are the one real transcription here. That
 // gap belongs to the emitter, not to this folder: see the report.
 
-import { ADDRESS, type ScreenName } from "./contract";
+import { ADDRESS, WIRE_VERSION, type ScreenName } from "./contract";
+
+/**
+ * The headers every request carries, the ones the core sends for every other client
+ * (`platform/core/src/net.rs`, `config.rs:170`). Without `api-version` the server answers every
+ * route but a few with 400 `error.api_version_required`; this host sent none until 2026-12-05, which
+ * a run against a real server showed and the suites could not, because their server was a fake.
+ * `client-class` is `tv`: a Roku is a television. The version is the app's own, `major.minor.build`
+ * of `roku-config.ts`.
+ */
+export const CLIENT_HEADERS: Record<string, string> = {
+  "api-version": WIRE_VERSION,
+  "client-app": "roku",
+  "client-version": "1.0.1",
+  "client-class": "tv",
+  "client-os": "roku",
+};
 
 /**
  * Where a tab or a screen lives, by the screen's word on the wire. The words are `ScreenName`

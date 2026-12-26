@@ -16,15 +16,15 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
-import contract.HelpBlock
-import contract.HelpBlockKind
-import contract.HelpLine
-import contract.HelpSection
+import contract.v1.HelpBlock
+import contract.v1.HelpBlockKind
+import contract.v1.HelpLine
+import contract.v1.HelpSection
 import streams.shared.ref
 import streams.shared.refType
 
 private fun marked(line: HelpLine): AnnotatedString = buildAnnotatedString {
-    line.runs.forEach { run ->
+    line.runsList.forEach { run ->
         if (run.bold == true) {
             withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(run.text) }
         } else {
@@ -52,21 +52,21 @@ private fun Marked(lines: List<HelpLine>, mark: (Int) -> String) {
 
 @Composable
 private fun Block(block: HelpBlock) {
-    val lines = block.lines.orEmpty()
+    val lines = block.linesList
     when (block.kind) {
-        HelpBlockKind.HEADING -> Text(
+        HelpBlockKind.HELP_BLOCK_KIND_HEADING -> Text(
             lines.firstOrNull()?.let(::marked) ?: AnnotatedString(""),
             fontSize = 36.refType,
             fontWeight = FontWeight.Bold,
         )
-        HelpBlockKind.STEPS -> Marked(lines) { "${it + 1}." }
-        HelpBlockKind.LIST -> Marked(lines) { "•" }
-        HelpBlockKind.NOTE -> Box(
+        HelpBlockKind.HELP_BLOCK_KIND_STEPS -> Marked(lines) { "${it + 1}." }
+        HelpBlockKind.HELP_BLOCK_KIND_LIST -> Marked(lines) { "•" }
+        HelpBlockKind.HELP_BLOCK_KIND_NOTE -> Box(
             Modifier
                 .background(Color.White.copy(alpha = 0.1f), shapeOf(Round.field))
                 .padding(24.ref),
         ) { lines.firstOrNull()?.let { Words(it) } }
-        HelpBlockKind.PARAGRAPH -> lines.firstOrNull()?.let { Words(it) }
+        HelpBlockKind.HELP_BLOCK_KIND_PARAGRAPH -> lines.firstOrNull()?.let { Words(it) }
         // The actions are for apps that have them, and folds stay open on a television.
         else -> Unit
     }
@@ -78,7 +78,7 @@ fun HelpBody(sections: List<HelpSection>, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(28.ref)) {
         sections.forEach { section ->
             section.title?.let { Text(it, fontSize = 36.refType, fontWeight = FontWeight.Bold) }
-            section.blocks.forEach { Block(it) }
+            section.blocksList.forEach { Block(it) }
         }
     }
 }

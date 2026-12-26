@@ -38,6 +38,7 @@ publish = false
 
 [workspace.dependencies]
 contract = { path = "platform/contract" }
+contract-proto = { path = "platform/contract-proto" }
 server-domain = { path = "server/crates/server-domain" }
 server-accounts = { path = "server/crates/server-accounts" }
 server-catalog = { path = "server/crates/server-catalog" }
@@ -90,7 +91,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 trybuild = "1"
 unicode-normalization = "0.1"
 usearch = "2.26"
-uuid = { version = "1", features = ["v4", "serde"] }
+uuid = { version = "1", features = ["serde"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -107,9 +108,11 @@ debug = "line-tables-only"
 debug = 0
 
 # The games' interpreter, built as release builds it, in debug and test builds too. Unoptimised,
-# wasmi made games/host/tests/host.rs the slowest test program in ./check (~38 s vs <1 s). Our own
-# code keeps opt-level 0 and its debug assertions; debug assertions and overflow checks on wasmi
-# stay off as in release to avoid stack overflow in tight wasm `br` loops (games/host/tests/loop.wat).
+# wasmi made games/host/tests/host.rs the slowest test program in ./check: 38.6 s, against 0.23 s
+# with these lines (2026-12-04, this Mac). Our own code keeps opt-level 0 and its debug assertions;
+# only stepping through wasmi in a debugger is lost. Debug assertions and overflow checks go too:
+# with them on at opt-level 3, `br` in a wasm loop grew the native stack until it overflowed
+# (games/host/tests/loop.wat, even with a 64 MB stack), while release and plain debug both pass.
 [profile.dev.package.wasmi]
 opt-level = 3
 debug-assertions = false

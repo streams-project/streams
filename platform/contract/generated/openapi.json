@@ -627,6 +627,21 @@
         ],
         "type": "object"
       },
+      "CacheScope": {
+        "description": "Whether a resolved source link may be reused across viewers on the server.\nAbsent defaults to `Private` (fail-closed: never shared across users).",
+        "oneOf": [
+          {
+            "const": "private",
+            "description": "Tied to one user or session; never shared across viewers.",
+            "type": "string"
+          },
+          {
+            "const": "shared",
+            "description": "Public / long-lived link safe to reuse across viewers until `ttl_s` expires.",
+            "type": "string"
+          }
+        ]
+      },
       "CalendarDay": {
         "description": "A day of the calendar, YYYY-MM-DD. The app writes it out in the viewer's own words.",
         "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$",
@@ -1492,6 +1507,10 @@
           },
           "form": {
             "$ref": "#/components/schemas/Form"
+          },
+          "layer": {
+            "$ref": "#/components/schemas/LayerConfig",
+            "description": "Asks for the offline layer. Absent, the core runs alone. The core itself never reads\nit; the bridge's machine does."
           },
           "mode": {
             "$ref": "#/components/schemas/CoreMode"
@@ -3034,6 +3053,10 @@
             },
             "type": "array"
           },
+          "cache_scope": {
+            "$ref": "#/components/schemas/CacheScope",
+            "description": "Whether a cached link may be reused across viewers. Absent defaults to `Private`."
+          },
           "container": {
             "type": "string"
           },
@@ -3057,6 +3080,12 @@
           },
           "kind": {
             "$ref": "#/components/schemas/AttemptKind"
+          },
+          "ttl_s": {
+            "description": "How many seconds this link remains valid (e.g. 86400 for 24h+ links).\nAbsent means do not cache past the play session.",
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer"
           },
           "url": {
             "type": "string"
@@ -3668,7 +3697,7 @@
         "type": "object"
       },
       "LayerConfig": {
-        "description": "Asks `core_open` for the offline layer. A host sets it as the `layer` key of the text it\ngives `core_open`, next to the `CoreConfig` keys. With no `layer` key the core runs alone,\nand the core itself never reads this key.",
+        "description": "Asks `core_open` for the offline layer, as `CoreConfig.layer`.",
         "properties": {
           "boot_id": {
             "description": "Names this boot. It changes when monotonic time restarts.",

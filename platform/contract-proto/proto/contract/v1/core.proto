@@ -14,6 +14,11 @@ syntax = "proto3";
 
 package contract.v1;
 
+// One class per message for the Java lite types the Android host reads (decision 82, D2).
+option java_multiple_files = true;
+// No prefix on the Swift types: the Apple family names them `Contract.Profile`, by module (D3).
+option swift_prefix = "";
+
 import "contract/constraints/v1/constraints.proto";
 import "contract/v1/account.proto";
 import "contract/v1/client.proto";
@@ -37,6 +42,10 @@ message CoreConfig {
   optional string seed = 8 [(contract.constraints.v1.field) = {required: true}];
   // What this device can do. The core sends its hash after sign in.
   optional CapabilityCard card = 9;
+  // Asks for the offline layer. Absent, the core runs alone. The core itself never
+  // reads it; the bridge's machine does. In JSON it was always the `layer` key
+  // beside these; since 2026-12-04 it is a declared field, so protobuf can carry it.
+  optional LayerConfig layer = 10;
 }
 
 // Asks `core_open` for the offline layer.
@@ -103,7 +112,7 @@ message Action {
   message Request {
     optional HttpMethod method = 1 [(contract.constraints.v1.field) = {required: true}];
     optional string path = 2 [(contract.constraints.v1.field) = {required: true}];
-    optional string body = 3;
+    optional bytes body = 3;
   }
 
   oneof action {
@@ -135,18 +144,18 @@ message Event {
     // Optional today, so a bare map rather than the wrapper.
     map<string, string> headers = 2;
     // Absent when the body went to the screen.
-    optional string body = 3;
+    optional bytes body = 3;
   }
   // An http effect got no answer at all.
   message HttpFailed {
     optional NoAnswerReason reason = 1 [(contract.constraints.v1.field) = {required: true}];
   }
   message StoreDone {
-    optional string value = 1;
+    optional bytes value = 1;
     repeated string keys = 2;
   }
   message SecretDone {
-    optional string value = 1;
+    optional bytes value = 1;
   }
   message TimerFired {}
   // The host cannot perform this effect.
@@ -217,7 +226,7 @@ message CoreIn {
 message ScreenBody {
   // Id of the http effect this answers.
   optional string request = 1 [(contract.constraints.v1.field) = {required: true}];
-  optional string body = 2 [(contract.constraints.v1.field) = {required: true}];
+  optional bytes body = 2 [(contract.constraints.v1.field) = {required: true}];
   // True when this copy is past its ttl and was kept for when the network is gone.
   bool stale = 3;
 }
@@ -243,7 +252,7 @@ message Effect {
     optional HttpMethod method = 1 [(contract.constraints.v1.field) = {required: true}];
     optional string path = 2 [(contract.constraints.v1.field) = {required: true}];
     map<string, string> headers = 3;
-    optional string body = 4;
+    optional bytes body = 4;
     optional uint32 deadline_ms = 5 [(contract.constraints.v1.field) = {required: true}];
     optional HttpClass class = 6 [(contract.constraints.v1.field) = {required: true}];
     optional BodyTarget to = 7 [(contract.constraints.v1.field) = {required: true}];
@@ -253,12 +262,12 @@ message Effect {
   message Store {
     optional StoreOp op = 1 [(contract.constraints.v1.field) = {required: true}];
     optional string key = 2;
-    optional string value = 3;
+    optional bytes value = 3;
   }
   message Secret {
     optional SecretOp op = 1 [(contract.constraints.v1.field) = {required: true}];
     optional string name = 2 [(contract.constraints.v1.field) = {required: true}];
-    optional string value = 3;
+    optional bytes value = 3;
   }
   message Timer {
     optional TimerOp op = 1 [(contract.constraints.v1.field) = {required: true}];

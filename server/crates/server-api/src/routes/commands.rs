@@ -10,11 +10,10 @@ use contract::command::CommandBatch;
 use serde::Deserialize;
 use server_catalog::{DataSet, item_key};
 use server_library::{Library, SettingsView, TitleFacts};
-use server_rules::Viewer;
 use server_rules::answer::SafeChanges;
 
 use crate::answer::{Body, Keep, send, send_cleared};
-use crate::caller::Watching;
+use crate::caller::{Watching, viewer_of};
 use crate::deadline;
 use crate::error::{ApiError, ApiResult};
 use crate::routes::titles::data;
@@ -79,7 +78,7 @@ pub async fn changes(
     let found =
         deadline::store(library(&state)?.changes(scope.profile(), query.cursor.as_deref())).await?;
     let set = data(&state)?;
-    let viewer = Viewer::of(scope)?;
+    let viewer = viewer_of(scope)?;
     let keep = |title: &TitleKey| viewer.see(set.as_ref(), packed(*title)).is_some();
     send_cleared(&headers, &SafeChanges::new(found, keep), Keep::Never)
 }

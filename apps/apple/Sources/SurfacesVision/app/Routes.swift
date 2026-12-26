@@ -109,7 +109,7 @@ struct ProfileGateView: SwiftUI.View {
                 LazyVGrid(columns: cols, spacing: 24) {
                     ForEach(seen.profiles, id: \.id) { profile in
                         Button {
-                            if profile.hasPin {
+                            if profile.hasPin_p {
                                 pinDigits = ""
                                 pinProfile = profile
                             } else {
@@ -125,13 +125,13 @@ struct ProfileGateView: SwiftUI.View {
                                         Text(String(profile.name.prefix(1)).uppercased())
                                             .brand(34, 800)
                                             .foregroundStyle(.white)
-                                        if let avatar = profile.avatar, !avatar.isEmpty {
-                                            Art(shell.pictures, avatar, box: CGSize(width: 96, height: 96))
+                                        if profile.hasAvatar, !profile.avatar.isEmpty {
+                                            Art(shell.pictures, profile.avatar, box: CGSize(width: 96, height: 96))
                                                 .frame(width: 96, height: 96)
                                                 .clipShape(RoundedRectangle(cornerRadius: Round.card))
                                         }
                                     }
-                                    if profile.hasPin {
+                                    if profile.hasPin_p {
                                         Icon("icon_locked", 16, tint: .white)
                                             .padding(6)
                                             .background(Color.black.opacity(0.65), in: Circle())
@@ -282,8 +282,8 @@ struct SearchView: SwiftUI.View {
         failed = false
         let encoded = trimmed.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? trimmed
         if let raw = await shell.read("/v1/search?q=\(encoded)"),
-           let page = try? JSONDecoder().decode(Screen.self, from: Data(raw.utf8)) {
-            results = page.sections.flatMap { $0.tiles ?? [] }
+           let page = try? Screen(serializedBytes: raw) {
+            results = page.sections.flatMap(\.tiles)
         } else {
             failed = true
         }
@@ -364,7 +364,8 @@ struct NotificationsView: SwiftUI.View {
     private func markRead(_ item: NoticeItem) {
         guard item.unread else { return }
         if let idx = items.firstIndex(where: { $0.id == item.id }) { items[idx].unread = false }
-        shell.send("POST", "/v1/notifications/read", "{\"up_to\":\"\(item.id)\"}") { _, _ in
+        let body = (try? NotificationRead.with { $0.upTo = item.id }.serializedData()) ?? Data()
+        shell.send("POST", "/v1/notifications/read", body) { _, _ in
             shell.refreshNotifications()
         }
     }
@@ -373,7 +374,7 @@ struct NotificationsView: SwiftUI.View {
         loading = true
         failed = false
         if let raw = await shell.read("/v1/notifications"),
-           let feed = try? JSONDecoder().decode(Notifications.self, from: Data(raw.utf8)) {
+           let feed = try? Notifications(serializedBytes: raw) {
             items = feed.items
         } else {
             failed = true
@@ -445,7 +446,7 @@ struct SettingsView: SwiftUI.View {
                                             let encoded = device.id.addingPercentEncoding(
                                                 withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-._~"))
                                             ) ?? device.id
-                                            _ = await shell.write("DELETE", "/v1/devices?id=\(encoded)", "")
+                                            _ = await shell.write("DELETE", "/v1/devices?id=\(encoded)")
                                             await loadDevices()
                                         }
                                     } label: {
@@ -480,7 +481,7 @@ struct SettingsView: SwiftUI.View {
         }
         .task {
             if let s = await shell.read("/v1/profiles/me/settings") {
-                settings = try? JSONDecoder().decode(ProfileSettings.self, from: Data(s.utf8))
+                settings = try? ProfileSettings(serializedBytes: s)
             }
             await loadDevices()
         }
@@ -488,18 +489,20 @@ struct SettingsView: SwiftUI.View {
 
     private func loadDevices() async {
         if let raw = await shell.read("/v1/devices"),
-           let list = try? JSONDecoder().decode(DeviceList.self, from: Data(raw.utf8)) {
+           let list = try? DeviceList(serializedBytes: raw) {
             devices = list.devices
         }
     }
 
     private func toggle(_ mutate: (inout ProfileSettings) -> Void) {
-        var next = settings ?? ProfileSettings(autoplayNext: true, autoplayPreviews: true)
+        var next = settings ?? ProfileSettings.with {
+            $0.autoplayNext = true
+            $0.autoplayPreviews = true
+        }
         mutate(&next)
         settings = next
         Task {
-            if let data = try? JSONEncoder().encode(next),
-               let body = String(data: data, encoding: .utf8) {
+            if let body = try? next.serializedData() {
                 _ = await shell.write("PATCH", "/v1/profiles/me/settings", body)
             }
         }

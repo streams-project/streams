@@ -736,14 +736,16 @@ mod tests {
         KeyRing::new("k1", [0x42; 32])
     }
 
+    use crate::token::{new_account_id, new_profile_id, new_session_id};
+
     #[test]
     fn sign_verify_and_key_rotation_work_and_tamper_fails() {
         let mut ring = test_ring();
         let now = 1_700_000_000_000_u64;
         let claims = HybridClaims::new(
-            SessionId::new(),
-            AccountId::new(),
-            Some(ProfileId::new()),
+            new_session_id(),
+            new_account_id(),
+            Some(new_profile_id()),
             3,
             now,
             "ignored",
@@ -790,8 +792,8 @@ mod tests {
     #[tokio::test]
     async fn revocation_cache_handles_cold_start_staleness_and_immediate_invalidation() {
         let ring = test_ring();
-        let sid = SessionId::new();
-        let aid = AccountId::new();
+        let sid = new_session_id();
+        let aid = new_account_id();
         let now = 1_700_000_000_000_u64;
         let claims = HybridClaims::new(sid, aid, None, 2, now, "k1");
         let token = ring.sign(&claims).unwrap();
@@ -804,7 +806,7 @@ mod tests {
         ));
 
         // A single notification cannot prime the entire snapshot.
-        cache.revoke_session(SessionId::new(), now + 100);
+        cache.revoke_session(new_session_id(), now + 100);
         cache.bump_global_epoch(1, now + 100);
         assert_eq!(cache.snapshot().refreshed_at_ms, 0);
 
@@ -862,7 +864,7 @@ mod tests {
     async fn microbenchmark_in_memory_vs_simulated_db_roundtrip() {
         let ring = test_ring();
         let now = 1_700_000_000_000_u64;
-        let claims = HybridClaims::new(SessionId::new(), AccountId::new(), None, 1, now, "k1");
+        let claims = HybridClaims::new(new_session_id(), new_account_id(), None, 1, now, "k1");
         let token = ring.sign(&claims).unwrap();
         let cache = RevocationCache::with_initial_state(
             RevocationState {
@@ -911,12 +913,12 @@ mod tests {
             DEFAULT_MAX_STALENESS_MS,
         );
 
-        let raw = HybridClaims::new(SessionId::new(), AccountId::new(), None, 1, now, "k1")
+        let raw = HybridClaims::new(new_session_id(), new_account_id(), None, 1, now, "k1")
             .with_subnet_prefix("198.51.100.12/24");
         assert_eq!(ring.sign(&raw), Err(HybridTokenError::Malformed));
 
         // IPv4 /24 binding
-        let v4_claims = HybridClaims::new(SessionId::new(), AccountId::new(), None, 1, now, "k1")
+        let v4_claims = HybridClaims::new(new_session_id(), new_account_id(), None, 1, now, "k1")
             .with_client_ip("198.51.100.12".parse().unwrap());
         assert_eq!(v4_claims.subnet_prefix.as_deref(), Some("198.51.100.0/24"));
         let v4_tok = ring.sign(&v4_claims).unwrap();
@@ -953,7 +955,7 @@ mod tests {
         );
 
         // IPv6 /48 binding
-        let v6_claims = HybridClaims::new(SessionId::new(), AccountId::new(), None, 1, now, "k1")
+        let v6_claims = HybridClaims::new(new_session_id(), new_account_id(), None, 1, now, "k1")
             .with_client_ip("2001:db8:42:1::10".parse().unwrap());
         assert_eq!(v6_claims.subnet_prefix.as_deref(), Some("2001:db8:42::/48"));
         let v6_tok = ring.sign(&v6_claims).unwrap();
@@ -982,8 +984,8 @@ mod tests {
     async fn memory_revocation_sync_source_tracks_epochs_and_sessions() {
         let src = MemoryRevocationSyncSource::new();
         let cache = RevocationCache::new_unprimed(DEFAULT_MAX_STALENESS_MS);
-        let account = AccountId::new();
-        let session = SessionId::new();
+        let account = new_account_id();
+        let session = new_session_id();
 
         assert_eq!(src.account_epoch(account).await.unwrap(), 0);
         let bumped = src.bump_account_epoch(account).await.unwrap();

@@ -17,9 +17,10 @@ path = "src/main.rs"
 
 [dependencies]
 contract.workspace = true
+# `proto`: this host speaks protobuf to its server through the core (decision 82, D4).
 core-rules = { path = "../../platform/core", package = "core" }
 game-host = { path = "../../platform/games/host" }
-offline = { path = "../../platform/offline" }
+offline = { path = "../../platform/offline", features = ["chunk-integrity"] }
 rand.workspace = true
 # The workspace client and the workspace runtime, as `launcher`, `finder/service`, `net-guard` and
 # `tests/wired` take them. Each carries more than this host uses - reqwest's `json`, tokio's
@@ -32,3 +33,6 @@ reqwest.workspace = true
 serde_json = { version = "1", features = ["std"] }
 sha2.workspace = true
 tokio.workspace = true
+
+[dev-dependencies]
+serde.workspace = true

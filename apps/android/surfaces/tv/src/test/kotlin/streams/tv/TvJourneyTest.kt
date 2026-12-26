@@ -10,33 +10,19 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
-import contract.ActionPause
-import contract.ActionSeek
-import contract.ActionSelectText
-import contract.ActionStop
 import contract.Address
-import contract.Episode
-import contract.NavItem
-import contract.PlayState
-import contract.PlayView
-import contract.Profile
-import contract.RouteTarget
-import contract.Screen
-import contract.ScreenName
-import contract.Season
-import contract.SeasonSummary
-import contract.Section
-import contract.SectionKind
-import contract.Target
-import contract.Tile
-import contract.TitleDetail
-import contract.TitleKey
-import contract.Track
-import contract.contractJson
+import contract.v1.Episode
+import contract.v1.PlayState
+import contract.v1.PlayView
+import contract.v1.Profile
+import contract.v1.RouteTarget
+import contract.v1.ScreenName
+import contract.v1.Season
+import contract.v1.SeasonSummary
+import contract.v1.Target
+import contract.v1.TitleDetail
+import contract.v1.Track
 import java.io.File
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -47,7 +33,10 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import streams.ports.ActionPause
+import streams.ports.ActionStop
 import streams.ports.Seen
+import streams.ports.titleKey
 import streams.shared.Speaking
 import streams.tv.views.RemoteHost
 
@@ -67,8 +56,7 @@ class TvJourneyTest {
     }
 
     private val book: Map<String, String> by lazy {
-        Json.parseToJsonElement(File(repoRoot(), "strings/en.json").readText()).jsonObject
-            .mapValues { (_, word) -> word.jsonPrimitive.content }
+        readWords(File(repoRoot(), "strings/en.json"))
     }
 
     private fun press(code: Int) {
@@ -99,13 +87,13 @@ class TvJourneyTest {
 
     @Test
     fun `profile menu reaches settings directly and announces focused item`() {
-        val adult = Profile(id = "p1", name = "Ibrahim", kids = false, hasPin = false, main = true)
+        val adult = Profile.newBuilder().setId("p1").setName("Ibrahim").setKids(false).setHasPin(false).setMain(true).build()
         val seen = Seen(
             words = book,
             server = "http://box",
             active = adult.id,
             profiles = listOf(adult),
-            route = RouteTarget(target = Target.HOME, screen = ScreenName.HOME),
+            route = RouteTarget.newBuilder().setTarget(Target.TARGET_HOME).setScreen(ScreenName.SCREEN_NAME_HOME).build(),
         )
         val shell = Watching(seen)
         var closed = false
@@ -131,7 +119,7 @@ class TvJourneyTest {
             language = "en",
             server = "http://box",
             active = "p1",
-            route = RouteTarget(target = Target.SCREEN, screen = ScreenName.SETTINGS),
+            route = RouteTarget.newBuilder().setTarget(Target.TARGET_SCREEN).setScreen(ScreenName.SCREEN_NAME_SETTINGS).build(),
         )
         val shell = Watching(seen)
         val mounted = mutableStateOf(true)
@@ -170,22 +158,20 @@ class TvJourneyTest {
 
     @Test
     fun `title episodes focus restores after watching and back returns to title menu`() {
-        val key = TitleKey("tv:9")
-        val detail = TitleDetail(
-            name = "Signal",
-            title = key,
-            seasons = listOf(
-                SeasonSummary(episodeCount = 4, number = 1),
-                SeasonSummary(episodeCount = 4, number = 2),
-            ),
-        )
+        val key = requireNotNull(titleKey("tv:9"))
+        val detail = TitleDetail.newBuilder()
+            .setName("Signal")
+            .setTitle(key)
+            .addSeasons(SeasonSummary.newBuilder().setEpisodeCount(4).setNumber(1))
+            .addSeasons(SeasonSummary.newBuilder().setEpisodeCount(4).setNumber(2))
+            .build()
         val pages = HashMap<String, Any>()
         val titleSeen = Seen(
             words = book,
             server = "http://box",
             active = "p1",
             detail = detail,
-            route = RouteTarget(target = Target.TITLE, title = key),
+            route = RouteTarget.newBuilder().setTarget(Target.TARGET_TITLE).setTitle(key).build(),
         )
         val shell = Watching(titleSeen)
         val onTitle = mutableStateOf(true)
@@ -199,10 +185,10 @@ class TvJourneyTest {
         // Open Episodes & More (second menu row under Play).
         down()
         ok()
-        val s1Body = contractJson.encodeToString(
-            Season.serializer(),
-            Season(number = 1, episodes = (1..4).map { Episode(name = "S1E$it", number = it.toLong()) }),
-        )
+        val s1Body = Season.newBuilder()
+            .setNumber(1)
+            .addAllEpisodes((1..4).map { Episode.newBuilder().setName("S1E$it").setNumber(it).build() })
+            .build().toByteArray()
         compose.runOnIdle { shell.answer(200, s1Body) }
         compose.waitForIdle()
 
@@ -210,10 +196,10 @@ class TvJourneyTest {
         left()
         down()
         ok()
-        val s2Body = contractJson.encodeToString(
-            Season.serializer(),
-            Season(number = 2, episodes = (1..4).map { Episode(name = "S2E$it", number = it.toLong()) }),
-        )
+        val s2Body = Season.newBuilder()
+            .setNumber(2)
+            .addAllEpisodes((1..4).map { Episode.newBuilder().setName("S2E$it").setNumber(it).build() })
+            .build().toByteArray()
         compose.runOnIdle { shell.answer(200, s2Body) }
         compose.waitForIdle()
 
@@ -247,7 +233,7 @@ class TvJourneyTest {
             words = book,
             language = "en",
             server = "http://box",
-            play = PlayView(state = PlayState.PLAYING, title = TitleKey("movie:12")),
+            play = PlayView.newBuilder().setState(PlayState.PLAY_STATE_PLAYING).setTitle(requireNotNull(titleKey("movie:12"))).build(),
             positionMs = 41_000,
             lengthMs = 634_000,
         )
@@ -273,7 +259,7 @@ class TvJourneyTest {
             words = book,
             language = "en",
             server = "http://box",
-            play = PlayView(state = PlayState.PLAYING, title = TitleKey("movie:12")),
+            play = PlayView.newBuilder().setState(PlayState.PLAY_STATE_PLAYING).setTitle(requireNotNull(titleKey("movie:12"))).build(),
             positionMs = 41_000,
             lengthMs = 634_000,
         )
@@ -294,13 +280,13 @@ class TvJourneyTest {
             words = book,
             language = "en",
             server = "http://box",
-            play = PlayView(state = PlayState.PLAYING, title = TitleKey("movie:12")),
+            play = PlayView.newBuilder().setState(PlayState.PLAY_STATE_PLAYING).setTitle(requireNotNull(titleKey("movie:12"))).build(),
             positionMs = 30_000,
             lengthMs = 600_000,
             audio = emptyList(),
             text = listOf(
-                Track(id = "t1", label = "English", lang = "en", selected = false),
-                Track(id = "t2", label = "French", lang = "fr", selected = false),
+                Track.newBuilder().setId("t1").setLabel("English").setLang("en").setSelected(false).build(),
+                Track.newBuilder().setId("t2").setLabel("French").setLang("fr").setSelected(false).build(),
             ),
         )
         val shell = Watching(seen)
@@ -317,7 +303,7 @@ class TvJourneyTest {
         compose.mainClock.advanceTimeBy(400)
         compose.waitForIdle()
         assertTrue("expected forward seek, got ${shell.acted}",
-            shell.acted.any { it is ActionSeek && it.toMs == 40_000L })
+            shell.acted.any { it.hasSeek() && it.seek.toMs == 40_000L })
 
         // TrackPanel with empty audio opens directly on subtitles and never traps on LEFT.
         val panel = TrackPanelState()
@@ -337,7 +323,7 @@ class TvJourneyTest {
             words = book,
             language = "en",
             server = "http://box",
-            play = PlayView(state = PlayState.FAILED, title = TitleKey("movie:12")),
+            play = PlayView.newBuilder().setState(PlayState.PLAY_STATE_FAILED).setTitle(requireNotNull(titleKey("movie:12"))).build(),
         )
         val failedShell = Watching(failedSeen)
         compose.setContent { Watch(failedShell, failedSeen) }
@@ -353,17 +339,18 @@ class TvJourneyTest {
     @Config(sdk = [34], qualifiers = "w960dp-h540dp-xhdpi")
     fun `tv 1080p watch controls and settings render cleanly for visual inspection`() {
         val dir = File(repoRoot(), ".notes/streams-client-readiness/screenshots").apply { mkdirs() }
+        val key = requireNotNull(titleKey("movie:12"))
         val seen = Seen(
             words = book,
             language = "en",
             server = "http://box",
             active = "p1",
-            play = PlayView(state = PlayState.PAUSED, title = TitleKey("movie:12")),
-            detail = TitleDetail(name = "Signal at Breakwater", title = TitleKey("movie:12")),
+            play = PlayView.newBuilder().setState(PlayState.PLAY_STATE_PAUSED).setTitle(key).build(),
+            detail = TitleDetail.newBuilder().setName("Signal at Breakwater").setTitle(key).build(),
             positionMs = 1_240_000,
             lengthMs = 5_400_000,
-            audio = listOf(Track(id = "a1", label = "English", lang = "en", selected = true)),
-            text = listOf(Track(id = "t1", label = "English", lang = "en", selected = true)),
+            audio = listOf(Track.newBuilder().setId("a1").setLabel("English").setLang("en").setSelected(true).build()),
+            text = listOf(Track.newBuilder().setId("t1").setLabel("English").setLang("en").setSelected(true).build()),
         )
         val showSettings = mutableStateOf(false)
         compose.setContent {

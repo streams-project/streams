@@ -18,10 +18,18 @@ publish.workspace = true
 [lib]
 path = "src/lib.rs"
 
+[features]
+default = []
+# Opt-in pure `no_std` bidirectional conversions between `contract` domain types and
+# `contract.v1` protobuf wire types. Off by default so the normal `contract-proto` build
+# keeps only `prost` (`tests/deps.rs`).
+convert = ["dep:contract"]
+
 [dependencies]
 # default-features = false keeps prost no_std. The core already has an allocator
 # (platform/bridges/wasm/src/heap.rs), so `alloc` costs nothing here.
 prost = { workspace = true }
+contract = { path = "../contract", optional = true }
 
 [dev-dependencies]
 # Text format for the fixture corpus, and reading the custom options back out of
@@ -29,6 +37,8 @@ prost = { workspace = true }
 # it, and platform/contract/tests/deps.rs reads `cargo tree --edges normal`, which
 # does not see a dev dependency.
 prost-reflect = { workspace = true, features = ["text-format"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
 
 [build-dependencies]
 prost-build.workspace = true

@@ -7,6 +7,7 @@ import java.lang.reflect.Proxy
 import java.security.GeneralSecurityException
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -82,15 +83,15 @@ class PersistenceScopingTest {
         val ctx = fakeContext(dir)
         val store1 = FileStore(ctx)
 
-        store1.put("acct:u1/prof:p1/screen:home", "{\"rows\":3}")
-        store1.put("acct:u1/prof:p1/screen:films", "{\"rows\":2}")
-        store1.put("acct:u1/prof:p2/screen:home", "{\"rows\":1}")
-        store1.put("acct:u2/prof:p1/screen:home", "{\"rows\":9}")
+        store1.put("acct:u1/prof:p1/screen:home", "{\"rows\":3}".toByteArray())
+        store1.put("acct:u1/prof:p1/screen:films", "{\"rows\":2}".toByteArray())
+        store1.put("acct:u1/prof:p2/screen:home", "{\"rows\":1}".toByteArray())
+        store1.put("acct:u2/prof:p1/screen:home", "{\"rows\":9}".toByteArray())
 
         // Re-open with a fresh FileStore instance against the same disk directory.
         val store2 = FileStore(ctx)
-        assertEquals("{\"rows\":3}", store2.get("acct:u1/prof:p1/screen:home"))
-        assertEquals("{\"rows\":1}", store2.get("acct:u1/prof:p2/screen:home"))
+        assertArrayEquals("{\"rows\":3}".toByteArray(), store2.get("acct:u1/prof:p1/screen:home"))
+        assertArrayEquals("{\"rows\":1}".toByteArray(), store2.get("acct:u1/prof:p2/screen:home"))
         assertEquals(
             setOf("acct:u1/prof:p1/screen:home", "acct:u1/prof:p1/screen:films"),
             store2.keys("acct:u1/prof:p1/").toSet(),
@@ -101,8 +102,8 @@ class PersistenceScopingTest {
         )
 
         // Overwrite atomically and delete.
-        store2.put("acct:u1/prof:p1/screen:home", "{\"rows\":5}")
-        assertEquals("{\"rows\":5}", store2.get("acct:u1/prof:p1/screen:home"))
+        store2.put("acct:u1/prof:p1/screen:home", "{\"rows\":5}".toByteArray())
+        assertArrayEquals("{\"rows\":5}".toByteArray(), store2.get("acct:u1/prof:p1/screen:home"))
         store2.delete("acct:u1/prof:p1/screen:home")
         assertNull(store2.get("acct:u1/prof:p1/screen:home"))
         assertEquals(listOf("acct:u1/prof:p1/screen:films"), store2.keys("acct:u1/prof:p1/"))
@@ -121,29 +122,29 @@ class PersistenceScopingTest {
         val ctx = fakeContext(dir, inMemoryPrefs(backing) { allowWrite })
         val secrets = PrefsSecrets(ctx) { key }
 
-        val token = "{\"user_id\":\"u1\",\"refresh\":\"tok-secret-value\"}"
+        val token = "{\"user_id\":\"u1\",\"refresh\":\"tok-secret-value\"}".toByteArray()
         assertTrue(secrets.put("core:session", token))
         val rawFirst = backing["core:session"]
         assertNotNull(rawFirst)
         assertTrue("stored secret must carry ciphertext version prefix", rawFirst!!.startsWith("v1:"))
         assertFalse("plaintext must not appear on disk", rawFirst.contains("tok-secret-value"))
-        assertEquals(token, secrets.get("core:session"))
+        assertArrayEquals(token, secrets.get("core:session"))
 
         // Fresh IV on every write of identical plaintext.
         assertTrue(secrets.put("core:session", token))
         val rawSecond = backing["core:session"]
         assertNotEquals("fresh IV must produce distinct ciphertext", rawFirst, rawSecond)
-        assertEquals(token, PrefsSecrets(ctx) { key }.get("core:session"))
+        assertArrayEquals(token, PrefsSecrets(ctx) { key }.get("core:session"))
 
         // Disk commit refusal returns false without clobbering existing ciphertext.
         allowWrite = false
-        assertFalse("refused commit must return false honestly", secrets.put("core:session", "{\"user_id\":\"u2\"}"))
-        assertEquals(token, secrets.get("core:session"))
+        assertFalse("refused commit must return false honestly", secrets.put("core:session", "{\"user_id\":\"u2\"}".toByteArray()))
+        assertArrayEquals(token, secrets.get("core:session"))
 
         // Keystore failure returns false and never falls back to plaintext.
         allowWrite = true
         val broken = PrefsSecrets(ctx) { throw GeneralSecurityException("keystore locked") }
-        assertFalse("keystore error must return false honestly", broken.put("core:new", "never-plaintext"))
+        assertFalse("keystore error must return false honestly", broken.put("core:new", "never-plaintext".toByteArray()))
         assertNull("keystore error must not write plaintext", backing["core:new"])
 
         secrets.drop("core:session")
@@ -160,12 +161,12 @@ class PersistenceScopingTest {
         val secrets = PrefsSecrets(ctx) { key }
 
         // First read returns legacy plaintext and re-encrypts it in place.
-        assertEquals("{\"legacy\":\"plaintext-token\"}", secrets.get("core:session"))
+        assertArrayEquals("{\"legacy\":\"plaintext-token\"}".toByteArray(), secrets.get("core:session"))
         val migrated = backing["core:session"]
         assertNotNull(migrated)
         assertTrue("legacy entry must be migrated to ciphertext", migrated!!.startsWith("v1:"))
         assertFalse(migrated.contains("plaintext-token"))
-        assertEquals("{\"legacy\":\"plaintext-token\"}", secrets.get("core:session"))
+        assertArrayEquals("{\"legacy\":\"plaintext-token\"}".toByteArray(), secrets.get("core:session"))
 
         // AAD binds ciphertext to its key name: copying to another key fails closed.
         backing["core:other"] = migrated

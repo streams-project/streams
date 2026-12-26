@@ -19,6 +19,7 @@
 // in this folder moves.
 
 import type { DriverCommand } from "./contract";
+import { WIRE_TYPE } from "./ports";
 import type { Answer, Call, Clock, Launch, Network, Pictures, Player, Stop, Store } from "./ports";
 
 /**
@@ -61,15 +62,22 @@ export class FetchNetwork implements Network {
     const timer = this.clock.after(call.deadlineMs, () => {
       once({ kind: "none", reason: "the server did not answer in time" });
     });
-    const asked: { method: string; headers: Record<string, string>; body?: string } = {
+    const asked: { method: string; headers: Record<string, string>; body?: Uint8Array } = {
       method: call.method,
       headers: call.headers,
     };
     if (call.body !== null) asked.body = call.body;
     this.ask(call.url, asked).then(
       (answer) => {
-        answer.text().then(
-          (text) => once({ kind: "reply", status: answer.status, text }),
+        // A success that is not protobuf is a server that ignored `accept`, or something else
+        // answering at that address. Said as no answer: decoding it would read it as corrupt data.
+        const said = answer.headers?.get("content-type") ?? null;
+        if (answer.status >= 200 && answer.status <= 299 && said !== null && said.indexOf(WIRE_TYPE) !== 0) {
+          once({ kind: "none", reason: `the server answered ${said}, not ${WIRE_TYPE}` });
+          return;
+        }
+        answer.arrayBuffer().then(
+          (buffer) => once({ kind: "reply", status: answer.status, body: new Uint8Array(buffer) }),
           () => once({ kind: "none", reason: "the answer could not be read" }),
         );
       },

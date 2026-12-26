@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.media.AudioManager
 import android.provider.Settings
+import streams.ports.text
 import android.view.View
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
@@ -76,19 +77,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import contract.ActionPause
-import contract.ActionSeek
-import contract.ActionSelectAudio
-import contract.ActionSelectText
-import contract.ActionStop
-import contract.ActionUnpause
-import contract.DownloadGrant
-import contract.DownloadGrantRequest
 import contract.Address
-import contract.PlayState
-import contract.TimeWindow
-import contract.Track
-import contract.WindowKind
+import contract.v1.DownloadGrant
+import contract.v1.DownloadGrantRequest
+import contract.v1.PlayState
+import contract.v1.TimeWindow
+import contract.v1.Track
+import contract.v1.WindowKind
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -97,9 +92,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import contract.contractJson
+import streams.ports.ActionPause
+import streams.ports.ActionSeek
+import streams.ports.ActionSelectAudio
+import streams.ports.ActionSelectText
+import streams.ports.ActionStop
+import streams.ports.ActionUnpause
 import streams.ports.Seen
 import streams.ports.Shell
+import streams.ports.readOrNull
 import streams.shared.Accent
 import streams.shared.Corner
 import streams.shared.Muted
@@ -164,9 +165,9 @@ private fun clock(ms: Long): String {
 }
 
 internal fun windowNow(seen: Seen, kinds: Set<WindowKind>): TimeWindow? =
-    seen.play?.windows?.firstOrNull { it.kind in kinds && seen.positionMs in it.startMs until it.endMs }
+    seen.play?.windowsList?.firstOrNull { it.kind in kinds && seen.positionMs in it.startMs until it.endMs }
 
-internal fun skipTargetMs(window: TimeWindow): Long = window.seekToMs ?: window.endMs
+internal fun skipTargetMs(window: TimeWindow): Long = if (window.hasSeekToMs()) window.seekToMs else window.endMs
 
 internal fun seekTargetMs(positionMs: Long, lengthMs: Long, deltaMs: Long): Long {
     val next = positionMs + deltaMs
@@ -174,11 +175,11 @@ internal fun seekTargetMs(positionMs: Long, lengthMs: Long, deltaMs: Long): Long
 }
 
 internal fun distinctTracks(tracks: List<Track>): List<Track> =
-    tracks.groupBy { it.lang ?: it.id }.values.map { same -> same.firstOrNull { it.selected == true } ?: same.first() }
+    tracks.groupBy { if (it.hasLang()) it.lang else it.id }.values.map { same -> same.firstOrNull { it.selected == true } ?: same.first() }
 
 internal fun trackName(track: Track, language: String): String {
     val locale = Locale.forLanguageTag(language.ifEmpty { "en" })
-    val word = track.lang?.let { Locale.forLanguageTag(it).getDisplayLanguage(locale) }
+    val word = track.takeIf { it.hasLang() }?.lang?.let { Locale.forLanguageTag(it).getDisplayLanguage(locale) }
     return word?.takeIf { it.isNotBlank() } ?: track.label?.takeIf { it.isNotBlank() } ?: track.id
 }
 
@@ -222,14 +223,14 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
         }
     }
 
-    val playing = play?.state == PlayState.PLAYING
-    val failed = play?.state == PlayState.FAILED
+    val playing = play?.state == PlayState.PLAY_STATE_PLAYING
+    val failed = play?.state == PlayState.PLAY_STATE_FAILED
     val stillAsking = play?.stillAsking == true && !failed
     val buffering = play?.state in setOf(
-        PlayState.RESOLVING,
-        PlayState.STARTING,
-        PlayState.STALLED,
-        PlayState.SWITCHING,
+        PlayState.PLAY_STATE_RESOLVING,
+        PlayState.PLAY_STATE_STARTING,
+        PlayState.PLAY_STATE_STALLED,
+        PlayState.PLAY_STATE_SWITCHING,
     )
 
     val activeMs = when {
@@ -260,24 +261,24 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
     }
 
     fun goNext() {
-        val episode = play?.nextEpisode ?: return
-        val path = play.title.value.replace(':', '/')
+        val episode = play?.takeIf { it.hasNextEpisode() }?.nextEpisode ?: return
+        val path = play.title.text.replace(':', '/')
         shell.swap("${Address.WATCH}$path/${episode.season}/${episode.episode}")
     }
 
     fun retryCurrent() {
         val current = play ?: return
-        val path = current.title.value.replace(':', '/')
-        val ep = current.episode
+        val path = current.title.text.replace(':', '/')
+        val ep = current.takeIf { it.hasEpisode() }?.episode
         val address = if (ep != null) "${Address.WATCH}$path/${ep.season}/${ep.episode}" else "${Address.WATCH}$path"
         shell.swap(address)
     }
 
     val downloadScope = seen.server.trimEnd('/') + "/" + seen.sessionScope.orEmpty()
     val download = shell.downloads
-    LaunchedEffect(download, downloadScope, seen.active, play?.title, play?.episode, downloadsChanged, tv) {
+    LaunchedEffect(download, downloadScope, seen.active, play?.title, play?.takeIf { it.hasEpisode() }?.episode, downloadsChanged, tv) {
         val title = play?.title
-        val episode = play?.episode
+        val episode = play?.takeIf { it.hasEpisode() }?.episode
         savedPath = null
         val before = shell.seen.value
         if (!tv && download != null && seen.active != null && !seen.sessionScope.isNullOrBlank() && title != null &&
@@ -290,30 +291,32 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
     }
     fun saveCurrent() {
         val current = play ?: return
-        val playId = current.downloadPlayId ?: return
+        val playId = current.takeIf { it.hasDownloadPlayId() }?.downloadPlayId ?: return
         val profile = seen.active ?: return
         val sessionScope = seen.sessionScope ?: return
         val server = seen.server.trimEnd('/')
         val adapter = download ?: return
-        val attemptId = current.attempt ?: return
+        val attemptId = current.takeIf { it.hasAttempt() }?.attempt ?: return
         if (!playId.matches(Regex("[A-Za-z0-9_-]{1,128}"))) return
         downloadBusy = true
         downloadMessage = null
         val expectedTitle = current.title
-        val expectedEpisode = current.episode
-        val expectedAttemptId = current.attempt
-        shell.send(
-            "POST", "/v1/play/$playId/download",
-            contractJson.encodeToString(DownloadGrantRequest.serializer(), DownloadGrantRequest(attemptId)),
-        ) { status, body ->
+        val expectedEpisode = current.takeIf { it.hasEpisode() }?.episode
+        val expectedAttemptId = attemptId
+        val reqBytes = DownloadGrantRequest.newBuilder().setAttemptId(attemptId).build().toByteArray()
+        shell.send("POST", "/v1/play/$playId/download", reqBytes) { status, body ->
             val latest = shell.seen.value
             val latestPlay = latest.play
-            if (status !in 200..299 || latest.server.trimEnd('/') != server || latest.active != profile || latest.sessionScope != sessionScope || latestPlay?.downloadPlayId != playId || latestPlay.attempt != expectedAttemptId || latestPlay.title != expectedTitle || latestPlay.episode != expectedEpisode) {
+            val latestPlayId = latestPlay?.takeIf { it.hasDownloadPlayId() }?.downloadPlayId
+            val latestAttempt = latestPlay?.takeIf { it.hasAttempt() }?.attempt
+            val latestEpisode = latestPlay?.takeIf { it.hasEpisode() }?.episode
+            if (status !in 200..299 || latest.server.trimEnd('/') != server || latest.active != profile || latest.sessionScope != sessionScope || latestPlayId != playId || latestAttempt != expectedAttemptId || latestPlay.title != expectedTitle || latestEpisode != expectedEpisode) {
                 work.launch { downloadBusy = false; downloadMessage = words["player.download_failed"].orEmpty() }
                 return@send
             }
-            val grant = runCatching { contractJson.decodeFromString(DownloadGrant.serializer(), body) }.getOrNull()
-            if (grant == null || grant.profileId != profile || grant.title != expectedTitle || grant.episode != expectedEpisode) {
+            val grant = readOrNull { DownloadGrant.parseFrom(body) }
+            val grantEpisode = grant?.takeIf { it.hasEpisode() }?.episode
+            if (grant == null || grant.profileId != profile || grant.title != expectedTitle || grantEpisode != expectedEpisode) {
                 work.launch { downloadBusy = false; downloadMessage = words["player.download_failed"].orEmpty() }
                 return@send
             }
@@ -321,11 +324,16 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                 val transferred = withContext(Dispatchers.IO) {
                     val before = shell.seen.value
                     val beforePlay = before.play
-                    before.server.trimEnd('/') == server && before.active == profile && before.sessionScope == sessionScope && beforePlay?.downloadPlayId == playId && beforePlay.attempt == expectedAttemptId && beforePlay.title == expectedTitle && beforePlay.episode == expectedEpisode && adapter.download(downloadScope, grant, before.detail?.takeIf { it.title == expectedTitle }?.name)
+                    val beforePlayId = beforePlay?.takeIf { it.hasDownloadPlayId() }?.downloadPlayId
+                    val beforeAttempt = beforePlay?.takeIf { it.hasAttempt() }?.attempt
+                    val beforeEpisode = beforePlay?.takeIf { it.hasEpisode() }?.episode
+                    before.server.trimEnd('/') == server && before.active == profile && before.sessionScope == sessionScope && beforePlayId == playId && beforeAttempt == expectedAttemptId && beforePlay.title == expectedTitle && beforeEpisode == expectedEpisode && adapter.download(downloadScope, grant, before.detail?.takeIf { it.title == expectedTitle }?.name)
                 }
                 val after = shell.seen.value
                 val afterPlay = after.play
-                val stillCurrent = after.server.trimEnd('/') == server && after.active == profile && after.sessionScope == sessionScope && afterPlay?.downloadPlayId == playId && afterPlay.attempt == expectedAttemptId
+                val afterPlayId = afterPlay?.takeIf { it.hasDownloadPlayId() }?.downloadPlayId
+                val afterAttempt = afterPlay?.takeIf { it.hasAttempt() }?.attempt
+                val stillCurrent = after.server.trimEnd('/') == server && after.active == profile && after.sessionScope == sessionScope && afterPlayId == playId && afterAttempt == expectedAttemptId
                 val ok = transferred && stillCurrent
                 downloadBusy = false
                 downloadsChanged += 1
@@ -382,10 +390,10 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
         }
     }
 
-    val part = if (!failed) windowNow(seen, setOf(WindowKind.INTRO, WindowKind.RECAP)) else null
-    val closing = if (!failed && play?.nextEpisode != null) windowNow(seen, setOf(WindowKind.CREDITS)) else null
+    val part = if (!failed) windowNow(seen, setOf(WindowKind.WINDOW_KIND_INTRO, WindowKind.WINDOW_KIND_RECAP)) else null
+    val closing = if (!failed && play?.hasNextEpisode() == true) windowNow(seen, setOf(WindowKind.WINDOW_KIND_CREDITS)) else null
     val skipWord = when {
-        part?.kind == WindowKind.INTRO -> words["player.skip_intro"]
+        part?.kind == WindowKind.WINDOW_KIND_INTRO -> words["player.skip_intro"]
         part != null -> words["player.skip_recap"]
         closing != null -> words["player.next"]
         else -> null
@@ -705,7 +713,7 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    play?.episode?.let { ep ->
+                    play?.takeIf { it.hasEpisode() }?.episode?.let { ep ->
                         Text(
                             "S${ep.season}: E${ep.episode}",
                             color = Color.White.copy(alpha = 0.75f),
@@ -872,7 +880,7 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                             fontWeight = FontWeight.Medium,
                         )
                     }
-                    if (play?.nextEpisode != null) {
+                    if (play?.hasNextEpisode() == true) {
                         Row(
                             Modifier
                                 .clip(RoundedCornerShape(Corner.BUTTON.dp))
@@ -950,7 +958,7 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                             fontWeight = FontWeight.Medium,
                         )
                     }
-                    if (!tv && download != null && play != null && seen.active != null && !seen.sessionScope.isNullOrBlank() && (play.downloadPlayId != null || savedPath != null)) {
+                    if (!tv && download != null && play != null && seen.active != null && !seen.sessionScope.isNullOrBlank() && (play.hasDownloadPlayId() || savedPath != null)) {
                         val word = when {
                             downloadBusy -> words["player.downloading"].orEmpty()
                             savedPath != null -> words["player.open_download"].orEmpty()
@@ -979,7 +987,7 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                                 Modifier.clip(RoundedCornerShape(Corner.BUTTON.dp)).saysItsWords().clickable {
                                     val shown = shell.seen.value
                                     if (shown.server.trimEnd('/') == seen.server.trimEnd('/') && shown.active == seen.active && shown.sessionScope == seen.sessionScope)
-                                        work.launch(Dispatchers.IO) { download.remove(downloadScope, play.title, play.episode); downloadsChanged += 1 }
+                                        work.launch(Dispatchers.IO) { download.remove(downloadScope, play.title, play.takeIf { it.hasEpisode() }?.episode); downloadsChanged += 1 }
                                     woke += 1
                                 }.padding(horizontal = 12.dp, vertical = 8.dp),
                                 color = Color.White,

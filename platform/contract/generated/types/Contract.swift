@@ -3,7 +3,7 @@
 import Foundation
 
 public let wireVersion = "2026-11-05"
-public let abiVersion = 1
+public let abiVersion = 2
 
 /// Every address the apps open.
 public enum Address {
@@ -622,6 +622,14 @@ public struct BrandValues: Codable, Equatable, Sendable {
         self.name = name
         self.supportEmail = supportEmail
     }
+}
+
+/// Whether a resolved source link may be reused across viewers on the server. Absent defaults to `Private` (fail-closed: never shared across users).
+public struct CacheScope: RawRepresentable, Codable, Hashable, Sendable {
+    public var rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public static let `private` = CacheScope(rawValue: "private")
+    public static let shared = CacheScope(rawValue: "shared")
 }
 
 /// A day of the calendar, YYYY-MM-DD. The app writes it out in the viewer's own words.
@@ -1500,6 +1508,8 @@ public struct CoreConfig: Codable, Equatable, Sendable {
     public var `class`: DeviceClass
     public var contract: WireDate
     public var form: Form
+    /// Asks for the offline layer. Absent, the core runs alone. The core itself never reads it; the bridge's machine does.
+    public var layer: LayerConfig?
     public var mode: CoreMode
     public var os: String
     /// Hex digits, at least 32.
@@ -1513,6 +1523,7 @@ public struct CoreConfig: Codable, Equatable, Sendable {
         case `class` = "class"
         case contract = "contract"
         case form = "form"
+        case layer = "layer"
         case mode = "mode"
         case os = "os"
         case seed = "seed"
@@ -1520,12 +1531,13 @@ public struct CoreConfig: Codable, Equatable, Sendable {
         case version = "version"
     }
 
-    public init(app: String, card: CapabilityCard? = nil, `class`: DeviceClass, contract: WireDate, form: Form, mode: CoreMode, os: String, seed: String, type: CoreConfigTag, version: String) {
+    public init(app: String, card: CapabilityCard? = nil, `class`: DeviceClass, contract: WireDate, form: Form, layer: LayerConfig? = nil, mode: CoreMode, os: String, seed: String, type: CoreConfigTag, version: String) {
         self.app = app
         self.card = card
         self.`class` = `class`
         self.contract = contract
         self.form = form
+        self.layer = layer
         self.mode = mode
         self.os = os
         self.seed = seed
@@ -3011,6 +3023,8 @@ public struct Form: RawRepresentable, Codable, Hashable, Sendable {
 /// One source as facts. The server turns these into ranked attempts.
 public struct FoundSource: Codable, Equatable, Sendable {
     public var audio: [String]?
+    /// Whether a cached link may be reused across viewers. Absent defaults to `Private`.
+    public var cacheScope: CacheScope?
     public var container: String?
     public var group: String
     public var headers: [String: String]
@@ -3018,29 +3032,35 @@ public struct FoundSource: Codable, Equatable, Sendable {
     /// Key system a protected source requires. The server holds every licence address.
     public var keySystem: KeySystem?
     public var kind: AttemptKind
+    /// How many seconds this link remains valid (e.g. 86400 for 24h+ links). Absent means do not cache past the play session.
+    public var ttlS: Int?
     public var url: String
     public var verified: Bool
 
     enum CodingKeys: String, CodingKey {
         case audio = "audio"
+        case cacheScope = "cache_scope"
         case container = "container"
         case group = "group"
         case headers = "headers"
         case height = "height"
         case keySystem = "key_system"
         case kind = "kind"
+        case ttlS = "ttl_s"
         case url = "url"
         case verified = "verified"
     }
 
-    public init(audio: [String]? = nil, container: String? = nil, group: String, headers: [String: String], height: Int? = nil, keySystem: KeySystem? = nil, kind: AttemptKind, url: String, verified: Bool) {
+    public init(audio: [String]? = nil, cacheScope: CacheScope? = nil, container: String? = nil, group: String, headers: [String: String], height: Int? = nil, keySystem: KeySystem? = nil, kind: AttemptKind, ttlS: Int? = nil, url: String, verified: Bool) {
         self.audio = audio
+        self.cacheScope = cacheScope
         self.container = container
         self.group = group
         self.headers = headers
         self.height = height
         self.keySystem = keySystem
         self.kind = kind
+        self.ttlS = ttlS
         self.url = url
         self.verified = verified
     }
@@ -3531,7 +3551,7 @@ public struct LanguageList: Codable, Equatable, Sendable {
     }
 }
 
-/// Asks `core_open` for the offline layer. A host sets it as the `layer` key of the text it gives `core_open`, next to the `CoreConfig` keys. With no `layer` key the core runs alone, and the core itself never reads this key.
+/// Asks `core_open` for the offline layer, as `CoreConfig.layer`.
 public struct LayerConfig: Codable, Equatable, Sendable {
     /// Names this boot. It changes when monotonic time restarts.
     public var bootId: String

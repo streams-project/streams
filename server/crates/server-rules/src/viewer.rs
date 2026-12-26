@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use server_domain::ProfileScope;
+use server_domain::ProfileKind;
 use server_domain::catalog::{CatalogItem, TitleLookup, TitleProfile, TitleProfiles};
 
 use crate::block::normalise_name;
@@ -57,15 +57,19 @@ pub struct Viewer {
 }
 
 impl Viewer {
-    /// The viewer of a door scope.
+    /// Build a viewer from plain profile facts.
     ///
     /// # Errors
     /// The profile's limit cannot be read.
-    pub fn of(scope: &ProfileScope) -> Result<Self, RuleError> {
+    pub fn of_parts(
+        age_limit: &str,
+        maturity: &str,
+        kind: ProfileKind,
+        blocked_names: &[String],
+    ) -> Result<Self, RuleError> {
         Ok(Self {
-            tier: Tier::of_scope(scope)?,
-            blocked: scope
-                .blocked_names()
+            tier: Tier::of_parts(age_limit, maturity, kind)?,
+            blocked: blocked_names
                 .iter()
                 .map(|name| normalise_name(name))
                 .filter(|name| !name.is_empty())

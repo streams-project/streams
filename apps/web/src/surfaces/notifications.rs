@@ -12,7 +12,7 @@
 //! read yet.
 
 use contract::core_msg::HttpMethod;
-use contract::notification::{NoticeItem, NoticeKind, Notifications};
+use contract::notification::{NoticeItem, NoticeKind, NotificationRead, Notifications};
 use contract::screen::ImageRole;
 use leptos::prelude::*;
 
@@ -76,7 +76,7 @@ pub fn Notices() -> impl IntoView {
         host::ask(HttpMethod::Get, &path, None, move |status, text| {
             let feed = (200..300)
                 .contains(&status)
-                .then(|| serde_json::from_str::<Notifications>(&text).ok())
+                .then(|| host::read::<Notifications>(&text))
                 .flatten();
             // A part that does not arrive stops this page: asking the same cursor again would be a
             // loop against a server that has already said no (`Paging.kt:93-95`).
@@ -140,12 +140,13 @@ pub fn Notices() -> impl IntoView {
 
     let open = move |item: &NoticeItem| {
         if item.unread {
-            let up_to = serde_json::to_string(&item.id).unwrap_or_else(|_| String::from("\"\""));
-            let body = format!(r#"{{"up_to":{up_to}}}"#);
+            let body = host::write(&NotificationRead {
+                up_to: item.id.clone(),
+            });
             host::ask(
                 HttpMethod::Post,
                 "/v1/notifications/read",
-                Some(body),
+                body,
                 move |_, _| host::count_notices(shared),
             );
             let id = item.id.clone();
@@ -291,9 +292,10 @@ mod tests {
         assert!(!is_now(NoticeKind::NewEpisode));
         let phone = source(PHONE);
         assert!(
-            phone.contains(
-                "item.kind == NoticeKind.REMINDER_LIVE || item.kind == NoticeKind.NEW_ARRIVAL"
-            ),
+            phone.contains(concat!(
+                "item.kind == NoticeKind.NOTICE_KIND_REMINDER_LIVE",
+                " || item.kind == NoticeKind.NOTICE_KIND_NEW_ARRIVAL",
+            )),
             "the phone no longer accents those two kinds"
         );
     }

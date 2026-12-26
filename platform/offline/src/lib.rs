@@ -9,6 +9,7 @@
 extern crate alloc;
 
 pub mod cache;
+#[cfg(any(test, feature = "chunk-integrity"))]
 pub mod downloads;
 pub mod queue;
 
@@ -18,19 +19,19 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
-use cache::{Cache, INDEX_KEY, Index, Waiter, key_of};
+use cache::{Cache, EntryExt as _, Index, Waiter, key_of};
+use contract::Body;
 use contract::command::{Changes, CommandAnswer, CommandBatch};
 use contract::core_msg::{
-    Action, BodyTarget, CoreIn, CoreInTag, CoreOut, CoreOutTag, Effect, EffectBody, Event,
-    EventBody, HttpClass, HttpMethod, NoAnswerReason, ScreenBody, SessionState, SessionView,
+    Action, BodyTarget, CoreConfig, CoreIn, CoreInTag, CoreOut, CoreOutTag, Effect, EffectBody,
+    Event, EventBody, HttpClass, HttpMethod, NoAnswerReason, ScreenBody, SessionState, SessionView,
     StoreOp, View,
 };
 use contract::error::ErrorBody;
 use contract::version::WireDate;
-use core_rules::net::{Next, problem_of_status};
-use core_rules::{BadMessage, Core, Step};
-use queue::{Admitted, Hold, KEY_PREFIX, Kept, Queue, SESSION_MAX};
-use serde::Deserialize;
+use core_rules::net::{Next, problem_of_status, route_of};
+use core_rules::{BadMessage, Core, Step, Wire};
+use queue::{Admitted, Hold, Kept, KeptExt as _, Queue, SESSION_MAX};
 
 /// What the host tells the layer at start.
 pub use contract::core_msg::LayerConfig as Config;
@@ -45,14 +46,19 @@ enum Phase {
 /// What an effect of this layer is waiting for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Own {
-    QueueList,
-    QueueItem,
-    Index,
+    /// The keys of kept commands, as a handle on this wire named them.
+    QueueList(Wire),
+    /// One kept command, on this wire.
+    QueueItem(Wire),
+    /// The index, on this wire.
+    Index(Wire),
     Write,
     /// An http effect of the core, taken for the cache, by key and scope.
     Fetch {
         key: String,
         scope: Option<String>,
+        /// The route table's name of the answer's type, for its `ttl_s`.
+        response: &'static str,
     },
     /// A kept body being read.
     Body {
@@ -63,12 +69,6 @@ enum Own {
     Pull {
         scope: String,
     },
-}
-
-#[derive(Deserialize)]
-struct Ttl {
-    #[serde(default)]
-    ttl_s: u32,
 }
 
 #[derive(Default)]
@@ -91,7 +91,7 @@ impl Merged {
     }
 }
 
-fn done(id: String, status: u32, body: Option<String>) -> Event {
+fn done(id: String, status: u32, body: Option<Body>) -> Event {
     Event {
         id: Some(id),
         body: EventBody::HttpDone {
@@ -137,6 +137,8 @@ pub struct Layer<S: Step> {
     scope: Option<String>,
     pulling: bool,
     inner_wake: Option<u64>,
+    /// The wire of the core inside, which every body this layer reads or writes is on.
+    wire: Wire,
 }
 
 impl<S: Step> Layer<S> {
@@ -156,7 +158,17 @@ impl<S: Step> Layer<S> {
             scope: None,
             pulling: false,
             inner_wake: None,
+            wire: Wire::Proto,
         }
+    }
+
+    /// The same layer around a core whose bodies are on `wire`.
+    #[must_use]
+    pub fn on(mut self, wire: Wire) -> Self {
+        self.wire = wire;
+        self.cache.wire = wire;
+        self.queue = core::mem::take(&mut self.queue).on(wire);
+        self
     }
 
     fn id(&mut self) -> String {
@@ -164,14 +176,7 @@ impl<S: Step> Layer<S> {
         format!("l{}", self.next_id)
     }
 
-    fn store(
-        &mut self,
-        op: StoreOp,
-        key: String,
-        value: Option<String>,
-        own: Own,
-        out: &mut Merged,
-    ) {
+    fn store(&mut self, op: StoreOp, key: String, value: Option<Body>, own: Own, out: &mut Merged) {
         let id = self.id();
         self.own.insert(id.clone(), own);
         out.effects.push(Effect {
@@ -184,7 +189,7 @@ impl<S: Step> Layer<S> {
         });
     }
 
-    fn write(&mut self, key: String, value: String, out: &mut Merged) {
+    fn write(&mut self, key: String, value: Body, out: &mut Merged) {
         if self.durable {
             self.store(StoreOp::Put, key, Some(value), Own::Write, out);
         }
@@ -197,43 +202,71 @@ impl<S: Step> Layer<S> {
     }
 
     fn write_index(&mut self, out: &mut Merged) {
-        if let Ok(text) = serde_json::to_string(&self.cache.index) {
-            self.write(String::from(INDEX_KEY), text, out);
+        if let Some(body) = self.wire.write(&self.cache.index) {
+            self.write(String::from(self.wire.index_key()), body, out);
         }
+    }
+
+    /// Ask for what this wire keeps, and for what an earlier wire kept, which is read once.
+    fn load_from(&mut self, wire: Wire, out: &mut Merged) {
+        let prefix = String::from(wire.queue_prefix());
+        self.store(StoreOp::List, prefix, None, Own::QueueList(wire), out);
+        let index = String::from(wire.index_key());
+        self.store(StoreOp::Get, index, None, Own::Index(wire), out);
     }
 
     fn load(&mut self, out: &mut Merged) {
         if self.durable {
             self.phase = Phase::Loading;
-            let list = Own::QueueList;
-            self.store(StoreOp::List, String::from(KEY_PREFIX), None, list, out);
-            let index = Own::Index;
-            self.store(StoreOp::Get, String::from(INDEX_KEY), None, index, out);
+            self.load_from(self.wire, out);
+            if let Some(earlier) = self.wire.earlier() {
+                self.load_from(earlier, out);
+            }
         } else {
             self.phase = Phase::Ready;
+        }
+    }
+
+    /// A command an earlier wire kept: written again on this handle's wire, and its earlier copy
+    /// deleted. It is the viewer's action, so it is never dropped by the move.
+    fn move_kept(&mut self, earlier: Wire, kept: &mut Kept, out: &mut Merged) {
+        if let Some(body) = self.wire.write(&*kept) {
+            kept.bytes = u64::try_from(body.len()).unwrap_or(u64::MAX);
+            self.write(self.queue.key_of(kept), body, out);
+            self.delete(kept.key_on(earlier), out);
         }
     }
 
     fn load_step(&mut self, event: Event, out: &mut Merged) {
         let own = event.id.as_deref().and_then(|id| self.own.remove(id));
         match (own, event.body) {
-            (Some(Own::QueueList), EventBody::StoreDone { keys, .. }) => {
+            (Some(Own::QueueList(wire)), EventBody::StoreDone { keys, .. }) => {
                 for key in keys {
-                    self.store(StoreOp::Get, key, None, Own::QueueItem, out);
+                    self.store(StoreOp::Get, key, None, Own::QueueItem(wire), out);
                 }
             }
-            (Some(Own::QueueItem), EventBody::StoreDone { value, .. }) => {
+            (Some(Own::QueueItem(wire)), EventBody::StoreDone { value, .. }) => {
                 let text = value.unwrap_or_default();
-                if let Ok(mut kept) = serde_json::from_str::<Kept>(&text) {
+                if let Some(mut kept) = wire.read::<Kept>(text.as_bytes()) {
                     kept.bytes = u64::try_from(text.len()).unwrap_or(u64::MAX);
+                    if wire != self.wire {
+                        self.move_kept(wire, &mut kept, out);
+                    }
                     self.loaded.push(kept);
                 }
             }
-            (Some(Own::Index), EventBody::StoreDone { value, .. }) => {
-                if let Some(index) =
-                    value.and_then(|text| serde_json::from_str::<Index>(&text).ok())
-                {
-                    self.cache.index = index;
+            (Some(Own::Index(wire)), EventBody::StoreDone { value, .. }) => {
+                if let Some(index) = value.and_then(|text| wire.read::<Index>(text.as_bytes())) {
+                    if wire == self.wire {
+                        self.cache.index = index;
+                    } else {
+                        // Pages an earlier wire kept are not converted: they are only copies,
+                        // and their bodies are on that wire. They and their index go.
+                        for entry in index.entries.into_values() {
+                            self.delete(entry.store_key, out);
+                        }
+                        self.delete(String::from(wire.index_key()), out);
+                    }
                 }
             }
             (Some(_), EventBody::Unsupported) => {
@@ -296,8 +329,8 @@ impl<S: Step> Layer<S> {
                 deadline_ms,
                 to,
                 scope,
-            } => match serde_json::from_str::<CommandBatch>(&text) {
-                Ok(batch) => {
+            } => match self.wire.read::<CommandBatch>(text.as_bytes()) {
+                Some(batch) => {
                     let mut all = true;
                     for op in batch.ops {
                         all &= self.keep(op, scope.clone(), mono_ms, out);
@@ -316,7 +349,7 @@ impl<S: Step> Layer<S> {
                         });
                     }
                 }
-                Err(_) => out.effects.push(Effect {
+                None => out.effects.push(Effect {
                     id,
                     body: EffectBody::Http {
                         method,
@@ -357,11 +390,13 @@ impl<S: Step> Layer<S> {
                     fetch_headers(entry.etag, &mut headers);
                 }
                 let scope_kept = scope.clone();
+                let response = route_of(method, &path).map_or("", |route| route.response);
                 self.own.insert(
                     id.clone(),
                     Own::Fetch {
                         key,
                         scope: scope_kept,
+                        response,
                     },
                 );
                 out.effects.push(Effect {
@@ -421,7 +456,7 @@ impl<S: Step> Layer<S> {
             self.delete(key, out);
         }
         if let Some(text) = text {
-            self.write(kept.key(), text, out);
+            self.write(self.queue.key_of(&kept), text, out);
         }
         true
     }
@@ -519,7 +554,7 @@ impl<S: Step> Layer<S> {
     fn flush_event(&mut self, mono_ms: u64) -> Option<Event> {
         let scope = self.scope.clone()?;
         let batch = self.queue.batch(&scope, &self.config.boot_id, mono_ms)?;
-        let body = serde_json::to_string(&batch).ok()?;
+        let body = self.wire.write(&batch)?;
         let id = self.id();
         self.own.insert(id.clone(), Own::Flush);
         Some(Event {
@@ -538,7 +573,7 @@ impl<S: Step> Layer<S> {
         &mut self,
         key: &str,
         status: u32,
-        text: Option<&str>,
+        text: Option<&Body>,
         stale: bool,
         events: &mut Vec<Event>,
         out: &mut Merged,
@@ -556,14 +591,14 @@ impl<S: Step> Layer<S> {
                         notice: None,
                         body: Some(ScreenBody {
                             request: waiter.id.clone(),
-                            body: String::from(text),
+                            body: text.clone(),
                             stale,
                         }),
                     },
                 });
                 events.push(done(waiter.id, status, None));
             } else {
-                events.push(done(waiter.id, status, Some(String::from(text))));
+                events.push(done(waiter.id, status, Some(text.clone())));
             }
         }
     }
@@ -599,9 +634,10 @@ impl<S: Step> Layer<S> {
         mono_ms: u64,
         key: String,
         scope: Option<String>,
+        response: &str,
         status: u32,
         headers: BTreeMap<String, String>,
-        body: Option<String>,
+        body: Option<Body>,
         events: &mut Vec<Event>,
         out: &mut Merged,
     ) {
@@ -632,7 +668,7 @@ impl<S: Step> Layer<S> {
             self.answer_waiters(&key, status, None, false, events, out);
             return;
         };
-        let ttl_s = serde_json::from_str::<Ttl>(&text).map_or(0, |ttl| ttl.ttl_s);
+        let ttl_s = self.wire.ttl_s(response, text.as_bytes());
         let bytes = u64::try_from(text.len()).unwrap_or(u64::MAX);
         if self.durable && self.make_room(bytes, out) {
             let etag = headers
@@ -669,7 +705,7 @@ impl<S: Step> Layer<S> {
         &mut self,
         key: String,
         stale: bool,
-        value: Option<String>,
+        value: Option<Body>,
         events: &mut Vec<Event>,
         out: &mut Merged,
     ) {
@@ -686,17 +722,17 @@ impl<S: Step> Layer<S> {
     fn flush_answer(&mut self, mono_ms: u64, body: &EventBody, out: &mut Merged) {
         match body {
             EventBody::HttpDone { status, body, .. } => {
-                let text = body.as_deref().unwrap_or_default();
-                let error = serde_json::from_str::<ErrorBody>(text).ok();
+                let text = body.as_ref().map_or(&[][..], Body::as_bytes);
+                let error = self.wire.read::<ErrorBody>(text);
                 let retry = error.and_then(|error| error.retry_after_s);
                 match problem_of_status(*status, retry).map(|problem| problem.next()) {
-                    None => match serde_json::from_str::<CommandAnswer>(text) {
-                        Ok(answer) => {
+                    None => match self.wire.read::<CommandAnswer>(text) {
+                        Some(answer) => {
                             for key in self.queue.acknowledge(&answer.answers, mono_ms) {
                                 self.delete(key, out);
                             }
                         }
-                        Err(_) => self.queue.failed(mono_ms),
+                        None => self.queue.failed(mono_ms),
                     },
                     Some(Next::Retry) => self.queue.failed(mono_ms),
                     Some(Next::Wait { after_ms }) => self.queue.wait(Some(after_ms), mono_ms),
@@ -730,7 +766,7 @@ impl<S: Step> Layer<S> {
         if !(200..300).contains(status) {
             return;
         }
-        let Ok(changes) = serde_json::from_str::<Changes>(text) else {
+        let Some(changes) = self.wire.read::<Changes>(text.as_bytes()) else {
             return;
         };
         // Changes never enter the queue, so a server row cannot echo back.
@@ -785,14 +821,20 @@ impl<S: Step> Layer<S> {
                 };
                 self.body_read(key, stale, value, events, out);
             }
-            Some(Own::Fetch { key, scope }) => {
+            Some(Own::Fetch {
+                key,
+                scope,
+                response,
+            }) => {
                 self.forget(event.id.as_deref());
                 match event.body {
                     EventBody::HttpDone {
                         status,
                         headers,
                         body,
-                    } => self.fetch_done(mono_ms, key, scope, status, headers, body, events, out),
+                    } => self.fetch_done(
+                        mono_ms, key, scope, response, status, headers, body, events, out,
+                    ),
                     EventBody::HttpFailed { reason } => {
                         self.fetch_failed(key, reason, events, out);
                     }
@@ -899,13 +941,6 @@ fn without_body(event: Event) -> Event {
     Event { id, body }
 }
 
-/// What `core_open` reads beyond the core's own config.
-#[derive(Deserialize)]
-struct Open {
-    #[serde(default)]
-    layer: Option<Config>,
-}
-
 /// One running core, alone or inside the layer. Bridges hold this, so the choice lives here and
 /// the core never learns of it.
 pub enum Machine {
@@ -914,15 +949,24 @@ pub enum Machine {
 }
 
 impl Machine {
-    /// Start from the text a host gives `core_open`. A `layer` key turns the layer on.
+    /// Start from a config. Its `layer` turns the layer on.
     ///
     /// # Errors
-    /// A config that does not read, or a bad seed.
-    pub fn open_json(start: &str) -> Result<Self, BadMessage> {
-        let core = Box::new(Core::open_json(start)?);
-        let open: Open = serde_json::from_str(start).map_err(|_| BadMessage)?;
-        Ok(match open.layer {
-            Some(config) => Self::Layered(Box::new(Layer::new(*core, config))),
+    /// A bad seed.
+    pub fn open(start: CoreConfig) -> Result<Self, BadMessage> {
+        Self::open_with(start, Wire::Proto)
+    }
+
+    /// Start from a config, with every body on `wire` (decision 82). Its `layer` turns the layer
+    /// on.
+    ///
+    /// # Errors
+    /// A bad seed.
+    pub fn open_with(start: CoreConfig, wire: Wire) -> Result<Self, BadMessage> {
+        let layer = start.layer.clone();
+        let core = Box::new(Core::open_with(start, wire)?);
+        Ok(match layer {
+            Some(config) => Self::Layered(Box::new(Layer::new(*core, config).on(wire))),
             None => Self::Alone(core),
         })
     }

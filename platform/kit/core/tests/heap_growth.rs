@@ -71,15 +71,22 @@ unsafe impl GlobalAlloc for Turns {
 #[global_allocator]
 static TURNS: Turns = Turns;
 
+fn from_hex(text: &str) -> Vec<u8> {
+    text.as_bytes()
+        .chunks(2)
+        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+        .collect()
+}
+
 fn replay(transcript: &str) {
     let mut open = None;
     for line in transcript.lines() {
         if let Some(config) = line.strip_prefix("open ") {
             drop(open.take());
-            open = Some(Boundary::open(config).unwrap());
+            open = Some(Boundary::open(&from_hex(config)).unwrap());
         } else if let Some(input) = line.strip_prefix("in ") {
             let core: &mut Boundary = open.as_mut().unwrap();
-            core.step(input).unwrap();
+            core.step(&from_hex(input)).unwrap();
         }
     }
 }

@@ -7,11 +7,12 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import contract.DownloadGrant
-import contract.EpisodeRef
-import contract.RouteTarget
-import contract.Target
-import contract.TitleKey
+import contract.v1.DownloadGrant
+import contract.v1.EpisodeRef
+import contract.v1.RouteTarget
+import contract.v1.Target
+import contract.v1.TitleKey
+import streams.ports.titleKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -91,8 +92,8 @@ class DownloadsUiTest {
     fun `downloads screen works cold-start offline with play error, delete, and empty state`() {
         val server = "https://stream.example"
         val scope = "u1/p1"
-        val film = SavedDownload(TitleKey("movie:1"), null, "Cold Start Film")
-        val otherProfileFilm = SavedDownload(TitleKey("movie:2"), null, "Other Profile Film")
+        val film = SavedDownload(requireNotNull(titleKey("movie:1")), null, "Cold Start Film")
+        val otherProfileFilm = SavedDownload(requireNotNull(titleKey("movie:2")), null, "Other Profile Film")
         val store = MemoryDownloads(
             mapOf(
                 "$server/$scope" to listOf(film),
@@ -157,7 +158,7 @@ class DownloadsUiTest {
             active = "p1",
             sessionScope = "u1/p1",
             offlineWords = offlineBundle,
-            route = RouteTarget(target = Target.WATCH),
+            route = RouteTarget.newBuilder().setTarget(Target.TARGET_WATCH).build(),
         )
         val store = MemoryDownloads(emptyMap())
         thisRun.finish()
@@ -178,7 +179,7 @@ class DownloadsUiTest {
             sessionScope = "u1/p1",
             words = emptyMap(),
             offlineWords = offlineBundle,
-            route = RouteTarget(target = Target.WAIT),
+            route = RouteTarget.newBuilder().setTarget(Target.TARGET_WAIT).build(),
         )
         val store = MemoryDownloads(emptyMap())
         thisRun.finish()

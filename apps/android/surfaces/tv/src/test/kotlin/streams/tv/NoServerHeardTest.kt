@@ -6,9 +6,6 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyPress
 import java.io.File
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -40,8 +37,7 @@ class NoServerHeardTest {
     @get:Rule val compose = createComposeRule()
 
     private val book: Map<String, String> by lazy {
-        Json.parseToJsonElement(File(repoRoot(), "strings/en.json").readText()).jsonObject
-            .mapValues { (_, word) -> word.jsonPrimitive.content }
+        readWords(File(repoRoot(), "strings/en.json"))
     }
 
     private fun kept(words: Map<String, String>) = Seen(server = ADDRESS, words = words)
@@ -141,7 +137,7 @@ class NoServerHeardTest {
         // this branch is pointed back at it the composed tests above still pass -- they compose
         // `Reaching` directly -- and the television goes blank again.
         val text = withoutComments(File(repoRoot(), TELEVISION).readText())
-        val branch = theOne(Regex("""target == null \|\| target == Target\.WAIT -> (\w+)\("""), text, "the waiting branch")
+        val branch = theOne(Regex("""target == null \|\| target == Target\.TARGET_WAIT -> (\w+)\("""), text, "the waiting branch")
         assertEquals("Reaching", branch.groupValues[1])
     }
 

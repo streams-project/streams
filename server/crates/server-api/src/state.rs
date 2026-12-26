@@ -12,12 +12,12 @@ use contract::screen::ScreenName;
 use moka::sync::Cache;
 use server_accounts::mail::MailSender;
 use server_accounts::{
-    DEFAULT_ACCESS_TTL_MS, Door, HybridClaims, KeyRing, Member, MemoryWebAuthnStore,
+    DEFAULT_ACCESS_TTL_MS, Door, HybridClaims, KeyRing, Member, MemoryWebAuthnStore, ProfileScope,
     RevocationCache, RevocationSyncSource, SystemClock, WebAuthnStore,
 };
 use server_catalog::DataSlot;
 use server_domain::session::IssuedTokens;
-use server_domain::{AccountId, Clock, DoorError, Meter, ProfileId, ProfileScope, SessionId};
+use server_domain::{AccountId, Clock, DoorError, Meter, ProfileId, SessionId};
 use server_help::Help;
 use server_library::Library;
 use server_pages::Pages;
@@ -253,7 +253,9 @@ impl AppState {
     }
 
     async fn refresh_host_penalties_from(&self, log: &Arc<dyn PlayLog>) -> BTreeMap<String, u8> {
-        let summaries = log.health_summary(server_play::health::today()).await;
+        let summaries = log
+            .health_summary(server_play::health::day_of(self.clock.now_ms()))
+            .await;
         let penalties = host_penalties_from(&summaries);
         let snap = Arc::new(PenaltySnapshot {
             fetched_at: Instant::now(),
@@ -298,9 +300,10 @@ impl AppState {
                     let cache = Arc::clone(&self.host_penalties_cache);
                     let dirty_flag = Arc::clone(&self.host_penalties_dirty);
                     let refreshing_flag = Arc::clone(&self.host_penalties_refreshing);
+                    let day = server_play::health::day_of(self.clock.now_ms());
                     if let Ok(handle) = tokio::runtime::Handle::try_current() {
                         handle.spawn(async move {
-                            let summaries = log.health_summary(server_play::health::today()).await;
+                            let summaries = log.health_summary(day).await;
                             let penalties = host_penalties_from(&summaries);
                             cache.store(Some(Arc::new(PenaltySnapshot {
                                 fetched_at: Instant::now(),
@@ -512,7 +515,7 @@ mod tests {
     use contract::driver::ErrorClass;
     use contract::play::{PlayEvent, PlayEventName};
     use server_play::MemoryPlayLog;
-    use server_play::health::{fold, today};
+    use server_play::health::{day_of, fold};
 
     use super::*;
 
@@ -531,7 +534,8 @@ mod tests {
             })
             .collect();
         for ev in fail_events {
-            log.health(&fold("web", today(), &[ev])).await;
+            log.health(&fold("web", day_of(SystemClock.now_ms()), &[ev]))
+                .await;
         }
 
         let mut state = AppState::new(Config::default(), None, None, None);

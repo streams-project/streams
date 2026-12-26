@@ -41,13 +41,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import contract.Address
-import contract.Episode
-import contract.Season
-import contract.SeasonSummary
-import contract.TitleDetail
-import contract.contractJson
+import contract.v1.Episode
+import contract.v1.Season
+import contract.v1.SeasonSummary
+import contract.v1.TitleDetail
 import streams.ports.Seen
 import streams.ports.Shell
+import streams.ports.text
 import streams.shared.Back
 import streams.shared.Muted
 import streams.shared.Raised
@@ -69,7 +69,7 @@ private fun EpisodeCard(words: Map<String, String>, episode: Episode, label: Str
     Box(modifier.fillMaxWidth().height(256.ref).saysItsWords(on)) {
         Box(Modifier.offset(CARD_X.ref, 0.ref).size(456.ref, 256.ref).clip(shape).background(Raised)) {
             // The still is the episode that is named and described beside it.
-            Art(wide(episode.images), Modifier.fillMaxSize().decoration(), 456.ref, 256.ref)
+            Art(wide(episode.imagesList), Modifier.fillMaxSize().decoration(), 456.ref, 256.ref)
             Box(Modifier.fillMaxSize().background(CardFoot).decoration())
             Text(
                 label,
@@ -91,8 +91,8 @@ private fun EpisodeCard(words: Map<String, String>, episode: Episode, label: Str
                 overflow = TextOverflow.Ellipsis,
                 style = storyStyle(),
             )
-            episode.runtimeMin?.takeIf { it > 0 }?.let {
-                Text("(${words.counted("title.length.minutes", it.toInt())})", Modifier.padding(top = 8.ref), fontSize = 24.refType, color = Muted)
+            episode.runtimeMin.takeIf { it > 0 }?.let {
+                Text("(${words.counted("title.length.minutes", it)})", Modifier.padding(top = 8.ref), fontSize = 24.refType, color = Muted)
             }
         }
     }
@@ -187,23 +187,22 @@ internal fun Episodes(
     leave: () -> Unit,
 ) {
     val words = seen.words
-    val seasons = data.seasons.orEmpty()
-    val path = data.title.value.replace(':', '/')
+    val seasons = data.seasonsList
+    val path = data.title.text.replace(':', '/')
     // Restore the season/card left before Watch when returning; otherwise open on the resume episode.
-    val onNow = data.resume?.episode
-    val initialSeason = memory?.seasonNumber ?: onNow?.season
-    var chosen by remember { mutableIntStateOf(seasons.indexOfFirst { it.number == initialSeason }.coerceAtLeast(0)) }
+    val onNow = data.takeIf { it.hasResume() }?.resume?.takeIf { it.hasEpisode() }?.episode
+    val initialSeason = memory?.seasonNumber ?: onNow?.season?.toLong()
+    var chosen by remember { mutableIntStateOf(seasons.indexOfFirst { it.number.toLong() == initialSeason }.coerceAtLeast(0)) }
     var inList by remember { mutableStateOf(false) }
     var line by remember { mutableIntStateOf(chosen) }
     var card by remember { mutableIntStateOf(if (memory?.episodePlaced == true) memory.episodeCard else 0) }
     var placed by remember { mutableStateOf(memory?.episodePlaced == true || onNow == null) }
-    val number = seasons.getOrNull(chosen)?.number ?: 1
+    val number = seasons.getOrNull(chosen)?.number?.toLong() ?: 1L
     memory?.seasonNumber = number
     val arrived by produceState(NothingArrived, number) {
         value = Arrived(
             number,
-            shell.read("/v1/titles/$path/seasons/$number")
-                ?.let { contractJson.decodeFromString(Season.serializer(), it).episodes }
+            shell.read("/v1/titles/$path/seasons/$number", Season::parseFrom)?.episodesList
                 .orEmpty(),
         )
     }
@@ -214,7 +213,7 @@ internal fun Episodes(
         // Once, and only for the season the viewer is on: the season that answered is the one the
         // card is placed in, so a season chosen later starts at its first episode.
         val on = onNow
-        if (!placed && episodes.isNotEmpty() && on != null && arrived.season == on.season) {
+        if (!placed && episodes.isNotEmpty() && on != null && arrived.season == on.season.toLong()) {
             card = episodes.indexOfFirst { it.number == on.episode }.coerceAtLeast(0)
             placed = true
             memory?.episodePlaced = true
@@ -264,7 +263,7 @@ internal fun Episodes(
                 chosen = line
                 card = 0
                 inList = false
-                memory?.seasonNumber = seasons.getOrNull(chosen)?.number
+                memory?.seasonNumber = seasons.getOrNull(chosen)?.number?.toLong()
                 memory?.episodeCard = 0
                 memory?.episodePlaced = true
             } else {

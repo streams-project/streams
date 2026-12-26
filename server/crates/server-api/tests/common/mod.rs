@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use axum::body::{Body, to_bytes};
 use axum::http::{Method, Request, Response, StatusCode};
 use contract::version::{API_VERSION_HEADER, WIRE_VERSION};
-use server_accounts::{AuthService, Door, MemoryAuth, MemoryStore, StepUpMethod};
+use server_accounts::{AuthService, Door, MemoryAuth, MemoryStore, StepUpMethod, new_account_id};
 use server_api::{AppState, Config, Shared};
 use server_catalog::DataSlot;
 use server_catalog::sample::{sample_trust, write_composed_sample, write_sample};
@@ -121,7 +121,9 @@ fn make(
     }
     let data =
         manifest.map(|path| Arc::new(DataSlot::open(path, sample_trust()).expect("sample set")));
-    let mut settings: Vec<(&str, &str)> = vec![("BUILD_ID", "test-build")];
+    // Existing domain-rule tests inspect answers as JSON; tests of production protobuf-only mode
+    // (tests/protobuf.rs) override with `("DEV_JSON", "false")`.
+    let mut settings: Vec<(&str, &str)> = vec![("BUILD_ID", "test-build"), ("DEV_JSON", "true")];
     settings.extend_from_slice(pairs);
     let books: Arc<dyn LibraryStore> = Arc::new(Arc::new(MemoryLibrary::default()));
     let library = Library::new(books, clock.clone());
@@ -284,8 +286,8 @@ impl Call {
 /// A signed in account on this door, with the access token.
 pub async fn member(door: &Door) -> (AccountId, String) {
     let account = NewAccount {
-        id: AccountId::new(),
-        email: format!("{}@example.test", AccountId::new()),
+        id: new_account_id(),
+        email: format!("{}@example.test", new_account_id()),
         first_name: "Test".into(),
         last_name: "Person".into(),
     };

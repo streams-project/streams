@@ -287,6 +287,8 @@ pub fn bad() {
             ("rusqlite::", "let _ = rusqlite::Connection::open_in_memory();"),
             ("rand::", "let _ = rand::rng();"),
             ("bcrypt::", 'let _ = bcrypt::verify("1234", "hash");'),
+            ("new_v4", "let _ = uuid::Uuid::new_v4();"),
+            ("getrandom", "let _ = getrandom::fill(&mut [0u8; 4]);"),
         ]
         for expected_token, stmt in cases:
             with self.subTest(token=expected_token):
@@ -308,23 +310,18 @@ pub fn bad() {
 
 
 class DoorMintGuardTests(unittest.TestCase):
-    def test_allowed_files_and_comments_pass(self):
+    def test_clean_tree_and_comments_pass(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             write_tree(
                 root,
                 {
-                    "server/crates/server-domain/src/scope.rs": (
-                        "impl ProfileScope { pub fn mint_for_door() {} }\n"
-                    ),
-                    "server/crates/server-domain/src/nested/helper.rs": (
-                        "pub fn helper() { ProfileScope::mint_for_door(); }\n"
-                    ),
+                    "server/crates/server-domain/src/lib.rs": "pub struct Id;\n",
                     "server/crates/server-accounts/src/door.rs": (
-                        "pub fn open() { ProfileScope::mint_for_door(); }\n"
+                        "pub fn open() {}\n"
                     ),
                     "server/crates/server-api/src/routes.rs": (
-                        "// Only door.rs may call mint_for_door\n"
+                        "// Never add a public mint_for_door escape hatch\n"
                         "/* mint_for_door in block comment */\n"
                         "pub fn route() {}\n"
                     ),
@@ -333,14 +330,14 @@ class DoorMintGuardTests(unittest.TestCase):
             )
             found, scanned = layers.check_door_mint(root)
             self.assertEqual(found, [])
-            self.assertEqual(scanned, 5)
+            self.assertEqual(scanned, 4)
 
-    def test_planted_mint_for_door_in_api_pages_or_tests_fails(self):
+    def test_planted_mint_for_door_anywhere_fails(self):
         bad_paths = (
+            "server/crates/server-domain/src/scope.rs",
+            "server/crates/server-accounts/src/door.rs",
             "server/crates/server-api/src/routes.rs",
             "server/crates/server-pages/src/home.rs",
-            "server/crates/server-accounts/src/flows.rs",
-            "server/crates/server-domain/tests/outside_src.rs",
             "tests/wired/tests/bypass.rs",
         )
         for bad_rel in bad_paths:
@@ -350,12 +347,7 @@ class DoorMintGuardTests(unittest.TestCase):
                     write_tree(
                         root,
                         {
-                            "server/crates/server-domain/src/scope.rs": (
-                                "impl ProfileScope { pub fn mint_for_door() {} }\n"
-                            ),
-                            "server/crates/server-accounts/src/door.rs": (
-                                "pub fn open() { ProfileScope::mint_for_door(); }\n"
-                            ),
+                            "server/crates/server-domain/src/lib.rs": "pub struct Id;\n",
                             "tests/wired/tests/clean.rs": "fn ok() {}\n",
                             bad_rel: "fn bypass() {\n    let _ = ProfileScope::mint_for_door();\n}\n",
                         },

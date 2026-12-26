@@ -157,6 +157,22 @@ async fn serve(config: Config) -> Result<()> {
     };
     let play = open_play(&config)?;
     let mail = open_mail(&config)?;
+    if let Ok(raw) = std::env::var("STREAMS_SQLITE_MMAP_BYTES")
+        && let Ok(bytes) = raw.trim().parse::<u64>()
+    {
+        server_catalog::sqlite::set_configured_mmap_bytes(bytes);
+    }
+    if let Ok(raw) = std::env::var("STREAMS_GAMES_ENABLED") {
+        server_pages::set_games_enabled_default(matches!(
+            raw.trim(),
+            "1" | "true" | "TRUE" | "yes" | "on"
+        ));
+    }
+    if let Ok(raw) = std::env::var("FINDER_HEDGE_MS")
+        && let Ok(ms) = raw.trim().parse::<u64>()
+    {
+        server_play::set_default_hedge_ms(ms);
+    }
     let web_root = config.web_root.clone();
     let mut state = AppState::new(config, door, data, library);
     let sync_source = pool

@@ -18,10 +18,10 @@ extension Track {
 
 /// What a viewer reads for a track: its language, as sources often label tracks for machines.
 func nameOf(_ track: Track, _ language: String) -> String {
-    if let lang = track.lang, let word = Locale(identifier: language).localizedString(forLanguageCode: lang), !word.isEmpty {
+    if track.hasLang, let word = Locale(identifier: language).localizedString(forLanguageCode: track.lang), !word.isEmpty {
         return word.prefix(1).uppercased() + word.dropFirst()
     }
-    if let label = track.label, !label.isEmpty { return label }
+    if track.hasLabel, !track.label.isEmpty { return track.label }
     return track.id
 }
 
@@ -30,7 +30,7 @@ func oneOfEach(_ tracks: [Track]) -> [Track] {
     var order: [String] = []
     var groups: [String: [Track]] = [:]
     for track in tracks {
-        let key = track.lang ?? track.id
+        let key = track.hasLang ? track.lang : track.id
         if groups[key] == nil { order.append(key) }
         groups[key, default: []].append(track)
     }

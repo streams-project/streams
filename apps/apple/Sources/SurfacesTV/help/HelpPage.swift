@@ -1,5 +1,6 @@
 import Contract
 import Ports
+import SwiftProtobuf
 import SwiftUI
 
 private let moveTime = 0.24
@@ -13,8 +14,8 @@ private enum Open: Equatable {
     case policy(String)
 }
 
-private func decode<T: Decodable>(_ type: T.Type, _ text: String?) -> T? {
-    text.flatMap { try? JSONDecoder().decode(type, from: Data($0.utf8)) }
+private func decode<T: SwiftProtobuf.Message>(_ type: T.Type, _ text: Data?) -> T? {
+    text.flatMap { try? type.init(serializedBytes: $0) }
 }
 
 extension Seen {
