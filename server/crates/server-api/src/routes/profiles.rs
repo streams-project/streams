@@ -309,7 +309,7 @@ pub async fn limits(
 ) -> ApiResult<Response> {
     let profile = ProfileId::parse(&id)?;
     let d = door(&state)?;
-    if member.active_profile() != Some(profile) {
+    if deadline::store(d.active_profile(&member)).await? != Some(profile) {
         deadline::store(d.require_not_kids(&member)).await?;
     }
     let row = deadline::store(d.profile(&member, profile)).await?;

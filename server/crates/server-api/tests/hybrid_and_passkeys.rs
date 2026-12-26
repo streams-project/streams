@@ -903,3 +903,44 @@ async fn a_recovery_ends_every_ht1_token_at_once() {
     let after = get("/v1/profiles").token(&stolen).on(&server.state).await;
     assert_eq!(after.status, StatusCode::UNAUTHORIZED, "{}", after.body);
 }
+
+/// Which profile a session is in lives on its row, not in the token. A Kids profile reads its own
+/// limits and nobody else's, whichever kind of token it holds.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_kids_profile_reads_its_own_limits_with_an_ht1_token() {
+    let mut server = harness_with_auth(&[]);
+    enable_hybrid(&mut server, true);
+    let (access, _) = sign_up_and_in(&server, "limits@example.com", None).await;
+    assert!(access.starts_with("ht1."), "{access}");
+
+    let profiles = get("/v1/profiles").token(&access).on(&server.state).await;
+    let id_of = |kids: bool| {
+        profiles.body["profiles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["kids"] == kids)
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let (kids, adult) = (id_of(true), id_of(false));
+    let entered = call(Method::POST, &format!("/v1/profiles/{kids}/enter"))
+        .token(&access)
+        .json(json!({}))
+        .on(&server.state)
+        .await;
+    assert_eq!(entered.status, StatusCode::OK, "{}", entered.body);
+
+    let own = get(&format!("/v1/profiles/{kids}/limits"))
+        .token(&access)
+        .on(&server.state)
+        .await;
+    assert_eq!(own.status, StatusCode::OK, "{}", own.body);
+    let other = get(&format!("/v1/profiles/{adult}/limits"))
+        .token(&access)
+        .on(&server.state)
+        .await;
+    assert_eq!(other.status, StatusCode::FORBIDDEN, "{}", other.body);
+}
