@@ -95,14 +95,14 @@ pub async fn feature(
         .iter()
         .find(|row| row.id.to_string() == id)
         .ok_or_else(|| ApiError::refused("profile_refused"))?;
-    // One function owns "what tier is this profile": the saved age limit wins over the older
-    // level, a Kids profile never rises above PG, and a limit that cannot be read answers 503
-    // rather than Adult. Nothing here may compute a tier from the Kids flag alone.
-    let tier = Tier::of_profile(row)?;
+    // The viewer is made from the whole row, as for the profile's own pages: the saved age limit
+    // wins over the older level, a Kids profile never rises above PG, a limit that cannot be read
+    // answers 503 rather than Adult, and a blocked title is not shown here either.
+    let viewer = Viewer::of_parts(&row.age_limit, &row.maturity, row.kind, &row.blocked_names)?;
     let set = data(&state)?;
     let tile = state
         .pages
-        .feature(&set, &Viewer::visitor(tier), &id)
+        .feature(&set, &viewer, &id)
         .ok_or_else(|| ApiError::off("feature"))?;
     send_cleared(&headers, &tile, Keep::Never)
 }
