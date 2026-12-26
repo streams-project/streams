@@ -307,7 +307,12 @@ pub async fn limits(
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
-    let row = deadline::store(door(&state)?.profile(&member, ProfileId::parse(&id)?)).await?;
+    let profile = ProfileId::parse(&id)?;
+    let d = door(&state)?;
+    if member.active_profile() != Some(profile) {
+        deadline::store(d.require_not_kids(&member)).await?;
+    }
+    let row = deadline::store(d.profile(&member, profile)).await?;
     let answer = ProfileLimits {
         age_rating: row.age_limit,
         blocked_titles: row.blocked_names,

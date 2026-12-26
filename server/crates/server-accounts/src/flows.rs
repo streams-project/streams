@@ -3,7 +3,9 @@
 
 use rand::Rng;
 use server_domain::error::DoorError;
-use server_domain::profile::{AccountId, NewAccount, ProfileId, SessionId, name_key};
+use server_domain::profile::{
+    AccountId, NewAccount, ProfileId, SessionId, name_chars_ok, name_key,
+};
 use server_domain::session::IssuedTokens;
 use server_domain::store::{AccountNames, DeviceCodeRow};
 use server_domain::token::hash_token;
@@ -200,7 +202,12 @@ impl Door {
         }
         let (first, last) = (new.first_name.trim(), new.last_name.trim());
         let name_max = limits.name_max as usize;
-        if first.is_empty() || first.chars().count() > name_max || last.chars().count() > name_max {
+        if first.is_empty()
+            || first.chars().count() > name_max
+            || last.chars().count() > name_max
+            || !name_chars_ok(first)
+            || !name_chars_ok(last)
+        {
             return Err(DoorError::BadValue("name"));
         }
         let email = new.email.trim();
@@ -251,6 +258,7 @@ impl Door {
         code: Option<&str>,
         address: &str,
     ) -> Result<u32, DoorError> {
+        self.require_not_kids(member).await?;
         let identity = self.auth()?.identity(member.account()).await?;
         self.meter_sign_in(&identity.email, address)?;
         let method = match (password, code) {
@@ -429,6 +437,7 @@ impl Door {
         user_code: &str,
         address: &str,
     ) -> Result<(), DoorError> {
+        self.require_not_kids(member).await?;
         let row = self.waiting_code(member, user_code, address).await?;
         let hash = row.device_hash;
         if self
@@ -452,6 +461,7 @@ impl Door {
         user_code: &str,
         address: &str,
     ) -> Result<(), DoorError> {
+        self.require_not_kids(member).await?;
         let row = self.waiting_code(member, user_code, address).await?;
         if self.store().deny_device_code(&row.device_hash).await? {
             Ok(())
@@ -465,6 +475,7 @@ impl Door {
     /// # Errors
     /// The auth service or the store failed.
     pub async fn account(&self, member: &Member) -> Result<AccountView, DoorError> {
+        self.require_not_kids(member).await?;
         let identity = self.auth()?.identity(member.account()).await?;
         let names = self.store().names(member.account()).await?;
         Ok(AccountView { identity, names })
@@ -481,20 +492,25 @@ impl Door {
         first: Option<&str>,
         last: Option<&str>,
     ) -> Result<AccountView, DoorError> {
+        self.require_not_kids(member).await?;
         let account = member.account();
         let old = self.store().names(account).await?;
         let max = self.limits().name_max as usize;
-        let clean = |text: Option<&str>, kept: &str| -> Result<String, DoorError> {
-            let name: String = text.unwrap_or(kept).trim().chars().take(max).collect();
-            if name.is_empty() {
-                Err(DoorError::BadValue("name"))
-            } else {
-                Ok(name)
-            }
-        };
+        let clean =
+            |text: Option<&str>, kept: &str, allow_empty: bool| -> Result<String, DoorError> {
+                let trimmed = text.unwrap_or(kept).trim();
+                if (!allow_empty && trimmed.is_empty())
+                    || trimmed.chars().count() > max
+                    || !name_chars_ok(trimmed)
+                {
+                    Err(DoorError::BadValue("name"))
+                } else {
+                    Ok(trimmed.to_owned())
+                }
+            };
         let names = AccountNames {
-            first_name: clean(first, &old.first_name)?,
-            last_name: clean(last, &old.last_name)?,
+            first_name: clean(first, &old.first_name, false)?,
+            last_name: clean(last, &old.last_name, true)?,
         };
         let profiles = self.store().profiles_of(account).await?;
         let new_name: String = names
@@ -521,6 +537,7 @@ impl Door {
     /// # Errors
     /// `StepUpRequired`, or `BadValue` for a short password.
     pub async fn change_password(&self, member: &Member, password: &str) -> Result<(), DoorError> {
+        self.require_not_kids(member).await?;
         self.check_step_up(member).await?;
         if (password.chars().count() as u32) < self.limits().password_min {
             return Err(DoorError::BadValue("password"));
@@ -536,6 +553,7 @@ impl Door {
     /// # Errors
     /// `StepUpRequired`, or `BadValue` for a bad shape.
     pub async fn change_email(&self, member: &Member, email: &str) -> Result<(), DoorError> {
+        self.require_not_kids(member).await?;
         self.check_step_up(member).await?;
         if !email_shape_ok(email) {
             return Err(DoorError::BadValue("email"));
@@ -556,6 +574,7 @@ impl Door {
     /// # Errors
     /// `StepUpRequired`, or `BadValue` for a bad number.
     pub async fn change_phone(&self, member: &Member, phone: &str) -> Result<(), DoorError> {
+        self.require_not_kids(member).await?;
         self.check_step_up(member).await?;
         let limits = self.limits();
         let digits = phone_digits(phone) as u32;
@@ -573,6 +592,7 @@ impl Door {
     /// # Errors
     /// `StepUpRequired`.
     pub async fn delete_account(&self, member: &Member) -> Result<(), DoorError> {
+        self.require_not_kids(member).await?;
         self.check_step_up(member).await?;
         self.auth()?.delete(member.account()).await?;
         Ok(self.store().delete_account(member.account()).await?)
@@ -600,6 +620,7 @@ impl Door {
         profile: ProfileId,
         to_email: &str,
     ) -> Result<(), DoorError> {
+        self.require_not_kids(member).await?;
         self.check_step_up(member).await?;
         // The holder's own answer about moving a profile, which the column has carried since the
         // first migration and nothing read. A move takes a profile's whole library, settings,
@@ -641,6 +662,7 @@ impl Door {
     /// # Errors
     /// The store's refusal.
     pub async fn events(&self, member: &Member) -> Result<Vec<String>, DoorError> {
+        self.require_not_kids(member).await?;
         Ok(self
             .store()
             .events_of(member.account(), EVENTS_SHOWN)
@@ -654,6 +676,7 @@ impl Door {
     /// # Errors
     /// The store's refusal.
     pub async fn whole_audit_log(&self, member: &Member) -> Result<Vec<String>, DoorError> {
+        self.require_not_kids(member).await?;
         Ok(self
             .store()
             .events_of(member.account(), EVENTS_EXPORTED)

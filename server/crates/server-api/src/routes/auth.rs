@@ -449,6 +449,9 @@ pub async fn passkey_register_start(
     Caller(member): Caller,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
+    let d = door(&state)?;
+    deadline::store(d.require_not_kids(&member)).await?;
+    deadline::store(d.check_step_up(&member)).await?;
     let mut challenge = vec![0u8; 32];
     rand::rng().fill_bytes(&mut challenge);
     let now = state.clock.now_ms();
@@ -483,6 +486,9 @@ pub async fn passkey_register_finish(
     headers: HeaderMap,
     Body(asked): Body<PasskeyRegisterFinishAsk>,
 ) -> ApiResult<Response> {
+    let d = door(&state)?;
+    deadline::store(d.require_not_kids(&member)).await?;
+    deadline::store(d.check_step_up(&member)).await?;
     let challenge_bytes = decode_b64(&asked.challenge, "challenge")?;
     let credential_id = decode_b64(&asked.credential_id, "credential_id")?;
     let public_key = decode_b64(&asked.public_key, "public_key")?;

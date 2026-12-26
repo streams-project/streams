@@ -772,3 +772,107 @@ async fn ht1_profile_limit_enter_and_delete_invalidate_scope_cache() {
     let after_del_profile = get(&adult_path).token(access3).on(&server.state).await;
     assert_eq!(after_del_profile.status, StatusCode::FORBIDDEN);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn passkeys_require_step_up_and_refuse_kids_sessions() {
+    let mut server = harness_with_auth(&[]);
+    enable_hybrid(&mut server, true);
+
+    let (access, _refresh) = sign_up_and_in(&server, "passkey-guard@example.com", None).await;
+    let profiles = get("/v1/profiles").token(&access).on(&server.state).await;
+    let list = profiles.body["profiles"].as_array().unwrap();
+    let main_id = list[0]["id"].as_str().unwrap().to_owned();
+    let kids_id = list[1]["id"].as_str().unwrap().to_owned();
+
+    // Register one passkey while fresh step-up is valid.
+    let sk = SigningKey::from_bytes(&[11u8; 32]);
+    let pk_b64 = URL_SAFE_NO_PAD.encode(sk.verifying_key().to_bytes());
+    let cred_id_b64 = URL_SAFE_NO_PAD.encode(b"guard-cred-1");
+    let start = call(Method::POST, "/v1/auth/passkeys/register/start")
+        .token(&access)
+        .json(json!({}))
+        .on(&server.state)
+        .await;
+    assert_eq!(start.status, StatusCode::OK);
+    let chal = start.body["challenge"].as_str().unwrap().to_owned();
+    let rp_id = start.body["rp_id"].as_str().unwrap().to_owned();
+    let sig = sk.sign(&compact_payload(&chal, &rp_id, 0));
+    let fin = call(Method::POST, "/v1/auth/passkeys/register/finish")
+        .token(&access)
+        .json(json!({
+            "challenge": chal,
+            "credential_id": cred_id_b64,
+            "public_key": pk_b64,
+            "signature": URL_SAFE_NO_PAD.encode(sig.to_bytes()),
+            "label": "Guard Key"
+        }))
+        .on(&server.state)
+        .await;
+    assert_eq!(fin.status, StatusCode::OK);
+    let passkey_uuid = fin.body["id"].as_str().unwrap().to_owned();
+
+    // Enter Kids profile with the SAME ht1 token -> passkey registration & delete are refused (403).
+    assert_eq!(
+        call(Method::POST, &format!("/v1/profiles/{kids_id}/enter"))
+            .token(&access)
+            .json(json!({}))
+            .on(&server.state)
+            .await
+            .status,
+        StatusCode::OK
+    );
+    let kids_reg = call(Method::POST, "/v1/auth/passkeys/register/start")
+        .token(&access)
+        .json(json!({}))
+        .on(&server.state)
+        .await;
+    assert_eq!(kids_reg.status, StatusCode::FORBIDDEN);
+    assert_eq!(kids_reg.body["label"], "error.kids_profile");
+
+    let kids_del = call(
+        Method::DELETE,
+        &format!("/v1/account/passkeys/{passkey_uuid}"),
+    )
+    .token(&access)
+    .on(&server.state)
+    .await;
+    assert_eq!(kids_del.status, StatusCode::FORBIDDEN);
+    assert_eq!(kids_del.body["label"], "error.kids_profile");
+
+    // Return to adult profile, advance clock past step-up window (keep session alive with refresh).
+    assert_eq!(
+        call(Method::POST, &format!("/v1/profiles/{main_id}/enter"))
+            .token(&access)
+            .json(json!({}))
+            .on(&server.state)
+            .await
+            .status,
+        StatusCode::OK
+    );
+    server.clock.advance_ms(11 * 60 * 1000);
+    let refreshed = call(Method::POST, "/v1/auth/refresh")
+        .json(json!({ "refresh_token": _refresh }))
+        .on(&server.state)
+        .await;
+    assert_eq!(refreshed.status, StatusCode::OK);
+    let stale_step_up = refreshed.body["access_token"].as_str().unwrap();
+
+    // Without fresh step-up, passkey register start and delete both require step-up (403).
+    let no_step_reg = call(Method::POST, "/v1/auth/passkeys/register/start")
+        .token(stale_step_up)
+        .json(json!({}))
+        .on(&server.state)
+        .await;
+    assert_eq!(no_step_reg.status, StatusCode::FORBIDDEN);
+    assert_eq!(no_step_reg.body["label"], "error.step_up_required");
+
+    let no_step_del = call(
+        Method::DELETE,
+        &format!("/v1/account/passkeys/{passkey_uuid}"),
+    )
+    .token(stale_step_up)
+    .on(&server.state)
+    .await;
+    assert_eq!(no_step_del.status, StatusCode::FORBIDDEN);
+    assert_eq!(no_step_del.body["label"], "error.step_up_required");
+}

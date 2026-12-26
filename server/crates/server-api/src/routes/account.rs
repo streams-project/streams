@@ -100,6 +100,7 @@ pub async fn export(
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     let door = door(&state)?;
+    deadline::store(door.require_not_kids(&member)).await?;
     door.check_step_up(&member).await?;
     let profiles = deadline::store(door.profiles(&member)).await?;
     let sessions = deadline::store(door.devices(&member)).await?;
@@ -386,6 +387,9 @@ pub async fn delete_passkey(
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
+    let door = door(&state)?;
+    deadline::store(door.require_not_kids(&member)).await?;
+    deadline::store(door.check_step_up(&member)).await?;
     let cred_id = Uuid::parse_str(&id).map_err(|_| ApiError::bad("id"))?;
     let removed = deadline::store(async {
         state

@@ -769,10 +769,12 @@ mod tests {
         );
         assert!(ring.verify(&tok_k2, now + 1_000).is_ok());
 
-        // Tampering fails MAC check.
+        // Tampering fails MAC check. A 32-byte MAC encodes to 43 base64url chars whose last
+        // character only uses the top 4 bits (bottom 2 bits must be 00), so flip 'A' (0b000000)
+        // to 'E' (0b000100) rather than 'B' (0b000001, which is non-canonical padding).
         let mut tampered = tok_k2.clone();
         let last = tampered.pop().unwrap();
-        tampered.push(if last == 'A' { 'B' } else { 'A' });
+        tampered.push(if last == 'A' { 'E' } else { 'A' });
         assert_eq!(
             ring.verify(&tampered, now + 1_000),
             Err(HybridTokenError::BadSignature)

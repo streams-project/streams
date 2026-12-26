@@ -582,16 +582,45 @@ impl Door {
         })
     }
 
+    /// Refuse account, profile-management, device, step-up, and passkey actions while the session
+    /// is inside a Kids profile (Decisions 33, 34, 69). Leaving Kids goes through profile entry,
+    /// where any adult profile PIN is checked.
+    ///
+    /// # Errors
+    /// `Refused("kids_profile")` when the active profile is Kids, `Unauthorized` when a hybrid
+    /// session row is gone, or the store's refusal.
+    pub async fn require_not_kids(&self, member: &Member) -> Result<(), DoorError> {
+        let active = if member.from_claims {
+            self.store
+                .session(member.session_id())
+                .await?
+                .ok_or(DoorError::Unauthorized)?
+                .active_profile
+        } else {
+            member.session.active_profile
+        };
+        let Some(profile_id) = active else {
+            return Ok(());
+        };
+        if let Some(profile) = self.store.profile(member.account(), profile_id).await?
+            && profile.kind == ProfileKind::Kids
+        {
+            return Err(DoorError::Refused("kids_profile"));
+        }
+        Ok(())
+    }
+
     /// Set the age limit and blocked names.
     ///
     /// # Errors
-    /// `StepUpRequired`, or `BadValue` past the limits.
+    /// `StepUpRequired`, `Refused` in a Kids profile, or `BadValue` past the limits.
     pub async fn set_limits(
         &self,
         member: &Member,
         profile: ProfileId,
         limits: ProfileLimitsRow,
     ) -> Result<(), DoorError> {
+        self.require_not_kids(member).await?;
         self.check_step_up(member).await?;
         let too_many = limits.blocked_names.len() > self.limits.blocked_names_max as usize;
         let too_long = limits
@@ -617,6 +646,7 @@ impl Door {
         name: &str,
         kids: bool,
     ) -> Result<Profile, DoorError> {
+        self.require_not_kids(member).await?;
         let name = clean_profile_name(name, &self.limits)?;
         let existing = self.store.profiles_of(member.account()).await?;
         let sort_order = i16::try_from(existing.len()).unwrap_or(i16::MAX);
@@ -659,6 +689,7 @@ impl Door {
         profile: ProfileId,
         mut patch: ProfilePatch,
     ) -> Result<Profile, DoorError> {
+        self.require_not_kids(member).await?;
         let row = self
             .store
             .profile(member.account(), profile)
@@ -697,6 +728,7 @@ impl Door {
         member: &Member,
         profile: ProfileId,
     ) -> Result<(), DoorError> {
+        self.require_not_kids(member).await?;
         let all = self.store.profiles_of(member.account()).await?;
         let row = all
             .iter()
@@ -724,6 +756,7 @@ impl Door {
         member: &Member,
         profile: ProfileId,
     ) -> Result<(), DoorError> {
+        self.require_not_kids(member).await?;
         self.check_step_up(member).await?;
         let row = self
             .store
@@ -752,6 +785,7 @@ impl Door {
         profile: ProfileId,
         pin: Option<&str>,
     ) -> Result<(), DoorError> {
+        self.require_not_kids(member).await?;
         self.check_step_up(member).await?;
         self.store
             .profile(member.account(), profile)
@@ -783,6 +817,7 @@ impl Door {
     /// The store's refusal.
     pub async fn sign_out(&self, member: &Member, everywhere: bool) -> Result<(), DoorError> {
         if everywhere {
+            self.require_not_kids(member).await?;
             self.store.delete_sessions(member.account()).await?;
         } else {
             self.store
@@ -825,6 +860,7 @@ impl Door {
     /// # Errors
     /// The store's refusal.
     pub async fn devices(&self, member: &Member) -> Result<Vec<DeviceSession>, DoorError> {
+        self.require_not_kids(member).await?;
         Ok(self.store.sessions_of(member.account()).await?)
     }
 
@@ -841,6 +877,7 @@ impl Door {
     /// `StepUpRequired` for another device, `NotFound` for a device this account does not hold.
     pub async fn remove_device(&self, member: &Member, id: SessionId) -> Result<(), DoorError> {
         if id != member.session_id() {
+            self.require_not_kids(member).await?;
             self.check_step_up(member).await?;
         }
         // The delete names the account, and its answer says whether there was such a row, so the
@@ -858,6 +895,7 @@ impl Door {
     /// # Errors
     /// `StepUpRequired`, or the store's refusal.
     pub async fn remove_other_devices(&self, member: &Member) -> Result<(), DoorError> {
+        self.require_not_kids(member).await?;
         self.check_step_up(member).await?;
         Ok(self
             .store

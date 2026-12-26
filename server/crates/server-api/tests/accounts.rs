@@ -1471,3 +1471,244 @@ async fn tmp8_a_holder_who_turned_moving_off_moves_no_profile() {
         .await;
     assert_eq!(moved.status, StatusCode::OK, "{}", moved.body);
 }
+
+#[tokio::test]
+async fn d34_kids_profile_cannot_manage_profiles_account_devices_or_step_up() {
+    let server = harness_with_auth(&[]);
+    let signed = new_account(&server, "family@example.test").await;
+    let token = signed.access_token.as_str();
+
+    let list = get("/v1/profiles").token(token).on(&server.state).await;
+    let profiles = list.body["profiles"].as_array().unwrap();
+    let main_id = profiles[0]["id"].as_str().unwrap().to_owned();
+    let kids_id = profiles[1]["id"].as_str().unwrap().to_owned();
+
+    // Lock the adult profile with a PIN, then enter the Kids profile.
+    assert_eq!(
+        call(Method::PUT, &format!("/v1/profiles/{main_id}/pin"))
+            .token(token)
+            .json(json!({ "pin": "1234" }))
+            .on(&server.state)
+            .await
+            .status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        post(&format!("/v1/profiles/{kids_id}/enter"))
+            .token(token)
+            .json(json!({}))
+            .on(&server.state)
+            .await
+            .status,
+        StatusCode::OK
+    );
+
+    // Every management and escalation route is refused while inside Kids.
+    for (label, resp) in [
+        (
+            "create profile",
+            post("/v1/profiles")
+                .token(token)
+                .json(json!({ "name": "Escape", "kids": false }))
+                .on(&server.state)
+                .await,
+        ),
+        (
+            "update profile",
+            call(Method::PATCH, &format!("/v1/profiles/{kids_id}"))
+                .token(token)
+                .json(json!({ "name": "AdultNow" }))
+                .on(&server.state)
+                .await,
+        ),
+        (
+            "delete profile",
+            call(Method::DELETE, &format!("/v1/profiles/{kids_id}"))
+                .token(token)
+                .on(&server.state)
+                .await,
+        ),
+        (
+            "clear main pin",
+            call(Method::PUT, &format!("/v1/profiles/{main_id}/pin"))
+                .token(token)
+                .json(json!({ "pin": null }))
+                .on(&server.state)
+                .await,
+        ),
+        (
+            "read limits",
+            get(&format!("/v1/profiles/{main_id}/limits"))
+                .token(token)
+                .on(&server.state)
+                .await,
+        ),
+        (
+            "set limits",
+            call(Method::PUT, &format!("/v1/profiles/{kids_id}/limits"))
+                .token(token)
+                .json(json!({ "age_rating": "18", "blocked_titles": [] }))
+                .on(&server.state)
+                .await,
+        ),
+        (
+            "read account",
+            get("/v1/account").token(token).on(&server.state).await,
+        ),
+        (
+            "patch account",
+            call(Method::PATCH, "/v1/account")
+                .token(token)
+                .json(json!({ "first_name": "Kid" }))
+                .on(&server.state)
+                .await,
+        ),
+        (
+            "export account",
+            get("/v1/account/export")
+                .token(token)
+                .on(&server.state)
+                .await,
+        ),
+        (
+            "delete account",
+            call(Method::DELETE, "/v1/account")
+                .token(token)
+                .on(&server.state)
+                .await,
+        ),
+        (
+            "list devices",
+            get("/v1/devices").token(token).on(&server.state).await,
+        ),
+        (
+            "remove other devices",
+            call(Method::DELETE, "/v1/devices")
+                .token(token)
+                .on(&server.state)
+                .await,
+        ),
+        (
+            "confirm step up",
+            post("/v1/auth/confirm")
+                .token(token)
+                .json(json!({ "password": "long-enough" }))
+                .on(&server.state)
+                .await,
+        ),
+        (
+            "signout everywhere",
+            post("/v1/auth/signout")
+                .token(token)
+                .json(json!({ "everywhere": true }))
+                .on(&server.state)
+                .await,
+        ),
+    ] {
+        assert_eq!(
+            resp.status,
+            StatusCode::FORBIDDEN,
+            "{label}: got {:?} {:?}",
+            resp.status,
+            resp.body
+        );
+        assert_eq!(resp.body["label"], "error.kids_profile", "{label}");
+    }
+
+    // The picker remains readable, entering main still requires its PIN, and once entered
+    // with the PIN account access returns.
+    assert_eq!(
+        get("/v1/profiles")
+            .token(token)
+            .on(&server.state)
+            .await
+            .status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        post(&format!("/v1/profiles/{main_id}/enter"))
+            .token(token)
+            .json(json!({}))
+            .on(&server.state)
+            .await
+            .status,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        post(&format!("/v1/profiles/{main_id}/enter"))
+            .token(token)
+            .json(json!({ "pin": "1234" }))
+            .on(&server.state)
+            .await
+            .status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        get("/v1/account")
+            .token(token)
+            .on(&server.state)
+            .await
+            .status,
+        StatusCode::OK
+    );
+}
+
+#[tokio::test]
+async fn d37_d44_optional_last_name_and_bidi_control_refusal() {
+    let server = harness_with_auth(&[]);
+
+    // Bad bidi/ZWSP signup name is refused.
+    let bad_signup = post("/v1/auth/signup")
+        .json(json!({
+            "email": "bidi@example.test",
+            "password": "long-enough",
+            "first_name": "Ada\u{202E}Evil",
+            "last_name": ""
+        }))
+        .on(&server.state)
+        .await;
+    assert_eq!(bad_signup.status, StatusCode::BAD_REQUEST);
+
+    // Single-name signup works and PATCH /v1/account keeps or clears last_name.
+    let ok_signup = post("/v1/auth/signup")
+        .json(json!({
+            "email": "cher@example.test",
+            "password": "long-enough",
+            "first_name": "Cher",
+            "last_name": ""
+        }))
+        .on(&server.state)
+        .await;
+    assert_eq!(ok_signup.status, StatusCode::OK);
+    let signed = signed_in(
+        post("/v1/auth/password")
+            .json(json!({ "email": "cher@example.test", "password": "long-enough" }))
+            .on(&server.state)
+            .await,
+    );
+    let token = signed.access_token.as_str();
+
+    let updated = call(Method::PATCH, "/v1/account")
+        .token(token)
+        .json(json!({ "first_name": "Prince" }))
+        .on(&server.state)
+        .await;
+    assert_eq!(updated.status, StatusCode::OK, "{}", updated.body);
+    assert_eq!(updated.body["first_name"], "Prince");
+    assert_eq!(updated.body["last_name"], "");
+
+    // ZWSP is refused in both account update and profile creation.
+    let bad_patch = call(Method::PATCH, "/v1/account")
+        .token(token)
+        .json(json!({ "first_name": "Prince\u{200B}" }))
+        .on(&server.state)
+        .await;
+    assert_eq!(bad_patch.status, StatusCode::BAD_REQUEST);
+
+    let bad_profile = post("/v1/profiles")
+        .token(token)
+        .json(json!({ "name": "Kid\u{202E}" }))
+        .on(&server.state)
+        .await;
+    assert_eq!(bad_profile.status, StatusCode::BAD_REQUEST);
+}

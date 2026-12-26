@@ -130,14 +130,32 @@ pub struct NewAccount {
     pub last_name: String,
 }
 
+/// True for a name without control characters, bidirectional overrides/isolates, or zero-width
+/// space/BOM (Decision 37). Keeps U+200C (ZWNJ) and U+200D (ZWJ) so ligatures and emoji stay intact.
+#[must_use]
+pub fn name_chars_ok(name: &str) -> bool {
+    !name.chars().any(|c| {
+        c.is_control()
+            || matches!(
+                c,
+                '\u{061C}'
+                    | '\u{200B}'
+                    | '\u{200E}'..='\u{200F}'
+                    | '\u{202A}'..='\u{202E}'
+                    | '\u{2066}'..='\u{2069}'
+                    | '\u{FEFF}'
+            )
+    })
+}
+
 /// A trimmed profile name within limits.
 ///
-/// # Errors `BadValue` outside 1 to the limit after
-/// trim.
+/// # Errors
+/// `BadValue` outside 1 to the limit after trim, or with forbidden control/bidi characters.
 pub fn clean_profile_name(name: &str, limits: &AccountLimits) -> Result<String, DoorError> {
     let name = name.trim();
     let length = u32::try_from(name.chars().count()).unwrap_or(u32::MAX);
-    if length == 0 || length > limits.profile_name_max {
+    if length == 0 || length > limits.profile_name_max || !name_chars_ok(name) {
         return Err(DoorError::BadValue("profile_name"));
     }
     Ok(name.to_owned())
@@ -271,6 +289,26 @@ mod tests {
         assert!(clean_profile_name("   ", l).is_err());
         assert!(clean_profile_name(&"a".repeat(31), l).is_err());
         assert_eq!(name_key(" ANN "), name_key("ann"));
+    }
+
+    #[test]
+    fn d37_names_refuse_control_bidi_and_zwsp_but_keep_joiners() {
+        let l = &DEFAULT_LIMITS;
+        for bad in [
+            "Ada\0",
+            "Ada\nBob",
+            "Ada\tBob",
+            "Ada\u{202E}Bob",
+            "Ada\u{2066}Bob",
+            "Ada\u{200B}Bob",
+            "\u{FEFF}Ada",
+        ] {
+            assert!(!name_chars_ok(bad), "{bad:?} must be refused");
+            assert!(clean_profile_name(bad, l).is_err(), "{bad:?}");
+        }
+        // ZWNJ (U+200C) and ZWJ (U+200D) stay allowed for scripts and emoji.
+        assert!(name_chars_ok("می\u{200C}خواهم"));
+        assert!(clean_profile_name("Ada\u{200D}Family", l).is_ok());
     }
 
     #[test]
