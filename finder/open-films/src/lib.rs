@@ -31,6 +31,10 @@ pub struct OpenFilm {
     /// For a series: this one film stands in for each of its episodes.
     #[serde(default)]
     pub every_episode: bool,
+    /// Operator-vouched stream safe for Kids profiles. Defaults to false so unvetted entries
+    /// stay blocked under Kids playback rules unless explicitly marked verified.
+    #[serde(default)]
+    pub verified: bool,
 }
 
 /// Operator-supplied identity and expiry for one downloadable file.
@@ -199,8 +203,7 @@ fn source(film: &OpenFilm) -> FoundSource {
         kind: film.kind,
         group: "open-films".to_owned(),
         headers: BTreeMap::new(),
-        // The operator vouched for the licence; no address was fetched.
-        verified: false,
+        verified: film.verified,
         container: None,
         height: film.height,
         audio: film.audio.clone(),
@@ -258,6 +261,7 @@ mod tests {
                         vec![]
                     },
                     every_episode: i % 3 == 0,
+                    verified: false,
                 }
             })
             .collect()
@@ -362,6 +366,31 @@ mod tests {
                 .await
                 .unwrap()
                 .is_empty()
+        );
+    }
+
+    #[test]
+    fn verified_defaults_false_and_passes_through_when_explicitly_set() {
+        let films = parse_films(
+            r#"[
+                {"title":"movie:1","url":"https://media.example.invalid/a.m3u8","kind":"hls","licence":"CC0"},
+                {"title":"movie:2","url":"https://media.example.invalid/b.m3u8","kind":"hls","licence":"CC-BY-3.0","verified":true}
+            ]"#,
+        )
+        .unwrap();
+        let provider = OpenFilms::new(films);
+        let unverified = provider.resolve(&request(TitleKey::parse("movie:1").unwrap(), false));
+        assert_eq!(unverified.len(), 1);
+        assert!(
+            !unverified[0].verified,
+            "omitted verified must default to false"
+        );
+
+        let verified = provider.resolve(&request(TitleKey::parse("movie:2").unwrap(), false));
+        assert_eq!(verified.len(), 1);
+        assert!(
+            verified[0].verified,
+            "explicit verified=true must pass through"
         );
     }
 

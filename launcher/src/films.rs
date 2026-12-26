@@ -27,6 +27,7 @@ fn list(titles: &[Title]) -> Value {
                 "kind": "hls",
                 "licence": OPEN_FILM_LICENCE,
                 "every_episode": kind == "tv",
+                "verified": true,
             })
         })
         .collect();
@@ -126,6 +127,7 @@ mod tests {
         // real catalogue's own title with that number.
         assert!(!named.contains(&"movie:1"));
         assert_eq!(entries[1]["every_episode"], true, "a series stands in once");
+        assert!(entries.iter().all(|e| e["verified"] == true));
         std::fs::remove_dir_all(&folder).unwrap();
     }
 
