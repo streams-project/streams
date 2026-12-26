@@ -253,6 +253,13 @@ export const MESSAGES: Record<string, FieldSpec[]> = {
       "message",
       8,
       "contract.v1.Action.Request"
+    ],
+    [
+      18,
+      "set_rate",
+      "message",
+      8,
+      "contract.v1.Action.SetRate"
     ]
   ],
   "contract.v1.Action.CommandAction": [
@@ -363,6 +370,15 @@ export const MESSAGES: Record<string, FieldSpec[]> = {
       1,
       "email",
       "string",
+      20,
+      ""
+    ]
+  ],
+  "contract.v1.Action.SetRate": [
+    [
+      1,
+      "percent",
+      "uint",
       20,
       ""
     ]
@@ -4141,6 +4157,27 @@ export const MESSAGES: Record<string, FieldSpec[]> = {
     [
       8,
       "download_play_id",
+      "string",
+      68,
+      ""
+    ],
+    [
+      9,
+      "rate_percent",
+      "uint",
+      68,
+      ""
+    ],
+    [
+      10,
+      "subtitles",
+      "message",
+      68,
+      "contract.v1.SubtitleList"
+    ],
+    [
+      11,
+      "active_subtitle_file",
       "string",
       68,
       ""

@@ -32,7 +32,7 @@ use contract::core_msg::{
 };
 use contract::error::{ErrorBody, ErrorCode, Notice};
 use contract::hello::Hello;
-use contract::play::{Marks, MoreAttempts, PlayAnswer, PlayRequest};
+use contract::play::{Marks, MoreAttempts, PlayAnswer, PlayRequest, SubtitleList};
 use contract::screen::ScreenName;
 use contract::version::WireDate;
 use contract::{Body, TitleKey};
@@ -497,6 +497,21 @@ impl Core {
                 out,
             );
         }
+        if let Some((title, episode)) = tick.subtitles {
+            let path = match episode {
+                Some(ep) => format!(
+                    "/v1/subtitles?title={title}&episode={}:{}",
+                    ep.season, ep.episode
+                ),
+                None => format!("/v1/subtitles?title={title}"),
+            };
+            let serial = self.player.serial();
+            self.send(
+                now,
+                Request::new(HttpMethod::Get, path, Purpose::Subtitles(serial)),
+                out,
+            );
+        }
         let wire = self.wire;
         if let Some((play_id, Some(body))) = tick
             .marks
@@ -709,6 +724,8 @@ impl Core {
                     }
                     Action::SelectAudio { track } => self.player.select_audio(track, &mut tick),
                     Action::SelectText { track } => self.player.select_text(track, &mut tick),
+                    Action::NextSubtitleFile => self.player.next_subtitle_file(&mut tick),
+                    Action::SetRate { percent } => self.player.set_rate(percent, &mut tick),
                     Action::Stop => self.player.stop(&mut tick),
                     _ => out.unsupported.extend(id),
                 }
@@ -1054,6 +1071,13 @@ impl Core {
                     self.run_tick(now, tick, out);
                 }
             }
+            Purpose::Subtitles(serial) => {
+                if let Some(list) = wire.read::<SubtitleList>(&text) {
+                    let mut tick = Tick::default();
+                    self.player.subtitles_loaded(serial, list, &mut tick);
+                    self.run_tick(now, tick, out);
+                }
+            }
             Purpose::CodeSent
             | Purpose::SignOut
             | Purpose::Page
@@ -1183,6 +1207,7 @@ impl Core {
             Purpose::SignOut
             | Purpose::Card
             | Purpose::Marks(_)
+            | Purpose::Subtitles(_)
             | Purpose::Events
             | Purpose::Passed => {}
         }

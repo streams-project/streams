@@ -10,7 +10,7 @@ use contract::core_msg::{PlayState, PlayView};
 use contract::driver::{DriverCommand, DriverEvent, ErrorClass, Track};
 use contract::play::{
     AgeCard, Attempt, AttemptKind, MarksRequest, MoreAttempts, PlayAnswer, PlayEvent,
-    PlayEventName, PlayEvents, TimeWindow, WindowKind,
+    PlayEventName, PlayEvents, SubtitleList, TimeWindow, WindowKind,
 };
 use contract::{EpisodeRef, TitleKey};
 
@@ -68,6 +68,59 @@ fn language_of_track(tracks: &[Track], id: &str) -> Option<String> {
         .iter()
         .find(|track| track.id == id)
         .and_then(|track| track.lang.clone())
+}
+
+fn find_subtitle_language<'a>(
+    list: &'a SubtitleList,
+    wanted: &str,
+) -> Option<&'a contract::play::SubtitleLanguage> {
+    list.languages
+        .iter()
+        .find(|lang| lang.lang.eq_ignore_ascii_case(wanted))
+        .or_else(|| {
+            list.languages
+                .iter()
+                .find(|lang| main_language(&lang.lang).eq_ignore_ascii_case(main_language(wanted)))
+        })
+}
+
+fn find_subtitle_file(list: &SubtitleList, file_id: &str) -> Option<(String, usize)> {
+    for lang in &list.languages {
+        if let Some(idx) = lang.files.iter().position(|file| file.id == file_id) {
+            return Some((lang.lang.clone(), idx));
+        }
+    }
+    None
+}
+
+/// Choose the cleanest sidecar subtitle file for server-side intro/recap/credits cue detection:
+/// prefer non-hearing-impaired English, then any non-hearing-impaired file, else the first file.
+fn pick_marks_file(list: &SubtitleList) -> Option<String> {
+    let pick_clean = |lang: &contract::play::SubtitleLanguage| {
+        lang.files
+            .iter()
+            .find(|file| !file.hearing_impaired)
+            .or_else(|| lang.files.first())
+            .map(|file| file.id.clone())
+    };
+    if let Some(en) = find_subtitle_language(list, "en")
+        && let Some(id) = pick_clean(en)
+    {
+        return Some(id);
+    }
+    list.languages
+        .iter()
+        .find_map(|lang| {
+            lang.files
+                .iter()
+                .find(|file| !file.hearing_impaired)
+                .map(|file| file.id.clone())
+        })
+        .or_else(|| {
+            list.languages
+                .iter()
+                .find_map(|lang| lang.files.first().map(|file| file.id.clone()))
+        })
 }
 
 /// Sets a new source to the languages this profile keeps. With no subtitle language kept,
@@ -155,6 +208,11 @@ const REBUFFERS_MAX: u32 = 64;
 /// an exit before the picture ever came.
 const EVENTS_MAX: usize = 96;
 
+/// Playback speed bounds (percent of normal speed).
+const RATE_MIN_PERCENT: u32 = 25;
+const RATE_DEFAULT_PERCENT: u32 = 100;
+const RATE_MAX_PERCENT: u32 = 400;
+
 /// What a player call asks the rest of the core to do.
 #[derive(Default)]
 pub(crate) struct Tick {
@@ -164,6 +222,8 @@ pub(crate) struct Tick {
     pub more: Option<String>,
     /// Ask for skip marks of this play id.
     pub marks: Option<(String, MarksRequest)>,
+    /// Ask for sidecar subtitle files of this title/episode.
+    pub subtitles: Option<(TitleKey, Option<EpisodeRef>)>,
     /// Report what happened during this play id. Sent once, when the session closes.
     pub events: Option<(String, PlayEvents)>,
     /// The next episode starts by itself.
@@ -201,10 +261,20 @@ struct Play {
     /// True once any generation of this play showed a frame.
     started: bool,
     marks_asked: bool,
+    /// True once marks were requested with a discovered sidecar subtitle file.
+    marks_with_file: bool,
     deadline_mono: Option<u64>,
     heartbeat_mono: Option<u64>,
     no_picture_since: Option<(u64, u64)>,
     windows: Vec<TimeWindow>,
+    /// Playback speed percentage (25..=400; default 100 = 1.0x).
+    rate_percent: u32,
+    /// Sidecar subtitles discovered via `/v1/subtitles`.
+    subtitles: Option<SubtitleList>,
+    /// Active sidecar subtitle language and file index, if selected.
+    active_subtitle_lang: Option<String>,
+    active_subtitle_index: usize,
+    active_subtitle_file: Option<String>,
     /// What each attempt did, oldest first. Emptied into one report when the session closes.
     moments: Vec<Moment>,
     /// The clock at the open of the attempt in use, for the first-frame delay.
@@ -299,6 +369,9 @@ impl Player {
                 })
                 .and(play.play_id.as_ref())
                 .cloned(),
+            rate_percent: (play.rate_percent != RATE_DEFAULT_PERCENT).then_some(play.rate_percent),
+            subtitles: play.subtitles.clone(),
+            active_subtitle_file: play.active_subtitle_file.clone(),
         })
     }
 
@@ -341,10 +414,16 @@ impl Player {
             frame_seen: false,
             started: false,
             marks_asked: false,
+            marks_with_file: false,
             deadline_mono: None,
             heartbeat_mono: None,
             no_picture_since: None,
             windows: Vec::new(),
+            rate_percent: RATE_DEFAULT_PERCENT,
+            subtitles: None,
+            active_subtitle_lang: None,
+            active_subtitle_index: 0,
+            active_subtitle_file: None,
             moments: Vec::new(),
             opened_mono: None,
             reported: false,
@@ -409,6 +488,7 @@ impl Player {
         play.autoplay_next = answer.autoplay_next;
         play.audio_default = answer.audio_default;
         play.subtitle_default = answer.subtitle_default;
+        tick.subtitles = Some((play.title, play.episode.clone()));
         self.start_or_switch(PlayState::Starting, now, deadline_ms, tick);
     }
 
@@ -438,10 +518,12 @@ impl Player {
     }
 
     /// The server's skip marks arrived. Nothing ticks across the boundary: the host compares
-    /// player time to these windows.
+    /// player time to these windows. Replaces any earlier skip windows while preserving AgeCard.
     pub(crate) fn marks(&mut self, serial: u32, windows: Vec<TimeWindow>, tick: &mut Tick) {
         if let Some(play) = self.current(serial) {
             let (duration_ms, last_episode) = (play.duration_ms, play.next_episode.is_none());
+            play.windows
+                .retain(|window| window.kind == WindowKind::AgeCard);
             play.windows.extend(
                 windows
                     .into_iter()
@@ -449,6 +531,85 @@ impl Player {
             );
             tick.view = true;
         }
+    }
+
+    /// Sidecar subtitles arrived from `/v1/subtitles`. Updates the view, auto-selects a matching
+    /// default language if no embedded text track was selected, and triggers/refines skip marks
+    /// with a discovered subtitle file so server-side cue detection fires.
+    pub(crate) fn subtitles_loaded(&mut self, serial: u32, list: SubtitleList, tick: &mut Tick) {
+        let Some(play) = self.current(serial) else {
+            return;
+        };
+        if let Some(wanted) = play.subtitle_default.clone()
+            && play.active_subtitle_file.is_none()
+            && !play.text.iter().any(|track| track.selected)
+            && let Some(lang) = find_subtitle_language(&list, &wanted)
+            && let Some(first) = lang.files.first()
+        {
+            play.active_subtitle_lang = Some(lang.lang.clone());
+            play.active_subtitle_index = 0;
+            play.active_subtitle_file = Some(first.id.clone());
+        }
+        play.subtitles = Some(list);
+        tick.view = true;
+        if play.duration_ms > 0 {
+            play.ask_marks(tick);
+        }
+    }
+
+    /// Advance to the next sidecar subtitle file in the active language (or the first language
+    /// if none is active yet).
+    pub(crate) fn next_subtitle_file(&mut self, tick: &mut Tick) {
+        let Some(play) = self
+            .play
+            .as_mut()
+            .filter(|play| play.state != PlayState::Ended)
+        else {
+            return;
+        };
+        let Some(list) = play.subtitles.as_ref() else {
+            return;
+        };
+        let chosen = play
+            .active_subtitle_lang
+            .as_deref()
+            .and_then(|lang| find_subtitle_language(list, lang))
+            .or_else(|| list.languages.iter().find(|lang| !lang.files.is_empty()));
+        let Some(lang) = chosen else {
+            return;
+        };
+        if lang.files.is_empty() {
+            return;
+        }
+        let next_idx = if play.active_subtitle_file.is_some()
+            && play.active_subtitle_lang.as_deref() == Some(lang.lang.as_str())
+        {
+            (play.active_subtitle_index + 1) % lang.files.len()
+        } else {
+            0
+        };
+        play.active_subtitle_lang = Some(lang.lang.clone());
+        play.active_subtitle_index = next_idx;
+        play.active_subtitle_file = Some(lang.files[next_idx].id.clone());
+        tick.view = true;
+    }
+
+    /// Set playback speed as a percentage of normal speed (clamped 25..=400).
+    pub(crate) fn set_rate(&mut self, percent: u32, tick: &mut Tick) {
+        let open = self.open;
+        let Some(play) = self
+            .play
+            .as_mut()
+            .filter(|play| play.state != PlayState::Ended)
+        else {
+            return;
+        };
+        let clamped = percent.clamp(RATE_MIN_PERCENT, RATE_MAX_PERCENT);
+        play.rate_percent = clamped;
+        if open {
+            tick.driver.push(DriverCommand::Rate { percent: clamped });
+        }
+        tick.view = true;
     }
 
     /// Close first, then open with a new generation, at the kept position.
@@ -498,6 +659,11 @@ impl Player {
         self.open = true;
         if paused {
             tick.driver.push(DriverCommand::Pause);
+        }
+        if play.rate_percent != RATE_DEFAULT_PERCENT {
+            tick.driver.push(DriverCommand::Rate {
+                percent: play.rate_percent,
+            });
         }
         tick.view = true;
     }
@@ -769,23 +935,64 @@ impl Player {
         tick.driver.push(DriverCommand::SelectAudio { track });
     }
 
-    /// Subtitles turned off are kept as no language.
-    pub(crate) fn select_text(&self, track: Option<String>, tick: &mut Tick) {
+    /// Subtitles turned off are kept as no language. Matches either a sidecar file id from
+    /// `PlayView.subtitles` or an embedded driver track id so both never draw at once.
+    pub(crate) fn select_text(&mut self, track: Option<String>, tick: &mut Tick) {
         if !self.open {
             return;
         }
-        let tracks = self.play.as_ref().map_or(&[][..], |play| &play.text);
-        let language = match &track {
-            Some(id) => language_of_track(tracks, id),
-            None => Some(String::new()),
+        let Some(play) = self
+            .play
+            .as_mut()
+            .filter(|play| play.state != PlayState::Ended)
+        else {
+            return;
         };
-        if let Some(language) = language {
-            tick.commands.push(Command::Setting {
-                key: SettingKey::SubtitleLanguage,
-                value: language,
-            });
+        match track {
+            Some(id) => {
+                if let Some((lang, idx)) = play
+                    .subtitles
+                    .as_ref()
+                    .and_then(|list| find_subtitle_file(list, &id))
+                {
+                    play.active_subtitle_lang = Some(lang.clone());
+                    play.active_subtitle_index = idx;
+                    play.active_subtitle_file = Some(id);
+                    tick.commands.push(Command::Setting {
+                        key: SettingKey::SubtitleLanguage,
+                        value: lang,
+                    });
+                    tick.driver.push(DriverCommand::SelectText { track: None });
+                    tick.view = true;
+                    return;
+                }
+                if play.active_subtitle_file.take().is_some() {
+                    play.active_subtitle_lang = None;
+                    play.active_subtitle_index = 0;
+                    tick.view = true;
+                }
+                if let Some(language) = language_of_track(&play.text, &id) {
+                    tick.commands.push(Command::Setting {
+                        key: SettingKey::SubtitleLanguage,
+                        value: language,
+                    });
+                }
+                tick.driver
+                    .push(DriverCommand::SelectText { track: Some(id) });
+            }
+            None => {
+                if play.active_subtitle_file.take().is_some() {
+                    play.active_subtitle_lang = None;
+                    play.active_subtitle_index = 0;
+                    tick.view = true;
+                }
+                tick.commands.push(Command::Setting {
+                    key: SettingKey::SubtitleLanguage,
+                    value: String::new(),
+                });
+                tick.driver.push(DriverCommand::SelectText { track: None });
+            }
         }
-        tick.driver.push(DriverCommand::SelectText { track });
     }
 
     /// Exit: save, close and show the end. The session stays for its last view.
@@ -1007,8 +1214,14 @@ impl Play {
     }
 
     /// Skip marks wait for the first frame and a known length, series only.
+    /// When sidecar subtitles have already arrived, `file` carries the best candidate so server-side
+    /// cue detection runs; if sidecar subtitles arrive later, one refined request upgrades the marks.
     fn ask_marks(&mut self, tick: &mut Tick) {
-        if self.marks_asked || self.episode.is_none() {
+        if self.episode.is_none() || self.duration_ms == 0 {
+            return;
+        }
+        let file = self.subtitles.as_ref().and_then(pick_marks_file);
+        if self.marks_asked && (self.marks_with_file || file.is_none()) {
             return;
         }
         let (Some(play_id), Some(attempt)) = (
@@ -1018,11 +1231,14 @@ impl Play {
             return;
         };
         self.marks_asked = true;
+        if file.is_some() {
+            self.marks_with_file = true;
+        }
         tick.marks = Some((
             play_id,
             MarksRequest {
                 attempt: attempt.id.clone(),
-                file: None,
+                file,
                 duration_ms: self.duration_ms,
                 delay_ms: 0,
             },

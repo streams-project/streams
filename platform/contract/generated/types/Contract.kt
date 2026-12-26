@@ -186,6 +186,13 @@ data class ActionSelectText(
 @SerialName("next_subtitle_file")
 data object ActionNextSubtitleFile : Action
 
+/** Set playback speed as a percentage of normal speed (e.g. 100 = 1.0x, 150 = 1.5x). */
+@Serializable
+@SerialName("set_rate")
+data class ActionSetRate(
+    @SerialName("percent") val percent: Long,
+) : Action
+
 @Serializable
 @SerialName("stop")
 data object ActionStop : Action
@@ -2003,15 +2010,21 @@ value class PlayState(val value: String) {
 /** Play session state for screens. */
 @Serializable
 data class PlayView(
+    /** Currently selected sidecar subtitle file id (from `subtitles`), cycled by `NextSubtitleFile`. */
+    @SerialName("active_subtitle_file") val activeSubtitleFile: String? = null,
     @SerialName("attempt") val attempt: String? = null,
     /** Server play id for direct downloads when the active attempt needs no request headers. */
     @SerialName("download_play_id") val downloadPlayId: String? = null,
     @SerialName("episode") val episode: EpisodeRef? = null,
     /** Absent on the last episode, so no screen offers one that does not exist. */
     @SerialName("next_episode") val nextEpisode: EpisodeRef? = null,
+    /** Playback speed as a percentage of normal speed; absent when 100 (1.0x). */
+    @SerialName("rate_percent") val ratePercent: Long? = null,
     @SerialName("state") val state: PlayState,
     /** Several episodes started by themselves with nobody touching anything, so the next one waits until the viewer says they are still there. */
     @SerialName("still_asking") val stillAsking: Boolean? = null,
+    /** Sidecar subtitle files discovered from `/v1/subtitles` for this title/episode. */
+    @SerialName("subtitles") val subtitles: SubtitleList? = null,
     @SerialName("title") val title: TitleKey,
     @SerialName("windows") val windows: List<TimeWindow>? = null,
 )

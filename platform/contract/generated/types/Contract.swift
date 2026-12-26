@@ -272,6 +272,19 @@ public struct ActionNextSubtitleFile: Codable, Equatable, Sendable {
     }
 }
 
+/// Set playback speed as a percentage of normal speed (e.g. 100 = 1.0x, 150 = 1.5x).
+public struct ActionSetRate: Codable, Equatable, Sendable {
+    public var percent: Int
+
+    enum CodingKeys: String, CodingKey {
+        case percent = "percent"
+    }
+
+    public init(percent: Int) {
+        self.percent = percent
+    }
+}
+
 public struct ActionStop: Codable, Equatable, Sendable {
 
     public init() {
@@ -324,6 +337,7 @@ public enum Action: Codable, Equatable, Sendable {
     case selectAudio(ActionSelectAudio)
     case selectText(ActionSelectText)
     case nextSubtitleFile(ActionNextSubtitleFile)
+    case setRate(ActionSetRate)
     case stop(ActionStop)
     case command(ActionCommand)
     case request(ActionRequest)
@@ -350,6 +364,7 @@ public enum Action: Codable, Equatable, Sendable {
         case "select_audio": self = .selectAudio(try ActionSelectAudio(from: decoder))
         case "select_text": self = .selectText(try ActionSelectText(from: decoder))
         case "next_subtitle_file": self = .nextSubtitleFile(try ActionNextSubtitleFile(from: decoder))
+        case "set_rate": self = .setRate(try ActionSetRate(from: decoder))
         case "stop": self = .stop(try ActionStop(from: decoder))
         case "command": self = .command(try ActionCommand(from: decoder))
         case "request": self = .request(try ActionRequest(from: decoder))
@@ -401,6 +416,9 @@ public enum Action: Codable, Equatable, Sendable {
             try value.encode(to: encoder)
         case .nextSubtitleFile(let value):
             try tagged.encode("next_subtitle_file", forKey: .tag)
+            try value.encode(to: encoder)
+        case .setRate(let value):
+            try tagged.encode("set_rate", forKey: .tag)
             try value.encode(to: encoder)
         case .stop(let value):
             try tagged.encode("stop", forKey: .tag)
@@ -4101,36 +4119,48 @@ public struct PlayState: RawRepresentable, Codable, Hashable, Sendable {
 
 /// Play session state for screens.
 public struct PlayView: Codable, Equatable, Sendable {
+    /// Currently selected sidecar subtitle file id (from `subtitles`), cycled by `NextSubtitleFile`.
+    public var activeSubtitleFile: String?
     public var attempt: String?
     /// Server play id for direct downloads when the active attempt needs no request headers.
     public var downloadPlayId: String?
     public var episode: EpisodeRef?
     /// Absent on the last episode, so no screen offers one that does not exist.
     public var nextEpisode: EpisodeRef?
+    /// Playback speed as a percentage of normal speed; absent when 100 (1.0x).
+    public var ratePercent: Int?
     public var state: PlayState
     /// Several episodes started by themselves with nobody touching anything, so the next one waits until the viewer says they are still there.
     public var stillAsking: Bool?
+    /// Sidecar subtitle files discovered from `/v1/subtitles` for this title/episode.
+    public var subtitles: SubtitleList?
     public var title: TitleKey
     public var windows: [TimeWindow]?
 
     enum CodingKeys: String, CodingKey {
+        case activeSubtitleFile = "active_subtitle_file"
         case attempt = "attempt"
         case downloadPlayId = "download_play_id"
         case episode = "episode"
         case nextEpisode = "next_episode"
+        case ratePercent = "rate_percent"
         case state = "state"
         case stillAsking = "still_asking"
+        case subtitles = "subtitles"
         case title = "title"
         case windows = "windows"
     }
 
-    public init(attempt: String? = nil, downloadPlayId: String? = nil, episode: EpisodeRef? = nil, nextEpisode: EpisodeRef? = nil, state: PlayState, stillAsking: Bool? = nil, title: TitleKey, windows: [TimeWindow]? = nil) {
+    public init(activeSubtitleFile: String? = nil, attempt: String? = nil, downloadPlayId: String? = nil, episode: EpisodeRef? = nil, nextEpisode: EpisodeRef? = nil, ratePercent: Int? = nil, state: PlayState, stillAsking: Bool? = nil, subtitles: SubtitleList? = nil, title: TitleKey, windows: [TimeWindow]? = nil) {
+        self.activeSubtitleFile = activeSubtitleFile
         self.attempt = attempt
         self.downloadPlayId = downloadPlayId
         self.episode = episode
         self.nextEpisode = nextEpisode
+        self.ratePercent = ratePercent
         self.state = state
         self.stillAsking = stillAsking
+        self.subtitles = subtitles
         self.title = title
         self.windows = windows
     }

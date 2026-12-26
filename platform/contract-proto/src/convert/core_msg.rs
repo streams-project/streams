@@ -127,6 +127,9 @@ impl ProtoWire for Action {
                 track: track.clone(),
             }),
             Self::NextSubtitleFile => pa::Action::NextSubtitleFile(pa::NextSubtitleFile {}),
+            Self::SetRate { percent } => pa::Action::SetRate(pa::SetRate {
+                percent: Some(*percent),
+            }),
             Self::Stop => pa::Action::Stop(pa::Stop {}),
             Self::Command { command } => pa::Action::Command(pa::CommandAction {
                 command: Some(command.to_proto()?),
@@ -186,6 +189,9 @@ impl ProtoWire for Action {
             },
             pa::Action::SelectText(m) => Self::SelectText { track: m.track },
             pa::Action::NextSubtitleFile(_) => Self::NextSubtitleFile,
+            pa::Action::SetRate(m) => Self::SetRate {
+                percent: req(m.percent, "Action.SetRate.percent")?,
+            },
             pa::Action::Stop(_) => Self::Stop,
             pa::Action::Command(m) => Self::Command {
                 command: Command::from_proto(req(m.command, "Action.Command.command")?)?,
@@ -580,6 +586,12 @@ impl ProtoWire for PlayView {
             download_play_id: self.download_play_id.clone(),
             #[cfg(target_arch = "wasm32")]
             download_play_id: None,
+            rate_percent: self.rate_percent,
+            subtitles: map_opt_ref(
+                self.subtitles.as_ref(),
+                contract::play::SubtitleList::to_proto,
+            )?,
+            active_subtitle_file: self.active_subtitle_file.clone(),
         })
     }
 
@@ -595,6 +607,9 @@ impl ProtoWire for PlayView {
             still_asking: wire.still_asking,
             #[cfg(not(target_arch = "wasm32"))]
             download_play_id: wire.download_play_id,
+            rate_percent: wire.rate_percent,
+            subtitles: map_opt(wire.subtitles, contract::play::SubtitleList::from_proto)?,
+            active_subtitle_file: wire.active_subtitle_file,
         })
     }
 }

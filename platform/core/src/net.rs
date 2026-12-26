@@ -181,6 +181,7 @@ pub(crate) enum Purpose {
     Play(u32),
     More(u32),
     Marks(u32),
+    Subtitles(u32),
     /// What a finished play did at its hosts. Nothing comes back but `done`.
     Events,
     Command,

@@ -422,6 +422,9 @@ mod tests {
             }),
             still_asking: false,
             download_play_id: None,
+            rate_percent: None,
+            subtitles: None,
+            active_subtitle_file: None,
         }
     }
 

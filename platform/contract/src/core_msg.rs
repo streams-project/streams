@@ -260,6 +260,8 @@ wire! {
             track: Option<String>,
         },
         NextSubtitleFile,
+        /// Set playback speed as a percentage of normal speed (e.g. 100 = 1.0x, 150 = 1.5x).
+        SetRate { percent: u32 },
         Stop,
         Command { command: Command },
         /// Send a prepared request with this session's token. The http effect takes the id of
@@ -500,6 +502,15 @@ wire! {
         #[cfg(not(target_arch = "wasm32"))]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub download_play_id: Option<String>,
+        /// Playback speed as a percentage of normal speed; absent when 100 (1.0x).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub rate_percent: Option<u32>,
+        /// Sidecar subtitle files discovered from `/v1/subtitles` for this title/episode.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub subtitles: Option<crate::play::SubtitleList>,
+        /// Currently selected sidecar subtitle file id (from `subtitles`), cycled by `NextSubtitleFile`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub active_subtitle_file: Option<String>,
     }
 
     /// Changed screen state. A part that is absent did not change.

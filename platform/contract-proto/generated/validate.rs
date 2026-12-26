@@ -4,8 +4,8 @@
 // does. Every line below comes from a field option in proto/contract/v1, so no
 // rule can be stated in one language and not another.
 //
-// 226 messages in the contract, 193 with a validator, 696 fields read.
-// Rules: required 355, bounds 3, closed 2, value 1.
+// 227 messages in the contract, 194 with a validator, 701 fields read.
+// Rules: required 356, bounds 3, closed 2, value 1.
 // Declared losses: 49 repeated fields refuse absence today and cannot on a
 // proto3 wire.
 
@@ -69,6 +69,7 @@ pub fn action(m: &c::Action) -> Result<(), Refused> {
             c::action::Action::SelectAudio(inner) => action_select_audio(inner)?,
             c::action::Action::Command(inner) => action_command_action(inner)?,
             c::action::Action::Request(inner) => action_request(inner)?,
+            c::action::Action::SetRate(inner) => action_set_rate(inner)?,
             _ => {}
         }
     }
@@ -167,6 +168,17 @@ pub fn action_select_audio(m: &c::action::SelectAudio) -> Result<(), Refused> {
 pub fn action_send_code(m: &c::action::SendCode) -> Result<(), Refused> {
     if m.email.is_none() {
         return Err(Refused::new(Rule::Required, "contract.v1.Action.SendCode.email"));
+    }
+    Ok(())
+}
+
+/// `contract.v1.Action.SetRate`.
+///
+/// # Errors
+/// The first rule the message breaks, naming the field.
+pub fn action_set_rate(m: &c::action::SetRate) -> Result<(), Refused> {
+    if m.percent.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.Action.SetRate.percent"));
     }
     Ok(())
 }
@@ -2393,6 +2405,9 @@ pub fn play_view(m: &c::PlayView) -> Result<(), Refused> {
     }
     if let Some(inner) = &m.next_episode {
         episode_ref(inner)?;
+    }
+    if let Some(inner) = &m.subtitles {
+        subtitle_list(inner)?;
     }
     Ok(())
 }

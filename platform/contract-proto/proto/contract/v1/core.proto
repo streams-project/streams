@@ -99,6 +99,9 @@ message Action {
     optional string track = 1;
   }
   message NextSubtitleFile {}
+  message SetRate {
+    optional uint32 percent = 1 [(contract.constraints.v1.field) = {required: true}];
+  }
   message Stop {}
   // Named `CommandAction` and not `Command`, because a nested `Command` would
   // shadow the top level `Command` message inside this scope and the field below
@@ -133,6 +136,7 @@ message Action {
     Stop stop = 15;
     CommandAction command = 16;
     Request request = 17;
+    SetRate set_rate = 18;
   }
 }
 
@@ -348,6 +352,12 @@ message PlayView {
   // next one waits until the viewer says they are still there.
   bool still_asking = 7;
   optional string download_play_id = 8;
+  // Playback speed as a percentage of normal speed; absent when 100 (1.0x).
+  optional uint32 rate_percent = 9;
+  // Sidecar subtitle files discovered from `/v1/subtitles` for this title/episode.
+  optional SubtitleList subtitles = 10;
+  // Currently selected sidecar subtitle file id, cycled by `NextSubtitleFile`.
+  optional string active_subtitle_file = 11;
 }
 
 // Changed screen state. A part that is absent did not change.

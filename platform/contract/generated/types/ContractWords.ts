@@ -352,7 +352,7 @@ export const OPTIONAL: { readonly [message: string]: readonly string[] } = {
   "PlayAnswer": ["age_card", "audio_default", "autoplay_next", "next_episode", "subtitle_default"],
   "PlayEvent": ["attempt", "failure", "first_frame_ms", "host", "rung"],
   "PlayRequest": ["episode"],
-  "PlayView": ["attempt", "download_play_id", "episode", "next_episode", "still_asking", "windows"],
+  "PlayView": ["active_subtitle_file", "attempt", "download_play_id", "episode", "next_episode", "rate_percent", "still_asking", "subtitles", "windows"],
   "Profile": ["avatar", "language"],
   "ProfileCreate": ["kids"],
   "ProfileEnter": ["pin"],

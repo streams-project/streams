@@ -223,16 +223,29 @@ fn an_unknown_event_is_answered_unsupported_and_an_unknown_action_too() {
 }
 
 #[test]
-fn an_action_with_no_rule_yet_says_so_and_is_never_swallowed() {
+fn an_unknown_action_says_so_and_is_never_swallowed() {
     let mut core = core();
     step(&mut core, 0, Vec::new());
-    let out = step(
-        &mut core,
-        1,
-        vec![ev(json!({
-            "id": "x1", "type": "action", "action": {"action": "next_subtitle_file"}
-        }))],
-    );
+    let out = core.step(CoreIn {
+        contract: WireDate::current(),
+        tag: CoreInTag::default(),
+        now_ms: 1_793_836_800_001,
+        mono_ms: 1,
+        events: vec![
+            Event {
+                id: Some(String::from("x1")),
+                body: EventBody::Action {
+                    action: contract::core_msg::Action::Unknown,
+                },
+            },
+            Event {
+                id: Some(String::from("x2")),
+                body: EventBody::Action {
+                    action: contract::core_msg::Action::NextSubtitleFile,
+                },
+            },
+        ],
+    });
     assert_eq!(out.unsupported, ["x1"]);
 }
 

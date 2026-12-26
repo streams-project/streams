@@ -633,6 +633,9 @@ public final class Contract {
             if ("next_subtitle_file".equals($tag)) {
                 return ActionNextSubtitleFile.read($json);
             }
+            if ("set_rate".equals($tag)) {
+                return ActionSetRate.read($json);
+            }
             if ("stop".equals($tag)) {
                 return ActionStop.read($json);
             }
@@ -1119,6 +1122,40 @@ public final class Contract {
             int $count = 0;
             $count = Json.key($out, $count, "action");
             Json.text($out, "next_subtitle_file");
+            $out.append('}');
+        }
+    }
+
+    /** Set playback speed as a percentage of normal speed (e.g. 100 = 1.0x, 150 = 1.5x). */
+    public static final class ActionSetRate extends Action {
+        private final long percent;
+
+        public ActionSetRate(long percent) {
+            this.percent = percent;
+        }
+
+        public long getPercent() {
+            return percent;
+        }
+
+        public static ActionSetRate read(Object $json) {
+            Map<String, Object> $fields = Json.object($json);
+            if (!"set_rate".equals(Json.asText(Json.need($fields, "action", "Action")))) {
+                throw new IllegalArgumentException("not a ActionSetRate");
+            }
+            Object $raw0 = Json.need($fields, "percent", "Action");
+            return new ActionSetRate(
+                    Json.asLong($raw0));
+        }
+
+        @Override
+        public void write(StringBuilder $out) {
+            $out.append('{');
+            int $count = 0;
+            $count = Json.key($out, $count, "action");
+            Json.text($out, "set_rate");
+            $count = Json.key($out, $count, "percent");
+            $out.append(percent);
             $out.append('}');
         }
     }
@@ -12756,24 +12793,39 @@ public final class Contract {
 
     /** Play session state for screens. */
     public static final class PlayView implements Wire {
+        private final String activeSubtitleFile;
         private final String attempt;
         private final String downloadPlayId;
         private final EpisodeRef episode;
         private final EpisodeRef nextEpisode;
+        private final Long ratePercent;
         private final PlayState state;
         private final Boolean stillAsking;
+        private final SubtitleList subtitles;
         private final TitleKey title;
         private final List<TimeWindow> windows;
 
-        public PlayView(String attempt, String downloadPlayId, EpisodeRef episode, EpisodeRef nextEpisode, PlayState state, Boolean stillAsking, TitleKey title, List<TimeWindow> windows) {
+        public PlayView(String activeSubtitleFile, String attempt, String downloadPlayId, EpisodeRef episode, EpisodeRef nextEpisode, Long ratePercent, PlayState state, Boolean stillAsking, SubtitleList subtitles, TitleKey title, List<TimeWindow> windows) {
+            this.activeSubtitleFile = activeSubtitleFile;
             this.attempt = attempt;
             this.downloadPlayId = downloadPlayId;
             this.episode = episode;
             this.nextEpisode = nextEpisode;
+            this.ratePercent = ratePercent;
             this.state = state;
             this.stillAsking = stillAsking;
+            this.subtitles = subtitles;
             this.title = title;
             this.windows = windows;
+        }
+
+        /** Currently selected sidecar subtitle file id (from `subtitles`), cycled by `NextSubtitleFile`. */
+        public boolean hasActiveSubtitleFile() {
+            return activeSubtitleFile != null;
+        }
+
+        public String getActiveSubtitleFile() {
+            return activeSubtitleFile == null ? "" : activeSubtitleFile;
         }
 
         public boolean hasAttempt() {
@@ -12810,6 +12862,15 @@ public final class Contract {
             return nextEpisode == null ? null : nextEpisode;
         }
 
+        /** Playback speed as a percentage of normal speed; absent when 100 (1.0x). */
+        public boolean hasRatePercent() {
+            return ratePercent != null;
+        }
+
+        public long getRatePercent() {
+            return ratePercent == null ? 0L : ratePercent;
+        }
+
         public PlayState getState() {
             return state;
         }
@@ -12821,6 +12882,15 @@ public final class Contract {
 
         public boolean getStillAsking() {
             return stillAsking != null && stillAsking;
+        }
+
+        /** Sidecar subtitle files discovered from `/v1/subtitles` for this title/episode. */
+        public boolean hasSubtitles() {
+            return subtitles != null;
+        }
+
+        public SubtitleList getSubtitles() {
+            return subtitles == null ? null : subtitles;
         }
 
         public TitleKey getTitle() {
@@ -12841,29 +12911,39 @@ public final class Contract {
 
         public static PlayView read(Object $json) {
             Map<String, Object> $fields = Json.object($json);
-            Object $raw0 = Json.at($fields, "attempt");
-            Object $raw1 = Json.at($fields, "download_play_id");
-            Object $raw2 = Json.at($fields, "episode");
-            Object $raw3 = Json.at($fields, "next_episode");
-            Object $raw4 = Json.need($fields, "state", "PlayView");
-            Object $raw5 = Json.at($fields, "still_asking");
-            Object $raw6 = Json.need($fields, "title", "PlayView");
-            Object $raw7 = Json.at($fields, "windows");
+            Object $raw0 = Json.at($fields, "active_subtitle_file");
+            Object $raw1 = Json.at($fields, "attempt");
+            Object $raw2 = Json.at($fields, "download_play_id");
+            Object $raw3 = Json.at($fields, "episode");
+            Object $raw4 = Json.at($fields, "next_episode");
+            Object $raw5 = Json.at($fields, "rate_percent");
+            Object $raw6 = Json.need($fields, "state", "PlayView");
+            Object $raw7 = Json.at($fields, "still_asking");
+            Object $raw8 = Json.at($fields, "subtitles");
+            Object $raw9 = Json.need($fields, "title", "PlayView");
+            Object $raw10 = Json.at($fields, "windows");
             return new PlayView(
                     $raw0 == null ? null : Json.asText($raw0),
                     $raw1 == null ? null : Json.asText($raw1),
-                    $raw2 == null ? null : EpisodeRef.read($raw2),
+                    $raw2 == null ? null : Json.asText($raw2),
                     $raw3 == null ? null : EpisodeRef.read($raw3),
-                    PlayState.read($raw4),
-                    $raw5 == null ? null : Boolean.valueOf(Json.asBool($raw5)),
-                    TitleKey.read($raw6),
-                    $raw7 == null ? null : Json.list($raw7, $x0 -> TimeWindow.read($x0)));
+                    $raw4 == null ? null : EpisodeRef.read($raw4),
+                    $raw5 == null ? null : Long.valueOf(Json.asLong($raw5)),
+                    PlayState.read($raw6),
+                    $raw7 == null ? null : Boolean.valueOf(Json.asBool($raw7)),
+                    $raw8 == null ? null : SubtitleList.read($raw8),
+                    TitleKey.read($raw9),
+                    $raw10 == null ? null : Json.list($raw10, $x0 -> TimeWindow.read($x0)));
         }
 
         @Override
         public void write(StringBuilder $out) {
             $out.append('{');
             int $count = 0;
+            if (activeSubtitleFile != null) {
+                $count = Json.key($out, $count, "active_subtitle_file");
+                Json.text($out, activeSubtitleFile);
+            }
             if (attempt != null) {
                 $count = Json.key($out, $count, "attempt");
                 Json.text($out, attempt);
@@ -12880,11 +12960,19 @@ public final class Contract {
                 $count = Json.key($out, $count, "next_episode");
                 nextEpisode.write($out);
             }
+            if (ratePercent != null) {
+                $count = Json.key($out, $count, "rate_percent");
+                $out.append(ratePercent);
+            }
             $count = Json.key($out, $count, "state");
             state.write($out);
             if (stillAsking != null) {
                 $count = Json.key($out, $count, "still_asking");
                 $out.append(stillAsking);
+            }
+            if (subtitles != null) {
+                $count = Json.key($out, $count, "subtitles");
+                subtitles.write($out);
             }
             $count = Json.key($out, $count, "title");
             title.write($out);

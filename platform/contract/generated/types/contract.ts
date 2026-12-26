@@ -109,6 +109,11 @@ export type Action =
       action: "next_subtitle_file";
     }
   | {
+      /** Set playback speed as a percentage of normal speed (e.g. 100 = 1.0x, 150 = 1.5x). */
+      action: "set_rate";
+      percent: number;
+    }
+  | {
       action: "stop";
     }
   | {
@@ -1352,15 +1357,21 @@ export type PlayState = "resolving" | "starting" | "playing" | "paused" | "stall
 
 /** Play session state for screens. */
 export interface PlayView {
+  /** Currently selected sidecar subtitle file id (from `subtitles`), cycled by `NextSubtitleFile`. */
+  active_subtitle_file?: string;
   attempt?: string;
   /** Server play id for direct downloads when the active attempt needs no request headers. */
   download_play_id?: string;
   episode?: EpisodeRef;
   /** Absent on the last episode, so no screen offers one that does not exist. */
   next_episode?: EpisodeRef;
+  /** Playback speed as a percentage of normal speed; absent when 100 (1.0x). */
+  rate_percent?: number;
   state: PlayState;
   /** Several episodes started by themselves with nobody touching anything, so the next one waits until the viewer says they are still there. */
   still_asking?: boolean;
+  /** Sidecar subtitle files discovered from `/v1/subtitles` for this title/episode. */
+  subtitles?: SubtitleList;
   title: TitleKey;
   windows?: TimeWindow[];
 }

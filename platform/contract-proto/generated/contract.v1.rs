@@ -3720,7 +3720,7 @@ pub struct LayerConfig {
 pub struct Action {
     #[prost(
         oneof = "action::Action",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18"
     )]
     pub action: ::core::option::Option<action::Action>,
 }
@@ -3795,6 +3795,11 @@ pub mod action {
     #[derive(Clone, Copy, PartialEq, ::prost::Message)]
     pub struct NextSubtitleFile {}
     #[derive(Clone, Copy, PartialEq, ::prost::Message)]
+    pub struct SetRate {
+        #[prost(uint32, optional, tag = "1")]
+        pub percent: ::core::option::Option<u32>,
+    }
+    #[derive(Clone, Copy, PartialEq, ::prost::Message)]
     pub struct Stop {}
     /// Named `CommandAction` and not `Command`, because a nested `Command` would
     /// shadow the top level `Command` message inside this scope and the field below
@@ -3852,6 +3857,8 @@ pub mod action {
         Command(CommandAction),
         #[prost(message, tag = "17")]
         Request(Request),
+        #[prost(message, tag = "18")]
+        SetRate(SetRate),
     }
 }
 /// One event. `id` is the id of the effect it answers, when it answers one.
@@ -4209,6 +4216,15 @@ pub struct PlayView {
     pub still_asking: bool,
     #[prost(string, optional, tag = "8")]
     pub download_play_id: ::core::option::Option<::prost::alloc::string::String>,
+    /// Playback speed as a percentage of normal speed; absent when 100 (1.0x).
+    #[prost(uint32, optional, tag = "9")]
+    pub rate_percent: ::core::option::Option<u32>,
+    /// Sidecar subtitle files discovered from `/v1/subtitles` for this title/episode.
+    #[prost(message, optional, tag = "10")]
+    pub subtitles: ::core::option::Option<SubtitleList>,
+    /// Currently selected sidecar subtitle file id, cycled by `NextSubtitleFile`.
+    #[prost(string, optional, tag = "11")]
+    pub active_subtitle_file: ::core::option::Option<::prost::alloc::string::String>,
 }
 /// Changed screen state. A part that is absent did not change.
 #[derive(Clone, PartialEq, ::prost::Message)]

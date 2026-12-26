@@ -894,3 +894,199 @@ fn parity_player_mints_watch_session_id_and_marks_restart_on_seek_zero() {
     assert_eq!(pos2, 0);
     assert_eq!(intent2, Some(PositionIntent::Restart));
 }
+
+#[test]
+fn set_rate_clamps_emits_driver_rate_and_survives_source_failover() {
+    let mut core = open_core();
+    step(&mut core, 0, Vec::new());
+    let out = step(
+        &mut core,
+        1,
+        action("a1", json!({"action": "play", "title": "movie:550"})),
+    );
+    let play = effect_id(&out, "/v1/play");
+    let answer = json!({
+        "play_id": "p-rate-1",
+        "attempts": [
+            attempt("one", FIRST, "g1"),
+            attempt("two", SECOND, "g2"),
+        ],
+        "start_at_ms": 0,
+        "dropped": 0,
+        "more": false,
+    });
+    step(
+        &mut core,
+        2,
+        http_done(&play, 200, Some(pb::<PlayAnswer>(answer))),
+    );
+    step(&mut core, 3, driver(1, &json!({"kind": "first_frame"})));
+
+    // SetRate 150 emits DriverCommand::Rate { percent: 150 } and updates PlayView.rate_percent.
+    let out = step(
+        &mut core,
+        4,
+        action("a2", json!({"action": "set_rate", "percent": 150})),
+    );
+    assert!(
+        player_ops(&out)
+            .iter()
+            .any(|cmd| cmd == &json!({"op": "rate", "percent": 150})),
+        "{:?}",
+        player_ops(&out)
+    );
+    assert_eq!(play_view(&out).rate_percent, Some(150));
+
+    // Extreme values clamp to 25..=400.
+    let out = step(
+        &mut core,
+        5,
+        action("a3", json!({"action": "set_rate", "percent": 999})),
+    );
+    assert_eq!(play_view(&out).rate_percent, Some(400));
+    let out = step(
+        &mut core,
+        6,
+        action("a4", json!({"action": "set_rate", "percent": 125})),
+    );
+    assert_eq!(play_view(&out).rate_percent, Some(125));
+
+    // Source failover re-applies the active rate_percent on the replacement attempt.
+    let out = step(
+        &mut core,
+        7,
+        driver(1, &json!({"kind": "error", "class": "network"})),
+    );
+    let cmds = player_ops(&out);
+    assert!(
+        cmds.iter()
+            .any(|cmd| cmd["op"] == "open" && cmd["generation"] == 2),
+        "{cmds:?}"
+    );
+    assert!(
+        cmds.iter()
+            .any(|cmd| cmd == &json!({"op": "rate", "percent": 125})),
+        "failover must re-apply active playback rate: {cmds:?}"
+    );
+}
+
+#[test]
+fn subtitles_loaded_wires_file_into_marks_request_and_cycles_with_next_subtitle_file() {
+    let mut core = open_core();
+    step(&mut core, 0, Vec::new());
+    let out = step(
+        &mut core,
+        1,
+        action(
+            "a1",
+            json!({"action": "play", "title": "tv:42", "episode": {"season": 1, "episode": 1}}),
+        ),
+    );
+    let play = effect_id(&out, "/v1/play");
+    let answer = json!({
+        "play_id": "p-sub-1",
+        "attempts": [attempt("one", FIRST, "g1")],
+        "start_at_ms": 0,
+        "subtitle_default": "en",
+        "dropped": 0,
+        "more": false,
+    });
+    let out = step(
+        &mut core,
+        2,
+        http_done(&play, 200, Some(pb::<PlayAnswer>(answer))),
+    );
+    let subs_id = effect_id(&out, "/v1/subtitles?title=tv:42&episode=1:1");
+    let sub_list = json!({
+        "languages": [
+            {
+                "lang": "en",
+                "label": "English",
+                "files": [
+                    {"id": "sub-en-1", "hearing_impaired": false},
+                    {"id": "sub-en-2", "hearing_impaired": true}
+                ]
+            },
+            {
+                "lang": "es",
+                "label": "Español",
+                "files": [
+                    {"id": "sub-es-1", "hearing_impaired": false}
+                ]
+            }
+        ]
+    });
+    let out = step(
+        &mut core,
+        3,
+        http_done(
+            &subs_id,
+            200,
+            Some(pb::<contract::play::SubtitleList>(sub_list)),
+        ),
+    );
+    assert_eq!(
+        play_view(&out).active_subtitle_file.as_deref(),
+        Some("sub-en-1")
+    );
+    assert_eq!(
+        play_view(&out)
+            .subtitles
+            .as_ref()
+            .map(|list| list.languages.len()),
+        Some(2)
+    );
+
+    // First frame + duration now sends MarksRequest WITH file: Some("sub-en-1")!
+    step(&mut core, 4, driver(1, &json!({"kind": "first_frame"})));
+    let out = step(&mut core, 5, driver(1, &position(5_000, 1_800)));
+    let marks_body = out
+        .effects
+        .iter()
+        .find_map(|effect| match &effect.body {
+            EffectBody::Http { path, body, .. } if path == "/v1/play/p-sub-1/marks" => body.clone(),
+            _ => None,
+        })
+        .expect("marks request emitted");
+    let marks_req = contract::play::MarksRequest::decode_proto(marks_body.as_bytes())
+        .expect("MarksRequest decodes");
+    assert_eq!(marks_req.file.as_deref(), Some("sub-en-1"));
+
+    // NextSubtitleFile cycles within the active language (sub-en-1 -> sub-en-2 -> sub-en-1).
+    let out = step(
+        &mut core,
+        6,
+        action("a2", json!({"action": "next_subtitle_file"})),
+    );
+    assert_eq!(
+        play_view(&out).active_subtitle_file.as_deref(),
+        Some("sub-en-2")
+    );
+    let out = step(
+        &mut core,
+        7,
+        action("a3", json!({"action": "next_subtitle_file"})),
+    );
+    assert_eq!(
+        play_view(&out).active_subtitle_file.as_deref(),
+        Some("sub-en-1")
+    );
+
+    // Selecting a sidecar file in another language switches active_subtitle_file and turns off embedded text.
+    let out = step(
+        &mut core,
+        8,
+        action("a4", json!({"action": "select_text", "track": "sub-es-1"})),
+    );
+    assert_eq!(
+        play_view(&out).active_subtitle_file.as_deref(),
+        Some("sub-es-1")
+    );
+    assert!(
+        player_ops(&out)
+            .iter()
+            .any(|cmd| cmd == &json!({"op": "select_text"})),
+        "selecting sidecar must disable embedded text track to prevent double captions: {:?}",
+        player_ops(&out)
+    );
+}

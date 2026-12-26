@@ -391,6 +391,10 @@
     "PlayView": {
       "description": "Play session state for screens.",
       "properties": {
+        "active_subtitle_file": {
+          "description": "Currently selected sidecar subtitle file id (from `subtitles`), cycled by `NextSubtitleFile`.",
+          "type": "string"
+        },
         "attempt": {
           "type": "string"
         },
@@ -405,12 +409,22 @@
           "$ref": "#/$defs/EpisodeRef",
           "description": "Absent on the last episode, so no screen offers one that does not exist."
         },
+        "rate_percent": {
+          "description": "Playback speed as a percentage of normal speed; absent when 100 (1.0x).",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
         "state": {
           "$ref": "#/$defs/PlayState"
         },
         "still_asking": {
           "description": "Several episodes started by themselves with nobody touching anything, so the next\none waits until the viewer says they are still there.",
           "type": "boolean"
+        },
+        "subtitles": {
+          "$ref": "#/$defs/SubtitleList",
+          "description": "Sidecar subtitle files discovered from `/v1/subtitles` for this title/episode."
         },
         "title": {
           "$ref": "#/$defs/TitleKey"
@@ -605,6 +619,60 @@
       },
       "required": [
         "state"
+      ],
+      "type": "object"
+    },
+    "SubtitleFile": {
+      "description": "One subtitle file of a language, in the order to try.",
+      "properties": {
+        "hearing_impaired": {
+          "default": false,
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "SubtitleLanguage": {
+      "description": "One language.",
+      "properties": {
+        "files": {
+          "items": {
+            "$ref": "#/$defs/SubtitleFile"
+          },
+          "type": "array"
+        },
+        "label": {
+          "type": "string"
+        },
+        "lang": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "lang",
+        "label",
+        "files"
+      ],
+      "type": "object"
+    },
+    "SubtitleList": {
+      "description": "`/v1/subtitles`.",
+      "properties": {
+        "languages": {
+          "items": {
+            "$ref": "#/$defs/SubtitleLanguage"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "languages"
       ],
       "type": "object"
     },

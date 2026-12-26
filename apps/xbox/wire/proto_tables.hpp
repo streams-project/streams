@@ -76,6 +76,7 @@ inline constexpr Field fields_4[] = {
     {15, "stop", Kind::Message, 8, "contract.v1.Action.Stop"},
     {16, "command", Kind::Message, 8, "contract.v1.Action.CommandAction"},
     {17, "request", Kind::Message, 8, "contract.v1.Action.Request"},
+    {18, "set_rate", Kind::Message, 8, "contract.v1.Action.SetRate"},
 };
 inline constexpr Field fields_5[] = {
     {1, "command", Kind::Message, 16, "contract.v1.Command"},
@@ -118,31 +119,34 @@ inline constexpr Field fields_16[] = {
     {1, "email", Kind::String, 20, ""},
 };
 inline constexpr Field fields_17[] = {
-    {1, "email", Kind::String, 20, ""},
-    {2, "password", Kind::String, 20, ""},
+    {1, "percent", Kind::Varint, 20, ""},
 };
 inline constexpr Field fields_18[] = {
     {1, "email", Kind::String, 20, ""},
-    {2, "code", Kind::String, 20, ""},
+    {2, "password", Kind::String, 20, ""},
 };
 inline constexpr Field fields_19[] = {
-    {1, "everywhere", Kind::Bool, 20, ""},
+    {1, "email", Kind::String, 20, ""},
+    {2, "code", Kind::String, 20, ""},
 };
 inline constexpr Field fields_20[] = {
-    {0, "", Kind::Bool, 0, ""},
+    {1, "everywhere", Kind::Bool, 20, ""},
 };
 inline constexpr Field fields_21[] = {
     {0, "", Kind::Bool, 0, ""},
 };
 inline constexpr Field fields_22[] = {
-    {1, "label", Kind::String, 20, ""},
-    {2, "reasons", Kind::String, 65, ""},
+    {0, "", Kind::Bool, 0, ""},
 };
 inline constexpr Field fields_23[] = {
     {1, "label", Kind::String, 20, ""},
-    {2, "tone", Kind::Enum, 20, "contract.v1.AgeTone"},
+    {2, "reasons", Kind::String, 65, ""},
 };
 inline constexpr Field fields_24[] = {
+    {1, "label", Kind::String, 20, ""},
+    {2, "tone", Kind::Enum, 20, "contract.v1.AgeTone"},
+};
+inline constexpr Field fields_25[] = {
     {1, "id", Kind::String, 20, ""},
     {2, "url", Kind::String, 20, ""},
     {3, "kind", Kind::Enum, 20, "contract.v1.AttemptKind"},
@@ -157,30 +161,30 @@ inline constexpr Field fields_24[] = {
     {12, "bitrate", Kind::Varint, 68, ""},
     {13, "key", Kind::Message, 64, "contract.v1.KeyDelivery"},
 };
-inline constexpr Field fields_25[] = {
+inline constexpr Field fields_26[] = {
     {1, "name", Kind::String, 20, ""},
     {2, "path", Kind::String, 20, ""},
 };
-inline constexpr Field fields_26[] = {
+inline constexpr Field fields_27[] = {
     {1, "name", Kind::String, 20, ""},
     {2, "kids", Kind::Bool, 20, ""},
     {3, "pictures", Kind::Message, 33, "contract.v1.AvatarPicture"},
 };
-inline constexpr Field fields_27[] = {
+inline constexpr Field fields_28[] = {
     {1, "sets", Kind::Message, 33, "contract.v1.AvatarSet"},
 };
-inline constexpr Field fields_28[] = {
+inline constexpr Field fields_29[] = {
     {1, "kind", Kind::Enum, 20, "contract.v1.BadgeKind"},
     {2, "rank", Kind::Varint, 68, ""},
 };
-inline constexpr Field fields_29[] = {
+inline constexpr Field fields_30[] = {
     {1, "name", Kind::String, 20, ""},
     {2, "support_email", Kind::String, 20, ""},
 };
-inline constexpr Field fields_30[] = {
+inline constexpr Field fields_31[] = {
     {1, "ymd", Kind::Varint, 20, ""},
 };
-inline constexpr Field fields_31[] = {
+inline constexpr Field fields_32[] = {
     {1, "app", Kind::String, 20, ""},
     {2, "version", Kind::String, 20, ""},
     {3, "class", Kind::Enum, 20, "contract.v1.DeviceClass"},
@@ -205,7 +209,7 @@ inline constexpr Field fields_31[] = {
     {22, "key_systems", Kind::Enum, 65, "contract.v1.KeySystem"},
     {23, "secure_max_height", Kind::Varint, 68, ""},
 };
-inline constexpr Field fields_32[] = {
+inline constexpr Field fields_33[] = {
     {1, "title", Kind::Message, 8, "contract.v1.Change.Title"},
     {2, "progress", Kind::Message, 8, "contract.v1.Change.Progress"},
     {3, "hidden", Kind::Message, 8, "contract.v1.Change.Hidden"},
@@ -213,52 +217,52 @@ inline constexpr Field fields_32[] = {
     {5, "setting", Kind::Message, 8, "contract.v1.Change.Setting"},
     {6, "remind", Kind::Message, 8, "contract.v1.Change.Remind"},
 };
-inline constexpr Field fields_33[] = {
+inline constexpr Field fields_34[] = {
     {1, "title", Kind::Message, 16, "contract.v1.TitleKey"},
 };
-inline constexpr Field fields_34[] = {
+inline constexpr Field fields_35[] = {
     {1, "changed_at_ms", Kind::Varint, 20, ""},
 };
-inline constexpr Field fields_35[] = {
+inline constexpr Field fields_36[] = {
     {1, "state", Kind::Message, 16, "contract.v1.ProgressState"},
 };
-inline constexpr Field fields_36[] = {
+inline constexpr Field fields_37[] = {
     {1, "title", Kind::Message, 16, "contract.v1.TitleKey"},
     {2, "on", Kind::Bool, 20, ""},
 };
-inline constexpr Field fields_37[] = {
+inline constexpr Field fields_38[] = {
     {1, "key", Kind::Enum, 20, "contract.v1.SettingKey"},
     {2, "value", Kind::String, 20, ""},
 };
-inline constexpr Field fields_38[] = {
+inline constexpr Field fields_39[] = {
     {1, "title", Kind::Message, 16, "contract.v1.TitleKey"},
     {2, "list", Kind::Message, 16, "contract.v1.ListState"},
     {3, "rating", Kind::Message, 16, "contract.v1.RatingState"},
 };
-inline constexpr Field fields_39[] = {
+inline constexpr Field fields_40[] = {
     {1, "changes", Kind::Message, 33, "contract.v1.Change"},
     {2, "cursor", Kind::String, 20, ""},
     {3, "has_more", Kind::Bool, 20, ""},
 };
-inline constexpr Field fields_40[] = {
+inline constexpr Field fields_41[] = {
     {1, "class", Kind::Enum, 20, "contract.v1.DeviceClass"},
     {2, "value", Kind::Varint, 20, ""},
 };
-inline constexpr Field fields_41[] = {
+inline constexpr Field fields_42[] = {
     {1, "class", Kind::Enum, 20, "contract.v1.DeviceClass"},
     {2, "version", Kind::String, 20, ""},
 };
-inline constexpr Field fields_42[] = {
+inline constexpr Field fields_43[] = {
     {1, "email", Kind::String, 20, ""},
 };
-inline constexpr Field fields_43[] = {
+inline constexpr Field fields_44[] = {
     {1, "expires_in", Kind::Varint, 20, ""},
 };
-inline constexpr Field fields_44[] = {
+inline constexpr Field fields_45[] = {
     {1, "email", Kind::String, 20, ""},
     {2, "code", Kind::String, 20, ""},
 };
-inline constexpr Field fields_45[] = {
+inline constexpr Field fields_46[] = {
     {1, "list", Kind::Message, 8, "contract.v1.Command.List"},
     {2, "rate", Kind::Message, 8, "contract.v1.Command.Rate"},
     {3, "hide", Kind::Message, 8, "contract.v1.Command.Hide"},
@@ -269,21 +273,21 @@ inline constexpr Field fields_45[] = {
     {8, "trailer_refused", Kind::Message, 8, "contract.v1.Command.TrailerRefused"},
     {9, "remind", Kind::Message, 8, "contract.v1.Command.Remind"},
 };
-inline constexpr Field fields_46[] = {
-    {0, "", Kind::Bool, 0, ""},
-};
 inline constexpr Field fields_47[] = {
-    {1, "title", Kind::Message, 16, "contract.v1.TitleKey"},
-    {2, "event", Kind::Enum, 20, "contract.v1.FeedbackEvent"},
+    {0, "", Kind::Bool, 0, ""},
 };
 inline constexpr Field fields_48[] = {
     {1, "title", Kind::Message, 16, "contract.v1.TitleKey"},
+    {2, "event", Kind::Enum, 20, "contract.v1.FeedbackEvent"},
 };
 inline constexpr Field fields_49[] = {
     {1, "title", Kind::Message, 16, "contract.v1.TitleKey"},
-    {2, "in_list", Kind::Bool, 20, ""},
 };
 inline constexpr Field fields_50[] = {
+    {1, "title", Kind::Message, 16, "contract.v1.TitleKey"},
+    {2, "in_list", Kind::Bool, 20, ""},
+};
+inline constexpr Field fields_51[] = {
     {1, "title", Kind::Message, 16, "contract.v1.TitleKey"},
     {2, "episode", Kind::Message, 4, "contract.v1.EpisodeRef"},
     {3, "position_s", Kind::Varint, 20, ""},
@@ -292,46 +296,46 @@ inline constexpr Field fields_50[] = {
     {6, "intent", Kind::Enum, 4, "contract.v1.PositionIntent"},
     {7, "base_version", Kind::Varint, 4, ""},
 };
-inline constexpr Field fields_51[] = {
+inline constexpr Field fields_52[] = {
     {1, "title", Kind::Message, 16, "contract.v1.TitleKey"},
     {2, "rating", Kind::Enum, 4, "contract.v1.Rating"},
 };
-inline constexpr Field fields_52[] = {
+inline constexpr Field fields_53[] = {
     {1, "title", Kind::Message, 16, "contract.v1.TitleKey"},
     {2, "on", Kind::Bool, 20, ""},
 };
-inline constexpr Field fields_53[] = {
+inline constexpr Field fields_54[] = {
     {1, "key", Kind::Enum, 20, "contract.v1.SettingKey"},
     {2, "value", Kind::String, 20, ""},
 };
-inline constexpr Field fields_54[] = {
+inline constexpr Field fields_55[] = {
     {1, "title", Kind::Message, 16, "contract.v1.TitleKey"},
 };
-inline constexpr Field fields_55[] = {
+inline constexpr Field fields_56[] = {
     {1, "answers", Kind::Message, 33, "contract.v1.OpAnswer"},
 };
-inline constexpr Field fields_56[] = {
+inline constexpr Field fields_57[] = {
     {1, "ops", Kind::Message, 33, "contract.v1.CommandOp"},
 };
-inline constexpr Field fields_57[] = {
+inline constexpr Field fields_58[] = {
     {1, "op_id", Kind::String, 20, ""},
     {2, "age_ms", Kind::Varint, 4, ""},
     {3, "command", Kind::Message, 16, "contract.v1.Command"},
 };
-inline constexpr Field fields_58[] = {
+inline constexpr Field fields_59[] = {
     {1, "password", Kind::String, 68, ""},
     {2, "code", Kind::String, 68, ""},
 };
-inline constexpr Field fields_59[] = {
+inline constexpr Field fields_60[] = {
     {1, "valid_s", Kind::Varint, 20, ""},
 };
-inline constexpr Field fields_60[] = {
+inline constexpr Field fields_61[] = {
     {1, "personal", Kind::Bool, 20, ""},
 };
-inline constexpr Field fields_61[] = {
+inline constexpr Field fields_62[] = {
     {1, "ymd", Kind::Varint, 20, ""},
 };
-inline constexpr Field fields_62[] = {
+inline constexpr Field fields_63[] = {
     {1, "contract", Kind::Message, 16, "contract.v1.ContractDate"},
     {2, "class", Kind::Enum, 20, "contract.v1.DeviceClass"},
     {3, "form", Kind::Enum, 20, "contract.v1.Form"},
@@ -343,33 +347,33 @@ inline constexpr Field fields_62[] = {
     {9, "card", Kind::Message, 68, "contract.v1.CapabilityCard"},
     {10, "layer", Kind::Message, 68, "contract.v1.LayerConfig"},
 };
-inline constexpr Field fields_63[] = {
+inline constexpr Field fields_64[] = {
     {1, "contract", Kind::Message, 16, "contract.v1.ContractDate"},
     {2, "now_ms", Kind::Varint, 20, ""},
     {3, "mono_ms", Kind::Varint, 20, ""},
     {4, "events", Kind::Message, 33, "contract.v1.Event"},
 };
-inline constexpr Field fields_64[] = {
+inline constexpr Field fields_65[] = {
     {1, "contract", Kind::Message, 16, "contract.v1.ContractDate"},
     {2, "effects", Kind::Message, 33, "contract.v1.Effect"},
     {3, "view", Kind::Message, 68, "contract.v1.View"},
     {4, "next_wake_ms", Kind::Varint, 68, ""},
     {5, "unsupported", Kind::String, 65, ""},
 };
-inline constexpr Field fields_65[] = {
+inline constexpr Field fields_66[] = {
     {1, "start_ms", Kind::Varint, 20, ""},
     {2, "end_ms", Kind::Varint, 20, ""},
     {3, "text", Kind::String, 20, ""},
 };
-inline constexpr Field fields_66[] = {
+inline constexpr Field fields_67[] = {
     {1, "send_card", Kind::Bool, 20, ""},
 };
-inline constexpr Field fields_67[] = {
+inline constexpr Field fields_68[] = {
     {1, "device_key", Kind::String, 20, ""},
     {2, "card_hash", Kind::String, 20, ""},
     {3, "card", Kind::Message, 68, "contract.v1.CapabilityCard"},
 };
-inline constexpr Field fields_68[] = {
+inline constexpr Field fields_69[] = {
     {1, "device_code", Kind::String, 20, ""},
     {2, "user_code", Kind::String, 20, ""},
     {3, "verification_uri", Kind::String, 20, ""},
@@ -377,40 +381,40 @@ inline constexpr Field fields_68[] = {
     {5, "expires_in", Kind::Varint, 20, ""},
     {6, "interval", Kind::Varint, 20, ""},
 };
-inline constexpr Field fields_69[] = {
+inline constexpr Field fields_70[] = {
     {1, "device_name", Kind::String, 20, ""},
 };
-inline constexpr Field fields_70[] = {
+inline constexpr Field fields_71[] = {
     {1, "user_code", Kind::String, 20, ""},
 };
-inline constexpr Field fields_71[] = {
+inline constexpr Field fields_72[] = {
     {1, "devices", Kind::Message, 33, "contract.v1.DeviceSession"},
 };
-inline constexpr Field fields_72[] = {
+inline constexpr Field fields_73[] = {
     {1, "id", Kind::String, 20, ""},
     {2, "name", Kind::String, 20, ""},
     {3, "class", Kind::Enum, 20, "contract.v1.DeviceClass"},
     {4, "last_seen_ms", Kind::Varint, 20, ""},
     {5, "current", Kind::Bool, 20, ""},
 };
-inline constexpr Field fields_73[] = {
+inline constexpr Field fields_74[] = {
     {1, "state", Kind::Enum, 20, "contract.v1.DeviceSignInState"},
     {2, "user_code", Kind::String, 68, ""},
     {3, "verification_uri", Kind::String, 68, ""},
     {4, "verification_uri_complete", Kind::String, 68, ""},
     {5, "expires_in", Kind::Varint, 68, ""},
 };
-inline constexpr Field fields_74[] = {
+inline constexpr Field fields_75[] = {
     {1, "signed_in", Kind::Message, 68, "contract.v1.SignedIn"},
     {2, "poll", Kind::Enum, 68, "contract.v1.DevicePoll"},
 };
-inline constexpr Field fields_75[] = {
+inline constexpr Field fields_76[] = {
     {1, "device_code", Kind::String, 20, ""},
 };
-inline constexpr Field fields_76[] = {
+inline constexpr Field fields_77[] = {
     {1, "done", Kind::Bool, 20, ""},
 };
-inline constexpr Field fields_77[] = {
+inline constexpr Field fields_78[] = {
     {1, "title", Kind::Message, 16, "contract.v1.TitleKey"},
     {2, "episode", Kind::Message, 68, "contract.v1.EpisodeRef"},
     {3, "profile_id", Kind::String, 20, ""},
@@ -419,10 +423,10 @@ inline constexpr Field fields_77[] = {
     {6, "sha256", Kind::String, 20, ""},
     {7, "expires_at_ms", Kind::Varint, 20, ""},
 };
-inline constexpr Field fields_78[] = {
+inline constexpr Field fields_79[] = {
     {1, "attempt_id", Kind::String, 20, ""},
 };
-inline constexpr Field fields_79[] = {
+inline constexpr Field fields_80[] = {
     {1, "open", Kind::Message, 8, "contract.v1.DriverCommand.Open"},
     {2, "play", Kind::Message, 8, "contract.v1.DriverCommand.Play"},
     {3, "pause", Kind::Message, 8, "contract.v1.DriverCommand.Pause"},
@@ -433,10 +437,10 @@ inline constexpr Field fields_79[] = {
     {8, "select_text", Kind::Message, 8, "contract.v1.DriverCommand.SelectText"},
     {9, "close", Kind::Message, 8, "contract.v1.DriverCommand.Close"},
 };
-inline constexpr Field fields_80[] = {
+inline constexpr Field fields_81[] = {
     {0, "", Kind::Bool, 0, ""},
 };
-inline constexpr Field fields_81[] = {
+inline constexpr Field fields_82[] = {
     {1, "url", Kind::String, 20, ""},
     {2, "headers", Kind::Message, 16, "contract.v1.Headers"},
     {3, "start_at_ms", Kind::Varint, 20, ""},
@@ -445,28 +449,28 @@ inline constexpr Field fields_81[] = {
     {6, "max_bitrate", Kind::Varint, 4, ""},
     {7, "key", Kind::Message, 0, "contract.v1.KeyDelivery"},
 };
-inline constexpr Field fields_82[] = {
-    {0, "", Kind::Bool, 0, ""},
-};
 inline constexpr Field fields_83[] = {
     {0, "", Kind::Bool, 0, ""},
 };
 inline constexpr Field fields_84[] = {
-    {1, "percent", Kind::Varint, 20, ""},
+    {0, "", Kind::Bool, 0, ""},
 };
 inline constexpr Field fields_85[] = {
-    {1, "to_ms", Kind::Varint, 20, ""},
-};
-inline constexpr Field fields_86[] = {
-    {1, "track", Kind::String, 20, ""},
-};
-inline constexpr Field fields_87[] = {
-    {1, "track", Kind::String, 4, ""},
-};
-inline constexpr Field fields_88[] = {
     {1, "percent", Kind::Varint, 20, ""},
 };
+inline constexpr Field fields_86[] = {
+    {1, "to_ms", Kind::Varint, 20, ""},
+};
+inline constexpr Field fields_87[] = {
+    {1, "track", Kind::String, 20, ""},
+};
+inline constexpr Field fields_88[] = {
+    {1, "track", Kind::String, 4, ""},
+};
 inline constexpr Field fields_89[] = {
+    {1, "percent", Kind::Varint, 20, ""},
+};
+inline constexpr Field fields_90[] = {
     {1, "first_frame", Kind::Message, 8, "contract.v1.DriverEvent.FirstFrame"},
     {2, "position", Kind::Message, 8, "contract.v1.DriverEvent.Position"},
     {3, "stalled", Kind::Message, 8, "contract.v1.DriverEvent.Stalled"},
@@ -474,29 +478,29 @@ inline constexpr Field fields_89[] = {
     {5, "tracks", Kind::Message, 8, "contract.v1.DriverEvent.Tracks"},
     {6, "error", Kind::Message, 8, "contract.v1.DriverEvent.ErrorEvent"},
 };
-inline constexpr Field fields_90[] = {
-    {0, "", Kind::Bool, 0, ""},
-};
 inline constexpr Field fields_91[] = {
-    {1, "class", Kind::Enum, 20, "contract.v1.ErrorClass"},
+    {0, "", Kind::Bool, 0, ""},
 };
 inline constexpr Field fields_92[] = {
-    {0, "", Kind::Bool, 0, ""},
+    {1, "class", Kind::Enum, 20, "contract.v1.ErrorClass"},
 };
 inline constexpr Field fields_93[] = {
+    {0, "", Kind::Bool, 0, ""},
+};
+inline constexpr Field fields_94[] = {
     {1, "time_ms", Kind::Varint, 20, ""},
     {2, "duration_ms", Kind::Varint, 4, ""},
     {3, "video_width", Kind::Varint, 4, ""},
     {4, "has_picture", Kind::Bool, 4, ""},
 };
-inline constexpr Field fields_94[] = {
+inline constexpr Field fields_95[] = {
     {0, "", Kind::Bool, 0, ""},
 };
-inline constexpr Field fields_95[] = {
+inline constexpr Field fields_96[] = {
     {1, "audio", Kind::Message, 33, "contract.v1.Track"},
     {2, "text", Kind::Message, 33, "contract.v1.Track"},
 };
-inline constexpr Field fields_96[] = {
+inline constexpr Field fields_97[] = {
     {1, "id", Kind::String, 20, ""},
     {2, "http", Kind::Message, 8, "contract.v1.Effect.Http"},
     {3, "store", Kind::Message, 8, "contract.v1.Effect.Store"},
@@ -507,7 +511,7 @@ inline constexpr Field fields_96[] = {
     {8, "open", Kind::Message, 8, "contract.v1.Effect.Open"},
     {9, "log", Kind::Message, 8, "contract.v1.Effect.Log"},
 };
-inline constexpr Field fields_97[] = {
+inline constexpr Field fields_98[] = {
     {1, "method", Kind::Enum, 20, "contract.v1.HttpMethod"},
     {2, "path", Kind::String, 20, ""},
     {3, "headers", Kind::String, 2, ""},
@@ -517,39 +521,39 @@ inline constexpr Field fields_97[] = {
     {7, "to", Kind::Enum, 20, "contract.v1.BodyTarget"},
     {8, "scope", Kind::String, 4, ""},
 };
-inline constexpr Field fields_98[] = {
+inline constexpr Field fields_99[] = {
     {1, "level", Kind::Enum, 20, "contract.v1.LogLevel"},
     {2, "code", Kind::String, 20, ""},
     {3, "detail", Kind::String, 4, ""},
 };
-inline constexpr Field fields_99[] = {
+inline constexpr Field fields_100[] = {
     {1, "target", Kind::Message, 16, "contract.v1.RouteTarget"},
 };
-inline constexpr Field fields_100[] = {
+inline constexpr Field fields_101[] = {
     {1, "command", Kind::Message, 16, "contract.v1.DriverCommand"},
 };
-inline constexpr Field fields_101[] = {
+inline constexpr Field fields_102[] = {
     {1, "op", Kind::Enum, 20, "contract.v1.SecretOp"},
     {2, "name", Kind::String, 20, ""},
     {3, "value", Kind::Bytes, 4, ""},
 };
-inline constexpr Field fields_102[] = {
+inline constexpr Field fields_103[] = {
     {1, "op", Kind::Enum, 20, "contract.v1.StoreOp"},
     {2, "key", Kind::String, 4, ""},
     {3, "value", Kind::Bytes, 4, ""},
 };
-inline constexpr Field fields_103[] = {
+inline constexpr Field fields_104[] = {
     {1, "op", Kind::Enum, 20, "contract.v1.TimerOp"},
     {2, "after_ms", Kind::Varint, 4, ""},
 };
-inline constexpr Field fields_104[] = {
+inline constexpr Field fields_105[] = {
     {1, "notice", Kind::Message, 4, "contract.v1.Notice"},
     {2, "body", Kind::Message, 4, "contract.v1.ScreenBody"},
 };
-inline constexpr Field fields_105[] = {
+inline constexpr Field fields_106[] = {
     {1, "email", Kind::String, 20, ""},
 };
-inline constexpr Field fields_106[] = {
+inline constexpr Field fields_107[] = {
     {1, "number", Kind::Varint, 20, ""},
     {2, "name", Kind::String, 20, ""},
     {3, "overview", Kind::String, 68, ""},
@@ -557,18 +561,18 @@ inline constexpr Field fields_106[] = {
     {5, "images", Kind::Message, 65, "contract.v1.Image"},
     {6, "percent", Kind::Varint, 68, ""},
 };
-inline constexpr Field fields_107[] = {
+inline constexpr Field fields_108[] = {
     {1, "season", Kind::Varint, 20, ""},
     {2, "episode", Kind::Varint, 20, ""},
 };
-inline constexpr Field fields_108[] = {
+inline constexpr Field fields_109[] = {
     {1, "code", Kind::Enum, 20, "contract.v1.ErrorCode"},
     {2, "label", Kind::String, 20, ""},
     {3, "build", Kind::String, 20, ""},
     {4, "retry_after_s", Kind::Varint, 68, ""},
     {5, "notice", Kind::Message, 68, "contract.v1.Notice"},
 };
-inline constexpr Field fields_109[] = {
+inline constexpr Field fields_110[] = {
     {1, "id", Kind::String, 4, ""},
     {2, "http_done", Kind::Message, 8, "contract.v1.Event.HttpDone"},
     {3, "http_failed", Kind::Message, 8, "contract.v1.Event.HttpFailed"},
@@ -587,48 +591,45 @@ inline constexpr Field fields_109[] = {
     {16, "action", Kind::Message, 8, "contract.v1.Event.ActionEvent"},
     {17, "driver", Kind::Message, 8, "contract.v1.Event.Driver"},
 };
-inline constexpr Field fields_110[] = {
+inline constexpr Field fields_111[] = {
     {1, "action", Kind::Message, 16, "contract.v1.Action"},
 };
-inline constexpr Field fields_111[] = {
-    {0, "", Kind::Bool, 0, ""},
-};
 inline constexpr Field fields_112[] = {
-    {1, "address", Kind::String, 20, ""},
+    {0, "", Kind::Bool, 0, ""},
 };
 inline constexpr Field fields_113[] = {
-    {0, "", Kind::Bool, 0, ""},
+    {1, "address", Kind::String, 20, ""},
 };
 inline constexpr Field fields_114[] = {
+    {0, "", Kind::Bool, 0, ""},
+};
+inline constexpr Field fields_115[] = {
     {1, "generation", Kind::Varint, 20, ""},
     {2, "event", Kind::Message, 16, "contract.v1.DriverEvent"},
 };
-inline constexpr Field fields_115[] = {
+inline constexpr Field fields_116[] = {
     {0, "", Kind::Bool, 0, ""},
 };
-inline constexpr Field fields_116[] = {
+inline constexpr Field fields_117[] = {
     {1, "status", Kind::Varint, 20, ""},
     {2, "headers", Kind::String, 2, ""},
     {3, "body", Kind::Bytes, 4, ""},
 };
-inline constexpr Field fields_117[] = {
+inline constexpr Field fields_118[] = {
     {1, "reason", Kind::Enum, 20, "contract.v1.NoAnswerReason"},
 };
-inline constexpr Field fields_118[] = {
+inline constexpr Field fields_119[] = {
     {1, "online", Kind::Bool, 20, ""},
 };
-inline constexpr Field fields_119[] = {
-    {0, "", Kind::Bool, 0, ""},
-};
 inline constexpr Field fields_120[] = {
-    {1, "value", Kind::Bytes, 4, ""},
+    {0, "", Kind::Bool, 0, ""},
 };
 inline constexpr Field fields_121[] = {
     {1, "value", Kind::Bytes, 4, ""},
-    {2, "keys", Kind::String, 1, ""},
 };
 inline constexpr Field fields_122[] = {
-    {0, "", Kind::Bool, 0, ""},
+    {1, "value", Kind::Bytes, 4, ""},
+    {2, "keys", Kind::String, 1, ""},
 };
 inline constexpr Field fields_123[] = {
     {0, "", Kind::Bool, 0, ""},
@@ -637,21 +638,24 @@ inline constexpr Field fields_124[] = {
     {0, "", Kind::Bool, 0, ""},
 };
 inline constexpr Field fields_125[] = {
-    {1, "visible", Kind::Bool, 20, ""},
+    {0, "", Kind::Bool, 0, ""},
 };
 inline constexpr Field fields_126[] = {
+    {1, "visible", Kind::Bool, 20, ""},
+};
+inline constexpr Field fields_127[] = {
     {1, "accounts_required", Kind::Bool, 68, ""},
     {2, "games", Kind::Bool, 64, ""},
     {3, "clips", Kind::Bool, 64, ""},
     {4, "original_audio", Kind::Bool, 64, ""},
     {5, "visitor_tier", Kind::String, 68, ""},
 };
-inline constexpr Field fields_127[] = {
+inline constexpr Field fields_128[] = {
     {1, "outcome", Kind::Enum, 20, "contract.v1.FindOutcome"},
     {2, "sources", Kind::Message, 33, "contract.v1.FoundSource"},
     {3, "job", Kind::String, 68, ""},
 };
-inline constexpr Field fields_128[] = {
+inline constexpr Field fields_129[] = {
     {1, "title", Kind::Message, 16, "contract.v1.TitleKey"},
     {2, "episode", Kind::Message, 68, "contract.v1.EpisodeRef"},
     {3, "name", Kind::String, 20, ""},
@@ -663,12 +667,12 @@ inline constexpr Field fields_128[] = {
     {9, "other_names", Kind::String, 65, ""},
     {10, "runtime_min", Kind::Varint, 68, ""},
 };
-inline constexpr Field fields_129[] = {
+inline constexpr Field fields_130[] = {
     {1, "build", Kind::String, 20, ""},
     {2, "state", Kind::Enum, 20, "contract.v1.ServiceState"},
     {3, "slots", Kind::Message, 65, "contract.v1.SlotHealth"},
 };
-inline constexpr Field fields_130[] = {
+inline constexpr Field fields_131[] = {
     {1, "url", Kind::String, 20, ""},
     {2, "kind", Kind::Enum, 20, "contract.v1.AttemptKind"},
     {3, "group", Kind::String, 20, ""},
@@ -681,23 +685,23 @@ inline constexpr Field fields_130[] = {
     {10, "ttl_s", Kind::Varint, 68, ""},
     {11, "cache_scope", Kind::Enum, 68, "contract.v1.CacheScope"},
 };
-inline constexpr Field fields_131[] = {
+inline constexpr Field fields_132[] = {
     {1, "kind", Kind::Enum, 20, "contract.v1.GateLineKind"},
     {2, "date", Kind::Message, 68, "contract.v1.CalendarDay"},
     {3, "rank", Kind::Varint, 68, ""},
     {4, "media", Kind::Enum, 68, "contract.v1.TitleKind"},
 };
-inline constexpr Field fields_132[] = {
+inline constexpr Field fields_133[] = {
     {1, "tile", Kind::Message, 16, "contract.v1.Tile"},
     {2, "line", Kind::Message, 16, "contract.v1.GateLine"},
 };
-inline constexpr Field fields_133[] = {
+inline constexpr Field fields_134[] = {
     {1, "ask", Kind::Bool, 20, ""},
 };
-inline constexpr Field fields_134[] = {
+inline constexpr Field fields_135[] = {
     {1, "values", Kind::String, 2, ""},
 };
-inline constexpr Field fields_135[] = {
+inline constexpr Field fields_136[] = {
     {1, "contract", Kind::Message, 16, "contract.v1.VersionRange"},
     {2, "client_min", Kind::Message, 33, "contract.v1.ClientFloor"},
     {3, "features", Kind::Message, 16, "contract.v1.Features"},
@@ -710,80 +714,80 @@ inline constexpr Field fields_135[] = {
     {10, "brand", Kind::Message, 16, "contract.v1.BrandValues"},
     {11, "ttl_s", Kind::Varint, 20, ""},
 };
-inline constexpr Field fields_136[] = {
+inline constexpr Field fields_137[] = {
     {1, "slug", Kind::String, 20, ""},
     {2, "title", Kind::String, 20, ""},
     {3, "sections", Kind::Message, 33, "contract.v1.HelpSection"},
     {4, "related", Kind::Message, 65, "contract.v1.HelpLink"},
 };
-inline constexpr Field fields_137[] = {
+inline constexpr Field fields_138[] = {
     {1, "kind", Kind::Enum, 20, "contract.v1.HelpBlockKind"},
     {2, "lines", Kind::Message, 65, "contract.v1.HelpLine"},
     {3, "tool", Kind::String, 68, ""},
 };
-inline constexpr Field fields_138[] = {
+inline constexpr Field fields_139[] = {
     {1, "id", Kind::String, 20, ""},
     {2, "title", Kind::String, 20, ""},
     {3, "articles", Kind::Message, 33, "contract.v1.HelpLink"},
 };
-inline constexpr Field fields_139[] = {
+inline constexpr Field fields_140[] = {
     {1, "topics", Kind::Message, 33, "contract.v1.HelpTopic"},
     {2, "popular", Kind::Message, 33, "contract.v1.HelpLink"},
     {3, "policies", Kind::Message, 33, "contract.v1.HelpPolicyLink"},
 };
-inline constexpr Field fields_140[] = {
+inline constexpr Field fields_141[] = {
     {1, "runs", Kind::Message, 33, "contract.v1.HelpRun"},
 };
-inline constexpr Field fields_141[] = {
+inline constexpr Field fields_142[] = {
     {1, "slug", Kind::String, 20, ""},
     {2, "title", Kind::String, 20, ""},
     {3, "summary", Kind::String, 68, ""},
 };
-inline constexpr Field fields_142[] = {
+inline constexpr Field fields_143[] = {
     {1, "id", Kind::String, 20, ""},
     {2, "title", Kind::String, 20, ""},
     {3, "updated", Kind::String, 68, ""},
     {4, "sections", Kind::Message, 33, "contract.v1.HelpSection"},
 };
-inline constexpr Field fields_143[] = {
+inline constexpr Field fields_144[] = {
     {1, "id", Kind::String, 20, ""},
     {2, "title", Kind::String, 20, ""},
 };
-inline constexpr Field fields_144[] = {
+inline constexpr Field fields_145[] = {
     {1, "articles", Kind::Message, 33, "contract.v1.HelpLink"},
 };
-inline constexpr Field fields_145[] = {
+inline constexpr Field fields_146[] = {
     {1, "text", Kind::String, 20, ""},
     {2, "bold", Kind::Bool, 64, ""},
     {3, "link", Kind::String, 68, ""},
 };
-inline constexpr Field fields_146[] = {
+inline constexpr Field fields_147[] = {
     {1, "title", Kind::String, 68, ""},
     {2, "folded", Kind::Bool, 64, ""},
     {3, "blocks", Kind::Message, 33, "contract.v1.HelpBlock"},
 };
-inline constexpr Field fields_147[] = {
+inline constexpr Field fields_148[] = {
     {1, "id", Kind::String, 20, ""},
     {2, "title", Kind::String, 20, ""},
     {3, "groups", Kind::Message, 33, "contract.v1.HelpGroup"},
 };
-inline constexpr Field fields_148[] = {
+inline constexpr Field fields_149[] = {
     {1, "config", Kind::Message, 68, "contract.v1.CoreConfig"},
     {2, "input", Kind::Message, 16, "contract.v1.CoreIn"},
 };
-inline constexpr Field fields_149[] = {
+inline constexpr Field fields_150[] = {
     {1, "role", Kind::Enum, 20, "contract.v1.ImageRole"},
     {2, "url", Kind::String, 20, ""},
     {3, "width", Kind::Varint, 68, ""},
 };
-inline constexpr Field fields_150[] = {
+inline constexpr Field fields_151[] = {
     {1, "seq", Kind::Varint, 20, ""},
     {2, "scope", Kind::String, 4, ""},
     {3, "op", Kind::Message, 16, "contract.v1.CommandOp"},
     {4, "mono_ms", Kind::Varint, 20, ""},
     {5, "boot", Kind::String, 20, ""},
 };
-inline constexpr Field fields_151[] = {
+inline constexpr Field fields_152[] = {
     {1, "store_key", Kind::String, 20, ""},
     {2, "scope", Kind::String, 4, ""},
     {3, "ttl_ms", Kind::Varint, 20, ""},
@@ -794,12 +798,12 @@ inline constexpr Field fields_151[] = {
     {8, "seq", Kind::Varint, 20, ""},
     {9, "stale", Kind::Bool, 0, ""},
 };
-inline constexpr Field fields_152[] = {
+inline constexpr Field fields_153[] = {
     {1, "entries", Kind::Message, 2, "contract.v1.KeptEntry"},
     {2, "cursors", Kind::String, 2, ""},
     {3, "next", Kind::Varint, 0, ""},
 };
-inline constexpr Field fields_153[] = {
+inline constexpr Field fields_154[] = {
     {1, "refresh_token", Kind::String, 20, ""},
     {2, "user_id", Kind::String, 20, ""},
     {3, "email", Kind::String, 20, ""},
@@ -807,25 +811,25 @@ inline constexpr Field fields_153[] = {
     {5, "kids", Kind::Bool, 0, ""},
     {6, "seen_ms", Kind::Varint, 4, ""},
 };
-inline constexpr Field fields_154[] = {
+inline constexpr Field fields_155[] = {
     {1, "system", Kind::Enum, 20, "contract.v1.KeySystem"},
     {2, "path", Kind::String, 20, ""},
     {3, "headers", Kind::String, 66, ""},
     {4, "certificate_path", Kind::String, 68, ""},
 };
-inline constexpr Field fields_155[] = {
+inline constexpr Field fields_156[] = {
     {1, "code", Kind::String, 20, ""},
     {2, "name", Kind::String, 20, ""},
     {3, "dir", Kind::Enum, 68, "contract.v1.TextDirection"},
 };
-inline constexpr Field fields_156[] = {
+inline constexpr Field fields_157[] = {
     {1, "languages", Kind::Message, 33, "contract.v1.Language"},
 };
-inline constexpr Field fields_157[] = {
+inline constexpr Field fields_158[] = {
     {1, "boot_id", Kind::String, 20, ""},
     {2, "storage_bytes", Kind::Varint, 20, ""},
 };
-inline constexpr Field fields_158[] = {
+inline constexpr Field fields_159[] = {
     {1, "profiles_max", Kind::Varint, 20, ""},
     {2, "profile_name_max", Kind::Varint, 20, ""},
     {3, "pin_digits", Kind::Varint, 20, ""},
@@ -842,85 +846,85 @@ inline constexpr Field fields_158[] = {
     {14, "code_valid_s", Kind::Varint, 20, ""},
     {15, "command_batch_max", Kind::Varint, 20, ""},
 };
-inline constexpr Field fields_159[] = {
+inline constexpr Field fields_160[] = {
     {1, "in_list", Kind::Bool, 20, ""},
     {2, "version", Kind::Varint, 20, ""},
     {3, "changed_at_ms", Kind::Varint, 20, ""},
 };
-inline constexpr Field fields_160[] = {
+inline constexpr Field fields_161[] = {
     {1, "windows", Kind::Message, 33, "contract.v1.TimeWindow"},
 };
-inline constexpr Field fields_161[] = {
+inline constexpr Field fields_162[] = {
     {1, "attempt", Kind::String, 20, ""},
     {2, "file", Kind::String, 68, ""},
     {3, "duration_ms", Kind::Varint, 20, ""},
     {4, "delay_ms", Kind::Varint, 64, ""},
 };
-inline constexpr Field fields_162[] = {
+inline constexpr Field fields_163[] = {
     {1, "sections", Kind::Message, 65, "contract.v1.Section"},
     {2, "tiles", Kind::Message, 65, "contract.v1.Tile"},
     {3, "cursor", Kind::String, 68, ""},
 };
-inline constexpr Field fields_163[] = {
+inline constexpr Field fields_164[] = {
     {1, "attempts", Kind::Message, 33, "contract.v1.Attempt"},
     {2, "more", Kind::Bool, 20, ""},
 };
-inline constexpr Field fields_164[] = {
+inline constexpr Field fields_165[] = {
     {1, "from", Kind::String, 20, ""},
     {2, "to", Kind::String, 20, ""},
 };
-inline constexpr Field fields_165[] = {
+inline constexpr Field fields_166[] = {
     {1, "items", Kind::Message, 33, "contract.v1.NavItem"},
     {2, "ttl_s", Kind::Varint, 20, ""},
 };
-inline constexpr Field fields_166[] = {
+inline constexpr Field fields_167[] = {
     {1, "id", Kind::String, 20, ""},
     {2, "label", Kind::String, 20, ""},
     {3, "screen", Kind::Enum, 20, "contract.v1.ScreenName"},
     {4, "genre", Kind::String, 68, ""},
 };
-inline constexpr Field fields_167[] = {
+inline constexpr Field fields_168[] = {
     {1, "label", Kind::String, 20, ""},
     {2, "text", Kind::String, 20, ""},
     {3, "action_label", Kind::String, 68, ""},
     {4, "action_address", Kind::String, 68, ""},
 };
-inline constexpr Field fields_168[] = {
+inline constexpr Field fields_169[] = {
     {1, "id", Kind::String, 20, ""},
     {2, "kind", Kind::Enum, 20, "contract.v1.NoticeKind"},
     {3, "tile", Kind::Message, 16, "contract.v1.Tile"},
     {4, "date", Kind::Message, 16, "contract.v1.CalendarDay"},
     {5, "unread", Kind::Bool, 20, ""},
 };
-inline constexpr Field fields_169[] = {
+inline constexpr Field fields_170[] = {
     {1, "unread", Kind::Varint, 20, ""},
 };
-inline constexpr Field fields_170[] = {
+inline constexpr Field fields_171[] = {
     {1, "up_to", Kind::String, 20, ""},
 };
-inline constexpr Field fields_171[] = {
+inline constexpr Field fields_172[] = {
     {1, "items", Kind::Message, 33, "contract.v1.NoticeItem"},
     {2, "cursor", Kind::String, 68, ""},
     {3, "has_more", Kind::Bool, 20, ""},
 };
-inline constexpr Field fields_172[] = {
+inline constexpr Field fields_173[] = {
     {1, "op_id", Kind::String, 20, ""},
     {2, "outcome", Kind::Enum, 20, "contract.v1.Outcome"},
 };
-inline constexpr Field fields_173[] = {
+inline constexpr Field fields_174[] = {
     {1, "new_password", Kind::String, 20, ""},
 };
-inline constexpr Field fields_174[] = {
+inline constexpr Field fields_175[] = {
     {1, "email", Kind::String, 20, ""},
     {2, "password", Kind::String, 20, ""},
 };
-inline constexpr Field fields_175[] = {
+inline constexpr Field fields_176[] = {
     {1, "phone", Kind::String, 20, ""},
 };
-inline constexpr Field fields_176[] = {
+inline constexpr Field fields_177[] = {
     {1, "pin", Kind::String, 68, ""},
 };
-inline constexpr Field fields_177[] = {
+inline constexpr Field fields_178[] = {
     {1, "play_id", Kind::String, 20, ""},
     {2, "attempts", Kind::Message, 33, "contract.v1.Attempt"},
     {3, "start_at_ms", Kind::Varint, 20, ""},
@@ -932,7 +936,7 @@ inline constexpr Field fields_177[] = {
     {9, "dropped", Kind::Varint, 20, ""},
     {10, "more", Kind::Bool, 20, ""},
 };
-inline constexpr Field fields_178[] = {
+inline constexpr Field fields_179[] = {
     {1, "name", Kind::Enum, 20, "contract.v1.PlayEventName"},
     {2, "at_ms", Kind::Varint, 20, ""},
     {3, "attempt", Kind::String, 68, ""},
@@ -941,14 +945,14 @@ inline constexpr Field fields_178[] = {
     {6, "host", Kind::String, 68, ""},
     {7, "rung", Kind::Enum, 68, "contract.v1.CoreMode"},
 };
-inline constexpr Field fields_179[] = {
+inline constexpr Field fields_180[] = {
     {1, "events", Kind::Message, 33, "contract.v1.PlayEvent"},
 };
-inline constexpr Field fields_180[] = {
+inline constexpr Field fields_181[] = {
     {1, "title", Kind::Message, 16, "contract.v1.TitleKey"},
     {2, "episode", Kind::Message, 68, "contract.v1.EpisodeRef"},
 };
-inline constexpr Field fields_181[] = {
+inline constexpr Field fields_182[] = {
     {1, "state", Kind::Enum, 20, "contract.v1.PlayState"},
     {2, "title", Kind::Message, 16, "contract.v1.TitleKey"},
     {3, "episode", Kind::Message, 68, "contract.v1.EpisodeRef"},
@@ -957,8 +961,11 @@ inline constexpr Field fields_181[] = {
     {6, "next_episode", Kind::Message, 68, "contract.v1.EpisodeRef"},
     {7, "still_asking", Kind::Bool, 64, ""},
     {8, "download_play_id", Kind::String, 68, ""},
+    {9, "rate_percent", Kind::Varint, 68, ""},
+    {10, "subtitles", Kind::Message, 68, "contract.v1.SubtitleList"},
+    {11, "active_subtitle_file", Kind::String, 68, ""},
 };
-inline constexpr Field fields_182[] = {
+inline constexpr Field fields_183[] = {
     {1, "id", Kind::String, 20, ""},
     {2, "name", Kind::String, 20, ""},
     {3, "kids", Kind::Bool, 20, ""},
@@ -967,29 +974,29 @@ inline constexpr Field fields_182[] = {
     {6, "avatar", Kind::String, 68, ""},
     {7, "language", Kind::String, 68, ""},
 };
-inline constexpr Field fields_183[] = {
+inline constexpr Field fields_184[] = {
     {1, "name", Kind::String, 20, ""},
     {2, "kids", Kind::Bool, 64, ""},
 };
-inline constexpr Field fields_184[] = {
+inline constexpr Field fields_185[] = {
     {1, "pin", Kind::String, 68, ""},
 };
-inline constexpr Field fields_185[] = {
+inline constexpr Field fields_186[] = {
     {1, "profile", Kind::Message, 16, "contract.v1.Profile"},
     {2, "home", Kind::Enum, 20, "contract.v1.ScreenName"},
 };
-inline constexpr Field fields_186[] = {
+inline constexpr Field fields_187[] = {
     {1, "titles", Kind::Message, 33, "contract.v1.GateTitle"},
     {2, "ttl_s", Kind::Varint, 20, ""},
 };
-inline constexpr Field fields_187[] = {
+inline constexpr Field fields_188[] = {
     {1, "age_rating", Kind::String, 20, ""},
     {2, "blocked_titles", Kind::String, 33, ""},
 };
-inline constexpr Field fields_188[] = {
+inline constexpr Field fields_189[] = {
     {1, "profiles", Kind::Message, 33, "contract.v1.Profile"},
 };
-inline constexpr Field fields_189[] = {
+inline constexpr Field fields_190[] = {
     {1, "autoplay_next", Kind::Bool, 20, ""},
     {2, "autoplay_previews", Kind::Bool, 20, ""},
     {3, "audio_language", Kind::String, 68, ""},
@@ -999,16 +1006,16 @@ inline constexpr Field fields_189[] = {
     {7, "handle", Kind::String, 68, ""},
     {8, "gender", Kind::String, 68, ""},
 };
-inline constexpr Field fields_190[] = {
+inline constexpr Field fields_191[] = {
     {1, "to_account_email", Kind::String, 20, ""},
 };
-inline constexpr Field fields_191[] = {
+inline constexpr Field fields_192[] = {
     {1, "name", Kind::String, 68, ""},
     {2, "kids", Kind::Bool, 68, ""},
     {3, "avatar", Kind::String, 68, ""},
     {4, "language", Kind::String, 68, ""},
 };
-inline constexpr Field fields_192[] = {
+inline constexpr Field fields_193[] = {
     {1, "title", Kind::Message, 16, "contract.v1.TitleKey"},
     {2, "episode", Kind::Message, 68, "contract.v1.EpisodeRef"},
     {3, "position_s", Kind::Varint, 20, ""},
@@ -1018,46 +1025,46 @@ inline constexpr Field fields_192[] = {
     {7, "version", Kind::Varint, 20, ""},
     {8, "changed_at_ms", Kind::Varint, 20, ""},
 };
-inline constexpr Field fields_193[] = {
+inline constexpr Field fields_194[] = {
     {1, "titles", Kind::Message, 33, "contract.v1.TitleDetail"},
 };
-inline constexpr Field fields_194[] = {
+inline constexpr Field fields_195[] = {
     {1, "rating", Kind::Enum, 68, "contract.v1.Rating"},
     {2, "version", Kind::Varint, 20, ""},
     {3, "changed_at_ms", Kind::Varint, 20, ""},
 };
-inline constexpr Field fields_195[] = {
+inline constexpr Field fields_196[] = {
     {1, "build", Kind::String, 20, ""},
     {2, "data_hash", Kind::String, 20, ""},
     {3, "data_age_s", Kind::Varint, 20, ""},
     {4, "index", Kind::Enum, 20, "contract.v1.ServiceState"},
     {5, "finder", Kind::Enum, 20, "contract.v1.ServiceState"},
 };
-inline constexpr Field fields_196[] = {
+inline constexpr Field fields_197[] = {
     {1, "email", Kind::String, 20, ""},
     {2, "code", Kind::String, 20, ""},
     {3, "new_password", Kind::String, 20, ""},
 };
-inline constexpr Field fields_197[] = {
+inline constexpr Field fields_198[] = {
     {1, "email", Kind::String, 20, ""},
 };
-inline constexpr Field fields_198[] = {
+inline constexpr Field fields_199[] = {
     {1, "refresh_token", Kind::String, 20, ""},
 };
-inline constexpr Field fields_199[] = {
+inline constexpr Field fields_200[] = {
     {1, "code", Kind::String, 20, ""},
     {2, "build", Kind::String, 20, ""},
     {3, "detail", Kind::String, 68, ""},
 };
-inline constexpr Field fields_200[] = {
+inline constexpr Field fields_201[] = {
     {1, "episode", Kind::Message, 68, "contract.v1.EpisodeRef"},
     {2, "position_s", Kind::Varint, 20, ""},
 };
-inline constexpr Field fields_201[] = {
+inline constexpr Field fields_202[] = {
     {1, "name", Kind::String, 20, ""},
     {2, "percent", Kind::Varint, 20, ""},
 };
-inline constexpr Field fields_202[] = {
+inline constexpr Field fields_203[] = {
     {1, "target", Kind::Enum, 20, "contract.v1.Target"},
     {2, "screen", Kind::Enum, 68, "contract.v1.ScreenName"},
     {3, "genre", Kind::String, 68, ""},
@@ -1066,28 +1073,28 @@ inline constexpr Field fields_202[] = {
     {6, "next", Kind::String, 68, ""},
     {7, "code", Kind::String, 68, ""},
 };
-inline constexpr Field fields_203[] = {
+inline constexpr Field fields_204[] = {
     {1, "name", Kind::Enum, 20, "contract.v1.ScreenName"},
     {2, "sections", Kind::Message, 33, "contract.v1.Section"},
     {3, "ttl_s", Kind::Varint, 20, ""},
     {4, "refresh_on", Kind::Enum, 65, "contract.v1.RefreshTrigger"},
     {5, "cursor", Kind::String, 68, ""},
 };
-inline constexpr Field fields_204[] = {
+inline constexpr Field fields_205[] = {
     {1, "request", Kind::String, 20, ""},
     {2, "body", Kind::Bytes, 20, ""},
     {3, "stale", Kind::Bool, 64, ""},
 };
-inline constexpr Field fields_205[] = {
+inline constexpr Field fields_206[] = {
     {1, "number", Kind::Varint, 20, ""},
     {2, "name", Kind::String, 68, ""},
     {3, "episodes", Kind::Message, 33, "contract.v1.Episode"},
 };
-inline constexpr Field fields_206[] = {
+inline constexpr Field fields_207[] = {
     {1, "number", Kind::Varint, 20, ""},
     {2, "episode_count", Kind::Varint, 20, ""},
 };
-inline constexpr Field fields_207[] = {
+inline constexpr Field fields_208[] = {
     {1, "id", Kind::String, 20, ""},
     {2, "kind", Kind::Enum, 20, "contract.v1.SectionKind"},
     {3, "title", Kind::String, 68, ""},
@@ -1095,7 +1102,7 @@ inline constexpr Field fields_207[] = {
     {5, "cursor", Kind::String, 68, ""},
     {6, "notice", Kind::Message, 68, "contract.v1.Notice"},
 };
-inline constexpr Field fields_208[] = {
+inline constexpr Field fields_209[] = {
     {1, "state", Kind::Enum, 20, "contract.v1.SessionState"},
     {2, "user_id", Kind::String, 68, ""},
     {3, "email", Kind::String, 68, ""},
@@ -1104,56 +1111,56 @@ inline constexpr Field fields_208[] = {
     {6, "scope", Kind::String, 68, ""},
     {7, "ended", Kind::Enum, 68, "contract.v1.EndReason"},
 };
-inline constexpr Field fields_209[] = {
+inline constexpr Field fields_210[] = {
     {1, "everywhere", Kind::Bool, 20, ""},
 };
-inline constexpr Field fields_210[] = {
+inline constexpr Field fields_211[] = {
     {1, "email", Kind::String, 20, ""},
     {2, "password", Kind::String, 20, ""},
     {3, "first_name", Kind::String, 20, ""},
     {4, "last_name", Kind::String, 20, ""},
 };
-inline constexpr Field fields_211[] = {
+inline constexpr Field fields_212[] = {
     {1, "user_id", Kind::String, 20, ""},
     {2, "email", Kind::String, 20, ""},
     {3, "access_token", Kind::String, 20, ""},
     {4, "refresh_token", Kind::String, 20, ""},
     {5, "expires_in", Kind::Varint, 20, ""},
 };
-inline constexpr Field fields_212[] = {
+inline constexpr Field fields_213[] = {
     {1, "name", Kind::String, 20, ""},
     {2, "state", Kind::Enum, 20, "contract.v1.ServiceState"},
     {3, "consecutive_failures", Kind::Varint, 68, ""},
     {4, "resting_remaining_s", Kind::Varint, 68, ""},
 };
-inline constexpr Field fields_213[] = {
+inline constexpr Field fields_214[] = {
     {1, "lang", Kind::String, 20, ""},
     {2, "dir", Kind::Enum, 68, "contract.v1.TextDirection"},
     {3, "texts", Kind::Message, 16, "contract.v1.TextMap"},
 };
-inline constexpr Field fields_214[] = {
+inline constexpr Field fields_215[] = {
     {1, "cues", Kind::Message, 33, "contract.v1.Cue"},
     {2, "last_end_ms", Kind::Varint, 20, ""},
 };
-inline constexpr Field fields_215[] = {
+inline constexpr Field fields_216[] = {
     {1, "id", Kind::String, 20, ""},
     {2, "hearing_impaired", Kind::Bool, 64, ""},
 };
-inline constexpr Field fields_216[] = {
+inline constexpr Field fields_217[] = {
     {1, "lang", Kind::String, 20, ""},
     {2, "label", Kind::String, 20, ""},
     {3, "files", Kind::Message, 33, "contract.v1.SubtitleFile"},
 };
-inline constexpr Field fields_217[] = {
+inline constexpr Field fields_218[] = {
     {1, "languages", Kind::Message, 33, "contract.v1.SubtitleLanguage"},
 };
-inline constexpr Field fields_218[] = {
+inline constexpr Field fields_219[] = {
     {1, "items", Kind::String, 33, ""},
 };
-inline constexpr Field fields_219[] = {
+inline constexpr Field fields_220[] = {
     {1, "values", Kind::String, 2, ""},
 };
-inline constexpr Field fields_220[] = {
+inline constexpr Field fields_221[] = {
     {1, "title", Kind::Message, 16, "contract.v1.TitleKey"},
     {2, "name", Kind::String, 20, ""},
     {3, "images", Kind::Message, 65, "contract.v1.Image"},
@@ -1162,14 +1169,14 @@ inline constexpr Field fields_220[] = {
     {6, "episode", Kind::Message, 68, "contract.v1.EpisodeRef"},
     {7, "percent", Kind::Varint, 68, ""},
 };
-inline constexpr Field fields_221[] = {
+inline constexpr Field fields_222[] = {
     {1, "kind", Kind::Enum, 20, "contract.v1.WindowKind"},
     {2, "start_ms", Kind::Varint, 20, ""},
     {3, "end_ms", Kind::Varint, 20, ""},
     {4, "seek_to_ms", Kind::Varint, 68, ""},
     {5, "text", Kind::String, 68, ""},
 };
-inline constexpr Field fields_222[] = {
+inline constexpr Field fields_223[] = {
     {1, "title", Kind::Message, 16, "contract.v1.TitleKey"},
     {2, "name", Kind::String, 20, ""},
     {3, "overview", Kind::String, 68, ""},
@@ -1186,21 +1193,21 @@ inline constexpr Field fields_222[] = {
     {14, "available_from", Kind::Message, 68, "contract.v1.CalendarDay"},
     {15, "reminder_set", Kind::Bool, 64, ""},
 };
-inline constexpr Field fields_223[] = {
+inline constexpr Field fields_224[] = {
     {1, "kind", Kind::Enum, 0, "contract.v1.TitleKind"},
     {2, "id", Kind::Varint, 0, ""},
 };
-inline constexpr Field fields_224[] = {
+inline constexpr Field fields_225[] = {
     {1, "id", Kind::String, 20, ""},
     {2, "lang", Kind::String, 68, ""},
     {3, "label", Kind::String, 68, ""},
     {4, "selected", Kind::Bool, 64, ""},
 };
-inline constexpr Field fields_225[] = {
+inline constexpr Field fields_226[] = {
     {1, "min", Kind::Message, 16, "contract.v1.ContractDate"},
     {2, "max", Kind::Message, 16, "contract.v1.ContractDate"},
 };
-inline constexpr Field fields_226[] = {
+inline constexpr Field fields_227[] = {
     {1, "session", Kind::Message, 68, "contract.v1.SessionView"},
     {2, "device_sign_in", Kind::Message, 68, "contract.v1.DeviceSignInView"},
     {3, "route", Kind::Message, 68, "contract.v1.RouteTarget"},
@@ -1209,7 +1216,7 @@ inline constexpr Field fields_226[] = {
     {6, "profiles", Kind::Message, 68, "contract.v1.ProfileList"},
     {7, "hello", Kind::Message, 68, "contract.v1.Hello"},
 };
-inline constexpr Field fields_227[] = {
+inline constexpr Field fields_228[] = {
     {1, "name", Kind::String, 0, ""},
     {2, "field", Kind::Message, 1, "google.protobuf.FieldDescriptorProto"},
     {3, "nested_type", Kind::Message, 1, "google.protobuf.DescriptorProto"},
@@ -1221,44 +1228,44 @@ inline constexpr Field fields_227[] = {
     {9, "reserved_range", Kind::Message, 1, "google.protobuf.DescriptorProto.ReservedRange"},
     {10, "reserved_name", Kind::String, 1, ""},
 };
-inline constexpr Field fields_228[] = {
+inline constexpr Field fields_229[] = {
     {1, "start", Kind::Varint, 0, ""},
     {2, "end", Kind::Varint, 0, ""},
     {3, "options", Kind::Message, 0, "google.protobuf.ExtensionRangeOptions"},
 };
-inline constexpr Field fields_229[] = {
+inline constexpr Field fields_230[] = {
     {1, "start", Kind::Varint, 0, ""},
     {2, "end", Kind::Varint, 0, ""},
 };
-inline constexpr Field fields_230[] = {
+inline constexpr Field fields_231[] = {
     {1, "name", Kind::String, 0, ""},
     {2, "value", Kind::Message, 1, "google.protobuf.EnumValueDescriptorProto"},
     {3, "options", Kind::Message, 0, "google.protobuf.EnumOptions"},
     {4, "reserved_range", Kind::Message, 1, "google.protobuf.EnumDescriptorProto.EnumReservedRange"},
     {5, "reserved_name", Kind::String, 1, ""},
 };
-inline constexpr Field fields_231[] = {
+inline constexpr Field fields_232[] = {
     {1, "start", Kind::Varint, 0, ""},
     {2, "end", Kind::Varint, 0, ""},
 };
-inline constexpr Field fields_232[] = {
+inline constexpr Field fields_233[] = {
     {2, "allow_alias", Kind::Bool, 0, ""},
     {3, "deprecated", Kind::Bool, 0, ""},
     {999, "uninterpreted_option", Kind::Message, 1, "google.protobuf.UninterpretedOption"},
 };
-inline constexpr Field fields_233[] = {
+inline constexpr Field fields_234[] = {
     {1, "name", Kind::String, 0, ""},
     {2, "number", Kind::Varint, 0, ""},
     {3, "options", Kind::Message, 0, "google.protobuf.EnumValueOptions"},
 };
-inline constexpr Field fields_234[] = {
+inline constexpr Field fields_235[] = {
     {1, "deprecated", Kind::Bool, 0, ""},
     {999, "uninterpreted_option", Kind::Message, 1, "google.protobuf.UninterpretedOption"},
 };
-inline constexpr Field fields_235[] = {
+inline constexpr Field fields_236[] = {
     {999, "uninterpreted_option", Kind::Message, 1, "google.protobuf.UninterpretedOption"},
 };
-inline constexpr Field fields_236[] = {
+inline constexpr Field fields_237[] = {
     {1, "name", Kind::String, 0, ""},
     {2, "extendee", Kind::String, 0, ""},
     {3, "number", Kind::Varint, 0, ""},
@@ -1271,7 +1278,7 @@ inline constexpr Field fields_236[] = {
     {10, "json_name", Kind::String, 0, ""},
     {17, "proto3_optional", Kind::Bool, 0, ""},
 };
-inline constexpr Field fields_237[] = {
+inline constexpr Field fields_238[] = {
     {1, "ctype", Kind::Enum, 0, "google.protobuf.FieldOptions.CType"},
     {2, "packed", Kind::Bool, 0, ""},
     {3, "deprecated", Kind::Bool, 0, ""},
@@ -1281,7 +1288,7 @@ inline constexpr Field fields_237[] = {
     {15, "unverified_lazy", Kind::Bool, 0, ""},
     {999, "uninterpreted_option", Kind::Message, 1, "google.protobuf.UninterpretedOption"},
 };
-inline constexpr Field fields_238[] = {
+inline constexpr Field fields_239[] = {
     {1, "name", Kind::String, 0, ""},
     {2, "package", Kind::String, 0, ""},
     {3, "dependency", Kind::String, 1, ""},
@@ -1296,10 +1303,10 @@ inline constexpr Field fields_238[] = {
     {12, "syntax", Kind::String, 0, ""},
     {13, "edition", Kind::String, 0, ""},
 };
-inline constexpr Field fields_239[] = {
+inline constexpr Field fields_240[] = {
     {1, "file", Kind::Message, 1, "google.protobuf.FileDescriptorProto"},
 };
-inline constexpr Field fields_240[] = {
+inline constexpr Field fields_241[] = {
     {1, "java_package", Kind::String, 0, ""},
     {8, "java_outer_classname", Kind::String, 0, ""},
     {9, "optimize_for", Kind::Enum, 0, "google.protobuf.FileOptions.OptimizeMode"},
@@ -1322,24 +1329,24 @@ inline constexpr Field fields_240[] = {
     {45, "ruby_package", Kind::String, 0, ""},
     {999, "uninterpreted_option", Kind::Message, 1, "google.protobuf.UninterpretedOption"},
 };
-inline constexpr Field fields_241[] = {
+inline constexpr Field fields_242[] = {
     {1, "annotation", Kind::Message, 1, "google.protobuf.GeneratedCodeInfo.Annotation"},
 };
-inline constexpr Field fields_242[] = {
+inline constexpr Field fields_243[] = {
     {1, "path", Kind::Varint, 1, ""},
     {2, "source_file", Kind::String, 0, ""},
     {3, "begin", Kind::Varint, 0, ""},
     {4, "end", Kind::Varint, 0, ""},
     {5, "semantic", Kind::Enum, 0, "google.protobuf.GeneratedCodeInfo.Annotation.Semantic"},
 };
-inline constexpr Field fields_243[] = {
+inline constexpr Field fields_244[] = {
     {1, "message_set_wire_format", Kind::Bool, 0, ""},
     {2, "no_standard_descriptor_accessor", Kind::Bool, 0, ""},
     {3, "deprecated", Kind::Bool, 0, ""},
     {7, "map_entry", Kind::Bool, 0, ""},
     {999, "uninterpreted_option", Kind::Message, 1, "google.protobuf.UninterpretedOption"},
 };
-inline constexpr Field fields_244[] = {
+inline constexpr Field fields_245[] = {
     {1, "name", Kind::String, 0, ""},
     {2, "input_type", Kind::String, 0, ""},
     {3, "output_type", Kind::String, 0, ""},
@@ -1347,38 +1354,38 @@ inline constexpr Field fields_244[] = {
     {5, "client_streaming", Kind::Bool, 0, ""},
     {6, "server_streaming", Kind::Bool, 0, ""},
 };
-inline constexpr Field fields_245[] = {
+inline constexpr Field fields_246[] = {
     {33, "deprecated", Kind::Bool, 0, ""},
     {34, "idempotency_level", Kind::Enum, 0, "google.protobuf.MethodOptions.IdempotencyLevel"},
     {999, "uninterpreted_option", Kind::Message, 1, "google.protobuf.UninterpretedOption"},
 };
-inline constexpr Field fields_246[] = {
+inline constexpr Field fields_247[] = {
     {1, "name", Kind::String, 0, ""},
     {2, "options", Kind::Message, 0, "google.protobuf.OneofOptions"},
 };
-inline constexpr Field fields_247[] = {
+inline constexpr Field fields_248[] = {
     {999, "uninterpreted_option", Kind::Message, 1, "google.protobuf.UninterpretedOption"},
 };
-inline constexpr Field fields_248[] = {
+inline constexpr Field fields_249[] = {
     {1, "name", Kind::String, 0, ""},
     {2, "method", Kind::Message, 1, "google.protobuf.MethodDescriptorProto"},
     {3, "options", Kind::Message, 0, "google.protobuf.ServiceOptions"},
 };
-inline constexpr Field fields_249[] = {
+inline constexpr Field fields_250[] = {
     {33, "deprecated", Kind::Bool, 0, ""},
     {999, "uninterpreted_option", Kind::Message, 1, "google.protobuf.UninterpretedOption"},
 };
-inline constexpr Field fields_250[] = {
+inline constexpr Field fields_251[] = {
     {1, "location", Kind::Message, 1, "google.protobuf.SourceCodeInfo.Location"},
 };
-inline constexpr Field fields_251[] = {
+inline constexpr Field fields_252[] = {
     {1, "path", Kind::Varint, 1, ""},
     {2, "span", Kind::Varint, 1, ""},
     {3, "leading_comments", Kind::String, 0, ""},
     {4, "trailing_comments", Kind::String, 0, ""},
     {6, "leading_detached_comments", Kind::String, 1, ""},
 };
-inline constexpr Field fields_252[] = {
+inline constexpr Field fields_253[] = {
     {2, "name", Kind::Message, 1, "google.protobuf.UninterpretedOption.NamePart"},
     {3, "identifier_value", Kind::String, 0, ""},
     {4, "positive_int_value", Kind::Varint, 0, ""},
@@ -1387,7 +1394,7 @@ inline constexpr Field fields_252[] = {
     {7, "string_value", Kind::Bytes, 0, ""},
     {8, "aggregate_value", Kind::String, 0, ""},
 };
-inline constexpr Field fields_253[] = {
+inline constexpr Field fields_254[] = {
     {1, "name_part", Kind::String, 0, ""},
     {2, "is_extension", Kind::Bool, 0, ""},
 };
@@ -1397,7 +1404,7 @@ inline constexpr Message messages[] = {
     {"contract.v1.Account", fields_1, 5},
     {"contract.v1.AccountExport", fields_2, 3},
     {"contract.v1.AccountUpdate", fields_3, 2},
-    {"contract.v1.Action", fields_4, 17},
+    {"contract.v1.Action", fields_4, 18},
     {"contract.v1.Action.CommandAction", fields_5, 1},
     {"contract.v1.Action.DeviceSignIn", fields_6, 1},
     {"contract.v1.Action.DeviceSignInStop", fields_7, 0},
@@ -1410,245 +1417,246 @@ inline constexpr Message messages[] = {
     {"contract.v1.Action.SelectAudio", fields_14, 1},
     {"contract.v1.Action.SelectText", fields_15, 1},
     {"contract.v1.Action.SendCode", fields_16, 1},
-    {"contract.v1.Action.SignIn", fields_17, 2},
-    {"contract.v1.Action.SignInCode", fields_18, 2},
-    {"contract.v1.Action.SignOut", fields_19, 1},
-    {"contract.v1.Action.Stop", fields_20, 0},
-    {"contract.v1.Action.Unpause", fields_21, 0},
-    {"contract.v1.AgeCard", fields_22, 2},
-    {"contract.v1.AgeMark", fields_23, 2},
-    {"contract.v1.Attempt", fields_24, 13},
-    {"contract.v1.AvatarPicture", fields_25, 2},
-    {"contract.v1.AvatarSet", fields_26, 3},
-    {"contract.v1.AvatarSets", fields_27, 1},
-    {"contract.v1.Badge", fields_28, 2},
-    {"contract.v1.BrandValues", fields_29, 2},
-    {"contract.v1.CalendarDay", fields_30, 1},
-    {"contract.v1.CapabilityCard", fields_31, 23},
-    {"contract.v1.Change", fields_32, 6},
-    {"contract.v1.Change.Hidden", fields_33, 1},
-    {"contract.v1.Change.HistoryCleared", fields_34, 1},
-    {"contract.v1.Change.Progress", fields_35, 1},
-    {"contract.v1.Change.Remind", fields_36, 2},
-    {"contract.v1.Change.Setting", fields_37, 2},
-    {"contract.v1.Change.Title", fields_38, 3},
-    {"contract.v1.Changes", fields_39, 3},
-    {"contract.v1.ClassValue", fields_40, 2},
-    {"contract.v1.ClientFloor", fields_41, 2},
-    {"contract.v1.CodeSend", fields_42, 1},
-    {"contract.v1.CodeSent", fields_43, 1},
-    {"contract.v1.CodeSignIn", fields_44, 2},
-    {"contract.v1.Command", fields_45, 9},
-    {"contract.v1.Command.ClearHistory", fields_46, 0},
-    {"contract.v1.Command.Feedback", fields_47, 2},
-    {"contract.v1.Command.Hide", fields_48, 1},
-    {"contract.v1.Command.List", fields_49, 2},
-    {"contract.v1.Command.Position", fields_50, 7},
-    {"contract.v1.Command.Rate", fields_51, 2},
-    {"contract.v1.Command.Remind", fields_52, 2},
-    {"contract.v1.Command.Setting", fields_53, 2},
-    {"contract.v1.Command.TrailerRefused", fields_54, 1},
-    {"contract.v1.CommandAnswer", fields_55, 1},
-    {"contract.v1.CommandBatch", fields_56, 1},
-    {"contract.v1.CommandOp", fields_57, 3},
-    {"contract.v1.Confirm", fields_58, 2},
-    {"contract.v1.Confirmed", fields_59, 1},
-    {"contract.v1.Consent", fields_60, 1},
-    {"contract.v1.ContractDate", fields_61, 1},
-    {"contract.v1.CoreConfig", fields_62, 10},
-    {"contract.v1.CoreIn", fields_63, 4},
-    {"contract.v1.CoreOut", fields_64, 5},
-    {"contract.v1.Cue", fields_65, 3},
-    {"contract.v1.DeviceCardAnswer", fields_66, 1},
-    {"contract.v1.DeviceCardRequest", fields_67, 3},
-    {"contract.v1.DeviceCode", fields_68, 6},
-    {"contract.v1.DeviceCodeRequest", fields_69, 1},
-    {"contract.v1.DeviceDecision", fields_70, 1},
-    {"contract.v1.DeviceList", fields_71, 1},
-    {"contract.v1.DeviceSession", fields_72, 5},
-    {"contract.v1.DeviceSignInView", fields_73, 5},
-    {"contract.v1.DeviceTokenAnswer", fields_74, 2},
-    {"contract.v1.DeviceTokenRequest", fields_75, 1},
-    {"contract.v1.Done", fields_76, 1},
-    {"contract.v1.DownloadGrant", fields_77, 7},
-    {"contract.v1.DownloadGrantRequest", fields_78, 1},
-    {"contract.v1.DriverCommand", fields_79, 9},
-    {"contract.v1.DriverCommand.Close", fields_80, 0},
-    {"contract.v1.DriverCommand.Open", fields_81, 7},
-    {"contract.v1.DriverCommand.Pause", fields_82, 0},
-    {"contract.v1.DriverCommand.Play", fields_83, 0},
-    {"contract.v1.DriverCommand.Rate", fields_84, 1},
-    {"contract.v1.DriverCommand.Seek", fields_85, 1},
-    {"contract.v1.DriverCommand.SelectAudio", fields_86, 1},
-    {"contract.v1.DriverCommand.SelectText", fields_87, 1},
-    {"contract.v1.DriverCommand.Volume", fields_88, 1},
-    {"contract.v1.DriverEvent", fields_89, 6},
-    {"contract.v1.DriverEvent.Ended", fields_90, 0},
-    {"contract.v1.DriverEvent.ErrorEvent", fields_91, 1},
-    {"contract.v1.DriverEvent.FirstFrame", fields_92, 0},
-    {"contract.v1.DriverEvent.Position", fields_93, 4},
-    {"contract.v1.DriverEvent.Stalled", fields_94, 0},
-    {"contract.v1.DriverEvent.Tracks", fields_95, 2},
-    {"contract.v1.Effect", fields_96, 9},
-    {"contract.v1.Effect.Http", fields_97, 8},
-    {"contract.v1.Effect.Log", fields_98, 3},
-    {"contract.v1.Effect.Open", fields_99, 1},
-    {"contract.v1.Effect.Player", fields_100, 1},
-    {"contract.v1.Effect.Secret", fields_101, 3},
-    {"contract.v1.Effect.Store", fields_102, 3},
-    {"contract.v1.Effect.Timer", fields_103, 2},
-    {"contract.v1.Effect.ViewEffect", fields_104, 2},
-    {"contract.v1.EmailChange", fields_105, 1},
-    {"contract.v1.Episode", fields_106, 6},
-    {"contract.v1.EpisodeRef", fields_107, 2},
-    {"contract.v1.ErrorBody", fields_108, 5},
-    {"contract.v1.Event", fields_109, 17},
-    {"contract.v1.Event.ActionEvent", fields_110, 1},
-    {"contract.v1.Event.Activity", fields_111, 0},
-    {"contract.v1.Event.Address", fields_112, 1},
-    {"contract.v1.Event.Cancelled", fields_113, 0},
-    {"contract.v1.Event.Driver", fields_114, 2},
-    {"contract.v1.Event.EndedElsewhere", fields_115, 0},
-    {"contract.v1.Event.HttpDone", fields_116, 3},
-    {"contract.v1.Event.HttpFailed", fields_117, 1},
-    {"contract.v1.Event.Network", fields_118, 1},
-    {"contract.v1.Event.Resume", fields_119, 0},
-    {"contract.v1.Event.SecretDone", fields_120, 1},
-    {"contract.v1.Event.StoreDone", fields_121, 2},
-    {"contract.v1.Event.Suspend", fields_122, 0},
-    {"contract.v1.Event.TimerFired", fields_123, 0},
-    {"contract.v1.Event.Unsupported", fields_124, 0},
-    {"contract.v1.Event.Visibility", fields_125, 1},
-    {"contract.v1.Features", fields_126, 5},
-    {"contract.v1.FindAnswer", fields_127, 3},
-    {"contract.v1.FindRequest", fields_128, 10},
-    {"contract.v1.FinderHealth", fields_129, 3},
-    {"contract.v1.FoundSource", fields_130, 11},
-    {"contract.v1.GateLine", fields_131, 4},
-    {"contract.v1.GateTitle", fields_132, 2},
-    {"contract.v1.GateView", fields_133, 1},
-    {"contract.v1.Headers", fields_134, 1},
-    {"contract.v1.Hello", fields_135, 11},
-    {"contract.v1.HelpArticle", fields_136, 4},
-    {"contract.v1.HelpBlock", fields_137, 3},
-    {"contract.v1.HelpGroup", fields_138, 3},
-    {"contract.v1.HelpHome", fields_139, 3},
-    {"contract.v1.HelpLine", fields_140, 1},
-    {"contract.v1.HelpLink", fields_141, 3},
-    {"contract.v1.HelpPolicy", fields_142, 4},
-    {"contract.v1.HelpPolicyLink", fields_143, 2},
-    {"contract.v1.HelpResults", fields_144, 1},
-    {"contract.v1.HelpRun", fields_145, 3},
-    {"contract.v1.HelpSection", fields_146, 3},
-    {"contract.v1.HelpTopic", fields_147, 3},
-    {"contract.v1.HostedStep", fields_148, 2},
-    {"contract.v1.Image", fields_149, 3},
-    {"contract.v1.KeptCommand", fields_150, 5},
-    {"contract.v1.KeptEntry", fields_151, 9},
-    {"contract.v1.KeptIndex", fields_152, 3},
-    {"contract.v1.KeptSession", fields_153, 6},
-    {"contract.v1.KeyDelivery", fields_154, 4},
-    {"contract.v1.Language", fields_155, 3},
-    {"contract.v1.LanguageList", fields_156, 1},
-    {"contract.v1.LayerConfig", fields_157, 2},
-    {"contract.v1.Limits", fields_158, 15},
-    {"contract.v1.ListState", fields_159, 3},
-    {"contract.v1.Marks", fields_160, 1},
-    {"contract.v1.MarksRequest", fields_161, 4},
-    {"contract.v1.More", fields_162, 3},
-    {"contract.v1.MoreAttempts", fields_163, 2},
-    {"contract.v1.MovedAddress", fields_164, 2},
-    {"contract.v1.Nav", fields_165, 2},
-    {"contract.v1.NavItem", fields_166, 4},
-    {"contract.v1.Notice", fields_167, 4},
-    {"contract.v1.NoticeItem", fields_168, 5},
-    {"contract.v1.NotificationCount", fields_169, 1},
-    {"contract.v1.NotificationRead", fields_170, 1},
-    {"contract.v1.Notifications", fields_171, 3},
-    {"contract.v1.OpAnswer", fields_172, 2},
-    {"contract.v1.PasswordChange", fields_173, 1},
-    {"contract.v1.PasswordSignIn", fields_174, 2},
-    {"contract.v1.PhoneChange", fields_175, 1},
-    {"contract.v1.PinSet", fields_176, 1},
-    {"contract.v1.PlayAnswer", fields_177, 10},
-    {"contract.v1.PlayEvent", fields_178, 7},
-    {"contract.v1.PlayEvents", fields_179, 1},
-    {"contract.v1.PlayRequest", fields_180, 2},
-    {"contract.v1.PlayView", fields_181, 8},
-    {"contract.v1.Profile", fields_182, 7},
-    {"contract.v1.ProfileCreate", fields_183, 2},
-    {"contract.v1.ProfileEnter", fields_184, 1},
-    {"contract.v1.ProfileEntered", fields_185, 2},
-    {"contract.v1.ProfileGate", fields_186, 2},
-    {"contract.v1.ProfileLimits", fields_187, 2},
-    {"contract.v1.ProfileList", fields_188, 1},
-    {"contract.v1.ProfileSettings", fields_189, 8},
-    {"contract.v1.ProfileTransfer", fields_190, 1},
-    {"contract.v1.ProfileUpdate", fields_191, 4},
-    {"contract.v1.ProgressState", fields_192, 8},
-    {"contract.v1.PublicTitles", fields_193, 1},
-    {"contract.v1.RatingState", fields_194, 3},
-    {"contract.v1.Ready", fields_195, 5},
-    {"contract.v1.RecoveryFinish", fields_196, 3},
-    {"contract.v1.RecoveryStart", fields_197, 1},
-    {"contract.v1.RefreshRequest", fields_198, 1},
-    {"contract.v1.Report", fields_199, 3},
-    {"contract.v1.Resume", fields_200, 2},
-    {"contract.v1.Rollout", fields_201, 2},
-    {"contract.v1.RouteTarget", fields_202, 7},
-    {"contract.v1.Screen", fields_203, 5},
-    {"contract.v1.ScreenBody", fields_204, 3},
-    {"contract.v1.Season", fields_205, 3},
-    {"contract.v1.SeasonSummary", fields_206, 2},
-    {"contract.v1.Section", fields_207, 6},
-    {"contract.v1.SessionView", fields_208, 7},
-    {"contract.v1.SignOut", fields_209, 1},
-    {"contract.v1.SignUp", fields_210, 4},
-    {"contract.v1.SignedIn", fields_211, 5},
-    {"contract.v1.SlotHealth", fields_212, 4},
-    {"contract.v1.Strings", fields_213, 3},
-    {"contract.v1.SubtitleBody", fields_214, 2},
-    {"contract.v1.SubtitleFile", fields_215, 2},
-    {"contract.v1.SubtitleLanguage", fields_216, 3},
-    {"contract.v1.SubtitleList", fields_217, 1},
-    {"contract.v1.Suggestions", fields_218, 1},
-    {"contract.v1.TextMap", fields_219, 1},
-    {"contract.v1.Tile", fields_220, 7},
-    {"contract.v1.TimeWindow", fields_221, 5},
-    {"contract.v1.TitleDetail", fields_222, 15},
-    {"contract.v1.TitleKey", fields_223, 2},
-    {"contract.v1.Track", fields_224, 4},
-    {"contract.v1.VersionRange", fields_225, 2},
-    {"contract.v1.View", fields_226, 7},
-    {"google.protobuf.DescriptorProto", fields_227, 10},
-    {"google.protobuf.DescriptorProto.ExtensionRange", fields_228, 3},
-    {"google.protobuf.DescriptorProto.ReservedRange", fields_229, 2},
-    {"google.protobuf.EnumDescriptorProto", fields_230, 5},
-    {"google.protobuf.EnumDescriptorProto.EnumReservedRange", fields_231, 2},
-    {"google.protobuf.EnumOptions", fields_232, 3},
-    {"google.protobuf.EnumValueDescriptorProto", fields_233, 3},
-    {"google.protobuf.EnumValueOptions", fields_234, 2},
-    {"google.protobuf.ExtensionRangeOptions", fields_235, 1},
-    {"google.protobuf.FieldDescriptorProto", fields_236, 11},
-    {"google.protobuf.FieldOptions", fields_237, 8},
-    {"google.protobuf.FileDescriptorProto", fields_238, 13},
-    {"google.protobuf.FileDescriptorSet", fields_239, 1},
-    {"google.protobuf.FileOptions", fields_240, 21},
-    {"google.protobuf.GeneratedCodeInfo", fields_241, 1},
-    {"google.protobuf.GeneratedCodeInfo.Annotation", fields_242, 5},
-    {"google.protobuf.MessageOptions", fields_243, 5},
-    {"google.protobuf.MethodDescriptorProto", fields_244, 6},
-    {"google.protobuf.MethodOptions", fields_245, 3},
-    {"google.protobuf.OneofDescriptorProto", fields_246, 2},
-    {"google.protobuf.OneofOptions", fields_247, 1},
-    {"google.protobuf.ServiceDescriptorProto", fields_248, 3},
-    {"google.protobuf.ServiceOptions", fields_249, 2},
-    {"google.protobuf.SourceCodeInfo", fields_250, 1},
-    {"google.protobuf.SourceCodeInfo.Location", fields_251, 5},
-    {"google.protobuf.UninterpretedOption", fields_252, 7},
-    {"google.protobuf.UninterpretedOption.NamePart", fields_253, 2},
+    {"contract.v1.Action.SetRate", fields_17, 1},
+    {"contract.v1.Action.SignIn", fields_18, 2},
+    {"contract.v1.Action.SignInCode", fields_19, 2},
+    {"contract.v1.Action.SignOut", fields_20, 1},
+    {"contract.v1.Action.Stop", fields_21, 0},
+    {"contract.v1.Action.Unpause", fields_22, 0},
+    {"contract.v1.AgeCard", fields_23, 2},
+    {"contract.v1.AgeMark", fields_24, 2},
+    {"contract.v1.Attempt", fields_25, 13},
+    {"contract.v1.AvatarPicture", fields_26, 2},
+    {"contract.v1.AvatarSet", fields_27, 3},
+    {"contract.v1.AvatarSets", fields_28, 1},
+    {"contract.v1.Badge", fields_29, 2},
+    {"contract.v1.BrandValues", fields_30, 2},
+    {"contract.v1.CalendarDay", fields_31, 1},
+    {"contract.v1.CapabilityCard", fields_32, 23},
+    {"contract.v1.Change", fields_33, 6},
+    {"contract.v1.Change.Hidden", fields_34, 1},
+    {"contract.v1.Change.HistoryCleared", fields_35, 1},
+    {"contract.v1.Change.Progress", fields_36, 1},
+    {"contract.v1.Change.Remind", fields_37, 2},
+    {"contract.v1.Change.Setting", fields_38, 2},
+    {"contract.v1.Change.Title", fields_39, 3},
+    {"contract.v1.Changes", fields_40, 3},
+    {"contract.v1.ClassValue", fields_41, 2},
+    {"contract.v1.ClientFloor", fields_42, 2},
+    {"contract.v1.CodeSend", fields_43, 1},
+    {"contract.v1.CodeSent", fields_44, 1},
+    {"contract.v1.CodeSignIn", fields_45, 2},
+    {"contract.v1.Command", fields_46, 9},
+    {"contract.v1.Command.ClearHistory", fields_47, 0},
+    {"contract.v1.Command.Feedback", fields_48, 2},
+    {"contract.v1.Command.Hide", fields_49, 1},
+    {"contract.v1.Command.List", fields_50, 2},
+    {"contract.v1.Command.Position", fields_51, 7},
+    {"contract.v1.Command.Rate", fields_52, 2},
+    {"contract.v1.Command.Remind", fields_53, 2},
+    {"contract.v1.Command.Setting", fields_54, 2},
+    {"contract.v1.Command.TrailerRefused", fields_55, 1},
+    {"contract.v1.CommandAnswer", fields_56, 1},
+    {"contract.v1.CommandBatch", fields_57, 1},
+    {"contract.v1.CommandOp", fields_58, 3},
+    {"contract.v1.Confirm", fields_59, 2},
+    {"contract.v1.Confirmed", fields_60, 1},
+    {"contract.v1.Consent", fields_61, 1},
+    {"contract.v1.ContractDate", fields_62, 1},
+    {"contract.v1.CoreConfig", fields_63, 10},
+    {"contract.v1.CoreIn", fields_64, 4},
+    {"contract.v1.CoreOut", fields_65, 5},
+    {"contract.v1.Cue", fields_66, 3},
+    {"contract.v1.DeviceCardAnswer", fields_67, 1},
+    {"contract.v1.DeviceCardRequest", fields_68, 3},
+    {"contract.v1.DeviceCode", fields_69, 6},
+    {"contract.v1.DeviceCodeRequest", fields_70, 1},
+    {"contract.v1.DeviceDecision", fields_71, 1},
+    {"contract.v1.DeviceList", fields_72, 1},
+    {"contract.v1.DeviceSession", fields_73, 5},
+    {"contract.v1.DeviceSignInView", fields_74, 5},
+    {"contract.v1.DeviceTokenAnswer", fields_75, 2},
+    {"contract.v1.DeviceTokenRequest", fields_76, 1},
+    {"contract.v1.Done", fields_77, 1},
+    {"contract.v1.DownloadGrant", fields_78, 7},
+    {"contract.v1.DownloadGrantRequest", fields_79, 1},
+    {"contract.v1.DriverCommand", fields_80, 9},
+    {"contract.v1.DriverCommand.Close", fields_81, 0},
+    {"contract.v1.DriverCommand.Open", fields_82, 7},
+    {"contract.v1.DriverCommand.Pause", fields_83, 0},
+    {"contract.v1.DriverCommand.Play", fields_84, 0},
+    {"contract.v1.DriverCommand.Rate", fields_85, 1},
+    {"contract.v1.DriverCommand.Seek", fields_86, 1},
+    {"contract.v1.DriverCommand.SelectAudio", fields_87, 1},
+    {"contract.v1.DriverCommand.SelectText", fields_88, 1},
+    {"contract.v1.DriverCommand.Volume", fields_89, 1},
+    {"contract.v1.DriverEvent", fields_90, 6},
+    {"contract.v1.DriverEvent.Ended", fields_91, 0},
+    {"contract.v1.DriverEvent.ErrorEvent", fields_92, 1},
+    {"contract.v1.DriverEvent.FirstFrame", fields_93, 0},
+    {"contract.v1.DriverEvent.Position", fields_94, 4},
+    {"contract.v1.DriverEvent.Stalled", fields_95, 0},
+    {"contract.v1.DriverEvent.Tracks", fields_96, 2},
+    {"contract.v1.Effect", fields_97, 9},
+    {"contract.v1.Effect.Http", fields_98, 8},
+    {"contract.v1.Effect.Log", fields_99, 3},
+    {"contract.v1.Effect.Open", fields_100, 1},
+    {"contract.v1.Effect.Player", fields_101, 1},
+    {"contract.v1.Effect.Secret", fields_102, 3},
+    {"contract.v1.Effect.Store", fields_103, 3},
+    {"contract.v1.Effect.Timer", fields_104, 2},
+    {"contract.v1.Effect.ViewEffect", fields_105, 2},
+    {"contract.v1.EmailChange", fields_106, 1},
+    {"contract.v1.Episode", fields_107, 6},
+    {"contract.v1.EpisodeRef", fields_108, 2},
+    {"contract.v1.ErrorBody", fields_109, 5},
+    {"contract.v1.Event", fields_110, 17},
+    {"contract.v1.Event.ActionEvent", fields_111, 1},
+    {"contract.v1.Event.Activity", fields_112, 0},
+    {"contract.v1.Event.Address", fields_113, 1},
+    {"contract.v1.Event.Cancelled", fields_114, 0},
+    {"contract.v1.Event.Driver", fields_115, 2},
+    {"contract.v1.Event.EndedElsewhere", fields_116, 0},
+    {"contract.v1.Event.HttpDone", fields_117, 3},
+    {"contract.v1.Event.HttpFailed", fields_118, 1},
+    {"contract.v1.Event.Network", fields_119, 1},
+    {"contract.v1.Event.Resume", fields_120, 0},
+    {"contract.v1.Event.SecretDone", fields_121, 1},
+    {"contract.v1.Event.StoreDone", fields_122, 2},
+    {"contract.v1.Event.Suspend", fields_123, 0},
+    {"contract.v1.Event.TimerFired", fields_124, 0},
+    {"contract.v1.Event.Unsupported", fields_125, 0},
+    {"contract.v1.Event.Visibility", fields_126, 1},
+    {"contract.v1.Features", fields_127, 5},
+    {"contract.v1.FindAnswer", fields_128, 3},
+    {"contract.v1.FindRequest", fields_129, 10},
+    {"contract.v1.FinderHealth", fields_130, 3},
+    {"contract.v1.FoundSource", fields_131, 11},
+    {"contract.v1.GateLine", fields_132, 4},
+    {"contract.v1.GateTitle", fields_133, 2},
+    {"contract.v1.GateView", fields_134, 1},
+    {"contract.v1.Headers", fields_135, 1},
+    {"contract.v1.Hello", fields_136, 11},
+    {"contract.v1.HelpArticle", fields_137, 4},
+    {"contract.v1.HelpBlock", fields_138, 3},
+    {"contract.v1.HelpGroup", fields_139, 3},
+    {"contract.v1.HelpHome", fields_140, 3},
+    {"contract.v1.HelpLine", fields_141, 1},
+    {"contract.v1.HelpLink", fields_142, 3},
+    {"contract.v1.HelpPolicy", fields_143, 4},
+    {"contract.v1.HelpPolicyLink", fields_144, 2},
+    {"contract.v1.HelpResults", fields_145, 1},
+    {"contract.v1.HelpRun", fields_146, 3},
+    {"contract.v1.HelpSection", fields_147, 3},
+    {"contract.v1.HelpTopic", fields_148, 3},
+    {"contract.v1.HostedStep", fields_149, 2},
+    {"contract.v1.Image", fields_150, 3},
+    {"contract.v1.KeptCommand", fields_151, 5},
+    {"contract.v1.KeptEntry", fields_152, 9},
+    {"contract.v1.KeptIndex", fields_153, 3},
+    {"contract.v1.KeptSession", fields_154, 6},
+    {"contract.v1.KeyDelivery", fields_155, 4},
+    {"contract.v1.Language", fields_156, 3},
+    {"contract.v1.LanguageList", fields_157, 1},
+    {"contract.v1.LayerConfig", fields_158, 2},
+    {"contract.v1.Limits", fields_159, 15},
+    {"contract.v1.ListState", fields_160, 3},
+    {"contract.v1.Marks", fields_161, 1},
+    {"contract.v1.MarksRequest", fields_162, 4},
+    {"contract.v1.More", fields_163, 3},
+    {"contract.v1.MoreAttempts", fields_164, 2},
+    {"contract.v1.MovedAddress", fields_165, 2},
+    {"contract.v1.Nav", fields_166, 2},
+    {"contract.v1.NavItem", fields_167, 4},
+    {"contract.v1.Notice", fields_168, 4},
+    {"contract.v1.NoticeItem", fields_169, 5},
+    {"contract.v1.NotificationCount", fields_170, 1},
+    {"contract.v1.NotificationRead", fields_171, 1},
+    {"contract.v1.Notifications", fields_172, 3},
+    {"contract.v1.OpAnswer", fields_173, 2},
+    {"contract.v1.PasswordChange", fields_174, 1},
+    {"contract.v1.PasswordSignIn", fields_175, 2},
+    {"contract.v1.PhoneChange", fields_176, 1},
+    {"contract.v1.PinSet", fields_177, 1},
+    {"contract.v1.PlayAnswer", fields_178, 10},
+    {"contract.v1.PlayEvent", fields_179, 7},
+    {"contract.v1.PlayEvents", fields_180, 1},
+    {"contract.v1.PlayRequest", fields_181, 2},
+    {"contract.v1.PlayView", fields_182, 11},
+    {"contract.v1.Profile", fields_183, 7},
+    {"contract.v1.ProfileCreate", fields_184, 2},
+    {"contract.v1.ProfileEnter", fields_185, 1},
+    {"contract.v1.ProfileEntered", fields_186, 2},
+    {"contract.v1.ProfileGate", fields_187, 2},
+    {"contract.v1.ProfileLimits", fields_188, 2},
+    {"contract.v1.ProfileList", fields_189, 1},
+    {"contract.v1.ProfileSettings", fields_190, 8},
+    {"contract.v1.ProfileTransfer", fields_191, 1},
+    {"contract.v1.ProfileUpdate", fields_192, 4},
+    {"contract.v1.ProgressState", fields_193, 8},
+    {"contract.v1.PublicTitles", fields_194, 1},
+    {"contract.v1.RatingState", fields_195, 3},
+    {"contract.v1.Ready", fields_196, 5},
+    {"contract.v1.RecoveryFinish", fields_197, 3},
+    {"contract.v1.RecoveryStart", fields_198, 1},
+    {"contract.v1.RefreshRequest", fields_199, 1},
+    {"contract.v1.Report", fields_200, 3},
+    {"contract.v1.Resume", fields_201, 2},
+    {"contract.v1.Rollout", fields_202, 2},
+    {"contract.v1.RouteTarget", fields_203, 7},
+    {"contract.v1.Screen", fields_204, 5},
+    {"contract.v1.ScreenBody", fields_205, 3},
+    {"contract.v1.Season", fields_206, 3},
+    {"contract.v1.SeasonSummary", fields_207, 2},
+    {"contract.v1.Section", fields_208, 6},
+    {"contract.v1.SessionView", fields_209, 7},
+    {"contract.v1.SignOut", fields_210, 1},
+    {"contract.v1.SignUp", fields_211, 4},
+    {"contract.v1.SignedIn", fields_212, 5},
+    {"contract.v1.SlotHealth", fields_213, 4},
+    {"contract.v1.Strings", fields_214, 3},
+    {"contract.v1.SubtitleBody", fields_215, 2},
+    {"contract.v1.SubtitleFile", fields_216, 2},
+    {"contract.v1.SubtitleLanguage", fields_217, 3},
+    {"contract.v1.SubtitleList", fields_218, 1},
+    {"contract.v1.Suggestions", fields_219, 1},
+    {"contract.v1.TextMap", fields_220, 1},
+    {"contract.v1.Tile", fields_221, 7},
+    {"contract.v1.TimeWindow", fields_222, 5},
+    {"contract.v1.TitleDetail", fields_223, 15},
+    {"contract.v1.TitleKey", fields_224, 2},
+    {"contract.v1.Track", fields_225, 4},
+    {"contract.v1.VersionRange", fields_226, 2},
+    {"contract.v1.View", fields_227, 7},
+    {"google.protobuf.DescriptorProto", fields_228, 10},
+    {"google.protobuf.DescriptorProto.ExtensionRange", fields_229, 3},
+    {"google.protobuf.DescriptorProto.ReservedRange", fields_230, 2},
+    {"google.protobuf.EnumDescriptorProto", fields_231, 5},
+    {"google.protobuf.EnumDescriptorProto.EnumReservedRange", fields_232, 2},
+    {"google.protobuf.EnumOptions", fields_233, 3},
+    {"google.protobuf.EnumValueDescriptorProto", fields_234, 3},
+    {"google.protobuf.EnumValueOptions", fields_235, 2},
+    {"google.protobuf.ExtensionRangeOptions", fields_236, 1},
+    {"google.protobuf.FieldDescriptorProto", fields_237, 11},
+    {"google.protobuf.FieldOptions", fields_238, 8},
+    {"google.protobuf.FileDescriptorProto", fields_239, 13},
+    {"google.protobuf.FileDescriptorSet", fields_240, 1},
+    {"google.protobuf.FileOptions", fields_241, 21},
+    {"google.protobuf.GeneratedCodeInfo", fields_242, 1},
+    {"google.protobuf.GeneratedCodeInfo.Annotation", fields_243, 5},
+    {"google.protobuf.MessageOptions", fields_244, 5},
+    {"google.protobuf.MethodDescriptorProto", fields_245, 6},
+    {"google.protobuf.MethodOptions", fields_246, 3},
+    {"google.protobuf.OneofDescriptorProto", fields_247, 2},
+    {"google.protobuf.OneofOptions", fields_248, 1},
+    {"google.protobuf.ServiceDescriptorProto", fields_249, 3},
+    {"google.protobuf.ServiceOptions", fields_250, 2},
+    {"google.protobuf.SourceCodeInfo", fields_251, 1},
+    {"google.protobuf.SourceCodeInfo.Location", fields_252, 5},
+    {"google.protobuf.UninterpretedOption", fields_253, 7},
+    {"google.protobuf.UninterpretedOption.NamePart", fields_254, 2},
 };
-inline constexpr int message_count = 254;
+inline constexpr int message_count = 255;
 
 inline constexpr EnumValue values_0[] = {
     {0, nullptr},

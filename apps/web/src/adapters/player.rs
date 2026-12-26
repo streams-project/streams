@@ -138,11 +138,6 @@ pub fn set_volume(percent: u8) {
     call("volume", &[u32::from(percent.min(100)).into()]);
 }
 
-/// Set playback rate as a percentage (e.g. 100 = 1.0x).
-pub fn set_rate(percent: u16) {
-    call("rate", &[u32::from(percent).into()]);
-}
-
 /// Toggle fullscreen.
 pub fn fullscreen() {
     call("fullscreen", &[]);

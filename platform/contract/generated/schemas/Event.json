@@ -228,6 +228,25 @@
           "type": "object"
         },
         {
+          "description": "Set playback speed as a percentage of normal speed (e.g. 100 = 1.0x, 150 = 1.5x).",
+          "properties": {
+            "action": {
+              "const": "set_rate",
+              "type": "string"
+            },
+            "percent": {
+              "maximum": 4294967295,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "action",
+            "percent"
+          ],
+          "type": "object"
+        },
+        {
           "properties": {
             "action": {
               "const": "stop",

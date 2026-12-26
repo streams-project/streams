@@ -886,7 +886,9 @@ pub fn Watch() -> impl IntoView {
                         on:change=move |event| {
                             if let Ok(next) = event_target_value(&event).parse::<u16>() {
                                 rate.set(next);
-                                player::set_rate(next);
+                                host::act(Action::SetRate {
+                                    percent: u32::from(next),
+                                });
                                 wake();
                             }
                         }
@@ -1093,6 +1095,9 @@ mod tests {
                 }),
                 still_asking: false,
                 download_play_id: None,
+                rate_percent: None,
+                subtitles: None,
+                active_subtitle_file: None,
             };
             shared.play.set(Some(play.clone()));
 

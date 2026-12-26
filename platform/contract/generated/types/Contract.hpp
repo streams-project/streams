@@ -1517,6 +1517,27 @@ struct ActionNextSubtitleFile {
     }
 };
 
+/// Set playback speed as a percentage of normal speed (e.g. 100 = 1.0x, 150 = 1.5x).
+struct ActionSetRate {
+    std::int64_t percent = 0;
+
+    /// The word this variant carries in `action`.
+    std::string_view word() const {
+        return "set_rate";
+    }
+
+    static ActionSetRate read_fields(const Json::Value& fields) {
+        const Json::Value* raw0 = Json::need(fields, "percent", "Action");
+        return ActionSetRate{
+                Json::as_long(*raw0)};
+    }
+
+    void write_fields(std::string& out, int& count) const {
+        count = Json::key(out, count, "percent");
+        out += std::to_string(this->percent);
+    }
+};
+
 struct ActionStop {
     /// The word this variant carries in `action`.
     std::string_view word() const {
@@ -1597,7 +1618,7 @@ struct ActionUnknown {
     }
 };
 
-using ActionBody = std::variant<ActionSignIn, ActionSendCode, ActionSignInCode, ActionDeviceSignIn, ActionDeviceSignInStop, ActionSignOut, ActionEnterProfile, ActionPlay, ActionPause, ActionUnpause, ActionSeek, ActionSelectAudio, ActionSelectText, ActionNextSubtitleFile, ActionStop, ActionCommand, ActionRequest, ActionUnknown>;
+using ActionBody = std::variant<ActionSignIn, ActionSendCode, ActionSignInCode, ActionDeviceSignIn, ActionDeviceSignInStop, ActionSignOut, ActionEnterProfile, ActionPlay, ActionPause, ActionUnpause, ActionSeek, ActionSelectAudio, ActionSelectText, ActionNextSubtitleFile, ActionSetRate, ActionStop, ActionCommand, ActionRequest, ActionUnknown>;
 
 /// What a screen asks for.
 struct Action {
@@ -1662,6 +1683,9 @@ private:
         }
         if (word == "next_subtitle_file") {
             return ActionNextSubtitleFile::read_fields(fields);
+        }
+        if (word == "set_rate") {
+            return ActionSetRate::read_fields(fields);
         }
         if (word == "stop") {
             return ActionStop::read_fields(fields);
@@ -5689,6 +5713,97 @@ struct PlayState {
     }
 };
 
+/// One subtitle file of a language, in the order to try.
+struct SubtitleFile {
+    std::optional<bool> hearing_impaired;
+    std::string id;
+
+    static SubtitleFile read(const Json::Value& document) {
+        const Json::Value& fields = Json::object(document);
+        const Json::Value* raw0 = Json::at(fields, "hearing_impaired");
+        const Json::Value* raw1 = Json::need(fields, "id", "SubtitleFile");
+        return SubtitleFile{
+                raw0 == nullptr ? std::optional<bool>() : std::optional<bool>(Json::as_bool(*raw0)),
+                Json::as_text(*raw1)};
+    }
+
+    void write(std::string& out) const {
+        out += '{';
+        int count = 0;
+        if (this->hearing_impaired.has_value()) {
+            count = Json::key(out, count, "hearing_impaired");
+            out += (*this->hearing_impaired) ? "true" : "false";
+        }
+        count = Json::key(out, count, "id");
+        Json::text(out, this->id);
+        out += '}';
+    }
+};
+
+/// One language.
+struct SubtitleLanguage {
+    std::vector<SubtitleFile> files;
+    std::string label;
+    std::string lang;
+
+    static SubtitleLanguage read(const Json::Value& document) {
+        const Json::Value& fields = Json::object(document);
+        const Json::Value* raw0 = Json::need(fields, "files", "SubtitleLanguage");
+        const Json::Value* raw1 = Json::need(fields, "label", "SubtitleLanguage");
+        const Json::Value* raw2 = Json::need(fields, "lang", "SubtitleLanguage");
+        return SubtitleLanguage{
+                Json::list<SubtitleFile>(*raw0, [](const Json::Value& x0) { return SubtitleFile::read(x0); }),
+                Json::as_text(*raw1),
+                Json::as_text(*raw2)};
+    }
+
+    void write(std::string& out) const {
+        out += '{';
+        int count = 0;
+        count = Json::key(out, count, "files");
+        out += '[';
+        for (std::size_t index0 = 0; index0 < this->files.size(); index0++) {
+            if (index0 > 0) {
+                out += ',';
+            }
+            this->files[index0].write(out);
+        }
+        out += ']';
+        count = Json::key(out, count, "label");
+        Json::text(out, this->label);
+        count = Json::key(out, count, "lang");
+        Json::text(out, this->lang);
+        out += '}';
+    }
+};
+
+/// `/v1/subtitles`.
+struct SubtitleList {
+    std::vector<SubtitleLanguage> languages;
+
+    static SubtitleList read(const Json::Value& document) {
+        const Json::Value& fields = Json::object(document);
+        const Json::Value* raw0 = Json::need(fields, "languages", "SubtitleList");
+        return SubtitleList{
+                Json::list<SubtitleLanguage>(*raw0, [](const Json::Value& x0) { return SubtitleLanguage::read(x0); })};
+    }
+
+    void write(std::string& out) const {
+        out += '{';
+        int count = 0;
+        count = Json::key(out, count, "languages");
+        out += '[';
+        for (std::size_t index0 = 0; index0 < this->languages.size(); index0++) {
+            if (index0 > 0) {
+                out += ',';
+            }
+            this->languages[index0].write(out);
+        }
+        out += ']';
+        out += '}';
+    }
+};
+
 /// Windows of time inside a video.
 struct WindowKind {
     std::string value;
@@ -5755,42 +5870,58 @@ struct TimeWindow {
 
 /// Play session state for screens.
 struct PlayView {
+    /// Currently selected sidecar subtitle file id (from `subtitles`), cycled by `NextSubtitleFile`.
+    std::optional<std::string> active_subtitle_file;
     std::optional<std::string> attempt;
     /// Server play id for direct downloads when the active attempt needs no request headers.
     std::optional<std::string> download_play_id;
     std::optional<EpisodeRef> episode;
     /// Absent on the last episode, so no screen offers one that does not exist.
     std::optional<EpisodeRef> next_episode;
+    /// Playback speed as a percentage of normal speed; absent when 100 (1.0x).
+    std::optional<std::int64_t> rate_percent;
     PlayState state;
     /// Several episodes started by themselves with nobody touching anything, so the next one waits until the viewer says they are still there.
     std::optional<bool> still_asking;
+    /// Sidecar subtitle files discovered from `/v1/subtitles` for this title/episode.
+    std::optional<SubtitleList> subtitles;
     TitleKey title;
     std::optional<std::vector<TimeWindow>> windows;
 
     static PlayView read(const Json::Value& document) {
         const Json::Value& fields = Json::object(document);
-        const Json::Value* raw0 = Json::at(fields, "attempt");
-        const Json::Value* raw1 = Json::at(fields, "download_play_id");
-        const Json::Value* raw2 = Json::at(fields, "episode");
-        const Json::Value* raw3 = Json::at(fields, "next_episode");
-        const Json::Value* raw4 = Json::need(fields, "state", "PlayView");
-        const Json::Value* raw5 = Json::at(fields, "still_asking");
-        const Json::Value* raw6 = Json::need(fields, "title", "PlayView");
-        const Json::Value* raw7 = Json::at(fields, "windows");
+        const Json::Value* raw0 = Json::at(fields, "active_subtitle_file");
+        const Json::Value* raw1 = Json::at(fields, "attempt");
+        const Json::Value* raw2 = Json::at(fields, "download_play_id");
+        const Json::Value* raw3 = Json::at(fields, "episode");
+        const Json::Value* raw4 = Json::at(fields, "next_episode");
+        const Json::Value* raw5 = Json::at(fields, "rate_percent");
+        const Json::Value* raw6 = Json::need(fields, "state", "PlayView");
+        const Json::Value* raw7 = Json::at(fields, "still_asking");
+        const Json::Value* raw8 = Json::at(fields, "subtitles");
+        const Json::Value* raw9 = Json::need(fields, "title", "PlayView");
+        const Json::Value* raw10 = Json::at(fields, "windows");
         return PlayView{
                 raw0 == nullptr ? std::optional<std::string>() : std::optional<std::string>(Json::as_text(*raw0)),
                 raw1 == nullptr ? std::optional<std::string>() : std::optional<std::string>(Json::as_text(*raw1)),
-                raw2 == nullptr ? std::optional<EpisodeRef>() : std::optional<EpisodeRef>(EpisodeRef::read(*raw2)),
+                raw2 == nullptr ? std::optional<std::string>() : std::optional<std::string>(Json::as_text(*raw2)),
                 raw3 == nullptr ? std::optional<EpisodeRef>() : std::optional<EpisodeRef>(EpisodeRef::read(*raw3)),
-                PlayState::read(*raw4),
-                raw5 == nullptr ? std::optional<bool>() : std::optional<bool>(Json::as_bool(*raw5)),
-                TitleKey::read(*raw6),
-                raw7 == nullptr ? std::optional<std::vector<TimeWindow>>() : std::optional<std::vector<TimeWindow>>(Json::list<TimeWindow>(*raw7, [](const Json::Value& x0) { return TimeWindow::read(x0); }))};
+                raw4 == nullptr ? std::optional<EpisodeRef>() : std::optional<EpisodeRef>(EpisodeRef::read(*raw4)),
+                raw5 == nullptr ? std::optional<std::int64_t>() : std::optional<std::int64_t>(Json::as_long(*raw5)),
+                PlayState::read(*raw6),
+                raw7 == nullptr ? std::optional<bool>() : std::optional<bool>(Json::as_bool(*raw7)),
+                raw8 == nullptr ? std::optional<SubtitleList>() : std::optional<SubtitleList>(SubtitleList::read(*raw8)),
+                TitleKey::read(*raw9),
+                raw10 == nullptr ? std::optional<std::vector<TimeWindow>>() : std::optional<std::vector<TimeWindow>>(Json::list<TimeWindow>(*raw10, [](const Json::Value& x0) { return TimeWindow::read(x0); }))};
     }
 
     void write(std::string& out) const {
         out += '{';
         int count = 0;
+        if (this->active_subtitle_file.has_value()) {
+            count = Json::key(out, count, "active_subtitle_file");
+            Json::text(out, (*this->active_subtitle_file));
+        }
         if (this->attempt.has_value()) {
             count = Json::key(out, count, "attempt");
             Json::text(out, (*this->attempt));
@@ -5807,11 +5938,19 @@ struct PlayView {
             count = Json::key(out, count, "next_episode");
             (*this->next_episode).write(out);
         }
+        if (this->rate_percent.has_value()) {
+            count = Json::key(out, count, "rate_percent");
+            out += std::to_string((*this->rate_percent));
+        }
         count = Json::key(out, count, "state");
         this->state.write(out);
         if (this->still_asking.has_value()) {
             count = Json::key(out, count, "still_asking");
             out += (*this->still_asking) ? "true" : "false";
+        }
+        if (this->subtitles.has_value()) {
+            count = Json::key(out, count, "subtitles");
+            (*this->subtitles).write(out);
         }
         count = Json::key(out, count, "title");
         this->title.write(out);
@@ -9383,97 +9522,6 @@ struct SubtitleBody {
         out += ']';
         count = Json::key(out, count, "last_end_ms");
         out += std::to_string(this->last_end_ms);
-        out += '}';
-    }
-};
-
-/// One subtitle file of a language, in the order to try.
-struct SubtitleFile {
-    std::optional<bool> hearing_impaired;
-    std::string id;
-
-    static SubtitleFile read(const Json::Value& document) {
-        const Json::Value& fields = Json::object(document);
-        const Json::Value* raw0 = Json::at(fields, "hearing_impaired");
-        const Json::Value* raw1 = Json::need(fields, "id", "SubtitleFile");
-        return SubtitleFile{
-                raw0 == nullptr ? std::optional<bool>() : std::optional<bool>(Json::as_bool(*raw0)),
-                Json::as_text(*raw1)};
-    }
-
-    void write(std::string& out) const {
-        out += '{';
-        int count = 0;
-        if (this->hearing_impaired.has_value()) {
-            count = Json::key(out, count, "hearing_impaired");
-            out += (*this->hearing_impaired) ? "true" : "false";
-        }
-        count = Json::key(out, count, "id");
-        Json::text(out, this->id);
-        out += '}';
-    }
-};
-
-/// One language.
-struct SubtitleLanguage {
-    std::vector<SubtitleFile> files;
-    std::string label;
-    std::string lang;
-
-    static SubtitleLanguage read(const Json::Value& document) {
-        const Json::Value& fields = Json::object(document);
-        const Json::Value* raw0 = Json::need(fields, "files", "SubtitleLanguage");
-        const Json::Value* raw1 = Json::need(fields, "label", "SubtitleLanguage");
-        const Json::Value* raw2 = Json::need(fields, "lang", "SubtitleLanguage");
-        return SubtitleLanguage{
-                Json::list<SubtitleFile>(*raw0, [](const Json::Value& x0) { return SubtitleFile::read(x0); }),
-                Json::as_text(*raw1),
-                Json::as_text(*raw2)};
-    }
-
-    void write(std::string& out) const {
-        out += '{';
-        int count = 0;
-        count = Json::key(out, count, "files");
-        out += '[';
-        for (std::size_t index0 = 0; index0 < this->files.size(); index0++) {
-            if (index0 > 0) {
-                out += ',';
-            }
-            this->files[index0].write(out);
-        }
-        out += ']';
-        count = Json::key(out, count, "label");
-        Json::text(out, this->label);
-        count = Json::key(out, count, "lang");
-        Json::text(out, this->lang);
-        out += '}';
-    }
-};
-
-/// `/v1/subtitles`.
-struct SubtitleList {
-    std::vector<SubtitleLanguage> languages;
-
-    static SubtitleList read(const Json::Value& document) {
-        const Json::Value& fields = Json::object(document);
-        const Json::Value* raw0 = Json::need(fields, "languages", "SubtitleList");
-        return SubtitleList{
-                Json::list<SubtitleLanguage>(*raw0, [](const Json::Value& x0) { return SubtitleLanguage::read(x0); })};
-    }
-
-    void write(std::string& out) const {
-        out += '{';
-        int count = 0;
-        count = Json::key(out, count, "languages");
-        out += '[';
-        for (std::size_t index0 = 0; index0 < this->languages.size(); index0++) {
-            if (index0 > 0) {
-                out += ',';
-            }
-            this->languages[index0].write(out);
-        }
-        out += ']';
         out += '}';
     }
 };
