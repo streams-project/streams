@@ -371,6 +371,7 @@ pub async fn passkeys(
     Caller(member): Caller,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
+    deadline::store(door(&state)?.require_not_kids(&member)).await?;
     let rows = deadline::store(async {
         state
             .webauthn

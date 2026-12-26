@@ -13,7 +13,7 @@ use common::{call, get, harness_with_auth};
 use ed25519_dalek::{Signer as _, SigningKey};
 use serde_json::json;
 use server_accounts::{
-    DEFAULT_MAX_STALENESS_MS, KeyRing, MemoryRevocationSyncSource, RevocationCache,
+    AccessDecision, DEFAULT_MAX_STALENESS_MS, KeyRing, MemoryRevocationSyncSource, RevocationCache,
 };
 use server_domain::Clock as _;
 use sha2::{Digest as _, Sha256};
@@ -43,6 +43,24 @@ fn enable_hybrid(
     state.with_hybrid_auth(ring.clone(), cache.clone());
     state.with_revocation_sync(sync.clone());
     (ring, cache, sync)
+}
+
+/// The one route these tests probe the token check with while the account store is down: a
+/// `Watching` route whose scope is already held, so it reads no account row.
+const HELD: &str = "/v1/profiles/me/settings";
+
+/// Enter the first profile and read `HELD` once, so its scope is held.
+async fn hold_scope(server: &common::Harness, access: &str) {
+    let profiles = get("/v1/profiles").token(access).on(&server.state).await;
+    let id = profiles.body["profiles"][0]["id"].as_str().expect("id");
+    let entered = call(Method::POST, &format!("/v1/profiles/{id}/enter"))
+        .token(access)
+        .json(json!({}))
+        .on(&server.state)
+        .await;
+    assert_eq!(entered.status, StatusCode::OK, "{}", entered.body);
+    let read = get(HELD).token(access).on(&server.state).await;
+    assert_eq!(read.status, StatusCode::OK, "{}", read.body);
 }
 
 async fn sign_up_and_in(
@@ -105,12 +123,10 @@ async fn ht1_sign_in_and_in_memory_verification_with_zero_db_lookups() {
         "expected ht1 token, got {access}"
     );
 
-    // Prove Caller verifies ht1 in memory with ZERO AccountStore lookups when store is down.
+    // Prove ht1 is verified in memory with ZERO AccountStore lookups when store is down.
+    hold_scope(&server, &access).await;
     server.store.set_down(true);
-    let ok = get("/v1/account/passkeys")
-        .token(&access)
-        .on(&server.state)
-        .await;
+    let ok = get(HELD).token(&access).on(&server.state).await;
     assert_eq!(ok.status, StatusCode::OK);
 
     // An opaque bearer still hits AccountStore and fails closed with 503 when store is down.
@@ -182,8 +198,9 @@ async fn ht1_immediate_revocation_on_signout_password_change_and_profile_delete(
             .status,
         StatusCode::UNAUTHORIZED
     );
+    // tok2's row is deleted, so only a route that reads no row shows the epoch ended it.
     assert_eq!(
-        get("/v1/account/passkeys")
+        get("/v1/profiles")
             .token(&tok2)
             .on(&server.state)
             .await
@@ -263,7 +280,7 @@ async fn sign_up_and_in_existing(server: &common::Harness, email: &str) -> (Stri
 #[tokio::test(flavor = "multi_thread")]
 async fn ht1_fail_closed_verify_with_db_when_unprimed_or_stale() {
     let mut server = harness_with_auth(&[]);
-    let (_ring, cache, sync) = enable_hybrid(&mut server, false);
+    let (ring, cache, sync) = enable_hybrid(&mut server, false);
 
     let (access, _) = sign_up_and_in(&server, "cold@example.com", None).await;
     assert!(access.starts_with("ht1."));
@@ -277,6 +294,13 @@ async fn ht1_fail_closed_verify_with_db_when_unprimed_or_stale() {
             .status,
         StatusCode::OK
     );
+
+    // The status below is also what a route that reads a row would say, so the decision itself is
+    // held to "ask the database".
+    assert!(matches!(
+        cache.verify_and_check_with_ip(&ring, &access, server.clock.now_ms(), None),
+        Ok(AccessDecision::VerifyWithDb(_))
+    ));
 
     // Unprimed cache + store down -> fails closed (503, never trusts unprimed cache).
     server.store.set_down(true);
@@ -295,24 +319,17 @@ async fn ht1_fail_closed_verify_with_db_when_unprimed_or_stale() {
         .bootstrap_from_store(sync.as_ref(), server.clock.now_ms())
         .await
         .expect("bootstrap");
+    hold_scope(&server, &access).await;
     server.store.set_down(true);
     assert_eq!(
-        get("/v1/account/passkeys")
-            .token(&access)
-            .on(&server.state)
-            .await
-            .status,
+        get(HELD).token(&access).on(&server.state).await.status,
         StatusCode::OK
     );
 
     // Advance clock beyond max_staleness_ms -> cache becomes stale -> VerifyWithDb fails closed (503).
     server.clock.advance_ms(DEFAULT_MAX_STALENESS_MS + 1);
     assert_eq!(
-        get("/v1/account/passkeys")
-            .token(&access)
-            .on(&server.state)
-            .await
-            .status,
+        get(HELD).token(&access).on(&server.state).await.status,
         StatusCode::SERVICE_UNAVAILABLE
     );
 }
@@ -943,4 +960,41 @@ async fn a_kids_profile_reads_its_own_limits_with_an_ht1_token() {
         .on(&server.state)
         .await;
     assert_eq!(other.status, StatusCode::FORBIDDEN, "{}", other.body);
+}
+
+/// Decision 34: a Kids profile is refused account settings, and the list of passkeys is one,
+/// whichever kind of token asks.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_kids_profile_cannot_list_the_accounts_passkeys() {
+    for hybrid in [false, true] {
+        let mut server = harness_with_auth(&[]);
+        if hybrid {
+            enable_hybrid(&mut server, true);
+        }
+        let (access, _) = sign_up_and_in(&server, "passkeys@example.com", None).await;
+        assert_eq!(access.starts_with("ht1."), hybrid, "{access}");
+        let profiles = get("/v1/profiles").token(&access).on(&server.state).await;
+        let kids = profiles.body["profiles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["kids"] == true)
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let entered = call(Method::POST, &format!("/v1/profiles/{kids}/enter"))
+            .token(&access)
+            .json(json!({}))
+            .on(&server.state)
+            .await;
+        assert_eq!(entered.status, StatusCode::OK, "{}", entered.body);
+
+        let listed = get("/v1/account/passkeys")
+            .token(&access)
+            .on(&server.state)
+            .await;
+        assert_eq!(listed.status, StatusCode::FORBIDDEN, "{}", listed.body);
+        assert_eq!(listed.body["label"], "error.kids_profile");
+    }
 }
