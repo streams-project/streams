@@ -510,3 +510,20 @@ async fn a_public_answer_names_the_request_headers_it_was_made_from() {
         }
     }
 }
+
+/// The title page and its seasons say the same thing of a title the catalogue lacks.
+#[tokio::test]
+async fn a_season_of_a_title_outside_the_catalogue_answers_no_longer_available() {
+    let server = harness(&[]);
+    let token = watching(&server, false).await;
+    for path in ["/v1/titles/tv/999999", "/v1/titles/tv/999999/seasons/1"] {
+        let answer = get(path).token(&token).on(&server.state).await;
+        assert_eq!(
+            answer.status,
+            StatusCode::NOT_FOUND,
+            "{path}: {}",
+            answer.body
+        );
+        assert_eq!(answer.code(), "no_longer_available", "{path}");
+    }
+}

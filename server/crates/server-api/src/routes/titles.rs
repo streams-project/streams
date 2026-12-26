@@ -214,6 +214,9 @@ pub async fn season(
 ) -> ApiResult<Response> {
     let key = key_of(&kind, &id)?;
     let set = data(&state)?;
+    if !set.catalog.contains_key(&packed(key)) {
+        return Err(no_longer_available());
+    }
     let visible = reader
         .viewer
         .see(set.as_ref(), packed(key))
