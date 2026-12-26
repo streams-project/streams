@@ -11,7 +11,7 @@ use contract::core_msg::{
 use contract::screen::ScreenName;
 use contract::version::WireDate;
 use core_rules::{Core, Step};
-use js_sys::{Date, Math};
+use js_sys::Date;
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::Closure;
@@ -62,17 +62,13 @@ fn mono_ms() -> u64 {
 
 fn seed() -> String {
     let mut bytes = [0_u8; 16];
-    if let Some(crypto) = web_sys::window().and_then(|w| w.crypto().ok())
-        && crypto.get_random_values_with_u8_array(&mut bytes).is_ok()
-    {
-        return bytes.iter().map(|b| format!("{b:02x}")).collect();
-    }
-    (0..32)
-        .map(|_| {
-            let digit = (Math::random() * 16.0) as u32;
-            char::from_digit(digit.min(15), 16).unwrap_or('0')
-        })
-        .collect()
+    let crypto = web_sys::window()
+        .and_then(|w| w.crypto().ok())
+        .expect("Web Crypto API is required for a random seed");
+    crypto
+        .get_random_values_with_u8_array(&mut bytes)
+        .expect("crypto.getRandomValues failed");
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// The form this browser draws in. The contract says a browser on a phone is class web, form

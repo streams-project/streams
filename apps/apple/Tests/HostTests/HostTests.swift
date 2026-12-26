@@ -335,4 +335,85 @@ final class HostTests: XCTestCase {
         XCTAssertTrue(sawError, "Expected .error event from AvPlayer on missing media")
         av.command(.close(DriverCommandClose()))
     }
+
+    @MainActor
+    func testActionRequestWaitsForCoreTokenRefreshOn401AndResolvesOnRetry() async throws {
+        let (helloJSON, _) = try loadHelloFixture(accountsRequired: true)
+        let stringsJSON = """
+        {"lang":"en","dir":"ltr","texts":{"common.play":"Play"}}
+        """
+        let lock = NSLock()
+        var devicesCalls = 0
+        var refreshCalls = 0
+        let network = FakeNetwork { call in
+            if call.url.hasSuffix("/v1/hello") {
+                return .reply(status: 200, text: helloJSON, etag: nil)
+            }
+            if call.url.contains("/v1/strings/") {
+                return .reply(status: 200, text: stringsJSON, etag: nil)
+            }
+            if call.url.hasSuffix("/v1/auth/password") {
+                return .reply(
+                    status: 200,
+                    text: #"{"access_token":"old-access","refresh_token":"refresh-1","expires_in":900,"user_id":"u1","email":"ada@example.test"}"#,
+                    etag: nil
+                )
+            }
+            if call.url.hasSuffix("/v1/profiles") {
+                return .reply(status: 200, text: #"{"profiles":[]}"#, etag: nil)
+            }
+            if call.url.hasSuffix("/v1/auth/refresh") {
+                lock.lock(); refreshCalls += 1; lock.unlock()
+                return .reply(
+                    status: 200,
+                    text: #"{"access_token":"fresh-access","refresh_token":"refresh-2","expires_in":900,"user_id":"u1","email":"ada@example.test"}"#,
+                    etag: nil
+                )
+            }
+            if call.url.hasSuffix("/v1/devices") {
+                lock.lock()
+                devicesCalls += 1
+                let n = devicesCalls
+                lock.unlock()
+                if n == 1 {
+                    XCTAssertEqual(call.headers["Authorization"], "Bearer old-access")
+                    return .reply(status: 401, text: #"{"code":"unauthorized","label":"error.unauthorized"}"#, etag: nil)
+                }
+                XCTAssertEqual(call.headers["Authorization"], "Bearer fresh-access")
+                return .reply(status: 200, text: #"{"devices":[]}"#, etag: nil)
+            }
+            return .reply(status: 404, text: "{}", etag: nil)
+        }
+
+        let host = Host(
+            network: network,
+            secrets: MemorySecrets(),
+            store: MemoryStore(),
+            player: RecordingPlayer(),
+            reel: NullReel(),
+            pictures: NullPictures(),
+            deviceClass: .desktop,
+            form: .desktop,
+            version: "0.1.0",
+            os: ThisDevice.os,
+            server: "http://127.0.0.1:8080"
+        )
+
+        // Wait for /v1/hello before signing in.
+        for _ in 0..<60 {
+            if !host.seen.brand.isEmpty { break }
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
+        host.act(.signIn(ActionSignIn(email: "ada@example.test", password: "correct horse battery")))
+        for _ in 0..<60 {
+            if network.calls.contains(where: { $0.url.hasSuffix("/v1/profiles") }) { break }
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
+
+        let body = await host.read("/v1/devices")
+        XCTAssertEqual(body, #"{"devices":[]}"#, "Expected Host.read to wait for Core's 401 token refresh and return the retried 200 body")
+        let (finalDevices, finalRefreshes) = lock.withLock { (devicesCalls, refreshCalls) }
+        XCTAssertEqual(finalDevices, 2)
+        XCTAssertEqual(finalRefreshes, 1)
+    }
 }

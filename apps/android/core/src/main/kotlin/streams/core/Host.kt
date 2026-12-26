@@ -47,6 +47,7 @@ import contract.NotificationCount
 import contract.Profile
 import contract.Screen
 import contract.SecretOp
+import contract.SessionState
 import contract.StoreOp
 import contract.Strings
 import contract.Target
@@ -118,6 +119,7 @@ class Host(
     private val queue = ArrayDeque<Event>()
     private var asks = 0
     private val waiting = HashMap<String, (Int, String) -> Unit>()
+    private val retrying = HashSet<String>()
     private val trail = ArrayDeque<String>()
     private var here = "/"
     private var pendingTitleAddress: String? = null
@@ -237,6 +239,7 @@ class Host(
         localIo.shutdownNow()
         loop.post {
             queue.clear()
+            retrying.clear()
             waiting.values.forEach { it(0, "") }
             waiting.clear()
             if (handle != 0L) {
@@ -490,6 +493,11 @@ class Host(
         out.view?.let { view ->
             val prevActive = state.value.active
             val session = view.session
+            if (session?.state == SessionState.SIGNED_OUT && retrying.isNotEmpty()) {
+                val expired = retrying.toList()
+                retrying.clear()
+                expired.forEach { id -> waiting.remove(id)?.invoke(401, "") }
+            }
             val incomingPlay = view.play
             val previousPlay = state.value.play
             state.update { now ->
@@ -591,14 +599,26 @@ class Host(
         network.send(call) { answer ->
             when (answer) {
                 is NoReply -> {
-                    loop.post { waiting.remove(effect.id)?.invoke(0, "") }
+                    loop.post {
+                        retrying.remove(effect.id)
+                        waiting.remove(effect.id)?.invoke(0, "")
+                    }
                     send(listOf(EventHttpFailed(id = effect.id, reason = NoAnswerReason(answer.reason))))
                 }
                 is Reply -> {
                     val good = answer.status in 200..299
                     val toScreen = effect.to == BodyTarget.SCREEN && good
                     if (toScreen) keep(effect.path, answer.text)
-                    loop.post { waiting.remove(effect.id)?.invoke(answer.status, answer.text) }
+                    val carriedToken = effect.headers?.keys?.any { it.equals("Authorization", ignoreCase = true) } == true
+                    loop.post {
+                        if (answer.status == 401 && carriedToken && retrying.add(effect.id)) {
+                            // Core answers a 401 on a token-carrying request by refreshing and
+                            // re-emitting the same effect id; keep waiting until retry or sign-out.
+                        } else {
+                            retrying.remove(effect.id)
+                            waiting.remove(effect.id)?.invoke(answer.status, answer.text)
+                        }
+                    }
                     val done = EventHttpDone(
                         id = effect.id,
                         body = answer.text.takeIf { !toScreen && it.isNotEmpty() },

@@ -60,6 +60,7 @@ public final class Host: Shell, @unchecked Sendable {
     private var eventQueue: [Event] = []
     private var asks: Int = 0
     private var waiting: [String: (Int, String) -> Void] = [:]
+    private var retrying: Set<String> = []
     private var trail: [String] = []
     private var here: String = "/"
     private var wakeWorkItem: DispatchWorkItem? = nil
@@ -177,7 +178,8 @@ public final class Host: Shell, @unchecked Sendable {
 
     private func seed() -> String {
         var bytes = [UInt8](repeating: 0, count: 16)
-        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        precondition(status == errSecSuccess, "SecRandomCopyBytes failed: \(status)")
         return bytes.map { String(format: "%02x", $0) }.joined()
     }
 
@@ -321,6 +323,7 @@ public final class Host: Shell, @unchecked Sendable {
         wakeWorkItem = nil
         let pending = waiting
         waiting.removeAll()
+        retrying.removeAll()
         for reply in pending.values { reply(0, "") }
     }
 
@@ -384,6 +387,13 @@ public final class Host: Shell, @unchecked Sendable {
             }
         }
         if let view = out.view {
+            if view.session?.state == .signedOut && !retrying.isEmpty {
+                let expired = retrying
+                retrying.removeAll()
+                for id in expired {
+                    waiting.removeValue(forKey: id)?(401, "")
+                }
+            }
             Task { @MainActor in
                 if let r = view.route { self.seen.route = r }
                 if let d = view.deviceSignIn { self.seen.device = d }
@@ -506,6 +516,7 @@ public final class Host: Shell, @unchecked Sendable {
             switch answer {
             case .noReply(let reason):
                 self.queue.async {
+                    self.retrying.remove(id)
                     self.waiting.removeValue(forKey: id)?(0, "")
                 }
                 self.sendEvents([Event(id: id, body: .httpFailed(EventHttpFailed(reason: NoAnswerReason(rawValue: reason))))])
@@ -515,8 +526,18 @@ public final class Host: Shell, @unchecked Sendable {
                 if toScreen {
                     self.keepScreen(effect.path, text)
                 }
+                let carriedToken = effect.headers?.keys.contains {
+                    $0.caseInsensitiveCompare("Authorization") == .orderedSame
+                } ?? false
                 self.queue.async {
-                    self.waiting.removeValue(forKey: id)?(status, text)
+                    if status == 401 && carriedToken && !self.retrying.contains(id) {
+                        // Core answers a 401 on a token-carrying request by refreshing and
+                        // re-emitting the same effect id; keep waiting until retry or sign-out.
+                        self.retrying.insert(id)
+                    } else {
+                        self.retrying.remove(id)
+                        self.waiting.removeValue(forKey: id)?(status, text)
+                    }
                 }
                 let bodyToSend = (!toScreen && !text.isEmpty) ? text : nil
                 var headersMap: [String: String]? = nil
