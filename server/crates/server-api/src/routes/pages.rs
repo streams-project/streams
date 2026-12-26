@@ -10,7 +10,9 @@ use contract::screen::ScreenName;
 use serde::Deserialize;
 use server_pages::{Personal, ScreenAsk, personal_of};
 
-use crate::answer::{Keep, encode_cleared_precompressed, send, send_cached_slice, send_cleared};
+use crate::answer::{
+    Keep, encode_cleared_precompressed, send, send_cached_slice, send_cleared, varying,
+};
 use crate::caller::{Reader, client_class};
 use crate::error::{ApiError, ApiResult};
 use crate::routes::titles::data;
@@ -149,8 +151,20 @@ fn hash_blocked_rows(rows: &[String]) -> u64 {
     hasher.finish()
 }
 
-/// `GET /v1/screens/{name}`.
+/// `GET /v1/screens/{name}`. A visitor's answer is `public`, and it depends on there being no
+/// token and on the class of the client.
 pub async fn screen(
+    state: State<Shared>,
+    reader: Reader,
+    name: Path<String>,
+    query: Query<ScreenQuery>,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
+    let response = screen_page(state, reader, name, query, headers).await?;
+    Ok(varying(response, "authorization, client-class"))
+}
+
+async fn screen_page(
     State(state): State<Shared>,
     reader: Reader,
     Path(name): Path<String>,

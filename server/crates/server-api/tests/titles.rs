@@ -429,3 +429,101 @@ async fn a_title_says_where_this_profile_picks_up() {
         done.body
     );
 }
+
+/// The public route and the visitor's title route answer different pages for one title: only the
+/// visitor's carries seasons. Whichever is asked first must not decide what the other says.
+#[tokio::test]
+async fn the_public_and_visitor_title_pages_never_answer_for_each_other() {
+    // A series with no coming date: a coming one skips the visitor cache and would prove nothing.
+    let id = 114;
+    for first_public in [true, false] {
+        // The image host keeps each case in its own cache entries.
+        let base = format!("https://{first_public}.images.example/t/");
+        let server = harness(&[
+            ("ACCOUNTS_REQUIRED", "false"),
+            ("VISITOR_TIER", "15"),
+            ("IMAGE_BASE", base.as_str()),
+        ]);
+        let public = format!("/v1/public/titles/tv/{id}");
+        let visitor = format!("/v1/titles/tv/{id}");
+        let order = if first_public {
+            [&public, &visitor]
+        } else {
+            [&visitor, &public]
+        };
+        for path in order {
+            let answer = get(path).on(&server.state).await;
+            assert_eq!(answer.status, StatusCode::OK, "{path}: {}", answer.body);
+            let page: TitleDetail = serde_json::from_value(answer.body).expect("TitleDetail");
+            assert_eq!(
+                page.seasons.is_empty(),
+                *path == public,
+                "{path}, public first: {first_public}"
+            );
+        }
+    }
+}
+
+fn varies_on(answer: &common::Answer) -> Vec<String> {
+    answer
+        .headers
+        .get_all("vary")
+        .iter()
+        .flat_map(|value| value.to_str().unwrap().split(','))
+        .map(|name| name.trim().to_ascii_lowercase())
+        .collect()
+}
+
+/// A browser or a front cache may hand a `public` answer to the next request for the same address.
+/// It must be told which request headers the answer was made from, or a visitor's page reaches a
+/// signed in Kids profile, and one country's certificate reaches another.
+#[tokio::test]
+async fn a_public_answer_names_the_request_headers_it_was_made_from() {
+    let server = harness(&[("ACCOUNTS_REQUIRED", "false"), ("VISITOR_TIER", "15")]);
+    for (path, needed) in [
+        // A series with a coming date takes the uncached branch, one without takes the cached one.
+        (
+            "/v1/titles/tv/102",
+            &["authorization", "accept-language"][..],
+        ),
+        (
+            "/v1/titles/tv/114",
+            &["authorization", "accept-language"][..],
+        ),
+        ("/v1/screens/home", &["authorization", "client-class"][..]),
+        ("/v1/public/titles/tv/114", &["accept-language"][..]),
+        ("/v1/public/trending", &["accept-language"][..]),
+    ] {
+        // Twice, so the answer built and the answer held both say it.
+        for _ in 0..2 {
+            let answer = get(path).on(&server.state).await;
+            assert_eq!(answer.status, StatusCode::OK, "{path}: {}", answer.body);
+            let cache = answer.headers["cache-control"].to_str().unwrap();
+            assert!(cache.starts_with("public"), "{path}: {cache}");
+            let vary = varies_on(&answer);
+            for name in needed {
+                assert!(
+                    vary.iter().any(|v| v == name),
+                    "{path} lacks {name}: {vary:?}"
+                );
+            }
+        }
+    }
+}
+
+/// The title page and its seasons say the same thing of a title the catalogue lacks.
+#[tokio::test]
+async fn a_season_of_a_title_outside_the_catalogue_answers_no_longer_available() {
+    let server = harness(&[]);
+    let token = watching(&server, false).await;
+    for path in ["/v1/titles/tv/999999", "/v1/titles/tv/999999/seasons/1"] {
+        let answer = get(path).token(&token).on(&server.state).await;
+        assert_eq!(
+            answer.status,
+            StatusCode::NOT_FOUND,
+            "{path}: {}",
+            answer.body
+        );
+        assert_eq!(answer.code(), "no_longer_available", "{path}");
+    }
+}

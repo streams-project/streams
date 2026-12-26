@@ -21,6 +21,7 @@ use server_rules::{Tier, Viewer};
 
 use crate::answer::{
     Keep, PreEncodedResponse, encode_cleared_precompressed, send_cached_slice, send_cleared,
+    varying,
 };
 use crate::caller::Reader;
 use crate::deadline;
@@ -41,8 +42,9 @@ struct TitleSliceKey {
     system: u8,
     language: String,
     data_hash: String,
-    /// Include `visitor_tier` / `accounts_required` context via `is_public_route`, plus image config
-    /// hash so distinct test/runtime image hosts never collide in the process-local cache.
+    /// The public route's page has no seasons, so it is never the visitor's page.
+    public_route: bool,
+    /// Image config, so distinct image hosts never collide in the process-local cache.
     site_sig: u64,
 }
 
@@ -212,6 +214,9 @@ pub async fn season(
 ) -> ApiResult<Response> {
     let key = key_of(&kind, &id)?;
     let set = data(&state)?;
+    if !set.catalog.contains_key(&packed(key)) {
+        return Err(no_longer_available());
+    }
     let visible = reader
         .viewer
         .see(set.as_ref(), packed(key))
@@ -237,6 +242,16 @@ pub async fn season(
 
 /// `GET /v1/titles/{kind}/{id}`.
 pub async fn title(
+    state: State<Shared>,
+    reader: Reader,
+    path: Path<(String, String)>,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
+    let response = title_page(state, reader, path, headers).await?;
+    Ok(varying(response, VISITOR_VARY))
+}
+
+async fn title_page(
     State(state): State<Shared>,
     reader: Reader,
     Path((kind, id)): Path<(String, String)>,
@@ -267,6 +282,7 @@ pub async fn title(
             system: rating_system_code(system),
             language: language.clone(),
             data_hash: set.data_hash.clone(),
+            public_route: false,
             site_sig: site_signature(&state),
         };
         let cache = title_slice_cache();
@@ -342,6 +358,12 @@ pub async fn title(
     send_cleared(&headers, &page, keep)
 }
 
+/// A visitor's title page depends on there being no token, and on the region of the language,
+/// which picks the rating system.
+const VISITOR_VARY: &str = "authorization, accept-language";
+/// The public routes read no token. Their answers still depend on the region.
+const PUBLIC_VARY: &str = "accept-language";
+
 /// Cards on a television's landing, after its showreel.
 const PUBLIC_TRENDING: usize = 10;
 /// Episode pictures a series card shows in turn, after its backdrop.
@@ -350,10 +372,12 @@ const CARD_STILLS: usize = 4;
 /// `GET /v1/public/trending`: today's most watched titles under the visitor tier, a series and a
 /// film in turn. A series carries pictures of its first episodes, so a card can show the title as a
 /// slideshow. Off when the deployer stated no tier, like the visitor's title page.
-pub async fn public_trending(
-    State(state): State<Shared>,
-    headers: HeaderMap,
-) -> ApiResult<Response> {
+pub async fn public_trending(state: State<Shared>, headers: HeaderMap) -> ApiResult<Response> {
+    let response = trending_list(state, headers).await?;
+    Ok(varying(response, PUBLIC_VARY))
+}
+
+async fn trending_list(State(state): State<Shared>, headers: HeaderMap) -> ApiResult<Response> {
     let tier = state
         .config
         .visitor_tier
@@ -410,6 +434,15 @@ pub async fn public_trending(
 /// `GET /v1/public/titles/{kind}/{id}`: under the visitor tier, with no profile. Off when the
 /// deployer stated no tier, so a missing setting never means no limit.
 pub async fn public_title(
+    state: State<Shared>,
+    path: Path<(String, String)>,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
+    let response = public_title_page(state, path, headers).await?;
+    Ok(varying(response, PUBLIC_VARY))
+}
+
+async fn public_title_page(
     State(state): State<Shared>,
     Path((kind, id)): Path<(String, String)>,
     headers: HeaderMap,
@@ -428,6 +461,7 @@ pub async fn public_title(
         system: rating_system_code(system),
         language: String::new(),
         data_hash: set.data_hash.clone(),
+        public_route: true,
         site_sig: site_signature(&state),
     };
     let cache = title_slice_cache();

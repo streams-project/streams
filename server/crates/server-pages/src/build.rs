@@ -1292,23 +1292,35 @@ impl Pages {
     /// one choice for each profile.
     #[must_use]
     pub fn feature(&self, data: &DataSet, viewer: &Viewer, seed: &str) -> Option<SafeTile> {
-        let keys = crate::hero::hero_keys(
-            data,
-            &crate::hero::HeroAsk {
-                tier: viewer.tier(),
-                surface: "both",
-                genre: None,
-                session: seed,
-                limit: 1,
-                seen: &[],
-            },
-        );
-        let other = viewer.see(data, *keys.first()?)?;
-        let extras = TileExtras {
-            tags: item_tags(data.profiles.get(*keys.first()?), &other.item().genres, 3),
-            ..TileExtras::default()
-        };
-        SafeTile::new(other, &self.images, extras)
+        // The pool is drawn by tier alone, so a title this viewer blocked is passed over and the
+        // next is drawn. With nothing blocked the first draw stands.
+        let mut passed: Vec<u32> = Vec::new();
+        while passed.len() < crate::hero::HERO_MAX {
+            let key = *crate::hero::hero_keys(
+                data,
+                &crate::hero::HeroAsk {
+                    tier: viewer.tier(),
+                    surface: "both",
+                    genre: None,
+                    session: seed,
+                    limit: 1,
+                    seen: &passed,
+                },
+            )
+            .first()?;
+            if let Some(other) = viewer.see(data, key) {
+                let extras = TileExtras {
+                    tags: item_tags(data.profiles.get(key), &other.item().genres, 3),
+                    ..TileExtras::default()
+                };
+                return SafeTile::new(other, &self.images, extras);
+            }
+            if passed.contains(&key) {
+                break;
+            }
+            passed.push(key);
+        }
+        None
     }
 
     /// The titles over the profile chooser for an account whose most open tier is `tier`, each with

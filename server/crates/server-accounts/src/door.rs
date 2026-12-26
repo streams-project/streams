@@ -661,6 +661,23 @@ impl Door {
         })
     }
 
+    /// The profile the session is in now. A `member` from `ht1` claims does not carry it, so the
+    /// session row is read.
+    ///
+    /// # Errors
+    /// `Unauthorized` when a hybrid session row is gone, or the store's refusal.
+    pub async fn active_profile(&self, member: &Member) -> Result<Option<ProfileId>, DoorError> {
+        if !member.from_claims {
+            return Ok(member.session.active_profile);
+        }
+        Ok(self
+            .store
+            .session(member.session_id())
+            .await?
+            .ok_or(DoorError::Unauthorized)?
+            .active_profile)
+    }
+
     /// Refuse account, profile-management, device, step-up, and passkey actions while the session
     /// is inside a Kids profile (Decisions 33, 34, 69). Leaving Kids goes through profile entry,
     /// where any adult profile PIN is checked.
@@ -669,16 +686,7 @@ impl Door {
     /// `Refused("kids_profile")` when the active profile is Kids, `Unauthorized` when a hybrid
     /// session row is gone, or the store's refusal.
     pub async fn require_not_kids(&self, member: &Member) -> Result<(), DoorError> {
-        let active = if member.from_claims {
-            self.store
-                .session(member.session_id())
-                .await?
-                .ok_or(DoorError::Unauthorized)?
-                .active_profile
-        } else {
-            member.session.active_profile
-        };
-        let Some(profile_id) = active else {
+        let Some(profile_id) = self.active_profile(member).await? else {
             return Ok(());
         };
         if let Some(profile) = self.store.profile(member.account(), profile_id).await?

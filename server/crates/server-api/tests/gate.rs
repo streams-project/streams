@@ -384,3 +384,36 @@ async fn h27_a_rating_the_server_cannot_read_is_refused_where_it_is_written() {
         assert_eq!(taken.status, StatusCode::OK, "{word}: {}", taken.body);
     }
 }
+
+/// The picker shows one title beside each profile. A title the guardian blocked for that profile
+/// is not that title, and the tile gives way to the next one instead of vanishing.
+#[tokio::test]
+async fn h27_the_picker_never_shows_a_profile_a_title_it_has_blocked() {
+    let server = harness(&[IMAGES]);
+    let (_, token) = member(&server.door).await;
+    let profiles = get("/v1/profiles").token(&token).on(&server.state).await;
+    let id = profiles.body["profiles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["kids"] == false)
+        .expect("the grown up profile of a new account")["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let feature = format!("/v1/profiles/{id}/feature");
+    let first = get(&feature).token(&token).on(&server.state).await;
+    assert_eq!(first.status, StatusCode::OK, "{}", first.body);
+    let name = first.body["name"].as_str().expect("a name").to_owned();
+
+    let limited = call(Method::PUT, &format!("/v1/profiles/{id}/limits"))
+        .token(&token)
+        .json(json!({ "age_rating": "18", "blocked_titles": [name] }))
+        .on(&server.state)
+        .await;
+    assert_eq!(limited.status, StatusCode::OK, "{}", limited.body);
+
+    let after = get(&feature).token(&token).on(&server.state).await;
+    assert_eq!(after.status, StatusCode::OK, "{}", after.body);
+    assert_ne!(after.body["name"], name.as_str(), "{}", after.body);
+}
