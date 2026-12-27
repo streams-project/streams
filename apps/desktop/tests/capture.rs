@@ -183,7 +183,6 @@ fn spawn_mock_server() -> (u16, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
                         "Series".to_owned(),
                         "Sci-Fi Thriller".to_owned(),
                         "2026".to_owned(),
-                        "16+".to_owned(),
                     ],
                     episode: Some(EpisodeRef {
                         season: 1,
@@ -282,7 +281,7 @@ fn spawn_mock_server() -> (u16, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
         ],
     }));
 
-    let detail_bytes = Arc::new(encode(&TitleDetail {
+    let series = TitleDetail {
         title: TitleKey::new(TitleKind::Tv, 101).unwrap(),
         name: "Midnight Meridian".to_owned(),
         overview: Some(
@@ -298,7 +297,7 @@ fn spawn_mock_server() -> (u16, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
         ],
         age: Some(AgeMark {
             label: "16+".to_owned(),
-            tone: AgeTone::Orange,
+            tone: AgeTone::Red,
         }),
         images: vec![img(ImageRole::Backdrop, "/img/hero.webp")],
         seasons: vec![
@@ -323,8 +322,36 @@ fn spawn_mock_server() -> (u16, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
         }),
         available_from: None,
         reminder_set: false,
+    };
+    // A second title, so a download's artwork is its own and not the series'.
+    let film_bytes = Arc::new(encode(&TitleDetail {
+        title: TitleKey::new(TitleKind::Movie, 201).unwrap(),
+        name: "Glass Horizon".to_owned(),
+        overview: Some(
+            "The last ferry of the season leaves a day early, and only one passenger knows why."
+                .to_owned(),
+        ),
+        year: Some(2025),
+        runtime_min: Some(112),
+        age: Some(AgeMark {
+            label: "PG-13".to_owned(),
+            tone: AgeTone::Orange,
+        }),
+        images: vec![img(ImageRole::Backdrop, "/img/a.webp")],
+        seasons: Vec::new(),
+        resume: None,
+        ..series.clone()
     }));
+    let detail_bytes = Arc::new(encode(&series));
 
+    let later = |number: u32, name: &str, overview: &str, minutes: u32, still: &str| Episode {
+        number,
+        name: name.to_owned(),
+        overview: Some(overview.to_owned()),
+        runtime_min: Some(minutes),
+        images: vec![img(ImageRole::Still, still)],
+        percent: None,
+    };
     let season1_bytes = Arc::new(encode(&Season {
         number: 1,
         name: Some("Season 1".to_owned()),
@@ -373,6 +400,34 @@ fn spawn_mock_server() -> (u16, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
                 images: vec![img(ImageRole::Still, "/img/d.webp")],
                 percent: None,
             },
+            later(
+                5,
+                "Pressure Line",
+                "A flooded corridor splits the crew, and both halves hear the same voice on the intercom.",
+                47,
+                "/img/b.webp",
+            ),
+            later(
+                6,
+                "Second Sunrise",
+                "The storm breaks for eleven minutes, long enough to see who has been keeping the lamps lit.",
+                50,
+                "/img/hero.webp",
+            ),
+            later(
+                7,
+                "What the Buoy Heard",
+                "Nadia plays the oldest recording backwards and finds her own shift report inside it.",
+                44,
+                "/img/c.webp",
+            ),
+            later(
+                8,
+                "Midnight Meridian",
+                "At the hour the signal was sent, somebody has to stay behind and send it.",
+                58,
+                "/img/a.webp",
+            ),
         ],
     }));
 
@@ -674,6 +729,9 @@ fn spawn_mock_server() -> (u16, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
                 ("GET", p) if p.starts_with("/v1/titles/") && p.contains("/seasons/") => {
                     (200, "application/x-protobuf", (*season1_bytes).clone())
                 }
+                ("GET", "/v1/titles/movie/201") => {
+                    (200, "application/x-protobuf", (*film_bytes).clone())
+                }
                 ("GET", p) if p.starts_with("/v1/titles/") => {
                     (200, "application/x-protobuf", (*detail_bytes).clone())
                 }
@@ -764,8 +822,8 @@ fn read_request(stream: &mut TcpStream) -> Option<(String, String)> {
 }
 
 fn seed_downloads(data_dir: &Path, server: &str) {
-    let payload_a = vec![0x42u8; 4096];
-    let payload_b = vec![0x77u8; 4096];
+    let payload_a = vec![0x42u8; 1_640_000];
+    let payload_b = vec![0x77u8; 842_000];
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind download server");
     let dl_port = listener.local_addr().expect("addr").port();
     let p_a = payload_a.clone();
@@ -861,6 +919,30 @@ fn desktop_binary_renders_all_primary_and_secondary_screens_end_to_end() {
     if let Some(dir) = &capture_dir {
         script.push_str(&format!("png {}\n", dir.join("01-profiles.png").display()));
     }
+    // The keyboard's frame on a face, and the same picker while its profiles are being changed.
+    script.push_str("key Tab\n");
+    if let Some(dir) = &capture_dir {
+        script.push_str(&format!(
+            "png {}\n",
+            dir.join("01b-profiles-focus.png").display()
+        ));
+    }
+    script.push_str("press Manage Profiles\n");
+    if let Some(dir) = &capture_dir {
+        script.push_str(&format!(
+            "png {}\n",
+            dir.join("01c-profiles-manage.png").display()
+        ));
+    }
+    script.push_str("press Edit profile: Leo\n");
+    if let Some(dir) = &capture_dir {
+        script.push_str(&format!(
+            "png {}\n",
+            dir.join("01d-profile-edit.png").display()
+        ));
+    }
+    script.push_str("key Escape\n");
+    script.push_str("press Done\n");
     script.push_str("press Ada\n");
     script.push_str("wait 500\n");
     if let Some(dir) = &capture_dir {
@@ -879,7 +961,24 @@ fn desktop_binary_renders_all_primary_and_secondary_screens_end_to_end() {
     if let Some(dir) = &capture_dir {
         script.push_str(&format!("png {}\n", dir.join("03-detail.png").display()));
     }
+    // The rest of the season is under the fold, and the wheel brings it up.
+    script.push_str("wheel 460\n");
+    if let Some(dir) = &capture_dir {
+        script.push_str(&format!(
+            "png {}\n",
+            dir.join("03b-detail-episodes.png").display()
+        ));
+    }
+    script.push_str("go /title/movie-201\n");
+    script.push_str("wait 400\n");
+    if let Some(dir) = &capture_dir {
+        script.push_str(&format!(
+            "png {}\n",
+            dir.join("03c-detail-film.png").display()
+        ));
+    }
     script.push_str("downloads\n");
+    script.push_str("wait 400\n");
     if let Some(dir) = &capture_dir {
         script.push_str(&format!("png {}\n", dir.join("04-downloads.png").display()));
     }
@@ -902,6 +1001,21 @@ fn desktop_binary_renders_all_primary_and_secondary_screens_end_to_end() {
         script.push_str(&format!(
             "png {}\n",
             dir.join("07-settings-overview.png").display()
+        ));
+    }
+    script.push_str("press Playback\n");
+    if let Some(dir) = &capture_dir {
+        script.push_str(&format!(
+            "png {}\n",
+            dir.join("07b-settings-playback.png").display()
+        ));
+    }
+    script.push_str("press Devices\n");
+    script.push_str("wait 400\n");
+    if let Some(dir) = &capture_dir {
+        script.push_str(&format!(
+            "png {}\n",
+            dir.join("07c-settings-devices.png").display()
         ));
     }
     script.push_str("press Account\n");
@@ -986,12 +1100,19 @@ fn desktop_binary_renders_all_primary_and_secondary_screens_end_to_end() {
     if let Some(dir) = &capture_dir {
         for file in [
             "01-profiles.png",
+            "01b-profiles-focus.png",
+            "01c-profiles-manage.png",
+            "01d-profile-edit.png",
             "02-browse.png",
             "03-detail.png",
+            "03b-detail-episodes.png",
+            "03c-detail-film.png",
             "04-downloads.png",
             "05-notifications.png",
             "06-help.png",
             "07-settings-overview.png",
+            "07b-settings-playback.png",
+            "07c-settings-devices.png",
             "08-settings-security.png",
             "09-watch-vod.png",
             "10-watch-live.png",

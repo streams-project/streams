@@ -1,10 +1,10 @@
 //! Help Centre screen (`/help`): topics, search, articles, policies, contact info, and network check.
 
 use contract::address;
-use contract::help::{HelpBlockKind, HelpLine, HelpSection};
+use contract::help::{HelpBlockKind, HelpLine, HelpLink, HelpSection};
 
-use super::door;
-use super::scene::{Corner, Field, Glyph, Ink, Part, Rect, Scene, Touch};
+use super::scene::{Corner, Field, Glyph, Ink, Mark, Part, Rect, Scene, Touch};
+use super::settings::{self, End, Row};
 use super::{Ask, LocalMove, Surface, sizes};
 
 fn join_line(line: &HelpLine) -> String {
@@ -15,101 +15,32 @@ fn join_line(line: &HelpLine) -> String {
         .join("")
 }
 
-/// Approximate height of rendered help sections for scrolling.
-fn sections_height(sections: &[HelpSection]) -> f64 {
-    let mut h = 0.0;
-    for section in sections {
-        if section.title.is_some() {
-            h += 34.0;
-        }
-        for block in &section.blocks {
-            for line in &block.lines {
-                let text = join_line(line);
-                let lines = ((text.chars().count() as f64) / 72.0).ceil().max(1.0);
-                h += lines * 22.0 + 10.0;
-            }
-            h += 8.0;
-        }
-        h += 14.0;
-    }
-    h
+/// How far the page can be scrolled: what drawing it comes to.
+pub(super) fn page_high(surface: &Surface, window: super::Window) -> f64 {
+    let mut scene = Scene::new(surface.face(), window);
+    body(surface, &mut scene) + surface.down + 2.0 * sizes::ROW_GAP
 }
 
-/// Total vertical height of the Help screen for wheel scrolling.
-pub(super) fn page_high(surface: &Surface, _window: super::Window) -> f64 {
-    let mut h = sizes::BAR_HIGH + 200.0;
-    if let Some(article) = &surface.help_article {
-        h += 80.0 + sections_height(&article.sections) + (article.related.len() as f64) * 52.0;
-    } else if let Some(policy) = &surface.help_policy {
-        h += 80.0 + sections_height(&policy.sections);
-    } else if let Some(home) = &surface.help_home {
-        if let Some(res) = &surface.help_results {
-            h += 44.0 + (res.articles.len() as f64) * 56.0;
-        }
-        h += 44.0 + (home.popular.len() as f64) * 56.0;
-        for topic in &home.topics {
-            h += 42.0;
-            for group in &topic.groups {
-                h += 34.0 + (group.articles.len() as f64) * 56.0;
-            }
-        }
-        if !home.policies.is_empty() {
-            h += 44.0 + (home.policies.len() as f64) * 56.0;
-        }
-        h += 180.0;
-    } else {
-        h += 240.0;
-    }
-    h + sizes::ROW_GAP
+/// Articles that belong together, on one card.
+fn links(scene: &mut Scene, x: f64, wide: f64, y: &mut f64, articles: &[HelpLink]) {
+    let rows = articles
+        .iter()
+        .map(|link| {
+            Row::new(
+                link.title.clone(),
+                End::Onward,
+                Some(Ask::Local(LocalMove::OpenHelpArticle(link.slug.clone()))),
+            )
+            .under(link.summary.clone().unwrap_or_default().trim().to_owned())
+        })
+        .collect();
+    settings::group(scene, x, wide, y, rows);
 }
 
-fn draw_link_row(scene: &mut Scene, rect: Rect, title: &str, summary: Option<&str>, ask: Ask) {
-    scene.add(
-        Part::plate(rect, Ink::Surface, Corner::Field)
-            .border(Ink::Text, 0.08, 1.0)
-            .touched(Touch::Does(ask))
-            .saying(title),
-    );
-    let text_w = (rect.wide - 52.0).max(40.0);
-    if let Some(sub) = summary.filter(|s| !s.trim().is_empty()) {
-        scene.add(Part::words(
-            Rect::new(rect.x + 16.0, rect.y + 8.0, text_w, 20.0),
-            Ink::Text,
-            title,
-            15.0,
-            600,
-        ));
-        scene.add(Part::words(
-            Rect::new(rect.x + 16.0, rect.y + 29.0, text_w, 18.0),
-            Ink::Muted,
-            sub,
-            12.5,
-            400,
-        ));
-    } else {
-        scene.add(Part::words(
-            Rect::new(
-                rect.x + 16.0,
-                rect.y + (rect.high - 20.0) / 2.0,
-                text_w,
-                20.0,
-            ),
-            Ink::Text,
-            title,
-            15.0,
-            500,
-        ));
-    }
-    scene.add(Part::glyph(
-        Rect::new(
-            rect.right() - 30.0,
-            rect.y + (rect.high - 16.0) / 2.0,
-            16.0,
-            16.0,
-        ),
-        Ink::Muted,
-        Glyph::ChevronRight,
-    ));
+/// The name of a part of the page.
+fn heading(scene: &mut Scene, x: f64, wide: f64, y: &mut f64, words: String) {
+    scene.add(Part::words(Rect::new(x, *y, wide, 28.0), Ink::Text, words, 20.0, 600).displayed());
+    *y += 40.0;
 }
 
 fn draw_sections(
@@ -191,7 +122,68 @@ fn draw_sections(
     }
 }
 
+/// One box to ask in: a glass, what is typed, and a quiet button at its end.
+fn search(surface: &Surface, scene: &mut Scene, at: Rect) -> f64 {
+    let words = surface.text("nav.search");
+    let here = surface.caret == Some(Field::HelpSearch);
+    scene.add(
+        Part::plate(at, Ink::Raised, Corner::Field)
+            .border(
+                Ink::Text,
+                if here { 0.60 } else { 0.10 },
+                if here { 1.5 } else { 1.0 },
+            )
+            .touched(Touch::Field(Field::HelpSearch))
+            .saying(words.clone()),
+    );
+    scene.add(Part::glyph(
+        Rect::new(at.x + 18.0, at.y + (at.high - 20.0) / 2.0, 20.0, 20.0),
+        if here { Ink::Text } else { Ink::Muted },
+        Glyph::Search,
+    ));
+    let button_w = (words.chars().count() as f64 * 8.4 + 36.0).clamp(84.0, 160.0);
+    let button = Rect::new(
+        at.right() - 8.0 - button_w,
+        at.y + 8.0,
+        button_w,
+        at.high - 16.0,
+    );
+    let typed = surface.text_in(Field::HelpSearch).to_owned();
+    let inside = Rect::new(
+        at.x + 50.0,
+        at.y + (at.high - 22.0) / 2.0,
+        (button.x - 12.0 - at.x - 50.0).max(20.0),
+        22.0,
+    );
+    if !typed.is_empty() {
+        scene.add(Part::words(inside, Ink::Text, typed.clone(), 16.0, 400));
+    } else if !here {
+        scene.add(Part::words(inside, Ink::Muted, words.clone(), 16.0, 400));
+    }
+    if here {
+        let mut caret = Part::plate(inside, Ink::Text, Corner::Square);
+        caret.mark = Mark::Caret {
+            after: typed,
+            size: 16.0,
+        };
+        scene.add(caret);
+    }
+    scene.add(
+        Part::plate(button, Ink::Text, Corner::Button)
+            .opacity(0.14)
+            .touched(Touch::Does(surface.help_search_ask()))
+            .saying(words.clone()),
+    );
+    scene.add(Part::words(button, Ink::Text, words, 14.5, 600).middle());
+    at.high
+}
+
 pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
+    let _ = body(surface, scene);
+}
+
+/// Everything on the page. Returns where it ends.
+fn body(surface: &Surface, scene: &mut Scene) -> f64 {
     let wide = scene.window.wide;
     let margin = sizes::margin(wide);
     let col_wide = sizes::content(wide).min(880.0);
@@ -210,7 +202,6 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
     scene.add(
         Part::plate(back_rect, Ink::Raised, Corner::Button)
             .opacity(0.85)
-            .border(Ink::Text, 0.12, 1.0)
             .touched(Touch::Does(back_ask))
             .saying(surface.text("common.back")),
     );
@@ -220,67 +211,28 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         Glyph::Back,
     ));
 
-    let (head_size, head_high) = sizes::row_title(wide);
     scene.add(
         Part::words(
-            Rect::new(
-                col_x + 54.0,
-                y + (40.0 - head_high) / 2.0,
-                (col_wide - 60.0).max(80.0),
-                head_high,
-            ),
+            Rect::new(col_x + 56.0, y, (col_wide - 56.0).max(80.0), 40.0),
             Ink::Text,
             surface.text("help.centre"),
-            head_size.max(24.0),
-            600,
+            30.0,
+            700,
         )
         .displayed(),
     );
-    y += 50.0;
+    y += 52.0;
 
     scene.add(Part::words(
         Rect::new(col_x, y, col_wide, 22.0),
         Ink::Muted,
         surface.text("help.intro"),
-        14.5,
+        15.0,
         400,
     ));
-    y += 30.0;
+    y += 34.0;
 
-    // Search row.
-    let pill = sizes::pill(wide);
-    let (_, line_high) = sizes::body_type(wide);
-    let btn_wide = (col_wide * 0.22).clamp(92.0, 148.0);
-    let field_wide = (col_wide - btn_wide - sizes::GUTTER).max(100.0);
-    let used = door::field(
-        surface,
-        scene,
-        Rect::new(col_x, y, field_wide, 0.0),
-        Field::HelpSearch,
-        "nav.search",
-    );
-    let search_btn = Rect::new(
-        col_x + field_wide + sizes::GUTTER,
-        y + line_high,
-        btn_wide,
-        pill,
-    );
-    scene.add(
-        Part::plate(search_btn, Ink::Accent, Corner::Button)
-            .touched(Touch::Does(surface.help_search_ask()))
-            .saying(surface.text("nav.search")),
-    );
-    scene.add(
-        Part::words(
-            search_btn,
-            Ink::AccentText,
-            surface.text("nav.search"),
-            15.0,
-            600,
-        )
-        .middle(),
-    );
-    y += used + 24.0;
+    y += search(surface, scene, Rect::new(col_x, y, col_wide, 56.0)) + 32.0;
 
     // Article view.
     if let Some(article) = &surface.help_article {
@@ -298,18 +250,9 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         draw_sections(scene, col_x, col_wide, &mut y, &article.sections);
         if !article.related.is_empty() {
             y += 12.0;
-            for link in &article.related {
-                draw_link_row(
-                    scene,
-                    Rect::new(col_x, y, col_wide, 48.0),
-                    &link.title,
-                    link.summary.as_deref(),
-                    Ask::Local(LocalMove::OpenHelpArticle(link.slug.clone())),
-                );
-                y += 56.0;
-            }
+            links(scene, col_x, col_wide, &mut y, &article.related);
         }
-        return;
+        return y;
     }
 
     // Policy view.
@@ -336,7 +279,7 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
             y += 28.0;
         }
         draw_sections(scene, col_x, col_wide, &mut y, &policy.sections);
-        return;
+        return y;
     }
 
     // Search results (if any) — dedicated result list cleanly separated from Help Home.
@@ -361,18 +304,9 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
                 400,
             ));
         } else {
-            for link in &results.articles {
-                draw_link_row(
-                    scene,
-                    Rect::new(col_x, y, col_wide, 54.0),
-                    &link.title,
-                    link.summary.as_deref(),
-                    Ask::Local(LocalMove::OpenHelpArticle(link.slug.clone())),
-                );
-                y += 62.0;
-            }
+            links(scene, col_x, col_wide, &mut y, &results.articles);
         }
-        return;
+        return y;
     }
 
     if surface.help_unavailable {
@@ -387,78 +321,33 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         ));
         y += 90.0;
     } else if let Some(home) = &surface.help_home {
-        if !home.popular.is_empty() {
-            for link in &home.popular {
-                draw_link_row(
-                    scene,
-                    Rect::new(col_x, y, col_wide, 54.0),
-                    &link.title,
-                    link.summary.as_deref(),
-                    Ask::Local(LocalMove::OpenHelpArticle(link.slug.clone())),
-                );
-                y += 62.0;
-            }
-            y += 14.0;
-        }
+        links(scene, col_x, col_wide, &mut y, &home.popular);
         for topic in &home.topics {
-            scene.add(
-                Part::words(
-                    Rect::new(col_x, y, col_wide, 26.0),
-                    Ink::Text,
-                    topic.title.clone(),
-                    18.0,
-                    600,
-                )
-                .displayed(),
-            );
-            y += 34.0;
+            heading(scene, col_x, col_wide, &mut y, topic.title.clone());
             for group in &topic.groups {
                 if !group.title.is_empty() {
-                    scene.add(Part::words(
-                        Rect::new(col_x, y, col_wide, 20.0),
-                        Ink::Muted,
-                        group.title.clone(),
-                        13.5,
-                        500,
-                    ));
-                    y += 26.0;
+                    settings::section(scene, col_x, col_wide, &mut y, group.title.clone());
                 }
-                for link in &group.articles {
-                    draw_link_row(
-                        scene,
-                        Rect::new(col_x, y, col_wide, 52.0),
-                        &link.title,
-                        link.summary.as_deref(),
-                        Ask::Local(LocalMove::OpenHelpArticle(link.slug.clone())),
-                    );
-                    y += 60.0;
-                }
+                links(scene, col_x, col_wide, &mut y, &group.articles);
             }
-            y += 12.0;
         }
         if !home.policies.is_empty() {
-            scene.add(
-                Part::words(
-                    Rect::new(col_x, y, col_wide, 26.0),
-                    Ink::Text,
-                    surface.text("help.policies"),
-                    18.0,
-                    600,
-                )
-                .displayed(),
+            heading(
+                scene,
+                col_x,
+                col_wide,
+                &mut y,
+                surface.text("help.policies"),
             );
-            y += 34.0;
-            for policy in &home.policies {
-                draw_link_row(
-                    scene,
-                    Rect::new(col_x, y, col_wide, 48.0),
-                    &policy.title,
-                    None,
-                    Ask::Local(LocalMove::OpenHelpPolicy(policy.id.clone())),
-                );
-                y += 56.0;
-            }
-            y += 12.0;
+            let rows = home
+                .policies
+                .iter()
+                .map(|policy| {
+                    let open = Ask::Local(LocalMove::OpenHelpPolicy(policy.id.clone()));
+                    Row::new(policy.title.clone(), End::Onward, Some(open))
+                })
+                .collect();
+            settings::group(scene, col_x, col_wide, &mut y, rows);
         }
     } else if !surface.help_loaded {
         scene.add(Part::words(
@@ -471,69 +360,28 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         y += 36.0;
     }
 
-    // Network diagnostics & support contact footer card.
-    let footer_h = if surface.help_net_status.is_some() {
-        156.0
-    } else {
-        128.0
-    };
-    let footer = Rect::new(col_x, y, col_wide, footer_h);
-    scene.add(Part::plate(footer, Ink::Surface, Corner::Card).border(Ink::Text, 0.08, 1.0));
-    let mut fy = footer.y + 16.0;
-    let check_label = surface.text("help.check");
-    let check_w =
-        ((check_label.chars().count() as f64) * 7.8 + 56.0).clamp(168.0, footer.wide - 32.0);
-    let check_btn = Rect::new(footer.x + 16.0, fy, check_w, 40.0);
-    scene.add(
-        Part::plate(check_btn, Ink::Raised, Corner::Button)
-            .border(Ink::Text, 0.14, 1.0)
-            .touched(Touch::Does(Ask::Local(LocalMove::CheckNetwork)))
-            .saying(check_label.clone()),
-    );
-    scene.add(Part::glyph(
-        Rect::new(check_btn.x + 12.0, check_btn.y + 11.0, 18.0, 18.0),
-        Ink::Text,
-        Glyph::Refresh,
-    ));
-    scene.add(Part::words(
-        Rect::new(
-            check_btn.x + 38.0,
-            check_btn.y + 10.0,
-            check_btn.wide - 46.0,
-            20.0,
-        ),
-        Ink::Text,
-        check_label,
-        14.0,
-        500,
-    ));
-    fy += 48.0;
-
-    if let Some(status_text) = &surface.help_net_status {
-        scene.add(Part::words(
-            Rect::new(footer.x + 16.0, fy, footer.wide - 32.0, 20.0),
-            Ink::Text,
-            status_text.clone(),
-            13.5,
-            500,
-        ));
-        fy += 26.0;
-    }
-
-    let contact = surface
+    // The connection, and who to write to.
+    let check = Row::new(
+        surface.text("help.check"),
+        End::Onward,
+        Some(Ask::Local(LocalMove::CheckNetwork)),
+    )
+    .under(surface.help_net_status.clone().unwrap_or_default());
+    let email = surface
         .hello
         .as_ref()
-        .map(|h| h.brand.support_email.trim())
-        .filter(|s| !s.is_empty())
-        .map(|email| format!("{}  {}", surface.text("help.contact.hint"), email))
-        .unwrap_or_else(|| surface.text("help.contact.none"));
-    scene.add(Part::words(
-        Rect::new(footer.x + 16.0, fy, footer.wide - 32.0, 22.0),
-        Ink::Muted,
-        contact,
-        13.5,
-        400,
-    ));
+        .map(|hello| hello.brand.support_email.trim())
+        .filter(|email| !email.is_empty());
+    let contact = match email {
+        Some(email) => Row::new(
+            surface.text("help.contact.hint"),
+            End::Value(email.to_owned()),
+            None,
+        ),
+        None => Row::new(surface.text("help.contact.none"), End::Nothing, None),
+    };
+    settings::group(scene, col_x, col_wide, &mut y, vec![check, contact]);
+    y
 }
 
 #[cfg(test)]

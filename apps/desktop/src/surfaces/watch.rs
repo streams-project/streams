@@ -10,6 +10,7 @@
 use contract::address;
 use contract::core_msg::{Action, PlayState, PlayView};
 use contract::play::{Cue, TimeWindow, WindowKind};
+use contract::screen::ImageRole;
 use contract::{EpisodeRef, TitleKey};
 
 use super::door;
@@ -510,6 +511,23 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
     let pill = 38.0_f64;
     let button_wide = control_wide(wide);
 
+    // The picture plays in the player's own window. Behind these controls is what is playing, so
+    // the window that holds them is not an empty one.
+    if let Some(still) = surface
+        .play
+        .as_ref()
+        .and_then(|play| surface.facts_of(play.title))
+        .and_then(|facts| {
+            [ImageRole::Backdrop, ImageRole::Still, ImageRole::Art]
+                .iter()
+                .find_map(|role| facts.images.iter().find(|image| image.role == *role))
+        })
+    {
+        let all = Rect::new(0.0, 0.0, wide, high);
+        scene.add(Part::picture(all, Corner::Square, still.url.clone()));
+        scene.add(Part::plate(all, Ink::Background, Corner::Square).opacity(0.18));
+    }
+
     // Top and bottom cinema vignette gradients so controls read crisply over any video frame.
     scene.add(Part::scrim(
         Rect::new(0.0, 0.0, wide, 128.0_f64.min(high * 0.30)),
@@ -544,7 +562,7 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
     );
     if let Some(play) = &surface.play {
         let mut header_parts = Vec::new();
-        if let Some(detail) = surface.detail.as_ref().filter(|d| d.title == play.title) {
+        if let Some(detail) = surface.facts_of(play.title) {
             header_parts.push(detail.name.clone());
         }
         if let Some(ep) = &play.episode {
@@ -698,13 +716,16 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
             500,
         ));
         if !total_str.is_empty() {
-            scene.add(Part::words(
-                Rect::new(wide - margin - right_w, scrubber_y - 8.0, right_w, 20.0),
-                Ink::Muted,
-                total_str,
-                12.5,
-                500,
-            ));
+            scene.add(
+                Part::words(
+                    Rect::new(wide - margin - right_w, scrubber_y - 8.0, right_w, 20.0),
+                    Ink::Muted,
+                    total_str,
+                    12.5,
+                    500,
+                )
+                .ending(),
+            );
         }
         let track_x = margin + left_w + 10.0;
         let track_w = (wide - margin - right_w - 10.0 - track_x).max(40.0);
@@ -716,14 +737,14 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
             if filled_w > 0.0 {
                 scene.add(Part::plate(
                     Rect::new(track.x, track.y, filled_w, track.high),
-                    Ink::Text,
+                    Ink::Join,
                     Corner::Chip,
                 ));
             }
-            let knob_x = (track.x + filled_w - 6.0).clamp(track.x, track.right() - 12.0);
+            let knob_x = (track.x + filled_w - 7.0).clamp(track.x, track.right() - 14.0);
             scene.add(Part::plate(
-                Rect::new(knob_x, track.y - 4.0, 12.0, 12.0),
-                Ink::Text,
+                Rect::new(knob_x, track.y - 5.0, 14.0, 14.0),
+                Ink::Join,
                 Corner::Button,
             ));
         }
@@ -786,7 +807,7 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
 
     if is_live {
         // Crisp red-dot LIVE badge next to circular Play/Pause disc.
-        let live_w = 78.0;
+        let live_w = 70.0;
         let live_rect = Rect::new(bx + 4.0, bottom_y + 7.0, live_w, 30.0);
         scene.add(
             Part::plate(live_rect, Ink::Join, Corner::Chip)
@@ -795,12 +816,12 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
                 .saying("LIVE"),
         );
         scene.add(Part::glyph(
-            Rect::new(live_rect.x + 10.0, live_rect.y + 10.0, 10.0, 10.0),
+            Rect::new(live_rect.x + 12.0, live_rect.y + 10.0, 10.0, 10.0),
             Ink::Join,
             Glyph::LiveDot,
         ));
         scene.add(Part::words(
-            Rect::new(live_rect.x + 25.0, live_rect.y, live_w - 30.0, 30.0),
+            Rect::new(live_rect.x + 27.0, live_rect.y, live_w - 31.0, 30.0),
             Ink::Text,
             "LIVE",
             12.5,
@@ -1029,6 +1050,7 @@ mod tests {
     use contract::{EpisodeRef, TitleKey, TitleKind};
 
     use super::super::reading::english;
+    use super::super::scene::{Ink, Mark};
     use super::super::tests::route;
     use super::super::{Ask, Face, Surface, Window};
     use super::{SkipOffer, SkipTarget, skip_offer, window_now};
@@ -1280,6 +1302,28 @@ mod tests {
             !scene.says("LIVE"),
             "VOD movie before duration_ms arrives must never show LIVE badge"
         );
+    }
+
+    /// What has played is the red the rest of the app marks progress with, and it ends where the
+    /// film is.
+    #[test]
+    fn the_scrubber_marks_what_has_played_in_the_join_ink() {
+        let mut surface = watching(sample_play());
+        surface.clock(25_000, 100_000);
+        let scene = surface.draw(Window::new(1280.0, 800.0));
+        let line = |ink: Ink| {
+            scene
+                .parts
+                .iter()
+                .find(|part| part.mark == Mark::Plate && part.ink == ink && part.rect.high == 4.0)
+                .expect("a line")
+                .rect
+        };
+        let (whole, played) = (line(Ink::Text), line(Ink::Join));
+        assert!((played.wide / whole.wide - 0.25).abs() < 0.001);
+        assert!(scene.parts.iter().any(|part| part.ink == Ink::Join
+            && part.rect.high == 14.0
+            && (part.rect.x + 7.0 - played.right()).abs() < 0.001));
     }
 
     #[test]

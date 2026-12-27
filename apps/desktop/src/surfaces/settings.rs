@@ -51,164 +51,330 @@ fn effective_tab(surface: &Surface) -> SettingsTab {
     }
 }
 
-/// Total vertical height of the Settings screen for wheel scrolling.
+/// How far the page can be scrolled: what drawing it comes to, so no second sum can disagree.
 pub(super) fn page_high(surface: &Surface, window: super::Window) -> f64 {
-    let devices_h = (surface.devices.len() as f64) * 64.0;
-    let base = if window.wide < 840.0 { 860.0 } else { 700.0 };
-    sizes::BAR_HIGH + base + devices_h
+    let mut scene = Scene::new(surface.face(), window);
+    body(surface, &mut scene) + surface.down + 2.0 * sizes::ROW_GAP
 }
 
-fn nav_row(scene: &mut Scene, rect: Rect, label: &str, active: bool, ask: Ask) {
-    if active {
-        scene.add(
-            Part::plate(rect, Ink::Text, Corner::Field)
-                .opacity(0.14)
-                .border(Ink::Text, 0.16, 1.0)
-                .touched(Touch::Does(ask))
-                .saying(label),
-        );
-    } else {
-        scene.add(
-            Part::plate(rect, Ink::Surface, Corner::Field)
-                .opacity(0.01)
-                .touched(Touch::Does(ask))
-                .saying(label),
-        );
-    }
-    scene.add(Part::words(
-        Rect::new(
-            rect.x + 14.0,
-            rect.y + (rect.high - 20.0) / 2.0,
-            rect.wide - 28.0,
-            20.0,
-        ),
-        if active { Ink::Text } else { Ink::Muted },
-        label,
-        14.5,
-        if active { 600 } else { 400 },
-    ));
-}
+/// A row of the grouped card, and the least room its words keep from the card's edge.
+const ROW: f64 = 60.0;
+const TALL_ROW: f64 = 76.0;
+const PAD: f64 = 22.0;
+/// How far a row's words stand in from a glyph's own edge.
+const GLYPH_ROOM: f64 = 38.0;
 
-fn action_row(
-    scene: &mut Scene,
-    rect: Rect,
-    label: &str,
-    subtitle: Option<&str>,
-    ink: Ink,
-    ask: Ask,
-) {
+/// One place in the list down the side. The open one stands on a quiet plate, in full white.
+fn rail_row(scene: &mut Scene, rect: Rect, glyph: Glyph, label: &str, active: bool, ask: Ask) {
+    let ink = if active { Ink::Text } else { Ink::Muted };
     scene.add(
-        Part::plate(rect, Ink::Surface, Corner::Field)
-            .border(Ink::Text, 0.08, 1.0)
+        Part::plate(rect, Ink::Text, Corner::Field)
+            .opacity(if active { 0.10 } else { 0.01 })
             .touched(Touch::Does(ask))
             .saying(label),
     );
-    let text_w = (rect.wide - 52.0).max(60.0);
-    if let Some(sub) = subtitle.filter(|s| !s.is_empty()) {
-        scene.add(Part::words(
-            Rect::new(rect.x + 16.0, rect.y + 8.0, text_w, 20.0),
-            ink,
-            label,
-            15.0,
-            600,
-        ));
-        scene.add(Part::words(
-            Rect::new(rect.x + 16.0, rect.y + 30.0, text_w, 18.0),
-            Ink::Muted,
-            sub,
-            12.5,
-            400,
-        ));
-    } else {
-        scene.add(Part::words(
-            Rect::new(
-                rect.x + 16.0,
-                rect.y + (rect.high - 20.0) / 2.0,
-                text_w,
-                20.0,
-            ),
-            ink,
-            label,
-            15.0,
-            500,
-        ));
-    }
     scene.add(Part::glyph(
-        Rect::new(
-            rect.right() - 28.0,
-            rect.y + (rect.high - 16.0) / 2.0,
-            16.0,
-            16.0,
-        ),
-        Ink::Muted,
-        Glyph::ChevronRight,
+        Rect::new(rect.x + 16.0, rect.y + (rect.high - 22.0) / 2.0, 22.0, 22.0),
+        ink,
+        glyph,
+    ));
+    scene.add(Part::words(
+        Rect::new(rect.x + 54.0, rect.y, rect.wide - 66.0, rect.high),
+        ink,
+        label,
+        16.0,
+        if active { 600 } else { 500 },
     ));
 }
 
+/// The same places across the top of a window with no room for a list down the side.
+fn tab(scene: &mut Scene, rect: Rect, label: &str, active: bool, ask: Ask) {
+    scene.add(
+        Part::plate(rect, Ink::Text, Corner::Button)
+            .opacity(if active { 0.18 } else { 0.01 })
+            .touched(Touch::Does(ask))
+            .saying(label),
+    );
+    scene.add(
+        Part::words(
+            rect,
+            if active { Ink::Text } else { Ink::Muted },
+            label,
+            14.0,
+            if active { 600 } else { 400 },
+        )
+        .middle(),
+    );
+}
+
+/// What stands at the far end of a row.
+pub(super) enum End {
+    Nothing,
+    /// It goes somewhere.
+    Onward,
+    /// It is the one chosen.
+    Chosen,
+    /// It is on, or off.
+    Switch(bool),
+    /// A fact, which nothing here changes.
+    Value(String),
+    /// A button of its own, for a row that is not one.
+    Button(String, Ask),
+}
+
+pub(super) struct Row {
+    label: String,
+    under: Option<String>,
+    glyph: Option<Glyph>,
+    ink: Ink,
+    end: End,
+    says: Option<String>,
+    ask: Option<Ask>,
+}
+
+impl Row {
+    pub(super) fn new(label: String, end: End, ask: Option<Ask>) -> Self {
+        Self {
+            label,
+            under: None,
+            glyph: None,
+            ink: Ink::Text,
+            end,
+            says: None,
+            ask,
+        }
+    }
+
+    pub(super) fn under(mut self, words: String) -> Self {
+        self.under = Some(words).filter(|said| !said.is_empty());
+        self
+    }
+
+    fn glyph(mut self, glyph: Glyph) -> Self {
+        self.glyph = Some(glyph);
+        self
+    }
+
+    fn high(&self) -> f64 {
+        if self.under.is_some() { TALL_ROW } else { ROW }
+    }
+}
+
+/// The quiet words over a group.
+pub(super) fn section(scene: &mut Scene, x: f64, wide: f64, y: &mut f64, words: String) {
+    scene.add(Part::words(
+        Rect::new(x, *y, wide, 24.0),
+        Ink::Muted,
+        words,
+        15.0,
+        600,
+    ));
+    *y += 36.0;
+}
+
+/// Rows that belong together, on one card with a hairline between each two.
+pub(super) fn group(scene: &mut Scene, x: f64, wide: f64, y: &mut f64, rows: Vec<Row>) {
+    if rows.is_empty() {
+        return;
+    }
+    let high: f64 = rows.iter().map(Row::high).sum();
+    door::list(scene, Rect::new(x, *y, wide, high));
+    for (place, row) in rows.into_iter().enumerate() {
+        let at = Rect::new(x, *y, wide, row.high());
+        *y += at.high;
+        let text_x = at.x + PAD + if row.glyph.is_some() { GLYPH_ROOM } else { 0.0 };
+        if place > 0 {
+            door::hairline(scene, text_x, at.y, at.right() - PAD - text_x);
+        }
+        if let Some(ask) = row.ask {
+            let says = row.says.unwrap_or_else(|| row.label.clone());
+            scene.add(
+                Part::plate(
+                    Rect::new(at.x + 4.0, at.y + 4.0, at.wide - 8.0, at.high - 8.0),
+                    Ink::Raised,
+                    Corner::CompactCard,
+                )
+                .opacity(0.01)
+                .touched(Touch::Does(ask))
+                .saying(says),
+            );
+        }
+        if let Some(glyph) = row.glyph {
+            scene.add(Part::glyph(
+                Rect::new(at.x + PAD - 2.0, at.y + (at.high - 22.0) / 2.0, 22.0, 22.0),
+                Ink::Text,
+                glyph,
+            ));
+        }
+        let right = at.right() - PAD;
+        let taken = match row.end {
+            End::Nothing => 0.0,
+            End::Onward => {
+                scene.add(Part::glyph(
+                    Rect::new(right - 15.0, at.y + (at.high - 16.0) / 2.0, 16.0, 16.0),
+                    Ink::Muted,
+                    Glyph::ChevronRight,
+                ));
+                28.0
+            }
+            End::Chosen => {
+                scene.add(Part::glyph(
+                    Rect::new(right - 18.0, at.y + (at.high - 18.0) / 2.0, 18.0, 18.0),
+                    Ink::Text,
+                    Glyph::Check,
+                ));
+                30.0
+            }
+            End::Switch(on) => {
+                let track = Rect::new(right - 44.0, at.y + (at.high - 26.0) / 2.0, 44.0, 26.0);
+                scene.add(
+                    Part::plate(
+                        track,
+                        if on { Ink::Accent } else { Ink::Text },
+                        Corner::Button,
+                    )
+                    .opacity(if on { 1.0 } else { 0.22 }),
+                );
+                let knob = if on {
+                    track.right() - 23.0
+                } else {
+                    track.x + 3.0
+                };
+                scene.add(Part::plate(
+                    Rect::new(knob, track.y + 3.0, 20.0, 20.0),
+                    Ink::Text,
+                    Corner::Button,
+                ));
+                60.0
+            }
+            End::Value(words) => {
+                let room = (at.wide * 0.6).max(80.0);
+                scene.add(
+                    Part::words(
+                        Rect::new(right - room, at.y, room, at.high),
+                        Ink::Muted,
+                        words,
+                        16.0,
+                        400,
+                    )
+                    .ending(),
+                );
+                room + 12.0
+            }
+            End::Button(words, ask) => {
+                let button_w = (words.chars().count() as f64 * 7.6 + 32.0).clamp(88.0, 180.0);
+                let button = Rect::new(
+                    right - button_w,
+                    at.y + (at.high - 34.0) / 2.0,
+                    button_w,
+                    34.0,
+                );
+                scene.add(
+                    Part::plate(button, Ink::Raised, Corner::Button)
+                        .touched(Touch::Does(ask))
+                        .saying(words.clone()),
+                );
+                scene.add(Part::words(button, Ink::Text, words, 13.5, 500).middle());
+                button_w + 16.0
+            }
+        };
+        let words_w = (right - taken - text_x).max(40.0);
+        if let Some(under) = row.under {
+            scene.add(Part::words(
+                Rect::new(text_x, at.y + 14.0, words_w, 24.0),
+                row.ink,
+                row.label,
+                16.5,
+                500,
+            ));
+            scene.add(Part::words(
+                Rect::new(text_x, at.y + 39.0, words_w, 20.0),
+                Ink::Muted,
+                under,
+                14.0,
+                400,
+            ));
+        } else {
+            scene.add(Part::words(
+                Rect::new(text_x, at.y, words_w, at.high),
+                row.ink,
+                row.label,
+                16.5,
+                500,
+            ));
+        }
+    }
+    *y += 28.0;
+}
+
+/// Something that cannot be taken back: red words on their own, with no box to invite a press.
+fn grave_link(scene: &mut Scene, x: f64, wide: f64, y: &mut f64, label: String, ask: Ask) {
+    let at = Rect::new(
+        x,
+        *y,
+        (label.chars().count() as f64 * 9.2 + 2.0 * PAD).min(wide),
+        44.0,
+    );
+    scene.add(
+        Part::plate(at, Ink::Join, Corner::Button)
+            .opacity(0.01)
+            .touched(Touch::Does(ask))
+            .saying(label.clone()),
+    );
+    scene.add(Part::words(
+        Rect::new(at.x + PAD, at.y, at.wide - PAD, at.high),
+        Ink::Join,
+        label,
+        16.5,
+        600,
+    ));
+    *y += at.high;
+}
+
+/// The question before something that cannot be taken back, in the place it was asked from.
 fn confirm_card(
     surface: &Surface,
     scene: &mut Scene,
-    col_x: f64,
-    col_wide: f64,
+    x: f64,
+    wide: f64,
     y: &mut f64,
     prompt_key: &str,
     danger: bool,
 ) {
-    let card = Rect::new(col_x, *y, col_wide, 118.0);
-    let border_ink = if danger { Ink::Join } else { Ink::Accent };
-    scene.add(Part::plate(card, Ink::Raised, Corner::Card).border(border_ink, 0.55, 1.2));
-    scene.add(Part::words(
-        Rect::new(card.x + 16.0, card.y + 14.0, card.wide - 32.0, 42.0),
-        Ink::Text,
-        surface.text(prompt_key),
-        14.5,
-        500,
-    ));
-    let btn_w = ((card.wide - 44.0) / 2.0).clamp(88.0, 180.0);
-    let btn_y = card.bottom() - 52.0;
-    let done_rect = Rect::new(card.x + 16.0, btn_y, btn_w, 38.0);
-    scene.add(
-        Part::plate(
-            done_rect,
-            if danger { Ink::Join } else { Ink::Accent },
-            Corner::Button,
-        )
-        .touched(Touch::Does(Ask::Local(LocalMove::ConfirmProceed)))
-        .saying(surface.text("common.done")),
-    );
+    let card = Rect::new(x, *y, wide, 124.0);
+    scene.add(Part::plate(card, Ink::Raised, Corner::Card).border(Ink::Text, 0.10, 1.0));
     scene.add(
         Part::words(
-            done_rect,
-            if danger {
-                Ink::JoinText
-            } else {
-                Ink::AccentText
-            },
-            surface.text("common.done"),
-            14.0,
-            600,
+            Rect::new(card.x + PAD, card.y + 18.0, card.wide - 2.0 * PAD, 40.0),
+            Ink::Text,
+            surface.text(prompt_key),
+            15.5,
+            500,
         )
-        .middle(),
+        .leading(20.0),
     );
-
-    let cancel_rect = Rect::new(done_rect.right() + 10.0, btn_y, btn_w, 38.0);
+    let button_w = ((card.wide - 2.0 * PAD - 10.0) / 2.0).clamp(88.0, 132.0);
+    let done = Rect::new(card.x + PAD, card.bottom() - 54.0, button_w, 38.0);
+    let (ink, on) = if danger {
+        (Ink::Join, Ink::JoinText)
+    } else {
+        (Ink::Text, Ink::Background)
+    };
     scene.add(
-        Part::plate(cancel_rect, Ink::Surface, Corner::Button)
-            .border(Ink::Text, 0.14, 1.0)
+        Part::plate(done, ink, Corner::Button)
+            .touched(Touch::Does(Ask::Local(LocalMove::ConfirmProceed)))
+            .saying(surface.text("common.done")),
+    );
+    scene.add(Part::words(done, on, surface.text("common.done"), 14.0, 600).middle());
+    let cancel = Rect::new(done.right() + 10.0, done.y, button_w, 38.0);
+    scene.add(
+        Part::plate(cancel, Ink::Text, Corner::Button)
+            .opacity(0.10)
             .touched(Touch::Does(Ask::Local(LocalMove::ConfirmCancel)))
             .saying(surface.text("common.cancel")),
     );
-    scene.add(
-        Part::words(
-            cancel_rect,
-            Ink::Text,
-            surface.text("common.cancel"),
-            14.0,
-            500,
-        )
-        .middle(),
-    );
-    *y += card.high + 16.0;
+    scene.add(Part::words(cancel, Ink::Text, surface.text("common.cancel"), 14.0, 500).middle());
+    *y += card.high + 28.0;
 }
 
 fn step_up_modal(surface: &Surface, scene: &mut Scene) {
@@ -293,659 +459,444 @@ fn step_up_modal(surface: &Surface, scene: &mut Scene) {
 }
 
 pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
-    let wide = scene.window.wide;
-    let margin = sizes::margin(wide);
-    let total_wide = sizes::content(wide).min(1080.0);
-    let left_x = ((wide - total_wide) / 2.0).max(margin);
-    let top_y = sizes::BAR_HIGH + 28.0 - surface.down;
-    let adult_member = surface.active_profile_is_adult();
-    let tab = effective_tab(surface);
+    let _ = body(surface, scene);
+    if surface.active_profile_is_adult() && surface.step_up_open {
+        step_up_modal(surface, scene);
+    }
+}
 
-    let stacked = wide < 840.0;
-    let (content_x, content_w, mut y) = if stacked {
-        // Compact horizontal tab bar above content.
-        let mut tx = left_x;
-        let tab_h = 38.0;
-        let tabs: Vec<(SettingsTab, &str)> = if adult_member {
-            vec![
-                (SettingsTab::Overview, "settings.title"),
-                (SettingsTab::Playback, "settings.playback"),
-                (SettingsTab::Devices, "settings.devices"),
-                (SettingsTab::Security, "settings.account"),
-            ]
-        } else {
-            vec![(SettingsTab::Playback, "settings.playback")]
-        };
-        let each = ((total_wide - (tabs.len().saturating_sub(1) as f64) * 6.0)
-            / (tabs.len().max(1) as f64))
-            .max(64.0);
-        for (which, key) in tabs {
-            nav_row(
-                scene,
-                Rect::new(tx, top_y, each, tab_h),
-                &surface.text(key),
-                tab == which,
-                Ask::Local(LocalMove::SettingsTab(which)),
-            );
-            tx += each + 6.0;
-        }
-        (left_x, total_wide, top_y + tab_h + 20.0)
+/// The places a viewer may open here. A child, and a viewer who is not signed in, has one.
+fn places(adult: bool) -> Vec<(SettingsTab, Glyph, &'static str)> {
+    if adult {
+        vec![
+            (SettingsTab::Overview, Glyph::Settings, "settings.title"),
+            (SettingsTab::Playback, Glyph::Play, "settings.playback"),
+            (SettingsTab::Devices, Glyph::Device, "settings.devices"),
+            (SettingsTab::Security, Glyph::Person, "settings.account"),
+        ]
     } else {
-        // Desktop two-column account hierarchy (`09-account-settings-hierarchy-desktop-web.md`).
-        let rail_w = 236.0;
-        let mut ry = top_y;
+        vec![(SettingsTab::Playback, Glyph::Play, "settings.playback")]
+    }
+}
 
-        // Back to Home button at top of sidebar.
-        let back_rect = Rect::new(left_x, ry, rail_w, 40.0);
-        scene.add(
-            Part::plate(back_rect, Ink::Surface, Corner::Field)
-                .border(Ink::Text, 0.10, 1.0)
-                .touched(Touch::Does(Ask::Go(address::HOME.to_owned())))
-                .saying(surface.text("common.back")),
-        );
-        scene.add(Part::glyph(
-            Rect::new(back_rect.x + 12.0, back_rect.y + 11.0, 18.0, 18.0),
-            Ink::Text,
-            Glyph::Back,
-        ));
-        scene.add(Part::words(
-            Rect::new(
-                back_rect.x + 38.0,
-                back_rect.y + 10.0,
-                back_rect.wide - 46.0,
-                20.0,
-            ),
-            Ink::Text,
-            surface.text("nav.home"),
-            14.0,
-            500,
-        ));
-        ry += 56.0;
+/// The list down the side, and the open place beside it. Returns where the lower of the two ends.
+fn body(surface: &Surface, scene: &mut Scene) -> f64 {
+    let wide = scene.window.wide;
+    let total = sizes::content(wide).min(1080.0);
+    let left = ((wide - total) / 2.0).max(sizes::margin(wide));
+    let top = sizes::BAR_HIGH + 40.0 - surface.down;
+    let adult = surface.active_profile_is_adult();
+    let open = effective_tab(surface);
+    let go = |which| Ask::Local(LocalMove::SettingsTab(which));
 
-        if adult_member {
-            nav_row(
-                scene,
-                Rect::new(left_x, ry, rail_w, 42.0),
-                &surface.text("settings.title"),
-                tab == SettingsTab::Overview,
-                Ask::Local(LocalMove::SettingsTab(SettingsTab::Overview)),
-            );
-            ry += 46.0;
+    if wide < 840.0 {
+        let tabs = places(adult);
+        let count = tabs.len() as f64;
+        let each = ((total - (count - 1.0) * 6.0) / count).clamp(64.0, 200.0);
+        let mut x = left;
+        for (which, _, key) in tabs {
+            let at = Rect::new(x, top - 12.0, each, 38.0);
+            tab(scene, at, &surface.text(key), open == which, go(which));
+            x += each + 6.0;
         }
-        nav_row(
-            scene,
-            Rect::new(left_x, ry, rail_w, 42.0),
-            &surface.text("settings.playback"),
-            tab == SettingsTab::Playback,
-            Ask::Local(LocalMove::SettingsTab(SettingsTab::Playback)),
-        );
-        ry += 46.0;
-        if adult_member {
-            nav_row(
-                scene,
-                Rect::new(left_x, ry, rail_w, 42.0),
-                &surface.text("settings.devices"),
-                tab == SettingsTab::Devices,
-                Ask::Local(LocalMove::SettingsTab(SettingsTab::Devices)),
-            );
-            ry += 46.0;
-            nav_row(
-                scene,
-                Rect::new(left_x, ry, rail_w, 42.0),
-                &surface.text("settings.account"),
-                tab == SettingsTab::Security,
-                Ask::Local(LocalMove::SettingsTab(SettingsTab::Security)),
-            );
-            ry += 56.0;
-        } else {
-            ry += 10.0;
-        }
-
-        // Subtle divider + quick links to Downloads & Help Centre.
-        scene.add(
-            Part::plate(
-                Rect::new(left_x + 8.0, ry, rail_w - 16.0, 1.0),
-                Ink::Text,
-                Corner::Square,
-            )
-            .opacity(0.10),
-        );
-        ry += 14.0;
-        if surface.signed_in() {
-            nav_row(
-                scene,
-                Rect::new(left_x, ry, rail_w, 40.0),
-                &surface.text("downloads.title"),
-                false,
-                Ask::Local(LocalMove::OpenDownloads),
-            );
-            ry += 44.0;
-        }
-        nav_row(
-            scene,
-            Rect::new(left_x, ry, rail_w, 40.0),
-            &surface.text("menu.help"),
-            false,
-            Ask::Go(address::HELP.to_owned()),
-        );
-
-        let cx = left_x + rail_w + 36.0;
-        (cx, (total_wide - rail_w - 36.0).max(260.0), top_y)
-    };
-
-    let (head_size, head_high) = sizes::row_title(wide);
-
-    match tab {
-        SettingsTab::Overview => {
-            scene.add(
-                Part::words(
-                    Rect::new(content_x, y, content_w, head_high),
-                    Ink::Text,
-                    surface.text("settings.title"),
-                    head_size.max(26.0),
-                    700,
-                )
-                .displayed(),
-            );
-            y += head_high + 18.0;
-
-            // Account identity card.
-            let id_card = Rect::new(content_x, y, content_w, 86.0);
-            scene.add(Part::plate(id_card, Ink::Surface, Corner::Card).border(
-                Ink::Text,
-                0.08,
-                1.0,
-            ));
-            let email = surface
-                .session
-                .as_ref()
-                .and_then(|s| s.email.as_deref())
-                .unwrap_or("");
-            scene.add(Part::words(
-                Rect::new(
-                    id_card.x + 18.0,
-                    id_card.y + 16.0,
-                    id_card.wide - 36.0,
-                    18.0,
-                ),
-                Ink::Muted,
-                surface.text("settings.account_email"),
-                12.5,
-                500,
-            ));
-            scene.add(Part::words(
-                Rect::new(
-                    id_card.x + 18.0,
-                    id_card.y + 38.0,
-                    id_card.wide - 36.0,
-                    24.0,
-                ),
-                Ink::Text,
-                email,
-                16.0,
-                600,
-            ));
-            y += id_card.high + 18.0;
-
-            // Quick links (matching Netflix Overview quick links).
-            action_row(
-                scene,
-                Rect::new(content_x, y, content_w, 58.0),
-                &surface.text("settings.playback"),
-                Some(&surface.text("settings.languages")),
-                Ink::Text,
-                Ask::Local(LocalMove::SettingsTab(SettingsTab::Playback)),
-            );
-            y += 66.0;
-            action_row(
-                scene,
-                Rect::new(content_x, y, content_w, 58.0),
-                &surface.text("settings.devices"),
-                Some(&surface.text("settings.pair_tv")),
-                Ink::Text,
-                Ask::Local(LocalMove::SettingsTab(SettingsTab::Devices)),
-            );
-            y += 66.0;
-            action_row(
-                scene,
-                Rect::new(content_x, y, content_w, 58.0),
-                &surface.text("menu.switch"),
-                None,
-                Ink::Text,
-                Ask::Go(address::PROFILES.to_owned()),
-            );
-            y += 66.0;
-            action_row(
-                scene,
-                Rect::new(content_x, y, content_w, 58.0),
-                &surface.text("downloads.title"),
-                None,
-                Ink::Text,
-                Ask::Local(LocalMove::OpenDownloads),
-            );
-            y += 66.0;
-            action_row(
-                scene,
-                Rect::new(content_x, y, content_w, 58.0),
-                &surface.text("menu.help"),
-                Some(&surface.text("help.centre.hint")),
-                Ink::Text,
-                Ask::Go(address::HELP.to_owned()),
-            );
-            y += 66.0;
-            action_row(
-                scene,
-                Rect::new(content_x, y, content_w, 58.0),
-                &surface.text("settings.delete_account"),
-                None,
-                Ink::Join,
-                Ask::Local(LocalMove::SettingsTab(SettingsTab::Security)),
-            );
-        }
-        SettingsTab::Playback => {
-            scene.add(
-                Part::words(
-                    Rect::new(content_x, y, content_w, head_high),
-                    Ink::Text,
-                    surface.text("settings.title"),
-                    head_size.max(26.0),
-                    700,
-                )
-                .displayed(),
-            );
-            y += head_high + 16.0;
-
-            scene.add(Part::words(
-                Rect::new(content_x, y, content_w, 22.0),
-                Ink::Muted,
-                surface.text("settings.languages"),
-                14.0,
-                500,
-            ));
-            y += 30.0;
-
-            let langs = [
-                ("en", "English"),
-                ("ar", "العربية"),
-                ("es", "Español"),
-                ("fr", "Français"),
-            ];
-            let count = langs.len() as f64;
-            let each = ((content_w - (count - 1.0) * sizes::GUTTER) / count).max(52.0);
-            for (idx, (code, name)) in langs.into_iter().enumerate() {
-                let active = surface.lang() == code;
-                let rect = Rect::new(
-                    content_x + (idx as f64) * (each + sizes::GUTTER),
-                    y,
-                    each,
-                    42.0,
-                );
-                scene.add(
-                    Part::plate(
-                        rect,
-                        if active { Ink::Accent } else { Ink::Surface },
-                        Corner::Field,
-                    )
-                    .border(Ink::Text, if active { 0.0 } else { 0.12 }, 1.0)
-                    .touched(Touch::Does(Ask::Local(LocalMove::Speak(code.to_owned()))))
-                    .saying(name),
-                );
-                scene.add(
-                    Part::words(
-                        rect,
-                        if active { Ink::AccentText } else { Ink::Text },
-                        name,
-                        14.0,
-                        if active { 600 } else { 400 },
-                    )
-                    .middle(),
-                );
-            }
-            y += 60.0;
-
-            let next_label = format!(
-                "{}: {}",
-                surface.text("settings.autoplay_next"),
-                surface.text(if surface.autoplay_next {
-                    "settings.on"
-                } else {
-                    "settings.off"
-                })
-            );
-            action_row(
-                scene,
-                Rect::new(content_x, y, content_w, 54.0),
-                &next_label,
-                None,
-                Ink::Text,
-                Ask::Local(LocalMove::ToggleAutoplayNext),
-            );
-            y += 62.0;
-
-            let prev_label = format!(
-                "{}: {}",
-                surface.text("settings.autoplay_previews"),
-                surface.text(if surface.autoplay_previews {
-                    "settings.on"
-                } else {
-                    "settings.off"
-                })
-            );
-            action_row(
-                scene,
-                Rect::new(content_x, y, content_w, 54.0),
-                &prev_label,
-                None,
-                Ink::Text,
-                Ask::Local(LocalMove::ToggleAutoplayPreviews),
-            );
-            y += 66.0;
-
-            if surface.signed_in() {
-                if surface.confirm_action == Some(ConfirmAction::ClearHistory) {
-                    confirm_card(
-                        surface,
-                        scene,
-                        content_x,
-                        content_w,
-                        &mut y,
-                        "settings.clear_history.ask",
-                        false,
-                    );
-                } else {
-                    action_row(
-                        scene,
-                        Rect::new(content_x, y, content_w, 54.0),
-                        &surface.text("settings.clear_history"),
-                        None,
-                        Ink::Text,
-                        Ask::Local(LocalMove::AskConfirm(ConfirmAction::ClearHistory)),
-                    );
-                    y += 62.0;
-                }
-            }
-
-            if !adult_member {
-                action_row(
-                    scene,
-                    Rect::new(content_x, y, content_w, 54.0),
-                    &surface.text("menu.help"),
-                    None,
-                    Ink::Text,
-                    Ask::Go(address::HELP.to_owned()),
-                );
-            }
-        }
-        SettingsTab::Devices => {
-            scene.add(
-                Part::words(
-                    Rect::new(content_x, y, content_w, head_high),
-                    Ink::Text,
-                    surface.text("settings.devices"),
-                    head_size.max(26.0),
-                    700,
-                )
-                .displayed(),
-            );
-            y += head_high + 18.0;
-
-            action_row(
-                scene,
-                Rect::new(content_x, y, content_w, 56.0),
-                &surface.text("settings.pair_tv"),
-                None,
-                Ink::Text,
-                Ask::Go(address::ACTIVATE.to_owned()),
-            );
-            y += 68.0;
-
-            if surface.devices.is_empty() && !surface.devices_loaded {
-                scene.add(Part::words(
-                    Rect::new(content_x, y, content_w, 24.0),
-                    Ink::Muted,
-                    surface.text("say.loading"),
-                    14.5,
-                    400,
-                ));
-                y += 34.0;
-            } else {
-                for dev in &surface.devices {
-                    let row = Rect::new(content_x, y, content_w, 58.0);
-                    scene.add(Part::plate(row, Ink::Surface, Corner::Field).border(
-                        Ink::Text,
-                        0.08,
-                        1.0,
-                    ));
-                    scene.add(Part::words(
-                        Rect::new(
-                            row.x + 16.0,
-                            row.y + 18.0,
-                            (row.wide - 160.0).max(60.0),
-                            22.0,
-                        ),
-                        Ink::Text,
-                        dev.name.clone(),
-                        15.0,
-                        500,
-                    ));
-                    if !dev.current {
-                        let rem = Rect::new(row.right() - 122.0, row.y + 11.0, 108.0, 36.0);
-                        scene.add(
-                            Part::plate(rem, Ink::Raised, Corner::Button)
-                                .border(Ink::Text, 0.14, 1.0)
-                                .touched(Touch::Does(Ask::Local(LocalMove::AskConfirm(
-                                    ConfirmAction::RemoveDevice(dev.id.clone()),
-                                ))))
-                                .saying(surface.text("settings.device_remove")),
-                        );
-                        scene.add(
-                            Part::words(
-                                rem,
-                                Ink::Text,
-                                surface.text("settings.device_remove"),
-                                13.0,
-                                500,
-                            )
-                            .middle(),
-                        );
-                    }
-                    y += 66.0;
-                }
-            }
-
-            if let Some(ConfirmAction::RemoveDevice(_)) = &surface.confirm_action {
-                confirm_card(
-                    surface,
-                    scene,
-                    content_x,
-                    content_w,
-                    &mut y,
-                    "settings.device_remove.ask",
-                    true,
-                );
-            } else if surface.confirm_action == Some(ConfirmAction::RemoveOtherDevices) {
-                confirm_card(
-                    surface,
-                    scene,
-                    content_x,
-                    content_w,
-                    &mut y,
-                    "settings.devices_sign_out_others.ask",
-                    true,
-                );
-            } else if surface.devices.iter().any(|d| !d.current) {
-                action_row(
-                    scene,
-                    Rect::new(content_x, y, content_w, 54.0),
-                    &surface.text("settings.devices_sign_out_others"),
-                    None,
-                    Ink::Join,
-                    Ask::Local(LocalMove::AskConfirm(ConfirmAction::RemoveOtherDevices)),
-                );
-            }
-        }
-        SettingsTab::Security => {
-            scene.add(
-                Part::words(
-                    Rect::new(content_x, y, content_w, head_high),
-                    Ink::Text,
-                    surface.text("settings.account"),
-                    head_size.max(26.0),
-                    700,
-                )
-                .displayed(),
-            );
-            y += head_high + 18.0;
-
-            if let Some(email) = surface.session.as_ref().and_then(|s| s.email.as_deref()) {
-                let email_card = Rect::new(content_x, y, content_w, 72.0);
-                scene.add(Part::plate(email_card, Ink::Surface, Corner::Card).border(
-                    Ink::Text,
-                    0.08,
-                    1.0,
-                ));
-                scene.add(Part::words(
-                    Rect::new(
-                        email_card.x + 16.0,
-                        email_card.y + 12.0,
-                        email_card.wide - 32.0,
-                        18.0,
-                    ),
-                    Ink::Muted,
-                    surface.text("settings.account_email"),
-                    12.5,
-                    500,
-                ));
-                scene.add(Part::words(
-                    Rect::new(
-                        email_card.x + 16.0,
-                        email_card.y + 34.0,
-                        email_card.wide - 32.0,
-                        22.0,
-                    ),
-                    Ink::Text,
-                    email,
-                    15.5,
-                    600,
-                ));
-                y += 88.0;
-            }
-
-            // App version metadata card (`help.app_version`).
-            let ver_card = Rect::new(content_x, y, content_w, 72.0);
-            scene.add(Part::plate(ver_card, Ink::Surface, Corner::Card).border(
-                Ink::Text,
-                0.08,
-                1.0,
-            ));
-            scene.add(Part::words(
-                Rect::new(
-                    ver_card.x + 16.0,
-                    ver_card.y + 12.0,
-                    ver_card.wide - 32.0,
-                    18.0,
-                ),
-                Ink::Muted,
-                surface.text("help.app_version"),
-                12.5,
-                500,
-            ));
-            scene.add(Part::words(
-                Rect::new(
-                    ver_card.x + 16.0,
-                    ver_card.y + 34.0,
-                    ver_card.wide - 32.0,
-                    22.0,
-                ),
-                Ink::Text,
-                env!("CARGO_PKG_VERSION"),
-                15.0,
-                500,
-            ));
-            y += 88.0;
-
-            if surface.confirm_action == Some(ConfirmAction::SignOutEverywhere) {
-                confirm_card(
-                    surface,
-                    scene,
-                    content_x,
-                    content_w,
-                    &mut y,
-                    "settings.sign_out_everywhere.ask",
-                    true,
-                );
-            } else {
-                action_row(
-                    scene,
-                    Rect::new(content_x, y, content_w, 56.0),
-                    &surface.text("settings.sign_out_everywhere"),
-                    None,
-                    Ink::Text,
-                    Ask::Local(LocalMove::AskConfirm(ConfirmAction::SignOutEverywhere)),
-                );
-                y += 66.0;
-            }
-
-            // Account deletion (`DELETE /v1/account`) with inline confirmation + step-up support.
-            if surface.confirm_action == Some(ConfirmAction::DeleteAccount) {
-                confirm_card(
-                    surface,
-                    scene,
-                    content_x,
-                    content_w,
-                    &mut y,
-                    "settings.delete_account.ask",
-                    true,
-                );
-            } else {
-                let del_rect = Rect::new(content_x, y, content_w, 54.0);
-                scene.add(
-                    Part::plate(del_rect, Ink::Join, Corner::Field)
-                        .opacity(0.18)
-                        .border(Ink::Join, 0.65, 1.2)
-                        .touched(Touch::Does(Ask::Local(LocalMove::AskConfirm(
-                            ConfirmAction::DeleteAccount,
-                        ))))
-                        .saying(surface.text("settings.delete_account")),
-                );
-                scene.add(Part::words(
-                    Rect::new(
-                        del_rect.x + 16.0,
-                        del_rect.y + 16.0,
-                        del_rect.wide - 32.0,
-                        22.0,
-                    ),
-                    Ink::Join,
-                    surface.text("settings.delete_account"),
-                    15.5,
-                    600,
-                ));
-                y += 66.0;
-            }
-
-            // Direct sign-out button on this device.
-            let out_rect = Rect::new(content_x, y, 180.0_f64.min(content_w), 42.0);
-            scene.add(
-                Part::plate(out_rect, Ink::Raised, Corner::Button)
-                    .border(Ink::Text, 0.14, 1.0)
-                    .touched(Touch::Does(Ask::Act(Action::SignOut { everywhere: false })))
-                    .saying(surface.text("menu.sign_out")),
-            );
-            scene.add(
-                Part::words(
-                    out_rect,
-                    Ink::Text,
-                    surface.text("menu.sign_out"),
-                    14.5,
-                    500,
-                )
-                .middle(),
-            );
-        }
+        return place(surface, scene, open, left, total, top + 50.0);
     }
 
-    if adult_member && surface.step_up_open {
-        step_up_modal(surface, scene);
+    let rail = 248.0;
+    let step = 60.0;
+    let mut y = top - 6.0;
+    for (which, glyph, key) in places(adult) {
+        let at = Rect::new(left, y, rail, 56.0);
+        rail_row(
+            scene,
+            at,
+            glyph,
+            &surface.text(key),
+            open == which,
+            go(which),
+        );
+        y += step;
+    }
+    y += 8.0;
+    door::hairline(scene, left + 16.0, y, rail - 32.0);
+    y += 12.0;
+    if surface.signed_in() {
+        rail_row(
+            scene,
+            Rect::new(left, y, rail, 56.0),
+            Glyph::Download,
+            &surface.text("downloads.title"),
+            false,
+            Ask::Local(LocalMove::OpenDownloads),
+        );
+        y += step;
+    }
+    rail_row(
+        scene,
+        Rect::new(left, y, rail, 56.0),
+        Glyph::Help,
+        &surface.text("menu.help"),
+        false,
+        Ask::Go(address::HELP.to_owned()),
+    );
+    y += 56.0;
+    let x = left + rail + 48.0;
+    place(surface, scene, open, x, total - rail - 48.0, top).max(y)
+}
+
+/// One open place: its name, and its groups.
+fn place(
+    surface: &Surface,
+    scene: &mut Scene,
+    open: SettingsTab,
+    x: f64,
+    wide: f64,
+    mut y: f64,
+) -> f64 {
+    let adult = surface.active_profile_is_adult();
+    let heading = match open {
+        SettingsTab::Playback if adult => "settings.playback",
+        SettingsTab::Overview | SettingsTab::Playback => "settings.title",
+        SettingsTab::Devices => "settings.devices",
+        SettingsTab::Security => "settings.account",
+    };
+    scene.add(
+        Part::words(
+            Rect::new(x, y, wide, 48.0),
+            Ink::Text,
+            surface.text(heading),
+            if scene.window.wide < 840.0 {
+                28.0
+            } else {
+                40.0
+            },
+            700,
+        )
+        .displayed(),
+    );
+    y += 74.0;
+    match open {
+        SettingsTab::Overview => overview(surface, scene, x, wide, &mut y),
+        SettingsTab::Playback => playback(surface, scene, x, wide, &mut y),
+        SettingsTab::Devices => devices(surface, scene, x, wide, &mut y),
+        SettingsTab::Security => security(surface, scene, x, wide, &mut y),
+    }
+    y
+}
+
+fn overview(surface: &Surface, scene: &mut Scene, x: f64, wide: f64, y: &mut f64) {
+    let text = |key: &str| surface.text(key);
+    let email = surface
+        .session
+        .as_ref()
+        .and_then(|session| session.email.clone())
+        .unwrap_or_default();
+    section(scene, x, wide, y, text("settings.account"));
+    let mut rows = Vec::new();
+    if !email.is_empty() {
+        let row = Row::new(text("settings.account_email"), End::Value(email), None);
+        rows.push(row.glyph(Glyph::Person));
+    }
+    let switch = Some(Ask::Go(address::PROFILES.to_owned()));
+    rows.push(Row::new(text("menu.switch"), End::Onward, switch).glyph(Glyph::Refresh));
+    group(scene, x, wide, y, rows);
+
+    if let Some(words) = surface.words_or("settings.quick_links", "Quick Links") {
+        section(scene, x, wide, y, words);
+    }
+    let to = |which| Some(Ask::Local(LocalMove::SettingsTab(which)));
+    group(
+        scene,
+        x,
+        wide,
+        y,
+        vec![
+            Row::new(
+                text("settings.playback"),
+                End::Onward,
+                to(SettingsTab::Playback),
+            )
+            .glyph(Glyph::Play)
+            .under(text("settings.languages")),
+            Row::new(
+                text("settings.devices"),
+                End::Onward,
+                to(SettingsTab::Devices),
+            )
+            .glyph(Glyph::Device)
+            .under(text("settings.pair_tv")),
+            Row::new(
+                text("downloads.title"),
+                End::Onward,
+                Some(Ask::Local(LocalMove::OpenDownloads)),
+            )
+            .glyph(Glyph::Download),
+            Row::new(
+                text("menu.help"),
+                End::Onward,
+                Some(Ask::Go(address::HELP.to_owned())),
+            )
+            .glyph(Glyph::Help)
+            .under(text("help.centre.hint")),
+        ],
+    );
+    *y -= 12.0;
+    grave_link(
+        scene,
+        x,
+        wide,
+        y,
+        text("settings.delete_account"),
+        Ask::Local(LocalMove::SettingsTab(SettingsTab::Security)),
+    );
+}
+
+fn playback(surface: &Surface, scene: &mut Scene, x: f64, wide: f64, y: &mut f64) {
+    section(scene, x, wide, y, surface.text("settings.languages"));
+    let spoken = [
+        ("en", "English"),
+        ("ar", "العربية"),
+        ("es", "Español"),
+        ("fr", "Français"),
+    ];
+    let rows = spoken
+        .into_iter()
+        .map(|(code, name)| {
+            let end = if surface.lang() == code {
+                End::Chosen
+            } else {
+                End::Nothing
+            };
+            let ask = Ask::Local(LocalMove::Speak(code.to_owned()));
+            Row::new(name.to_owned(), end, Some(ask))
+        })
+        .collect();
+    group(scene, x, wide, y, rows);
+
+    section(scene, x, wide, y, surface.text("settings.playback"));
+    let switch = |key: &str, on: bool, ask: LocalMove| {
+        let label = surface.text(key);
+        let state = surface.text(if on { "settings.on" } else { "settings.off" });
+        let mut row = Row::new(label, End::Switch(on), Some(Ask::Local(ask)));
+        // A switch is a colour and a side. A reader is told which.
+        row.says = Some(format!("{}: {state}", row.label));
+        row
+    };
+    group(
+        scene,
+        x,
+        wide,
+        y,
+        vec![
+            switch(
+                "settings.autoplay_next",
+                surface.autoplay_next,
+                LocalMove::ToggleAutoplayNext,
+            ),
+            switch(
+                "settings.autoplay_previews",
+                surface.autoplay_previews,
+                LocalMove::ToggleAutoplayPreviews,
+            ),
+        ],
+    );
+
+    let mut rows = Vec::new();
+    if surface.signed_in() {
+        rows.push(
+            Row::new(
+                surface.text("settings.clear_history"),
+                End::Onward,
+                Some(Ask::Local(LocalMove::AskConfirm(
+                    ConfirmAction::ClearHistory,
+                ))),
+            )
+            .glyph(Glyph::Trash),
+        );
+    }
+    if !surface.active_profile_is_adult() {
+        rows.push(
+            Row::new(
+                surface.text("menu.help"),
+                End::Onward,
+                Some(Ask::Go(address::HELP.to_owned())),
+            )
+            .glyph(Glyph::Help),
+        );
+    }
+    group(scene, x, wide, y, rows);
+    if surface.confirm_action == Some(ConfirmAction::ClearHistory) {
+        *y -= 14.0;
+        confirm_card(
+            surface,
+            scene,
+            x,
+            wide,
+            y,
+            "settings.clear_history.ask",
+            false,
+        );
+    }
+}
+
+fn devices(surface: &Surface, scene: &mut Scene, x: f64, wide: f64, y: &mut f64) {
+    group(
+        scene,
+        x,
+        wide,
+        y,
+        vec![
+            Row::new(
+                surface.text("settings.pair_tv"),
+                End::Onward,
+                Some(Ask::Go(address::ACTIVATE.to_owned())),
+            )
+            .glyph(Glyph::Plus),
+        ],
+    );
+    if surface.devices.is_empty() && !surface.devices_loaded {
+        scene.add(Part::words(
+            Rect::new(x, *y, wide, 24.0),
+            Ink::Muted,
+            surface.text("say.loading"),
+            14.5,
+            400,
+        ));
+        *y += 34.0;
+    }
+    let rows = surface
+        .devices
+        .iter()
+        .map(|device| {
+            let end = if device.current {
+                End::Chosen
+            } else {
+                End::Button(
+                    surface.text("settings.device_remove"),
+                    Ask::Local(LocalMove::AskConfirm(ConfirmAction::RemoveDevice(
+                        device.id.clone(),
+                    ))),
+                )
+            };
+            Row::new(device.name.clone(), end, None).glyph(Glyph::Device)
+        })
+        .collect();
+    group(scene, x, wide, y, rows);
+    match &surface.confirm_action {
+        Some(ConfirmAction::RemoveDevice(_)) => {
+            confirm_card(
+                surface,
+                scene,
+                x,
+                wide,
+                y,
+                "settings.device_remove.ask",
+                true,
+            );
+        }
+        Some(ConfirmAction::RemoveOtherDevices) => confirm_card(
+            surface,
+            scene,
+            x,
+            wide,
+            y,
+            "settings.devices_sign_out_others.ask",
+            true,
+        ),
+        _ if surface.devices.iter().any(|device| !device.current) => {
+            *y -= 12.0;
+            grave_link(
+                scene,
+                x,
+                wide,
+                y,
+                surface.text("settings.devices_sign_out_others"),
+                Ask::Local(LocalMove::AskConfirm(ConfirmAction::RemoveOtherDevices)),
+            );
+        }
+        _ => {}
+    }
+}
+
+fn security(surface: &Surface, scene: &mut Scene, x: f64, wide: f64, y: &mut f64) {
+    let mut rows = Vec::new();
+    if let Some(email) = surface
+        .session
+        .as_ref()
+        .and_then(|session| session.email.clone())
+    {
+        let row = Row::new(
+            surface.text("settings.account_email"),
+            End::Value(email),
+            None,
+        );
+        rows.push(row.glyph(Glyph::Person));
+    }
+    rows.push(
+        Row::new(
+            surface.text("help.app_version"),
+            End::Value(env!("CARGO_PKG_VERSION").to_owned()),
+            None,
+        )
+        .glyph(Glyph::Info),
+    );
+    group(scene, x, wide, y, rows);
+
+    group(
+        scene,
+        x,
+        wide,
+        y,
+        vec![
+            Row::new(
+                surface.text("menu.sign_out"),
+                End::Onward,
+                Some(Ask::Act(Action::SignOut { everywhere: false })),
+            )
+            .glyph(Glyph::Back),
+            Row::new(
+                surface.text("settings.sign_out_everywhere"),
+                End::Onward,
+                Some(Ask::Local(LocalMove::AskConfirm(
+                    ConfirmAction::SignOutEverywhere,
+                ))),
+            )
+            .glyph(Glyph::Device),
+        ],
+    );
+    if surface.confirm_action == Some(ConfirmAction::SignOutEverywhere) {
+        *y -= 14.0;
+        confirm_card(
+            surface,
+            scene,
+            x,
+            wide,
+            y,
+            "settings.sign_out_everywhere.ask",
+            true,
+        );
+    }
+    // `DELETE /v1/account`, asked about here and then behind the step-up the server wants.
+    if surface.confirm_action == Some(ConfirmAction::DeleteAccount) {
+        confirm_card(
+            surface,
+            scene,
+            x,
+            wide,
+            y,
+            "settings.delete_account.ask",
+            true,
+        );
+    } else {
+        *y -= 12.0;
+        grave_link(
+            scene,
+            x,
+            wide,
+            y,
+            surface.text("settings.delete_account"),
+            Ask::Local(LocalMove::AskConfirm(ConfirmAction::DeleteAccount)),
+        );
     }
 }
 
@@ -1227,5 +1178,57 @@ mod tests {
         ] {
             assert!(book.contains_key(key), "missing {key} in strings/en.json");
         }
+    }
+
+    /// Settings has its own list of places, so the bar over it does not offer a second.
+    #[test]
+    fn settings_has_one_set_of_places_to_go() {
+        let book = english();
+        let window = Window::new(1280.0, 800.0);
+        let mut surface = settings_surface(false);
+        let mut turn = Turn::default();
+        turn.pages.push(contract::core_msg::ScreenBody {
+            request: "nav".to_owned(),
+            body: on_the_wire::<contract::screen::Nav>(
+                r#"{"ttl_s":60,"items":[{"id":"films","label":"Films","screen":"films"}]}"#,
+            )
+            .into(),
+            stale: false,
+        });
+        let _ = surface.apply(&turn);
+        let scene = surface.draw(window);
+        assert!(!scene.says("Films"));
+        assert!(!scene.says(&book["nav.search"]));
+        assert!(!scene.says(&book["common.back"]));
+        // The lockup is still the way home, and there is one of it.
+        let home = scene.parts.iter().filter(|p| p.says == book["nav.home"]);
+        assert_eq!(home.count(), 1);
+        assert!(scene.outside().is_empty());
+        let _ = surface.open_downloads();
+        assert!(
+            surface.draw(window).says("Films"),
+            "other pages keep the menu"
+        );
+    }
+
+    /// A switch says which way it is, and a press turns it.
+    #[test]
+    fn a_switch_says_whether_it_is_on() {
+        let book = english();
+        let window = Window::new(1280.0, 800.0);
+        let mut surface = settings_surface(false);
+        let _ = surface.press(window, &book["settings.playback"]);
+        let on = format!(
+            "{}: {}",
+            book["settings.autoplay_next"], book["settings.on"]
+        );
+        let off = format!(
+            "{}: {}",
+            book["settings.autoplay_next"], book["settings.off"]
+        );
+        assert!(surface.draw(window).says(&on));
+        assert_eq!(surface.press(window, &on).len(), 1);
+        let scene = surface.draw(window);
+        assert!(scene.says(&off) && !scene.says(&on));
     }
 }

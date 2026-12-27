@@ -8,10 +8,11 @@ use contract::address;
 use contract::notification::NoticeKind;
 use contract::screen::ImageRole;
 
+use super::door;
 use super::scene::{Corner, Glyph, Ink, Part, Rect, Scene, ScrimDir, Touch};
 use super::{Ask, LocalMove, Surface, sizes};
 
-/// Localized chip key for a notification kind.
+/// The words for a kind of notice. Every kind is said the same way, in the same quiet type.
 fn kind_label(kind: NoticeKind) -> Option<&'static str> {
     Some(match kind {
         NoticeKind::Coming => "notification.coming",
@@ -21,11 +22,6 @@ fn kind_label(kind: NoticeKind) -> Option<&'static str> {
         NoticeKind::NewEpisode => "notification.new_episode",
         _ => return None,
     })
-}
-
-/// True for kinds meaning the title is ready to watch now (accented chip).
-fn is_now(kind: NoticeKind) -> bool {
-    matches!(kind, NoticeKind::ReminderLive | NoticeKind::NewArrival)
 }
 
 /// Accessible bell label reporting unread count or plain title when 0.
@@ -52,20 +48,30 @@ pub(super) fn badge_text(surface: &Surface) -> Option<String> {
     Some(surface.in_digits(&plain))
 }
 
+/// How tall one notice is, and how wide its 16:9 picture.
+fn row_high(wide: f64) -> f64 {
+    if wide < 600.0 { 92.0 } else { 108.0 }
+}
+
+fn art_wide(wide: f64) -> f64 {
+    if wide < 600.0 { 104.0 } else { 136.0 }
+}
+
+const HEAD: f64 = 68.0;
+
 /// Total vertical height of the notifications feed for wheel scrolling.
-pub(super) fn page_high(surface: &Surface, _window: super::Window) -> f64 {
-    let header_h = 84.0;
-    let body_h = if surface.notifications.is_empty() {
+pub(super) fn page_high(surface: &Surface, window: super::Window) -> f64 {
+    let body = if surface.notifications.is_empty() {
         240.0
     } else {
-        let more_h = if surface.notifications_has_more && surface.notifications_cursor.is_some() {
-            64.0
+        let more = if surface.notifications_has_more && surface.notifications_cursor.is_some() {
+            66.0
         } else {
             0.0
         };
-        (surface.notifications.len() as f64) * 108.0 + more_h + 32.0
+        surface.notifications.len() as f64 * row_high(window.wide) + more
     };
-    sizes::BAR_HIGH + header_h + body_h + sizes::ROW_GAP
+    sizes::BAR_HIGH + 28.0 + HEAD + body + 2.0 * sizes::ROW_GAP
 }
 
 pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
@@ -75,12 +81,10 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
     let col_x = ((wide - col_wide) / 2.0).max(margin);
     let mut y = sizes::BAR_HIGH + 28.0 - surface.down;
 
-    // Header row: Back button + title.
     let back_rect = Rect::new(col_x, y, 40.0, 40.0);
     scene.add(
         Part::plate(back_rect, Ink::Raised, Corner::Button)
             .opacity(0.85)
-            .border(Ink::Text, 0.12, 1.0)
             .touched(Touch::Does(Ask::Go(address::HOME.to_owned())))
             .saying(surface.text("common.back")),
     );
@@ -89,30 +93,23 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         Ink::Text,
         Glyph::Back,
     ));
-
-    let (head_size, head_high) = sizes::row_title(wide);
     scene.add(
         Part::words(
-            Rect::new(
-                col_x + 54.0,
-                y + (40.0 - head_high) / 2.0,
-                (col_wide - 60.0).max(80.0),
-                head_high,
-            ),
+            Rect::new(col_x + 56.0, y, (col_wide - 56.0).max(80.0), 40.0),
             Ink::Text,
             surface.text("notifications.title"),
-            head_size.max(24.0),
-            600,
+            30.0,
+            700,
         )
         .displayed(),
     );
-    y += 60.0;
+    y += HEAD;
 
     if surface.notifications.is_empty() {
-        let card = Rect::new(col_x, y + 12.0, col_wide, 200.0);
-        scene.add(Part::plate(card, Ink::Surface, Corner::Panel).border(Ink::Text, 0.08, 1.0));
+        let card = Rect::new(col_x, y, col_wide, 200.0);
+        door::list(scene, card);
         let icon_box = Rect::new(card.x + (card.wide - 52.0) / 2.0, card.y + 44.0, 52.0, 52.0);
-        scene.add(Part::plate(icon_box, Ink::Raised, Corner::Button).border(Ink::Text, 0.10, 1.0));
+        scene.add(Part::plate(icon_box, Ink::Raised, Corner::Button));
         scene.add(Part::glyph(
             Rect::new(icon_box.x + 14.0, icon_box.y + 14.0, 24.0, 24.0),
             Ink::Muted,
@@ -141,37 +138,53 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         return;
     }
 
-    for item in &surface.notifications {
-        let row_h = 96.0;
-        let row = Rect::new(col_x, y, col_wide, row_h);
-        let row_ink = if item.unread {
-            Ink::Raised
-        } else {
-            Ink::Surface
-        };
-        let border_alpha = if item.unread { 0.16 } else { 0.08 };
-        let open_ask = Ask::Local(LocalMove::OpenNotification {
-            id: item.id.clone(),
-            title: item.tile.title,
-            unread: item.unread,
-        });
+    let high = row_high(wide);
+    let count = surface.notifications.len() as f64;
+    door::list(scene, Rect::new(col_x, y, col_wide, count * high));
+    // The dot has a column of its own at the start of every row, so the pictures of the read and
+    // the unread stand in one line.
+    let (dot, dot_wide) = (8.0, 34.0);
+    let art_w = art_wide(wide);
+    let art_h = art_w * 9.0 / 16.0;
+    for (place, item) in surface.notifications.iter().enumerate() {
+        let row = Rect::new(col_x, y, col_wide, high);
+        let art = Rect::new(row.x + dot_wide, row.y + (high - art_h) / 2.0, art_w, art_h);
+        let text_x = art.right() + 20.0;
+        let text_w = (row.right() - 20.0 - text_x).max(60.0);
+        if place > 0 {
+            door::hairline(scene, text_x, row.y, text_w);
+        }
         scene.add(
-            Part::plate(row, row_ink, Corner::Card)
-                .border(Ink::Text, border_alpha, 1.0)
-                .touched(Touch::Does(open_ask))
-                .saying(item.tile.name.clone()),
+            Part::plate(
+                Rect::new(row.x + 6.0, row.y + 6.0, row.wide - 12.0, high - 12.0),
+                Ink::Raised,
+                Corner::CompactCard,
+            )
+            .opacity(0.01)
+            .touched(Touch::Does(Ask::Local(LocalMove::OpenNotification {
+                id: item.id.clone(),
+                title: item.tile.title,
+                unread: item.unread,
+            })))
+            .saying(item.tile.name.clone()),
         );
+        if item.unread {
+            scene.add(
+                Part::plate(
+                    Rect::new(
+                        row.x + (dot_wide - dot) / 2.0 + 1.0,
+                        row.y + (high - dot) / 2.0,
+                        dot,
+                        dot,
+                    ),
+                    Ink::Join,
+                    Corner::Button,
+                )
+                .saying(surface.text("say.unread")),
+            );
+        }
 
-        // Thumbnail artwork (16:9 cinema still/backdrop/poster).
-        let thumb_w = if wide < 520.0 { 96.0 } else { 132.0 };
-        let thumb_h = 74.0;
-        let thumb = Rect::new(
-            row.x + 12.0,
-            row.y + (row_h - thumb_h) / 2.0,
-            thumb_w,
-            thumb_h,
-        );
-        scene.add(Part::plate(thumb, Ink::Surface, Corner::Card).border(Ink::Text, 0.08, 1.0));
+        scene.add(Part::plate(art, Ink::Raised, Corner::CompactCard));
         if let Some(url) = [
             ImageRole::Still,
             ImageRole::Backdrop,
@@ -186,84 +199,64 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
                 .find(|img| img.role == *role)
                 .map(|img| img.url.clone())
         }) {
-            scene.add(Part::picture(thumb, Corner::Card, url));
+            scene.add(Part::picture(art, Corner::CompactCard, url));
         } else {
             scene.add(Part::scrim(
-                thumb,
+                art,
                 Ink::Accent,
-                Corner::Card,
+                Corner::CompactCard,
                 ScrimDir::TopToBottom,
-                0.22,
-                0.04,
+                0.30,
+                0.06,
             ));
         }
 
-        let text_x = thumb.right() + 16.0;
-        let text_w = (row.right() - text_x - 36.0).max(60.0);
-
-        // Kind badge chip.
-        let mut text_y = row.y + 12.0;
-        if let Some(label_key) = kind_label(item.kind) {
-            let chip_text = surface.text(label_key);
-            if !chip_text.is_empty() {
-                let chip_w = ((chip_text.chars().count() as f64) * 7.8 + 18.0).clamp(64.0, text_w);
-                let chip_rect = Rect::new(text_x, text_y, chip_w, 22.0);
-                let (chip_bg, chip_fg) = if is_now(item.kind) {
-                    (Ink::Accent, Ink::AccentText)
-                } else if item.unread {
-                    (Ink::Surface, Ink::Text)
-                } else {
-                    (Ink::Raised, Ink::Muted)
-                };
-                let mut chip_plate = Part::plate(chip_rect, chip_bg, Corner::Chip);
-                if !is_now(item.kind) {
-                    chip_plate = chip_plate.border(Ink::Text, 0.16, 1.0);
-                }
-                scene.add(chip_plate);
-                scene.add(Part::words(chip_rect, chip_fg, chip_text, 11.5, 600).middle());
-                text_y += 28.0;
-            }
+        let kind = kind_label(item.kind)
+            .map(|key| surface.text(key))
+            .filter(|said| !said.is_empty());
+        let block = 24.0 + 20.0 + if kind.is_some() { 20.0 } else { 0.0 };
+        let mut at = row.y + (high - block) / 2.0;
+        if let Some(kind) = kind {
+            scene.add(Part::words(
+                Rect::new(text_x, at, text_w, 20.0),
+                Ink::Muted,
+                kind,
+                13.0,
+                500,
+            ));
+            at += 20.0;
         }
-
-        // Title name.
-        scene.add(Part::words(
-            Rect::new(text_x, text_y, text_w, 22.0),
-            Ink::Text,
-            item.tile.name.clone(),
-            16.0,
-            600,
-        ));
-        text_y += 24.0;
-
-        // Date.
-        let date_str = surface.in_digits(item.date.as_str());
-        scene.add(Part::words(
-            Rect::new(text_x, text_y, text_w, 18.0),
-            Ink::Muted,
-            date_str,
-            13.0,
-            400,
-        ));
-
-        // Unread dot indicator.
-        if item.unread {
-            let dot = Rect::new(row.right() - 22.0, row.y + (row_h - 10.0) / 2.0, 10.0, 10.0);
-            scene.add(
-                Part::plate(dot, Ink::Join, Corner::Button).saying(surface.text("say.unread")),
-            );
-        }
-
-        y += row_h + 10.0;
+        scene.add(
+            Part::words(
+                Rect::new(text_x, at, text_w, 24.0),
+                Ink::Text,
+                item.tile.name.clone(),
+                17.0,
+                if item.unread { 600 } else { 500 },
+            )
+            .opacity(if item.unread { 1.0 } else { 0.82 }),
+        );
+        at += 24.0;
+        scene.add(
+            Part::words(
+                Rect::new(text_x, at, text_w, 20.0),
+                Ink::Muted,
+                surface.in_digits(item.date.as_str()),
+                13.0,
+                400,
+            )
+            .on_day(item.date.as_str()),
+        );
+        y += high;
     }
 
     if surface.notifications_has_more
         && let Some(cursor) = &surface.notifications_cursor
     {
         let next_w = 180.0_f64.min(col_wide);
-        let next_rect = Rect::new(col_x + (col_wide - next_w) / 2.0, y + 6.0, next_w, 42.0);
+        let next_rect = Rect::new(col_x + (col_wide - next_w) / 2.0, y + 24.0, next_w, 42.0);
         scene.add(
             Part::plate(next_rect, Ink::Raised, Corner::Button)
-                .border(Ink::Text, 0.14, 1.0)
                 .touched(Touch::Does(Ask::Local(LocalMove::LoadMoreNotifications(
                     cursor.clone(),
                 ))))
