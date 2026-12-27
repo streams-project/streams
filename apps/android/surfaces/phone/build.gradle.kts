@@ -25,6 +25,7 @@ android {
             isReturnDefaultValues = true
             all {
                 it.maxHeapSize = "1024m"
+                it.forkEvery = 1L
                 System.getProperty("streams.captureDec27")?.let { capture ->
                     it.systemProperty("streams.captureDec27", capture)
                 }
