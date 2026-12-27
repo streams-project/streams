@@ -166,7 +166,13 @@ public struct Art: SwiftUI.View {
 
     private func read() async {
         guard let url, !url.isEmpty else { return }
-        if (shownFor == url && shown != nil) || inHand() != nil {
+        if shownFor == url, shown != nil {
+            loaded?()
+            return
+        }
+        if let cached = inHand() {
+            shown = cached
+            shownFor = url
             loaded?()
             return
         }
@@ -270,5 +276,191 @@ public struct Mark: SwiftUI.View {
             .aspectRatio(contentMode: .fit)
             .frame(width: size.ref, height: size.ref)
             .accessibilityHidden(true)
+    }
+}
+
+/// Resolves a profile's avatar path (relative `/avatars/...` or absolute `https://...`) against
+/// the bound server URL so `Pictures` receives a valid URL with scheme.
+public func resolveAvatarURL(_ avatar: String?, server: String) -> String? {
+    guard let raw = avatar?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+        return nil
+    }
+    if raw.hasPrefix("http://") || raw.hasPrefix("https://") {
+        return raw
+    }
+    if raw.hasPrefix("/") {
+        let base = server.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        return base.isEmpty ? nil : base + raw
+    }
+    return nil
+}
+
+/// Bundled brand profile avatar names (copied from `brand/<name>/avatars/` by `write-brand.py`).
+public let bundledBrandAvatarNames: [String] = [
+    "sky", "orange", "violet", "lime", "pink", "yellow", "fern", "moss", "leaf", "grey",
+]
+
+public func bundledAvatarImage(named name: String) -> SwiftUI.Image? {
+    let clean = name
+        .replacingOccurrences(of: "/avatars/", with: "")
+        .replacingOccurrences(of: ".webp", with: "")
+    guard let url = Bundle.module.url(forResource: clean, withExtension: "webp", subdirectory: "BrandAvatars")
+        ?? Bundle.module.url(forResource: clean, withExtension: "webp") else {
+        return nil
+    }
+    #if canImport(AppKit) && !canImport(UIKit)
+    guard let ns = NSImage(contentsOf: url) else { return nil }
+    return SwiftUI.Image(nsImage: ns)
+    #elseif canImport(UIKit)
+    guard let ui = UIImage(contentsOfFile: url.path) else { return nil }
+    return SwiftUI.Image(uiImage: ui)
+    #else
+    return nil
+    #endif
+}
+
+private func deterministicAvatarName(for profile: Profile) -> String {
+    let key = profile.id.isEmpty ? profile.name : profile.id
+    var hash: UInt64 = 5381
+    for byte in key.utf8 {
+        hash = ((hash << 5) &+ hash) &+ UInt64(byte)
+    }
+    let pool: [String] = profile.kids
+        ? ["lime", "orange", "yellow", "pink", "fern", "leaf"]
+        : ["sky", "violet", "orange", "moss", "yellow", "pink", "fern", "grey"]
+    return pool[Int(hash % UInt64(pool.count))]
+}
+
+/// Renders a profile's real avatar: explicit server avatar via `Pictures` (with relative `/avatars/...`
+/// resolved against `server`), falling back first to the brand's bundled original avatars and only
+/// then to an initial letter if a custom brand ships no avatars.
+public struct ProfileAvatar: SwiftUI.View {
+    let pictures: Ports.Pictures
+    let profile: Profile
+    let server: String
+    let size: CGFloat
+    let cornerRadius: CGFloat
+
+    public init(
+        pictures: Ports.Pictures,
+        profile: Profile,
+        server: String,
+        size: CGFloat,
+        cornerRadius: CGFloat = Corner.field
+    ) {
+        self.pictures = pictures
+        self.profile = profile
+        self.server = server
+        self.size = size
+        self.cornerRadius = cornerRadius
+    }
+
+    public var body: some SwiftUI.View {
+        let rawAvatar = profile.hasAvatar ? profile.avatar : nil
+        let remoteURL = resolveAvatarURL(rawAvatar, server: server)
+        let localMatch = rawAvatar.flatMap { bundledAvatarImage(named: $0) }
+        let defaultBundled = bundledAvatarImage(named: deterministicAvatarName(for: profile))
+
+        ZStack {
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: profile.kids
+                            ? [Color(red: 0.90, green: 0.25, blue: 0.22), Color(red: 0.65, green: 0.14, blue: 0.18)]
+                            : [Accent, Color(red: 0.12, green: 0.28, blue: 0.68)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+
+            if let fallbackImage = localMatch ?? defaultBundled {
+                fallbackImage
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: size, height: size)
+            } else {
+                Text(String(profile.name.prefix(1)).uppercased())
+                    .brand(max(12, (size * 0.42).rounded()), 800)
+                    .foregroundStyle(.white)
+            }
+
+            if let remoteURL {
+                Art(pictures, remoteURL, box: CGSize(width: size, height: size))
+                    .frame(width: size, height: size)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .accessibilityHidden(true)
+    }
+}
+
+/// Renders a title's graphic logo when it actually decodes, falling back cleanly and immediately
+/// to bold display typography when no logo URL exists or the logo image fails to load.
+public struct TitleWordmark: SwiftUI.View {
+    let pictures: Ports.Pictures
+    let logoURL: String?
+    let title: String
+    let box: CGSize
+    let fontSize: CGFloat
+
+    @State private var shown: SwiftUI.Image?
+    @State private var shownFor: String?
+    @Environment(\.displayScale) private var scale
+
+    public init(
+        _ pictures: Ports.Pictures,
+        logoURL: String?,
+        title: String,
+        box: CGSize,
+        fontSize: CGFloat
+    ) {
+        self.pictures = pictures
+        self.logoURL = logoURL
+        self.title = title
+        self.box = box
+        self.fontSize = fontSize
+    }
+
+    private func inHand() -> SwiftUI.Image? {
+        guard let logoURL, !logoURL.isEmpty else { return nil }
+        return drawn(pictures.kept(wanted(logoURL, box, scale)))
+    }
+
+    public var body: some SwiftUI.View {
+        let resolved = (shownFor == logoURL ? shown : nil) ?? inHand()
+        Group {
+            if let resolved {
+                resolved
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: box.width, maxHeight: box.height, alignment: .leading)
+                    .accessibilityLabel(title)
+            } else {
+                Text(title)
+                    .brand(fontSize, 800)
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                    .shadow(color: .black.opacity(0.55), radius: 10, y: 2)
+            }
+        }
+        .task(id: logoURL) {
+            guard let logoURL, !logoURL.isEmpty else {
+                shown = nil
+                shownFor = nil
+                return
+            }
+            if (shownFor == logoURL && shown != nil) || inHand() != nil {
+                return
+            }
+            let answer = await pictures.picture(wanted(logoURL, box, scale))
+            if let img = drawn(answer) {
+                shown = img
+                shownFor = logoURL
+            } else {
+                shown = nil
+                shownFor = logoURL
+            }
+        }
     }
 }

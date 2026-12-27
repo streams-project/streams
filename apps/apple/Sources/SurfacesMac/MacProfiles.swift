@@ -10,68 +10,105 @@ struct MacProfilesView: SwiftUI.View {
     let seen: Seen
 
     @State private var managing = false
+    @State private var hoveredId: String?
     @State private var pinTarget: Profile?
     @State private var editingProfile: Profile?
     @State private var showAdd = false
 
     var body: some SwiftUI.View {
-        VStack(spacing: 32) {
-            Spacer()
-            VStack(spacing: 8) {
-                Mark(42)
-                Text(managing
-                     ? macFallbackWord(seen, "profiles.manage", "Manage Profiles")
-                     : macFallbackWord(seen, "profiles.choose.phone", "Who's watching?"))
-                    .brand(30, 800)
-                    .foregroundStyle(.white)
-                    .accessibilityAddTraits(.isHeader)
-            }
+        GeometryReader { geo in
+            let compact = geo.size.width < 940
+            let avatarSize: CGFloat = compact ? 118 : 144
+            let margin = macPageMargin(for: geo.size.width)
+            let leadingPad: CGFloat = seen.rtl ? margin : max(margin, 82)
 
-            let showAddTile = managing || seen.profiles.isEmpty
-            let itemCount = seen.profiles.count + (showAddTile ? 1 : 0)
-            let columnCount = max(1, min(itemCount, 5))
-            let columns = Array(repeating: GridItem(.fixed(128), spacing: 24), count: columnCount)
-            LazyVGrid(columns: columns, spacing: 24) {
-                ForEach(seen.profiles, id: \.id) { profile in
-                    profileTile(profile)
-                }
-                if showAddTile {
-                    Button { showAdd = true } label: {
-                        VStack(spacing: 10) {
-                            RoundedRectangle(cornerRadius: Corner.card)
-                                .fill(Raised)
-                                .frame(width: 112, height: 112)
-                                .overlay(Icon("icon_plus", 30, tint: .white))
-                            Text(macFallbackWord(seen, "profile.add", "Add Profile"))
-                                .brand(14, 600)
+            ZStack {
+                Back.ignoresSafeArea()
+
+                // Ambient brand accent glow from the top (`note 132`)
+                RadialGradient(
+                    colors: [Accent.opacity(0.18), Color.clear],
+                    center: UnitPoint(x: 0.5, y: 0.08),
+                    startRadius: 12,
+                    endRadius: max(geo.size.width, geo.size.height) * 0.65
+                )
+                .ignoresSafeArea()
+                .accessibilityHidden(true)
+
+                VStack(spacing: 0) {
+                    // Subtle top-left brand lockup with traffic-light clearance
+                    HStack(spacing: 10) {
+                        Mark(24)
+                        if !seen.brand.isEmpty {
+                            Text(seen.brand)
+                                .brand(17, 800)
                                 .foregroundStyle(.white)
                         }
+                        Spacer()
                     }
-                    .buttonStyle(.plain)
-                    .saysItsWords()
+                    .padding(.leading, leadingPad)
+                    .padding(.trailing, margin)
+                    .frame(height: 64)
+
+                    Spacer()
+
+                    VStack(spacing: compact ? 28 : 38) {
+                        Text(managing
+                             ? macFallbackWord(seen, "profiles.manage", "Manage Profiles")
+                             : macFallbackWord(seen, "profiles.choose", "Who's watching?"))
+                            .brand(compact ? 28 : 38, 700)
+                            .foregroundStyle(.white)
+                            .accessibilityAddTraits(.isHeader)
+
+                        let showAddTile = managing || seen.profiles.isEmpty
+                        let itemCount = seen.profiles.count + (showAddTile ? 1 : 0)
+                        let columnCount = max(1, min(itemCount, 5))
+                        let tileWidth = avatarSize + 24
+                        let columns = Array(repeating: GridItem(.fixed(tileWidth), spacing: compact ? 14 : 20), count: columnCount)
+
+                        LazyVGrid(columns: columns, spacing: 20) {
+                            ForEach(seen.profiles, id: \.id) { profile in
+                                profileTile(profile, size: avatarSize)
+                            }
+                            if showAddTile {
+                                addTile(size: avatarSize)
+                            }
+                        }
+                        .fixedSize(horizontal: true, vertical: false)
+
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.18)) { managing.toggle() }
+                        } label: {
+                            Text(managing
+                                 ? macFallbackWord(seen, "common.done", "Done")
+                                 : macFallbackWord(seen, "profiles.edit", "Manage Profiles"))
+                                .brand(14, 600)
+                                .foregroundStyle(managing ? Back : .white.opacity(hoveredId == "__manage" ? 1.0 : 0.78))
+                                .padding(.horizontal, 26)
+                                .frame(height: 40)
+                                .background(
+                                    managing ? Color.white : Color.white.opacity(hoveredId == "__manage" ? 0.12 : 0.04),
+                                    in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: Corner.button, style: .continuous)
+                                        .stroke(
+                                            managing ? Color.clear : Color.white.opacity(hoveredId == "__manage" ? 0.55 : 0.28),
+                                            lineWidth: 1
+                                        )
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .onHover { hoveredId = $0 ? "__manage" : (hoveredId == "__manage" ? nil : hoveredId) }
+                        .saysItsWords()
+                    }
+                    .padding(.horizontal, margin)
+
+                    Spacer()
+                    Spacer().frame(height: 28)
                 }
             }
-            .fixedSize(horizontal: true, vertical: false)
-
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) { managing.toggle() }
-            } label: {
-                Text(managing
-                     ? macFallbackWord(seen, "common.done", "Done")
-                     : macFallbackWord(seen, "profiles.edit", "Manage Profiles"))
-                    .brand(14, 700)
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 22)
-                    .frame(height: 40)
-                    .background(Raised, in: RoundedRectangle(cornerRadius: Corner.button))
-                    .overlay(RoundedRectangle(cornerRadius: Corner.button).stroke(Color.white.opacity(0.14), lineWidth: 1))
-            }
-            .buttonStyle(.plain)
-            .saysItsWords()
-            Spacer()
         }
-        .padding(40)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .sheet(item: $pinTarget) { profile in
             MacPinSheet(shell: shell, seen: seen, profile: profile) { pinTarget = nil }
         }
@@ -83,8 +120,11 @@ struct MacProfilesView: SwiftUI.View {
         }
     }
 
-    private func profileTile(_ profile: Profile) -> some SwiftUI.View {
-        Button {
+    private func profileTile(_ profile: Profile, size: CGFloat) -> some SwiftUI.View {
+        let isHovered = hoveredId == profile.id
+        let avatarRadius = Corner.field
+        let focusRadius = isHovered && avatarRadius > 0 ? avatarRadius + 2 : avatarRadius
+        return Button {
             if managing {
                 editingProfile = profile
             } else if profile.hasPin_p {
@@ -93,49 +133,105 @@ struct MacProfilesView: SwiftUI.View {
                 shell.act(.enterProfile(ActionEnterProfile(profile: profile.id)))
             }
         } label: {
-            VStack(spacing: 10) {
+            VStack(spacing: 12) {
                 ZStack(alignment: .bottomTrailing) {
                     ZStack {
-                        RoundedRectangle(cornerRadius: Corner.card)
-                            .fill(profile.kids ? Join : Accent)
-                        Text(String(profile.name.prefix(1)).uppercased())
-                            .brand(40, 800)
-                            .foregroundStyle(.white)
-                        if profile.hasAvatar, !profile.avatar.isEmpty {
-                            Art(shell.pictures, profile.avatar, box: CGSize(width: 112, height: 112))
-                        }
+                        ProfileAvatar(
+                            pictures: shell.pictures,
+                            profile: profile,
+                            server: seen.server,
+                            size: size,
+                            cornerRadius: avatarRadius
+                        )
                         if managing {
-                            Color.black.opacity(0.48)
-                            Icon("icon_pencil", 26, tint: .white)
+                            RoundedRectangle(cornerRadius: avatarRadius, style: .continuous)
+                                .fill(Color.black.opacity(0.52))
+                            Icon("icon_pencil", 30, tint: .white)
                         }
                     }
-                    .frame(width: 112, height: 112)
-                    .clipShape(RoundedRectangle(cornerRadius: Corner.card))
+                    .frame(width: size, height: size)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: focusRadius, style: .continuous)
+                            .stroke(isHovered ? Color.white : Color.white.opacity(0.10), lineWidth: isHovered ? 2.5 : 1)
+                            .padding(isHovered ? -2.5 : 0)
+                    )
+                    .shadow(color: .black.opacity(isHovered ? 0.55 : 0.30), radius: isHovered ? 16 : 8, y: isHovered ? 8 : 4)
 
                     if profile.kids {
                         Text(macFallbackWord(seen, "profile.badge.kids", "KIDS"))
-                            .brand(9, 800)
+                            .brand(10, 800)
                             .foregroundStyle(.white)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Join, in: Capsule())
-                            .padding(6)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(Join, in: RoundedRectangle(cornerRadius: Corner.chip, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: Corner.chip, style: .continuous)
+                                    .stroke(Color.white.opacity(0.65), lineWidth: 0.75)
+                            )
+                            .padding(8)
                     }
                 }
 
                 HStack(spacing: 5) {
                     Text(profile.name)
-                        .brand(14, 700)
-                        .foregroundStyle(.white)
+                        .brand(16, isHovered ? 600 : 500)
+                        .foregroundStyle(isHovered ? .white : .white.opacity(0.74))
                         .lineLimit(1)
                     if profile.hasPin_p {
-                        Icon("icon_locked", 12, tint: Muted)
+                        Icon("icon_locked", 13, tint: isHovered ? .white : Muted)
                     }
                 }
             }
+            .padding(12)
+            .background(
+                // Netflix desktop hover plate (`note 132`: white at 8.5%)
+                isHovered ? Color.white.opacity(0.085) : Color.clear,
+                in: RoundedRectangle(cornerRadius: Corner.panel, style: .continuous)
+            )
+            .scaleEffect(isHovered ? 1.03 : 1.0)
+            .animation(.easeOut(duration: 0.14), value: isHovered)
         }
         .buttonStyle(.plain)
+        .onHover { hovering in
+            hoveredId = hovering ? profile.id : (hoveredId == profile.id ? nil : hoveredId)
+        }
         .says(profile.name)
+    }
+
+    private func addTile(size: CGFloat) -> some SwiftUI.View {
+        let isHovered = hoveredId == "__add"
+        let avatarRadius = Corner.field
+        let focusRadius = isHovered && avatarRadius > 0 ? avatarRadius + 2 : avatarRadius
+        return Button { showAdd = true } label: {
+            VStack(spacing: 12) {
+                RoundedRectangle(cornerRadius: avatarRadius, style: .continuous)
+                    .fill(Color.white.opacity(isHovered ? 0.14 : 0.07))
+                    .frame(width: size, height: size)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: focusRadius, style: .continuous)
+                            .stroke(isHovered ? Color.white : Color.white.opacity(0.14), lineWidth: isHovered ? 2 : 1)
+                            .padding(isHovered ? -2 : 0)
+                    )
+                    .overlay(Icon("icon_plus", 36, tint: .white.opacity(isHovered ? 1.0 : 0.8)))
+
+                Text(macFallbackWord(seen, "profile.add", "Add Profile"))
+                    .brand(16, isHovered ? 600 : 500)
+                    .foregroundStyle(isHovered ? .white : .white.opacity(0.74))
+                    .lineLimit(1)
+            }
+            .padding(12)
+            .background(
+                isHovered ? Color.white.opacity(0.085) : Color.clear,
+                in: RoundedRectangle(cornerRadius: Corner.panel, style: .continuous)
+            )
+            .scaleEffect(isHovered ? 1.03 : 1.0)
+            .animation(.easeOut(duration: 0.14), value: isHovered)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            hoveredId = hovering ? "__add" : (hoveredId == "__add" ? nil : hoveredId)
+        }
+        .saysItsWords()
     }
 }
 
@@ -149,6 +245,7 @@ private struct MacPinSheet: SwiftUI.View {
 
     var body: some SwiftUI.View {
         VStack(spacing: 18) {
+            ProfileAvatar(pictures: shell.pictures, profile: profile, server: seen.server, size: 64, cornerRadius: Corner.field)
             Text(macFallbackWord(seen, "profile.pin.enter", "Enter PIN for \(profile.name)"))
                 .brand(18, 700)
                 .foregroundStyle(.white)
@@ -157,7 +254,7 @@ private struct MacPinSheet: SwiftUI.View {
                 .multilineTextAlignment(.center)
                 .padding(12)
                 .frame(width: 180)
-                .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field))
+                .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field, style: .continuous))
                 .foregroundStyle(.white)
                 .onChange(of: pin) { _, next in
                     pin = String(next.filter(\.isNumber).prefix(4))
@@ -178,7 +275,7 @@ private struct MacPinSheet: SwiftUI.View {
             }
         }
         .padding(28)
-        .frame(width: 340)
+        .frame(width: 360)
         .background(Back)
     }
 }
@@ -191,6 +288,7 @@ private struct MacProfileEditorSheet: SwiftUI.View {
 
     @State private var name: String
     @State private var isKids: Bool
+    @State private var selectedAvatar: String
     @State private var pin = ""
     @State private var saving = false
 
@@ -201,6 +299,7 @@ private struct MacProfileEditorSheet: SwiftUI.View {
         self.onDone = onDone
         _name = State(initialValue: existing?.name ?? "")
         _isKids = State(initialValue: existing?.kids ?? false)
+        _selectedAvatar = State(initialValue: (existing?.hasAvatar == true ? existing?.avatar : nil) ?? "")
     }
 
     var body: some SwiftUI.View {
@@ -208,17 +307,49 @@ private struct MacProfileEditorSheet: SwiftUI.View {
             Text(existing == nil ? macFallbackWord(seen, "profile.add", "Add Profile") : macFallbackWord(seen, "profiles.edit", "Edit Profile"))
                 .brand(20, 700)
                 .foregroundStyle(.white)
+
+            // Brand avatar picker strip
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(bundledBrandAvatarNames, id: \.self) { avatarName in
+                        let path = "/avatars/\(avatarName).webp"
+                        let chosen = selectedAvatar == path
+                        Button {
+                            selectedAvatar = path
+                        } label: {
+                            Group {
+                                if let img = bundledAvatarImage(named: avatarName) {
+                                    img.resizable().scaledToFill()
+                                } else {
+                                    Color.gray
+                                }
+                            }
+                            .frame(width: 52, height: 52)
+                            .clipShape(RoundedRectangle(cornerRadius: Corner.field, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: chosen && Corner.field > 0 ? Corner.field + 2 : Corner.field, style: .continuous)
+                                    .stroke(chosen ? Color.white : Color.white.opacity(0.12), lineWidth: chosen ? 2.5 : 1)
+                                    .padding(chosen ? -2 : 0)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .says(avatarName, on: chosen)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+
             TextField(macFallbackWord(seen, "profile.name", "Name"), text: $name)
                 .textFieldStyle(.plain)
                 .padding(10)
-                .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field))
+                .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field, style: .continuous))
                 .foregroundStyle(.white)
             Toggle(macFallbackWord(seen, "profile.badge.kids", "Kids profile"), isOn: $isKids)
                 .tint(Accent)
             SecureField(macFallbackWord(seen, "profile.pin.optional", "Optional 4-digit PIN"), text: $pin)
                 .textFieldStyle(.plain)
                 .padding(10)
-                .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field))
+                .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field, style: .continuous))
                 .foregroundStyle(.white)
             HStack {
                 if let existing, seen.profiles.count > 1 {
@@ -235,6 +366,7 @@ private struct MacProfileEditorSheet: SwiftUI.View {
                 }
                 Spacer()
                 Button(macFallbackWord(seen, "common.cancel", "Cancel"), action: onDone)
+                    .keyboardShortcut(.escape, modifiers: [])
                 Button(macFallbackWord(seen, "common.save", "Save")) {
                     save()
                 }
@@ -242,7 +374,7 @@ private struct MacProfileEditorSheet: SwiftUI.View {
             }
         }
         .padding(24)
-        .frame(width: 380)
+        .frame(width: 440)
         .background(Back)
     }
 
@@ -256,6 +388,7 @@ private struct MacProfileEditorSheet: SwiftUI.View {
                 let body = (try? ProfileUpdate.with {
                     $0.name = trimmed
                     $0.kids = isKids
+                    if !selectedAvatar.isEmpty { $0.avatar = selectedAvatar }
                 }.serializedData()) ?? Data()
                 reply = await shell.write("PATCH", "/v1/profiles/\(existing.id)", body)
             } else {
@@ -266,6 +399,13 @@ private struct MacProfileEditorSheet: SwiftUI.View {
                 reply = await shell.write("POST", "/v1/profiles", body)
             }
             if let reply, var updated = try? Profile(serializedBytes: reply) {
+                if existing == nil, !selectedAvatar.isEmpty {
+                    let avatarBody = (try? ProfileUpdate.with { $0.avatar = selectedAvatar }.serializedData()) ?? Data()
+                    if let patched = await shell.write("PATCH", "/v1/profiles/\(updated.id)", avatarBody),
+                       let withAvatar = try? Profile(serializedBytes: patched) {
+                        updated = withAvatar
+                    }
+                }
                 if pin.count == 4 {
                     let pinBody = (try? PinSet.with { $0.pin = pin }.serializedData()) ?? Data()
                     if await shell.write("PUT", "/v1/profiles/\(updated.id)/pin", pinBody) != nil {

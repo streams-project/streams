@@ -7,6 +7,7 @@ import ipaddress
 import json
 import os
 import plistlib
+import subprocess
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -283,3 +284,23 @@ write(
     f"    public static let chipEnd: CGFloat = {shape['chip_end_radius']}\n"
     "}\n",
 )
+
+# Copy brand profile avatars (e.g. brand/streams/avatars/*.webp + sets.json) into gitignored
+# SurfacesShared resources so Apple surfaces display the brand's own original avatars.
+avatars_src = ROOT / brand["assets"] / "avatars"
+if not avatars_src.is_dir():
+    try:
+        common_git = subprocess.check_output(
+            ["git", "rev-parse", "--git-common-dir"], cwd=ROOT, text=True
+        ).strip()
+        candidate = Path(common_git).resolve().parent / brand["assets"] / "avatars"
+        if candidate.is_dir():
+            avatars_src = candidate
+    except Exception:
+        pass
+avatars_dst = HERE / "Sources/SurfacesShared/Resources/BrandAvatars"
+if avatars_src.is_dir():
+    avatars_dst.mkdir(parents=True, exist_ok=True)
+    for item in sorted(avatars_src.iterdir()):
+        if item.is_file() and item.suffix.lower() in (".webp", ".png", ".jpg", ".jpeg", ".json"):
+            write_bytes(avatars_dst / item.name, item.read_bytes())

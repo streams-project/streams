@@ -111,17 +111,13 @@ struct ProfileGateView: SwiftUI.View {
                             VStack(spacing: 10) {
                                 ZStack(alignment: .bottomTrailing) {
                                     ZStack {
-                                        RoundedRectangle(cornerRadius: Round.card)
-                                            .fill(profile.kids ? Join : Accent)
-                                            .frame(width: 96, height: 96)
-                                        Text(String(profile.name.prefix(1)).uppercased())
-                                            .brand(34, 800)
-                                            .foregroundStyle(.white)
-                                        if profile.hasAvatar, !profile.avatar.isEmpty {
-                                            Art(shell.pictures, profile.avatar, box: CGSize(width: 96, height: 96))
-                                                .frame(width: 96, height: 96)
-                                                .clipShape(RoundedRectangle(cornerRadius: Round.card))
-                                        }
+                                        ProfileAvatar(
+                                            pictures: shell.pictures,
+                                            profile: profile,
+                                            server: seen.server,
+                                            size: 96,
+                                            cornerRadius: Round.card
+                                        )
                                     }
                                     if profile.hasPin_p {
                                         Icon("icon_locked", 16, tint: .white)
