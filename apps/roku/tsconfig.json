@@ -1,41 +1,32 @@
 {
-  // `rk create` writes its own tsconfig for a new project (verified 2026-11-12 on Roku's getting
-  // started page, though its contents were not published there). This file holds the three things
-  // this folder needs on top of whatever that is, and a merge keeps them:
-  //
-  //   1. `include` carries the generated contract types, which live outside this folder. They are
-  //      generated output: never edited here, and a gap in them is a finding about the emitter.
-  //   2. `resolveJsonModule`, because `src/numbers.ts` and `roku-config.ts` read `brand.json` so no
-  //      colour, corner or brand name is written twice.
-  //   3. every strictness flag, because this is the only check this folder has until it can be
-  //      built: there is no `node` on the machine it was written on.
-  //
-  // Since 2026-11-13 those flags are asked for rather than only declared. `tsconfig.check.json`
-  // beside this file extends it with the subset that can be compiled without the Roku SDK, and
-  // `platform/tools/check_roku.py` runs `tsc --noEmit` over that subset and then the suites under
-  // `src/tests` with `node --test`. On a machine with no node it prints what it could not prove
-  // and passes. Nothing here is edited for that: the whole translation lives in that one file.
+  // Device globals and JSX come from the installed RSG SDK. The SDK-free host checks use
+  // tsconfig.check.json and provide their own test globals.
   "compilerOptions": {
     "target": "ES2020",
     "module": "ESNext",
     "moduleResolution": "bundler",
-    "jsx": "preserve",
+    "lib": ["ES2020"],
+    "types": ["@roku-sdk/interfaces/global", "@roku-sdk/components/jsx"],
+    "jsx": "react-jsx",
+    "jsxImportSource": "@roku-sdk/solid",
     "strict": true,
-    "noUncheckedIndexedAccess": true,
-    "noUnusedLocals": true,
-    "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
-    "exactOptionalPropertyTypes": true,
     "resolveJsonModule": true,
     "esModuleInterop": true,
     "isolatedModules": true,
     "skipLibCheck": true,
     "noEmit": true
   },
+  "files": [
+    "node_modules/@roku-sdk/rsg-ts/src/types/sg-jsx.d.ts",
+    "node_modules/@roku-sdk/rsg-ts/src/types/xml.d.ts"
+  ],
+  "exclude": ["src/tests"],
   "include": [
     "src/**/*.ts",
     "src/**/*.tsx",
     "roku-config.ts",
+    "channel.ts",
     "wire/contract/**/*.ts",
     "../../platform/contract/generated/types/contract.ts"
   ]

@@ -22,6 +22,7 @@ const ART = {
 
 export default {
   app: {
+    entryPoint: "channel.ts",
     manifestEntries: {
       /** The brand's name, from `brand.json`. No label in this folder is written in English. */
       title: brand.name,

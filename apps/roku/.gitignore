@@ -8,3 +8,4 @@ node_modules/
 *.keystore
 *.p12
 *.pem
+*.xml.d.ts

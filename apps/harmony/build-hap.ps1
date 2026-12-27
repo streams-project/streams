@@ -8,6 +8,8 @@ param(
 
 $ErrorActionPreference = "Stop"
 $harmonyDir = $PSScriptRoot
+$repoDir = [IO.Path]::GetFullPath((Join-Path $harmonyDir "../.."))
+$contract = Join-Path $repoDir "platform/contract/generated/types/contract.ts"
 $appDir = Join-Path $harmonyDir "app"
 $etsDir = Join-Path $appDir "entry\src\main\ets"
 
@@ -25,6 +27,9 @@ foreach ($dir in @("contract", "core", "ports", "surfaces", "adapters")) {
     robocopy $src $dst *.ets *.ts /S /MIR /XD cpp test /NFL /NDL /NJH /NJS | Out-Null
     if ($LASTEXITCODE -ge 8) { throw "robocopy failed for $dir (exit $LASTEXITCODE)" }
 }
+# The HAP can be assembled with a prebuilt core. Stage the contract from this checkout even
+# when build-core.sh did not run here or left an older local contract copy behind.
+Copy-Item -LiteralPath $contract -Destination (Join-Path $etsDir "contract/contract.ts") -Force
 $LASTEXITCODE = 0
 
 $env:DEVECO_SDK_HOME = "$DevEcoHome\sdk"

@@ -1,16 +1,8 @@
-// The adapters, as far as a machine with no Roku can take them.
-//
-// Three of the five are written against things that are not a Roku API - `fetch`, a map, and
-// string handling - so three of them can be run here. The other two refuse on purpose and the
-// cases below say what a refusal looks like, because a refusal that is not visible is the same as
-// a port that silently swallows what a screen asked for.
-//
-// `FetchNetwork` is handed its `fetch` rather than reaching for the global, so what is checked
-// here is the part a reader cannot verify by looking: the deadline race, and that `done` runs
-// exactly once however the call ends.
-
-import { FetchNetwork, GivenLaunch, NoLaunch, NoPlayer, ServerPictures, StandingStore } from "../adapters";
+// Host-side tests for the device adapters.
+import { GivenLaunch, NoLaunch, NoPlayer, ServerPictures, StandingStore } from "../adapters";
 import { serverFrom } from "../door";
+import { RokuNetwork } from "../adapters-network";
+import type { BinaryRequest, ReadFetch, StartBinaryTask } from "../adapters-network";
 import type { Answer, Call, Clock, Stop } from "../ports";
 
 class FakeClock implements Clock {
@@ -35,10 +27,10 @@ class FakeClock implements Clock {
 
 /** A `fetch` a test drives: it hands back a promise and the two ways to settle it. */
 function waitingFetch(): {
-  ask: typeof fetch;
+  ask: ReadFetch;
   answer: (status: number, body: Uint8Array, type?: string | null) => void;
   fail: (reason: string) => void;
-  seen: { url: string; options?: { method: string; headers: Record<string, string>; body?: Uint8Array } }[];
+  seen: { url: string; options: Parameters<ReadFetch>[1] }[];
 } {
   type Reply = {
     status: number;
@@ -47,17 +39,17 @@ function waitingFetch(): {
   };
   const seen: {
     url: string;
-    options?: { method: string; headers: Record<string, string>; body?: Uint8Array };
+    options: Parameters<ReadFetch>[1];
   }[] = [];
   let settle: (answer: Reply) => void = () => {};
   let refuse: (reason: unknown) => void = () => {};
-  const ask = ((url: string, options?: { method: string; headers: Record<string, string>; body?: Uint8Array }) => {
-    seen.push(options === undefined ? { url } : { url, options });
+  const ask: ReadFetch = (url, options) => {
+    seen.push({ url, options });
     return new Promise<Reply>((keep, drop) => {
       settle = keep;
       refuse = drop;
     });
-  }) as typeof fetch;
+  };
   return {
     ask,
     seen,
@@ -88,29 +80,24 @@ function settled(check: () => void): Promise<void> {
     .then(check);
 }
 
-describe("the network, over fetch", () => {
-  it("sends the method, the address and the headers it was given", () => {
-    const clock = new FakeClock();
-    const asked = waitingFetch();
-    new FetchNetwork(clock, asked.ask).send(
-      { ...CALL, method: "POST", headers: { "content-type": "application/x-protobuf" }, body: new Uint8Array([1, 2, 3]) },
-      () => {},
-    );
-    expect(asked.seen).toHaveLength(1);
-    expect(asked.seen[0]?.url).toBe("https://streams.example/v1/nav");
-    expect(asked.seen[0]?.options?.method).toBe("POST");
-    expect(Array.from(asked.seen[0]?.options?.body ?? [])).toEqual([1, 2, 3]);
-  });
+const unexpectedTask: StartBinaryTask = () => { throw new Error("unexpected binary Task"); };
 
-  it("sends no body at all for a read, rather than an empty one", () => {
+describe("the network, over fetch", () => {
+  it("sends the address, method and headers without a body for a read", () => {
     const asked = waitingFetch();
-    new FetchNetwork(new FakeClock(), asked.ask).send(CALL, () => {});
-    expect(asked.seen[0]?.options?.body).toBeUndefined();
+    new RokuNetwork(new FakeClock(), unexpectedTask, asked.ask).send({
+      ...CALL, headers: { accept: "application/x-protobuf" },
+    }, () => {});
+    expect(asked.seen).toHaveLength(1);
+    expect(asked.seen[0]?.url).toBe(CALL.url);
+    expect(asked.seen[0]?.options.method).toBe("GET");
+    expect(asked.seen[0]?.options.headers).toEqual({ accept: "application/x-protobuf" });
+    expect(Object.keys(asked.seen[0]?.options ?? {})).not.toContain("body");
   });
 
   it("starts the deadline the call carried, and not one of its own", () => {
     const clock = new FakeClock();
-    new FetchNetwork(clock, waitingFetch().ask).send({ ...CALL, deadlineMs: 1234 }, () => {});
+    new RokuNetwork(clock, unexpectedTask, waitingFetch().ask).send({ ...CALL, deadlineMs: 1234 }, () => {});
     expect(clock.waiting.map((one) => one.ms)).toEqual([1234]);
   });
 
@@ -118,7 +105,7 @@ describe("the network, over fetch", () => {
     const clock = new FakeClock();
     const asked = waitingFetch();
     const got: Answer[] = [];
-    new FetchNetwork(clock, asked.ask).send(CALL, (answer) => got.push(answer));
+    new RokuNetwork(clock, unexpectedTask, asked.ask).send(CALL, (answer) => got.push(answer));
     asked.answer(200, new Uint8Array([7, 8]));
     return settled(() => {
       expect(got).toEqual([{ kind: "reply", status: 200, body: new Uint8Array([7, 8]) }]);
@@ -129,7 +116,7 @@ describe("the network, over fetch", () => {
   it("answers with no answer when a success is not protobuf, rather than hand JSON to the decoder", () => {
     const asked = waitingFetch();
     const got: Answer[] = [];
-    new FetchNetwork(new FakeClock(), asked.ask).send(CALL, (answer) => got.push(answer));
+    new RokuNetwork(new FakeClock(), unexpectedTask, asked.ask).send(CALL, (answer) => got.push(answer));
     asked.answer(200, new Uint8Array([123, 125]), "application/json");
     return settled(() => {
       expect(got.map((one) => one.kind)).toEqual(["none"]);
@@ -139,7 +126,7 @@ describe("the network, over fetch", () => {
   it("lets an answer through that carries no content type, since it cannot be told from one", () => {
     const asked = waitingFetch();
     const got: Answer[] = [];
-    new FetchNetwork(new FakeClock(), asked.ask).send(CALL, (answer) => got.push(answer));
+    new RokuNetwork(new FakeClock(), unexpectedTask, asked.ask).send(CALL, (answer) => got.push(answer));
     asked.answer(200, new Uint8Array([1]), null);
     return settled(() => {
       expect(got.map((one) => one.kind)).toEqual(["reply"]);
@@ -149,7 +136,7 @@ describe("the network, over fetch", () => {
   it("passes an error status through whatever its type, for the host to read", () => {
     const asked = waitingFetch();
     const got: Answer[] = [];
-    new FetchNetwork(new FakeClock(), asked.ask).send(CALL, (answer) => got.push(answer));
+    new RokuNetwork(new FakeClock(), unexpectedTask, asked.ask).send(CALL, (answer) => got.push(answer));
     asked.answer(503, new Uint8Array([]), "text/html");
     return settled(() => {
       expect(got.map((one) => one.kind)).toEqual(["reply"]);
@@ -159,20 +146,19 @@ describe("the network, over fetch", () => {
   it("answers with no answer when the deadline comes first", () => {
     const clock = new FakeClock();
     const got: Answer[] = [];
-    new FetchNetwork(clock, waitingFetch().ask).send(CALL, (answer) => got.push(answer));
+    new RokuNetwork(clock, unexpectedTask, waitingFetch().ask).send(CALL, (answer) => got.push(answer));
     clock.pass();
     expect(got).toHaveLength(1);
     expect(got[0]?.kind).toBe("none");
   });
 
   it("answers once and not twice when the server answers after the deadline", () => {
-    // The one a reader cannot see: a read abandoned here is still running underneath, because
-    // there is no AbortController to stop it with.
     const clock = new FakeClock();
     const asked = waitingFetch();
     const got: Answer[] = [];
-    new FetchNetwork(clock, asked.ask).send(CALL, (answer) => got.push(answer));
+    new RokuNetwork(clock, unexpectedTask, asked.ask).send(CALL, (answer) => got.push(answer));
     clock.pass();
+    expect(asked.seen[0]?.options.signal?.aborted).toBe(true);
     asked.answer(200, new Uint8Array([1]));
     return settled(() => {
       expect(got).toHaveLength(1);
@@ -184,12 +170,85 @@ describe("the network, over fetch", () => {
     const clock = new FakeClock();
     const asked = waitingFetch();
     const got: Answer[] = [];
-    new FetchNetwork(clock, asked.ask).send(CALL, (answer) => got.push(answer));
+    new RokuNetwork(clock, unexpectedTask, asked.ask).send(CALL, (answer) => got.push(answer));
     asked.fail("refused");
     return settled(() => {
       expect(got).toHaveLength(1);
       expect(got[0]?.kind).toBe("none");
     });
+  });
+});
+
+describe("the network, over the binary Task", () => {
+  function task() {
+    const seen: BinaryRequest[] = [];
+    const answers: Answer[] = [];
+    const clock = new FakeClock();
+    let result: (reply: unknown) => void = () => {};
+    let cancels = 0;
+    const fetch = waitingFetch();
+    const network = new RokuNetwork(clock, (request, done) => {
+      seen.push(request);
+      result = done;
+      return { stop: () => {
+        cancels++;
+        result({ status: 200, contentType: "", bodyHex: "" });
+      } };
+    }, fetch.ask);
+    const headers = { "content-type": "application/x-protobuf", authorization: "Bearer fixture" };
+    const send = (body: Uint8Array, method = "POST") => network.send(
+      { ...CALL, method, body, headers }, (answer) => answers.push(answer),
+    );
+    return {
+      send, seen, answers, clock, headers, reads: fetch.seen,
+      reply: (reply: unknown) => result(reply),
+      cancels: () => cancels,
+    };
+  }
+
+  it("hands the Task the exact view bytes, method, deadline and headers", () => {
+    const request = task();
+    request.send(new Uint8Array([1, 0, 0x80, 0xc3, 0xff, 2]).subarray(1, 5), "PUT");
+    expect(request.reads).toHaveLength(0);
+    expect(request.seen).toEqual([{
+      method: "PUT", url: CALL.url, headers: request.headers, deadlineMs: CALL.deadlineMs, bodyHex: "0080c3ff",
+    }]);
+    request.reply({ status: 401, contentType: "application/x-protobuf", bodyHex: "FF8000" });
+    expect(request.answers).toEqual([{ kind: "reply", status: 401, body: new Uint8Array([255, 128, 0]) }]);
+    expect(request.clock.waiting[0]?.stopped).toBe(true);
+  });
+
+  it("sends an empty protobuf mutation through the Task", () => {
+    const request = task();
+    request.send(new Uint8Array());
+    expect(request.seen[0]?.bodyHex).toBe("");
+    expect(request.reads).toHaveLength(0);
+    request.reply({ status: 204, contentType: "", bodyHex: "" });
+    expect(request.answers).toEqual([{ kind: "reply", status: 204, body: new Uint8Array() }]);
+  });
+
+  it("maps malformed or failed Task responses to no answer", () => {
+    const failures = [
+      { status: 200, contentType: "application/json", bodyHex: "7b7d" },
+      { status: 200, contentType: "", bodyHex: "x0" },
+      { status: -7, contentType: "", bodyHex: "" },
+      { reason: "could not stage the binary request" },
+    ];
+    for (const failure of failures) {
+      const request = task();
+      request.send(new Uint8Array([1]));
+      request.reply(failure);
+      expect(request.answers.map((answer) => answer.kind)).toEqual(["none"]);
+    }
+  });
+
+  it("cancels on deadline and ignores a reply during or after cancellation", () => {
+    const request = task();
+    request.send(new Uint8Array([1]));
+    request.clock.pass();
+    request.reply({ status: 200, contentType: "", bodyHex: "00" });
+    expect(request.cancels()).toBe(1);
+    expect(request.answers).toEqual([{ kind: "none", reason: "the server did not answer in time" }]);
   });
 });
 
