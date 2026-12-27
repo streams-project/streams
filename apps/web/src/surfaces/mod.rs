@@ -731,6 +731,9 @@ mod tests {
 
     /// Every corner this surface draws is one of the brand's: `brand.json` states them and the
     /// server hands them to the page, so a number written here would not follow a rebrand.
+    ///
+    /// The one exception is `.age-ticket`'s own 2px cinema-ticket mark corner (`age.rs`), which
+    /// stays fixed across brands so a maturity ticket reads identically in every app.
     #[test]
     fn every_corner_is_one_of_the_brand_s() {
         let css = source("apps/web/style.css");
@@ -741,6 +744,15 @@ mod tests {
                 .next()
                 .unwrap_or_default()
                 .trim();
+            let selector = css[..at]
+                .rsplit('{')
+                .nth(1)
+                .and_then(|head| head.rsplit('}').next())
+                .unwrap_or_default()
+                .trim();
+            if selector.ends_with(".age-ticket") && said == "2px" {
+                continue;
+            }
             let brand = said.starts_with("var(--radius-")
                 && said.ends_with(')')
                 && said.matches('(').count() == 1;

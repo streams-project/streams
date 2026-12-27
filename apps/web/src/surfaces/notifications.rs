@@ -318,7 +318,7 @@ mod tests {
         let phone =
             source("apps/android/surfaces/phone/src/main/kotlin/streams/phone/browse/Header.kt");
         let ceiling = numbers(
-            &["if (unreadCount > ", ") \"", "+\""],
+            &["if (unreadCount > ", ") \"${number(", ")}+\""],
             &phone,
             "the phone's ceiling on the bell",
         );

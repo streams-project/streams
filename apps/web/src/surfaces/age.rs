@@ -85,10 +85,10 @@ mod tests {
         (AgeTone::Grey, "#6b6b72", "#ffffff"),
     ];
 
-    /// The body of the one rule for `.class` in the style sheet, comments left out.
+    /// The body of the one top-level rule for `.class` in the style sheet, comments left out.
     fn rule(class: &str) -> String {
-        let css = without_css_comments(&source("apps/web/style.css"));
-        let opening = format!(".{class} {{");
+        let css = format!("\n{}", without_css_comments(&source("apps/web/style.css")));
+        let opening = format!("\n.{class} {{");
         let mut found = css.split(opening.as_str()).skip(1);
         let body = found
             .next()

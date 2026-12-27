@@ -1618,6 +1618,7 @@ mod tests {
                     episode: 3,
                 }),
                 still_asking: false,
+                #[cfg(not(target_arch = "wasm32"))]
                 download_play_id: None,
                 rate_percent: None,
                 subtitles: None,
