@@ -16,7 +16,9 @@ use launcher::migrations;
 use launcher::postgres::{self, Postgres};
 use launcher::running;
 use launcher::site;
-use launcher::supervise::{Program, answers, keep, log_path};
+use launcher::supervise::{
+    PackHealth, PackKind, Program, answers, check_pack_health, keep, log_path,
+};
 use rand::Rng;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -842,7 +844,12 @@ async fn up(stack: &Stack, options: &UpOptions) -> Result<()> {
             (
                 "finder",
                 name,
-                answers(&format!("{url}/v1/health"), FINDER_READY_WITHIN).await,
+                check_pack_health(
+                    &format!("{url}/v1/health"),
+                    PackKind::VideoFinder,
+                    FINDER_READY_WITHIN,
+                )
+                .await,
             )
         });
     }
@@ -851,15 +858,24 @@ async fn up(stack: &Stack, options: &UpOptions) -> Result<()> {
             (
                 "subtitle pack",
                 name,
-                answers(&format!("{url}/v1/health"), FINDER_READY_WITHIN).await,
+                check_pack_health(
+                    &format!("{url}/v1/health"),
+                    PackKind::SubtitlePack,
+                    FINDER_READY_WITHIN,
+                )
+                .await,
             )
         });
     }
     let server_ready = answers(&format!("{local}/v1/ready"), READY_WITHIN).await;
     while let Some(probed) = probing.join_next().await {
         match probed {
-            Ok((_, _, true)) => {}
-            Ok((kind, name, false)) => eprintln!(
+            Ok((_, _, PackHealth::Ready)) => {}
+            Ok((kind, name, PackHealth::Incompatible(why))) => eprintln!(
+                "PROBLEM the {name} {kind} is incompatible with this server ({why}). See {}",
+                log_path(&stack.home, &name).display()
+            ),
+            Ok((kind, name, PackHealth::Unreachable)) => eprintln!(
                 "PROBLEM the {name} {kind} is not answering, so its results are missing. See {}",
                 log_path(&stack.home, &name).display()
             ),
@@ -1554,6 +1570,9 @@ fn build(stack: &Stack, words: &[String]) -> Result<()> {
         }
         Family::Desktop => {
             let server = resolve_bind(&stack.root, &options)?;
+            // Desktop reads `deployment.json` at runtime when `--server` / `STREAMS_SERVER` is
+            // absent, so write it alongside the build-time env.
+            address::write_deployment(&stack.root, &server)?;
             let status = Command::new("cargo")
                 .args(["build", "--release", "--locked", "-p", "desktop"])
                 .current_dir(&stack.root)
@@ -1563,7 +1582,10 @@ fn build(stack: &Stack, words: &[String]) -> Result<()> {
             if !status.success() {
                 bail!("the desktop build failed");
             }
-            println!("Built desktop shell bound to {server}");
+            println!(
+                "Built desktop shell bound to {server} (wrote {})",
+                stack.root.join("deployment.json").display()
+            );
             Ok(())
         }
     }

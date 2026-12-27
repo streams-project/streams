@@ -102,6 +102,125 @@ pub async fn keep(program: Program) {
     }
 }
 
+/// Kind of pack binary checked on startup.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PackKind {
+    /// Video source finder speaking ABI-2 protobuf (`application/x-protobuf`, `Finder-Protocol: 2`).
+    VideoFinder,
+    /// Subtitle pack speaking JSON search + raw VTT/SRT file (`application/json`, `Subtitle-Protocol: 1`).
+    SubtitlePack,
+}
+
+/// Outcome of probing a pack's `/v1/health` endpoint on startup.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PackHealth {
+    Ready,
+    Unreachable,
+    Incompatible(String),
+}
+
+const PROTOBUF_MEDIA: &str = "application/x-protobuf";
+const JSON_MEDIA: &str = "application/json";
+const EXPECTED_FINDER_PROTOCOL: &str = "2";
+const EXPECTED_SUBTITLE_PROTOCOL: &str = "1";
+
+fn base_media_type(raw: Option<&str>) -> &str {
+    raw.and_then(|v| v.split(';').next())
+        .map(str::trim)
+        .unwrap_or("")
+}
+
+/// Verify that a pack's `/v1/health` response matches the wire protocol the server requires.
+#[must_use]
+pub fn inspect_pack_health(
+    kind: PackKind,
+    content_type: Option<&str>,
+    protocol_header: Option<&str>,
+    body: &[u8],
+) -> PackHealth {
+    let media = base_media_type(content_type);
+    let trimmed = body.iter().copied().find(|b| !b.is_ascii_whitespace());
+    match kind {
+        PackKind::VideoFinder => {
+            if media.eq_ignore_ascii_case(JSON_MEDIA) || trimmed == Some(b'{') {
+                return PackHealth::Incompatible(String::from(
+                    "speaks legacy JSON instead of ABI-2 protobuf (rebuild and re-attest this pack against the current finder-service)",
+                ));
+            }
+            if !media.eq_ignore_ascii_case(PROTOBUF_MEDIA) {
+                return PackHealth::Incompatible(format!(
+                    "answered Content-Type {media:?} instead of {PROTOBUF_MEDIA}"
+                ));
+            }
+            if let Some(version) = protocol_header.map(str::trim).filter(|v| !v.is_empty())
+                && version != EXPECTED_FINDER_PROTOCOL
+            {
+                return PackHealth::Incompatible(format!(
+                    "answered Finder-Protocol {version:?}, expected {EXPECTED_FINDER_PROTOCOL}"
+                ));
+            }
+            if body.is_empty() {
+                return PackHealth::Incompatible(String::from(
+                    "returned an empty protobuf health body",
+                ));
+            }
+            PackHealth::Ready
+        }
+        PackKind::SubtitlePack => {
+            if !media.eq_ignore_ascii_case(JSON_MEDIA) {
+                return PackHealth::Incompatible(format!(
+                    "answered Content-Type {media:?} instead of {JSON_MEDIA}"
+                ));
+            }
+            if let Some(version) = protocol_header.map(str::trim).filter(|v| !v.is_empty())
+                && version != EXPECTED_SUBTITLE_PROTOCOL
+            {
+                return PackHealth::Incompatible(format!(
+                    "answered Subtitle-Protocol {version:?}, expected {EXPECTED_SUBTITLE_PROTOCOL}"
+                ));
+            }
+            if serde_json::from_slice::<serde_json::Value>(body)
+                .ok()
+                .is_none_or(|v| !v.is_object())
+            {
+                return PackHealth::Incompatible(String::from(
+                    "returned a non-object JSON health body",
+                ));
+            }
+            PackHealth::Ready
+        }
+    }
+}
+
+/// Probe a pack's `/v1/health` endpoint until it answers, verifying protocol compatibility.
+pub async fn check_pack_health(url: &str, kind: PackKind, within: Duration) -> PackHealth {
+    let began = Instant::now();
+    let header_name = match kind {
+        PackKind::VideoFinder => "finder-protocol",
+        PackKind::SubtitlePack => "subtitle-protocol",
+    };
+    while began.elapsed() < within {
+        if let Ok(answer) = reqwest::get(url).await
+            && answer.status().is_success()
+        {
+            let content_type = answer
+                .headers()
+                .get(reqwest::header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_owned);
+            let protocol = answer
+                .headers()
+                .get(header_name)
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_owned);
+            let body = answer.bytes().await.unwrap_or_default();
+            return inspect_pack_health(kind, content_type.as_deref(), protocol.as_deref(), &body);
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    PackHealth::Unreachable
+}
+
 /// True once this address answers.
 pub async fn answers(url: &str, within: Duration) -> bool {
     let began = Instant::now();
@@ -166,5 +285,74 @@ mod tests {
         // The future ends. Without the bound it never would, and this test would hang.
         keep(program).await;
         std::fs::remove_dir_all(&folder).expect("cleaned");
+    }
+
+    #[test]
+    fn video_finder_health_rejects_legacy_json_and_wrong_protocol_version() {
+        let legacy = inspect_pack_health(
+            PackKind::VideoFinder,
+            Some("application/json"),
+            None,
+            br#"{"build":"dev","state":"ready","slots":[]}"#,
+        );
+        assert!(
+            matches!(legacy, PackHealth::Incompatible(ref why) if why.contains("legacy JSON")),
+            "expected legacy JSON rejection, got {legacy:?}"
+        );
+
+        let wrong_proto = inspect_pack_health(
+            PackKind::VideoFinder,
+            Some("application/x-protobuf"),
+            Some("1"),
+            b"\x0a\x03dev",
+        );
+        assert!(
+            matches!(wrong_proto, PackHealth::Incompatible(ref why) if why.contains("Finder-Protocol")),
+            "expected protocol mismatch, got {wrong_proto:?}"
+        );
+
+        let ok_v2 = inspect_pack_health(
+            PackKind::VideoFinder,
+            Some("application/x-protobuf"),
+            Some("2"),
+            b"\x0a\x03dev",
+        );
+        assert_eq!(ok_v2, PackHealth::Ready);
+
+        // Pre-header ABI-2 protobuf binaries stay accepted as long as they speak protobuf.
+        let ok_pre_header = inspect_pack_health(
+            PackKind::VideoFinder,
+            Some("application/x-protobuf"),
+            None,
+            b"\x0a\x03dev",
+        );
+        assert_eq!(ok_pre_header, PackHealth::Ready);
+    }
+
+    #[test]
+    fn subtitle_pack_health_requires_json_and_matching_protocol() {
+        let ok = inspect_pack_health(
+            PackKind::SubtitlePack,
+            Some("application/json; charset=utf-8"),
+            Some("1"),
+            br#"{"build":"dev","state":"ready","slots":[]}"#,
+        );
+        assert_eq!(ok, PackHealth::Ready);
+
+        let bad_media = inspect_pack_health(
+            PackKind::SubtitlePack,
+            Some("application/x-protobuf"),
+            Some("1"),
+            b"\x0a\x03dev",
+        );
+        assert!(matches!(bad_media, PackHealth::Incompatible(_)));
+
+        let bad_version = inspect_pack_health(
+            PackKind::SubtitlePack,
+            Some("application/json"),
+            Some("2"),
+            br#"{"build":"dev","state":"ready","slots":[]}"#,
+        );
+        assert!(matches!(bad_version, PackHealth::Incompatible(_)));
     }
 }

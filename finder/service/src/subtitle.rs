@@ -504,6 +504,20 @@ impl SubtitleService {
     }
 }
 
+/// Protocol header carried on every subtitle pack HTTP response so `launcher` and `server`
+/// can verify wire compatibility during startup health checks.
+pub const SUBTITLE_PROTOCOL_HEADER: &str = "Subtitle-Protocol";
+/// Current subtitle pack wire protocol version (JSON search + raw VTT/SRT `/v1/file`).
+pub const SUBTITLE_PROTOCOL_VERSION: &str = "1";
+
+fn with_subtitle_protocol(mut response: Response) -> Response {
+    response.headers_mut().insert(
+        axum::http::header::HeaderName::from_static("subtitle-protocol"),
+        axum::http::HeaderValue::from_static(SUBTITLE_PROTOCOL_VERSION),
+    );
+    response
+}
+
 async fn search_route(
     State(service): State<Arc<SubtitleService>>,
     headers: HeaderMap,
@@ -541,7 +555,7 @@ async fn search_route(
         original_language: params.get("lang").cloned().filter(|s| !s.trim().is_empty()),
     };
     let files = service.search(&query).await;
-    Json(SearchReply { files }).into_response()
+    with_subtitle_protocol(Json(SearchReply { files }).into_response())
 }
 
 async fn file_route(
@@ -560,17 +574,20 @@ async fn file_route(
         return StatusCode::BAD_REQUEST.into_response();
     };
     match service.fetch_file(locator).await {
-        Ok(bytes) => bytes.into_response(),
+        Ok(bytes) => with_subtitle_protocol(bytes.into_response()),
         Err(status) => status.into_response(),
     }
 }
 
-async fn health_route(State(service): State<Arc<SubtitleService>>) -> Json<FinderHealth> {
-    Json(FinderHealth {
-        build: service.settings.build.clone(),
-        state: service.state(),
-        slots: service.slots.iter().map(|s| s.health()).collect(),
-    })
+async fn health_route(State(service): State<Arc<SubtitleService>>) -> Response {
+    with_subtitle_protocol(
+        Json(FinderHealth {
+            build: service.settings.build.clone(),
+            state: service.state(),
+            slots: service.slots.iter().map(|s| s.health()).collect(),
+        })
+        .into_response(),
+    )
 }
 
 /// Published subtitle pack routes: `GET /v1/search`, `GET /v1/file`, `GET /v1/health`.

@@ -275,12 +275,19 @@ async fn subtitle_routes_enforce_tokens_locator_ownership_ass_conversion_and_cac
     assert!(text.starts_with("WEBVTT\n\n"), "{text}");
     assert!(text.contains("00:00:01.000 --> 00:00:03.000\nHi"), "{text}");
 
-    // Health endpoint reports per-slot state (alpha Ready, beta Degraded/resting).
+    // Health endpoint reports per-slot state (alpha Ready, beta Degraded/resting) and protocol header.
     let health_resp = app
         .oneshot(Request::get("/v1/health").body(Body::empty()).unwrap())
         .await
         .unwrap();
     assert_eq!(health_resp.status(), StatusCode::OK);
+    assert_eq!(
+        health_resp
+            .headers()
+            .get(finder_service::subtitle::SUBTITLE_PROTOCOL_HEADER)
+            .and_then(|v| v.to_str().ok()),
+        Some(finder_service::subtitle::SUBTITLE_PROTOCOL_VERSION)
+    );
     let health: FinderHealth =
         serde_json::from_slice(&health_resp.into_body().collect().await.unwrap().to_bytes())
             .unwrap();

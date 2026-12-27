@@ -13,7 +13,9 @@ use contract::hello::ServiceState;
 use contract::play::AttemptKind;
 use contract::{TitleKey, TitleKind};
 use contract_proto::convert::{PROTOBUF_MEDIA_TYPE, ProtoWire};
-use finder_service::{Failed, Finder, Provider, Settings, router};
+use finder_service::{
+    FINDER_PROTOCOL_HEADER, FINDER_PROTOCOL_VERSION, Failed, Finder, Provider, Settings, router,
+};
 use tower::ServiceExt;
 
 struct StubProvider;
@@ -88,6 +90,13 @@ async fn finder_service_dual_speaks_protobuf_and_json() {
             .and_then(|v| v.to_str().ok()),
         Some(PROTOBUF_MEDIA_TYPE)
     );
+    assert_eq!(
+        proto_res
+            .headers()
+            .get(FINDER_PROTOCOL_HEADER)
+            .and_then(|v| v.to_str().ok()),
+        Some(FINDER_PROTOCOL_VERSION)
+    );
     let proto_bytes = to_bytes(proto_res.into_body(), usize::MAX).await.unwrap();
     let answer = FindAnswer::decode_proto(&proto_bytes).expect("decode FindAnswer");
     assert_eq!(answer.outcome, FindOutcome::Found);
@@ -120,6 +129,13 @@ async fn finder_service_dual_speaks_protobuf_and_json() {
             .get(header::CONTENT_TYPE)
             .and_then(|v| v.to_str().ok()),
         Some(PROTOBUF_MEDIA_TYPE)
+    );
+    assert_eq!(
+        health_res
+            .headers()
+            .get(FINDER_PROTOCOL_HEADER)
+            .and_then(|v| v.to_str().ok()),
+        Some(FINDER_PROTOCOL_VERSION)
     );
     let health_bytes = to_bytes(health_res.into_body(), usize::MAX).await.unwrap();
     let health = FinderHealth::decode_proto(&health_bytes).expect("proto FinderHealth");

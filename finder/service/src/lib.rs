@@ -409,6 +409,12 @@ pub(crate) fn refused_tokens(tokens: &[String], headers: &HeaderMap) -> Option<R
     None
 }
 
+/// Protocol header carried on every video finder HTTP response so `launcher` and `server`
+/// can fail fast on pre-ABI-2 JSON pack binaries instead of silently hitting HTTP 415 on `/v1/find`.
+pub const FINDER_PROTOCOL_HEADER: &str = "Finder-Protocol";
+/// Current video finder wire protocol version (ABI-2 protobuf).
+pub const FINDER_PROTOCOL_VERSION: &str = "2";
+
 fn is_protobuf_content_type(headers: &HeaderMap) -> bool {
     headers
         .get(header::CONTENT_TYPE)
@@ -426,6 +432,10 @@ fn reply<T: ProtoWire>(value: &T) -> Response {
     out.insert(
         header::CONTENT_TYPE,
         HeaderValue::from_static(PROTOBUF_MEDIA_TYPE),
+    );
+    out.insert(
+        header::HeaderName::from_static("finder-protocol"),
+        HeaderValue::from_static(FINDER_PROTOCOL_VERSION),
     );
     (StatusCode::OK, out, bytes).into_response()
 }
