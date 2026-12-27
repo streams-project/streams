@@ -125,6 +125,11 @@ private struct MacAppCommands: Commands {
     }
 
     @MainActor
+    private var isSignedIn: Bool {
+        seen.active != nil || !seen.profiles.isEmpty
+    }
+
+    @MainActor
     private var isWatching: Bool {
         seen.route?.target == .watch
     }
@@ -142,7 +147,7 @@ private struct MacAppCommands: Commands {
                 .disabled(!canNavigate)
             Button("My Library") { host.go(Address.mine) }
                 .keyboardShortcut("4", modifiers: .command)
-                .disabled(!canNavigate)
+                .disabled(!canNavigate || !isSignedIn)
             Divider()
             Button("Search") { host.go(Address.search) }
                 .keyboardShortcut("f", modifiers: .command)

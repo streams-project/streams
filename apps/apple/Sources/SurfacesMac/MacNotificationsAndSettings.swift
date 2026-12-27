@@ -143,6 +143,12 @@ struct MacNotificationsView: SwiftUI.View {
     }
 
     private func load() async {
+        guard seen.active != nil || !seen.profiles.isEmpty else {
+            items = []
+            failed = false
+            loading = false
+            return
+        }
         loading = true
         failed = false
         if let raw = await shell.read("/v1/notifications"),

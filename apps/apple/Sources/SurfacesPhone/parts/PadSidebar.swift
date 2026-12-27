@@ -48,15 +48,15 @@ struct PadSidebar: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
 
-            sidebarLink(
-                icon: "icon_bell",
-                label: seen.say("notifications.title"),
-                here: here == "notifications",
-                badge: seen.unreadNotifications
-            ) {
-                shell.go(Address.notifications)
-            }
             if seen.active != nil || !seen.profiles.isEmpty {
+                sidebarLink(
+                    icon: "icon_bell",
+                    label: seen.say("notifications.title"),
+                    here: here == "notifications",
+                    badge: seen.unreadNotifications
+                ) {
+                    shell.go(Address.notifications)
+                }
                 sidebarLink(
                     icon: "icon_user",
                     label: seen.say("profiles.choose.phone"),

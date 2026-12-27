@@ -56,6 +56,7 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
     private var sidebar: some SwiftUI.View {
         let here = seen.route.flatMap { $0.hasScreen ? $0.screen.word : nil } ?? "home"
         let isTitle = seen.route?.target == .title
+        let isSignedIn = seen.active != nil || !seen.profiles.isEmpty
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 10) {
                 Mark(26)
@@ -79,8 +80,10 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
             sidebarRow("icon_play", macFallbackWord(seen, "nav.films", "Films"), active: here == "films", id: "nav.films") {
                 shell.go(Address.films)
             }
-            sidebarRow("icon_plus", macFallbackWord(seen, "nav.mine", "My Library"), active: here == "mine" || here == "my-list", id: "nav.mine") {
-                shell.go(Address.mine)
+            if isSignedIn {
+                sidebarRow("icon_plus", macFallbackWord(seen, "nav.mine", "My Library"), active: here == "mine" || here == "my-list", id: "nav.mine") {
+                    shell.go(Address.mine)
+                }
             }
             sidebarRow("icon_search", macFallbackWord(seen, "nav.search", "Search"), active: here == "search", id: "nav.search") {
                 shell.go(Address.search)
@@ -88,14 +91,16 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
 
             Divider().overlay(Color.white.opacity(0.08)).padding(.horizontal, 14).padding(.vertical, 8)
 
-            sidebarRow(
-                "icon_bell",
-                macFallbackWord(seen, "notifications.title", "Notifications"),
-                active: here == "notifications",
-                badge: seen.unreadNotifications,
-                id: "nav.notifications"
-            ) {
-                shell.go(Address.notifications)
+            if isSignedIn {
+                sidebarRow(
+                    "icon_bell",
+                    macFallbackWord(seen, "notifications.title", "Notifications"),
+                    active: here == "notifications",
+                    badge: seen.unreadNotifications,
+                    id: "nav.notifications"
+                ) {
+                    shell.go(Address.notifications)
+                }
             }
             sidebarRow("icon_more", macFallbackWord(seen, "settings.title", "Settings"), active: here == "settings", systemIcon: "gearshape", id: "nav.settings") {
                 shell.go(Address.settings)

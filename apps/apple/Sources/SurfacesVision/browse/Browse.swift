@@ -103,7 +103,7 @@ struct NavBar: SwiftUI.View {
             }
             .buttonStyle(.plain)
             .reachable(says: words["nav.search"] ?? "", corner: Round.field)
-            if let word = words["notifications.title"], !word.isEmpty {
+            if person != nil, let word = words["notifications.title"], !word.isEmpty {
                 Button {
                     go(Address.notifications)
                 } label: {
