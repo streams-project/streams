@@ -31,7 +31,7 @@
 /* How many tiles fill a row, by width. The tile is what is left over - the row, less the gutters
    between the tiles, over this count - so a row of them fills the row to the margin exactly and
    no window is left drawing part of a tile.
-   reference/netflix-on-the-web.md measured twenty-eight widths from 160 to 1920 and cuts a tile
+   The web reference measured twenty-eight widths from 160 to 1920 and cuts a tile
    at none of them: 2 across from 160 to 599, 3 from 600 to 768, 4 at 1024, 5 from 1280 to 1536,
    6 from 1600 to 1800 and 7 at 1920. These six steps give that count at every one of the
    twenty-eight. Three of them (1280, 1600, 1920) are the queries that reference names in the page
@@ -133,7 +133,7 @@ button { cursor: pointer; border: 0; background: none; }
   height: 44px;
   border: 3px solid var(--glass);
   border-top-color: var(--text);
-  border-radius: 50%;
+  border-radius: var(--radius-button);
   animation: turn 900ms linear infinite;
 }
 @keyframes turn { to { transform: rotate(360deg); } }
@@ -190,21 +190,24 @@ button { cursor: pointer; border: 0; background: none; }
   & input { width: 120px; text-align: center; }
 }
 
-.top { position: fixed; z-index: 20; top: 0; inset-inline: 0; display: flex; align-items: center; gap: calc(var(--unit) * 8); padding: calc(var(--unit) * 3) var(--edge); background: linear-gradient(rgb(0 0 0 / 70%), transparent); transition: background-color 200ms linear;
+.top { position: fixed; z-index: 20; top: 0; inset-inline: 0; display: flex; align-items: center; gap: calc(var(--unit) * 6); padding: calc(var(--unit) * 3) var(--edge); background: linear-gradient(rgb(0 0 0 / 70%), transparent); transition: background-color 200ms linear;
   &.solid-top { background: var(--background); }
-  & nav { display: flex; gap: calc(var(--unit) * 5); overflow-x: auto; scrollbar-width: none; }
+  & nav { display: flex; gap: var(--unit); min-width: 0; margin: calc(var(--unit) * -1); padding: var(--unit); overflow-x: auto; scrollbar-width: none; }
 }
-.top-end { margin-inline-start: auto; display: flex; gap: calc(var(--unit) * 4); flex: none; }
-.link { color: var(--text); opacity: 0.85; white-space: nowrap; font-size: 16px; padding: 0;
-  &.here { font-weight: 500; opacity: 1; }
-  &:hover, &:focus-visible { opacity: 1; }
+.top-end { margin-inline-start: auto; display: flex; align-items: center; gap: calc(var(--unit) * 2); flex: none; }
+/* A tab of the bar: 10 by 16 inside a round end, and the page in view filled with a fifth of white.
+   The bar scrolls sideways when a language's words do not fit it, and a scroller cuts what stands
+   outside it, so it carries room for the ring a keyboard draws round a tab. */
+.link { padding: calc(var(--unit) * 2.5) calc(var(--unit) * 4); border-radius: var(--radius-button); color: rgb(255 255 255 / 75%); white-space: nowrap; font-size: 16px; line-height: 20px; transition: background-color 120ms linear, color 120ms linear;
+  &:hover, &:focus-visible { color: var(--text); }
+  &.here { background: rgb(255 255 255 / 20%); color: var(--text); font-weight: 500; }
 }
 
 .page { padding-bottom: calc(var(--unit) * 16); }
 .page-notice { padding: calc(var(--unit) * 5) var(--edge); color: var(--muted); }
 
 /* The billboard is a ratio of its own width at every width measured, and the ratio steps twice.
-   reference/netflix-on-the-web.md measured 1.4925 x its width from 160 to 599, 1.2048 x from 600
+   The web reference measured 1.4925 x its width from 160 to 599, 1.2048 x from 600
    to 768, and 0.4587 x from 1024 to 1920. The three blocks below are those three bands, and the
    wide one is written as the 1616 x 741 billboard of this project's own earlier capture, which
    reproduces every one of that file's seven wide heights inside its own 1 px tolerance - two
@@ -250,7 +253,7 @@ button { cursor: pointer; border: 0; background: none; }
   .hero { max-width: calc(80svh * 1616 / 741); margin-inline: auto; width: calc(100% - var(--edge) * 2); }
 }
 
-/* A row's name, by width class. reference/netflix-on-the-web.md read it at three widths: 16 px /
+/* A row's name, by width class. The web reference read it at three widths: 16 px /
    500 in a 20.5 px box at 390, 18 px / 500 at 600, and 24 px / 500 in a 30.5 px box at 1920. The
    weight is one number at all three; the size is a step, and 600 is the step it bracketed to 1 px -
    16 at 599 and 18 at 600 - which is also where this page's margin changes class.
@@ -337,13 +340,38 @@ button { cursor: pointer; border: 0; background: none; }
 
 .scrim { position: fixed; inset: 0; z-index: 30; overflow-y: auto; padding: calc(var(--unit) * 8) calc(var(--unit) * 4); background: rgb(0 0 0 / 70%); }
 .panel { position: relative; margin: 0 auto; width: min(860px, 100%); border-radius: var(--radius-panel); overflow: hidden; background: var(--surface); }
-.close { position: absolute; z-index: 2; top: 8px; inset-inline-end: 8px; font-size: 26px; color: var(--text); }
+.close { position: absolute; z-index: 2; top: 8px; inset-inline-end: 8px; padding: 0; border-radius: var(--radius-button); font-size: 26px; line-height: 1; color: var(--text); background: rgb(from var(--background) r g b / 60%); }
 .panel-art { position: relative; aspect-ratio: 16 / 9; display: flex; align-items: flex-end; background: var(--raised) center / cover no-repeat;
   &::before { content: ""; position: absolute; inset: 0; background: linear-gradient(transparent 50%, var(--surface)); }
 }
 .panel-title { position: relative; padding: calc(var(--unit) * 8);
   & h1 { font-family: var(--font-display), var(--font-body); font-size: clamp(32px, 5vw, 56px); font-weight: 800; line-height: 1; }
 }
+/* One row of controls: the play button, then a disc for each thing a viewer says about the title.
+   A disc is a grey you can see through with no outline and no blur, and white once chosen. */
+.panel-title { width: 100%;
+  & .row-of-buttons { align-items: center; flex-wrap: wrap; gap: calc(var(--unit) * 2); }
+  & .solid { min-height: 40px; padding: calc(var(--unit) * 2) calc(var(--unit) * 6) calc(var(--unit) * 2) calc(var(--unit) * 5); margin-inline-end: var(--unit); }
+}
+.disc { flex: none; display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border-radius: var(--radius-button); background: rgb(128 128 128 / 40%); color: var(--text); transition: background-color 120ms linear, color 120ms linear;
+  &:hover { background: rgb(128 128 128 / 70%); }
+  &.chosen { background: var(--text); color: var(--background); }
+  & .icon { width: 22px; height: 22px; }
+  & .icon-wide { width: 26px; }
+}
+.rating-group { display: flex; gap: calc(var(--unit) * 2); }
+/* The flag stands across from the row on a wide window, and beside the cross on a phone, where the
+   row has no room for a sixth thing in any language. */
+.title-report { position: absolute; z-index: 2; bottom: calc(var(--unit) * 8); inset-inline-end: calc(var(--unit) * 8); }
+@media (max-width: 600px) { .title-report { top: 10px; bottom: auto; inset-inline-end: 60px; } }
+/* What a title is, beside what kind of title it is. */
+.panel-facts { display: grid; gap: calc(var(--unit) * 4) calc(var(--unit) * 8); padding-bottom: calc(var(--unit) * 4);
+  & .tags { display: flex; flex-wrap: wrap; align-items: center; gap: calc(var(--unit) * 2.5); margin-top: 0; }
+  & .age { margin-inline-end: 0; line-height: 18px; }
+}
+@media (min-width: 720px) { .panel-facts { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); } }
+.panel-about { display: grid; align-content: start; gap: calc(var(--unit) * 3); }
+.panel-genres { margin: 0; padding: 0; list-style: none; font-size: 14px; line-height: 24px; }
 .panel-body { display: grid; gap: calc(var(--unit) * 3); padding: 0 calc(var(--unit) * 8) calc(var(--unit) * 8); font-size: 16px; line-height: 26px;
   & .grid { padding: 0; }
   /* 26 px is the modal body's line-height; the table records the section heading's as normal, so it
@@ -351,10 +379,12 @@ button { cursor: pointer; border: 0; background: none; }
   & h2 { font-size: 24px; font-weight: 500; line-height: normal; margin-top: calc(var(--unit) * 3); }
 }
 .episodes { display: grid; gap: calc(var(--unit) * 1.5);
-  & select { justify-self: end; padding: calc(var(--unit) * 1.5) calc(var(--unit) * 3); background: var(--raised); border: 1px solid var(--glass); border-radius: var(--radius-field); }
+  & .pick { justify-self: end; }
 }
-.episode { display: flex; align-items: center; gap: calc(var(--unit) * 4); padding: calc(var(--unit) * 3); text-align: start; border-radius: var(--radius-card); border: 1px solid transparent; transition: background-color 140ms ease-out, border-color 140ms ease-out;
-  &:hover, &:focus-visible { background: var(--raised); border-color: var(--glass); }
+.episode { position: relative; display: flex; align-items: center; gap: calc(var(--unit) * 4); padding: calc(var(--unit) * 4) calc(var(--unit) * 3); text-align: start; border-radius: var(--radius-card); transition: background-color 140ms ease-out;
+  /* A hairline between two episodes, and none round them. */
+  .episode + &::before { content: ""; position: absolute; inset-inline: 0; top: calc(var(--unit) * -0.75 - 1px); height: 1px; background: var(--glass); }
+  &:hover, &:focus-visible { background: var(--raised); }
   &:hover .episode-thumb, &:focus-visible .episode-thumb { outline: 2px solid var(--text); outline-offset: 2px; }
 }
 .episode-number { flex: none; min-width: 24px; text-align: center; color: var(--muted); font-size: 20px; font-weight: 500; font-variant-numeric: tabular-nums; }
@@ -457,13 +487,12 @@ button { cursor: pointer; border: 0; background: none; }
   & small { color: var(--muted); font-size: 13px; }
 }
 .chip { padding: 2px calc(var(--unit) * 2); border-radius: var(--radius-chip); background: var(--surface); font-size: 11px; font-weight: 600; }
-.chip-now { background: var(--accent); color: var(--accent-text); }
-.dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.chip-now { background: rgb(from var(--accent) r g b / 24%); color: var(--text); font-weight: 500; }
+.dot { flex: none; width: 8px; height: 8px; border-radius: var(--radius-button); background: var(--accent); }
 
 /* The bell, and how many notices are waiting on it. */
-.bell { position: relative; display: inline-flex;
-  & svg { width: 24px; height: 24px; }
-  & .count { position: absolute; top: -4px; inset-inline-end: -6px; padding: 0 4px; border-radius: var(--radius-button); background: var(--accent); color: var(--accent-text); font-size: 10px; font-weight: 700; }
+.bell { position: relative;
+  & .count { position: absolute; top: 2px; inset-inline-end: 0; padding: 0 4px; border-radius: var(--radius-button); background: var(--accent); color: var(--accent-text); font-size: 10px; font-weight: 700; }
 }
 
 /* A mark on a tile, and the mark on a kids' profile. */
@@ -486,7 +515,7 @@ button { cursor: pointer; border: 0; background: none; }
    names out of this file as text. No comment in this file may spell one of those names, because a
    name spelled in a comment answers that test on its own and the rule below could then go missing
    unnoticed - which is what the first draft of this comment did on 2026-11-13. */
-.age { padding: 1px calc(var(--unit) * 1.5); border-radius: 3px; border: 1px solid currentcolor; font-size: 12px; font-weight: 500; margin-inline-end: var(--unit); }
+.age { padding: 1px calc(var(--unit) * 1.5); border-radius: var(--radius-chip); border: 1px solid currentcolor; font-size: 12px; font-weight: 500; margin-inline-end: var(--unit); }
 .age-green { color: #6ac46a; }
 .age-yellow { color: #e4c04a; }
 .age-orange { color: #e49a4a; }
@@ -535,7 +564,7 @@ video::cue {
   text-align: center;
   & span {
     padding: 2px calc(var(--unit) * 2);
-    border-radius: 4px;
+    border-radius: var(--radius-chip);
     font-size: var(--cue-size);
     color: var(--cue-color);
     background-color: var(--cue-bg);
@@ -725,19 +754,6 @@ video::cue {
   &:focus-visible { transform: translateY(0); }
 }
 
-/* Title ratings row. */
-.rating-group {
-  display: flex;
-  flex-wrap: wrap;
-  gap: calc(var(--unit) * 2);
-  margin-top: calc(var(--unit) * 3);
-}
-.rating-btn {
-  padding: calc(var(--unit) * 1.5) calc(var(--unit) * 3.5);
-  font-size: 13px;
-  &.chosen { background: var(--accent); color: var(--accent-text); }
-}
-
 /* Watch player enhanced controls, live badge, failure recovery, and Still Watching dialog. */
 .watch-fail-box {
   position: relative;
@@ -806,7 +822,7 @@ body:has(.watch) .notice { bottom: calc(var(--unit) * 28); }
   .tile, .card { transition: none; }
   .tile:has(.card:hover), .tile:has(.card:focus-visible),
   .card:hover, .card:focus-visible { transform: none; }
-  .watch-top, .watch-bottom, .top, .solid, .glass, .join, .caption-option {
+  .watch-top, .watch-bottom, .top, .solid, .glass, .join, .caption-option, .disc, .link, .switch, .switch::after, .top-me-btn > .icon {
     transition-duration: 0ms;
   }
 }
@@ -815,74 +831,71 @@ body:has(.watch) .notice { bottom: calc(var(--unit) * 28); }
 @media (max-width: 720px) {
   .watch-row { gap: calc(var(--unit) * 1.5); }
   .watch-volume input[type="range"] { width: 64px; }
-  .panel-title { padding: calc(var(--unit) * 5); }
+  .panel-title { padding: calc(var(--unit) * 5);
+    & .row-of-buttons { gap: calc(var(--unit) * 1.5); }
+  }
   .panel-body { padding: 0 calc(var(--unit) * 5) calc(var(--unit) * 6); }
 }
 
-.top-more {
-  display: none;
-  position: relative;
+/* The bar's marks, and the viewer's picture with the menu it opens. */
+.top-mark { flex: none; display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border-radius: var(--radius-button); color: var(--text);
+  &:hover { background: rgb(255 255 255 / 10%); }
 }
-.top-more-btn {
-  min-width: 36px;
-  min-height: 36px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 20px;
+.top-sign-in { padding: calc(var(--unit) * 1.5) calc(var(--unit) * 4); font-size: 14px; white-space: nowrap; }
+.top-me { position: relative; flex: none; }
+.top-me-btn { display: inline-flex; align-items: center; gap: calc(var(--unit) * 0.5); min-height: 40px; padding: 0 0 0 var(--unit); border-radius: var(--radius-field); color: var(--text);
+  & > .icon { width: 20px; height: 20px; transition: transform 160ms ease-out; }
+  &[aria-expanded="true"] > .icon { transform: rotate(180deg); }
 }
-.top-menu {
-  position: absolute;
-  z-index: 25;
-  top: calc(100% + var(--unit));
-  inset-inline-end: 0;
-  min-width: 180px;
-  display: grid;
-  gap: calc(var(--unit) * 0.5);
-  padding: calc(var(--unit) * 1.5);
-  border-radius: var(--radius-card);
-  border: 1px solid var(--glass-strong);
-  background: var(--surface);
-  box-shadow: 0 12px 28px rgb(0 0 0 / 60%);
-  & button {
-    width: 100%;
-    justify-content: flex-start;
-    text-align: start;
-    color: var(--text);
-    padding: calc(var(--unit) * 2) calc(var(--unit) * 3);
-    border-radius: var(--radius-field);
-    white-space: nowrap;
-    &:hover, &:focus-visible { background: var(--raised); }
-  }
-}
-
-/* Signed-in top-bar profile avatar chip (`00-design-tokens.md`: 32 px avatar). Placed before
-   the <= 960px media block so `.top-extra` collapses it cleanly on tablet and phone widths. */
-.top-profile { display: inline-flex; align-items: center; gap: calc(var(--unit) * 2); }
-.top-avatar {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  flex: none;
-  overflow: hidden;
-  border-radius: var(--radius-field);
-  background: var(--accent);
-  color: var(--accent-text);
-  font-size: 13px;
-  font-weight: 700;
+[dir="rtl"] .top-me-btn { padding: 0 var(--unit) 0 0; }
+.top-avatar { position: relative; display: grid; place-items: center; width: 32px; height: 32px; flex: none; overflow: hidden; border-radius: var(--radius-field); background: var(--accent); color: var(--accent-text); font-size: 14px; font-weight: 700;
   &.kids { background: var(--join); }
+  & .icon { width: 22px; height: 22px; }
+}
+.top-menu { position: absolute; z-index: 25; top: calc(100% + var(--unit) * 2); inset-inline-end: 0; width: 250px; max-width: calc(100vw - var(--edge) * 2); display: grid; padding: calc(var(--unit) * 1.25); border-radius: var(--radius-card); background: var(--raised); box-shadow: 0 12px 32px rgb(0 0 0 / 60%);
+  & button { display: flex; align-items: center; gap: calc(var(--unit) * 3); min-height: 48px; padding: 0 calc(var(--unit) * 3); border-radius: var(--radius-field); color: var(--text); font-size: 15px; text-align: start; }
+  & button:hover, & button:focus-visible { background: rgb(255 255 255 / 10%); }
+  & button:focus-visible { outline-offset: -2px; }
+  & .icon { flex: none; color: var(--muted); }
+  & .top-menu-last { position: relative; margin-top: calc(var(--unit) * 2.5); }
+  & .top-menu-last::before { content: ""; position: absolute; inset-inline: calc(var(--unit) * -1.25); top: calc(var(--unit) * -1.25); height: 1px; background: var(--glass); }
 }
 
-/* Collapse secondary header actions into the overflow menu on tablet and phone widths so
-   primary navigation stays readable without mid-word clipping. */
+/* A finger pages a row by dragging it, so the arrows at its ends are for a mouse and a keyboard. */
+@media (hover: none) and (pointer: coarse) { .strip-page > button { display: none; } }
+
+/* The marks inside controls. */
+.icon { display: block; flex: none; width: 24px; height: 24px; }
+.solid .icon { margin-inline-start: calc(var(--unit) * -1); }
+[dir="rtl"] .icon-turns { transform: scaleX(-1); }
+
+/* A select drawn as the rest of the page is, with its own arrow. */
+.pick { position: relative; display: inline-flex; align-items: center; max-width: 100%;
+  & select { appearance: none; max-width: 100%; min-height: 40px; padding: calc(var(--unit) * 2) calc(var(--unit) * 10) calc(var(--unit) * 2) calc(var(--unit) * 4); border: 0; border-radius: var(--radius-button); background: rgb(128 128 128 / 30%); color: var(--text); font-size: 15px; font-weight: 500; text-overflow: ellipsis; }
+  & option { background: var(--raised); }
+  & .icon { position: absolute; inset-inline-end: calc(var(--unit) * 3); pointer-events: none; }
+}
+[dir="rtl"] .pick select { padding: calc(var(--unit) * 2) calc(var(--unit) * 4) calc(var(--unit) * 2) calc(var(--unit) * 10); }
+
+/* A page over the page goes back by an arrow. */
+.sheet-back { flex: none; display: inline-grid; place-items: center; width: 40px; height: 40px; margin-inline-start: calc(var(--unit) * -2); padding: 0; border-radius: var(--radius-button); color: var(--text);
+  &:hover { background: rgb(255 255 255 / 10%); }
+}
+
+/* The billboard stands under the bar and not behind it, as the reference's does. */
+.page:has(> .hero) { padding-top: calc(var(--unit) * 18); }
+/* What the billboard's title is about, in two lines, where there is room for them. */
+.hero-about { display: none; }
+@media (min-width: 840px) {
+  .hero-about { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; max-width: 560px; margin-top: calc(var(--unit) * 3); font-size: 18px; line-height: 26px; text-shadow: 0 1px 6px rgb(0 0 0 / 50%); }
+}
+@media (max-width: 1140px) { .link { padding-inline: calc(var(--unit) * 2.5); } }
+
+/* The tabs scroll sideways on a tablet, and fade out where they go under the marks. */
 @media (max-width: 960px) {
   .top {
     gap: calc(var(--unit) * 4);
     & nav {
-      gap: calc(var(--unit) * 4);
-      min-width: 0;
       padding-inline-end: calc(var(--unit) * 5);
       mask-image: linear-gradient(to right, #000 90%, transparent);
     }
@@ -890,9 +903,6 @@ body:has(.watch) .notice { bottom: calc(var(--unit) * 28); }
   [dir="rtl"] .top nav {
     mask-image: linear-gradient(to left, #000 90%, transparent);
   }
-  .top-end { gap: calc(var(--unit) * 3); align-items: center; }
-  .top-extra, .top-profile { display: none; }
-  .top-more { display: inline-flex; }
 }
 
 /* Compact header polish so nav items never clip harshly next to actions on narrow phones, paired
@@ -910,18 +920,21 @@ body:has(.watch) .notice { bottom: calc(var(--unit) * 28); }
       flex-wrap: wrap;
       column-gap: calc(var(--unit) * 2.5);
       row-gap: calc(var(--unit) * 1.5);
-      min-width: 0;
+      margin: 0;
       overflow-x: visible;
-      padding-block: calc(var(--unit) * 0.5);
-      padding-inline-end: 0;
+      padding: calc(var(--unit) * 0.5) 0;
       mask-image: none;
     }
   }
   [dir="rtl"] .top nav {
     mask-image: none;
   }
-  .top-end { gap: calc(var(--unit) * 2.5); align-items: center; }
-  .link { font-size: 13px; }
+  .top-end { gap: var(--unit); }
+  .top-mark { width: 36px; height: 36px; }
+  .top-me-btn { min-height: 36px; }
+  .top-avatar { width: 28px; height: 28px; }
+  /* The fill round the page in view is drawn into the gaps, so six tabs still make one line. */
+  .link { margin: calc(var(--unit) * -1.25) calc(var(--unit) * -1.75); padding: calc(var(--unit) * 1.25) calc(var(--unit) * 1.75); font-size: 13px; line-height: 18px; }
   .page:has(.hero) { padding-top: 90px; }
   .hero {
     border-radius: var(--radius-panel);
@@ -941,85 +954,90 @@ body:has(.watch) .notice { bottom: calc(var(--unit) * 28); }
 }
 
 /* Settings, Help, and Profile Management surfaces. */
-.settings-body, .help-body {
-  display: grid;
-  gap: calc(var(--unit) * 5);
-  max-width: 860px;
-  margin-inline: auto;
-  padding: calc(var(--unit) * 6) var(--edge);
-}
-.settings-card, .help-card {
-  display: grid;
-  gap: calc(var(--unit) * 3);
-  padding: calc(var(--unit) * 5);
-  border-radius: var(--radius-card);
-  background: var(--surface);
-  border: 1px solid var(--glass);
+.help-body { display: grid; gap: calc(var(--unit) * 5); max-width: 860px; margin-inline: auto; padding: calc(var(--unit) * 6) var(--edge); }
+.help-card { display: grid; gap: calc(var(--unit) * 3); padding: calc(var(--unit) * 5); border-radius: var(--radius-card); background: var(--surface); border: 1px solid var(--glass);
   & h2 { font-size: 18px; font-weight: 600; }
   & h3 { font-size: 15px; font-weight: 600; color: var(--muted); }
 }
-.settings-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: calc(var(--unit) * 3);
-  & select {
-    padding: calc(var(--unit) * 2) calc(var(--unit) * 3);
-    border-radius: var(--radius-field);
-    border: 1px solid var(--glass-strong);
-    background: var(--raised);
-  }
+
+/* Settings: groups under plain headings, each one card of rows with a hairline between two rows.
+   A row is a mark, a name with a line under it, and one thing at its end. */
+.settings-frame { display: grid; justify-content: center; grid-template-columns: minmax(0, 720px); gap: calc(var(--unit) * 14); padding: calc(var(--unit) * 4) var(--edge) 0; }
+.settings-menu { display: none; }
+@media (min-width: 1024px) {
+  .settings-frame { grid-template-columns: 200px minmax(0, 720px); padding-top: calc(var(--unit) * 8); }
+  .settings-menu { position: sticky; top: calc(var(--unit) * 24); align-self: start; display: grid; gap: var(--unit); }
 }
-.settings-label { color: var(--muted); }
-.settings-value { font-weight: 500; word-break: break-word; }
+.settings-menu-item { padding: calc(var(--unit) * 2.5) calc(var(--unit) * 4); border-radius: var(--radius-button); color: var(--muted); font-size: 15px; text-align: start; transition: background-color 120ms linear, color 120ms linear;
+  &:hover { color: var(--text); }
+  &[aria-current="true"] { background: rgb(255 255 255 / 12%); color: var(--text); font-weight: 500; }
+}
+.settings-body { display: grid; gap: calc(var(--unit) * 8); min-width: 0; }
+.settings-group { display: grid; gap: calc(var(--unit) * 3); min-width: 0;
+  & h2 { scroll-margin-top: calc(var(--unit) * 22); padding-inline: var(--unit); font-size: 18px; font-weight: 500; line-height: 24px; }
+}
+.settings-card { min-width: 0; overflow: hidden; border-radius: var(--radius-card); background: var(--surface); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 8%); }
+.settings-devices { margin: 0; padding: 0; list-style: none; }
+.settings-row { position: relative; display: flex; align-items: center; gap: calc(var(--unit) * 4); width: 100%; min-height: 64px; padding: calc(var(--unit) * 3.5) calc(var(--unit) * 4); text-align: start;
+  & > .icon:first-child { color: var(--muted); }
+  & > .icon-turns { color: var(--muted); }
+}
+.settings-card > * + .settings-row::before, .settings-card > * + .settings-confirm::before, .settings-card > * + .settings-form::before, .settings-device + .settings-device::before { content: ""; position: absolute; top: 0; inset-inline: calc(var(--unit) * 4); height: 1px; background: rgb(255 255 255 / 12%); }
+.settings-press { color: var(--text); transition: background-color 120ms linear;
+  &:hover { background: rgb(255 255 255 / 5%); }
+  &:focus-visible { outline-offset: -3px; border-radius: var(--radius-card); }
+  &:disabled { opacity: 0.6; cursor: progress; }
+}
+.settings-row-text { flex: 1 1 0; min-width: 0; display: grid; gap: calc(var(--unit) * 0.5); }
+.settings-name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--unit) calc(var(--unit) * 2); font-size: 16px; font-weight: 500; line-height: 22px; overflow-wrap: anywhere; }
+.settings-help { color: var(--muted); font-size: 14px; font-weight: 400; line-height: 20px; }
+.settings-value { overflow-wrap: anywhere; }
 .settings-note { color: var(--muted); font-size: 14px; }
-.settings-help { color: var(--muted); font-size: 13px; line-height: 1.45; }
-.settings-row-stack { align-items: flex-start; padding-top: calc(var(--unit) * 3); border-top: 1px solid var(--glass); }
-.settings-row-stack:first-of-type { padding-top: 0; border-top: 0; }
-.settings-row-text { flex: 1 1 260px; display: grid; gap: var(--unit); }
-.settings-choice { display: inline-flex; flex-wrap: wrap; gap: calc(var(--unit) * 2); }
-.settings-form { display: grid; gap: calc(var(--unit) * 3); padding: calc(var(--unit) * 4); border-radius: var(--radius-field); background: var(--raised);
-  & select { padding: calc(var(--unit) * 2.5) calc(var(--unit) * 3); border-radius: var(--radius-field); border: 1px solid var(--glass-strong); background: var(--surface); }
+.settings-card > .settings-note, .settings-card > .trouble { padding: 0 calc(var(--unit) * 4) calc(var(--unit) * 3.5) calc(var(--unit) * 14); }
+[dir="rtl"] .settings-card > .settings-note, [dir="rtl"] .settings-card > .trouble { padding: 0 calc(var(--unit) * 14) calc(var(--unit) * 3.5) calc(var(--unit) * 4); }
+.settings-card > .settings-note:first-child { padding-top: calc(var(--unit) * 3.5); }
+
+/* The switch at the end of a row. The row is the control, and this only draws how it stands. */
+.switch { position: relative; flex: none; width: 44px; height: 26px; border-radius: var(--radius-button); background: rgb(255 255 255 / 24%); transition: background-color 160ms ease-out;
+  &::after { content: ""; position: absolute; top: 3px; inset-inline-start: 3px; width: 20px; height: 20px; border-radius: var(--radius-button); background: #fff; transition: inset-inline-start 160ms ease-out; }
+  [aria-checked="true"] > & { background: var(--accent); }
+  [aria-checked="true"] > &::after { inset-inline-start: 21px; }
+}
+/* Two answers side by side, neither chosen until the viewer says. */
+.settings-choice { flex: none; display: inline-flex; padding: 3px; border-radius: var(--radius-button); background: rgb(128 128 128 / 24%);
+  & button { min-width: 56px; min-height: 34px; padding: 0 calc(var(--unit) * 4); border-radius: var(--radius-button); color: var(--text); font-size: 14px; font-weight: 500; }
+  & button:hover { background: rgb(255 255 255 / 10%); }
+  & .chosen, & .chosen:hover { background: var(--accent); color: var(--accent-text); }
+}
+.settings-small { flex: none; min-height: 34px; padding: 0 calc(var(--unit) * 4); border-radius: var(--radius-button); background: rgb(128 128 128 / 30%); color: var(--text); font-size: 14px; font-weight: 500; white-space: nowrap;
+  &:hover { background: rgb(128 128 128 / 50%); }
+}
+.settings-confirm { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: calc(var(--unit) * 3) calc(var(--unit) * 4); padding: calc(var(--unit) * 4);
+  & .settings-confirm-text { flex: 1 1 240px; font-size: 15px; line-height: 22px; }
+  & .row-of-buttons { margin-top: 0; gap: calc(var(--unit) * 2); }
+  & button { min-height: 36px; padding: 0 calc(var(--unit) * 5); font-size: 14px; }
+}
+.settings-device:has(.settings-confirm) { flex-wrap: wrap;
+  & .settings-confirm { flex: 1 0 100%; padding: 0; }
+}
+.settings-form { position: relative; display: grid; gap: calc(var(--unit) * 3); padding: calc(var(--unit) * 4);
   & .row-of-buttons { margin-top: 0; }
+  & select { width: 100%; padding: calc(var(--unit) * 3); border-radius: var(--radius-field); border: 1px solid var(--glass-strong); background: var(--surface); }
 }
-.settings-action { justify-self: start; }
-.settings-toggle {
-  min-width: 72px;
-  padding: calc(var(--unit) * 1.5) calc(var(--unit) * 4);
-  font-size: 13px;
-  &.chosen { background: var(--accent); color: var(--accent-text); }
+.settings-end { display: grid; }
+.settings-delete { min-height: 48px; padding: 0 calc(var(--unit) * 6); border-radius: var(--radius-button); border: 1px solid var(--glass-strong); color: var(--text); font-size: 16px; font-weight: 500;
+  &:hover { background: rgb(255 255 255 / 6%); }
 }
-.settings-confirm {
-  display: grid;
-  gap: calc(var(--unit) * 3);
-  padding: calc(var(--unit) * 4);
-  border-radius: var(--radius-field);
-  background: var(--raised);
-  & .row-of-buttons { margin-top: 0; }
+.settings-stepup-scrim { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; overflow-y: auto; padding: calc(var(--unit) * 4); background: rgb(0 0 0 / 70%); }
+.settings-stepup { display: grid; gap: calc(var(--unit) * 4); width: min(420px, 100%); padding: calc(var(--unit) * 6); border-radius: var(--radius-panel); background: var(--raised);
+  & h2 { font-size: 20px; font-weight: 600; }
 }
-.settings-devices {
-  display: grid;
-  gap: calc(var(--unit) * 2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.settings-device {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: calc(var(--unit) * 2);
-  padding: calc(var(--unit) * 3);
-  border-radius: var(--radius-field);
-  background: var(--raised);
-}
-.settings-device-info {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: calc(var(--unit) * 2);
+@media (max-width: 600px) {
+  .settings-body { gap: calc(var(--unit) * 7); }
+  .settings-row-choice { flex-wrap: wrap;
+    & .settings-row-text { flex-basis: calc(100% - var(--unit) * 10); }
+    & .settings-choice { margin-inline-start: calc(var(--unit) * 10); }
+  }
 }
 
 .help-intro { color: var(--muted); }
@@ -1104,7 +1122,7 @@ body:has(.watch) .notice { bottom: calc(var(--unit) * 28); }
   &.chosen { outline: 2px solid var(--accent); outline-offset: 2px; }
 }
 
-/* Two-column Audio & Subtitles panel (`68-netflix-player-reference-2026-10-17.md`), plus Report
+/* Two-column Audio & Subtitles panel (player reference of 2026-10-17), plus Report
    problem dialog on Watch and Title. */
 .watch-tracks {
   position: absolute;
@@ -1199,17 +1217,28 @@ body:has(.watch) .notice { bottom: calc(var(--unit) * 28); }
   &:hover, &:focus-visible { background: var(--glass-strong); }
   &.chosen { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
 }
-.title-report-wrap { display: grid; gap: calc(var(--unit) * 2); justify-items: start; }
-.title-report { padding-inline: 0; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+.title-report-scrim { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: calc(var(--unit) * 4); background: rgb(0 0 0 / 60%); }
+.title-report-box { position: relative; width: min(360px, 100%); }
 .title-report-dialog {
-  width: min(360px, 100%);
   display: grid;
   gap: calc(var(--unit) * 3);
-  padding: calc(var(--unit) * 4);
+  padding: calc(var(--unit) * 5);
   border-radius: var(--radius-panel);
-  border: 1px solid var(--glass-strong);
-  background: var(--background);
+  background: var(--raised);
+  & .report-kind { background: var(--glass); }
+  & .report-kind.chosen { background: var(--accent); }
 }
 
 .page { overflow-x: clip; }
 .empty-page { padding-top: 96px; text-align: center; }
+
+/* Under 380 the six tabs do not fit one line at a size worth reading, and a second line would lie
+   over the billboard: they scroll, and the pill keeps its room inside the scroller. */
+@media (max-width: 379px) {
+  .top nav { flex-wrap: nowrap; margin: calc(var(--unit) * -1.25) calc(var(--unit) * -1.75); padding: calc(var(--unit) * 1.75) calc(var(--unit) * 1.75); overflow-x: auto; }
+  .panel-title { padding-inline: calc(var(--unit) * 4);
+    & .row-of-buttons { gap: var(--unit); }
+    & .solid { padding-inline: calc(var(--unit) * 3); margin-inline-end: 0; }
+    & .disc { width: 36px; height: 36px; }
+  }
+}

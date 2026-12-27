@@ -17,7 +17,7 @@ use contract::screen::ImageRole;
 use leptos::prelude::*;
 
 use super::words::{filled, in_digits};
-use super::{image, label_text, maybe_text, title_address};
+use super::{icons, image, label_text, maybe_text, on_window, title_address};
 use crate::host;
 use crate::ports::address;
 use crate::state::Shared;
@@ -108,7 +108,7 @@ pub fn Notices() -> impl IntoView {
 
     // The next part, read as the viewer reaches the last few. The page scrolls the window, so the
     // window's own scroll is what says so, as it does on the browse page.
-    let _listener = window_event_listener(leptos::ev::scroll, move |_| {
+    on_window(leptos::ev::scroll, move |_| {
         let Some(window) = web_sys::window() else {
             return;
         };
@@ -165,11 +165,11 @@ pub fn Notices() -> impl IntoView {
         <div class="sheet">
             <header class="sheet-top">
                 <button
-                    class="plain"
+                    class="sheet-back"
                     aria-label=move || label_text(shared, "common.back")
                     on:click=move |_| address::back()
                 >
-                    {move || label_text(shared, "common.back")}
+                    {icons::turning(icons::BACK)}
                 </button>
                 <h1>{move || label_text(shared, "notifications.title")}</h1>
             </header>

@@ -1,9 +1,9 @@
 //! Privacy and data: a copy of what the account holds, the consent that lets rows be ordered for
 //! a profile, and moving a profile to another account.
 //!
-//! Netflix keeps the same three on its account pages: "Personal information access" and "Profile
+//! The reference keeps the same three on its account pages: "Personal information access" and "Profile
 //! transfer" under Security > Access and privacy, and "Privacy and data settings" on each profile
-//! (`netflix-reference/09-account-settings-hierarchy-desktop-web.md`, verified 2026-10-11, and note
+//! (account settings hierarchy, desktop web, verified 2026-10-11, and note
 //! 137 against the live site on 2026-10-27). Here they are one card on the one settings page, after
 //! Devices, which is where the web's settings already keep account access.
 //!
@@ -18,8 +18,8 @@ use contract::core_msg::HttpMethod;
 use contract::error::{ErrorBody, ErrorCode};
 use leptos::prelude::*;
 
-use super::settings::ConfirmRow;
-use super::{label_text, maybe_text};
+use super::settings::{ConfirmRow, PressRow};
+use super::{icons, label_text, maybe_text};
 use crate::host;
 use crate::ports::files;
 use crate::state::Shared;
@@ -183,12 +183,12 @@ pub(crate) fn transferred_active_profile(active: Option<&str>, transferred: &str
     active == Some(transferred)
 }
 
-/// The privacy and data card.
+/// The rows of the privacy and data card that this file answers for.
 ///
 /// `step_up` opens the settings page's identity dialog with a retry tag; once the account has
 /// confirmed, the page writes that tag into `confirmed` and the request goes again from here.
 #[component]
-pub fn PrivacyCard(
+pub fn PrivacyRows(
     kids: Memo<bool>,
     step_up: Callback<&'static str>,
     confirmed: RwSignal<Option<String>>,
@@ -217,10 +217,16 @@ pub fn PrivacyCard(
             body,
             move |status, bytes| {
                 match answer(status, &bytes) {
-                    Answer::Done => consent.set(Some(personal)),
+                    Answer::Done => {
+                        let _ = consent.try_set(Some(personal));
+                    }
                     // Consent asks for no step up; a server that wants one is refusing.
-                    Answer::StepUp => consent_trouble.set(Some(FAILED.to_owned())),
-                    Answer::Refused(label) => consent_trouble.set(Some(label)),
+                    Answer::StepUp => {
+                        let _ = consent_trouble.try_set(Some(FAILED.to_owned()));
+                    }
+                    Answer::Refused(label) => {
+                        let _ = consent_trouble.try_set(Some(label));
+                    }
                 }
             },
         );
@@ -235,7 +241,7 @@ pub fn PrivacyCard(
             "/v1/account/export",
             None,
             move |status, bytes| {
-                exporting.set(false);
+                let _ = exporting.try_set(false);
                 match answer(status, &bytes) {
                     Answer::Done => {
                         let saved = export_json(&bytes).is_some_and(|json| {
@@ -247,13 +253,18 @@ pub fn PrivacyCard(
                             )
                         });
                         if saved {
-                            exported.set(true);
+                            let _ = exported.try_set(true);
                         } else {
-                            export_trouble.set(Some(FAILED.to_owned()));
+                            let _ = export_trouble.try_set(Some(FAILED.to_owned()));
                         }
                     }
-                    Answer::StepUp => step_up.run(RETRY_EXPORT),
-                    Answer::Refused(label) => export_trouble.set(Some(label)),
+                    // The page that owns this callback may be gone, and running it then stops the app.
+                    Answer::StepUp => {
+                        let _ = step_up.try_run(RETRY_EXPORT);
+                    }
+                    Answer::Refused(label) => {
+                        let _ = export_trouble.try_set(Some(label));
+                    }
                 }
             },
         );
@@ -271,11 +282,11 @@ pub fn PrivacyCard(
             body,
             move |status, bytes| match answer(status, &bytes) {
                 Answer::Done => {
-                    pending_move.set(None);
-                    moving.set(Moving::Closed);
-                    move_from.set(String::new());
-                    move_to.set(String::new());
-                    moved.set(true);
+                    let _ = pending_move.try_set(None);
+                    let _ = moving.try_set(Moving::Closed);
+                    let _ = move_from.try_set(String::new());
+                    let _ = move_to.try_set(String::new());
+                    let _ = moved.try_set(true);
                     // The profile now belongs to the other account; drop it at once and, if the
                     // viewer was currently signed into that profile, return to the profile gate
                     // rather than staying bound to a server-cleared profile id.
@@ -293,13 +304,13 @@ pub fn PrivacyCard(
                     }
                 }
                 Answer::StepUp => {
-                    pending_move.set(Some((profile.clone(), email.clone())));
-                    step_up.run(RETRY_TRANSFER);
+                    let _ = pending_move.try_set(Some((profile.clone(), email.clone())));
+                    let _ = step_up.try_run(RETRY_TRANSFER);
                 }
                 Answer::Refused(label) => {
-                    pending_move.set(None);
-                    moving.set(Moving::Form);
-                    move_trouble.set(Some(label));
+                    let _ = pending_move.try_set(None);
+                    let _ = moving.try_set(Moving::Form);
+                    let _ = move_trouble.try_set(Some(label));
                 }
             },
         );
@@ -342,27 +353,26 @@ pub fn PrivacyCard(
         moving.set(Moving::Asking(from, email));
     };
 
-    let consent_shown = move || has_words(shared, CONSENT_WORDS);
-    let export_shown = move || !kids.get() && has_words(shared, EXPORT_WORDS);
-    let transfer_shown =
-        move || !kids.get() && has_words(shared, TRANSFER_WORDS) && !candidates.get().is_empty();
+    let card = move || has_words(shared, CARD_WORDS);
+    let consent_shown = move || card() && has_words(shared, CONSENT_WORDS);
+    let export_shown = move || !kids.get() && card() && has_words(shared, EXPORT_WORDS);
+    let transfer_shown = move || {
+        !kids.get() && card() && has_words(shared, TRANSFER_WORDS) && !candidates.get().is_empty()
+    };
 
     view! {
-        {move || (has_words(shared, CARD_WORDS) && (consent_shown() || export_shown() || transfer_shown())).then(|| view! {
-            <section class="settings-card settings-privacy" aria-labelledby="settings-privacy-head">
-                <h2 id="settings-privacy-head">{move || label_text(shared, PRIVACY)}</h2>
                 {move || consent_shown().then(|| view! {
-                    <div class="settings-row settings-row-stack">
+                    <div class="settings-row settings-row-choice">
+                        {icons::icon(icons::STAR)}
                         <div class="settings-row-text">
-                            <span class="settings-label" id="settings-personal-label">{move || label_text(shared, PERSONAL)}</span>
-                            <p class="settings-help">{move || label_text(shared, PERSONAL_HELP)}</p>
+                            <span class="settings-name" id="settings-personal-label">{move || label_text(shared, PERSONAL)}</span>
+                            <span class="settings-help">{move || label_text(shared, PERSONAL_HELP)}</span>
                         </div>
                         <div class="settings-choice" role="radiogroup" aria-labelledby="settings-personal-label">
                             {[(true, "settings.on"), (false, "settings.off")].into_iter().map(|(value, key)| view! {
                                 <button
                                     type="button"
                                     role="radio"
-                                    class="glass settings-toggle"
                                     class:chosen=move || consent.get() == Some(value)
                                     aria-checked=move || if consent.get() == Some(value) { "true" } else { "false" }
                                     on:click=move |_| set_consent(value)
@@ -377,21 +387,13 @@ pub fn PrivacyCard(
                     })}
                 })}
                 {move || export_shown().then(|| view! {
-                    <div class="settings-row settings-row-stack">
-                        <div class="settings-row-text">
-                            <span class="settings-label">{move || label_text(shared, EXPORT)}</span>
-                            <p class="settings-help">{move || label_text(shared, EXPORT_HELP)}</p>
-                        </div>
-                        <button
-                            class="glass settings-action"
-                            type="button"
-                            aria-busy=move || if exporting.get() { "true" } else { "false" }
-                            disabled=move || exporting.get()
-                            on:click=move |_| export_now()
-                        >
-                            {move || label_text(shared, EXPORT)}
-                        </button>
-                    </div>
+                    <PressRow
+                        mark=icons::DOWNLOAD
+                        label=EXPORT
+                        help=EXPORT_HELP
+                        busy=exporting
+                        on_press=Callback::new(move |()| export_now())
+                    />
                     {move || exported.get().then(|| view! {
                         <p class="settings-note" role="status">{label_text(shared, EXPORT_DONE)}</p>
                     })}
@@ -400,16 +402,13 @@ pub fn PrivacyCard(
                     })}
                 })}
                 {move || transfer_shown().then(|| view! {
-                    <div class="settings-row settings-row-stack">
-                        <div class="settings-row-text">
-                            <span class="settings-label">{move || label_text(shared, TRANSFER)}</span>
-                            <p class="settings-help">{move || label_text(shared, TRANSFER_HELP)}</p>
-                        </div>
-                        {move || (moving.get() == Moving::Closed).then(|| view! {
-                            <button
-                                class="glass settings-action"
-                                type="button"
-                                on:click=move |_| {
+                    {move || if moving.get() == Moving::Closed {
+                        view! {
+                            <PressRow
+                                mark=icons::TRANSFER
+                                label=TRANSFER
+                                help=TRANSFER_HELP
+                                on_press=Callback::new(move |()| {
                                     moved.set(false);
                                     move_trouble.set(None);
                                     let initial = resolved_transfer_source(
@@ -418,12 +417,20 @@ pub fn PrivacyCard(
                                     );
                                     move_from.set(initial);
                                     moving.set(Moving::Form);
-                                }
-                            >
-                                {move || label_text(shared, TRANSFER)}
-                            </button>
-                        })}
-                    </div>
+                                })
+                            />
+                        }.into_any()
+                    } else {
+                        view! {
+                            <div class="settings-row">
+                                {icons::icon(icons::TRANSFER)}
+                                <div class="settings-row-text">
+                                    <span class="settings-name">{move || label_text(shared, TRANSFER)}</span>
+                                    <span class="settings-help">{move || label_text(shared, TRANSFER_HELP)}</span>
+                                </div>
+                            </div>
+                        }.into_any()
+                    }}
                     {move || moved.get().then(|| view! {
                         <p class="settings-note" role="status">{label_text(shared, TRANSFER_DONE)}</p>
                     })}
@@ -495,8 +502,6 @@ pub fn PrivacyCard(
                         }.into_any(),
                     }}
                 })}
-            </section>
-        })}
     }
 }
 

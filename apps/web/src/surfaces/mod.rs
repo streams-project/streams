@@ -5,6 +5,7 @@ mod door;
 mod empty;
 mod focus;
 mod help;
+mod icons;
 mod notifications;
 mod ops;
 mod privacy;
@@ -25,6 +26,20 @@ use leptos::prelude::*;
 use crate::host;
 use crate::ports::address as port_address;
 use crate::state::Shared;
+
+/// Listen to the window for as long as the surface that asks is on the page.
+///
+/// `window_event_listener` listens until it is told to stop, whoever asked and whether or not they
+/// are still there. A listener left behind by a page that has gone reads that page's own signals on
+/// the next key or scroll, and reading a signal that has gone stops the whole app.
+pub fn on_window<E>(event: E, heard: impl Fn(E::EventType) + 'static)
+where
+    E: leptos::ev::EventDescriptor + 'static,
+    E::EventType: wasm_bindgen::JsCast,
+{
+    let listening = window_event_listener(event, heard);
+    on_cleanup(move || listening.remove());
+}
 
 /// The address of a title's page. Film and series ids overlap, so the kind stays in the address
 /// (`contract::address::TITLE`). The phone's `streams.shared.titleAddress`.
@@ -384,7 +399,7 @@ pub mod tests_support {
 
     /// One section of a reference: from its heading to the next heading of the same depth.
     ///
-    /// A shape has to match exactly once, and `reference/netflix-on-the-web.md` states the same
+    /// A shape has to match exactly once, and the web reference states the same
     /// kind of row twice over - once for the wide widths and once for the phone ones, under
     /// headings that differ only in the width they name. A row title's size, a tile at 570, a
     /// paging distance: each is read out of the section it is being asked about rather than out of
@@ -688,5 +703,97 @@ mod tests {
             }
         }
         assert_eq!(offenders, Vec::<String>::new());
+    }
+
+    /// Every corner this surface draws is one of the brand's: `brand.json` states them and the
+    /// server hands them to the page, so a number written here would not follow a rebrand.
+    #[test]
+    fn every_corner_is_one_of_the_brand_s() {
+        let css = source("apps/web/style.css");
+        let mut loose = Vec::new();
+        for (at, _) in css.match_indices("radius:") {
+            let said = css[at + "radius:".len()..]
+                .split([';', '}'])
+                .next()
+                .unwrap_or_default()
+                .trim();
+            let brand = said.starts_with("var(--radius-")
+                && said.ends_with(')')
+                && said.matches('(').count() == 1;
+            if !brand && said != "0" && said != "inherit" {
+                loose.push(said.to_owned());
+            }
+        }
+        assert_eq!(loose, Vec::<String>::new());
+    }
+
+    /// A reply can arrive after its page has gone. Reading a page's own signal then, or running a
+    /// callback the page was handed, stops the whole app; the `try_` forms do nothing instead.
+    ///
+    /// `shared` outlives every page and is left out.
+    #[test]
+    fn no_reply_reads_or_calls_a_page_that_may_have_gone() {
+        let mut found = Vec::new();
+        for path in super::words::tests::rust_files(&repo_root().join("apps/web/src/surfaces")) {
+            let text = std::fs::read_to_string(&path).expect("a surface reads");
+            let body = text.split_once("#[cfg(test)]").map_or(&*text, |cut| cut.0);
+            let name = path.file_name().expect("a name").to_string_lossy();
+            for reply in replies(body) {
+                for line in reply.lines().map(str::trim) {
+                    if line.starts_with("//") || line.contains("shared") {
+                        continue;
+                    }
+                    let writes = matches!(&*name, "report.rs" | "privacy.rs");
+                    if line.contains(".get_untracked()") && !line.contains(".try_get_untracked()")
+                        || line.contains(".get()")
+                        || line.contains(".run(")
+                        || writes && line.contains(".set(")
+                    {
+                        found.push(format!("{name}: {line}"));
+                    }
+                }
+            }
+        }
+        assert_eq!(found, Vec::<String>::new());
+    }
+
+    /// A listener on the window goes when its page does, so every one is asked for by `on_window`.
+    #[test]
+    fn nothing_listens_to_the_window_after_its_page_has_gone() {
+        let raw = concat!("window_event_", "listener(");
+        let mut found = Vec::new();
+        for path in super::words::tests::rust_files(&repo_root().join("apps/web/src")) {
+            let text = std::fs::read_to_string(&path).expect("a source reads");
+            for _ in text.matches(raw) {
+                found.push(path.file_name().expect("a name").to_owned());
+            }
+        }
+        assert_eq!(found, ["mod.rs"]);
+    }
+
+    /// What each `host::ask(...)` in a piece of source is given, up to the bracket that closes it.
+    fn replies(text: &str) -> Vec<&str> {
+        let mut found = Vec::new();
+        for (at, call) in text.match_indices("host::ask(") {
+            let rest = &text[at + call.len()..];
+            let mut depth = 1_i32;
+            for (place, mark) in rest.char_indices() {
+                match mark {
+                    '(' => depth += 1,
+                    ')' => depth -= 1,
+                    _ => {}
+                }
+                if depth == 0 {
+                    found.push(&rest[..place]);
+                    break;
+                }
+            }
+        }
+        found
+    }
+
+    #[test]
+    fn a_reply_is_read_to_the_bracket_that_closes_it() {
+        assert_eq!(replies("host::ask(a, b(c), d); x.get()"), ["a, b(c), d"]);
     }
 }

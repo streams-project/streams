@@ -6,8 +6,8 @@ use contract::help::{
 };
 use leptos::prelude::*;
 
-use super::label_text;
 use super::words::{fill, in_digits};
+use super::{icons, label_text};
 use crate::host;
 use crate::ports::address;
 use crate::state::Shared;
@@ -199,11 +199,11 @@ pub fn Help() -> impl IntoView {
         <div class="sheet help-page">
             <header class="sheet-top">
                 <button
-                    class="plain"
+                    class="sheet-back"
                     aria-label=move || label_text(shared, "common.back")
                     on:click=go_back
                 >
-                    {move || label_text(shared, "common.back")}
+                    {icons::turning(icons::BACK)}
                 </button>
                 <h1>{move || label_text(shared, "help.title")}</h1>
             </header>
