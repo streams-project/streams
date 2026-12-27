@@ -38,7 +38,8 @@ struct MacSearchView: SwiftUI.View {
                 }
             }
             .padding(14)
-            .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field))
+            .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Corner.field, style: .continuous).stroke(Color.white.opacity(0.10), lineWidth: 1))
 
             if !suggestions.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -53,8 +54,8 @@ struct MacSearchView: SwiftUI.View {
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, 14)
                                     .frame(height: 32)
-                                    .background(Plate, in: Capsule())
-                                    .overlay(Capsule().stroke(Color.white.opacity(0.1), lineWidth: 1))
+                                    .background(Plate, in: RoundedRectangle(cornerRadius: Corner.chipEnd, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: Corner.chipEnd, style: .continuous).stroke(Color.white.opacity(0.1), lineWidth: 1))
                             }
                             .buttonStyle(.plain)
                         }
@@ -73,7 +74,7 @@ struct MacSearchView: SwiftUI.View {
                             .foregroundStyle(Back)
                             .padding(.horizontal, 18)
                             .frame(height: 36)
-                            .background(Color.white, in: Capsule())
+                            .background(Color.white, in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous))
                     }
                     .buttonStyle(.plain)
                 }

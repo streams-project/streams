@@ -177,7 +177,7 @@ public struct SidecarSubtitleOverlay: SwiftUI.View {
                         .padding(.vertical, 8)
                         .background(
                             Color.black.opacity(style.hasSolidBackground ? 0.92 : 0.62),
-                            in: RoundedRectangle(cornerRadius: 8)
+                            in: RoundedRectangle(cornerRadius: Corner.chip, style: .continuous)
                         )
                         .padding(.horizontal, 32)
                         .padding(.bottom, bottomPadding)

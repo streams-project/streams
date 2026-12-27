@@ -409,16 +409,13 @@ public struct GateView: View {
                 ZStack(alignment: .bottomTrailing) {
                     // Avatar box
                     ZStack {
-                        if let avatarUrl = profile.hasAvatar ? profile.avatar : nil {
-                            // The letter sits under the picture rather than in place of it. It is
-                            // what was drawn while the old fetch was in flight and what was left
-                            // if it failed, and both of those still have to be true of a face
-                            // whose picture is slow or missing.
-                            fallbackAvatarLetter(profile)
-                            Art(shell.pictures, avatarUrl, box: CGSize(width: 72, height: 72))
-                        } else {
-                            fallbackAvatarLetter(profile)
-                        }
+                        ProfileAvatar(
+                            pictures: shell.pictures,
+                            profile: profile,
+                            server: seen.server,
+                            size: 72,
+                            cornerRadius: Corner.card * 100.0 / 130.0
+                        )
 
                         // Dimming + pencil overlay in manage mode
                         if isManaging {

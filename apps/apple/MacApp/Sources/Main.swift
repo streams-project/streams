@@ -14,6 +14,11 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
+        DispatchQueue.main.async {
+            for window in NSApp.windows {
+                Self.configureCinemaWindow(window)
+            }
+        }
         onLaunch?()
     }
 
@@ -23,6 +28,33 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         onTerminate?()
+    }
+
+    static func configureCinemaWindow(_ window: NSWindow) {
+        window.styleMask.insert(.fullSizeContentView)
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.isMovableByWindowBackground = true
+        window.backgroundColor = NSColor(red: 0x0B / 255.0, green: 0x0B / 255.0, blue: 0x10 / 255.0, alpha: 1.0)
+        window.hasShadow = true
+    }
+}
+
+private struct CinemaWindowAccessor: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async {
+            if let window = view.window {
+                MacAppDelegate.configureCinemaWindow(window)
+            }
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        if let window = nsView.window {
+            MacAppDelegate.configureCinemaWindow(window)
+        }
     }
 }
 
@@ -59,6 +91,8 @@ struct MacApp: App {
     var body: some Scene {
         WindowGroup {
             MacAppView(shell: host)
+                .background(CinemaWindowAccessor())
+                .ignoresSafeArea(.all, edges: .top)
                 .onAppear {
                     appDelegate.onTerminate = { [host] in
                         host.shutdown()
@@ -68,7 +102,8 @@ struct MacApp: App {
                     #endif
                 }
         }
-        .defaultSize(width: 1280, height: 800)
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1280, height: 760)
         .commands {
             MacAppCommands(host: host, seen: host.seen)
         }

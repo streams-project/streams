@@ -7,59 +7,189 @@ struct MacDoorView: SwiftUI.View {
     let shell: Shell
     let seen: Seen
 
+    @State private var hoveredCta: String?
+
     var body: some SwiftUI.View {
+        GeometryReader { geo in
+            let margin = macPageMargin(for: geo.size.width)
+            let leadingPad: CGFloat = seen.rtl ? margin : max(margin, 82)
+            let trailingPad: CGFloat = seen.rtl ? max(margin, 82) : margin
+
+            ZStack {
+                cinemaBackdrop(size: geo.size)
+
+                VStack(spacing: 0) {
+                    // Cinema Door top bar (`door-top` pattern)
+                    HStack(spacing: 16) {
+                        HStack(spacing: 10) {
+                            Mark(28)
+                            if !seen.brand.isEmpty {
+                                Text(seen.brand)
+                                    .brand(20, 800)
+                                    .foregroundStyle(.white)
+                            }
+                        }
+
+                        Spacer()
+
+                        Button { shell.go(Address.help) } label: {
+                            Text(macFallbackWord(seen, "door.help", "Get Help"))
+                                .brand(14, 500)
+                                .foregroundStyle(.white.opacity(hoveredCta == "help" ? 1.0 : 0.78))
+                                .padding(.horizontal, 12)
+                                .frame(height: 36)
+                        }
+                        .buttonStyle(.plain)
+                        .onHover { hoveredCta = $0 ? "help" : (hoveredCta == "help" ? nil : hoveredCta) }
+                        .saysItsWords()
+
+                        Button { shell.go(Address.sign_in) } label: {
+                            Text(macFallbackWord(seen, "door.sign_in", "Sign In"))
+                                .brand(14, 700)
+                                .foregroundStyle(Back)
+                                .padding(.horizontal, 18)
+                                .frame(height: 36)
+                                .background(
+                                    Color.white.opacity(hoveredCta == "top_signin" ? 0.88 : 1.0),
+                                    in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .onHover { hoveredCta = $0 ? "top_signin" : (hoveredCta == "top_signin" ? nil : hoveredCta) }
+                        .saysItsWords()
+                        .accessibilityIdentifier("door.sign_in")
+                    }
+                    .padding(.leading, leadingPad)
+                    .padding(.trailing, trailingPad)
+                    .frame(height: 68)
+
+                    Spacer()
+
+                    // Editorial centered cinema hero
+                    VStack(spacing: 22) {
+                        Mark(68)
+                            .shadow(color: Accent.opacity(0.45), radius: 24, y: 6)
+
+                        VStack(spacing: 10) {
+                            Text(macFallbackWord(seen, "door.watch", "Join to Watch"))
+                                .brand(geo.size.width < 920 ? 34 : 44, 800)
+                                .foregroundStyle(.white)
+                                .multilineTextAlignment(.center)
+                                .accessibilityAddTraits(.isHeader)
+
+                            if !seen.brand.isEmpty {
+                                Text(seen.brand)
+                                    .brand(18, 500)
+                                    .foregroundStyle(.white.opacity(0.76))
+                            }
+                        }
+
+                        HStack(spacing: 14) {
+                            Button { shell.go(Address.sign_in) } label: {
+                                Text(macFallbackWord(seen, "door.sign_in", "Sign In"))
+                                    .brand(15, 700)
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 28)
+                                    .frame(minWidth: 180, minHeight: 46)
+                                    .background(
+                                        Accent.opacity(hoveredCta == "primary" ? 0.88 : 1.0),
+                                        in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                            .onHover { hoveredCta = $0 ? "primary" : (hoveredCta == "primary" ? nil : hoveredCta) }
+                            .saysItsWords()
+
+                            Button { shell.go(Address.help) } label: {
+                                Text(macFallbackWord(seen, "door.help", "Get Help"))
+                                    .brand(15, 600)
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 24)
+                                    .frame(minHeight: 46)
+                                    .background(
+                                        Color.white.opacity(hoveredCta == "secondary" ? 0.18 : 0.11),
+                                        in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous)
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: Corner.button, style: .continuous)
+                                            .stroke(Color.white.opacity(0.18), lineWidth: 1)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                            .onHover { hoveredCta = $0 ? "secondary" : (hoveredCta == "secondary" ? nil : hoveredCta) }
+                            .saysItsWords()
+                        }
+                        .padding(.top, 4)
+                    }
+                    .frame(maxWidth: 620)
+                    .padding(.horizontal, margin)
+
+                    Spacer()
+                    Spacer().frame(height: 36)
+                }
+            }
+        }
+    }
+
+    private func cinemaBackdrop(size: CGSize) -> some SwiftUI.View {
         ZStack {
-            LinearGradient(
-                colors: [Color(red: 0x0F / 255.0, green: 0x1A / 255.0, blue: 0x35 / 255.0), Back],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
+            Back
+                .ignoresSafeArea()
+
+            // Subtle cinema stage wall of atmospheric poster-frame silhouettes (pure original brand geometry)
+            HStack(spacing: 18) {
+                ForEach(0..<6, id: \.self) { col in
+                    VStack(spacing: 18) {
+                        ForEach(0..<4, id: \.self) { row in
+                            stageTile(col: col, row: row)
+                        }
+                    }
+                    .offset(y: col.isMultiple(of: 2) ? -32 : 28)
+                }
+            }
+            .rotationEffect(.degrees(-7))
+            .scaleEffect(1.12)
+            .opacity(0.55)
+            .frame(width: size.width, height: size.height)
+            .clipped()
+            .ignoresSafeArea()
+            .accessibilityHidden(true)
+
+            // Ambient brand blue stage illumination
+            RadialGradient(
+                colors: [Accent.opacity(0.24), Color.clear],
+                center: UnitPoint(x: 0.5, y: 0.28),
+                startRadius: 20,
+                endRadius: max(size.width, size.height) * 0.65
             )
             .ignoresSafeArea()
+            .accessibilityHidden(true)
 
-            VStack(spacing: 28) {
-                Spacer()
-                VStack(spacing: 14) {
-                    Mark(88)
-                    if !seen.brand.isEmpty {
-                        Text(seen.brand)
-                            .brand(40, 800)
-                            .foregroundStyle(.white)
-                    }
-                    if !seen.server.isEmpty {
-                        Text(seen.server)
-                            .brand(13, 500)
-                            .foregroundStyle(Muted)
-                    }
-                }
-
-                HStack(spacing: 14) {
-                    Button { shell.go(Address.sign_in) } label: {
-                        Text(macFallbackWord(seen, "door.sign_in", "Sign In"))
-                            .brand(15, 700)
-                            .foregroundStyle(Back)
-                            .padding(.horizontal, 24)
-                            .frame(minWidth: 150, minHeight: 46)
-                            .background(Color.white, in: RoundedRectangle(cornerRadius: Corner.button))
-                    }
-                    .buttonStyle(.plain)
-                    .saysItsWords()
-
-                    Button { shell.go(Address.help) } label: {
-                        Text(macFallbackWord(seen, "door.help", "Get Help"))
-                            .brand(15, 600)
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 20)
-                            .frame(minHeight: 46)
-                            .background(Raised, in: RoundedRectangle(cornerRadius: Corner.button))
-                            .overlay(RoundedRectangle(cornerRadius: Corner.button).stroke(Color.white.opacity(0.14), lineWidth: 1))
-                    }
-                    .buttonStyle(.plain)
-                    .saysItsWords()
-                }
-                Spacer()
-            }
-            .padding(48)
+            // Cinematic radial + vertical vignette for crisp focal legibility
+            RadialGradient(
+                colors: [Color.black.opacity(0.52), Color.black.opacity(0.88)],
+                center: .center,
+                startRadius: 80,
+                endRadius: max(size.width, size.height) * 0.72
+            )
+            .ignoresSafeArea()
+            .accessibilityHidden(true)
         }
+    }
+
+    private func stageTile(col: Int, row: Int) -> some SwiftUI.View {
+        let r = Double(0x16 + ((col * 17 + row * 9) % 24)) / 255.0
+        let g = Double(0x1C + ((col * 11 + row * 13) % 26)) / 255.0
+        let b = Double(0x2D + ((col * 23 + row * 7) % 42)) / 255.0
+        let topColor = Color(red: r, green: g, blue: b)
+        let bottomColor = Color(red: 12.0 / 255.0, green: 13.0 / 255.0, blue: 20.0 / 255.0)
+        return RoundedRectangle(cornerRadius: Corner.card, style: .continuous)
+            .fill(LinearGradient(colors: [topColor, bottomColor], startPoint: .topLeading, endPoint: .bottomTrailing))
+            .overlay(
+                RoundedRectangle(cornerRadius: Corner.card, style: .continuous)
+                    .stroke(Color.white.opacity(0.05), lineWidth: 1)
+            )
+            .frame(width: 240, height: 138)
     }
 }
 
@@ -91,9 +221,17 @@ struct MacSignInView: SwiftUI.View {
     var body: some SwiftUI.View {
         ZStack {
             LinearGradient(
-                colors: [Color(red: 0x0D / 255.0, green: 0x15 / 255.0, blue: 0x2A / 255.0), Back],
+                colors: [Color(red: 0x0C / 255.0, green: 0x13 / 255.0, blue: 0x26 / 255.0), Back],
                 startPoint: .top,
                 endPoint: .bottom
+            )
+            .ignoresSafeArea()
+
+            RadialGradient(
+                colors: [Accent.opacity(0.16), Color.clear],
+                center: UnitPoint(x: 0.5, y: 0.15),
+                startRadius: 10,
+                endRadius: 520
             )
             .ignoresSafeArea()
 
@@ -115,24 +253,27 @@ struct MacSignInView: SwiftUI.View {
                             }
                         }
                         .buttonStyle(.plain)
+                        .keyboardShortcut(.escape, modifiers: [])
                         .saysItsWords()
                         Spacer()
-                        Mark(28)
+                        Mark(26)
                     }
 
                     Text(heading)
-                        .brand(26, 800)
+                        .brand(28, 800)
                         .foregroundStyle(.white)
                         .accessibilityAddTraits(.isHeader)
 
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 7) {
                         Text(macFallbackWord(seen, "signin.email", "Email address"))
                             .brand(12, 600)
                             .foregroundStyle(Muted)
                         TextField("", text: $email)
                             .textFieldStyle(.plain)
-                            .padding(12)
-                            .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field))
+                            .padding(.horizontal, 14)
+                            .frame(height: 44)
+                            .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: Corner.field, style: .continuous).stroke(Color.white.opacity(0.10), lineWidth: 1))
                             .foregroundStyle(.white)
                             .accessibilityLabel(macFallbackWord(seen, "signin.email", "Email address"))
                     }
@@ -151,7 +292,7 @@ struct MacSignInView: SwiftUI.View {
                     if let statusMessage, !statusMessage.isEmpty {
                         Text(statusMessage)
                             .brand(13, 500)
-                            .foregroundStyle(.white.opacity(0.9))
+                            .foregroundStyle(.white.opacity(0.92))
                     }
 
                     if let err = activeError, !err.isEmpty {
@@ -166,12 +307,14 @@ struct MacSignInView: SwiftUI.View {
                 }
                 .padding(32)
                 .frame(maxWidth: 440)
-                .background(Plate, in: RoundedRectangle(cornerRadius: Corner.panel))
-                .overlay(RoundedRectangle(cornerRadius: Corner.panel).stroke(Color.white.opacity(0.08), lineWidth: 1))
-                .shadow(color: .black.opacity(0.45), radius: 24, y: 12)
+                .background(Plate.opacity(0.94), in: RoundedRectangle(cornerRadius: Corner.panel, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: Corner.panel, style: .continuous).stroke(Color.white.opacity(0.10), lineWidth: 1))
+                .shadow(color: .black.opacity(0.55), radius: 28, y: 14)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 32)
+                .padding(.top, 76)
+                .padding(.bottom, 40)
             }
+            .scrollContentBackground(.hidden)
         }
         .onAppear {
             noticeBaseline = seen.notices
@@ -202,14 +345,16 @@ struct MacSignInView: SwiftUI.View {
     }
 
     private var passwordFields: some SwiftUI.View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 7) {
             Text(macFallbackWord(seen, "signin.password", "Password"))
                 .brand(12, 600)
                 .foregroundStyle(Muted)
             SecureField("", text: $password)
                 .textFieldStyle(.plain)
-                .padding(12)
-                .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field))
+                .padding(.horizontal, 14)
+                .frame(height: 44)
+                .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: Corner.field, style: .continuous).stroke(Color.white.opacity(0.10), lineWidth: 1))
                 .foregroundStyle(.white)
                 .accessibilityLabel(macFallbackWord(seen, "signin.password", "Password"))
                 .onSubmit(submitPassword)
@@ -219,14 +364,16 @@ struct MacSignInView: SwiftUI.View {
     private var codeFields: some SwiftUI.View {
         Group {
             if codeSent {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 7) {
                     Text(macFallbackWord(seen, "signin.code", "Verification code"))
                         .brand(12, 600)
                         .foregroundStyle(Muted)
                     TextField("", text: $code)
                         .textFieldStyle(.plain)
-                        .padding(12)
-                        .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field))
+                        .padding(.horizontal, 14)
+                        .frame(height: 44)
+                        .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: Corner.field, style: .continuous).stroke(Color.white.opacity(0.10), lineWidth: 1))
                         .foregroundStyle(.white)
                         .accessibilityLabel(macFallbackWord(seen, "signin.code", "Verification code"))
                         .onSubmit(submitCodeVerify)
@@ -237,26 +384,30 @@ struct MacSignInView: SwiftUI.View {
 
     private var signUpFields: some SwiftUI.View {
         VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 7) {
                 Text(macFallbackWord(seen, "profile.name", "Name"))
                     .brand(12, 600)
                     .foregroundStyle(Muted)
                 TextField("", text: $firstName)
                     .textFieldStyle(.plain)
-                    .padding(12)
-                    .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field))
+                    .padding(.horizontal, 14)
+                    .frame(height: 44)
+                    .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: Corner.field, style: .continuous).stroke(Color.white.opacity(0.10), lineWidth: 1))
                     .foregroundStyle(.white)
                     .accessibilityLabel(macFallbackWord(seen, "profile.name", "Name"))
             }
 
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 7) {
                 Text(macFallbackWord(seen, "signin.password", "Password"))
                     .brand(12, 600)
                     .foregroundStyle(Muted)
                 SecureField("", text: $password)
                     .textFieldStyle(.plain)
-                    .padding(12)
-                    .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field))
+                    .padding(.horizontal, 14)
+                    .frame(height: 44)
+                    .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: Corner.field, style: .continuous).stroke(Color.white.opacity(0.10), lineWidth: 1))
                     .foregroundStyle(.white)
                     .accessibilityLabel(macFallbackWord(seen, "signin.password", "Password"))
                     .onSubmit { Task { await submitSignUp() } }
@@ -268,25 +419,29 @@ struct MacSignInView: SwiftUI.View {
         Group {
             if recoverySent {
                 VStack(alignment: .leading, spacing: 14) {
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 7) {
                         Text(macFallbackWord(seen, "signin.code", "Verification code"))
                             .brand(12, 600)
                             .foregroundStyle(Muted)
                         TextField("", text: $code)
                             .textFieldStyle(.plain)
-                            .padding(12)
-                            .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field))
+                            .padding(.horizontal, 14)
+                            .frame(height: 44)
+                            .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: Corner.field, style: .continuous).stroke(Color.white.opacity(0.10), lineWidth: 1))
                             .foregroundStyle(.white)
                             .accessibilityLabel(macFallbackWord(seen, "signin.code", "Verification code"))
                     }
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 7) {
                         Text(macFallbackWord(seen, "signin.new_password", "New password"))
                             .brand(12, 600)
                             .foregroundStyle(Muted)
                         SecureField("", text: $newPassword)
                             .textFieldStyle(.plain)
-                            .padding(12)
-                            .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field))
+                            .padding(.horizontal, 14)
+                            .frame(height: 44)
+                            .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: Corner.field, style: .continuous).stroke(Color.white.opacity(0.10), lineWidth: 1))
                             .foregroundStyle(.white)
                             .accessibilityLabel(macFallbackWord(seen, "signin.new_password", "New password"))
                             .onSubmit { Task { await submitRecoveryFinish() } }
@@ -336,15 +491,18 @@ struct MacSignInView: SwiftUI.View {
         } label: {
             Group {
                 if submitting {
-                    ProgressView().tint(Back).scaleEffect(0.8)
+                    ProgressView().tint(.white).scaleEffect(0.8)
                 } else {
                     Text(label)
                         .brand(15, 700)
-                        .foregroundStyle(Back)
+                        .foregroundStyle(.white)
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 46)
-            .background(Color.white, in: RoundedRectangle(cornerRadius: Corner.button))
+            .background(
+                disabled ? Accent.opacity(0.38) : Accent,
+                in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous)
+            )
         }
         .buttonStyle(.plain)
         .disabled(disabled)
@@ -527,7 +685,7 @@ struct MacActivateView: SwiftUI.View {
     var body: some SwiftUI.View {
         ZStack {
             LinearGradient(
-                colors: [Color(red: 0x0D / 255.0, green: 0x15 / 255.0, blue: 0x2A / 255.0), Back],
+                colors: [Color(red: 0x0C / 255.0, green: 0x13 / 255.0, blue: 0x26 / 255.0), Back],
                 startPoint: .top,
                 endPoint: .bottom
             )
@@ -546,7 +704,7 @@ struct MacActivateView: SwiftUI.View {
                     .buttonStyle(.plain)
                     .saysItsWords()
                     Spacer()
-                    Mark(28)
+                    Mark(26)
                 }
 
                 Text(macFallbackWord(seen, "settings.pair_tv", "Sign in on TV"))
@@ -563,7 +721,7 @@ struct MacActivateView: SwiftUI.View {
                             .brand(14, 700)
                             .foregroundStyle(Back)
                             .frame(maxWidth: .infinity, minHeight: 42)
-                            .background(Color.white, in: RoundedRectangle(cornerRadius: Corner.button))
+                            .background(Color.white, in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous))
                     }
                     .buttonStyle(.plain)
                     .saysItsWords()
@@ -574,8 +732,9 @@ struct MacActivateView: SwiftUI.View {
 
                     TextField("", text: $code)
                         .textFieldStyle(.plain)
-                        .padding(12)
-                        .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field))
+                        .padding(.horizontal, 14)
+                        .frame(height: 44)
+                        .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field, style: .continuous))
                         .foregroundStyle(.white)
                         .accessibilityLabel(macFallbackWord(seen, "signin.code", "Verification code"))
                         .onSubmit { Task { await decide("/v1/auth/device/approve") } }
@@ -598,7 +757,7 @@ struct MacActivateView: SwiftUI.View {
                                 }
                             }
                             .frame(maxWidth: .infinity, minHeight: 42)
-                            .background(Color.white, in: RoundedRectangle(cornerRadius: Corner.button))
+                            .background(Color.white, in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous))
                         }
                         .buttonStyle(.plain)
                         .disabled(sending || code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -608,7 +767,7 @@ struct MacActivateView: SwiftUI.View {
                                 .brand(14, 600)
                                 .foregroundStyle(.white)
                                 .frame(maxWidth: .infinity, minHeight: 42)
-                                .background(Raised, in: RoundedRectangle(cornerRadius: Corner.button))
+                                .background(Raised, in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous))
                         }
                         .buttonStyle(.plain)
                         .disabled(sending || code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -617,8 +776,8 @@ struct MacActivateView: SwiftUI.View {
             }
             .padding(32)
             .frame(maxWidth: 420)
-            .background(Plate, in: RoundedRectangle(cornerRadius: Corner.panel))
-            .overlay(RoundedRectangle(cornerRadius: Corner.panel).stroke(Color.white.opacity(0.08), lineWidth: 1))
+            .background(Plate, in: RoundedRectangle(cornerRadius: Corner.panel, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Corner.panel, style: .continuous).stroke(Color.white.opacity(0.10), lineWidth: 1))
         }
         .onAppear {
             if code.isEmpty, let initial = seen.route.flatMap({ $0.hasCode ? $0.code : nil }) {

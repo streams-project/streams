@@ -132,10 +132,26 @@ enum MacJourneyDriver {
                 }
                 await settle(0.6)
                 if host.seen.route?.target == .profiles {
+                    // Assign real brand fuzzy-creature avatars via server PATCH so both HTTP /avatars/*.webp
+                    // and bundled fallback paths are verified in the live profile chooser capture.
+                    let avatarPaths = ["/avatars/sky.webp", "/avatars/orange.webp", "/avatars/violet.webp", "/avatars/lime.webp"]
+                    for (idx, profile) in host.seen.profiles.enumerated() {
+                        let chosen = avatarPaths[idx % avatarPaths.count]
+                        let body = (try? ProfileUpdate.with {
+                            $0.name = profile.name
+                            $0.kids = profile.kids
+                            $0.avatar = chosen
+                        }.serializedData()) ?? Data()
+                        if let reply = await host.write("PATCH", "/v1/profiles/\(profile.id)", body),
+                           let updated = try? Profile(serializedBytes: reply) {
+                            host.keep(updated)
+                        }
+                    }
+                    await settle(0.8)
                     capture(window, to: outDir.appendingPathComponent("03-profiles-1280x720.png"), log: log)
                     checks["profiles_count"] = host.seen.profiles.count
                     if let first = host.seen.profiles.first {
-                        log("Entering profile \(first.name) (\(first.id))")
+                        log("Entering profile \(first.name) (\(first.id)) avatar=\(first.avatar)")
                         if !pressButton(in: window, matchingTitleOrId: [first.name]) {
                             host.act(.enterProfile(ActionEnterProfile(profile: first.id)))
                         }
@@ -326,7 +342,7 @@ enum MacJourneyDriver {
             sendKey(window: window, chars: " ", keyCode: 49, modifiers: [])
             let pausedViaSpace = await waitUntil(timeout: 4.0) { host.seen.play?.state == .paused }
             checks["pause_via_space_key"] = pausedViaSpace
-            await settle(0.5)
+            await settle(0.85)
             capture(window, to: outDir.appendingPathComponent("watch-paused-1280x720.png"), log: log)
 
             // Resize Watch to 820x560 while paused (so OSD stays visible) and verify compact OSD layout

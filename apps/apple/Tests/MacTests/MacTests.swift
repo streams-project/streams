@@ -339,7 +339,7 @@ final class MacTests: XCTestCase {
         seen.play?.activeSubtitleFile = "sub-en-1"
         try await renderPNG(
             MacWatchView(shell: shell, seen: seen).tracksPopover.padding(12).background(Back),
-            size: CGSize(width: 300, height: 400),
+            size: CGSize(width: 500, height: 340),
             name: "mac-watch-tracks-14langs"
         )
 
@@ -523,10 +523,23 @@ final class MacTests: XCTestCase {
         let t1 = Track.with { $0.id = "audio:0"; $0.lang = "en"; $0.label = "English Stereo"; $0.selected = false }
         let t2 = Track.with { $0.id = "audio:1"; $0.lang = "en"; $0.label = "English 5.1"; $0.selected = true }
         let t3 = Track.with { $0.id = "audio:2"; $0.lang = "es"; $0.label = "Spanish"; $0.selected = false }
+        let tUnd = Track.with { $0.id = "audio:3"; $0.lang = "und"; $0.label = "Original Track"; $0.selected = false }
         let deduped = macUniqueTracks([t1, t2, t3])
         XCTAssertEqual(deduped.map(\.id), ["audio:1", "audio:2"])
         XCTAssertEqual(macTrackName(t2, "en"), "English")
         XCTAssertEqual(macTrackName(t3, "en"), "Spanish")
+        XCTAssertEqual(macTrackName(tUnd, "en"), "Original Track")
+
+        // Relative /avatars/... paths must resolve against seen.server for UrlPictures.
+        XCTAssertEqual(
+            resolveAvatarURL("/avatars/orange.webp", server: "http://127.0.0.1:18084/"),
+            "http://127.0.0.1:18084/avatars/orange.webp"
+        )
+        XCTAssertEqual(
+            resolveAvatarURL("https://cdn.example/a.webp", server: "http://127.0.0.1:18084"),
+            "https://cdn.example/a.webp"
+        )
+        XCTAssertNil(resolveAvatarURL("", server: "http://127.0.0.1:18084"))
     }
 }
 #endif

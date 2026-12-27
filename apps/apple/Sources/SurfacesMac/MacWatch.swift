@@ -6,7 +6,8 @@ import SwiftUI
 import AppKit
 #endif
 
-private let macControlsAutoHideSeconds: Double = 3.5
+private let macControlsAutoHideSeconds: Double = 3.2
+private let macPauseScreenIdleSeconds: Double = 7.5
 private let macEndedAutoBackSeconds: Double = 0.8
 
 #if canImport(AppKit) && !canImport(UIKit)
@@ -18,6 +19,13 @@ private struct MacVideoSurface: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: NSView, context: Context) {}
+}
+
+private func setMacWindowTrafficLightsHidden(_ hidden: Bool) {
+    guard let window = NSApp.keyWindow ?? NSApp.windows.first else { return }
+    for buttonType: NSWindow.ButtonType in [.closeButton, .miniaturizeButton, .zoomButton] {
+        window.standardWindowButton(buttonType)?.isHidden = hidden
+    }
 }
 #endif
 
@@ -44,6 +52,13 @@ enum MacWatchOffer: Equatable {
     }
 }
 
+private enum WatchFlashKind: Equatable {
+    case play
+    case pause
+    case back10
+    case forward10
+}
+
 func activeMacWatchOffer(play: PlayView?, positionMs: Int64) -> MacWatchOffer? {
     guard let play, play.state != .failed, !play.stillAsking else { return nil }
     let pos = UInt64(max(0, positionMs))
@@ -64,6 +79,7 @@ struct MacWatchView: SwiftUI.View {
     let seen: Seen
 
     @State private var showControls = true
+    @State private var showPauseScreen = false
     @State private var activityTick = 1
     @State private var showTracks = false
     @State private var showSpeed = false
@@ -71,9 +87,15 @@ struct MacWatchView: SwiftUI.View {
     @State private var muted = false
     @State private var dragging = false
     @State private var scrubMs: Double = 0
+    @State private var scrubberHovered = false
+    @State private var scrubHoverFrac: CGFloat? = nil
+    @State private var hoveredButton: String?
+    @State private var hoveredTrackRow: String?
     @State private var subtitleStyle = SubtitleStyleConfig.standard
     @State private var lastHoverPoint: CGPoint?
     @State private var fetchedDetail: TitleDetail?
+    @State private var flashKind: WatchFlashKind?
+    @State private var flashToken = 0
     #if canImport(AppKit) && !canImport(UIKit)
     @State private var keyMonitor: Any?
     #endif
@@ -82,26 +104,28 @@ struct MacWatchView: SwiftUI.View {
         let play = seen.play
         let state = play?.state
         let playing = state == .playing
+        let paused = state == .paused
         let buffering = state == .resolving || state == .starting || state == .stalled || state == .switching
         let failed = state == .failed
         let stillAsking = play?.stillAsking == true
-        let titleName: String = {
+        let activeDetail: TitleDetail? = {
             if let play, play.hasTitle {
-                if let d = seen.detail, d.title == play.title, !d.name.isEmpty { return d.name }
-                if let d = fetchedDetail, d.title == play.title, !d.name.isEmpty { return d.name }
+                if let d = seen.detail, d.title == play.title { return d }
+                if let d = fetchedDetail, d.title == play.title { return d }
             }
-            return seen.detail?.name ?? fetchedDetail?.name ?? ""
+            return seen.detail ?? fetchedDetail
         }()
+        let titleName = activeDetail?.name ?? ""
         let ratePercent = currentRatePercent(for: play)
         let activeSidecar = activeSidecarFileId(for: play)
         let activeSidecarLang = activeSidecarLanguage(for: play)?.lang
         let hasMultipleSidecars = activeSidecarHasMultipleFiles(for: play)
         let displayMs = dragging ? Int64(scrubMs.rounded()) : seen.positionMs
         let activeOffer = activeMacWatchOffer(play: play, positionMs: seen.positionMs)
-        let hasOfferRow = activeOffer != nil || (showControls && play?.hasNextEpisode == true && play?.hasTitle == true)
+        let hasOfferRow = activeOffer != nil
         let subtitleBottomPadding: CGFloat = hasOfferRow
-            ? (showControls ? 186 : 82)
-            : (showControls ? 140 : 44)
+            ? (showControls ? 168 : 82)
+            : (showControls ? 124 : 44)
 
         GeometryReader { geo in
             let compact = geo.size.width < 940
@@ -124,9 +148,11 @@ struct MacWatchView: SwiftUI.View {
                     style: subtitleStyle
                 )
 
-                // Persistent keyboard shortcuts remain active even when the OSD auto-hides.
-                if !failed && !stillAsking {
-                    keyboardShortcuts(playing: playing, ratePercent: ratePercent)
+                // Netflix-benchmark action indicator discs (`note 126`/`127`)
+                if let flashKind {
+                    actionFlashOverlay(kind: flashKind, width: geo.size.width)
+                        .id(flashToken)
+                        .allowsHitTesting(false)
                 }
 
                 if buffering && !failed {
@@ -140,54 +166,28 @@ struct MacWatchView: SwiftUI.View {
                     failedOverlay(play: play)
                 } else if stillAsking {
                     stillAskingOverlay(play: play)
+                } else if showPauseScreen && paused {
+                    pauseIdleOverlay(detail: activeDetail, play: play)
                 } else {
-                    // Contextual Skip Intro/Recap & Credits Next Episode pill stays reachable even when OSD is hidden.
-                    if activeOffer != nil || (showControls && play?.hasNextEpisode == true && play?.hasTitle == true) {
+                    // Contextual Skip Intro/Recap & Credits Next Episode pill
+                    if let offer = activeOffer {
                         VStack {
                             Spacer()
-                            HStack(spacing: 10) {
+                            HStack {
                                 Spacer()
-                                if let offer = activeOffer {
-                                    Button { runOffer(offer) } label: {
-                                        Text(macFallbackWord(seen, offer.labelKey, offer.fallback))
-                                            .brand(14, 700)
-                                            .foregroundStyle(Back)
-                                            .padding(.horizontal, 18)
-                                            .frame(height: 38)
-                                            .background(Color.white, in: RoundedRectangle(cornerRadius: Corner.button))
-                                    }
-                                    .buttonStyle(.plain)
-                                    .saysItsWords()
+                                Button { runOffer(offer) } label: {
+                                    Text(macFallbackWord(seen, offer.labelKey, offer.fallback))
+                                        .brand(14, 700)
+                                        .foregroundStyle(Back)
+                                        .padding(.horizontal, 20)
+                                        .frame(height: 40)
+                                        .background(Color.white, in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous))
                                 }
-                                if showControls,
-                                   let play, play.hasNextEpisode, play.hasTitle,
-                                   case .nextEpisode = activeOffer == nil ? Optional<MacWatchOffer>.none : activeOffer {
-                                    EmptyView()
-                                } else if showControls, let play, play.hasNextEpisode, play.hasTitle {
-                                    let next = play.nextEpisode
-                                    let path = macTitlePath(play.title)
-                                    Button {
-                                        wake()
-                                        shell.swap("\(Address.watch)\(path)/\(next.season)/\(next.episode)")
-                                    } label: {
-                                        HStack(spacing: 6) {
-                                            Text(macFallbackWord(seen, "player.next", "Next Episode"))
-                                                .brand(14, 700)
-                                                .foregroundStyle(.white)
-                                                .lineLimit(1)
-                                            Icon("icon_next", 16, tint: .white)
-                                        }
-                                        .padding(.horizontal, 16)
-                                        .frame(height: 38)
-                                        .background(Raised.opacity(0.92), in: RoundedRectangle(cornerRadius: Corner.button))
-                                        .overlay(RoundedRectangle(cornerRadius: Corner.button).stroke(Color.white.opacity(0.18), lineWidth: 1))
-                                    }
-                                    .buttonStyle(.plain)
-                                    .saysItsWords()
-                                }
+                                .buttonStyle(.plain)
+                                .saysItsWords()
                             }
-                            .padding(.horizontal, 20)
-                            .padding(.bottom, showControls ? 132 : 28)
+                            .padding(.horizontal, 28)
+                            .padding(.bottom, showControls ? 116 : 32)
                         }
                     }
 
@@ -218,19 +218,13 @@ struct MacWatchView: SwiftUI.View {
                             HStack {
                                 Spacer()
                                 if showSpeed {
-                                    speedPopover(ratePercent: ratePercent)
-                                        .clipShape(RoundedRectangle(cornerRadius: Corner.panel))
-                                        .overlay(RoundedRectangle(cornerRadius: Corner.panel).stroke(Color.white.opacity(0.14), lineWidth: 1))
-                                        .shadow(color: .black.opacity(0.6), radius: 18, y: 8)
+                                    speedPanel(ratePercent: ratePercent)
                                 } else if showTracks {
-                                    tracksPopover
-                                        .clipShape(RoundedRectangle(cornerRadius: Corner.panel))
-                                        .overlay(RoundedRectangle(cornerRadius: Corner.panel).stroke(Color.white.opacity(0.14), lineWidth: 1))
-                                        .shadow(color: .black.opacity(0.6), radius: 18, y: 8)
+                                    tracksPanel
                                 }
                             }
-                            .padding(.trailing, 20)
-                            .padding(.bottom, 108)
+                            .padding(.trailing, 28)
+                            .padding(.bottom, 98)
                         }
                     }
                 }
@@ -238,9 +232,21 @@ struct MacWatchView: SwiftUI.View {
             .contentShape(Rectangle())
             .onTapGesture {
                 guard !failed && !stillAsking else { return }
-                withAnimation(.easeInOut(duration: 0.16)) {
-                    showControls.toggle()
-                    if showControls { activityTick += 1 }
+                if showPauseScreen {
+                    showPauseScreen = false
+                    wake()
+                    return
+                }
+                if showTracks || showSpeed {
+                    showTracks = false
+                    showSpeed = false
+                    return
+                }
+                if showControls {
+                    // Netflix desktop rule (`note 127`): click on stage while controls visible toggles play/pause.
+                    togglePlayPause(currentlyPlaying: playing)
+                } else {
+                    wake()
                 }
             }
             .onContinuousHover { phase in
@@ -249,18 +255,29 @@ struct MacWatchView: SwiftUI.View {
                     let moved = lastHoverPoint.map { hypot($0.x - pt.x, $0.y - pt.y) > 4 } ?? true
                     if moved {
                         lastHoverPoint = pt
+                        showPauseScreen = false
                         wake()
                     }
                 }
             }
         }
+        .ignoresSafeArea()
         .environment(\.layoutDirection, .leftToRight)
         #if canImport(AppKit) && !canImport(UIKit)
-        .onAppear { installKeyMonitor() }
-        .onDisappear { removeKeyMonitor() }
+        .onAppear {
+            installKeyMonitor()
+            setMacWindowTrafficLightsHidden(false)
+        }
+        .onDisappear {
+            removeKeyMonitor()
+            setMacWindowTrafficLightsHidden(false)
+        }
         #endif
         .onChange(of: showControls, initial: true) { _, visible in
-            shell.player.lift(visible ? 0.2 : 0.0)
+            shell.player.lift(visible ? 0.18 : 0.0)
+            #if canImport(AppKit) && !canImport(UIKit)
+            setMacWindowTrafficLightsHidden(!visible && !showPauseScreen)
+            #endif
         }
         .task(id: "\(activityTick)-\(playing)-\(showTracks)-\(showSpeed)-\(dragging)") {
             guard playing, showControls, !showTracks, !showSpeed, !dragging else { return }
@@ -269,6 +286,15 @@ struct MacWatchView: SwiftUI.View {
             withAnimation(.easeInOut(duration: 0.22)) {
                 showControls = false
             }
+        }
+        .task(id: "\(activityTick)-\(paused)-\(showTracks)-\(showSpeed)-\(dragging)") {
+            guard paused, !showTracks, !showSpeed, !dragging else {
+                showPauseScreen = false
+                return
+            }
+            try? await Task.sleep(nanoseconds: UInt64(macPauseScreenIdleSeconds * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            showPauseScreen = true
         }
         .task(id: "\(play?.state.word ?? "")-\(stillAsking)") {
             guard play?.state == .ended, !stillAsking else { return }
@@ -313,7 +339,45 @@ struct MacWatchView: SwiftUI.View {
         activityTick += 1
     }
 
+    private func triggerFlash(_ kind: WatchFlashKind) {
+        flashToken += 1
+        let currentToken = flashToken
+        flashKind = kind
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 580_000_000)
+            if flashToken == currentToken {
+                withAnimation(.easeOut(duration: 0.18)) {
+                    flashKind = nil
+                }
+            }
+        }
+    }
+
+    private func togglePlayPause(currentlyPlaying: Bool) {
+        showPauseScreen = false
+        wake()
+        shell.act(currentlyPlaying ? .pause(ActionPause()) : .unpause(ActionUnpause()))
+        triggerFlash(currentlyPlaying ? .pause : .play)
+    }
+
+    private func seekBy(_ deltaMs: Int) {
+        showPauseScreen = false
+        wake()
+        let raw = Int(seen.positionMs) + deltaMs
+        let target: Int
+        if deltaMs < 0 {
+            target = max(0, raw)
+        } else {
+            target = seen.lengthMs > 0 ? min(Int(seen.lengthMs), raw) : raw
+        }
+        shell.act(.seek(ActionSeek(toMs: target)))
+        triggerFlash(deltaMs < 0 ? .back10 : .forward10)
+    }
+
     private func leave() {
+        #if canImport(AppKit) && !canImport(UIKit)
+        setMacWindowTrafficLightsHidden(false)
+        #endif
         shell.act(.stop(ActionStop()))
         shell.back()
     }
@@ -383,19 +447,13 @@ struct MacWatchView: SwiftUI.View {
             guard !failed && !stillAsking else { return event }
             switch event.keyCode {
             case 49: // Space
-                wake()
-                let isPlaying = play?.state == .playing
-                shell.act(isPlaying ? .pause(ActionPause()) : .unpause(ActionUnpause()))
+                togglePlayPause(currentlyPlaying: play?.state != .paused)
                 return nil
             case 123: // Left Arrow
-                wake()
-                shell.act(.seek(ActionSeek(toMs: max(0, Int(seen.positionMs) - 10_000))))
+                seekBy(-10_000)
                 return nil
             case 124: // Right Arrow
-                wake()
-                let target = Int(seen.positionMs) + 10_000
-                let clamped = seen.lengthMs > 0 ? min(Int(seen.lengthMs), target) : target
-                shell.act(.seek(ActionSeek(toMs: clamped)))
+                seekBy(10_000)
                 return nil
             default:
                 break
@@ -405,10 +463,12 @@ struct MacWatchView: SwiftUI.View {
                 toggleMute()
                 return nil
             case "r":
+                showPauseScreen = false
                 wake()
                 shell.act(.seek(ActionSeek(toMs: 0)))
                 return nil
             case "c":
+                showPauseScreen = false
                 wake()
                 showTracks.toggle()
                 if showTracks { showSpeed = false }
@@ -436,67 +496,85 @@ struct MacWatchView: SwiftUI.View {
     }
     #endif
 
-    private func keyboardShortcuts(playing: Bool, ratePercent: UInt32) -> some SwiftUI.View {
-        Group {
-            Button("") {
-                wake()
-                shell.act(playing ? .pause(ActionPause()) : .unpause(ActionUnpause()))
-            }
-            .keyboardShortcut(.space, modifiers: [])
+    // MARK: - Overlays
 
-            Button("") {
-                wake()
-                shell.act(.seek(ActionSeek(toMs: max(0, Int(seen.positionMs) - 10_000))))
-            }
-            .keyboardShortcut(.leftArrow, modifiers: [])
+    private func actionFlashOverlay(kind: WatchFlashKind, width: CGFloat) -> some SwiftUI.View {
+        let iconName: String = switch kind {
+        case .play: "icon_play"
+        case .pause: "icon_pause"
+        case .back10: "icon_back_10"
+        case .forward10: "icon_forward_10"
+        }
+        let disc = Circle()
+            .fill(Color.black.opacity(0.42))
+            .frame(width: 88, height: 88)
+            .overlay(Icon(iconName, 34, tint: .white))
 
-            Button("") {
-                wake()
-                let target = Int(seen.positionMs) + 10_000
-                let clamped = seen.lengthMs > 0 ? min(Int(seen.lengthMs), target) : target
-                shell.act(.seek(ActionSeek(toMs: clamped)))
-            }
-            .keyboardShortcut(.rightArrow, modifiers: [])
-
-            Button("") {
-                if showTracks {
-                    showTracks = false
-                } else if showSpeed {
-                    showSpeed = false
-                } else {
-                    leave()
+        return ZStack {
+            switch kind {
+            case .play, .pause:
+                disc
+            case .back10:
+                HStack {
+                    disc.padding(.leading, max(64, width * 0.10))
+                    Spacer()
+                }
+            case .forward10:
+                HStack {
+                    Spacer()
+                    disc.padding(.trailing, max(64, width * 0.10))
                 }
             }
-            .keyboardShortcut(.escape, modifiers: [])
-
-            Button("") { toggleMute() }
-                .keyboardShortcut("m", modifiers: [])
-
-            Button("") {
-                wake()
-                shell.act(.seek(ActionSeek(toMs: 0)))
-            }
-            .keyboardShortcut("r", modifiers: [])
-
-            Button("") {
-                wake()
-                showTracks.toggle()
-                if showTracks { showSpeed = false }
-            }
-            .keyboardShortcut("c", modifiers: [])
-
-            Button("") { toggleFullScreen() }
-                .keyboardShortcut("f", modifiers: [])
-
-            Button("") { stepSpeed(current: ratePercent, delta: -1) }
-                .keyboardShortcut("[", modifiers: [])
-
-            Button("") { stepSpeed(current: ratePercent, delta: 1) }
-                .keyboardShortcut("]", modifiers: [])
         }
-        .frame(width: 0, height: 0)
-        .opacity(0.001)
-        .accessibilityHidden(true)
+    }
+
+    /// Netflix idle pause screen (`01-pause-screen-85.353s.jpg`).
+    private func pauseIdleOverlay(detail: TitleDetail?, play: PlayView?) -> some SwiftUI.View {
+        ZStack {
+            Color.black.opacity(0.52).ignoresSafeArea()
+            VStack(alignment: .leading, spacing: 10) {
+                Spacer()
+                Text(macFallbackWord(seen, "player.watching", "You're watching"))
+                    .brand(14, 500)
+                    .foregroundStyle(.white.opacity(0.70))
+                if let name = detail?.name, !name.isEmpty {
+                    Text(name)
+                        .brand(44, 800)
+                        .foregroundStyle(.white)
+                        .lineLimit(2)
+                }
+                if let ep = play.flatMap({ $0.hasEpisode ? $0.episode : nil }) {
+                    Text("\(macFallbackWord(seen, "title.season.number", "Season {n}").fill("n", Int(ep.season)))  •  E\(number(Int(ep.episode)))")
+                        .brand(18, 600)
+                        .foregroundStyle(.white.opacity(0.88))
+                }
+                if let overview = detail?.overview, !overview.isEmpty {
+                    Text(overview)
+                        .brand(15, 400)
+                        .foregroundStyle(.white.opacity(0.75))
+                        .lineSpacing(4)
+                        .lineLimit(3)
+                        .frame(maxWidth: 560, alignment: .leading)
+                        .padding(.top, 4)
+                }
+                Spacer()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, 112)
+            .padding(.trailing, 48)
+
+            VStack {
+                Spacer()
+                HStack {
+                    Spacer()
+                    Text(macFallbackWord(seen, "say.pause", "Paused"))
+                        .brand(15, 500)
+                        .foregroundStyle(.white.opacity(0.75))
+                }
+                .padding(.trailing, 44)
+                .padding(.bottom, 36)
+            }
+        }
     }
 
     private func failedOverlay(play: PlayView?) -> some SwiftUI.View {
@@ -510,9 +588,9 @@ struct MacWatchView: SwiftUI.View {
                     Text(macFallbackWord(seen, "player.back", "Back"))
                         .brand(14, 600)
                         .foregroundStyle(.white)
-                        .padding(.horizontal, 18)
+                        .padding(.horizontal, 20)
                         .frame(height: 40)
-                        .background(Raised, in: RoundedRectangle(cornerRadius: Corner.button))
+                        .background(Raised, in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .keyboardShortcut(.escape, modifiers: [])
@@ -522,16 +600,17 @@ struct MacWatchView: SwiftUI.View {
                     Text(macFallbackWord(seen, "problem.retry", "Try Again"))
                         .brand(14, 700)
                         .foregroundStyle(Back)
-                        .padding(.horizontal, 20)
+                        .padding(.horizontal, 22)
                         .frame(height: 40)
-                        .background(Color.white, in: RoundedRectangle(cornerRadius: Corner.button))
+                        .background(Color.white, in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .saysItsWords()
             }
         }
         .padding(28)
-        .background(Plate.opacity(0.95), in: RoundedRectangle(cornerRadius: Corner.panel))
+        .background(Plate.opacity(0.96), in: RoundedRectangle(cornerRadius: Corner.panel, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Corner.panel, style: .continuous).stroke(Color.white.opacity(0.10), lineWidth: 1))
     }
 
     private func stillAskingOverlay(play: PlayView?) -> some SwiftUI.View {
@@ -544,9 +623,9 @@ struct MacWatchView: SwiftUI.View {
                     Text(macFallbackWord(seen, "player.still.no", "I'm Done"))
                         .brand(14, 600)
                         .foregroundStyle(.white)
-                        .padding(.horizontal, 18)
+                        .padding(.horizontal, 20)
                         .frame(height: 40)
-                        .background(Raised, in: RoundedRectangle(cornerRadius: Corner.button))
+                        .background(Raised, in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .saysItsWords()
@@ -562,17 +641,20 @@ struct MacWatchView: SwiftUI.View {
                     Text(macFallbackWord(seen, "player.still.yes", "Continue Watching"))
                         .brand(14, 700)
                         .foregroundStyle(Back)
-                        .padding(.horizontal, 20)
+                        .padding(.horizontal, 22)
                         .frame(height: 40)
-                        .background(Color.white, in: RoundedRectangle(cornerRadius: Corner.button))
+                        .background(Color.white, in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .saysItsWords()
             }
         }
         .padding(28)
-        .background(Plate.opacity(0.95), in: RoundedRectangle(cornerRadius: Corner.panel))
+        .background(Plate.opacity(0.96), in: RoundedRectangle(cornerRadius: Corner.panel, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Corner.panel, style: .continuous).stroke(Color.white.opacity(0.10), lineWidth: 1))
     }
+
+    // MARK: - Netflix-Benchmark Full-Bleed Cinema Chrome
 
     private func controlsOverlay(
         titleName: String,
@@ -583,67 +665,21 @@ struct MacWatchView: SwiftUI.View {
         hasMultipleSidecars: Bool,
         compact: Bool
     ) -> some SwiftUI.View {
-        VStack {
-            // Top bar
-            HStack(spacing: 12) {
-                Button { leave() } label: {
-                    HStack(spacing: 6) {
-                        Icon("icon_back", 18, tint: .white)
-                        Text(macFallbackWord(seen, "player.back", "Back"))
-                            .brand(14, 600)
-                            .foregroundStyle(.white)
-                    }
-                    .padding(.horizontal, 12)
-                    .frame(height: 36)
-                    .background(Raised.opacity(0.82), in: RoundedRectangle(cornerRadius: Corner.button))
-                    .overlay(RoundedRectangle(cornerRadius: Corner.button).stroke(Color.white.opacity(0.12), lineWidth: 1))
+        VStack(spacing: 0) {
+            // Minimal borderless top bar (matching `02-pause-screen-dismissed`)
+            HStack {
+                cinemaIconButton("icon_back", size: 24, id: "watch.back", label: macFallbackWord(seen, "player.back", "Back")) {
+                    leave()
                 }
-                .buttonStyle(.plain)
-                .saysItsWords()
-                .accessibilityIdentifier("watch.back")
-
-                if !titleName.isEmpty {
-                    Text(titleName)
-                        .brand(16, 700)
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
-                if let ep = play.flatMap({ $0.hasEpisode ? $0.episode : nil }) {
-                    Text("S\(ep.season) E\(ep.episode)")
-                        .brand(13, 700)
-                        .foregroundStyle(.white.opacity(0.88))
-                        .shadow(color: .black.opacity(0.65), radius: 2, y: 1)
-                        .fixedSize()
-                }
-                Spacer(minLength: 8)
-                if shell.player.isPictureInPictureSupported {
-                    Button {
-                        wake()
-                        shell.player.togglePictureInPicture()
-                    } label: {
-                        Image(systemName: shell.player.isPictureInPictureActive ? "pip.exit" : "pip.enter")
-                            .foregroundStyle(.white)
-                            .frame(width: 36, height: 36)
-                            .background(Raised.opacity(0.82), in: RoundedRectangle(cornerRadius: Corner.button))
-                            .overlay(RoundedRectangle(cornerRadius: Corner.button).stroke(Color.white.opacity(0.12), lineWidth: 1))
-                    }
-                    .buttonStyle(.plain)
-                    .says(macFallbackWord(seen, "player.pip", "Picture in Picture"))
-                }
-                Button { toggleFullScreen() } label: {
-                    Icon("icon_full_screen", 18, tint: .white)
-                        .frame(width: 36, height: 36)
-                        .background(Raised.opacity(0.82), in: RoundedRectangle(cornerRadius: Corner.button))
-                        .overlay(RoundedRectangle(cornerRadius: Corner.button).stroke(Color.white.opacity(0.12), lineWidth: 1))
-                }
-                .buttonStyle(.plain)
-                .says(macFallbackWord(seen, "player.full_screen", "Full screen"))
+                Spacer()
             }
-            .padding(20)
+            .padding(.leading, 24)
+            .padding(.trailing, 24)
+            .padding(.top, 34)
+            .padding(.bottom, 18)
             .background(
                 LinearGradient(
-                    colors: [Color.black.opacity(0.75), Color.clear],
+                    colors: [Color.black.opacity(0.72), Color.clear],
                     startPoint: .top,
                     endPoint: .bottom
                 )
@@ -651,180 +687,197 @@ struct MacWatchView: SwiftUI.View {
 
             Spacer()
 
-            // Bottom controls
-            VStack(spacing: 12) {
-                HStack(spacing: 12) {
-                    Text(macClock(displayMs)).brand(12, 600).foregroundStyle(.white).monospacedDigit()
-                    Slider(
-                        value: Binding(
-                            get: {
-                                let upper = max(Double(seen.lengthMs), 1)
-                                return dragging ? min(max(scrubMs, 0), upper) : min(max(Double(seen.positionMs), 0), upper)
-                            },
-                            set: { next in
-                                scrubMs = next
-                                if !dragging {
-                                    wake()
-                                    shell.act(.seek(ActionSeek(toMs: max(0, Int(next.rounded())))))
-                                }
+            // Bottom cinema transport bar
+            VStack(spacing: 10) {
+                // Sleek Netflix-proportioned scrubber (3pt -> 7pt on hover + floating time pill)
+                cinemaScrubber(displayMs: displayMs)
+
+                // Single clean borderless transport row: left controls | centered title | right utility icons
+                HStack(spacing: compact ? 12 : 18) {
+                    // Left cluster
+                    HStack(spacing: compact ? 10 : 16) {
+                        cinemaIconButton(
+                            playing ? "icon_pause" : "icon_play",
+                            size: 26,
+                            id: "watch.play_pause",
+                            label: macFallbackWord(seen, playing ? "say.pause" : "common.play", playing ? "Pause" : "Play")
+                        ) {
+                            togglePlayPause(currentlyPlaying: playing)
+                        }
+
+                        cinemaIconButton(
+                            "icon_back_10",
+                            size: 24,
+                            id: "watch.seek_back",
+                            label: macFallbackWord(seen, "player.back_10", "Seek back 10 seconds")
+                        ) {
+                            seekBy(-10_000)
+                        }
+
+                        cinemaIconButton(
+                            "icon_forward_10",
+                            size: 24,
+                            id: "watch.seek_forward",
+                            label: macFallbackWord(seen, "player.forward_10", "Seek forward 10 seconds")
+                        ) {
+                            seekBy(10_000)
+                        }
+
+                        HStack(spacing: 6) {
+                            cinemaIconButton(
+                                muted || volume == 0 ? "icon_muted" : "icon_speaker",
+                                size: 22,
+                                id: "watch.mute",
+                                label: macFallbackWord(seen, "player.unmute", "Mute")
+                            ) {
+                                toggleMute()
                             }
-                        ),
-                        in: 0...max(Double(seen.lengthMs), 1),
-                        onEditingChanged: { editing in
-                            wake()
-                            dragging = editing
-                            if editing {
-                                scrubMs = min(max(Double(seen.positionMs), 0), max(Double(seen.lengthMs), 1))
-                            } else {
-                                shell.act(.seek(ActionSeek(toMs: max(0, Int(scrubMs.rounded())))))
+                            if !compact {
+                                Slider(
+                                    value: Binding(
+                                        get: { muted ? 0 : Double(volume) },
+                                        set: { next in
+                                            wake()
+                                            volume = Int(next)
+                                            muted = volume == 0
+                                            shell.player.command(DriverCommand.with {
+                                                $0.volume = DriverCommand.Volume.with { $0.percent = UInt32(volume) }
+                                            })
+                                        }
+                                    ),
+                                    in: 0...100
+                                )
+                                .frame(width: 72)
+                                .tint(.white)
                             }
                         }
-                    )
-                    .tint(Accent)
-                    .disabled(seen.lengthMs <= 0)
-                    Text(macClock(seen.lengthMs)).brand(12, 600).foregroundStyle(Muted).monospacedDigit()
-                }
-
-                HStack(spacing: compact ? 8 : 12) {
-                    Button {
-                        wake()
-                        shell.act(.seek(ActionSeek(toMs: 0)))
-                    } label: {
-                        Icon("icon_restart", 20, tint: .white)
-                            .frame(width: 34, height: 34)
                     }
-                    .buttonStyle(.plain)
-                    .says(macFallbackWord(seen, "player.restart", "Start Over"))
 
-                    Button {
-                        wake()
-                        shell.act(.seek(ActionSeek(toMs: max(0, Int(seen.positionMs) - 10_000))))
-                    } label: {
-                        Icon("icon_back_10", 22, tint: .white)
-                            .frame(width: 38, height: 38)
-                    }
-                    .buttonStyle(.plain)
-                    .says(macFallbackWord(seen, "player.back_10", "Seek back 10 seconds"))
-
-                    Button {
-                        wake()
-                        shell.act(playing ? .pause(ActionPause()) : .unpause(ActionUnpause()))
-                    } label: {
-                        Icon(playing ? "icon_pause" : "icon_play", 24, tint: Back)
-                            .frame(width: 44, height: 44)
-                            .background(Color.white, in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .says(macFallbackWord(seen, playing ? "say.pause" : "common.play", playing ? "Pause" : "Play"))
-                    .accessibilityIdentifier("watch.play_pause")
-
-                    Button {
-                        wake()
-                        let target = Int(seen.positionMs) + 10_000
-                        let clamped = seen.lengthMs > 0 ? min(Int(seen.lengthMs), target) : target
-                        shell.act(.seek(ActionSeek(toMs: clamped)))
-                    } label: {
-                        Icon("icon_forward_10", 22, tint: .white)
-                            .frame(width: 38, height: 38)
-                    }
-                    .buttonStyle(.plain)
-                    .says(macFallbackWord(seen, "player.forward_10", "Seek forward 10 seconds"))
-
-                    Button { toggleMute() } label: {
-                        Icon(muted || volume == 0 ? "icon_muted" : "icon_speaker", 20, tint: .white)
-                            .frame(width: 34, height: 34)
-                    }
-                    .buttonStyle(.plain)
-                    .says(macFallbackWord(seen, "player.unmute", "Mute"))
-
-                    Slider(
-                        value: Binding(
-                            get: { muted ? 0 : Double(volume) },
-                            set: { next in
-                                wake()
-                                volume = Int(next)
-                                muted = volume == 0
-                                shell.player.command(DriverCommand.with {
-                                    $0.volume = DriverCommand.Volume.with { $0.percent = UInt32(volume) }
-                                })
-                            }
-                        ),
-                        in: 0...100
-                    )
-                    .frame(width: compact ? 64 : 84)
-                    .tint(.white)
-
+                    // Centered title + episode (matching Netflix desktop player bottom bar)
                     Spacer(minLength: 8)
-
-                    Button {
-                        wake()
-                        showSpeed.toggle()
-                        if showSpeed { showTracks = false }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Icon("icon_speed", 16, tint: .white)
-                            Text(playbackRateLabel(ratePercent))
-                                .brand(13, 700)
-                                .foregroundStyle(.white)
-                                .fixedSize()
-                        }
-                        .padding(.horizontal, 12)
-                        .frame(height: 36)
-                        .background(Raised.opacity(0.88), in: RoundedRectangle(cornerRadius: Corner.button))
-                        .overlay(RoundedRectangle(cornerRadius: Corner.button).stroke(Color.white.opacity(0.14), lineWidth: 1))
-                    }
-                    .buttonStyle(.plain)
-                    .says(macFallbackWord(seen, "player.speed", "Playback speed"), state: playbackRateLabel(ratePercent))
-                    .accessibilityIdentifier("watch.speed")
-
-                    if hasMultipleSidecars {
-                        Button {
-                            wake()
-                            shell.act(.nextSubtitleFile(ActionNextSubtitleFile()))
-                        } label: {
-                            Text(macFallbackWord(seen, "player.next_subtitle", "Try another subtitle"))
-                                .brand(13, 600)
+                    if !titleName.isEmpty {
+                        HStack(spacing: 8) {
+                            Text(titleName)
+                                .brand(15, 700)
                                 .foregroundStyle(.white)
                                 .lineLimit(1)
                                 .truncationMode(.tail)
-                                .padding(.horizontal, 12)
-                                .frame(height: 36)
-                                .background(Raised.opacity(0.88), in: RoundedRectangle(cornerRadius: Corner.button))
-                                .overlay(RoundedRectangle(cornerRadius: Corner.button).stroke(Color.white.opacity(0.14), lineWidth: 1))
-                        }
-                        .buttonStyle(.plain)
-                        .frame(maxWidth: compact ? 150 : 220)
-                        .saysItsWords()
-                    }
-
-                    Button {
-                        wake()
-                        showTracks.toggle()
-                        if showTracks { showSpeed = false }
-                    } label: {
-                        HStack(spacing: 6) {
-                            Icon("icon_subtitles", 18, tint: .white)
-                            if !compact {
-                                Text(macFallbackWord(seen, "player.subtitles", "Subtitles"))
-                                    .brand(13, 600)
-                                    .foregroundStyle(.white)
-                                    .lineLimit(1)
+                            if let ep = play.flatMap({ $0.hasEpisode ? $0.episode : nil }) {
+                                Text("S\(ep.season) E\(ep.episode)")
+                                    .brand(14, 500)
+                                    .foregroundStyle(.white.opacity(0.75))
+                                    .fixedSize()
                             }
                         }
-                        .padding(.horizontal, 12)
-                        .frame(height: 36)
-                        .background(Raised.opacity(0.88), in: RoundedRectangle(cornerRadius: Corner.button))
-                        .overlay(RoundedRectangle(cornerRadius: Corner.button).stroke(Color.white.opacity(0.14), lineWidth: 1))
+                        .shadow(color: .black.opacity(0.55), radius: 2, y: 1)
                     }
-                    .buttonStyle(.plain)
-                    .says(sayBoth(macFallbackWord(seen, "player.audio", "Audio"), macFallbackWord(seen, "player.subtitles", "Subtitles")))
-                    .accessibilityIdentifier("watch.subtitles")
+                    Spacer(minLength: 8)
+
+                    // Right cluster (all clean borderless cinema controls)
+                    HStack(spacing: compact ? 10 : 16) {
+                        if let play, play.hasNextEpisode, play.hasTitle {
+                            let next = play.nextEpisode
+                            let path = macTitlePath(play.title)
+                            cinemaIconButton(
+                                "icon_next",
+                                size: 22,
+                                id: "watch.next",
+                                label: macFallbackWord(seen, "player.next", "Next Episode")
+                            ) {
+                                wake()
+                                shell.swap("\(Address.watch)\(path)/\(next.season)/\(next.episode)")
+                            }
+                        }
+
+                        // Borderless speed button
+                        Button {
+                            wake()
+                            showSpeed.toggle()
+                            if showSpeed { showTracks = false }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Icon("icon_speed", 20, tint: showSpeed ? Accent : .white)
+                                if ratePercent != 100 {
+                                    Text(playbackRateLabel(ratePercent))
+                                        .brand(13, 700)
+                                        .foregroundStyle(.white)
+                                        .fixedSize()
+                                }
+                            }
+                            .frame(minWidth: 36, minHeight: 36)
+                            .contentShape(Rectangle())
+                            .scaleEffect(hoveredButton == "watch.speed" ? 1.15 : 1.0)
+                            .animation(.easeOut(duration: 0.12), value: hoveredButton == "watch.speed")
+                        }
+                        .buttonStyle(.plain)
+                        .onHover { hoveredButton = $0 ? "watch.speed" : (hoveredButton == "watch.speed" ? nil : hoveredButton) }
+                        .says(macFallbackWord(seen, "player.speed", "Playback speed"), state: playbackRateLabel(ratePercent))
+                        .accessibilityIdentifier("watch.speed")
+
+                        cinemaIconButton(
+                            "icon_subtitles",
+                            size: 23,
+                            id: "watch.subtitles",
+                            tint: showTracks ? Accent : .white,
+                            label: sayBoth(macFallbackWord(seen, "player.audio", "Audio"), macFallbackWord(seen, "player.subtitles", "Subtitles"))
+                        ) {
+                            wake()
+                            showTracks.toggle()
+                            if showTracks { showSpeed = false }
+                        }
+
+                        if hasMultipleSidecars {
+                            cinemaIconButton(
+                                "icon_restart",
+                                size: 20,
+                                id: "watch.next_sub",
+                                label: macFallbackWord(seen, "player.next_subtitle", "Try another subtitle")
+                            ) {
+                                wake()
+                                shell.act(.nextSubtitleFile(ActionNextSubtitleFile()))
+                            }
+                        }
+
+                        if shell.player.isPictureInPictureSupported {
+                            Button {
+                                wake()
+                                shell.player.togglePictureInPicture()
+                            } label: {
+                                Image(systemName: shell.player.isPictureInPictureActive ? "pip.exit" : "pip.enter")
+                                    .font(.system(size: 18, weight: .medium))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 36, height: 36)
+                                    .contentShape(Rectangle())
+                                    .scaleEffect(hoveredButton == "watch.pip" ? 1.15 : 1.0)
+                                    .animation(.easeOut(duration: 0.12), value: hoveredButton == "watch.pip")
+                            }
+                            .buttonStyle(.plain)
+                            .onHover { hoveredButton = $0 ? "watch.pip" : (hoveredButton == "watch.pip" ? nil : hoveredButton) }
+                            .says(macFallbackWord(seen, "player.pip", "Picture in Picture"))
+                        }
+
+                        cinemaIconButton(
+                            "icon_full_screen",
+                            size: 22,
+                            id: "watch.fullscreen",
+                            label: macFallbackWord(seen, "player.full_screen", "Full screen")
+                        ) {
+                            toggleFullScreen()
+                        }
+                    }
                 }
+                .frame(height: 44)
             }
-            .padding(20)
+            .padding(.horizontal, 28)
+            .padding(.top, 26)
+            .padding(.bottom, 18)
             .background(
                 LinearGradient(
-                    colors: [Color.clear, Color.black.opacity(0.88)],
+                    stops: [
+                        .init(color: Color.clear, location: 0.0),
+                        .init(color: Color.black.opacity(0.62), location: 0.45),
+                        .init(color: Color.black.opacity(0.90), location: 1.0),
+                    ],
                     startPoint: .top,
                     endPoint: .bottom
                 )
@@ -832,159 +885,327 @@ struct MacWatchView: SwiftUI.View {
         }
     }
 
-    private func speedPopover(ratePercent: UInt32) -> some SwiftUI.View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(macFallbackWord(seen, "player.speed", "Playback speed"))
-                .brand(13, 700)
-                .foregroundStyle(Muted)
-            ForEach(playbackRates, id: \.self) { value in
-                let chosen = ratePercent == value
-                Button {
-                    shell.act(.setRate(ActionSetRate(percent: value)))
-                    showSpeed = false
-                } label: {
-                    HStack {
-                        Text(playbackRateLabel(value))
-                            .brand(14, chosen ? 700 : 500)
-                            .foregroundStyle(.white)
-                        Spacer()
-                        if chosen { Icon("icon_check", 14, tint: Accent) }
-                    }
-                    .padding(.horizontal, 10)
-                    .frame(height: 32)
-                    .background(chosen ? Raised : Color.clear, in: RoundedRectangle(cornerRadius: 8))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .saysItsWords(state: chosen ? macFallbackWord(seen, "say.chosen", "Selected") : "")
-            }
+    private func cinemaIconButton(
+        _ icon: String,
+        size: CGFloat,
+        id: String,
+        tint: Color = .white,
+        label: String,
+        action: @escaping () -> Void
+    ) -> some SwiftUI.View {
+        let isHovered = hoveredButton == id
+        return Button(action: action) {
+            Icon(icon, size, tint: tint)
+                .frame(width: 36, height: 36)
+                .contentShape(Rectangle())
+                .scaleEffect(isHovered ? 1.18 : 1.0)
+                .animation(.easeOut(duration: 0.12), value: isHovered)
         }
-        .padding(14)
-        .frame(width: 180)
-        .background(Plate)
+        .buttonStyle(.plain)
+        .onHover { hoveredButton = $0 ? id : (hoveredButton == id ? nil : hoveredButton) }
+        .says(label)
+        .accessibilityIdentifier(id)
     }
 
-    var tracksPopover: some SwiftUI.View {
+    /// Custom Netflix-style cinema timeline bar (3pt idle -> 7pt hover, 14pt thumb, floating time pill).
+    private func cinemaScrubber(displayMs: Int64) -> some SwiftUI.View {
+        let total = max(seen.lengthMs, 1)
+        let frac = min(1, max(0, CGFloat(displayMs) / CGFloat(total)))
+        let remaining = max(0, seen.lengthMs - displayMs)
+
+        return HStack(spacing: 14) {
+            GeometryReader { geo in
+                let width = max(1, geo.size.width)
+                let barHeight: CGFloat = (scrubberHovered || dragging) ? 7 : 3
+                let thumbSize: CGFloat = (scrubberHovered || dragging) ? 14 : 11
+
+                ZStack(alignment: .leading) {
+                    // Hover time pill (`note 126`: #1F1F1F pill floating above bar)
+                    if let hoverFrac = scrubHoverFrac, seen.lengthMs > 0 {
+                        let hoverMs = Int64(Double(seen.lengthMs) * Double(hoverFrac))
+                        let clampedX = min(max(hoverFrac * width, 28), width - 28)
+                        Text(macClock(hoverMs))
+                            .brand(12, 600)
+                            .foregroundStyle(.white)
+                            .monospacedDigit()
+                            .padding(.horizontal, 10)
+                            .frame(height: 26)
+                            .background(Raised.opacity(0.96), in: RoundedRectangle(cornerRadius: Corner.chipEnd, style: .continuous))
+                            .position(x: clampedX, y: -14)
+                    }
+
+                    // Track background
+                    Capsule()
+                        .fill(Color.white.opacity(0.32))
+                        .frame(height: barHeight)
+
+                    // Played fill (brand accent)
+                    Capsule()
+                        .fill(Accent)
+                        .frame(width: max(0, width * frac), height: barHeight)
+
+                    // Scrubber thumb
+                    Circle()
+                        .fill(Accent)
+                        .frame(width: thumbSize, height: thumbSize)
+                        .shadow(color: .black.opacity(0.45), radius: 3)
+                        .offset(x: max(0, min(width - thumbSize, width * frac - thumbSize / 2)))
+                }
+                .frame(height: 22)
+                .contentShape(Rectangle())
+                .animation(.easeOut(duration: 0.10), value: scrubberHovered || dragging)
+                .onContinuousHover { phase in
+                    switch phase {
+                    case .active(let pt):
+                        scrubberHovered = true
+                        scrubHoverFrac = min(1, max(0, pt.x / width))
+                        wake()
+                    case .ended:
+                        scrubberHovered = false
+                        scrubHoverFrac = nil
+                    }
+                }
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            guard seen.lengthMs > 0 else { return }
+                            wake()
+                            dragging = true
+                            let f = min(1, max(0, value.location.x / width))
+                            scrubHoverFrac = f
+                            scrubMs = Double(seen.lengthMs) * Double(f)
+                        }
+                        .onEnded { value in
+                            guard seen.lengthMs > 0 else { return }
+                            let f = min(1, max(0, value.location.x / width))
+                            let targetMs = Int((Double(seen.lengthMs) * Double(f)).rounded())
+                            dragging = false
+                            shell.act(.seek(ActionSeek(toMs: max(0, targetMs))))
+                        }
+                )
+            }
+            .frame(height: 22)
+
+            Text(seen.lengthMs > 0 ? macClock(remaining) : macClock(displayMs))
+                .brand(13, 500)
+                .foregroundStyle(.white.opacity(0.88))
+                .monospacedDigit()
+                .fixedSize()
+        }
+    }
+
+    // MARK: - Disciplined Two-Column Audio & Subtitles Panel & Horizontal Speed Bar
+
+    private func speedPanel(ratePercent: UInt32) -> some SwiftUI.View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(macFallbackWord(seen, "player.speed", "Playback Speed"))
+                .brand(15, 700)
+                .foregroundStyle(.white)
+
+            ZStack {
+                Rectangle()
+                    .fill(Color.white.opacity(0.22))
+                    .frame(height: 2)
+                    .padding(.horizontal, 18)
+                    .offset(y: -11)
+
+                HStack(spacing: 0) {
+                    ForEach(playbackRates, id: \.self) { value in
+                        let chosen = ratePercent == value
+                        Button {
+                            shell.act(.setRate(ActionSetRate(percent: value)))
+                            showSpeed = false
+                        } label: {
+                            VStack(spacing: 10) {
+                                ZStack {
+                                    Circle()
+                                        .fill(chosen ? Color.white : Color(white: 0.45))
+                                        .frame(width: chosen ? 14 : 9, height: chosen ? 14 : 9)
+                                    if chosen {
+                                        Circle()
+                                            .stroke(Accent.opacity(0.8), lineWidth: 3)
+                                            .frame(width: 20, height: 20)
+                                    }
+                                }
+                                .frame(height: 22)
+
+                                Text(playbackRateLabel(value))
+                                    .brand(12, chosen ? 700 : 500)
+                                    .foregroundStyle(chosen ? .white : Muted)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .saysItsWords(state: chosen ? macFallbackWord(seen, "say.chosen", "Selected") : "")
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 22)
+        .padding(.vertical, 18)
+        .frame(width: 390)
+        .background(Plate.opacity(0.96), in: RoundedRectangle(cornerRadius: Corner.panel, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Corner.panel, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 1))
+        .shadow(color: .black.opacity(0.65), radius: 22, y: 10)
+    }
+
+    /// Compatibility alias for `MacTests`.
+    var tracksPopover: some SwiftUI.View { tracksPanel }
+
+    /// Disciplined two-column Audio & Subtitles panel (`note 125`/`126`/`127`).
+    var tracksPanel: some SwiftUI.View {
         let activeSidecar = activeSidecarFileId(for: seen.play)
         let sidecars = sidecarLanguages(for: seen.play)
         let sounds = macUniqueTracks(seen.audio)
         let embeddedText = macUniqueTracks(seen.text)
         let hasSelectedText = activeSidecar != nil || embeddedText.contains(where: \.selected)
 
-        return ScrollView(.vertical, showsIndicators: true) {
-            VStack(alignment: .leading, spacing: 10) {
-                Text(macFallbackWord(seen, "player.audio", "Audio"))
-                    .brand(13, 700)
-                    .foregroundStyle(Muted)
-                    .accessibilityAddTraits(.isHeader)
-                if sounds.isEmpty {
-                    Text(macFallbackWord(seen, "settings.off", "Default")).brand(13, 400).foregroundStyle(.white)
-                } else {
-                    ForEach(sounds, id: \.id) { track in
-                        Button {
-                            shell.act(.selectAudio(ActionSelectAudio(track: track.id)))
-                        } label: {
-                            HStack {
-                                Text(macTrackName(track, seen.language))
-                                    .brand(13, track.selected ? 700 : 400)
-                                    .foregroundStyle(.white)
-                                    .lineLimit(1)
-                                Spacer()
-                                if track.selected { Icon("icon_check", 14, tint: Accent) }
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 0) {
+                // Left column: Audio
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(macFallbackWord(seen, "player.audio", "Audio"))
+                        .brand(15, 700)
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 8)
+                        .accessibilityAddTraits(.isHeader)
+
+                    ScrollView(.vertical, showsIndicators: false) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            if sounds.isEmpty {
+                                trackOptionRow(
+                                    id: "audio.default",
+                                    label: macFallbackWord(seen, "player.audio", "Audio"),
+                                    selected: true
+                                ) {}
+                            } else {
+                                ForEach(sounds, id: \.id) { track in
+                                    trackOptionRow(
+                                        id: "audio.\(track.id)",
+                                        label: macTrackName(track, seen.language),
+                                        selected: track.selected
+                                    ) {
+                                        shell.act(.selectAudio(ActionSelectAudio(track: track.id)))
+                                    }
+                                }
                             }
-                            .padding(.horizontal, 8)
-                            .frame(height: 30)
-                            .background(track.selected ? Raised : Color.clear, in: RoundedRectangle(cornerRadius: 6))
-                            .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
                     }
+                    .frame(maxHeight: 210)
                 }
+                .frame(width: 210, alignment: .leading)
+                .padding(.vertical, 16)
+                .padding(.horizontal, 10)
 
-                Divider().overlay(Color.white.opacity(0.1))
+                Rectangle()
+                    .fill(Color.white.opacity(0.10))
+                    .frame(width: 1)
+                    .padding(.vertical, 14)
 
-                Text(macFallbackWord(seen, "player.subtitles", "Subtitles"))
-                    .brand(13, 700)
-                    .foregroundStyle(Muted)
-                    .accessibilityAddTraits(.isHeader)
+                // Right column: Subtitles
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(macFallbackWord(seen, "player.subtitles", "Subtitles"))
+                        .brand(15, 700)
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 8)
+                        .accessibilityAddTraits(.isHeader)
+
+                    ScrollView(.vertical, showsIndicators: false) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            trackOptionRow(
+                                id: "sub.off",
+                                label: macFallbackWord(seen, "player.subtitles_off", "Off"),
+                                selected: !hasSelectedText
+                            ) {
+                                shell.act(.selectText(ActionSelectText(track: nil)))
+                            }
+
+                            ForEach(embeddedText, id: \.id) { track in
+                                let selected = activeSidecar == nil && track.selected
+                                trackOptionRow(
+                                    id: "sub.\(track.id)",
+                                    label: macTrackName(track, seen.language),
+                                    selected: selected
+                                ) {
+                                    shell.act(.selectText(ActionSelectText(track: track.id)))
+                                }
+                            }
+
+                            ForEach(sidecars, id: \.lang) { language in
+                                if let firstFile = language.files.first {
+                                    let selected = activeSidecar != nil && language.files.contains { $0.id == activeSidecar }
+                                    trackOptionRow(
+                                        id: "sidecar.\(language.lang)",
+                                        label: language.label.isEmpty ? language.lang : language.label,
+                                        selected: selected
+                                    ) {
+                                        shell.act(.selectText(ActionSelectText(track: firstFile.id)))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .frame(maxHeight: 210)
+                }
+                .frame(width: 210, alignment: .leading)
+                .padding(.vertical, 16)
+                .padding(.horizontal, 10)
+            }
+
+            if activeSidecarHasMultipleFiles(for: seen.play) {
+                Divider().overlay(Color.white.opacity(0.10))
                 Button {
-                    shell.act(.selectText(ActionSelectText(track: nil)))
+                    shell.act(.nextSubtitleFile(ActionNextSubtitleFile()))
                 } label: {
                     HStack {
-                        Text(macFallbackWord(seen, "player.subtitles_off", "Off"))
-                            .brand(13, !hasSelectedText ? 700 : 400)
-                            .foregroundStyle(.white)
-                        Spacer()
-                        if !hasSelectedText { Icon("icon_check", 14, tint: Accent) }
-                    }
-                    .padding(.horizontal, 8)
-                    .frame(height: 30)
-                    .background(!hasSelectedText ? Raised : Color.clear, in: RoundedRectangle(cornerRadius: 6))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                ForEach(embeddedText, id: \.id) { track in
-                    let selected = activeSidecar == nil && track.selected
-                    Button {
-                        shell.act(.selectText(ActionSelectText(track: track.id)))
-                    } label: {
-                        HStack {
-                            Text(macTrackName(track, seen.language))
-                                .brand(13, selected ? 700 : 400)
-                                .foregroundStyle(.white)
-                                .lineLimit(1)
-                            Spacer()
-                            if selected { Icon("icon_check", 14, tint: Accent) }
-                        }
-                        .padding(.horizontal, 8)
-                        .frame(height: 30)
-                        .background(selected ? Raised : Color.clear, in: RoundedRectangle(cornerRadius: 6))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-                ForEach(sidecars, id: \.lang) { language in
-                    if let firstFile = language.files.first {
-                        let selected = activeSidecar != nil && language.files.contains { $0.id == activeSidecar }
-                        Button {
-                            shell.act(.selectText(ActionSelectText(track: firstFile.id)))
-                        } label: {
-                            HStack {
-                                Text(language.label.isEmpty ? language.lang : language.label)
-                                    .brand(13, selected ? 700 : 400)
-                                    .foregroundStyle(.white)
-                                    .lineLimit(1)
-                                Spacer()
-                                if selected { Icon("icon_check", 14, tint: Accent) }
-                            }
-                            .padding(.horizontal, 8)
-                            .frame(height: 30)
-                            .background(selected ? Raised : Color.clear, in: RoundedRectangle(cornerRadius: 6))
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                if activeSidecarHasMultipleFiles(for: seen.play) {
-                    Divider().overlay(Color.white.opacity(0.1))
-                    Button {
-                        shell.act(.nextSubtitleFile(ActionNextSubtitleFile()))
-                    } label: {
                         Text(macFallbackWord(seen, "player.next_subtitle", "Try another subtitle"))
                             .brand(13, 600)
                             .foregroundStyle(Accent)
-                            .padding(.horizontal, 8)
-                            .frame(height: 30, alignment: .leading)
+                        Spacer()
                     }
-                    .buttonStyle(.plain)
+                    .padding(.horizontal, 22)
+                    .frame(height: 38)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
             }
-            .padding(16)
         }
-        .frame(width: 260)
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxHeight: 320)
-        .background(Plate)
+        .fixedSize(horizontal: true, vertical: true)
+        .background(Plate.opacity(0.96), in: RoundedRectangle(cornerRadius: Corner.panel, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Corner.panel, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 1))
+        .shadow(color: .black.opacity(0.65), radius: 22, y: 10)
+    }
+
+    private func trackOptionRow(id: String, label: String, selected: Bool, action: @escaping () -> Void) -> some SwiftUI.View {
+        let isHovered = hoveredTrackRow == id
+        return Button(action: action) {
+            HStack(spacing: 10) {
+                Icon("icon_check", 14, tint: .white)
+                    .opacity(selected ? 1.0 : 0.0)
+                    .frame(width: 16)
+                Text(label)
+                    .brand(14, selected ? 600 : 400)
+                    .foregroundStyle(selected ? .white : .white.opacity(isHovered ? 0.92 : 0.72))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 4)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 34)
+            .background(
+                isHovered ? Color.white.opacity(0.10) : Color.clear,
+                in: RoundedRectangle(cornerRadius: Corner.field, style: .continuous)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            hoveredTrackRow = hovering ? id : (hoveredTrackRow == id ? nil : hoveredTrackRow)
+        }
+        .saysItsWords(state: selected ? macFallbackWord(seen, "say.chosen", "Selected") : "")
     }
 }
 
@@ -1003,7 +1224,8 @@ func macUniqueTracks(_ tracks: [Track]) -> [Track] {
 
 func macTrackName(_ track: Track, _ language: String) -> String {
     let locale = language.isEmpty ? "en" : language
-    if let lang = track.hasLang ? track.lang : nil,
+    if let lang = track.hasLang ? track.lang.lowercased() : nil,
+       !lang.isEmpty, lang != "und", lang != "zxx",
        let word = Locale(identifier: locale).localizedString(forLanguageCode: lang),
        !word.isEmpty {
         return word.prefix(1).uppercased() + word.dropFirst()

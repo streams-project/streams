@@ -40,7 +40,7 @@ struct MacNotificationsView: SwiftUI.View {
                             .foregroundStyle(Back)
                             .padding(.horizontal, 18)
                             .frame(height: 36)
-                            .background(Color.white, in: Capsule())
+                            .background(Color.white, in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous))
                     }
                     .buttonStyle(.plain)
                 }
@@ -105,7 +105,7 @@ struct MacNotificationsView: SwiftUI.View {
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, 18)
                                     .frame(height: 36)
-                                    .background(Raised, in: Capsule())
+                                    .background(Raised, in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous))
                             }
                             .buttonStyle(.plain)
                         }
@@ -216,13 +216,21 @@ struct MacSettingsView: SwiftUI.View {
         let currentBg = style["background"] ?? "none"
         let sizeKeys = ["settings.size_small", "settings.size_medium", "settings.size_large"]
         let isSignedIn = seen.active != nil || !seen.profiles.isEmpty || account != nil
+        let previewStyle = SubtitleStyleConfig(sizeIndex: currentSize, colorHex: currentColor, background: currentBg)
 
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                Text(macFallbackWord(seen, "settings.title", "Settings"))
-                    .brand(24, 800)
-                    .foregroundStyle(.white)
-                    .accessibilityAddTraits(.isHeader)
+        GeometryReader { geo in
+            let margin = macPageMargin(for: geo.size.width)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    HStack(spacing: 14) {
+                        if let active = seen.profiles.first(where: { $0.id == seen.active }) ?? seen.profiles.first {
+                            ProfileAvatar(pictures: shell.pictures, profile: active, server: seen.server, size: 42, cornerRadius: Corner.field)
+                        }
+                        Text(macFallbackWord(seen, "settings.title", "Settings"))
+                            .brand(28, 800)
+                            .foregroundStyle(.white)
+                            .accessibilityAddTraits(.isHeader)
+                    }
 
                 if loading {
                     ProgressView().tint(.white).frame(maxWidth: .infinity, minHeight: 140)
@@ -257,6 +265,29 @@ struct MacSettingsView: SwiftUI.View {
                     }
 
                     card(macFallbackWord(seen, "settings.subtitles", "Subtitles")) {
+                        // Live Subtitle Appearance preview (`09-account-settings-hierarchy-desktop-web.md`)
+                        ZStack {
+                            RoundedRectangle(cornerRadius: Corner.field, style: .continuous)
+                                .fill(
+                                    LinearGradient(
+                                        colors: [Color(red: 0x13 / 255.0, green: 0x1A / 255.0, blue: 0x2A / 255.0), Color.black],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    )
+                                )
+                            Text(macFallbackWord(seen, "settings.subtitle_preview", "Subtitles will look like this."))
+                                .brand((16 * previewStyle.fontScale).rounded(), 600)
+                                .foregroundStyle(previewStyle.foregroundColor)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(
+                                    previewStyle.hasSolidBackground ? Color.black.opacity(0.92) : Color.clear,
+                                    in: RoundedRectangle(cornerRadius: Corner.chip, style: .continuous)
+                                )
+                        }
+                        .frame(height: 64)
+                        .overlay(RoundedRectangle(cornerRadius: Corner.field, style: .continuous).stroke(Color.white.opacity(0.08), lineWidth: 1))
+
                         HStack(spacing: 8) {
                             Text(macFallbackWord(seen, "settings.subtitle_size", "Text size")).brand(13, 600).foregroundStyle(Muted).frame(width: 110, alignment: .leading)
                             ForEach(subtitleSizes, id: \.self) { size in
@@ -326,7 +357,7 @@ struct MacSettingsView: SwiftUI.View {
                                         .foregroundStyle(.white)
                                         .padding(.horizontal, 14)
                                         .frame(height: 34)
-                                        .background(Raised, in: RoundedRectangle(cornerRadius: min(Corner.button, 10)))
+                                        .background(Raised, in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous))
                                 }
                                 .buttonStyle(.plain)
 
@@ -336,7 +367,7 @@ struct MacSettingsView: SwiftUI.View {
                                         .foregroundStyle(.white)
                                         .padding(.horizontal, 14)
                                         .frame(height: 34)
-                                        .background(Raised, in: RoundedRectangle(cornerRadius: min(Corner.button, 10)))
+                                        .background(Raised, in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous))
                                 }
                                 .buttonStyle(.plain)
 
@@ -346,7 +377,7 @@ struct MacSettingsView: SwiftUI.View {
                                         .foregroundStyle(.white)
                                         .padding(.horizontal, 14)
                                         .frame(height: 34)
-                                        .background(Join, in: RoundedRectangle(cornerRadius: min(Corner.button, 10)))
+                                        .background(Join, in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous))
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -372,12 +403,15 @@ struct MacSettingsView: SwiftUI.View {
                         }
                     }
                 }
+                }
+                .padding(.horizontal, margin)
+                .padding(.vertical, 24)
+                .frame(maxWidth: 860, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .center)
             }
-            .padding(28)
-            .frame(maxWidth: 760, alignment: .leading)
+            .scrollContentBackground(.hidden)
+            .background(Back)
         }
-        .scrollContentBackground(.hidden)
-        .background(Back)
         .alert(macFallbackWord(seen, "settings.delete_account.ask", "Permanently delete your account, all profiles, and viewing history?"), isPresented: $confirmDeleteAccount) {
             Button(macFallbackWord(seen, "common.cancel", "Cancel"), role: .cancel) {}
             Button(macFallbackWord(seen, "settings.delete_account", "Delete account"), role: .destructive) {
@@ -431,7 +465,7 @@ struct MacSettingsView: SwiftUI.View {
                     }
                     .padding(.horizontal, 16)
                     .frame(height: 34)
-                    .background(Color.white, in: RoundedRectangle(cornerRadius: min(Corner.button, 10)))
+                    .background(Color.white, in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .disabled(stepUpBusy || stepUpPassword.isEmpty)
@@ -446,7 +480,7 @@ struct MacSettingsView: SwiftUI.View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 14)
                         .frame(height: 34)
-                        .background(Raised, in: RoundedRectangle(cornerRadius: min(Corner.button, 10)))
+                        .background(Raised, in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .disabled(stepUpBusy)
@@ -542,21 +576,22 @@ struct MacSettingsView: SwiftUI.View {
             Text(label)
                 .brand(12, active ? 700 : 500)
                 .foregroundStyle(active ? Back : .white)
-                .padding(.horizontal, 12)
-                .frame(height: 30)
-                .background(active ? Color.white : Raised, in: Capsule())
+                .padding(.horizontal, 14)
+                .frame(height: 32)
+                .background(active ? Color.white : Raised, in: RoundedRectangle(cornerRadius: Corner.chip, style: .continuous))
         }
         .buttonStyle(.plain)
         .saysItsWords(on: active)
     }
 
     private func card<C: SwiftUI.View>(_ title: String, @ViewBuilder content: () -> C) -> some SwiftUI.View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(title).brand(13, 700).foregroundStyle(Muted).textCase(.uppercase)
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title).brand(12, 700).foregroundStyle(Muted).textCase(.uppercase)
             VStack(alignment: .leading, spacing: 12) { content() }
-                .padding(16)
+                .padding(18)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Plate, in: RoundedRectangle(cornerRadius: Corner.panel))
+                .background(Plate, in: RoundedRectangle(cornerRadius: Corner.panel, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: Corner.panel, style: .continuous).stroke(Color.white.opacity(0.08), lineWidth: 1))
         }
     }
 }
@@ -603,7 +638,7 @@ struct MacHelpView: SwiftUI.View {
                         }
                         .padding(.horizontal, 16)
                         .frame(height: 36)
-                        .background(Color.white, in: Capsule())
+                        .background(Color.white, in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous))
                     }
                     .buttonStyle(.plain)
                     .disabled(checking)
