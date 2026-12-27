@@ -23,6 +23,31 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
                 content()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Back)
+                    .overlay(alignment: .top) {
+                        if seen.offline {
+                            HStack(spacing: 10) {
+                                Image(systemName: "wifi.slash")
+                                    .foregroundStyle(.white)
+                                Text(macFallbackWord(seen, "error.offline", "You appear to be offline."))
+                                    .brand(13, 600)
+                                    .foregroundStyle(.white)
+                                Spacer(minLength: 8)
+                                Button { shell.retry() } label: {
+                                    Text(macFallbackWord(seen, "error.try_again", "Try again"))
+                                        .brand(12, 700)
+                                        .foregroundStyle(Back)
+                                        .padding(.horizontal, 12)
+                                        .frame(height: 26)
+                                        .background(Color.white, in: Capsule())
+                                }
+                                .buttonStyle(.plain)
+                                .saysItsWords()
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 10)
+                            .background(Join.opacity(0.92))
+                        }
+                    }
             }
             .background(Back)
         }
@@ -31,6 +56,7 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
     private var sidebar: some SwiftUI.View {
         let here = seen.route.flatMap { $0.hasScreen ? $0.screen.word : nil } ?? "home"
         let isTitle = seen.route?.target == .title
+        let isSignedIn = seen.active != nil || !seen.profiles.isEmpty
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 10) {
                 Mark(26)
@@ -45,36 +71,41 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
             .padding(.top, 18)
             .padding(.bottom, 12)
 
-            sidebarRow("icon_home", macFallbackWord(seen, "nav.home", "Home"), active: !isTitle && (here == "home" || here == "kids")) {
+            sidebarRow("icon_home", macFallbackWord(seen, "nav.home", "Home"), active: !isTitle && (here == "home" || here == "kids"), id: "nav.home") {
                 shell.go(Address.home)
             }
-            sidebarRow("icon_episodes", macFallbackWord(seen, "nav.series", "Series"), active: here == "series") {
+            sidebarRow("icon_episodes", macFallbackWord(seen, "nav.series", "Series"), active: here == "series", id: "nav.series") {
                 shell.go(Address.series)
             }
-            sidebarRow("icon_play", macFallbackWord(seen, "nav.films", "Films"), active: here == "films") {
+            sidebarRow("icon_play", macFallbackWord(seen, "nav.films", "Films"), active: here == "films", id: "nav.films") {
                 shell.go(Address.films)
             }
-            sidebarRow("icon_plus", macFallbackWord(seen, "nav.mine", "My Library"), active: here == "mine" || here == "my-list") {
-                shell.go(Address.mine)
+            if isSignedIn {
+                sidebarRow("icon_plus", macFallbackWord(seen, "nav.mine", "My Library"), active: here == "mine" || here == "my-list", id: "nav.mine") {
+                    shell.go(Address.mine)
+                }
             }
-            sidebarRow("icon_search", macFallbackWord(seen, "nav.search", "Search"), active: here == "search") {
+            sidebarRow("icon_search", macFallbackWord(seen, "nav.search", "Search"), active: here == "search", id: "nav.search") {
                 shell.go(Address.search)
             }
 
             Divider().overlay(Color.white.opacity(0.08)).padding(.horizontal, 14).padding(.vertical, 8)
 
-            sidebarRow(
-                "icon_bell",
-                macFallbackWord(seen, "notifications.title", "Notifications"),
-                active: here == "notifications",
-                badge: seen.unreadNotifications
-            ) {
-                shell.go(Address.notifications)
+            if isSignedIn {
+                sidebarRow(
+                    "icon_bell",
+                    macFallbackWord(seen, "notifications.title", "Notifications"),
+                    active: here == "notifications",
+                    badge: seen.unreadNotifications,
+                    id: "nav.notifications"
+                ) {
+                    shell.go(Address.notifications)
+                }
             }
-            sidebarRow("icon_more", macFallbackWord(seen, "settings.title", "Settings"), active: here == "settings", systemIcon: "gearshape") {
+            sidebarRow("icon_more", macFallbackWord(seen, "settings.title", "Settings"), active: here == "settings", systemIcon: "gearshape", id: "nav.settings") {
                 shell.go(Address.settings)
             }
-            sidebarRow("icon_question", macFallbackWord(seen, "help.title", "Get Help"), active: here == "help") {
+            sidebarRow("icon_question", macFallbackWord(seen, "help.title", "Get Help"), active: here == "help", id: "nav.help") {
                 shell.go(Address.help)
             }
 
@@ -106,12 +137,13 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
                 .buttonStyle(.plain)
                 .padding(12)
                 .saysItsWords()
+                .accessibilityIdentifier("nav.profiles")
             }
         }
         .background(Plate)
     }
 
-    private func sidebarRow(_ icon: String, _ label: String, active: Bool, badge: Int = 0, systemIcon: String? = nil, action: @escaping () -> Void) -> some SwiftUI.View {
+    private func sidebarRow(_ icon: String, _ label: String, active: Bool, badge: Int = 0, systemIcon: String? = nil, id: String, action: @escaping () -> Void) -> some SwiftUI.View {
         let shape = RoundedRectangle(cornerRadius: min(Corner.button, 10))
         return Button(action: action) {
             HStack(spacing: 10) {
@@ -151,7 +183,19 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
         .buttonStyle(.plain)
         .padding(.horizontal, 10)
         .saysItsWords(on: active)
+        .accessibilityIdentifier(id)
     }
+}
+
+@MainActor
+func macScreenHere(_ seen: Seen) -> Bool {
+    guard let screen = seen.screen else { return false }
+    let wanted: ScreenName? = switch seen.route?.target {
+    case .home: .home
+    case .kidsHome: .kids
+    default: seen.route.flatMap { $0.hasScreen ? $0.screen : nil }
+    }
+    return wanted == nil || screen.name == wanted
 }
 
 struct MacBrowseView: SwiftUI.View {
@@ -160,23 +204,60 @@ struct MacBrowseView: SwiftUI.View {
 
     @State private var hoveredTileId: String?
     @State private var timedOut = false
+    @State private var extraSections: [Contract.Section] = []
+    @State private var nextCursor: String?
+    @State private var loadingMore = false
+    @State private var pagedScreenKey: String = ""
 
     var body: some SwiftUI.View {
-        let sections = seen.screen?.sections ?? []
-        let hero = sections.first(where: { $0.kind == .hero })?.tiles.first
-        let rows = sections.filter { $0.kind != .hero && !$0.tiles.isEmpty }
+        let screenMatches = macScreenHere(seen)
+        let baseSections = screenMatches ? (seen.screen?.sections ?? []) : []
+        let allSections = baseSections + extraSections
+        let hero = allSections.first(where: { $0.kind == .hero })?.tiles.first
+        let rows = allSections.filter { $0.kind != .hero && !$0.tiles.isEmpty }
         let isMine = seen.route?.screen == .mine || seen.route?.screen == .myList
+        let routeKey = "\(seen.route?.target.word ?? "")-\(seen.route?.screen.word ?? "")-\(seen.route?.genre ?? "")-\(seen.screen?.name.word ?? "")"
 
-        if seen.screen == nil {
-            VStack(spacing: 14) {
-                if timedOut {
-                    Text(macFallbackWord(seen, "error.no_server", "Unable to load content."))
+        Group {
+            if !screenMatches {
+                VStack(spacing: 14) {
+                    if timedOut {
+                        Text(macFallbackWord(seen, "error.no_server", "Unable to load content."))
+                            .brand(16, 600)
+                            .foregroundStyle(Muted)
+                        Button {
+                            timedOut = false
+                            shell.retry()
+                        } label: {
+                            Text(macFallbackWord(seen, "error.try_again", "Try again"))
+                                .brand(14, 700)
+                                .foregroundStyle(Back)
+                                .padding(.horizontal, 20)
+                                .frame(height: 38)
+                                .background(Color.white, in: RoundedRectangle(cornerRadius: Corner.button))
+                        }
+                        .buttonStyle(.plain)
+                        .saysItsWords()
+                    } else {
+                        ProgressView().tint(.white)
+                        Text(macFallbackWord(seen, "say.loading", "Loading…"))
+                            .brand(14, 500)
+                            .foregroundStyle(Muted)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .task(id: routeKey) {
+                    timedOut = false
+                    try? await Task.sleep(nanoseconds: 8_000_000_000)
+                    if !macScreenHere(seen) { timedOut = true }
+                }
+            } else if hero == nil && rows.isEmpty {
+                VStack(spacing: 14) {
+                    Icon(isMine ? "icon_plus" : "icon_home", 40, tint: Muted.opacity(0.6))
+                    Text(macFallbackWord(seen, isMine ? "mine.empty" : "error.page_refused", isMine ? "Nothing saved yet." : "Nothing to show here yet."))
                         .brand(16, 600)
                         .foregroundStyle(Muted)
-                    Button {
-                        timedOut = false
-                        shell.retry()
-                    } label: {
+                    Button { shell.retry() } label: {
                         Text(macFallbackWord(seen, "error.try_again", "Try again"))
                             .brand(14, 700)
                             .foregroundStyle(Back)
@@ -186,52 +267,64 @@ struct MacBrowseView: SwiftUI.View {
                     }
                     .buttonStyle(.plain)
                     .saysItsWords()
-                } else {
-                    ProgressView().tint(.white)
-                    Text(macFallbackWord(seen, "say.loading", "Loading…"))
-                        .brand(14, 500)
-                        .foregroundStyle(Muted)
                 }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .task {
-                try? await Task.sleep(nanoseconds: 8_000_000_000)
-                if seen.screen == nil { timedOut = true }
-            }
-        } else if hero == nil && rows.isEmpty {
-            VStack(spacing: 14) {
-                Icon(isMine ? "icon_plus" : "icon_home", 40, tint: Muted.opacity(0.6))
-                Text(macFallbackWord(seen, isMine ? "mine.empty" : "error.page_refused", isMine ? "Nothing saved yet." : "Nothing to show here yet."))
-                    .brand(16, 600)
-                    .foregroundStyle(Muted)
-                Button { shell.retry() } label: {
-                    Text(macFallbackWord(seen, "error.try_again", "Try again"))
-                        .brand(14, 700)
-                        .foregroundStyle(Back)
-                        .padding(.horizontal, 20)
-                        .frame(height: 38)
-                        .background(Color.white, in: RoundedRectangle(cornerRadius: Corner.button))
-                }
-                .buttonStyle(.plain)
-                .saysItsWords()
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-            GeometryReader { geo in
-                let contentWidth = max(400, geo.size.width - 48)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 26) {
-                        if let hero {
-                            heroCard(hero, availableWidth: contentWidth)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                GeometryReader { geo in
+                    let contentWidth = max(400, geo.size.width - 48)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 26) {
+                            if let hero {
+                                heroCard(hero, availableWidth: contentWidth)
+                            }
+                            ForEach(Array(rows.enumerated()), id: \.element.id) { index, section in
+                                rowView(section)
+                                    .onAppear {
+                                        if index >= rows.count - 2 {
+                                            Task { await loadMore() }
+                                        }
+                                    }
+                            }
+                            if loadingMore {
+                                ProgressView()
+                                    .tint(.white)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 8)
+                            }
                         }
-                        ForEach(rows, id: \.id) { section in
-                            rowView(section)
-                        }
+                        .padding(.horizontal, 24)
+                        .padding(.vertical, 22)
                     }
-                    .padding(.horizontal, 24)
-                    .padding(.vertical, 22)
+                    .scrollContentBackground(.hidden)
+                    .background(Back)
                 }
             }
+        }
+        .onChange(of: routeKey, initial: true) { _, key in
+            guard pagedScreenKey != key else { return }
+            pagedScreenKey = key
+            extraSections = []
+            loadingMore = false
+            nextCursor = (screenMatches && seen.screen?.hasCursor == true) ? seen.screen?.cursor : nil
+        }
+    }
+
+    private func loadMore() async {
+        guard !loadingMore, let cursor = nextCursor, !cursor.isEmpty else { return }
+        let startKey = pagedScreenKey
+        loadingMore = true
+        if let raw = await shell.read("/v1/more/\(cursor)"),
+           let page = try? Screen(serializedBytes: raw),
+           pagedScreenKey == startKey {
+            let existingIds = Set((seen.screen?.sections ?? []).map(\.id) + extraSections.map(\.id))
+            let fresh = page.sections.filter { $0.kind != .hero && !$0.tiles.isEmpty && !existingIds.contains($0.id) }
+            extraSections.append(contentsOf: fresh)
+            nextCursor = page.hasCursor ? page.cursor : nil
+        } else if pagedScreenKey == startKey {
+            nextCursor = nil
+        }
+        if pagedScreenKey == startKey {
+            loadingMore = false
         }
     }
 
@@ -266,8 +359,7 @@ struct MacBrowseView: SwiftUI.View {
 
                 HStack(spacing: 12) {
                     Button {
-                        let path = macTitlePath(tile.title)
-                        shell.go(macIsSeries(tile.title) ? Address.title + path : Address.watch + path)
+                        shell.go(macIsSeries(tile.title) ? macTitleAddress(tile.title) : macWatchAddress(tile.title))
                     } label: {
                         HStack(spacing: 8) {
                             Icon("icon_play", 16, tint: Back)
@@ -282,9 +374,10 @@ struct MacBrowseView: SwiftUI.View {
                     }
                     .buttonStyle(.plain)
                     .saysItsWords()
+                    .accessibilityIdentifier("hero.play")
 
                     Button {
-                        shell.go(Address.title + macTitlePath(tile.title))
+                        shell.go(macTitleAddress(tile.title))
                     } label: {
                         Text(macFallbackWord(seen, "common.more_info", "More Info"))
                             .brand(14, 700)
@@ -296,6 +389,7 @@ struct MacBrowseView: SwiftUI.View {
                     }
                     .buttonStyle(.plain)
                     .saysItsWords()
+                    .accessibilityIdentifier("hero.more_info")
                 }
             }
             .padding(26)
@@ -319,8 +413,8 @@ struct MacBrowseView: SwiftUI.View {
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 14) {
-                    ForEach(tiles, id: \.title.rawValue) { tile in
-                        tileCard(tile)
+                    ForEach(Array(tiles.enumerated()), id: \.element.title.rawValue) { index, tile in
+                        tileCard(tile, sectionKind: section.kind, rankFallback: index + 1)
                     }
                 }
                 .padding(.vertical, 4)
@@ -328,11 +422,14 @@ struct MacBrowseView: SwiftUI.View {
         }
     }
 
-    private func tileCard(_ tile: Tile) -> some SwiftUI.View {
+    private func tileCard(_ tile: Tile, sectionKind: SectionKind, rankFallback: Int) -> some SwiftUI.View {
         let isHovered = hoveredTileId == tile.title.rawValue
         let box = CGSize(width: 210, height: 118)
+        let rankBadge = tile.badges.first(where: { $0.kind == .ranked && $0.hasRank }).map { Int($0.rank) }
+            ?? (sectionKind == .ranked ? rankFallback : nil)
+        let isNew = tile.badges.contains(where: { $0.kind == .new })
         return Button {
-            shell.go(Address.title + macTitlePath(tile.title))
+            shell.go(macTitleAddress(tile.title))
         } label: {
             VStack(alignment: .leading, spacing: 6) {
                 ZStack {
@@ -344,6 +441,31 @@ struct MacBrowseView: SwiftUI.View {
                     if let url = wide(tile.images) ?? tall(tile.images) {
                         Art(shell.pictures, url, box: box)
                             .frame(width: box.width, height: box.height)
+                    }
+                    if rankBadge != nil || isNew {
+                        VStack {
+                            HStack(spacing: 6) {
+                                if let rankBadge {
+                                    Text(macFallbackWord(seen, "badge.ranked", "#{rank}").fill("rank", rankBadge))
+                                        .brand(10, 800)
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 3)
+                                        .background(Color.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 4))
+                                }
+                                if isNew {
+                                    Text(macFallbackWord(seen, "badge.new", "New"))
+                                        .brand(10, 800)
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 3)
+                                        .background(Accent.opacity(0.92), in: RoundedRectangle(cornerRadius: 4))
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .padding(8)
+                            Spacer(minLength: 0)
+                        }
                     }
                     if tile.hasPercent, tile.percent > 0 {
                         let pct = tile.percent
@@ -374,6 +496,23 @@ struct MacBrowseView: SwiftUI.View {
             }
         }
         .buttonStyle(.plain)
+        .contextMenu {
+            Button(macFallbackWord(seen, "common.more_info", "More Info")) {
+                shell.go(macTitleAddress(tile.title))
+            }
+            if !macIsSeries(tile.title) {
+                Button(macFallbackWord(seen, "common.play", "Play")) {
+                    shell.go(macWatchAddress(tile.title))
+                }
+            }
+            if sectionKind == .continue {
+                Button(role: .destructive) {
+                    shell.act(.command(ActionCommand(command: .hide(CommandHide(title: tile.title)))))
+                } label: {
+                    Text(macFallbackWord(seen, "row.remove", "Remove from Row"))
+                }
+            }
+        }
         .onHover { hovering in
             hoveredTileId = hovering ? tile.title.rawValue : (hoveredTileId == tile.title.rawValue ? nil : hoveredTileId)
         }

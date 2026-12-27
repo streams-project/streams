@@ -497,5 +497,36 @@ final class MacTests: XCTestCase {
         failedPlay.state = .failed
         XCTAssertNil(activeMacWatchOffer(play: failedPlay, positionMs: 45_000))
     }
+
+    @MainActor
+    func testMacAddressFormattingScreenMatchAndTrackFormatting() throws {
+        // Core expects hyphen for /title/{kind}-{id} and slash for /watch/{kind}/{id}.
+        let film = try TitleKey("movie:123")
+        let series = try TitleKey("tv:456")
+        XCTAssertEqual(macTitleAddress(film), "/title/movie-123")
+        XCTAssertEqual(macTitleAddress(series), "/title/tv-456")
+        XCTAssertEqual(macWatchAddress(film), "/watch/movie/123")
+        XCTAssertEqual(macWatchAddress(series), "/watch/tv/456")
+
+        // macScreenHere must reject stale screens from another tab.
+        let seen = Seen()
+        seen.route = RouteTarget.with {
+            $0.target = .screen
+            $0.screen = .films
+        }
+        seen.screen = Screen.with { $0.name = .home }
+        XCTAssertFalse(macScreenHere(seen), "Home screen must not be shown on Films route")
+        seen.screen = Screen.with { $0.name = .films }
+        XCTAssertTrue(macScreenHere(seen))
+
+        // Track deduplication prefers selected track per language and localizes language codes.
+        let t1 = Track.with { $0.id = "audio:0"; $0.lang = "en"; $0.label = "English Stereo"; $0.selected = false }
+        let t2 = Track.with { $0.id = "audio:1"; $0.lang = "en"; $0.label = "English 5.1"; $0.selected = true }
+        let t3 = Track.with { $0.id = "audio:2"; $0.lang = "es"; $0.label = "Spanish"; $0.selected = false }
+        let deduped = macUniqueTracks([t1, t2, t3])
+        XCTAssertEqual(deduped.map(\.id), ["audio:1", "audio:2"])
+        XCTAssertEqual(macTrackName(t2, "en"), "English")
+        XCTAssertEqual(macTrackName(t3, "en"), "Spanish")
+    }
 }
 #endif

@@ -16,7 +16,8 @@ struct MacTitleView: SwiftUI.View {
 
     @ViewBuilder
     var body: some SwiftUI.View {
-        if let detail = seen.detail {
+        if let detail = seen.detail,
+           seen.route?.hasTitle != true || detail.title == seen.route?.title {
             detailBody(detail)
         } else {
             VStack(spacing: 16) {
@@ -39,7 +40,7 @@ struct MacTitleView: SwiftUI.View {
                         Button {
                             timedOut = false
                             if let route = seen.route, route.hasTitle {
-                                shell.swap(Address.title + macTitlePath(route.title))
+                                shell.swap(macTitleAddress(route.title))
                             } else {
                                 shell.retry()
                             }
@@ -63,7 +64,9 @@ struct MacTitleView: SwiftUI.View {
             .task(id: seen.route.flatMap { $0.hasTitle ? $0.title.rawValue : nil } ?? "") {
                 timedOut = false
                 try? await Task.sleep(nanoseconds: 8_000_000_000)
-                if seen.detail == nil { timedOut = true }
+                if seen.detail == nil || (seen.route?.hasTitle == true && seen.detail?.title != seen.route?.title) {
+                    timedOut = true
+                }
             }
         }
     }
@@ -83,7 +86,9 @@ struct MacTitleView: SwiftUI.View {
                         }
                     }
                     .buttonStyle(.plain)
+                    .keyboardShortcut(.escape, modifiers: [])
                     .saysItsWords()
+                    .accessibilityIdentifier("title.back")
 
                     ZStack(alignment: .bottomLeading) {
                         RoundedRectangle(cornerRadius: Corner.panel)
@@ -114,7 +119,13 @@ struct MacTitleView: SwiftUI.View {
                                 if detail.hasYear {
                                     Text(number(Int(detail.year))).brand(13, 600).foregroundStyle(Muted)
                                 }
-                                if detail.hasRuntimeMin {
+                                if isSeries && !detail.seasons.isEmpty {
+                                    let seasonsWord = seen.words.counted("title.season", detail.seasons.count)
+                                    let fallback = detail.seasons.count == 1 ? "1 Season" : "\(detail.seasons.count) Seasons"
+                                    Text(seasonsWord.isEmpty ? fallback : seasonsWord)
+                                        .brand(13, 600)
+                                        .foregroundStyle(Muted)
+                                } else if detail.hasRuntimeMin {
                                     Text(formatLength(seen.words, Int(detail.runtimeMin))).brand(13, 600).foregroundStyle(Muted)
                                 }
                                 if detail.hasAge, !detail.age.label.isEmpty {
@@ -124,6 +135,12 @@ struct MacTitleView: SwiftUI.View {
                                         .padding(.horizontal, 6)
                                         .padding(.vertical, 2)
                                         .background(Raised, in: RoundedRectangle(cornerRadius: 4))
+                                }
+                                if !detail.genres.isEmpty {
+                                    Text(detail.genres.prefix(3).joined(separator: " · "))
+                                        .brand(12, 500)
+                                        .foregroundStyle(Muted)
+                                        .lineLimit(1)
                                 }
                             }
 
@@ -140,13 +157,13 @@ struct MacTitleView: SwiftUI.View {
                                     Button {
                                         if isSeries, detail.hasResume, detail.resume.hasEpisode {
                                             let resume = detail.resume.episode
-                                            shell.go("\(Address.watch)\(path)/\(resume.season)/\(resume.episode)")
+                                            shell.go("\(macWatchAddress(detail.title))/\(resume.season)/\(resume.episode)")
                                         } else if isSeries {
                                             let seasonNum = selectedSeason ?? detail.seasons.first.map { Int($0.number) } ?? 1
                                             let epNum = episodes.first.map { Int($0.number) } ?? 1
-                                            shell.go("\(Address.watch)\(path)/\(seasonNum)/\(epNum)")
+                                            shell.go("\(macWatchAddress(detail.title))/\(seasonNum)/\(epNum)")
                                         } else {
-                                            shell.go(Address.watch + path)
+                                            shell.go(macWatchAddress(detail.title))
                                         }
                                     } label: {
                                         HStack(spacing: 8) {
@@ -161,6 +178,7 @@ struct MacTitleView: SwiftUI.View {
                                     }
                                     .buttonStyle(.plain)
                                     .saysItsWords()
+                                    .accessibilityIdentifier("title.play")
                                 } else {
                                     Button {
                                         reminded.toggle()
@@ -288,7 +306,7 @@ struct MacTitleView: SwiftUI.View {
                             LazyVGrid(columns: cols, spacing: 14) {
                                 ForEach(more, id: \.title.rawValue) { tile in
                                     Button {
-                                        shell.go(Address.title + macTitlePath(tile.title))
+                                        shell.go(macTitleAddress(tile.title))
                                     } label: {
                                         VStack(alignment: .leading, spacing: 6) {
                                             ZStack {
@@ -316,6 +334,8 @@ struct MacTitleView: SwiftUI.View {
                 }
                 .padding(28)
             }
+            .scrollContentBackground(.hidden)
+            .background(Back)
             .task(id: detail.title.rawValue) {
                 inList = detail.inList
                 reminded = detail.reminderSet

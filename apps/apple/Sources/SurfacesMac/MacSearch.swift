@@ -94,7 +94,7 @@ struct MacSearchView: SwiftUI.View {
                     LazyVGrid(columns: cols, spacing: 16) {
                         ForEach(results, id: \.title.rawValue) { tile in
                             Button {
-                                shell.go(Address.title + macTitlePath(tile.title))
+                                shell.go(macTitleAddress(tile.title))
                             } label: {
                                 VStack(alignment: .leading, spacing: 6) {
                                     ZStack {

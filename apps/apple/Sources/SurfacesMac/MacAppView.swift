@@ -133,6 +133,15 @@ func macTitlePath(_ key: TitleKey) -> String {
     key.rawValue.replacingOccurrences(of: ":", with: "/")
 }
 
+/// Core's title route uses a hyphen (`movie-123` / `tv-1399`), whereas watch and API paths use a slash.
+func macTitleAddress(_ key: TitleKey) -> String {
+    Address.title + key.rawValue.replacingOccurrences(of: ":", with: "-")
+}
+
+func macWatchAddress(_ key: TitleKey) -> String {
+    Address.watch + macTitlePath(key)
+}
+
 func macIsSeries(_ key: TitleKey) -> Bool {
     key.rawValue.hasPrefix("tv:")
 }

@@ -27,14 +27,15 @@ struct MacProfilesView: SwiftUI.View {
                     .accessibilityAddTraits(.isHeader)
             }
 
-            let itemCount = seen.profiles.count + (managing ? 1 : 0)
+            let showAddTile = managing || seen.profiles.isEmpty
+            let itemCount = seen.profiles.count + (showAddTile ? 1 : 0)
             let columnCount = max(1, min(itemCount, 5))
             let columns = Array(repeating: GridItem(.fixed(128), spacing: 24), count: columnCount)
             LazyVGrid(columns: columns, spacing: 24) {
                 ForEach(seen.profiles, id: \.id) { profile in
                     profileTile(profile)
                 }
-                if managing {
+                if showAddTile {
                     Button { showAdd = true } label: {
                         VStack(spacing: 10) {
                             RoundedRectangle(cornerRadius: Corner.card)
@@ -167,6 +168,7 @@ private struct MacPinSheet: SwiftUI.View {
                 }
             HStack(spacing: 12) {
                 Button(macFallbackWord(seen, "common.cancel", "Cancel"), action: onDismiss)
+                    .keyboardShortcut(.escape, modifiers: [])
                 Button(macFallbackWord(seen, "common.done", "Enter")) {
                     guard pin.count == 4 else { return }
                     shell.act(.enterProfile(ActionEnterProfile(pin: pin, profile: profile.id)))
