@@ -174,8 +174,8 @@ class Dec27AdaptiveAndFlowsTest {
     private fun outDir(): File = File(repoRoot(), ".tmp/evidence-dec27").apply { mkdirs() }
 
     private fun pumpForArt(minRequests: Int = 1) {
-        repeat(4) {
-            Thread.sleep(40)
+        repeat(6) {
+            Thread.sleep(50)
             compose.waitForIdle()
         }
     }
@@ -204,7 +204,7 @@ class Dec27AdaptiveAndFlowsTest {
         rtl: Boolean = false,
         includeNavHome: Boolean = true,
     ): Seen {
-        val localized = readWords(lang).mapValues { (_, v) -> v.replace("{brand}", "Streams") }
+        val localized = readWords(lang).mapValues { (_, v) -> v.replace("{brand}", BRAND) }
         val heroBuilder = Tile.newBuilder()
             .setTitle(requireNotNull(titleKey("movie:101")))
             .setName(if (rtl) "أفق الإشارة" else "Signal Horizon")
@@ -280,7 +280,7 @@ class Dec27AdaptiveAndFlowsTest {
             words = localized,
             language = lang,
             rtl = rtl,
-            brand = "Streams",
+            brand = BRAND,
             server = SERVER,
             active = "1",
             sessionScope = "u1/1",
@@ -490,6 +490,38 @@ class Dec27AdaptiveAndFlowsTest {
     }
 
     @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h914dp-mdpi")
+    fun `phone portrait 411x914 arabic RTL at 1_3x font scale keeps bottom bar labels unclipped`() {
+        Speaking.digits = "arab"
+        Speaking.code = "ar"
+        val seen = buildHomeSeen(HeroArtMode.BACKDROP_AND_POSTER, sparse = false, lang = "ar", rtl = true)
+        val shell = Showing(seen)
+        compose.setContent {
+            installLoader()
+            val base = LocalDensity.current
+            CompositionLocalProvider(
+                LocalLayoutDirection provides LayoutDirection.Rtl,
+                LocalDensity provides Density(base.density, base.fontScale * 1.3f),
+            ) {
+                Brand { Home(shell, seen, openDownloads = { }) }
+            }
+        }
+        pumpForArt(minRequests = 2)
+
+        val rootHeight = compose.onRoot().fetchSemanticsNode().size.height.toFloat()
+        val searchNav = compose.onNodeWithText(seen.words.getValue("nav.search")).fetchSemanticsNode().boundsInRoot
+        val downloadsNav = compose.onNodeWithText(seen.words.getValue("downloads.title")).fetchSemanticsNode().boundsInRoot
+        val firstTile = compose.onNodeWithContentDescription("فيلم تجريبي 1").fetchSemanticsNode().boundsInRoot
+
+        assertTrue("RTL bottom bar must stay within viewport (${searchNav.bottom} <= $rootHeight)", searchNav.bottom <= rootHeight)
+        assertTrue("Downloads tab stays within viewport (${downloadsNav.bottom} <= $rootHeight)", downloadsNav.bottom <= rootHeight)
+        assertTrue("Tiles sit above dedicated bottom bar (${firstTile.top} < ${searchNav.top})", firstTile.top < searchNav.top)
+        assertEquals(emptyList<String>(), silentControls(compose.onRoot().fetchSemanticsNode()))
+
+        savePng("dec27-phone-portrait-ar-rtl-font130-art.png")
+    }
+
+    @Test
     @Config(sdk = [34], qualifiers = "w914dp-h411dp-land-mdpi")
     fun `profile gate at 914x411 landscape renders all 5 profiles without bottom overflow`() {
         val profiles = fiveProfiles()
@@ -643,7 +675,7 @@ class Dec27AdaptiveAndFlowsTest {
     @Config(sdk = [34], qualifiers = "w411dp-h914dp-xhdpi")
     fun `sign in completes password, email code, sign up, and password recovery flows`() {
         val seen = Seen(
-            brand = "Streams",
+            brand = BRAND,
             server = SERVER,
             words = words,
             route = RouteTarget.newBuilder().setTarget(Target.TARGET_SIGN_IN).build(),

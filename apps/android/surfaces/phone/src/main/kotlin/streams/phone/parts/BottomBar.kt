@@ -76,10 +76,10 @@ fun BottomBar(items: List<BarItem>, modifier: Modifier = Modifier) {
 
     Row(
         modifier
-            .height(63.dp)
+            .defaultMinSize(minHeight = 63.dp)
             .background(BarFill, barShape)
             .border(1.dp, Color.White.copy(alpha = 0.1f), barShape)
-            .padding(horizontal = 7.dp),
+            .padding(horizontal = 7.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
@@ -88,10 +88,9 @@ fun BottomBar(items: List<BarItem>, modifier: Modifier = Modifier) {
                 item = item,
                 itemShape = itemShape,
                 horizontalPad = 6.dp,
-                verticalPad = 0.dp,
+                verticalPad = 4.dp,
                 modifier = Modifier
-                    .defaultMinSize(minWidth = minItemWidth)
-                    .height(48.dp)
+                    .defaultMinSize(minWidth = minItemWidth, minHeight = 48.dp)
                     .padding(horizontal = 2.dp),
             )
         }

@@ -96,7 +96,7 @@ class AdaptiveVisualMatrixTest {
             words = words,
             language = lang,
             rtl = rtl,
-            brand = "Streams",
+            brand = BRAND,
             server = "http://box",
             play = PlayView.newBuilder()
                 .setState(PlayState.PLAY_STATE_PAUSED)
@@ -140,7 +140,7 @@ class AdaptiveVisualMatrixTest {
             words = words,
             language = lang,
             rtl = rtl,
-            brand = "Streams",
+            brand = BRAND,
             server = "http://box",
             screen = screen,
             route = RouteTarget.newBuilder().setTarget(Target.TARGET_HOME).setScreen(ScreenName.SCREEN_NAME_HOME).build(),

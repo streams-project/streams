@@ -51,7 +51,7 @@ private val FallbackTones = listOf(
 )
 
 /**
- * A picture filling its box, with an optional Streams typographic fallback when artwork is absent
+ * A picture filling its box, with an optional branded typographic fallback when artwork is absent
  * or fails to load.
  *
  * Given the box's size it asks for that size, which is what lets a tile read ahead of the viewer be
