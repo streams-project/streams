@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
@@ -50,10 +51,13 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import coil3.toBitmap
+import contract.v1.AgeMark
 import contract.v1.Image
 import contract.v1.ImageRole
 import contract.v1.Tile
 import streams.shared.Accent
+import streams.shared.AgeInk
+import streams.shared.AgeTicket
 import streams.shared.Art
 import streams.shared.Corner
 import streams.shared.R
@@ -121,6 +125,7 @@ fun Billboard(
     list: () -> Unit,
     open: () -> Unit,
     tint: (Color) -> Unit,
+    age: AgeMark? = null,
 ) {
     val context = LocalContext.current
     val cfg = LocalConfiguration.current
@@ -221,7 +226,7 @@ fun Billboard(
                             )
                         }
                         Spacer(Modifier.height(16.dp))
-                        Tags(tile, words, TextAlign.Center)
+                        Tags(tile, words, age, TextAlign.Center)
                         Spacer(Modifier.height(14.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                             Wide(words["common.play"].orEmpty(), R.drawable.icon_play, Color.White, Color.Black, play, Modifier.weight(1f))
@@ -289,7 +294,7 @@ fun Billboard(
                             )
                         }
                         Spacer(Modifier.height(if (shortHeight) 8.dp else 12.dp))
-                        Tags(tile, words, TextAlign.Start)
+                        Tags(tile, words, age, TextAlign.Start)
                         Spacer(Modifier.height(if (shortHeight) 12.dp else 16.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Wide(
@@ -361,7 +366,7 @@ fun Billboard(
                                 )
                             }
                             Spacer(Modifier.height(if (shortHeight) 8.dp else 12.dp))
-                            Tags(tile, words, TextAlign.Start)
+                            Tags(tile, words, age, TextAlign.Start)
                             Spacer(Modifier.height(if (shortHeight) 14.dp else 18.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Wide(
@@ -421,22 +426,33 @@ fun Billboard(
     }
 }
 
-/** The line of tags: the title's kind in bold, then its tags, each apart by a dot. */
+/**
+ * The line of tags: the title's age ticket, its kind in bold, then its tags, each apart by a dot. A
+ * tile carries no mark, so [age] comes with the title's own facts, a moment after the page. The
+ * line keeps a ticket's height from the start, so nothing moves when it arrives.
+ */
 @Composable
-private fun Tags(tile: Tile, words: Map<String, String>, textAlign: TextAlign = TextAlign.Center) {
+private fun Tags(tile: Tile, words: Map<String, String>, age: AgeMark?, textAlign: TextAlign = TextAlign.Center) {
     val kind = words[if (tile.isSeries()) "title.kind.series" else "title.kind.film"].orEmpty()
-    Text(
-        buildAnnotatedString {
-            withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = Color.White)) { append(kind) }
-            tile.tagsList.orEmpty().take(4).forEach { append("  •  "); append(it) }
-        },
-        modifier = if (textAlign == TextAlign.Center) Modifier.padding(horizontal = 8.dp) else Modifier,
-        color = TagInk,
-        fontSize = 14.sp,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        textAlign = textAlign,
-    )
+    Row(
+        (if (textAlign == TextAlign.Center) Modifier.padding(horizontal = 8.dp) else Modifier).heightIn(min = 21.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        age?.let { AgeTicket(it.label, AgeInk.of(it), 12.sp) }
+        Text(
+            buildAnnotatedString {
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = Color.White)) { append(kind) }
+                tile.tagsList.orEmpty().take(4).forEach { append("  •  "); append(it) }
+            },
+            modifier = Modifier.weight(1f, fill = false),
+            color = TagInk,
+            fontSize = 14.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = textAlign,
+        )
+    }
 }
 
 /** One of the billboard's two buttons: 48 dp high, cornered by brand.json `button_radius`. */

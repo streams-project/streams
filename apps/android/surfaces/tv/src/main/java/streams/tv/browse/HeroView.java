@@ -8,7 +8,6 @@ import android.view.View;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import java.util.Arrays;
 import streams.shared.Ink;
 import streams.shared.R;
 import streams.shared.Says;
@@ -63,7 +62,7 @@ final class HeroView extends RefLayout implements Words.Bound {
     private final Parts.Pill play;
     private final Parts.Pill more;
     private View facts;
-    private String[] lastFacts;
+    private Feed.Story lastTold;
     private String logoUrl = "";
     private boolean logoLoaded;
     private Art.Stop logoReading;
@@ -198,15 +197,14 @@ final class HeroView extends RefLayout implements Words.Bound {
             name.setVisibility(VISIBLE);
         }
 
-        String[] nextFacts = told == null ? null : told.facts;
-        if (!Arrays.equals(nextFacts, lastFacts)) {
-            lastFacts = nextFacts == null ? null : Arrays.copyOf(nextFacts, nextFacts.length);
+        if (told == null ? lastTold != null : !told.sameLine(lastTold)) {
+            lastTold = told;
             if (facts != null) {
                 column.removeView(facts);
                 facts = null;
             }
-            if (nextFacts != null && nextFacts.length > 0) {
-                facts = Parts.facts(getContext(), nextFacts);
+            if (told != null && told.hasLine()) {
+                facts = Parts.facts(getContext(), told);
                 // `HeroCard.kt:80-81`: 16 above the facts, and `:82` another 16 below them, which is
                 // the gap already on the story.
                 column.addView(facts, 2, gap(getContext(), 16));

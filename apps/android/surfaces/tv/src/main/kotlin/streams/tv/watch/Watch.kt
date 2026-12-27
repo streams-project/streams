@@ -587,7 +587,7 @@ fun Watch(shell: Shell, seen: Seen) {
             TrackStrip(choices, if (zone == Reach.TRACKS) track else -1)
         }
         if (!failed && !panel.open) {
-            age?.let { AgeNote(it) }
+            age?.let { AgeNote(it, words) }
             val moment = when {
                 part?.kind == WindowKind.WINDOW_KIND_INTRO -> words["player.skip_intro"]
                 part != null -> words["player.skip_recap"]

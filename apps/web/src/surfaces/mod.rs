@@ -1,5 +1,6 @@
 //! The screens. The core says which one shows; each draws what `Shared` holds.
 
+mod age;
 mod browse;
 mod door;
 mod empty;
@@ -249,6 +250,29 @@ pub mod tests_support {
         let path = repo_root().join(relative);
         std::fs::read_to_string(&path)
             .unwrap_or_else(|_| panic!("{} is not readable", path.display()))
+    }
+
+    /// The same text with every `/* ... */` as one space, so a scan for a rule cannot match the
+    /// prose about the rule.
+    ///
+    /// Not tidiness. On 2026-11-13 a comment written above the age block spelled a tone's class,
+    /// and the scan below went on passing after the rule itself was renamed, because `contains`
+    /// cannot tell a rule from a sentence about one. `mod.rs::flat` strips line comments for the
+    /// same reason; CSS has only the block form. An unterminated comment swallows the rest, which
+    /// is what a browser does with it too.
+    pub fn without_css_comments(text: &str) -> String {
+        let mut out = String::with_capacity(text.len());
+        let mut rest = text;
+        while let Some(at) = rest.find("/*") {
+            out.push_str(&rest[..at]);
+            out.push(' ');
+            match rest[at + 2..].find("*/") {
+                Some(end) => rest = &rest[at + 2 + end + 2..],
+                None => return out,
+            }
+        }
+        out.push_str(rest);
+        out
     }
 
     /// Every word the English strings file has.

@@ -18,13 +18,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import contract.v1.TimeWindow
 import contract.v1.WindowKind
 import streams.ports.Seen
 import streams.shared.Accent
+import streams.shared.AgeInk
+import streams.shared.AgeTicket
 import streams.shared.Back
 import streams.shared.ref
 import streams.shared.refType
@@ -53,15 +53,16 @@ fun BoxScope.MomentPill(word: String, on: Boolean, raised: Boolean) {
 
 /** The age rating, once, as play starts. */
 @Composable
-fun AgeNote(label: String) {
+fun AgeNote(label: String, words: Map<String, String> = emptyMap()) {
     Row(Modifier.offset(96.ref, 260.ref).height(84.ref)) {
         Box(Modifier.width(6.ref).fillMaxHeight().background(Accent))
-        Text(
-            label,
+        // The card is a label and no tone, so its rank is the label's own.
+        AgeTicket(
+            ageWords(label, words),
+            AgeInk.ofLabel(label),
+            38.refType,
             Modifier.align(Alignment.CenterVertically).padding(start = 22.ref),
-            style = TextStyle(shadow = Shadow(Color.Black, blurRadius = 12f)),
-            fontSize = 44.refType,
-            fontWeight = FontWeight.Bold,
+            1.ref,
         )
     }
 }

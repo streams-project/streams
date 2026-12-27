@@ -113,5 +113,12 @@ internal fun storyOf(detail: TitleDetail?, lead: Tile?, words: Map<String, Strin
     val logo = (lead?.imagesList.orEmpty() + detail.imagesList)
         .firstOrNull { it.role == ImageRole.IMAGE_ROLE_LOGO }
         ?.url
-    return Feed.Story(facts(detail, words).toTypedArray(), detail.overview.orEmpty(), logo.orEmpty())
+    val age = ageOf(detail, words)
+    return Feed.Story(
+        facts(detail, words).toTypedArray(),
+        detail.overview.orEmpty(),
+        logo.orEmpty(),
+        age?.label.orEmpty(),
+        age?.colours,
+    )
 }

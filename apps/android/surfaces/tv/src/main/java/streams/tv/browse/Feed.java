@@ -1,8 +1,10 @@
 package streams.tv.browse;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import streams.shared.AgeInk;
 import streams.shared.ThemeKt;
 import streams.shared.Words;
 
@@ -163,7 +165,7 @@ public final class Feed {
      * table in Java holds for the facts line too: one statement of one rule.
      */
     public static final class Story {
-        /** Genre, year, length, age, in that order on every screen. {@code parts/Facts.kt:52}. */
+        /** Genre, year, length, in that order on every screen. {@code parts/Facts.kt}. */
         public final String[] facts;
 
         /** The title's own description. */
@@ -172,10 +174,36 @@ public final class Feed {
         /** The title's name drawn as a picture, for the hero, or empty. */
         public final String logo;
 
+        /** What the age mark after the facts says, or empty for a title with none. */
+        public final String age;
+
+        /** The colours of its rank. */
+        public final AgeInk ageInk;
+
         public Story(String[] facts, String overview, String logo) {
+            this(facts, overview, logo, "", null);
+        }
+
+        public Story(String[] facts, String overview, String logo, String age, AgeInk ageInk) {
             this.facts = facts == null ? new String[0] : facts;
             this.overview = overview == null ? "" : overview;
             this.logo = logo == null ? "" : logo;
+            this.age = age == null || ageInk == null ? "" : age;
+            this.ageInk = ageInk;
+        }
+
+        /** True when there is a line of facts to draw at all. */
+        boolean hasLine() {
+            return facts.length > 0 || !age.isEmpty();
+        }
+
+        /**
+         * True when another story draws the same line. The mark counts: two titles of one genre,
+         * year and length can still be rated apart.
+         */
+        boolean sameLine(Story other) {
+            return other != null && Arrays.equals(facts, other.facts) && age.equals(other.age)
+                    && ageInk == other.ageInk;
         }
     }
 

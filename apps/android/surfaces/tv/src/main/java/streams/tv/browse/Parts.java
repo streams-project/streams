@@ -13,6 +13,7 @@ import streams.shared.Says;
 import streams.shared.Type;
 import streams.shared.WordText;
 import streams.shared.Words;
+import streams.tv.parts.AgeLabel;
 import streams.tv.views.Ref;
 import streams.tv.views.Round;
 
@@ -82,7 +83,8 @@ final class Parts {
      * {@code parts/Facts.kt:52-62}. The words and the order are the seam's, because the counted
      * forms and the digits belong to {@code shared/Theme.kt} and are not restated here.
      */
-    static LinearLayout facts(Context context, String[] said) {
+    static LinearLayout facts(Context context, Feed.Story told) {
+        String[] said = told.facts;
         LinearLayout row = new LinearLayout(context);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -103,6 +105,14 @@ final class Parts {
             TextView fact = Type.line(context, 24, Type.BOLD, Color.WHITE);
             fact.setText(said[at]);
             row.addView(fact);
+        }
+        if (!told.age.isEmpty()) {
+            LinearLayout.LayoutParams spot = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            if (row.getChildCount() > 0) {
+                spot.setMarginStart(Ref.px(context, AgeLabel.BEFORE));
+            }
+            row.addView(AgeLabel.of(context, told.age, told.ageInk), spot);
         }
         return row;
     }
