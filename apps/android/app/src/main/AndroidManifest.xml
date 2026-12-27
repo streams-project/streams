@@ -17,7 +17,7 @@
                 <action android:name="streams.action.REMINDER" />
             </intent-filter>
         </receiver>
-        <activity android:name=".Main" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden|screenLayout">
+        <activity android:name=".Main" android:exported="true" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden|screenLayout">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

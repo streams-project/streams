@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -54,6 +55,7 @@ import streams.ports.ActionSignOut
 import streams.ports.CommandHide
 import streams.ports.text
 import streams.phone.BottomBar
+import streams.phone.NavigationRailBar
 import streams.phone.RowKinds
 import streams.phone.SectionRow
 import streams.phone.TOP_BAR
@@ -65,6 +67,7 @@ import streams.phone.profiles.EditProfile
 import streams.phone.profiles.PinSheet
 import streams.phone.rememberDepth
 import streams.phone.rememberPage
+import streams.phone.useNavigationRail
 import streams.ports.Seen
 import streams.ports.Shell
 import streams.shared.Accent
@@ -175,13 +178,21 @@ fun MineScreen(
     val pageLabel = seen.nav.firstOrNull { it.screen.text == "mine" }?.label?.takeIf { it.isNotBlank() }
         ?: word("nav.mine").ifBlank { seen.brand }
     val cardShape = RoundedCornerShape(Corner.CARD.dp)
+    val rail = useNavigationRail()
+    val barItems = phoneBottomBar(shell, seen, activeScreen = "mine", openDownloads = openDownloads)
 
     Box(Modifier.fillMaxSize().background(Back)) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .statusBarsPadding(),
-        ) {
+        Row(Modifier.fillMaxSize()) {
+            if (rail) {
+                NavigationRailBar(barItems)
+            }
+            Column(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .statusBarsPadding()
+                    .then(if (rail) Modifier.navigationBarsPadding() else Modifier),
+            ) {
             // Top bar: profile face + name + caret (opens Profile Sheet), Downloads & Notifications on right.
             Row(
                 Modifier
@@ -392,15 +403,18 @@ fun MineScreen(
                 }
             }
 
-            // Dedicated non-occluding bottom navigation slot.
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(top = 6.dp, bottom = 9.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                BottomBar(phoneBottomBar(shell, seen, activeScreen = "mine", openDownloads = openDownloads))
+            // Dedicated non-occluding bottom navigation slot when not using the side rail.
+            if (!rail) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(top = 6.dp, bottom = 9.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BottomBar(barItems)
+                }
+            }
             }
         }
 

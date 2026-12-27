@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -180,145 +181,176 @@ fun Home(shell: Shell, seen: Seen, openDownloads: (() -> Unit)? = null) {
             .sortedWith { a, b -> collator.compare(a.label, b.label) }
     }
 
-    Box(Modifier.fillMaxSize().background(Back).nestedScroll(scroll)) {
-        // The billboard's colour behind the top of the page, fading to black.
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(top + 640.dp)
-                .background(Brush.verticalGradient(0f to shownTint.copy(alpha = 0.95f), 1f to Back)),
-        )
-        val headroom = PaddingValues(top = top + TOP_BAR.dp + CHIP_ROW.dp, bottom = 120.dp)
-        val gridCols = searchColumns()
-        val gridEdge = pageEdge().dp
-        if (!hasScreen && rows.isEmpty()) {
-            WaitingRows(Modifier.padding(headroom))
-        }
-        LazyColumn(
-            state = list,
-            contentPadding = headroom,
-        ) {
-            if (lead != null) {
-                item(key = "billboard") {
-                    Billboard(
-                        lead,
-                        words,
-                        inList,
-                        play = { shell.go(if (lead.isSeries()) titleAddress(lead.title) else watchAddress(lead.title)) },
-                        list = {
-                            saved = !inList
-                            shell.act(ActionCommand(CommandList(inList = !inList, title = lead.title)))
-                        },
-                        open = { open(lead) },
-                        tint = { tint = it },
-                    )
-                }
-                item(key = "billboard-gap") { Box(Modifier.height(16.dp)) }
-            }
-            val singleGrid = lead == null && rows.size == 1 && rows[0].kind == SectionKind.SECTION_KIND_GRID
-            if (singleGrid) {
-                val gridSection = rows[0]
-                val gridTiles = depth.tiles(gridSection)
-                itemsIndexed(
-                    gridTiles.chunked(gridCols),
-                    key = { idx, rowTiles -> "grid-$idx-${rowTiles.firstOrNull()?.title?.text.orEmpty()}" },
-                ) { _, rowTiles ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = gridEdge, vertical = TileGap / 2),
-                        horizontalArrangement = Arrangement.spacedBy(TileGap),
-                    ) {
-                        rowTiles.forEach { tile ->
-                            Box(
-                                Modifier
-                                    .weight(1f)
-                                    .height(TileHigh)
-                                    .clip(RoundedCornerShape(Corner.CARD.dp))
-                                    .background(streams.shared.Raised)
-                                    .clickable { open(tile) }
-                                    .says(tile.name),
-                            ) {
-                                streams.shared.Art(streams.shared.tall(tile.imagesList), Modifier.fillMaxSize(), TileWide, TileHigh)
-                            }
-                        }
-                        repeat(gridCols - rowTiles.size) {
-                            Box(Modifier.weight(1f))
-                        }
-                    }
-                }
-            } else {
-                // The kind is the item's type, so the toolkit reuses a row of one kind for the next row
-                // of that kind instead of building a new one in the middle of a fling.
-                itemsIndexed(
-                    rows,
-                    key = { _, section -> section.id },
-                    contentType = { _, section -> section.kind },
-                ) { _, section ->
-                    SectionRow(
-                        section = section,
-                        words = words,
-                        depth = depth,
-                        open = ::open,
-                        openInfo = { shell.go(titleAddress(it.title)) },
-                        onRemove = { shell.act(ActionCommand(CommandHide(it.title))) },
-                    )
-                }
-            }
-        }
-        // The pinned header: clear over the colour at the top, black once the page moves.
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .background(if (atTop) Color.Transparent else Back.copy(alpha = 0.97f))
-                .statusBarsPadding()
-                // One stop of the page for a screen reader, and the first one.
-                //
-                // This header is drawn after the list on purpose, so that it draws over it. With
-                // no semantics of its own it was not a node at all: the page's name, the bell and
-                // the chip row were loose leaves sorted against the list's subtree by where each
-                // one sat, and they lost -- the list's box is the whole window and takes the top
-                // of the page with it. A reader began on the billboard and reached the chips at
-                // stop 18 of 30 with three rows in hand, behind several hundred on a page that has
-                // grown. Two phones with two vendors' screen readers never reached them at all
-                // (note 239).
-                //
-                // Both halves of this are load bearing and neither is enough on its own, which was
-                // established by deleting each one and watching `HomeReachTest` go red:
-                //
-                // `isTraversalGroup` makes the header one node instead of three loose leaves, so
-                // there is something for an order to be stated about and the block stays together.
-                // Without it the index has nothing to hold: 2 tests fail.
-                //
-                // `traversalIndex` states the order outright. Without it the order falls back to
-                // where the boxes are, and the toolkit compares left, then top, then bottom, then
-                // right: on a window with no status bar the header and the list tie at y = 0 and
-                // the header wins on `bottom` by luck, while on a phone the header's top is the
-                // status bar's height against the list's 0, the list wins on `top`, and nothing
-                // the page says is ever reached. That is a fix that passes its tests and does
-                // nothing on every real phone -- it was shipped once, in cebb0b3. 4 tests fail.
-                .semantics { isTraversalGroup = true; traversalIndex = -1f },
-        ) {
-            TopBar(
-                seen.server,
-                title,
-                back = if (onHome) null else ({ shell.back() }),
-                bell = if (isKids) null else ({ shell.go(Address.NOTIFICATIONS) }),
-                unreadCount = seen.unreadNotifications,
-                words = words,
-            )
+    val rail = useNavigationRail()
+    val barItems = phoneBottomBar(shell, seen, activeScreen = if (onHome) "home" else here, openDownloads = openDownloads)
+
+    val pageContent: @Composable (Modifier) -> Unit = { areaModifier ->
+        Box(areaModifier.nestedScroll(scroll)) {
+            // The billboard's colour behind the top of the page, fading to black.
             Box(
                 Modifier
-                    .height(CHIP_ROW.dp * (1f - chipShift))
-                    .graphicsLayer { translationY = -chipShift * chipHigh },
+                    .fillMaxWidth()
+                    .height(top + 640.dp)
+                    .background(Brush.verticalGradient(0f to shownTint.copy(alpha = 0.95f), 1f to Back)),
+            )
+            val headroom = PaddingValues(top = top + TOP_BAR.dp + CHIP_ROW.dp, bottom = 24.dp)
+            val gridCols = searchColumns()
+            val gridEdge = pageEdge().dp
+            if (!hasScreen && rows.isEmpty()) {
+                WaitingRows(Modifier.padding(headroom))
+            }
+            LazyColumn(
+                state = list,
+                contentPadding = headroom,
             ) {
-                ChipRow(chips(seen, onHome, here, pickedGenre?.label, { shell.go(tabAddress(it)) }) { categories = true }, 1f - chipShift)
+                if (lead != null) {
+                    item(key = "billboard") {
+                        Billboard(
+                            lead,
+                            words,
+                            inList,
+                            play = { shell.go(if (lead.isSeries()) titleAddress(lead.title) else watchAddress(lead.title)) },
+                            list = {
+                                saved = !inList
+                                shell.act(ActionCommand(CommandList(inList = !inList, title = lead.title)))
+                            },
+                            open = { open(lead) },
+                            tint = { tint = it },
+                        )
+                    }
+                    item(key = "billboard-gap") { Box(Modifier.height(16.dp)) }
+                }
+                val singleGrid = lead == null && rows.size == 1 && rows[0].kind == SectionKind.SECTION_KIND_GRID
+                if (singleGrid) {
+                    val gridSection = rows[0]
+                    val gridTiles = depth.tiles(gridSection)
+                    itemsIndexed(
+                        gridTiles.chunked(gridCols),
+                        key = { idx, rowTiles -> "grid-$idx-${rowTiles.firstOrNull()?.title?.text.orEmpty()}" },
+                    ) { _, rowTiles ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = gridEdge, vertical = TileGap / 2),
+                            horizontalArrangement = Arrangement.spacedBy(TileGap),
+                        ) {
+                            rowTiles.forEach { tile ->
+                                Box(
+                                    Modifier
+                                        .weight(1f)
+                                        .height(TileHigh)
+                                        .clip(RoundedCornerShape(Corner.CARD.dp))
+                                        .background(streams.shared.Raised)
+                                        .clickable { open(tile) }
+                                        .says(tile.name),
+                                ) {
+                                    streams.shared.Art(
+                                        streams.shared.tall(tile.imagesList),
+                                        Modifier.fillMaxSize(),
+                                        TileWide,
+                                        TileHigh,
+                                        fallbackTitle = tile.name,
+                                    )
+                                }
+                            }
+                            repeat(gridCols - rowTiles.size) {
+                                Box(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                } else {
+                    // The kind is the item's type, so the toolkit reuses a row of one kind for the next row
+                    // of that kind instead of building a new one in the middle of a fling.
+                    itemsIndexed(
+                        rows,
+                        key = { _, section -> section.id },
+                        contentType = { _, section -> section.kind },
+                    ) { _, section ->
+                        SectionRow(
+                            section = section,
+                            words = words,
+                            depth = depth,
+                            open = ::open,
+                            openInfo = { shell.go(titleAddress(it.title)) },
+                            onRemove = { shell.act(ActionCommand(CommandHide(it.title))) },
+                        )
+                    }
+                }
+            }
+            // The pinned header: clear over the colour at the top, black once the page moves.
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(if (atTop) Color.Transparent else Back.copy(alpha = 0.97f))
+                    .statusBarsPadding()
+                    // One stop of the page for a screen reader, and the first one.
+                    //
+                    // This header is drawn after the list on purpose, so that it draws over it. With
+                    // no semantics of its own it was not a node at all: the page's name, the bell and
+                    // the chip row were loose leaves sorted against the list's subtree by where each
+                    // one sat, and they lost -- the list's box is the whole window and takes the top
+                    // of the page with it. A reader began on the billboard and reached the chips at
+                    // stop 18 of 30 with three rows in hand, behind several hundred on a page that has
+                    // grown. Two phones with two vendors' screen readers never reached them at all
+                    // (note 239).
+                    //
+                    // Both halves of this are load bearing and neither is enough on its own, which was
+                    // established by deleting each one and watching `HomeReachTest` go red:
+                    //
+                    // `isTraversalGroup` makes the header one node instead of three loose leaves, so
+                    // there is something for an order to be stated about and the block stays together.
+                    // Without it the index has nothing to hold: 2 tests fail.
+                    //
+                    // `traversalIndex` states the order outright. Without it the order falls back to
+                    // where the boxes are, and the toolkit compares left, then top, then bottom, then
+                    // right: on a window with no status bar the header and the list tie at y = 0 and
+                    // the header wins on `bottom` by luck, while on a phone the header's top is the
+                    // status bar's height against the list's 0, the list wins on `top`, and nothing
+                    // the page says is ever reached. That is a fix that passes its tests and does
+                    // nothing on every real phone -- it was shipped once, in cebb0b3. 4 tests fail.
+                    .semantics { isTraversalGroup = true; traversalIndex = -1f },
+            ) {
+                TopBar(
+                    seen.server,
+                    title,
+                    back = if (onHome) null else ({ shell.back() }),
+                    bell = if (isKids) null else ({ shell.go(Address.NOTIFICATIONS) }),
+                    unreadCount = seen.unreadNotifications,
+                    words = words,
+                )
+                Box(
+                    Modifier
+                        .height(CHIP_ROW.dp * (1f - chipShift))
+                        .graphicsLayer { translationY = -chipShift * chipHigh },
+                ) {
+                    ChipRow(chips(seen, onHome, here, pickedGenre?.label, { shell.go(tabAddress(it)) }) { categories = true }, 1f - chipShift)
+                }
             }
         }
-        BottomBar(
-            phoneBottomBar(shell, seen, activeScreen = if (onHome) "home" else here, openDownloads = openDownloads),
-            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 9.dp),
-        )
+    }
+
+    Box(Modifier.fillMaxSize().background(Back)) {
+        if (rail) {
+            Row(Modifier.fillMaxSize()) {
+                NavigationRailBar(barItems)
+                pageContent(Modifier.weight(1f).fillMaxHeight())
+            }
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                pageContent(Modifier.weight(1f).fillMaxWidth())
+                // Dedicated non-occluding bottom navigation slot so tiles are never covered.
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(Back)
+                        .navigationBarsPadding()
+                        .padding(top = 6.dp, bottom = 9.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BottomBar(barItems)
+                }
+            }
+        }
 
         // Categories full-screen overlay (replacing DropdownMenu):
         AnimatedVisibility(
@@ -425,7 +457,9 @@ internal fun phoneBottomBar(
     activeScreen: String,
     openDownloads: (() -> Unit)?,
 ): List<BarItem> = buildList {
-    add(BarItem(R.drawable.icon_home, seen.nav.firstOrNull { it.screen.text == "home" }?.label.orEmpty(), activeScreen == "home") { shell.go(Address.HOME) })
+    val homeLabel = seen.nav.firstOrNull { it.screen.text == "home" }?.label?.takeIf { it.isNotBlank() }
+        ?: seen.words["nav.home"].orEmpty()
+    add(BarItem(R.drawable.icon_home, homeLabel, activeScreen == "home") { shell.go(Address.HOME) })
     seen.nav.firstOrNull { it.screen.text == "clips" }?.let { add(BarItem(R.drawable.icon_clips, it.label, activeScreen == "clips") { shell.go(Address.CLIPS) }) }
     add(BarItem(R.drawable.icon_search, seen.words["nav.search"].orEmpty(), activeScreen == "search") { shell.go(Address.SEARCH) })
     if (openDownloads != null) {

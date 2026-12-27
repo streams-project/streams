@@ -234,7 +234,7 @@ private fun EpisodeRow(episode: Episode, seasonNumber: Int, dataPath: String, sh
                     .background(Plate),
             ) {
                 // The reference's episode thumbnail, 130.0 x 80.0 dp, asked for at that size.
-                Art(wide(episode.imagesList), Modifier.fillMaxSize(), 130.dp, 80.dp)
+                Art(wide(episode.imagesList), Modifier.fillMaxSize(), 130.dp, 80.dp, fallbackTitle = episode.name, fallbackTextSize = 11.sp)
                 // The play circle over the thumbnail: the row it sits in is already the control
                 // that plays the episode, so this is a picture of what tapping does, not a control.
                 Box(

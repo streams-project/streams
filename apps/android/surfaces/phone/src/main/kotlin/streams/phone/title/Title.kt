@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -41,12 +42,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
@@ -134,12 +138,14 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false) {
 
     val expanded = widthClass() == WidthClass.EXPANDED
     val edge = pageEdge().dp
+    val layoutDirection = LocalLayoutDirection.current
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(Back)
-            .statusBarsPadding(),
+            .statusBarsPadding()
+            .navigationBarsPadding(),
     ) {
         // Pinned 52 dp top bar with back arrow and close button
         Row(
@@ -160,7 +166,9 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false) {
                 Icon(
                     painter = painterResource(R.drawable.icon_back),
                     contentDescription = null,
-                    modifier = Modifier.size(24.dp),
+                    modifier = Modifier
+                        .size(24.dp)
+                        .graphicsLayer { if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f },
                     tint = Color.White,
                 )
             }
@@ -711,8 +719,7 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false) {
                 MoreLike(shell = shell, seen = seen, data = data)
             }
 
-            // Bottom space for floating bottom bar
-            Spacer(modifier = Modifier.height(96.dp))
+            Spacer(modifier = Modifier.height(32.dp))
         }
         }
     }
