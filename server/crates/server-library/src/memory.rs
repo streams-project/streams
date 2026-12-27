@@ -218,19 +218,12 @@ impl LibraryTx for MemoryTx {
         self.work.reminders.insert(row.title, *row);
         Ok(())
     }
-    async fn mark_notifications_read(&mut self, up_to: &str, now_ms: u64) -> Row<()> {
-        self.work.notification_reads.read_up_to_ms = now_ms;
-        if !up_to.is_empty()
-            && !self
-                .work
-                .notification_reads
-                .dismissed
-                .contains(&up_to.to_string())
-        {
-            self.work
-                .notification_reads
-                .dismissed
-                .push(up_to.to_string());
+    async fn mark_notifications_read(&mut self, ids: &[String]) -> Row<()> {
+        let dismissed = &mut self.work.notification_reads.dismissed;
+        for id in ids {
+            if !dismissed.contains(id) {
+                dismissed.push(id.clone());
+            }
         }
         Ok(())
     }

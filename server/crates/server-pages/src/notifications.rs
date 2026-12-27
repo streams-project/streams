@@ -22,14 +22,60 @@ pub struct NotificationFeedAsk<'a> {
     pub data: &'a DataSet,
     pub viewer: &'a Viewer,
     pub today_days: i64,
-    pub now_ms: u64,
     pub starts: &'a [SeasonStart],
     pub reminded: &'a [TitleKey],
     pub in_list: &'a [TitleKey],
     pub in_progress: &'a [TitleKey],
     pub read_state: &'a NotificationReadState,
     pub images: &'a Images,
-    pub cursor: Option<&'a str>,
+}
+
+/// The visible, ordered and capped feed shared by paging, the badge and read marks.
+pub struct NotificationFeed {
+    items: Vec<NoticeItem>,
+}
+
+impl NotificationFeed {
+    #[must_use]
+    pub fn page(self, cursor: Option<&str>) -> Notifications {
+        let offset = cursor
+            .and_then(|value| value.parse::<usize>().ok())
+            .unwrap_or(0);
+        let total = self.items.len();
+        let items: Vec<_> = self
+            .items
+            .into_iter()
+            .skip(offset)
+            .take(PAGE_SIZE)
+            .collect();
+        let end = offset + items.len();
+        let has_more = end < total;
+        Notifications {
+            items,
+            cursor: has_more.then(|| end.to_string()),
+            has_more,
+        }
+    }
+
+    #[must_use]
+    pub fn unread_count(&self) -> NotificationCount {
+        NotificationCount {
+            unread: self.items.iter().filter(|item| item.unread).count() as u32,
+        }
+    }
+
+    /// Read through this item in feed order. A stale ID leaves the current feed alone.
+    #[must_use]
+    pub fn unread_through(&self, id: &str) -> Vec<String> {
+        let Some(end) = self.items.iter().position(|item| item.id == id) else {
+            return Vec::new();
+        };
+        self.items[..=end]
+            .iter()
+            .filter(|item| item.unread)
+            .map(|item| item.id.clone())
+            .collect()
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -80,7 +126,7 @@ fn is_unread(
 
 /// Build the notification feed for one profile.
 #[must_use]
-pub fn build_notifications(ask: &NotificationFeedAsk<'_>) -> Notifications {
+pub fn build_notifications(ask: &NotificationFeedAsk<'_>) -> NotificationFeed {
     let today = ymd(ask.today_days);
     let past_30 = ymd(ask.today_days - 30);
     let next_30 = ymd(ask.today_days + 30);
@@ -240,21 +286,7 @@ pub fn build_notifications(ask: &NotificationFeedAsk<'_>) -> Notifications {
     });
     list.truncate(NOTIFICATIONS_CAP);
 
-    // Paging
-    let offset = ask
-        .cursor
-        .and_then(|c| c.parse::<usize>().ok())
-        .unwrap_or(0);
-    let total = list.len();
-    let paged: Vec<Candidate<'_>> = list.into_iter().skip(offset).take(PAGE_SIZE).collect();
-    let has_more = offset + paged.len() < total;
-    let next_cursor = if has_more {
-        Some((offset + paged.len()).to_string())
-    } else {
-        None
-    };
-
-    let items: Vec<NoticeItem> = paged
+    let items = list
         .into_iter()
         .filter_map(|c| {
             let unread = is_unread(&c.id, &c.date, ask.read_state, &today);
@@ -271,20 +303,5 @@ pub fn build_notifications(ask: &NotificationFeedAsk<'_>) -> Notifications {
         })
         .collect();
 
-    Notifications {
-        items,
-        cursor: next_cursor,
-        has_more,
-    }
-}
-
-/// Calculate unread notification count for a profile.
-#[must_use]
-pub fn unread_notification_count(ask: &NotificationFeedAsk<'_>) -> NotificationCount {
-    let notifs = build_notifications(&NotificationFeedAsk {
-        cursor: None,
-        ..*ask
-    });
-    let unread = notifs.items.iter().filter(|i| i.unread).count() as u32;
-    NotificationCount { unread }
+    NotificationFeed { items }
 }

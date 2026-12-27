@@ -89,8 +89,8 @@ pub trait LibraryTx: Send {
     async fn reminder(&mut self, title: TitleKey) -> Row<Option<TitleReminder>>;
     /// Write reminder on a title.
     async fn put_reminder(&mut self, row: &TitleReminder) -> Row<()>;
-    /// Mark notifications read up to an item id or date.
-    async fn mark_notifications_read(&mut self, up_to: &str, now_ms: u64) -> Row<()>;
+    /// Add the selected feed item IDs to the profile's read marks.
+    async fn mark_notifications_read(&mut self, ids: &[String]) -> Row<()>;
     /// End the transaction.
     async fn commit(self: Box<Self>) -> Row<()>;
 }

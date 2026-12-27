@@ -678,19 +678,20 @@ impl LibraryTx for PgTx {
         Ok(())
     }
 
-    async fn mark_notifications_read(&mut self, up_to: &str, now_ms: u64) -> Row<()> {
+    async fn mark_notifications_read(&mut self, ids: &[String]) -> Row<()> {
+        // A zero cutoff denotes no legacy date-based read mark. Preserve any old cutoff.
         sqlx::query(
             "insert into notification_reads (profile_id, read_up_to, dismissed)
-             values ($1, $2, jsonb_build_array($3::text))
+             values ($1, $2, $3)
              on conflict (profile_id) do update set
-               read_up_to = excluded.read_up_to,
-               dismissed = case when notification_reads.dismissed @> jsonb_build_array($3::text)
-                 then notification_reads.dismissed
-                 else notification_reads.dismissed || jsonb_build_array($3::text) end",
+               dismissed = (
+                 select jsonb_agg(distinct notice order by notice)
+                 from jsonb_array_elements(notification_reads.dismissed || excluded.dismissed) as seen(notice)
+               )",
         )
         .bind(self.profile.0)
-        .bind(to_time(now_ms))
-        .bind(up_to)
+        .bind(OffsetDateTime::UNIX_EPOCH)
+        .bind(serde_json::json!(ids))
         .execute(&mut *self.tx)
         .await
         .map_err(fail)?;
