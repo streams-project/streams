@@ -68,6 +68,7 @@ public protocol Player: AnyObject {
     func updateNowPlaying(title: String, subtitle: String?, durationMs: Int64, positionMs: Int64, isPlaying: Bool)
     func setRemoteHandler(_ handler: @escaping (Action) -> Void)
     func airPlayPicker() -> Any?
+    func shutdown()
 }
 
 extension Player {
@@ -77,6 +78,7 @@ extension Player {
     public func updateNowPlaying(title: String, subtitle: String?, durationMs: Int64, positionMs: Int64, isPlaying: Bool) {}
     public func setRemoteHandler(_ handler: @escaping (Action) -> Void) {}
     public func airPlayPicker() -> Any? { nil }
+    public func shutdown() {}
 }
 
 public protocol Reel: AnyObject {
@@ -264,6 +266,7 @@ public final class Seen {
     public var audio: [Track] = []
     public var text: [Track] = []
     public var unreadNotifications: Int = 0
+    public var offline: Bool = false
 
     public init() {}
 }

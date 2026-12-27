@@ -91,6 +91,11 @@ public final class UrlNetwork: Network, @unchecked Sendable {
         self.session = URLSession(configuration: config)
     }
 
+    deinit {
+        monitor.cancel()
+        session.invalidateAndCancel()
+    }
+
     public func watch(_ changed: @escaping @Sendable (Bool) -> Void) {
         monitor.pathUpdateHandler = { path in
             let online = path.status == .satisfied
@@ -139,9 +144,11 @@ public final class UrlNetwork: Network, @unchecked Sendable {
 
 /// The secrets port, using the system Keychain.
 public final class KeychainSecrets: Secrets, @unchecked Sendable {
-    private let service = "streams.secrets"
+    private let service: String
 
-    public init() {}
+    public init(service: String = "streams.secrets") {
+        self.service = service
+    }
 
     /// The bytes as kept. An item an earlier build wrote as text reads back as its UTF-8 bytes,
     /// which is what the core reads a JSON session from (decision 82).
@@ -193,14 +200,48 @@ public final class KeychainSecrets: Secrets, @unchecked Sendable {
     }
 }
 
-/// The store port, as one file per key in Application Support.
+/// In-memory secrets port for isolated sessions so test/sandbox launches never touch the system Keychain.
+public final class EphemeralSecrets: Secrets, @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [String: Data] = [:]
+
+    public init() {}
+
+    public func get(_ name: String) -> Data? {
+        lock.lock(); defer { lock.unlock() }
+        return values[name]
+    }
+
+    @discardableResult
+    public func put(_ name: String, _ value: Data) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        values[name] = value
+        return true
+    }
+
+    public func drop(_ name: String) {
+        lock.lock(); defer { lock.unlock() }
+        values.removeValue(forKey: name)
+    }
+}
+
+/// The store port, as one file per key in Application Support (or an explicit isolated directory).
 public final class FileStore: Store, @unchecked Sendable {
     private let folder: URL
     private let partExtension = ".part"
 
-    public init() {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        self.folder = base.appendingPathComponent("store", isDirectory: true)
+    public init(directory: URL? = nil) {
+        if let directory {
+            self.folder = directory
+        } else {
+            let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+            #if os(macOS)
+            let namespace = Bundle.main.bundleIdentifier ?? "streams.mac"
+            self.folder = base.appendingPathComponent(namespace, isDirectory: true).appendingPathComponent("store", isDirectory: true)
+            #else
+            self.folder = base.appendingPathComponent("store", isDirectory: true)
+            #endif
+        }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     }
 
@@ -286,7 +327,9 @@ public final class AvPlayer: Player, @unchecked Sendable {
     private var look = (size: 1, color: "#ffffff", background: "none")
     private var lifted: Float = 0
     private var remoteHandler: ((Action) -> Void)?
+    private var remoteTargets: [(MPRemoteCommand, Any)] = []
     private var sessionNotes: [NSObjectProtocol] = []
+    private var isShutDown = false
     private var wasPlayingBeforeInterruption = false
     private var nowPlayingTitle: String = ""
     private var nowPlayingSubtitle: String?
@@ -333,7 +376,50 @@ public final class AvPlayer: Player, @unchecked Sendable {
     }
 
     deinit {
+        tearDownSynchronously()
+    }
+
+    public var activeRemoteTargetCount: Int {
+        remoteTargets.count
+    }
+
+    public func shutdown() {
+        if Thread.isMainThread {
+            tearDownSynchronously()
+        } else {
+            DispatchQueue.main.sync {
+                self.tearDownSynchronously()
+            }
+        }
+    }
+
+    private func tearDownSynchronously() {
+        guard !isShutDown else { return }
+        isShutDown = true
+        remoteHandler = nil
+        for (command, token) in remoteTargets {
+            command.removeTarget(token)
+        }
+        remoteTargets.removeAll()
+        if let tick {
+            engine.removeTimeObserver(tick)
+            self.tick = nil
+        }
+        watching.removeAll()
+        forget()
         sessionNotes.forEach(NotificationCenter.default.removeObserver)
+        sessionNotes.removeAll()
+        screen?.ready = nil
+        screen?.screen.player = nil
+        screen = nil
+        #if canImport(AVKit) && (os(iOS) || os(tvOS) || os(macOS) || os(visionOS))
+        pipController = nil
+        pipDelegate = nil
+        #endif
+        engine.pause()
+        engine.defaultRate = 1.0
+        engine.replaceCurrentItem(with: nil)
+        clearNowPlaying()
     }
 
     public func setRemoteHandler(_ handler: @escaping (Action) -> Void) {
@@ -459,7 +545,7 @@ public final class AvPlayer: Player, @unchecked Sendable {
         center.skipBackwardCommand.isEnabled = true
         center.skipBackwardCommand.preferredIntervals = [10]
 
-        center.playCommand.addTarget { [weak self] _ in
+        remoteTargets.append((center.playCommand, center.playCommand.addTarget { [weak self] _ in
             guard let self else { return .commandFailed }
             if let handler = self.remoteHandler {
                 handler(.unpause(ActionUnpause()))
@@ -467,8 +553,8 @@ public final class AvPlayer: Player, @unchecked Sendable {
                 self.engine.play()
             }
             return .success
-        }
-        center.pauseCommand.addTarget { [weak self] _ in
+        }))
+        remoteTargets.append((center.pauseCommand, center.pauseCommand.addTarget { [weak self] _ in
             guard let self else { return .commandFailed }
             if let handler = self.remoteHandler {
                 handler(.pause(ActionPause()))
@@ -476,8 +562,8 @@ public final class AvPlayer: Player, @unchecked Sendable {
                 self.engine.pause()
             }
             return .success
-        }
-        center.togglePlayPauseCommand.addTarget { [weak self] _ in
+        }))
+        remoteTargets.append((center.togglePlayPauseCommand, center.togglePlayPauseCommand.addTarget { [weak self] _ in
             guard let self else { return .commandFailed }
             if self.engine.timeControlStatus == .playing {
                 if let handler = self.remoteHandler { handler(.pause(ActionPause())) } else { self.engine.pause() }
@@ -485,8 +571,8 @@ public final class AvPlayer: Player, @unchecked Sendable {
                 if let handler = self.remoteHandler { handler(.unpause(ActionUnpause())) } else { self.engine.play() }
             }
             return .success
-        }
-        center.changePlaybackPositionCommand.addTarget { [weak self] event in
+        }))
+        remoteTargets.append((center.changePlaybackPositionCommand, center.changePlaybackPositionCommand.addTarget { [weak self] event in
             guard let self, let event = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
             let targetMs = Int(max(0, event.positionTime) * 1000)
             if let handler = self.remoteHandler {
@@ -495,8 +581,8 @@ public final class AvPlayer: Player, @unchecked Sendable {
                 self.command(.seek(DriverCommandSeek(toMs: targetMs)))
             }
             return .success
-        }
-        center.skipForwardCommand.addTarget { [weak self] _ in
+        }))
+        remoteTargets.append((center.skipForwardCommand, center.skipForwardCommand.addTarget { [weak self] _ in
             guard let self else { return .commandFailed }
             let targetMs = Int(self.now() + 10_000)
             if let handler = self.remoteHandler {
@@ -505,8 +591,8 @@ public final class AvPlayer: Player, @unchecked Sendable {
                 self.command(.seek(DriverCommandSeek(toMs: targetMs)))
             }
             return .success
-        }
-        center.skipBackwardCommand.addTarget { [weak self] _ in
+        }))
+        remoteTargets.append((center.skipBackwardCommand, center.skipBackwardCommand.addTarget { [weak self] _ in
             guard let self else { return .commandFailed }
             let targetMs = Int(max(0, self.now() - 10_000))
             if let handler = self.remoteHandler {
@@ -515,7 +601,7 @@ public final class AvPlayer: Player, @unchecked Sendable {
                 self.command(.seek(DriverCommandSeek(toMs: targetMs)))
             }
             return .success
-        }
+        }))
     }
 
     private func landed() {

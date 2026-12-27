@@ -136,7 +136,11 @@ public final class Host: Shell, @unchecked Sendable {
         }
 
         network.watch { [weak self] online in
-            self?.sendEvents([Event.with { $0.network = Event.Network.with { $0.online = online } }])
+            guard let self else { return }
+            Task { @MainActor in
+                self.seen.offline = !online
+            }
+            self.sendEvents([Event.with { $0.network = Event.Network.with { $0.online = online } }])
         }
 
         player.setRemoteHandler { [weak self] action in
@@ -170,6 +174,24 @@ public final class Host: Shell, @unchecked Sendable {
             queue.async {
                 self.open()
             }
+        }
+    }
+
+    deinit {
+        player.shutdown()
+        reel.hold(true)
+        if let h = handle { NativeCore.close(handle: h) }
+        handle = nil
+        wakeWorkItem?.cancel()
+        wakeWorkItem = nil
+    }
+
+    /// Cleanly stops playback, clears remote command targets and Now Playing, and closes the core handle.
+    public func shutdown() {
+        player.shutdown()
+        reel.hold(true)
+        queue.sync {
+            self.resetCoreState()
         }
     }
 

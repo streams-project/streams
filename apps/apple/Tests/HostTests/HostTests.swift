@@ -2,6 +2,7 @@ import Adapters
 import Contract
 import CoreHost
 import Foundation
+import MediaPlayer
 import Ports
 import SwiftProtobuf
 import XCTest
@@ -81,9 +82,15 @@ private final class RecordingPlayer: Player {
     var commands: [DriverCommand] = []
     var isPipActive = false
     var isPipSupported = true
+    var shutdownCalls = 0
     var nowPlayingUpdates: [(title: String, subtitle: String?, durationMs: Int64, positionMs: Int64, isPlaying: Bool)] = []
     private var listener: ((Int64, DriverEvent) -> Void)?
     private(set) var remoteHandler: ((Action) -> Void)?
+
+    func shutdown() {
+        shutdownCalls += 1
+        remoteHandler = nil
+    }
 
     func command(_ given: DriverCommand) {
         commands.append(given)
@@ -773,5 +780,68 @@ final class HostTests: XCTestCase {
         XCTAssertTrue(sawFirstFrameGen2, "Expected gen 2 firstFrame on real sample.mp4")
         XCTAssertEqual(av.currentRate, 1.0, accuracy: 0.05, "Opening a new title must reset AVPlayer rate to 1.0x")
         av.command(DriverCommand.with { $0.close = DriverCommand.Close() })
+        av.shutdown()
+        XCTAssertEqual(av.activeRemoteTargetCount, 0)
+    }
+
+    func testAvPlayerShutdownClearsRemoteTargetsAndNowPlaying() {
+        let av = AvPlayer()
+        XCTAssertEqual(av.activeRemoteTargetCount, 6, "AvPlayer should register 6 MPRemoteCommandCenter targets")
+        av.updateNowPlaying(title: "Test Film", subtitle: nil, durationMs: 60_000, positionMs: 5_000, isPlaying: true)
+        XCTAssertNotNil(MPNowPlayingInfoCenter.default().nowPlayingInfo)
+
+        av.shutdown()
+        XCTAssertEqual(av.activeRemoteTargetCount, 0, "shutdown() must remove all MPRemoteCommandCenter targets")
+        XCTAssertNil(MPNowPlayingInfoCenter.default().nowPlayingInfo, "shutdown() must clear Now Playing metadata")
+
+        // Repeated shutdown must remain idempotent and safe.
+        av.shutdown()
+        XCTAssertEqual(av.activeRemoteTargetCount, 0)
+    }
+
+    func testHostShutdownCleansUpPlayerAndCoreAndIsolatesStorage() async throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("streams-host-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let store = FileStore(directory: tempDir)
+        store.put("k1", Data("hello".utf8))
+        XCTAssertEqual(store.get("k1"), Data("hello".utf8))
+        XCTAssertEqual(store.keys("k"), ["k1"])
+
+        let secrets = EphemeralSecrets()
+        XCTAssertTrue(secrets.put("s1", Data("secret".utf8)))
+        XCTAssertEqual(secrets.get("s1"), Data("secret".utf8))
+        secrets.drop("s1")
+        XCTAssertNil(secrets.get("s1"))
+
+        let hello = try makeHelloFixture(accountsRequired: false).bytes
+        let net = FakeNetwork { call in
+            if call.url.hasSuffix("/v1/hello") {
+                return .reply(status: 200, body: hello, etag: nil)
+            }
+            return .reply(status: 404, body: Data(), etag: nil)
+        }
+        let player = RecordingPlayer()
+        let host = Host(
+            network: net,
+            secrets: secrets,
+            store: store,
+            player: player,
+            reel: NullReel(),
+            pictures: NullPictures(),
+            deviceClass: .desktop,
+            form: .desktop,
+            version: "1.0.0",
+            os: "macos",
+            server: "http://127.0.0.1:19999"
+        )
+        try await Task.sleep(nanoseconds: 150_000_000)
+        XCTAssertNotNil(player.remoteHandler)
+
+        host.shutdown()
+        XCTAssertEqual(player.shutdownCalls, 1)
+        XCTAssertNil(player.remoteHandler)
+        // Idempotent second shutdown must not crash.
+        host.shutdown()
     }
 }
