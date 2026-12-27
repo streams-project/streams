@@ -8,13 +8,21 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -156,92 +164,234 @@ fun Gate(shell: Shell, seen: Seen) {
             val screenWidth = configuration.screenWidthDp.dp
             val density = LocalDensity.current
 
-            // Responsive positioning matching Pixel 8
-            val defaultRow1Top = 669.7.dp
-            val maxRow1Top = maxOf(340.dp, screenHeight - 240.dp)
-            val row1Top = minOf(defaultRow1Top, maxRow1Top)
-            val sheetApex = row1Top + 15.9.dp
-            val blockBottom = row1Top - 65.2.dp
-            val artHeight = row1Top
+            val headerKey = if (manageMode) "profiles.manage" else "profiles.choose.phone"
+            val fallbackKey = if (manageMode) "profiles.manage" else "profiles.choose"
+            val labelText = words[headerKey] ?: words[fallbackKey].orEmpty()
+
+            val enterProfile: (Profile) -> Unit = { person ->
+                pickingProfile = person
+                shell.speak(person.takeIf { it.hasLanguage() }?.language)
+                shell.act(ActionEnterProfile(profile = person.id))
+            }
+
+            val landscapeSplit = screenWidth >= 600.dp && screenWidth > screenHeight
+            val compactTallPortrait = screenWidth < 600.dp && screenHeight >= 680.dp
 
             Box(Modifier.fillMaxSize().background(Back)) {
-                // 1. Background Art Area with Ken Burns Zoom & Fade
-                GateArtArea(
-                    artUrl = artUrl,
-                    tint = tintState,
-                    zoomScale = zoomAnim.value,
-                    height = artHeight,
-                )
+                when {
+                    landscapeSplit -> {
+                        val sheetHeightPx = with(density) { screenHeight.toPx() }
+                        Row(Modifier.fillMaxSize()) {
+                            Box(Modifier.weight(0.42f).fillMaxHeight()) {
+                                GateArtArea(
+                                    artUrl = artUrl,
+                                    tint = tintState,
+                                    zoomScale = zoomAnim.value,
+                                    height = screenHeight,
+                                )
+                                Crossfade(
+                                    targetState = activeTitle,
+                                    animationSpec = tween(durationMillis = 350),
+                                    label = "gateTitleCrossfade",
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .fillMaxWidth()
+                                        .navigationBarsPadding()
+                                        .padding(bottom = 28.dp),
+                                ) { title ->
+                                    GateTitleBlock(title = title, seen = seen)
+                                }
+                            }
+                            Box(
+                                Modifier
+                                    .weight(0.58f)
+                                    .fillMaxHeight()
+                                    .background(tintState.sheetBrush(sheetHeightPx)),
+                            ) {
+                                Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.08f)))
+                                Column(
+                                    Modifier
+                                        .fillMaxSize()
+                                        .statusBarsPadding()
+                                        .navigationBarsPadding()
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(horizontal = 24.dp, vertical = 20.dp),
+                                    verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    Text(
+                                        text = labelText,
+                                        color = Color.White.copy(alpha = 0.78f),
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                    GateGrid(
+                                        seen = seen,
+                                        profiles = seen.profiles,
+                                        manageMode = manageMode,
+                                        profilesMax = profilesMax,
+                                        onEnterManage = { manageMode = true },
+                                        onExitManage = { manageMode = false },
+                                        onEditProfile = { person -> editingProfile = person },
+                                        onAddProfile = { addingProfile = true },
+                                        onPickPin = { person -> pinProfile = person },
+                                        onEnterProfile = enterProfile,
+                                        editTileColor = tintState.editTileColor,
+                                    )
+                                }
+                            }
+                        }
+                    }
 
-                // 2. Title Block: Logo & Gate Line
-                Crossfade(
-                    targetState = activeTitle,
-                    animationSpec = tween(durationMillis = 350),
-                    label = "gateTitleCrossfade",
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .offset(y = blockBottom - 45.dp),
-                ) { title ->
-                    GateTitleBlock(
-                        title = title,
-                        seen = seen,
-                    )
-                }
+                    !compactTallPortrait -> {
+                        val artHeight = (screenHeight * 0.36f).coerceIn(160.dp, 360.dp)
+                        val sheetHeightPx = with(density) { (screenHeight - artHeight).coerceAtLeast(240.dp).toPx() }
+                        Column(Modifier.fillMaxSize()) {
+                            Box(Modifier.fillMaxWidth().height(artHeight)) {
+                                GateArtArea(
+                                    artUrl = artUrl,
+                                    tint = tintState,
+                                    zoomScale = zoomAnim.value,
+                                    height = artHeight,
+                                )
+                                Crossfade(
+                                    targetState = activeTitle,
+                                    animationSpec = tween(durationMillis = 350),
+                                    label = "gateTitleCrossfade",
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .fillMaxWidth()
+                                        .padding(bottom = 16.dp),
+                                ) { title ->
+                                    GateTitleBlock(title = title, seen = seen)
+                                }
+                            }
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .clip(ArcSheetShape(sagDp = 15.2.dp, radiusDp = 1465.dp))
+                                    .background(tintState.sheetBrush(sheetHeightPx)),
+                            ) {
+                                Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.10f)))
+                                Column(
+                                    Modifier
+                                        .fillMaxSize()
+                                        .navigationBarsPadding()
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(horizontal = 24.dp, vertical = 28.dp),
+                                    verticalArrangement = Arrangement.spacedBy(20.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    Text(
+                                        text = labelText,
+                                        color = Color.White.copy(alpha = 0.78f),
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                    GateGrid(
+                                        seen = seen,
+                                        profiles = seen.profiles,
+                                        manageMode = manageMode,
+                                        profilesMax = profilesMax,
+                                        onEnterManage = { manageMode = true },
+                                        onExitManage = { manageMode = false },
+                                        onEditProfile = { person -> editingProfile = person },
+                                        onAddProfile = { addingProfile = true },
+                                        onPickPin = { person -> pinProfile = person },
+                                        onEnterProfile = enterProfile,
+                                        editTileColor = tintState.editTileColor,
+                                    )
+                                }
+                            }
+                        }
+                    }
 
-                // 3. Arc Sheet Background
-                val sheetHeightPx = with(density) { (screenHeight - sheetApex).toPx() }
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(screenHeight - sheetApex)
-                        .offset(y = sheetApex)
-                        .clip(ArcSheetShape(sagDp = 15.2.dp, radiusDp = 1465.dp))
-                        .background(tintState.sheetBrush(sheetHeightPx))
-                ) {
-                    // 10% white overlay matching spec
-                    Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.10f)))
-                }
+                    else -> {
+                        // Responsive positioning matching Pixel 8
+                        val defaultRow1Top = 669.7.dp
+                        val maxRow1Top = maxOf(340.dp, screenHeight - 240.dp)
+                        val row1Top = minOf(defaultRow1Top, maxRow1Top)
+                        val sheetApex = row1Top + 15.9.dp
+                        val blockBottom = row1Top - 65.2.dp
+                        val artHeight = row1Top
 
-                // 4. Who's watching / Manage label
-                val headerKey = if (manageMode) "profiles.manage" else "profiles.choose.phone"
-                val fallbackKey = if (manageMode) "profiles.manage" else "profiles.choose"
-                val labelText = words[headerKey] ?: words[fallbackKey].orEmpty()
-                Text(
-                    text = labelText,
-                    color = Color.White.copy(alpha = 0.70f),
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Normal,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .offset(y = row1Top - 25.dp)
-                        .padding(horizontal = 24.dp),
-                )
+                        // 1. Background Art Area with Ken Burns Zoom & Fade
+                        GateArtArea(
+                            artUrl = artUrl,
+                            tint = tintState,
+                            zoomScale = zoomAnim.value,
+                            height = artHeight,
+                        )
 
-                // 5. Profile Grid
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .offset(y = row1Top + 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    GateGrid(
-                        seen = seen,
-                        profiles = seen.profiles,
-                        manageMode = manageMode,
-                        profilesMax = profilesMax,
-                        onEnterManage = { manageMode = true },
-                        onExitManage = { manageMode = false },
-                        onEditProfile = { person -> editingProfile = person },
-                        onAddProfile = { addingProfile = true },
-                        onPickPin = { person -> pinProfile = person },
-                        onEnterProfile = { person ->
-                            pickingProfile = person
-                            shell.speak(person.takeIf { it.hasLanguage() }?.language)
-                            shell.act(ActionEnterProfile(profile = person.id))
-                        },
-                        editTileColor = tintState.editTileColor,
-                    )
+                        // 2. Title Block: Logo & Gate Line
+                        Crossfade(
+                            targetState = activeTitle,
+                            animationSpec = tween(durationMillis = 350),
+                            label = "gateTitleCrossfade",
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .offset(y = blockBottom - 45.dp),
+                        ) { title ->
+                            GateTitleBlock(
+                                title = title,
+                                seen = seen,
+                            )
+                        }
+
+                        // 3. Arc Sheet Background
+                        val sheetHeightPx = with(density) { (screenHeight - sheetApex).toPx() }
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(screenHeight - sheetApex)
+                                .offset(y = sheetApex)
+                                .clip(ArcSheetShape(sagDp = 15.2.dp, radiusDp = 1465.dp))
+                                .background(tintState.sheetBrush(sheetHeightPx)),
+                        ) {
+                            // 10% white overlay matching spec
+                            Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.10f)))
+                        }
+
+                        // 4. Who's watching / Manage label
+                        Text(
+                            text = labelText,
+                            color = Color.White.copy(alpha = 0.70f),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Normal,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .offset(y = row1Top - 25.dp)
+                                .padding(horizontal = 24.dp),
+                        )
+
+                        // 5. Profile Grid
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .offset(y = row1Top + 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            GateGrid(
+                                seen = seen,
+                                profiles = seen.profiles,
+                                manageMode = manageMode,
+                                profilesMax = profilesMax,
+                                onEnterManage = { manageMode = true },
+                                onExitManage = { manageMode = false },
+                                onEditProfile = { person -> editingProfile = person },
+                                onAddProfile = { addingProfile = true },
+                                onPickPin = { person -> pinProfile = person },
+                                onEnterProfile = enterProfile,
+                                editTileColor = tintState.editTileColor,
+                            )
+                        }
+                    }
                 }
 
                 // 6. Pick animation overlay

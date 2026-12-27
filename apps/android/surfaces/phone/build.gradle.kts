@@ -23,6 +23,12 @@ android {
             // PROBE 2026-11-13: a composed tree needs the real resource table.
             isIncludeAndroidResources = true
             isReturnDefaultValues = true
+            all {
+                it.maxHeapSize = "1024m"
+                System.getProperty("streams.captureDec27")?.let { capture ->
+                    it.systemProperty("streams.captureDec27", capture)
+                }
+            }
         }
     }
 }

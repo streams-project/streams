@@ -17,10 +17,12 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -57,6 +59,7 @@ import contract.v1.Notifications
 import streams.ports.Seen
 import streams.ports.Shell
 import streams.shared.Accent
+import streams.shared.Art
 import streams.shared.decoration
 import streams.shared.says
 import streams.shared.saysItsWords
@@ -120,7 +123,8 @@ fun NotificationsScreen(shell: Shell, seen: Seen) {
         Modifier
             .fillMaxSize()
             .background(Back)
-            .padding(top = top),
+            .padding(top = top)
+            .navigationBarsPadding(),
     ) {
         val layoutDirection = LocalLayoutDirection.current
         Row(
@@ -180,9 +184,10 @@ fun NotificationsScreen(shell: Shell, seen: Seen) {
                 }
             }
         } else {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().widthIn(max = 760.dp),
                 contentPadding = PaddingValues(vertical = 8.dp),
             ) {
                 items(items, key = { it.id }) { item ->
@@ -218,6 +223,7 @@ fun NotificationsScreen(shell: Shell, seen: Seen) {
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -256,15 +262,14 @@ private fun NotificationRow(
                 .clip(RoundedCornerShape(Corner.CARD.dp))
                 .background(Plate),
         ) {
-            if (poster != null) {
-                AsyncImage(
-                    model = poster.url,
-                    // The name is drawn as words beside it, so the poster is decoration.
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
+            Art(
+                url = poster?.url,
+                modifier = Modifier.fillMaxSize(),
+                wide = 72.dp,
+                high = 104.dp,
+                fallbackTitle = item.tile.name,
+                fallbackTextSize = 11.sp,
+            )
         }
 
         Spacer(Modifier.width(16.dp))

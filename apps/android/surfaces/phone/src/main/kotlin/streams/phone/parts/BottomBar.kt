@@ -9,10 +9,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -21,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -42,13 +48,25 @@ data class BarItem(val icon: Int, val word: String, val here: Boolean, val face:
 
 /** The bar's plate, the chosen item's plate and the idle words, as the reference's. */
 private val BarFill = Color(0xFF2D2D2D)
+private val RailFill = Color(0xFF141418)
 private val ChosenFill = Color(0xFF383838)
 private val IdleInk = Color(0xFFC0C0C0)
 
 /**
- * The bar at the foot of every main page, floating as the reference's does. It sits in the reading
- * direction, so it turns with a right to left language. All shapes and corners come from brand.json
- * (`Corner.BUTTON`), never hardcoded CircleShape.
+ * True when wide landscape geometry should place primary navigation in a start-edge rail instead
+ * of a bottom bar, reclaiming vertical height on phone landscape and eliminating bottom clutter
+ * on landscape tablets.
+ */
+@Composable
+fun useNavigationRail(): Boolean {
+    val cfg = LocalConfiguration.current
+    return cfg.screenWidthDp >= 600 && cfg.screenWidthDp > cfg.screenHeightDp
+}
+
+/**
+ * The bar at the foot of every main page on portrait phones, foldables, and portrait tablets.
+ * It sits in the reading direction, so it turns with a right to left language. All shapes and
+ * corners come from brand.json (`Corner.BUTTON`), never hardcoded CircleShape.
  */
 @Composable
 fun BottomBar(items: List<BarItem>, modifier: Modifier = Modifier) {
@@ -58,49 +76,104 @@ fun BottomBar(items: List<BarItem>, modifier: Modifier = Modifier) {
 
     Row(
         modifier
-            .height(63.dp)
+            .defaultMinSize(minHeight = 63.dp)
             .background(BarFill, barShape)
             .border(1.dp, Color.White.copy(alpha = 0.1f), barShape)
-            .padding(horizontal = 7.dp),
+            .padding(horizontal = 7.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
         items.forEach { item ->
-            Box(
-                Modifier
-                    .defaultMinSize(minWidth = minItemWidth)
-                    .height(48.dp)
-                    .padding(horizontal = 2.dp)
-                    .clip(itemShape)
-                    .background(if (item.here) ChosenFill else Color.Transparent)
-                    .clickable(onClick = item.go)
-                    // Each place on the bar draws its own word under its icon. The face shown in
-                    // place of an icon is decoration (`Face` marks it), so what is gathered here is
-                    // the word and nothing else.
-                    .saysItsWords()
-                    .padding(horizontal = 6.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    if (item.face != null) {
-                        BarFace(item.face, item.server)
-                    } else {
-                        Icon(painterResource(item.icon), null, Modifier.size(24.dp), tint = if (item.here) Color.White else IdleInk)
-                    }
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        item.word,
-                        color = if (item.here) Color.White else IdleInk,
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+            NavBarItem(
+                item = item,
+                itemShape = itemShape,
+                horizontalPad = 6.dp,
+                verticalPad = 4.dp,
+                modifier = Modifier
+                    .defaultMinSize(minWidth = minItemWidth, minHeight = 48.dp)
+                    .padding(horizontal = 2.dp),
+            )
+        }
+    }
+}
+
+/**
+ * Start-edge adaptive navigation rail for landscape phones and landscape tablets. Shares the same
+ * destinations and semantics as [BottomBar] while keeping content rows completely unobstructed.
+ */
+@Composable
+fun NavigationRailBar(items: List<BarItem>, modifier: Modifier = Modifier) {
+    val itemShape = RoundedCornerShape(minOf(Corner.BUTTON, 18).dp)
+    Row(modifier.fillMaxHeight().background(RailFill)) {
+        Column(
+            Modifier
+                .width(96.dp)
+                .fillMaxHeight()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 6.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+        ) {
+            items.forEach { item ->
+                NavBarItem(
+                    item = item,
+                    itemShape = itemShape,
+                    horizontalPad = 4.dp,
+                    verticalPad = 6.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 56.dp),
+                )
             }
+        }
+        Box(
+            Modifier
+                .fillMaxHeight()
+                .width(1.dp)
+                .background(Color.White.copy(alpha = 0.08f)),
+        )
+    }
+}
+
+@Composable
+private fun NavBarItem(
+    item: BarItem,
+    itemShape: RoundedCornerShape,
+    horizontalPad: androidx.compose.ui.unit.Dp,
+    verticalPad: androidx.compose.ui.unit.Dp,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier
+            .clip(itemShape)
+            .background(if (item.here) ChosenFill else Color.Transparent)
+            .clickable(onClick = item.go)
+            // Each place on the bar draws its own word under its icon. The face shown in
+            // place of an icon is decoration (`Face` marks it), so what is gathered here is
+            // the word and nothing else.
+            .saysItsWords()
+            .padding(horizontal = horizontalPad, vertical = verticalPad),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            if (item.face != null) {
+                BarFace(item.face, item.server)
+            } else {
+                Icon(painterResource(item.icon), null, Modifier.size(24.dp), tint = if (item.here) Color.White else IdleInk)
+            }
+            Spacer(Modifier.height(2.dp))
+            Text(
+                item.word,
+                color = if (item.here) Color.White else IdleInk,
+                fontSize = 11.sp,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
