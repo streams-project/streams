@@ -102,6 +102,7 @@ fun Root(shell: Shell, tv: Boolean) {
                 target == null || target == Target.TARGET_WAIT -> if (run.over) Waiting(seen.words)
                 target == Target.TARGET_START -> Door(shell, seen)
                 target == Target.TARGET_SIGN_IN -> if (tv) Code(shell, seen) else SignIn(shell, seen)
+                target == Target.TARGET_ACTIVATE -> ActivateScreen(shell, seen)
                 target == Target.TARGET_PROFILES -> Gate(shell, seen)
                 target == Target.TARGET_TITLE -> Title(shell, seen, tv = false)
                 target == Target.TARGET_WATCH -> Watch(shell, seen, tv)
