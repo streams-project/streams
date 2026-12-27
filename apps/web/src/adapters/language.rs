@@ -11,13 +11,47 @@ use crate::host::window;
 /// The language a run starts in when nothing else is known. The phone's `DEFAULT_LANGUAGE`.
 pub const DEFAULT: &str = "en";
 
+const STORED_KEY: &str = "streams:language";
+
+fn normalize_code(raw: &str) -> Option<String> {
+    raw.trim()
+        .split(['-', '_'])
+        .next()
+        .map(str::to_ascii_lowercase)
+        .filter(|code| {
+            !code.is_empty() && code.len() <= 8 && code.bytes().all(|b| b.is_ascii_alphabetic())
+        })
+}
+
+/// Persist a viewer-chosen interface language for visitor sessions (when no signed-in profile owns
+/// `Profile.language`).
+pub fn remember(lang: &str) {
+    let Some(code) = normalize_code(lang) else {
+        return;
+    };
+    if let Ok(Some(storage)) = window().local_storage() {
+        let _ = storage.set_item(STORED_KEY, &code);
+    }
+}
+
+fn remembered() -> Option<String> {
+    window()
+        .local_storage()
+        .ok()
+        .flatten()
+        .and_then(|storage| storage.get_item(STORED_KEY).ok().flatten())
+        .and_then(|raw| normalize_code(&raw))
+}
+
 /// The language this viewer reads, as a bare code: `en`, `ar`, `pt`.
 ///
-/// `navigator.languages` is the viewer's own order of preference and is what a browser is meant to
-/// be asked; `navigator.language` is the one the browser itself runs in, and is the fallback for a
-/// browser that does not carry the list. Only the language is kept, not the region, because
-/// `strings/` is a language a file: `pt.json`, not `pt-BR.json`.
+/// Honors an explicit viewer choice saved from Settings first, then `navigator.languages`, then
+/// `navigator.language`. Only the language is kept, not the region, because `strings/` is a
+/// language a file: `pt.json`, not `pt-BR.json`.
 pub fn preferred() -> String {
+    if let Some(saved) = remembered() {
+        return saved;
+    }
     let navigator = window().navigator();
     let listed = navigator
         .languages()
@@ -26,9 +60,7 @@ pub fn preferred() -> String {
         .or_else(|| navigator.language());
     listed
         .as_deref()
-        .and_then(|tag| tag.split(['-', '_']).next())
-        .map(str::to_ascii_lowercase)
-        .filter(|code| !code.is_empty())
+        .and_then(normalize_code)
         .unwrap_or_else(|| DEFAULT.to_owned())
 }
 
@@ -51,7 +83,17 @@ pub fn speak(lang: &str, rtl: bool) {
 
 #[cfg(test)]
 mod tests {
-    use super::DEFAULT;
+    use super::{DEFAULT, normalize_code};
+
+    #[test]
+    fn normalize_code_extracts_bare_ascii_language_tag_and_rejects_junk() {
+        assert_eq!(normalize_code("ar-EG").as_deref(), Some("ar"));
+        assert_eq!(normalize_code("  PT_br ").as_deref(), Some("pt"));
+        assert_eq!(normalize_code("en").as_deref(), Some("en"));
+        assert_eq!(normalize_code(""), None);
+        assert_eq!(normalize_code("../en"), None);
+        assert_eq!(normalize_code("123"), None);
+    }
 
     /// The default is a language `strings/` really has, and the same one the phone falls back to.
     #[test]
