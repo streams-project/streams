@@ -1,0 +1,136 @@
+// The Browse row on a right to left page, placed and pressed. Needs no SDK and no Roku.
+//
+// Until 2026-12-27 the open row kept its card at the left edge in Arabic and multiplied the steps of
+// the tiles still to come by -1 from a left to right start, so the third tile and every one after it
+// was drawn on top of the open card (evidence/dec26/other-platforms/after/after-browse-row-fhd-ar.png),
+// while the turned remote moved the focus the other way. These cases fail against that drawing.
+
+import type { Section, Tile } from "../contract";
+import { PageFocus } from "../focus";
+import { pressWord } from "../keys";
+import {
+  CARD_WIDE,
+  NEXT_POSTERS,
+  PAGE_EDGE,
+  SCREEN_WIDE,
+  STEP,
+  STORY_WIDE,
+  TILE_WIDE,
+  across,
+  alongLine,
+  lineStart,
+  nextRowPlaces,
+  openRowPlaces,
+} from "../numbers";
+
+function row(count: number): Section[] {
+  const tiles: Tile[] = Array.from({ length: count }, (_unused, at) => ({
+    name: `t${at}`,
+    title: `movie:${at}` as const,
+  }));
+  return [{ id: "r0", kind: "row", title: "row", tiles }];
+}
+
+describe("turning a place", () => {
+  it("leaves a left to right place alone", () => {
+    expect(across(72, 904, false)).toBe(72);
+  });
+
+  it("puts a right to left place the same distance from the right edge", () => {
+    expect(across(72, 904, true)).toBe(SCREEN_WIDE - 72 - 904);
+    expect(across(30, 760, true, 1776)).toBe(1776 - 30 - 760);
+  });
+
+  it("keeps words to the start of the line", () => {
+    expect(lineStart(false)).toBe("left");
+    expect(lineStart(true)).toBe("right");
+  });
+
+  it("lays a line of words from the right in reading order", () => {
+    // Three words 50, 30 and 20 wide with a gap of 10: the line is 120 wide.
+    expect(alongLine([0, 60, 100], [50, 30, 20], 120, false)).toEqual([0, 60, 100]);
+    expect(alongLine([0, 60, 100], [50, 30, 20], 120, true)).toEqual([70, 30, 0]);
+  });
+});
+
+describe("the open row, left to right", () => {
+  it("keeps the Kotlin's places", () => {
+    const places = openRowPlaces(5, 1, false);
+    expect(places.card).toBe(PAGE_EDGE);
+    expect(places.behind).toEqual({ index: 0, x: -264 });
+    expect(places.ahead[0]).toEqual({ index: 2, x: PAGE_EDGE + CARD_WIDE + 19 });
+    expect(places.ahead[1]!.x - places.ahead[0]!.x).toBe(STEP);
+    expect(places.words.side).toBe("left");
+    expect(places.story).toBe(PAGE_EDGE);
+  });
+});
+
+describe("the open row, right to left", () => {
+  const ltr = openRowPlaces(6, 2, false);
+  const rtl = openRowPlaces(6, 2, true);
+
+  it("puts the open card at the right page edge", () => {
+    expect(rtl.card + CARD_WIDE).toBe(SCREEN_WIDE - PAGE_EDGE);
+  });
+
+  it("runs the tiles still to come leftwards from the card, a step apart", () => {
+    expect(rtl.ahead.map((one) => one.index)).toEqual([3, 4, 5]);
+    expect(rtl.ahead[0]!.x + TILE_WIDE).toBeLessThan(rtl.card);
+    for (let i = 1; i < rtl.ahead.length; i++) {
+      expect(rtl.ahead[i - 1]!.x - rtl.ahead[i]!.x).toBe(STEP);
+    }
+  });
+
+  it("never draws a tile over the open card", () => {
+    for (let count = 1; count <= 12; count++) {
+      for (let at = 0; at < count; at++) {
+        const places = openRowPlaces(count, at, true);
+        for (const one of places.ahead) {
+          expect(one.x + TILE_WIDE <= places.card || one.x >= places.card + CARD_WIDE).toBe(true);
+        }
+        if (places.behind !== null) expect(places.behind.x).toBeGreaterThan(places.card + CARD_WIDE);
+      }
+    }
+  });
+
+  it("hangs the tile just passed off the right edge, as far as the left to right one hangs off the left", () => {
+    expect(rtl.behind!.index).toBe(1);
+    expect(rtl.behind!.x + TILE_WIDE - SCREEN_WIDE).toBe(-ltr.behind!.x);
+  });
+
+  it("is the left to right row turned about the middle of the screen", () => {
+    expect(rtl.card).toBe(SCREEN_WIDE - ltr.card - CARD_WIDE);
+    rtl.ahead.forEach((one, i) => expect(one.x).toBe(SCREEN_WIDE - ltr.ahead[i]!.x - TILE_WIDE));
+    expect(rtl.story).toBe(SCREEN_WIDE - PAGE_EDGE - STORY_WIDE);
+    expect(rtl.words).toEqual({ x: PAGE_EDGE, wide: SCREEN_WIDE - PAGE_EDGE * 2, side: "right" });
+  });
+});
+
+describe("the remote on a right to left row", () => {
+  it("moves the focus onto the tile drawn on the left when Left is pressed", () => {
+    const focus = new PageFocus(row(6), 4, 0, false);
+    const before = openRowPlaces(6, focus.column, true);
+    const leftward = before.ahead[0]!;
+    expect(leftward.x).toBeLessThan(before.card);
+    expect(focus.press(pressWord("left", true)!)).toBe(true);
+    expect(focus.column).toBe(leftward.index);
+    // And the card it left now hangs off the right edge, where Right brings it back from.
+    const after = openRowPlaces(6, focus.column, true);
+    expect(after.behind!.index).toBe(0);
+    expect(after.behind!.x).toBeGreaterThan(after.card);
+    expect(focus.press(pressWord("right", true)!)).toBe(true);
+    expect(focus.column).toBe(0);
+  });
+});
+
+describe("the next row", () => {
+  it("starts at the page edge left to right and at the right page edge right to left", () => {
+    const ltr = nextRowPlaces(10, 2, NEXT_POSTERS, false);
+    const rtl = nextRowPlaces(10, 2, NEXT_POSTERS, true);
+    expect(ltr.tiles[0]).toEqual({ index: 2, x: PAGE_EDGE });
+    expect(rtl.tiles[0]).toEqual({ index: 2, x: SCREEN_WIDE - PAGE_EDGE - TILE_WIDE });
+    expect(rtl.tiles[1]!.x).toBe(rtl.tiles[0]!.x - STEP);
+    expect(rtl.behind).toEqual({ index: 1, x: SCREEN_WIDE - (PAGE_EDGE - STEP) - TILE_WIDE });
+    expect(rtl.tiles.length).toBe(Math.min(NEXT_POSTERS, 8));
+  });
+});

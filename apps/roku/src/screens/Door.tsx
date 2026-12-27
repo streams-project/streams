@@ -239,7 +239,7 @@ export function Door(props: { shell: Shell; pictures?: Pictures | undefined }) {
               width={ROW_HIGH}
               height={ROW_HIGH}
               color={stop() === "home" ? COLOUR.focus : white(14)}
-              effect={<effect borderRadius={Math.round(ROW_HIGH / 2)} />}
+              effect={<effect borderRadius={ROUND.button(ROW_HIGH)} />}
             />
             <label
               text={(seen().brand || "•").slice(0, 1)}
@@ -268,7 +268,7 @@ export function Door(props: { shell: Shell; pictures?: Pictures | undefined }) {
                     width={tabWide()}
                     height={ROW_HIGH}
                     color={focused() ? COLOUR.focus : page() > 0 ? COLOUR.tabHere : COLOUR.none}
-                    effect={<effect borderRadius={Math.round(ROW_HIGH / 2)} />}
+                    effect={<effect borderRadius={ROUND.button(ROW_HIGH)} />}
                   />
                   <label
                     text={tabWord()}
@@ -300,7 +300,7 @@ export function Door(props: { shell: Shell; pictures?: Pictures | undefined }) {
                     width={signWide()}
                     height={ROW_HIGH}
                     color={focused() ? COLOUR.focus : white(18)}
-                    effect={<effect borderRadius={Math.round(ROW_HIGH / 2)} />}
+                    effect={<effect borderRadius={ROUND.button(ROW_HIGH)} />}
                   />
                   <label
                     text={signWord()}
@@ -400,7 +400,7 @@ export function Door(props: { shell: Shell; pictures?: Pictures | undefined }) {
                       width={helpW()}
                       height={60}
                       color={stop() === "help" && page() === 0 ? COLOUR.focus : white(12)}
-                      effect={<effect borderRadius={30} />}
+                      effect={<effect borderRadius={ROUND.button(60)} />}
                     />
                     <label
                       text={helpWord()}

@@ -132,8 +132,8 @@ constexpr std::uint8_t blueOf(std::uint32_t c) { return static_cast<std::uint8_t
 } // namespace Ink
 
 // The brand's corners at television size, in reference pixels. The twin of `views/Round.java`,
-// which reads them from `BuildConfig` and scales them; here they are read from `brand.json` by the
-// test and scaled by the same rule.
+// which reads them from `BuildConfig` and scales them; here they are read from `brand.json` at
+// build time and scaled by the same rule.
 namespace Corner {
 
 // How much larger a corner is on a television than on a phone. `tv/app/Round.kt:18`.
@@ -141,6 +141,8 @@ constexpr float TV_SCALE = 1.5f;
 
 // A brand corner at television size, rounded as `Round.kt:20` rounds it.
 int tv(int brand);
+int button();
+int compact();
 
 // Posters, stills, episode pictures, the picture grid. brand.json shape.card_radius.
 int card();

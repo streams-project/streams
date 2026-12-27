@@ -29,6 +29,8 @@ import { For, Show } from "@roku-sdk/solid";
 
 import { tall, wide } from "../art";
 import type { Section, Tile, TitleDetail } from "../contract";
+import { lineStart, nextRowPlaces, openRowPlaces } from "../numbers";
+import type { Placed } from "../numbers";
 import { badgeHigh, black } from "../parts";
 import { KEY } from "../words";
 import { FactsLine, TileBadges } from "./Parts";
@@ -42,7 +44,6 @@ import {
   CARD_NAME_SIZE,
   CARD_NAME_WIDE,
   CARD_WIDE,
-  CARD_X,
   CARD_Y,
   COLOUR,
   FACTS_Y,
@@ -51,12 +52,10 @@ import {
   NEXT_ROW_NAME_Y,
   NEXT_ROW_TOP,
   PAGE_EDGE,
-  POSTER_AHEAD_X,
-  POSTER_BEHIND_X,
   POSTER_Y,
   ROUND,
   ROW_NAME_Y,
-  STEP,
+  SCREEN_WIDE,
   STORY_LINE,
   STORY_LINES,
   STORY_SIZE,
@@ -82,6 +81,8 @@ function Poster(props: {
   y: number;
   words: Record<string, string>;
   blend?: string;
+  /** True on a right to left page: the name and the marks keep to the tile's right. */
+  rtl: boolean;
 }) {
   return (
     <group translation={[props.x, props.y]}>
@@ -89,7 +90,7 @@ function Poster(props: {
         width={TILE_WIDE}
         height={TILE_HIGH}
         color={COLOUR.raised}
-        effect={<effect borderRadius={ROUND.card} />}
+        effect={<effect borderRadius={ROUND.compact} />}
       />
       <Show when={tall(props.tile.images)} keyed>
         {(url: string) => (
@@ -100,7 +101,7 @@ function Poster(props: {
             blendColor={props.blend ?? COLOUR.text}
             audioGuideText={props.tile.name}
             shaderCompatible={true}
-            effect={<effect borderRadius={ROUND.card} />}
+            effect={<effect borderRadius={ROUND.compact} />}
             uri={url}
           />
         )}
@@ -109,6 +110,7 @@ function Poster(props: {
         text={props.tile.name}
         translation={[TILE_BADGE_INSET, TILE_HIGH - 84]}
         width={TILE_WIDE - TILE_BADGE_INSET * 2}
+        horizAlign={lineStart(props.rtl)}
         maxLines={1}
         font={scaledFont("small", true, props.words[KEY.textScale])}
         color={COLOUR.text}
@@ -118,14 +120,16 @@ function Poster(props: {
         words={props.words}
         x={TILE_BADGE_INSET}
         y={TILE_HIGH - TILE_BADGE_INSET - badgeHigh()}
+        rtl={props.rtl}
+        frame={TILE_WIDE}
       />
     </group>
   );
 }
 
-function OpenCard(props: { tile: Tile; words: Record<string, string> }) {
+function OpenCard(props: { tile: Tile; words: Record<string, string>; x: number; rtl: boolean }) {
   return (
-    <group translation={[CARD_X, CARD_Y]}>
+    <group translation={[props.x, CARD_Y]}>
       <rectangle
         width={CARD_WIDE}
         height={CARD_HIGH}
@@ -164,11 +168,14 @@ function OpenCard(props: { tile: Tile; words: Record<string, string> }) {
         words={props.words}
         x={CARD_INSET}
         y={CARD_HIGH - CARD_BADGE_BOTTOM - badgeHigh()}
+        rtl={props.rtl}
+        frame={CARD_WIDE}
       />
       <label
         text={props.tile.name}
         translation={[CARD_INSET, CARD_HIGH - CARD_NAME_BOTTOM - CARD_NAME_SIZE]}
         width={CARD_NAME_WIDE}
+        horizAlign={lineStart(props.rtl)}
         maxLines={1}
         font={scaledFont("large", true, props.words[KEY.textScale])}
         color={COLOUR.text}
@@ -177,54 +184,56 @@ function OpenCard(props: { tile: Tile; words: Record<string, string> }) {
   );
 }
 
-/** The row that owns the screen: its focused title opens wide with the next ones beside it. (`Rows.kt:114-156`) */
+/**
+ * The row that owns the screen: its focused title opens wide with the next ones beside it.
+ * (`Rows.kt:114-156`)
+ *
+ * Every place comes from `openRowPlaces` in `src/mirror.ts`. On a right to left page the open card
+ * keeps to the right page edge, the titles still to come run leftwards from it and the one just
+ * passed hangs off the right edge, so the turned Left arrow (`src/keys.ts`) moves the focus onto the
+ * tile drawn on the left. Words keep to the start of their line on either page.
+ */
 export function OpenRow(props: {
   section: Section;
   at: number;
   detail: TitleDetail | null;
   words: Record<string, string>;
   language: string;
-  /** 1 when lines run left to right, -1 when they run right to left. (`Round.kt:57-59`) */
-  along: number;
+  /** True when lines run right to left. (`Round.kt:57-59`) */
+  rtl: boolean;
 }) {
   const tiles = (): Tile[] => props.section.tiles ?? [];
   const tile = (): Tile => tiles()[Math.min(props.at, tiles().length - 1)]!;
-  const ahead = (): { tile: Tile; index: number }[] =>
-    tiles()
-      .map((one, index) => ({ tile: one, index }))
-      .filter((one) => one.index > props.at);
+  const places = () => openRowPlaces(tiles().length, props.at, props.rtl);
   return (
     <group>
       <label
         text={props.section.title ?? ""}
-        translation={[PAGE_EDGE, ROW_NAME_Y]}
+        translation={[places().words.x, ROW_NAME_Y]}
+        width={places().words.wide}
+        horizAlign={places().words.side}
         font={scaledFont("medium", true, props.words[KEY.textScale])}
         color={COLOUR.text}
       />
-      <Show when={props.at > 0}>
-        <Poster
-          tile={tiles()[props.at - 1]!}
-          x={POSTER_BEHIND_X}
-          y={POSTER_Y}
-          words={props.words}
-          blend={PASSED}
-        />
-      </Show>
-      {/*
-        The posters after the open card. In a right to left language the row runs leftwards, so
-        every step along it multiplies by `along`, which is -1 there. (`Rows.kt:120-121,137`)
-      */}
-      <For each={ahead()}>
-        {(one: { tile: Tile; index: number }) => (
+      <Show when={places().behind} keyed>
+        {(behind: Placed) => (
           <Poster
-            tile={one.tile}
-            x={POSTER_AHEAD_X + (one.index - 1 - props.at) * STEP * props.along}
+            tile={tiles()[behind.index]!}
+            x={behind.x}
             y={POSTER_Y}
             words={props.words}
+            blend={PASSED}
+            rtl={props.rtl}
           />
         )}
+      </Show>
+      {/* The posters after the open card, a step apart along the line. (`Rows.kt:120-121,137`) */}
+      <For each={places().ahead}>
+        {(one: Placed) => (
+          <Poster tile={tiles()[one.index]!} x={one.x} y={POSTER_Y} words={props.words} rtl={props.rtl} />
+        )}
       </For>
-      <OpenCard tile={tile()} words={props.words} />
+      <OpenCard tile={tile()} words={props.words} x={places().card} rtl={props.rtl} />
       {/*
         The title's own facts and its story, under the card. Both arrive with the detail, after the
         row has moved, and both are left undrawn until it does rather than drawn empty.
@@ -239,11 +248,14 @@ export function OpenRow(props: {
               language={props.language}
               x={PAGE_EDGE}
               y={FACTS_Y}
+              rtl={props.rtl}
+              frame={SCREEN_WIDE}
             />
             <label
               text={detail.overview ?? ""}
-              translation={[PAGE_EDGE, STORY_Y]}
+              translation={[places().story, STORY_Y]}
               width={STORY_WIDE}
+              horizAlign={lineStart(props.rtl)}
               maxLines={STORY_LINES}
               wrap={true}
               font={scaledFont("medium", false, props.words[KEY.textScale])}
@@ -266,37 +278,37 @@ export function NextRow(props: {
   high: boolean;
   at: number;
   words: Record<string, string>;
+  rtl: boolean;
 }) {
   const tiles = (): Tile[] => props.section.tiles ?? [];
   const top = (): number => (props.high ? NEXT_ROW_TOP.underHero : NEXT_ROW_TOP.underCard);
   const name = (): number => (props.high ? NEXT_ROW_NAME_Y.underHero : NEXT_ROW_NAME_Y.underCard);
-  const shown = (): Tile[] => tiles().slice(props.at, props.at + NEXT_POSTERS);
+  const places = () => nextRowPlaces(tiles().length, props.at, NEXT_POSTERS, props.rtl);
   return (
     <group>
       <label
         text={props.section.title ?? ""}
         translation={[PAGE_EDGE, name()]}
+        width={SCREEN_WIDE - PAGE_EDGE * 2}
+        horizAlign={lineStart(props.rtl)}
         font={scaledFont("medium", true, props.words[KEY.textScale])}
         color={COLOUR.muted}
       />
-      <Show when={props.at > 0 && tiles()[props.at - 1] !== undefined}>
-        <Poster
-          tile={tiles()[props.at - 1]!}
-          x={PAGE_EDGE - STEP}
-          y={top()}
-          words={props.words}
-          blend={BELOW}
-        />
-      </Show>
-      <For each={shown()}>
-        {(tile: Tile, index: () => number) => (
+      <Show when={places().behind} keyed>
+        {(behind: Placed) => (
           <Poster
-            tile={tile}
-            x={PAGE_EDGE + index() * STEP}
+            tile={tiles()[behind.index]!}
+            x={behind.x}
             y={top()}
             words={props.words}
             blend={BELOW}
+            rtl={props.rtl}
           />
+        )}
+      </Show>
+      <For each={places().tiles}>
+        {(one: Placed) => (
+          <Poster tile={tiles()[one.index]!} x={one.x} y={top()} words={props.words} blend={BELOW} rtl={props.rtl} />
         )}
       </For>
     </group>

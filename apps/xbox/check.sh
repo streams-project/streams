@@ -50,8 +50,10 @@ $cxx $flags apps/xbox/surfaces/remote/remote.cpp apps/xbox/surfaces/remote/remot
 "$out/remote"
 
 echo
+# Keep generated shape constants in the build folder, including for title.cpp's paint dependency.
+python3 apps/xbox/shape.py brand.json > "$out/brand_shape.h"
 echo "== the drawing numbers, held against brand.json and the television reference"
-$cxx $flags apps/xbox/surfaces/remote/paint.cpp apps/xbox/surfaces/remote/paint_test.cpp \
+$cxx $flags -I"$out" apps/xbox/surfaces/remote/paint.cpp apps/xbox/surfaces/remote/paint_test.cpp \
     -o "$out/paint"
 "$out/paint" brand.json reference/netflix-on-the-tv.md
 
@@ -63,7 +65,7 @@ $cxx $flags apps/xbox/surfaces/remote/remote.cpp apps/xbox/surfaces/remote/place
 
 echo
 echo "== where the remote is on a title's own pages, and what Play asks for"
-$cxx $flags apps/xbox/surfaces/remote/remote.cpp apps/xbox/surfaces/remote/place.cpp \
+$cxx $flags -I"$out" apps/xbox/surfaces/remote/remote.cpp apps/xbox/surfaces/remote/place.cpp \
     apps/xbox/surfaces/remote/paint.cpp apps/xbox/surfaces/remote/title.cpp \
     apps/xbox/surfaces/remote/title_test.cpp -o "$out/title"
 "$out/title"

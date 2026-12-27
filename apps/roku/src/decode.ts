@@ -37,6 +37,7 @@ import {
 import { HelloSchema, StringsSchema } from "../wire/contract/v1/hello_pb";
 import { CommandAnswerSchema } from "../wire/contract/v1/command_pb";
 import {
+  AccountSchema,
   CodeSentSchema,
   DeviceCodeSchema,
   DeviceTokenAnswerSchema,
@@ -47,6 +48,15 @@ import {
   SignedInSchema,
 } from "../wire/contract/v1/account_pb";
 import {
+  HelpArticleSchema,
+  HelpHomeSchema,
+  HelpPolicySchema,
+} from "../wire/contract/v1/help_pb";
+import {
+  NotificationCountSchema,
+  NotificationsSchema,
+} from "../wire/contract/v1/notification_pb";
+import {
   MarksSchema,
   MoreAttemptsSchema,
   PlayAnswerSchema,
@@ -55,16 +65,22 @@ import {
 } from "../wire/contract/v1/play_pb";
 import { ErrorBodySchema } from "../wire/contract/v1/error_pb";
 import type {
+  Account,
   CodeSent,
   CommandAnswer,
   DeviceCode,
   DeviceTokenAnswer,
   ErrorBody,
   Hello,
+  HelpArticle,
+  HelpHome,
+  HelpPolicy,
   Marks,
   More,
   MoreAttempts,
   Nav,
+  NotificationCount,
+  Notifications,
   PlayAnswer,
   ProfileEntered,
   ProfileGate,
@@ -273,3 +289,15 @@ export const decodeSubtitleBody = (bytes: Uint8Array): SubtitleBody =>
   convert(SubtitleBodySchema, bytes) as SubtitleBody;
 export const decodeErrorBody = (bytes: Uint8Array): ErrorBody =>
   convert(ErrorBodySchema, bytes) as ErrorBody;
+export const decodeAccount = (bytes: Uint8Array): Account =>
+  convert(AccountSchema, bytes) as Account;
+export const decodeHelpHome = (bytes: Uint8Array): HelpHome =>
+  convert(HelpHomeSchema, bytes) as HelpHome;
+export const decodeHelpArticle = (bytes: Uint8Array): HelpArticle =>
+  convert(HelpArticleSchema, bytes) as HelpArticle;
+export const decodeHelpPolicy = (bytes: Uint8Array): HelpPolicy =>
+  convert(HelpPolicySchema, bytes) as HelpPolicy;
+export const decodeNotifications = (bytes: Uint8Array): Notifications =>
+  convert(NotificationsSchema, bytes) as Notifications;
+export const decodeNotificationCount = (bytes: Uint8Array): NotificationCount =>
+  convert(NotificationCountSchema, bytes) as NotificationCount;

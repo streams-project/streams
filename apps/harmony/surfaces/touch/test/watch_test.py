@@ -72,6 +72,18 @@ def suite_wiring() -> None:
         ".accessibilityLevel(READ_ANYWAY)" in watch_text,
     )
     ok(
+        "Watch.ets suppresses seek/skip/speed/next-episode controls and renders LIVE indicator when duration_ms == 0",
+        "export function isLiveStream(" in watch_text
+        and "export function canSeek(" in watch_text
+        and "if (!canSeek(this.seen))" in watch_text
+        and "if (canSeek(this.seen))" in watch_text
+        and "if (isLiveStream(this.seen))" in watch_text
+        and "if (this.showSpeed && canSeek(this.seen) && !this.locked)" in watch_text
+        and "if (!canSeek(this.seen) || play === null || play.next_episode === undefined)" in watch_text
+        and "return canSeek(this.seen) && this.seen.play?.still_asking" in watch_text
+        and "Text('LIVE')" in watch_text,
+    )
+    ok(
         "Watch.ets seeks to skipTargetMs(window) when the skip pill is tapped",
         "this.shell.act(seekAction(skipTargetMs(window)))" in watch_text,
     )
@@ -275,6 +287,18 @@ check('canCycleSubtitleFile is true only when active_subtitle_file has sibling f
 check('activeCueTextAt joins overlapping cues inside [start_ms, end_ms)',
   activeCueTextAt([{ start_ms: 1000, end_ms: 3000, text: 'Line 1' }, { start_ms: 2000, end_ms: 4000, text: 'Line 2' }], 2500) === 'Line 1\nLine 2'
   && activeCueTextAt([{ start_ms: 1000, end_ms: 3000, text: 'Line 1' }], 3000) === '');
+
+check('isLiveStream and canSeek distinguish duration_ms == 0 live streams from VOD and resolving streams',
+  isLiveStream({ play: { state: 'playing', title: 'tv:1' }, positionMs: 5000, lengthMs: 0 }) === true
+  && isLiveStream({ play: { state: 'stalled' }, positionMs: 5000, lengthMs: 0 }) === true
+  && isLiveStream({ play: { state: 'paused', title: 'tv:1' }, positionMs: 5000, lengthMs: 0 }) === true
+  && isLiveStream({ play: { state: 'resolving', title: 'tv:1' }, positionMs: 0, lengthMs: 0 }) === false
+  && isLiveStream({ play: { state: 'playing', title: 'tv:1' }, positionMs: 5000, lengthMs: 120000 }) === false
+  && canSeek({ play: { state: 'playing', title: 'tv:1' }, positionMs: 5000, lengthMs: 0 }) === false
+  && canSeek({ play: { state: 'playing', title: 'tv:1' }, positionMs: 5000, lengthMs: 120000 }) === true);
+check('skipWindow suppresses intro/recap windows on live streams (lengthMs === 0) while keeping them on VOD',
+  skipWindow({ play: { state: 'playing', title: 'tv:1', windows }, positionMs: 42000, lengthMs: 0 }) === null
+  && skipWindow({ play: { state: 'playing', title: 'tv:1', windows }, positionMs: 42000, lengthMs: 120000 })?.kind === 'intro');
 
 console.log(JSON.stringify(results));
 """

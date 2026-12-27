@@ -32,8 +32,11 @@ import type { Pictures, Seen, Shell, Store, VideoSurfacePort } from "./ports";
 import { Browse } from "./screens/Browse";
 import { Door } from "./screens/Door";
 import { Gate } from "./screens/Gate";
+import { Help } from "./screens/Help";
 import { Lost } from "./screens/Lost";
+import { Notifications } from "./screens/Notifications";
 import { SCREEN_FOCUS_ID } from "./screens/remote";
+import { Settings } from "./screens/Settings";
 import { SignIn } from "./screens/SignIn";
 import { TitlePage } from "./screens/TitlePage";
 import { Watch } from "./screens/Watch";
@@ -72,6 +75,15 @@ export function App(props: {
           </Match>
           <Match when={target() === "title"}>
             <TitlePage shell={props.shell} />
+          </Match>
+          <Match when={target() === "screen" && seen().route?.screen === "help"}>
+            <Help shell={props.shell} />
+          </Match>
+          <Match when={target() === "screen" && seen().route?.screen === "notifications"}>
+            <Notifications shell={props.shell} />
+          </Match>
+          <Match when={target() === "screen" && seen().route?.screen === "settings"}>
+            <Settings shell={props.shell} />
           </Match>
           <Match when={target() === "home" || target() === "kids_home" || target() === "screen"}>
             <Browse shell={props.shell} />

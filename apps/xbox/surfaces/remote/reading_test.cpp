@@ -236,6 +236,14 @@ int main(int count, char **args) {
            "the page carries the bar's own label, which the server sent and nobody here wrote");
         ok(feed.has_who && feed.who.kids && feed.who.name == "Kids",
            "and who is watching, with the plate a child's profile asks for");
+        const Feed visitor = streams::reading::feedOf(bar, 0, std::nullopt, "", rows, lead, "");
+        ok(feed.has_bell && !visitor.has_bell, "only a profile feed offers notifications");
+        Place bell(feed, 0);
+        bell.press(Word::Up);
+        bell.press(Word::Right);
+        ok(bell.choose() == Place::Chose::Notifications, "a profile can reach the bell from Home");
+        bell.arrived(visitor);
+        ok(bell.choose() != Place::Chose::Notifications, "sign-out revokes a focused bell");
         ok(feed.has_hero && feed.hero.key == "movie:1001", "and the hero");
         ok(feed.rows.size() == 2 && feed.rows[0].cards.size() == 2,
            "and both rows, the first with both of its tiles");

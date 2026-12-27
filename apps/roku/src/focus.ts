@@ -20,6 +20,9 @@ export const SEARCH_TAB = -2;
 /** The place of the profile, to the left of search. (`TopBar.kt:34`) */
 export const WHO_TAB = -3;
 
+/** The place of the notifications bell, to the right of the last tab when signed in (`Feed.java:47`). */
+export const BELL_TAB = -4;
+
 /** The three places the remote can be on a page of rows. (`Browse.kt:55`) */
 export type Where = "top" | "hero" | "row";
 
@@ -27,6 +30,7 @@ export type Where = "top" | "hero" | "row";
 export type Choice =
   | { kind: "who" }
   | { kind: "search" }
+  | { kind: "notifications" }
   | { kind: "tab"; at: number }
   | { kind: "title"; title: TitleKey }
   | { kind: "watch"; title: TitleKey }
@@ -41,6 +45,7 @@ export class PageFocus {
   rows: Section[];
   tabs: number;
   hero: boolean;
+  bell: boolean;
   where: Where;
   row = 0;
   tab: number;
@@ -56,10 +61,11 @@ export class PageFocus {
    */
   private readonly columns = new Map<string, { at: number; title: TitleKey | null }>();
 
-  constructor(rows: Section[], tabs: number, active: number, hero: boolean) {
+  constructor(rows: Section[], tabs: number, active: number, hero: boolean, bell = false) {
     this.rows = rows;
     this.tabs = tabs;
     this.hero = hero;
+    this.bell = bell;
     this.active = active;
     this.tab = active;
     this.where = hero || rows.length === 0 ? this.above() : "row";
@@ -134,7 +140,8 @@ export class PageFocus {
         else return false;
         return true;
       case "left":
-        if (this.where === "top" && this.tab > 0) this.tab -= 1;
+        if (this.where === "top" && this.tab === BELL_TAB) this.tab = this.tabs > 0 ? this.tabs - 1 : SEARCH_TAB;
+        else if (this.where === "top" && this.tab > 0) this.tab -= 1;
         else if (this.where === "top" && this.tab === 0) this.tab = SEARCH_TAB;
         else if (this.where === "top" && this.tab === SEARCH_TAB) this.tab = WHO_TAB;
         else if (this.where === "hero") this.button = 0;
@@ -143,8 +150,13 @@ export class PageFocus {
         return true;
       case "right":
         if (this.where === "top" && this.tab === WHO_TAB) this.tab = SEARCH_TAB;
-        else if (this.where === "top" && this.tab === SEARCH_TAB) this.tab = 0;
+        else if (this.where === "top" && this.tab === SEARCH_TAB) {
+          if (this.tabs > 0) this.tab = 0;
+          else if (this.bell) this.tab = BELL_TAB;
+          else return false;
+        } else if (this.where === "top" && this.tab === BELL_TAB) return false;
         else if (this.where === "top" && this.tab < this.tabs - 1) this.tab += 1;
+        else if (this.where === "top" && this.tab === this.tabs - 1 && this.bell) this.tab = BELL_TAB;
         else if (this.where === "hero") this.button = 1;
         else if (this.where === "row" && this.column < this.lastColumn()) this.keep(this.column + 1);
         else return false;
@@ -171,6 +183,7 @@ export class PageFocus {
   choose(lead: Tile | null): Choice {
     if (this.where === "top" && this.tab === WHO_TAB) return { kind: "who" };
     if (this.where === "top" && this.tab === SEARCH_TAB) return { kind: "search" };
+    if (this.where === "top" && this.tab === BELL_TAB) return { kind: "notifications" };
     if (this.where === "top") return { kind: "tab", at: this.tab };
     if (this.where === "row") {
       const tile = (this.rows[this.row]?.tiles ?? [])[this.column];

@@ -49,6 +49,9 @@ struct Feed {
     // And to the left of search. `tv/browse/TopBar.kt:34`.
     static constexpr int WHO_TAB = -3;
 
+    // And to the right of the last tab when signed in: the notifications bell (`Feed.java:47`).
+    static constexpr int BELL_TAB = -4;
+
     // One tab of the bar.
     struct Tab {
         // The name the server sent with it, so it is never written in the code.
@@ -144,6 +147,9 @@ struct Feed {
     bool has_hero = false;
     Card hero;
 
+    // True when signed in so the notifications bell stop appears past the last tab (`Feed.java:47`).
+    bool has_bell = false;
+
     // What a page with nothing at all says, already read from the words. Empty when it has rows.
     std::string empty;
 
@@ -212,6 +218,8 @@ public:
         Menu,
         // The search button.
         Search,
+        // The bell at the end of the bar: opens the notifications feed (`Place.java:48`).
+        Notifications,
         // A tab of the bar. `chosenTab` is which.
         Tab,
         // A title in a row, or the hero's More info, or the hero's Play on a series.

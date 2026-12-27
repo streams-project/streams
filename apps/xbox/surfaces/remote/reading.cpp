@@ -169,6 +169,7 @@ place::Feed feedOf(const std::vector<contract::NavItem> &bar, int active,
     feed.active = active;
     if (person.has_value()) {
         feed.has_who = true;
+        feed.has_bell = true;
         feed.who.name = person->name;
         feed.who.picture = face(*person, server);
         feed.who.kids = person->kids;

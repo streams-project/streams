@@ -24,6 +24,7 @@ import { BUTTON_GAP, HERO, HERO_NAME, SHADE, heroLogo, heroStack, shadeTop } fro
 import { ICON, icon } from "../icons";
 import { COLOUR, ROUND, STORY_LINE, STORY_LINES, STORY_SIZE, TITLE_LOGO } from "../numbers";
 import { black, white } from "../parts";
+import { across, lineStart } from "../numbers";
 import { KEY, say } from "../words";
 import { FactsLine, Pill, pillWide } from "./Parts";
 import { scaledFont } from "./remote";
@@ -36,7 +37,12 @@ export function Hero(props: {
   /** 0 Play, 1 More info, -1 the remote is somewhere else on the page. */
   button: number;
   eligible?: boolean;
+  /** True on a right to left page: the words and buttons keep to the card's right. */
+  rtl?: boolean;
 }) {
+  const rtl = (): boolean => props.rtl === true;
+  /** Where a thing `wide` across sits inside the card, `x` from the start of its line. */
+  const inCard = (x: number, wide: number): number => across(x, wide, rtl(), HERO.wide);
   const mark = (): string | null => heroLogo(props.lead, props.detail);
   const story = (): string => props.detail?.overview ?? "";
   /**
@@ -92,8 +98,9 @@ export function Hero(props: {
         fallback={
           <label
             text={props.lead.name}
-            translation={[HERO.inset, stack().head]}
+            translation={[inCard(HERO.inset, HERO.column), stack().head]}
             width={HERO.column}
+            horizAlign={lineStart(rtl())}
             maxLines={2}
             wrap={true}
             font={scaledFont("xlarge", true, scale())}
@@ -106,7 +113,7 @@ export function Hero(props: {
           <poster
             width={TITLE_LOGO.maxWide}
             height={TITLE_LOGO.maxHigh}
-            translation={[HERO.inset, stack().head]}
+            translation={[inCard(HERO.inset, TITLE_LOGO.maxWide), stack().head]}
             loadDisplayMode="scaleToFit"
             audioGuideText={props.lead.name}
             uri={url}
@@ -121,13 +128,16 @@ export function Hero(props: {
             language={props.language}
             x={HERO.inset}
             y={stack().facts}
+            rtl={rtl()}
+            frame={HERO.wide}
           />
         )}
       </Show>
       <label
         text={story()}
-        translation={[HERO.inset, stack().story]}
+        translation={[inCard(HERO.inset, HERO.column), stack().story]}
         width={HERO.column}
+        horizAlign={lineStart(rtl())}
         maxLines={STORY_LINES}
         wrap={true}
         font={scaledFont("medium", false, scale())}
@@ -139,8 +149,9 @@ export function Hero(props: {
         fallback={
           <label
             text={say(props.words, KEY.titleRefused)}
-            translation={[HERO.inset, stack().buttons]}
+            translation={[inCard(HERO.inset, HERO.column), stack().buttons]}
             width={HERO.column}
+            horizAlign={lineStart(rtl())}
             font={scaledFont("medium", false, scale())}
             color={COLOUR.muted}
           />
@@ -151,16 +162,21 @@ export function Hero(props: {
             word={playWord()}
             on={props.button === 0}
             icon={icon(ICON.play)}
-            x={HERO.inset}
+            x={inCard(HERO.inset, pillWide(playWord(), icon(ICON.play), scale()))}
             y={stack().buttons}
             scale={scale()}
+            rtl={rtl()}
           />
           <Pill
             word={say(props.words, KEY.moreInfo)}
             on={props.button === 1}
-            x={HERO.inset + pillWide(playWord(), icon(ICON.play), scale()) + BUTTON_GAP}
+            x={inCard(
+              HERO.inset + pillWide(playWord(), icon(ICON.play), scale()) + BUTTON_GAP,
+              pillWide(say(props.words, KEY.moreInfo), null, scale()),
+            )}
             y={stack().buttons}
             scale={scale()}
+            rtl={rtl()}
           />
         </group>
       </Show>

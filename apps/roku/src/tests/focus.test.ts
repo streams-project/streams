@@ -4,7 +4,7 @@
 // per-page key map, or a branch of `apps/android/surfaces/tv/.../browse/Browse.kt:107-151`.
 
 import type { Section, Tile } from "../contract";
-import { PageFocus, SEARCH_TAB, WHO_TAB } from "../focus";
+import { BELL_TAB, PageFocus, SEARCH_TAB, WHO_TAB } from "../focus";
 
 function tiles(count: number, from = 0): Tile[] {
   return Array.from({ length: count }, (_unused, at) => ({
@@ -208,5 +208,19 @@ describe("reading the next rows", () => {
     const focus = new PageFocus(rows(1), 4, 0, true);
     expect(focus.where).toBe("hero");
     expect(focus.withinReach(2)).toBe(false);
+  });
+
+  it("reaches the notifications bell past the last tab only when signed in", () => {
+    const guest = new PageFocus([], 2, 1, false, false);
+    expect(guest.press("right")).toBe(false);
+    expect(guest.tab).toBe(1);
+
+    const member = new PageFocus([], 2, 1, false, true);
+    expect(member.press("right")).toBe(true);
+    expect(member.tab).toBe(BELL_TAB);
+    expect(member.choose(null)).toEqual({ kind: "notifications" });
+    expect(member.press("right")).toBe(false);
+    expect(member.press("left")).toBe(true);
+    expect(member.tab).toBe(1);
   });
 });

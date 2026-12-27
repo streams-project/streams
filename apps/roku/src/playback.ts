@@ -257,7 +257,7 @@ export class WatchSession {
   }
 
   setDurationMs(durationMs: number): void {
-    if (durationMs > 0) this.durationMs = durationMs;
+    this.durationMs = Math.max(0, durationMs);
   }
 
   restart(baseVersion?: number): PositionCommand | null {
@@ -627,12 +627,31 @@ export function activeCueAt(cues: readonly Cue[], positionMs: number): string {
   return lines.join("\n");
 }
 
-/** Active `TimeWindow` moment (`intro` / `recap` first, then `credits` when `next_episode` exists). */
+/**
+ * True when an active stream reports unknown/zero duration (`duration_ms == 0`), matching the live
+ * channel contract (`server-play/src/finder.rs`, `apps/web/src/surfaces/watch.rs:714`).
+ */
+export function isLiveStream(play: PlayView | null | undefined, lengthMs: number): boolean {
+  return play != null && lengthMs <= 0 && (play.state === "playing" || play.state === "paused" || play.state === "stalled");
+}
+
+/** True when playback has a positive known duration and can safely seek or restart. */
+export function canSeekStream(lengthMs: number): boolean {
+  return lengthMs > 0;
+}
+
+/**
+ * Active `TimeWindow` skip/next pill at `positionMs`, or `null` when outside or failed.
+ * Suppresses seek-based `intro` / `recap` windows on live streams (`lengthMs <= 0`).
+ */
 export function activeSkipWindow(
   play: PlayView | null | undefined,
   positionMs: number,
+  lengthMs?: number,
 ): TimeWindow | null {
   if (!play || play.state === "failed" || !play.windows) return null;
+  // Live streams (duration_ms == 0) cannot seek past intro/recap or jump to a next episode.
+  if (lengthMs !== undefined && lengthMs <= 0) return null;
   for (const w of play.windows) {
     if ((w.kind === "intro" || w.kind === "recap") && positionMs >= w.start_ms && positionMs < w.end_ms) {
       return w;

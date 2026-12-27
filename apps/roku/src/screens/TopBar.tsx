@@ -7,10 +7,6 @@
 // because a picture with no words is unreachable from a remote. The tabs carry the names the server
 // sent with them, and the mark is decoration. (`TopBar.kt:63-70`)
 //
-// OPEN: the brand's pill. A focused tab is a white pill and a Rectangle has no corner radius, so
-// the fill below is square. The two ways out are a 9-patch image shipped in the package or the
-// Effect node named on Poster's page; neither was read, so neither is written. See the README.
-//
 // OPEN: the mark. Every other surface draws `{server}/mark.svg`
 // (`apps/android/surfaces/phone/src/main/kotlin/streams/phone/browse/Header.kt:87`,
 // the deleted television page's `topbar.js` (gone 2026-11-12; `apps/android/surfaces/tv/.../TopBar.kt:37-39` holds these numbers)) and the brand ships SVG
@@ -26,7 +22,9 @@ import type { NavItem, Profile } from "../contract";
 import {
   BAR_HIGH,
   BAR_MID,
+  BELL_X,
   COLOUR,
+  ROUND,
   FACE,
   FOCUS_RING,
   MARK_X,
@@ -37,11 +35,12 @@ import {
   TAB_INSET,
   TAB_LIMIT,
   TAB_SIZE,
+  across,
 } from "../numbers";
 import { ICON, icon } from "../icons";
 import { textWide } from "../type";
 import { KEY, say } from "../words";
-import { SEARCH_TAB, WHO_TAB } from "../focus";
+import { BELL_TAB, SEARCH_TAB, WHO_TAB } from "../focus";
 import { scaledFont } from "./remote";
 
 /** The tabs that fit the bar. Genres live on their own pages. (`TopBar.kt:42`) */
@@ -71,7 +70,7 @@ function Tab(props: { item: NavItem; active: boolean; on: boolean; x: number; sc
         width={wide()}
         height={BAR_HIGH}
         color={back()}
-        effect={<effect borderRadius={Math.round(BAR_HIGH / 2)} />}
+        effect={<effect borderRadius={ROUND.button(BAR_HIGH)} />}
       />
       <label
         text={props.item.label}
@@ -94,25 +93,35 @@ export function TopBar(props: {
   person: Profile | null;
   server: string;
   words: Record<string, string>;
+  /** True when signed in so the Notifications bell appears beside the brand mark (`BarView.java:68`). */
+  showBell?: boolean;
+  /**
+   * True on a right to left page. The bar turns about the screen's middle - the face and search at
+   * the right, the tabs running leftwards, the bell and mark at the left - so the turned arrows
+   * walk it the way it is drawn. (`TopBar.kt`, laid out by Compose in `LayoutDirection.Rtl`)
+   */
+  rtl?: boolean;
 }) {
   const scale = (): string => props.words[KEY.textScale] ?? "1";
+  const rtl = (): boolean => props.rtl === true;
   const places = (): { item: NavItem; x: number; at: number }[] => {
     let x = TABS_X;
     return props.tabs.map((item, at) => {
-      const place = { item, x, at };
-      x += tabWide(item.label, scale()) + TAB_GAP;
+      const wide = tabWide(item.label, scale());
+      const place = { item, x: across(x, wide, rtl()), at };
+      x += wide + TAB_GAP;
       return place;
     });
   };
   return (
     <group>
       {/* Who is watching. The face is a picture, so its words come from the profile's name. */}
-      <group translation={[PAGE_EDGE - FOCUS_RING, BAR_MID - FACE / 2 - FOCUS_RING]}>
+      <group translation={[across(PAGE_EDGE - FOCUS_RING, FACE + FOCUS_RING * 2, rtl()), BAR_MID - FACE / 2 - FOCUS_RING]}>
         <rectangle
           width={FACE + FOCUS_RING * 2}
           height={FACE + FOCUS_RING * 2}
           color={props.focus === WHO_TAB ? COLOUR.focus : COLOUR.raised}
-          effect={<effect borderRadius={12} />}
+          effect={<effect borderRadius={ROUND.compact + FOCUS_RING} />}
         />
         <Show when={props.person} keyed>
           {(person: Profile) => (
@@ -140,7 +149,7 @@ export function TopBar(props: {
                   audioGuideText={person.name}
                   blendColor={COLOUR.text}
                   shaderCompatible={true}
-                  effect={<effect borderRadius={10} />}
+                  effect={<effect borderRadius={ROUND.compact} />}
                   uri={avatarUrl}
                 />
               )}
@@ -149,12 +158,12 @@ export function TopBar(props: {
         </Show>
       </group>
       {/* Search. A picture with no words, so it carries the key's word. */}
-      <group translation={[SEARCH_X, BAR_MID - BAR_HIGH / 2]}>
+      <group translation={[across(SEARCH_X, BAR_HIGH, rtl()), BAR_MID - BAR_HIGH / 2]}>
         <rectangle
           width={BAR_HIGH}
           height={BAR_HIGH}
           color={props.focus === SEARCH_TAB ? COLOUR.focus : COLOUR.none}
-          effect={<effect borderRadius={Math.round(BAR_HIGH / 2)} />}
+          effect={<effect borderRadius={ROUND.button(BAR_HIGH)} />}
         />
         <poster
           width={34}
@@ -176,12 +185,31 @@ export function TopBar(props: {
           />
         )}
       </For>
+      {/* Notifications bell beside the mark when signed in (`BarView.java:144-150`). */}
+      <Show when={props.showBell === true}>
+        <group translation={[across(BELL_X, BAR_HIGH, rtl()), BAR_MID - BAR_HIGH / 2]}>
+          <rectangle
+            width={BAR_HIGH}
+            height={BAR_HIGH}
+            color={props.focus === BELL_TAB ? COLOUR.focus : COLOUR.none}
+            effect={<effect borderRadius={ROUND.button(BAR_HIGH)} />}
+          />
+          <poster
+            width={34}
+            height={34}
+            translation={[(BAR_HIGH - 34) / 2, (BAR_HIGH - 34) / 2]}
+            audioGuideText={say(props.words, KEY.notificationsTitle)}
+            blendColor={props.focus === BELL_TAB ? COLOUR.background : COLOUR.text}
+            uri={icon(ICON.bell)}
+          />
+        </group>
+      </Show>
       {/* The mark: the same on every page, and it says nothing a viewer needs. (`TopBar.kt:117`) */}
       <poster
         uri={`${props.server}/mark.png`}
         width={BAR_HIGH}
         height={BAR_HIGH}
-        translation={[MARK_X, BAR_MID - BAR_HIGH / 2]}
+        translation={[across(MARK_X, BAR_HIGH, rtl()), BAR_MID - BAR_HIGH / 2]}
       />
     </group>
   );

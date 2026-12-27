@@ -77,6 +77,10 @@ describe("everything fits the screen", () => {
 
 describe("the brand decides its own shapes and colours", () => {
   it("scales every corner from brand.json by the one television factor", () => {
+    expect(ROUND.button(72)).toBe(Math.min(36, Math.round(brand.shape.button_radius * 1.5)));
+    expect(ROUND.button(4000)).toBe(Math.round(brand.shape.button_radius * 1.5));
+    expect(ROUND.compact).toBe(Math.round(brand.shape.card_radius_compact * 1.5));
+    expect(ROUND.chip).toBe(Math.trunc(Math.round(brand.shape.chip_radius * 1.5) / 2));
     expect(ROUND.card).toBe(Math.round(brand.shape.card_radius * 1.5));
     expect(ROUND.panel).toBe(Math.round(brand.shape.panel_radius * 1.5));
     expect(ROUND.field).toBe(Math.round(brand.shape.field_radius * 1.5));

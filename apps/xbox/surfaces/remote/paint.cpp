@@ -1,4 +1,5 @@
 #include "paint.h"
+#include "brand_shape.h"
 
 #include <cmath>
 
@@ -43,19 +44,17 @@ std::uint32_t dim(std::uint32_t color, int hundredths) {
 
 namespace Corner {
 
-// The five corners are the brand's own, scaled. They are functions and not constants because the
-// brand numbers are read out of `brand.json` by the build on every other platform, and a constant
-// here would be a fourth copy of a number that already has three homes. Until a C++ side of the
-// brand generator exists they are written out, and `paint_test.cpp` holds each one against
-// `brand.json` directly.
+// Inputs generated from brand.json by apps/xbox/shape.py before compiling this unit.
 int tv(int brand) { return rounded(brand * TV_SCALE); }
 
-int card() { return tv(14); }   // shape.card_radius
-int panel() { return tv(24); }  // shape.panel_radius
-int field() { return tv(12); }  // shape.field_radius
+int button() { return tv(shape::button_radius); }
+int compact() { return tv(shape::card_radius_compact); }
+int card() { return tv(shape::card_radius); }
+int panel() { return tv(shape::panel_radius); }
+int field() { return tv(shape::field_radius); }
 
 int key() { return field() * 2 / 3; }
-int chip() { return field() / 2; }
+int chip() { return tv(shape::chip_radius) / 2; }
 
 int inside(int outer, int inset) {
     int inner = outer - inset;

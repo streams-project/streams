@@ -164,6 +164,8 @@ export const TAB_INSET = 32;
 
 /** The mark at the far end of the bar. (`tv/browse/TopBar.kt:117`) */
 export const MARK_X = SCREEN_WIDE - PAGE_EDGE - BAR_HIGH;
+/** The notifications bell: one round part and one tab gap before the mark (`BarView.java:68-74`). */
+export const BELL_X = MARK_X - TAB_GAP - BAR_HIGH;
 
 /** How many tabs fit the bar. Genres live on their own pages. (`tv/browse/TopBar.kt:42`) */
 export const TAB_LIMIT = 6;
@@ -192,6 +194,9 @@ function tv(unit: number): number {
  * changes them all at once and no radius is written twice. (`tv/app/Round.kt:22-47`)
  */
 export const ROUND = {
+  /** RSG needs a realizable pixel radius. A full pill ends at the centre of its height. */
+  button: (height: number) => Math.min(tv(brand.shape.button_radius), height / 2),
+  compact: tv(brand.shape.card_radius_compact),
   /** Posters, stills, episode pictures, the picture grid. */
   card: tv(brand.shape.card_radius),
   /** The hero, the landing cards, menus, panels. */
@@ -201,7 +206,7 @@ export const ROUND = {
   /** Keys and letters: smaller than a field. (`Round.kt:37`, integer arithmetic) */
   key: Math.trunc((tv(brand.shape.field_radius) * 2) / 3),
   /** Badges and small labels. (`Round.kt:40`) */
-  chip: Math.trunc(tv(brand.shape.field_radius) / 2),
+  chip: Math.trunc(tv(brand.shape.chip_radius) / 2),
 };
 
 /** `#rrggbb` as a Roku takes it: `0xrrggbbaa`. */
@@ -229,3 +234,83 @@ export const COLOUR = {
   /** Nothing at all. A Rectangle with no fill. */
   none: "0x00000000",
 };
+
+/**
+ * Where a thing `wide` across, placed `x` from the start of the line, sits from the left edge of a
+ * frame `frame` wide. On a left to right page that is `x` itself; on a right to left page it turns
+ * about the middle of the frame (`LayoutDirection.Rtl`, `tv/app/Round.kt:57-59`).
+ */
+export function across(x: number, wide: number, rtl: boolean, frame: number = SCREEN_WIDE): number {
+  return rtl ? frame - x - wide : x;
+}
+
+/** The side a block of words keeps to: the start of the line. */
+export function lineStart(rtl: boolean): "left" | "right" {
+  return rtl ? "right" : "left";
+}
+
+/**
+ * Where each of a line of things starts from the left of the line, when they are laid one after
+ * another in reading order.
+ */
+export function alongLine(at: number[], wides: number[], total: number, rtl: boolean): number[] {
+  return at.map((x, index) => across(x, wides[index] ?? 0, rtl, total));
+}
+
+/** A tile in a row and where its left edge sits on the page. */
+export interface Placed {
+  index: number;
+  x: number;
+}
+
+/** Every place the open row draws, from the left edge of the screen. (`Rows.kt:114-156`) */
+export interface OpenRowPlaces {
+  /** The row's name, the facts and the story all start on this column and keep to `side`. */
+  words: { x: number; wide: number; side: "left" | "right" };
+  /** The tile before the open one, mostly off the screen, or null on the first tile. */
+  behind: Placed | null;
+  /** The open card's left edge. */
+  card: number;
+  /** The tiles after the open one, in reading order. */
+  ahead: Placed[];
+  /** The story's left edge; it is `STORY_WIDE` across. */
+  story: number;
+}
+
+/**
+ * The open row on either page. On a left to right page every number is the Kotlin's; on a right to
+ * left page each one is that number turned about the screen's middle, so the open card sits at the
+ * right edge, the tiles still to come run leftwards from it and the one just passed hangs off the
+ * right edge.
+ */
+export function openRowPlaces(count: number, at: number, rtl: boolean): OpenRowPlaces {
+  const open = Math.max(0, Math.min(at, count - 1));
+  const ahead: Placed[] = [];
+  for (let index = open + 1; index < count; index++) {
+    ahead.push({ index, x: across(POSTER_AHEAD_X + (index - 1 - open) * STEP, TILE_WIDE, rtl) });
+  }
+  return {
+    words: { x: PAGE_EDGE, wide: SCREEN_WIDE - PAGE_EDGE * 2, side: lineStart(rtl) },
+    behind: open > 0 ? { index: open - 1, x: across(POSTER_BEHIND_X, TILE_WIDE, rtl) } : null,
+    card: across(CARD_X, CARD_WIDE, rtl),
+    ahead,
+    story: across(PAGE_EDGE, STORY_WIDE, rtl),
+  };
+}
+
+/** The dim row under the open one: the kept tile first, the one before it at the edge. (`Rows.kt:158-178`) */
+export function nextRowPlaces(
+  count: number,
+  at: number,
+  shown: number,
+  rtl: boolean,
+): { behind: Placed | null; tiles: Placed[] } {
+  const tiles: Placed[] = [];
+  for (let index = at; index < Math.min(count, at + shown); index++) {
+    tiles.push({ index, x: across(PAGE_EDGE + (index - at) * STEP, TILE_WIDE, rtl) });
+  }
+  return {
+    behind: at > 0 && at - 1 < count ? { index: at - 1, x: across(PAGE_EDGE - STEP, TILE_WIDE, rtl) } : null,
+    tiles,
+  };
+}

@@ -14,6 +14,7 @@ import { Show } from "@roku-sdk/solid";
 import { lostSays, lostTrouble, tryAgainWord } from "../lost";
 import {
   COLOUR,
+  ROUND,
   PAGE_EDGE,
   SCREEN_HIGH,
   SCREEN_WIDE,
@@ -75,7 +76,7 @@ export function Lost(props: { shell: Shell }) {
         height={PILL.high}
         translation={[buttonLeft, middle + TITLE_NAME_LINE * 2 + PAGE_EDGE]}
         color={COLOUR.text}
-        effect={<effect borderRadius={Math.round(PILL.high / 2)} />}
+        effect={<effect borderRadius={ROUND.button(PILL.high)} />}
       />
       <Show when={tryAgainWord(seen().words) !== ""}>
         <label

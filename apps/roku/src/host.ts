@@ -73,6 +73,7 @@ import {
   firstTracks,
   firstUsableAttemptIndex,
   hostOf as streamHostOf,
+  isLiveStream,
   isSidecarFileId,
   nextAttemptIndex,
   nextSidecarFile,
@@ -436,7 +437,12 @@ export class Host implements Shell {
     }
     if (route.target === "home") return this.page("home");
     if (route.target === "kids_home") return this.page("kids");
-    if (route.target === "screen" && route.screen !== undefined) return this.page(route.screen);
+    if (route.target === "screen" && route.screen !== undefined) {
+      // Dedicated surfaces request their own payloads. A parallel /screens request can
+      // otherwise replace the surface with a page error even when its actual read succeeds.
+      if (["help", "notifications", "settings"].includes(route.screen)) return;
+      return this.page(route.screen);
+    }
     if (route.target === "profiles") {
       if (this.isMember() && this.state.profiles.length === 0) {
         this.loadProfiles();
@@ -1384,9 +1390,7 @@ export class Host implements Shell {
       }
       case "position": {
         const nextLen =
-          event.duration_ms !== undefined && event.duration_ms > 0
-            ? event.duration_ms
-            : this.state.lengthMs;
+          event.duration_ms ?? this.state.lengthMs;
         this.playback.setDurationMs(nextLen);
         const nextState =
           play.state === "starting" || play.state === "switching" || play.state === "stalled"
@@ -1446,7 +1450,7 @@ export class Host implements Shell {
       case "ended": {
         this.flushProgressSave();
         this.postPlayEvent("ended");
-        if (play.next_episode !== undefined && this.playAutoplayNext) {
+        if (this.state.lengthMs > 0 && play.next_episode !== undefined && this.playAutoplayNext) {
           if (shouldPromptStillWatching(this.autoStartedRun)) {
             this.change({
               play: this.buildPlayView({
@@ -1660,11 +1664,8 @@ export class Host implements Shell {
         }
         return;
       case "seek": {
-        if (this.state.play !== null && this.state.play.state !== "failed") {
-          const clamped =
-            this.state.lengthMs > 0
-              ? Math.min(Math.max(0, action.to_ms), this.state.lengthMs)
-              : Math.max(0, action.to_ms);
+        if (this.state.play !== null && this.state.play.state !== "failed" && this.state.lengthMs > 0) {
+          const clamped = Math.min(Math.max(0, action.to_ms), this.state.lengthMs);
           this.change({ positionMs: clamped });
           this.fittings.player.command({ op: "seek", to_ms: clamped });
           if (this.isMember()) {
@@ -1675,6 +1676,9 @@ export class Host implements Shell {
         return;
       }
       case "set_rate": {
+        if (isLiveStream(this.state.play, this.state.lengthMs)) {
+          return;
+        }
         const clamped = clampRatePercent(action.percent);
         this.playbackRatePercent = clamped;
         this.fittings.player.command({ op: "rate", percent: clamped });
