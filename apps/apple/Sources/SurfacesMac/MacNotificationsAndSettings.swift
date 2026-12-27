@@ -337,7 +337,7 @@ struct MacSettingsView: SwiftUI.View {
                                 }
                             }
                             HStack(spacing: 12) {
-                                Text(seen.server.isEmpty ? "Local" : seen.server).brand(13, 400).foregroundStyle(Muted)
+                                Text(seen.server).brand(13, 400).foregroundStyle(Muted)
                                 Spacer()
                                 Button { shell.go(Address.activate) } label: {
                                     Text(macFallbackWord(seen, "settings.pair_tv", "Sign in on TV"))
@@ -385,7 +385,7 @@ struct MacSettingsView: SwiftUI.View {
                         }
                     } else {
                         card(macFallbackWord(seen, "help.server", "Server")) {
-                            Text(seen.server.isEmpty ? "Local" : seen.server)
+                            Text(seen.server.isEmpty ? "–" : seen.server)
                                 .brand(13, 500)
                                 .foregroundStyle(.white)
                         }
@@ -722,7 +722,7 @@ struct MacHelpView: SwiftUI.View {
 
                 VStack(alignment: .leading, spacing: 8) {
                     Text(macFallbackWord(seen, "help.server", "Server")).brand(13, 700).foregroundStyle(Muted)
-                    Text(seen.server.isEmpty ? "Local" : seen.server).brand(14, 500).foregroundStyle(.white)
+                    Text(seen.server.isEmpty ? "–" : seen.server).brand(14, 500).foregroundStyle(.white)
                     if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
                         Text("\(macFallbackWord(seen, "help.app_version", "App Version")): \(version)")
                             .brand(13, 400)
