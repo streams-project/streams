@@ -332,11 +332,11 @@ pub fn Help() -> impl IntoView {
                 }}
 
                 <section class="help-tools">
-                    <div class="settings-card">
+                    <div class="help-card">
                         <h2>{move || label_text(shared, "help.check")}</h2>
                         <p class="settings-note">{move || label_text(shared, "help.check.hint")}</p>
                         <button
-                            class="glass settings-action"
+                            class="glass help-action"
                             type="button"
                             disabled=move || net_busy.get()
                             on:click=check_network
@@ -347,7 +347,7 @@ pub fn Help() -> impl IntoView {
                             <p class="settings-note" role="status">{text}</p>
                         })}
                     </div>
-                    <div class="settings-card">
+                    <div class="help-card">
                         <h2>{move || label_text(shared, "help.contact")}</h2>
                         {move || match support_email() {
                             Some(email) => {
