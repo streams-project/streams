@@ -541,3 +541,181 @@ fn bytes_that_are_no_text_are_kept_whole() {
     assert!(secrets.put("session.pb", &bytes));
     assert_eq!(secrets.get("session.pb").as_deref(), Some(&bytes[..]));
 }
+
+#[test]
+fn parse_ffplay_stderr_extracts_duration_video_width_and_live_timestamps() {
+    assert_eq!(
+        desktop::parse_ffplay_duration_ms(
+            "  Duration: 00:00:12.00, start: 0.000000, bitrate: 6641 kb/s"
+        ),
+        Some(12_000)
+    );
+    assert_eq!(
+        desktop::parse_ffplay_duration_ms("  Duration: 01:02:03.45, start: 0.000000"),
+        Some(3_723_450)
+    );
+    assert_eq!(desktop::parse_ffplay_duration_ms("Duration: N/A"), None);
+    assert_eq!(
+        desktop::parse_ffplay_video_width(
+            "  Stream #0:0[0x1](und): Video: h264, yuv420p, 1280x720 [SAR 1:1 DAR 16:9], 24 fps"
+        ),
+        Some(1280)
+    );
+    assert_eq!(
+        desktop::parse_ffplay_time_ms("   1.28 A-V:  0.002 fd=   0 aq=   12KB vq=   48KB"),
+        Some(1_280)
+    );
+    assert_eq!(
+        desktop::parse_ffplay_time_ms("   0.54 M-A:  0.000 fd=   0 aq=   12KB vq=    0KB"),
+        Some(540)
+    );
+    assert_eq!(
+        desktop::parse_ffplay_time_ms("    nan M-A:    nan fd=   0"),
+        None
+    );
+    assert_eq!(
+        desktop::parse_ffplay_time_ms("  -0.04 M-A:  0.000 fd=   0"),
+        None
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn subprocess_ffplay_emits_first_frame_live_position_and_ended_from_stderr() {
+    use contract::driver::DriverEvent;
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::sync::{Arc, Mutex};
+
+    let dir = folder("subprocess-ffplay-telemetry");
+    let mock_bin = dir.join("mock-ffplay");
+    let script = "#!/bin/sh\n\
+printf '  Duration: 00:00:12.00, start: 0.000000\\n' >&2\n\
+printf '  Stream #0:0: Video: h264, yuv420p, 1280x720, 24 fps\\n' >&2\n\
+printf '   0.30 A-V:  0.000 fd=   0\\r' >&2\n\
+sleep 0.05\n\
+printf '   1.05 A-V:  0.001 fd=   0\\r' >&2\n\
+sleep 0.05\n\
+exit 0\n";
+    std::fs::write(&mock_bin, script).expect("write mock ffplay");
+    std::fs::set_permissions(&mock_bin, std::fs::Permissions::from_mode(0o755))
+        .expect("chmod mock ffplay");
+
+    let mut player = SubprocessPlayer::detect_with(mock_bin.to_str(), None);
+    assert_eq!(player.backend(), Some(PlayerBackend::Ffplay));
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&events);
+    player.listen(Box::new(move |generation, ev| {
+        sink.lock().expect("lock").push((generation, ev));
+    }));
+    player.command(DriverCommand::Open {
+        url: String::from("https://cdn.example/sample.mp4"),
+        headers: BTreeMap::new(),
+        start_at_ms: 0,
+        generation: 3,
+        max_height: None,
+        max_bitrate: None,
+        key: None,
+    });
+
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let done = events
+            .lock()
+            .expect("lock")
+            .iter()
+            .any(|(_, ev)| matches!(ev, DriverEvent::Ended));
+        if done || std::time::Instant::now() >= deadline {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    let got = events.lock().expect("lock").clone();
+    assert!(
+        got.iter()
+            .any(|(g, ev)| *g == 3 && matches!(ev, DriverEvent::FirstFrame)),
+        "expected FirstFrame from ffplay stderr: {got:?}"
+    );
+    assert!(
+        got.iter().any(|(g, ev)| *g == 3
+            && matches!(
+                ev,
+                DriverEvent::Position {
+                    time_ms: 1_050,
+                    duration_ms: Some(12_000),
+                    video_width: Some(1280),
+                    has_picture: Some(true),
+                }
+            )),
+        "expected live Position with duration and video_width: {got:?}"
+    );
+    assert!(
+        got.iter()
+            .any(|(g, ev)| *g == 3 && matches!(ev, DriverEvent::Ended)),
+        "expected Ended when ffplay exited after playback: {got:?}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn subprocess_ffplay_normalizes_hls_start_pts_offset() {
+    use contract::driver::DriverEvent;
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::sync::{Arc, Mutex};
+
+    let dir = folder("subprocess-ffplay-hls-offset");
+    let mock_bin = dir.join("mock-ffplay");
+    let script = "#!/bin/sh\n\
+printf '  Duration: 00:00:12.00, start: 1.400000, bitrate: 0 kb/s\\n' >&2\n\
+printf '  Stream #0:0: Video: h264, yuv420p, 1280x720, 24 fps\\n' >&2\n\
+printf '   3.40 A-V:  0.000 fd=   0\\r' >&2\n\
+sleep 0.05\n\
+exit 0\n";
+    std::fs::write(&mock_bin, script).expect("write mock ffplay");
+    std::fs::set_permissions(&mock_bin, std::fs::Permissions::from_mode(0o755))
+        .expect("chmod mock ffplay");
+
+    let mut player = SubprocessPlayer::detect_with(mock_bin.to_str(), None);
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&events);
+    player.listen(Box::new(move |generation, ev| {
+        sink.lock().expect("lock").push((generation, ev));
+    }));
+    player.command(DriverCommand::Open {
+        url: String::from("https://cdn.example/master.m3u8"),
+        headers: BTreeMap::new(),
+        start_at_ms: 0,
+        generation: 4,
+        max_height: None,
+        max_bitrate: None,
+        key: None,
+    });
+
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let done = events
+            .lock()
+            .expect("lock")
+            .iter()
+            .any(|(_, ev)| matches!(ev, DriverEvent::Ended));
+        if done || std::time::Instant::now() >= deadline {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    let got = events.lock().expect("lock").clone();
+    assert!(
+        got.iter().any(|(g, ev)| *g == 4
+            && matches!(
+                ev,
+                DriverEvent::Position {
+                    time_ms: 2_000,
+                    duration_ms: Some(12_000),
+                    video_width: Some(1280),
+                    has_picture: Some(true),
+                }
+            )),
+        "expected HLS start: 1.400000 offset to be subtracted from 3.40s -> 2000ms: {got:?}"
+    );
+}

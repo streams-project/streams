@@ -180,6 +180,21 @@ enum Back {
     Event(Event),
     Page(ScreenBody),
     Reply(Reply),
+    Wake,
+}
+
+/// Thread-safe handle that wakes a blocked [`Host::wait_or_idle`] call immediately when external
+/// shell events (such as native window input, resize, or close) arrive.
+#[derive(Clone)]
+pub struct HostWaker {
+    tx: Sender<Back>,
+}
+
+impl HostWaker {
+    /// Wake the host event loop without busy-polling.
+    pub fn wake(&self) {
+        let _ = self.tx.send(Back::Wake);
+    }
 }
 
 pub struct Host {
@@ -268,6 +283,14 @@ impl Host {
         }])
     }
 
+    /// Cloneable handle that wakes [`Self::wait_or_idle`] from a UI or input thread.
+    #[must_use]
+    pub fn waker(&self) -> HostWaker {
+        HostWaker {
+            tx: self.back.clone(),
+        }
+    }
+
     /// Take whatever the adapters have handed back and step on it. Nothing waits.
     pub fn drain(&mut self) -> Turn {
         let back: Vec<Back> = self.inbox.try_iter().collect();
@@ -286,6 +309,38 @@ impl Host {
         self.run(back)
     }
 
+    /// Block until an adapter event, core wake deadline, or [`HostWaker::wake`] arrives.
+    ///
+    /// When `within` is `None`, blocks indefinitely with zero polling until woken. Returns `None`
+    /// when woken solely by [`HostWaker::wake`] before any timer expires so callers keep their
+    /// existing wake deadline without issuing a redundant empty core step.
+    pub fn wait_or_idle(&mut self, within: Option<Duration>) -> Option<Turn> {
+        let mut back = Vec::new();
+        let timed_out = match within {
+            Some(limit) => match self.inbox.recv_timeout(limit) {
+                Ok(first) => {
+                    back.push(first);
+                    back.extend(self.inbox.try_iter());
+                    false
+                }
+                Err(_) => true,
+            },
+            None => match self.inbox.recv() {
+                Ok(first) => {
+                    back.push(first);
+                    back.extend(self.inbox.try_iter());
+                    false
+                }
+                Err(_) => return None,
+            },
+        };
+        let has_host_work = back.iter().any(|msg| !matches!(msg, Back::Wake));
+        if !has_host_work && !timed_out {
+            return None;
+        }
+        Some(self.run(back))
+    }
+
     fn run(&mut self, back: Vec<Back>) -> Turn {
         let mut turn = Turn::default();
         let mut events = Vec::new();
@@ -294,6 +349,7 @@ impl Host {
                 Back::Event(event) => events.push(event),
                 Back::Page(page) => turn.pages.push(page),
                 Back::Reply(reply) => turn.replies.push(reply),
+                Back::Wake => {}
             }
         }
         self.pump(events, &mut turn);
@@ -631,6 +687,7 @@ mod tests {
                     assert_eq!(one.id.as_deref(), Some("ask-1"));
                     event = Some(one.body);
                 }
+                Back::Wake => {}
             }
         }
         (page, reply, event)

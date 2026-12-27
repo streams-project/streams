@@ -325,13 +325,23 @@ impl SubprocessPlayer {
         self.last_launch_args = Some(args.clone());
 
         let mut cmd = Command::new(&program);
+        let pipe_ffplay_stderr = kind == PlayerBackend::Ffplay && self.report.is_some();
         cmd.args(&args)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null());
+            .stderr(if pipe_ffplay_stderr {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            });
 
         match cmd.spawn() {
-            Ok(child) => {
+            Ok(mut child) => {
+                let ffplay_stderr = if pipe_ffplay_stderr {
+                    child.stderr.take()
+                } else {
+                    None
+                };
                 self.child = Some(child);
                 if let Some(active) = self.active.as_mut() {
                     active.started_at = Some(Instant::now());
@@ -342,6 +352,12 @@ impl SubprocessPlayer {
                 {
                     let stop = Arc::new(AtomicBool::new(false));
                     spawn_mpv_ipc_listener(sock, generation, report, Arc::clone(&stop));
+                    self.ipc_stop = Some(stop);
+                } else if let Some(stderr) = ffplay_stderr
+                    && let Some(report) = self.report.clone()
+                {
+                    let stop = Arc::new(AtomicBool::new(false));
+                    spawn_ffplay_stderr_listener(stderr, generation, report, Arc::clone(&stop));
                     self.ipc_stop = Some(stop);
                 }
                 self.ipc_socket = ipc_socket;
@@ -671,8 +687,9 @@ fn build_ffplay_args(
 ) -> Vec<String> {
     let mut args = vec![
         String::from("-autoexit"),
+        String::from("-stats"),
         String::from("-loglevel"),
-        String::from("error"),
+        String::from("info"),
     ];
     if start_at_ms > 0 {
         args.push(String::from("-ss"));
@@ -857,6 +874,176 @@ pub fn parse_mpv_ipc_line(line: &str) -> Vec<DriverEvent> {
         _ => {}
     }
     events
+}
+
+/// Parse `Duration: HH:MM:SS.cc` from `ffplay -loglevel info` output into milliseconds.
+#[must_use]
+pub fn parse_ffplay_duration_ms(line: &str) -> Option<u64> {
+    let after = line.split_once("Duration:")?.1.trim_start();
+    let token = after.split([',', ' ']).next()?.trim();
+    let mut parts = token.split(':');
+    let hours: u64 = parts.next()?.parse().ok()?;
+    let mins: u64 = parts.next()?.parse().ok()?;
+    let secs_part = parts.next()?;
+    let (secs_str, frac_str) = secs_part.split_once('.').unwrap_or((secs_part, "0"));
+    let secs: u64 = secs_str.parse().ok()?;
+    let millis = match frac_str.len() {
+        0 => 0,
+        1 => frac_str.parse::<u64>().ok()? * 100,
+        2 => frac_str.parse::<u64>().ok()? * 10,
+        _ => frac_str[..3].parse::<u64>().ok()?,
+    };
+    Some(
+        hours
+            .saturating_mul(3_600_000)
+            .saturating_add(mins.saturating_mul(60_000))
+            .saturating_add(secs.saturating_mul(1_000))
+            .saturating_add(millis),
+    )
+}
+
+/// Parse decoded video width from an `ffplay` `Stream #...: Video: ... 1280x720` line.
+#[must_use]
+pub fn parse_ffplay_video_width(line: &str) -> Option<u32> {
+    let after = line.split_once("Video:")?.1;
+    for token in after.split([',', ' ']) {
+        let cleaned = token.trim();
+        if let Some((w_str, h_str)) = cleaned.split_once('x')
+            && !w_str.is_empty()
+            && !h_str.is_empty()
+            && w_str.chars().all(|c| c.is_ascii_digit())
+            && h_str.chars().all(|c| c.is_ascii_digit())
+            && let (Ok(w), Ok(h)) = (w_str.parse::<u32>(), h_str.parse::<u32>())
+            && w >= 64
+            && h >= 64
+        {
+            return Some(w);
+        }
+    }
+    None
+}
+
+/// Parse live playback clock seconds from an `ffplay -stats` line (`1.23 A-V: ...`, `M-A:`, `M-V:`).
+#[must_use]
+pub fn parse_ffplay_time_ms(line: &str) -> Option<u64> {
+    let trimmed = line.trim_start();
+    let mut parts = trimmed.split_whitespace();
+    let first = parts.next()?;
+    let marker = parts.next()?;
+    if !matches!(marker, "A-V:" | "M-V:" | "M-A:") {
+        return None;
+    }
+    let secs: f64 = first.parse().ok()?;
+    if !secs.is_finite() || secs < 0.0 {
+        return None;
+    }
+    Some((secs * 1000.0) as u64)
+}
+
+fn parse_ffplay_start_offset_ms(line: &str) -> Option<u64> {
+    let (_, after) = line.split_once("Duration:")?;
+    let (_, start_rest) = after.split_once("start:")?;
+    let raw = start_rest.trim_start().split(',').next()?.trim();
+    let secs: f64 = raw.parse().ok()?;
+    if secs.is_finite() && secs > 0.0 {
+        Some((secs * 1000.0).round() as u64)
+    } else {
+        None
+    }
+}
+
+fn spawn_ffplay_stderr_listener(
+    mut stderr: std::process::ChildStderr,
+    generation: u32,
+    report: Arc<dyn Fn(u32, DriverEvent) + Send + Sync + 'static>,
+    stop: Arc<AtomicBool>,
+) {
+    use std::io::Read as _;
+
+    std::thread::spawn(move || {
+        let mut buf = [0_u8; 512];
+        let mut line = Vec::with_capacity(256);
+        let mut duration_ms: Option<u64> = None;
+        let mut start_offset_ms: u64 = 0;
+        let mut video_width: Option<u32> = None;
+        let mut first_frame_sent = false;
+        let mut last_bucket: Option<u64> = None;
+
+        let mut handle_line = |raw: &str| {
+            if duration_ms.is_none()
+                && let Some(dur) = parse_ffplay_duration_ms(raw)
+            {
+                duration_ms = Some(dur);
+                if let Some(offset) = parse_ffplay_start_offset_ms(raw) {
+                    start_offset_ms = offset;
+                }
+            }
+            if video_width.is_none()
+                && let Some(w) = parse_ffplay_video_width(raw)
+            {
+                video_width = Some(w);
+            }
+            if let Some(raw_time_ms) = parse_ffplay_time_ms(raw) {
+                let time_ms = raw_time_ms.saturating_sub(start_offset_ms);
+                if !first_frame_sent {
+                    first_frame_sent = true;
+                    report(generation, DriverEvent::FirstFrame);
+                }
+                let bucket = time_ms / 250;
+                if last_bucket != Some(bucket) {
+                    last_bucket = Some(bucket);
+                    report(
+                        generation,
+                        DriverEvent::Position {
+                            time_ms,
+                            duration_ms,
+                            video_width,
+                            has_picture: video_width.map(|_| true),
+                        },
+                    );
+                }
+            }
+        };
+
+        loop {
+            if stop.load(Ordering::Relaxed) {
+                return;
+            }
+            match stderr.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    for &b in &buf[..n] {
+                        if b == b'\r' || b == b'\n' {
+                            if !line.is_empty() {
+                                let text = String::from_utf8_lossy(&line);
+                                handle_line(&text);
+                                line.clear();
+                            }
+                        } else if line.len() < 1024 {
+                            line.push(b);
+                        }
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        if !line.is_empty() && !stop.load(Ordering::Relaxed) {
+            let text = String::from_utf8_lossy(&line);
+            handle_line(&text);
+        }
+        if !stop.load(Ordering::Relaxed) {
+            if first_frame_sent {
+                report(generation, DriverEvent::Ended);
+            } else {
+                report(
+                    generation,
+                    DriverEvent::Error {
+                        class: ErrorClass::Network,
+                    },
+                );
+            }
+        }
+    });
 }
 
 #[cfg(unix)]
