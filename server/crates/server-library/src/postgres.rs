@@ -679,19 +679,38 @@ impl LibraryTx for PgTx {
     }
 
     async fn mark_notifications_read(&mut self, ids: &[String]) -> Row<()> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let existing = sqlx::query(
+            "select dismissed from notification_reads where profile_id = $1 for update",
+        )
+        .bind(self.profile.0)
+        .fetch_optional(&mut *self.tx)
+        .await
+        .map_err(fail)?;
+        let mut merged: std::collections::BTreeSet<String> = match existing {
+            Some(row) => {
+                let value: serde_json::Value = row.try_get("dismissed").map_err(fail)?;
+                serde_json::from_value::<Vec<String>>(value)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .collect()
+            }
+            None => std::collections::BTreeSet::new(),
+        };
+        merged.extend(ids.iter().cloned());
+        let dismissed: Vec<String> = merged.into_iter().collect();
         // A zero cutoff denotes no legacy date-based read mark. Preserve any old cutoff.
         sqlx::query(
             "insert into notification_reads (profile_id, read_up_to, dismissed)
              values ($1, $2, $3)
              on conflict (profile_id) do update set
-               dismissed = (
-                 select jsonb_agg(distinct notice order by notice)
-                 from jsonb_array_elements(notification_reads.dismissed || excluded.dismissed) as seen(notice)
-               )",
+               dismissed = excluded.dismissed",
         )
         .bind(self.profile.0)
         .bind(OffsetDateTime::UNIX_EPOCH)
-        .bind(serde_json::json!(ids))
+        .bind(serde_json::json!(dismissed))
         .execute(&mut *self.tx)
         .await
         .map_err(fail)?;

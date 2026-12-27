@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<component name="StreamsBinaryRequest" extends="Task">
+<component name="ChannelBinaryRequest" extends="Task">
     <interface>
         <field id="request" type="assocarray" />
         <field id="cancelled" type="boolean" />
         <field id="result" type="assocarray" />
     </interface>
-    <script type="text/brightscript" uri="StreamsBinaryRequest.brs" />
+    <script type="text/brightscript" uri="ChannelBinaryRequest.brs" />
 </component>

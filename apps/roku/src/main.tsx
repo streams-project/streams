@@ -145,8 +145,8 @@ function startChannel(startBinary: StartBinaryTask, store: Store, launchServer: 
   return { shell, player, host };
 }
 
-export const StreamsSceneDescriptor: AnchorNodeDescriptor = {
-  componentName: "StreamsScene",
+export const ChannelSceneDescriptor: AnchorNodeDescriptor = {
+  componentName: "ChannelScene",
   extends: "FocusBoundaryBase" as const,
   inputFields: {
     keyEvent: FieldType.Object(),
@@ -159,7 +159,7 @@ export const StreamsSceneDescriptor: AnchorNodeDescriptor = {
   },
 };
 
-const StreamsSceneImpl: AnchorNodeImplementation<typeof StreamsSceneDescriptor> = (inputs, outputs) => {
+const ChannelSceneImpl: AnchorNodeImplementation<typeof ChannelSceneDescriptor> = (inputs, outputs) => {
   function Channel() {
     const [store] = createResource(async () => {
       try {
@@ -192,4 +192,4 @@ const StreamsSceneImpl: AnchorNodeImplementation<typeof StreamsSceneDescriptor> 
   return <Show when={inputs.launchReady === true}><Channel /></Show>;
 };
 
-export const StreamsScene = defineAnchorNode(StreamsSceneDescriptor, StreamsSceneImpl);
+export const ChannelScene = defineAnchorNode(ChannelSceneDescriptor, ChannelSceneImpl);

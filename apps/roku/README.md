@@ -3,7 +3,7 @@
 ## Channel entry and transport
 
 Build with Roku RSG 2.0 SDK 2.20.0 using `rk build --release`. The package includes
-`pkg/source/Main.brs`, the Streams scene and `channel.ts`, the SDK entry that registers the
+`pkg/source/Main.brs`, the channel scene and `channel.ts`, the SDK entry that registers the
 app anchor. The launch parameter `server` takes precedence over the address saved in the
 Roku registry.
 

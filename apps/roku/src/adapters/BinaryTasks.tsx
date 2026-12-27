@@ -1,7 +1,7 @@
 import type { DomNode } from "@roku-sdk/interfaces";
 import { For, createSignal, onCleanup, onMount, setProp } from "@roku-sdk/solid";
 import type { BinaryRequest, StartBinaryTask } from "../adapters-network";
-import "../../pkg/components/StreamsBinaryRequest.xml";
+import "../../pkg/components/ChannelBinaryRequest.xml";
 
 interface Pending {
   request: BinaryRequest & { fileId: string };
@@ -59,7 +59,7 @@ export function binaryTasks() {
         if (entry.release !== undefined) clearTimeout(entry.release);
       });
       return (
-        <streamsBinaryRequest
+        <channelBinaryRequest
           ref={(node: DomNode) => { entry.node = node; }}
           request={{ ...entry.request }}
         />

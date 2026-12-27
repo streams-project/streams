@@ -1,7 +1,7 @@
 import { enableExceptionTagging, main, registerAnchorNode } from "@roku-sdk/rsg-ts";
-import { StreamsScene } from "./src/main";
+import { ChannelScene } from "./src/main";
 
 main(() => {
   enableExceptionTagging();
-  registerAnchorNode(StreamsScene);
+  registerAnchorNode(ChannelScene);
 });

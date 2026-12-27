@@ -2,7 +2,7 @@ sub Main(args as Dynamic)
     screen = CreateObject("roSGScreen")
     port = CreateObject("roMessagePort")
     screen.SetMessagePort(port)
-    scene = screen.CreateScene("StreamsAppScene")
+    scene = screen.CreateScene("ChannelAppScene")
     channel = scene.FindNode("channel")
     if args <> invalid
         if type(args.server) = "String" or type(args.server) = "roString"
