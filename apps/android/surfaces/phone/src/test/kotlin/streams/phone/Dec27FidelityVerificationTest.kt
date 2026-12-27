@@ -560,6 +560,8 @@ class Dec27FidelityVerificationTest {
     @Test
     @Config(sdk = [34], qualifiers = "w411dp-h914dp-xhdpi")
     fun `phone home hero card and frosted bottom bar render with real profile avatar and crisp buttons`() {
+        // The name a person judging the picture would see on the last tab, not the tests' made-up one.
+        val words = readWords("en").mapValues { (_, value) -> value.replace("{brand}", shownBrand) }
         val real = RealArt.posters(artDir)
         fun poster(id: Int, name: String, art: String) = posterTile(id, name, "poster-1.png").toBuilder()
             .clearImages()
@@ -585,7 +587,7 @@ class Dec27FidelityVerificationTest {
         val seen = Seen(
             words = words,
             language = "en",
-            brand = BRAND,
+            brand = shownBrand,
             server = brandAssetsBaseUri,
             active = "p1",
             sessionScope = "u1/p1",
