@@ -49,7 +49,6 @@ import contract.v1.TitleDetail
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
-import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -97,33 +96,7 @@ class Dec27FidelityVerificationTest {
     }
 
     private fun resolveBrandAssetsBaseUri(): String {
-        val brandJson = JSONObject(File(repoRoot(), "brand.json").readText())
-        val assetsRel = brandJson.getString("assets")
-        val direct = File(repoRoot(), assetsRel)
-        if (File(direct, "avatars/orange.webp").isFile) {
-            return direct.toURI().toString().trimEnd('/')
-        }
-        // In a git worktree, untracked local brand avatars live in the primary checkout beside .git.
-        val gitMarker = File(repoRoot(), ".git")
-        if (gitMarker.isFile) {
-            val gitDirLine = gitMarker.readText().lineSequence().firstOrNull { it.startsWith("gitdir:") }
-            val gitDirPath = gitDirLine?.removePrefix("gitdir:")?.trim()
-            if (!gitDirPath.isNullOrEmpty()) {
-                val worktreeGitDir = File(gitDirPath).let { if (it.isAbsolute) it else File(repoRoot(), gitDirPath) }.canonicalFile
-                val commonDirFile = File(worktreeGitDir, "commondir")
-                val commonGitDir = if (commonDirFile.isFile) {
-                    val rel = commonDirFile.readText().trim()
-                    File(worktreeGitDir, rel).canonicalFile
-                } else {
-                    worktreeGitDir.parentFile?.parentFile
-                }
-                val primaryCheckout = commonGitDir?.parentFile
-                val primaryAssets = primaryCheckout?.let { File(it, assetsRel) }
-                if (primaryAssets != null && File(primaryAssets, "avatars/orange.webp").isFile) {
-                    return primaryAssets.toURI().toString().trimEnd('/')
-                }
-            }
-        }
+        brandAssets()?.let { return it.toURI().toString().trimEnd('/') }
         // Fallback for clean CI checkouts without untracked local avatars.
         val fallbackAvatars = File(artDir, "avatars").apply { mkdirs() }
         val palette = mapOf(
@@ -587,17 +560,24 @@ class Dec27FidelityVerificationTest {
     @Test
     @Config(sdk = [34], qualifiers = "w411dp-h914dp-xhdpi")
     fun `phone home hero card and frosted bottom bar render with real profile avatar and crisp buttons`() {
+        // The name a person judging the picture would see on the last tab, not the tests' made-up one.
+        val words = readWords("en").mapValues { (_, value) -> value.replace("{brand}", shownBrand) }
+        val real = RealArt.posters(artDir)
+        fun poster(id: Int, name: String, art: String) = posterTile(id, name, "poster-1.png").toBuilder()
+            .clearImages()
+            .addImages(Image.newBuilder().setRole(ImageRole.IMAGE_ROLE_POSTER).setUrl(real.getValue(art)))
+            .build()
         val heroTile = Tile.newBuilder()
             .setTitle(requireNotNull(titleKey("movie:101")))
             .setName("Signal Horizon")
             .addAllTags(listOf("Sci-Fi", "Drama", "Mystery"))
-            .addImages(Image.newBuilder().setRole(ImageRole.IMAGE_ROLE_POSTER).setUrl(artUris.getValue("poster-1.png")))
+            .addImages(Image.newBuilder().setRole(ImageRole.IMAGE_ROLE_POSTER).setUrl(real.getValue("tower")))
             .build()
         val rowTiles = listOf(
-            posterTile(201, "Blue Harbour", "poster-2.png"),
-            posterTile(202, "Amber Dunes", "poster-3.png"),
-            posterTile(203, "Pine Ridge", "poster-4.png"),
-            posterTile(204, "Glass City", "poster-5.png"),
+            poster(201, "Blue Harbour", "ferry"),
+            poster(202, "Amber Dunes", "harbour"),
+            poster(203, "Pine Ridge", "rift"),
+            poster(204, "Glass City", "bridge"),
         )
         val screen = Screen.newBuilder()
             .setName(ScreenName.SCREEN_NAME_HOME)
@@ -607,7 +587,7 @@ class Dec27FidelityVerificationTest {
         val seen = Seen(
             words = words,
             language = "en",
-            brand = BRAND,
+            brand = shownBrand,
             server = brandAssetsBaseUri,
             active = "p1",
             sessionScope = "u1/p1",
