@@ -7,6 +7,8 @@ mod focus;
 mod help;
 mod notifications;
 mod ops;
+mod privacy;
+mod report;
 mod search;
 mod settings;
 pub mod sizes;

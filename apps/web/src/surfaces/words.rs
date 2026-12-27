@@ -394,11 +394,36 @@ pub mod tests {
         // owner. The set is exact on purpose: a new one fails this test, and filling one of these
         // fails it too, so the list cannot quietly outlive the gap.
         //
-        // `search.empty` is the words a search with no matches shows (`browse::NothingFound`).
-        // `signin.code` and `signin.code.send` are the email-code way in (`door::SignIn`). All
-        // three are named in the report; none of them is filled in by this crate, because
-        // inventing English for eighteen languages is the one thing `strings/` exists to stop.
-        assert_eq!(missing, vec![String::from("search.empty")]);
+        // - `search.empty`: empty search results (`browse::NothingFound`).
+        // - `player.audio_subtitles`: two-column Audio & Subtitles button (`watch::TracksPanel`;
+        //   falls back to `player.audio` / `player.subtitles` until populated).
+        // - `report.problem`, `report.sent`: Watch/Title problem report dialog (`report.rs`;
+        //   controls stay hidden until the server serves these keys).
+        // - `settings.{export*,personal*,privacy,transfer*}`: Privacy and data settings card
+        //   (`privacy.rs`; each section stays hidden until the server serves its keys).
+        //
+        // None of these is filled in by this crate, because `strings/` is a single-owner red-zone
+        // path; they are recorded under Shared-File Requests for the 18-locale coordinator pass.
+        assert_eq!(
+            missing,
+            vec![
+                String::from("player.audio_subtitles"),
+                String::from("report.problem"),
+                String::from("report.sent"),
+                String::from("search.empty"),
+                String::from("settings.export"),
+                String::from("settings.export.done"),
+                String::from("settings.export.help"),
+                String::from("settings.personal"),
+                String::from("settings.personal.help"),
+                String::from("settings.privacy"),
+                String::from("settings.transfer"),
+                String::from("settings.transfer.ask"),
+                String::from("settings.transfer.done"),
+                String::from("settings.transfer.email"),
+                String::from("settings.transfer.help"),
+            ]
+        );
     }
 
     /// Every `.rs` file under a folder.

@@ -518,6 +518,8 @@ pub fn Profiles() -> impl IntoView {
     let new_name = RwSignal::new(String::new());
     let new_kids = RwSignal::new(false);
     let edit_name = RwSignal::new(String::new());
+    let edit_avatar = RwSignal::new(None::<String>);
+    let avatar_sets = RwSignal::new(Vec::<contract::account::AvatarSet>::new());
     let confirm_delete = RwSignal::new(false);
     let trouble = RwSignal::new(None::<&'static str>);
     let active_is_kids = Memo::new(move |_| {
@@ -559,13 +561,34 @@ pub fn Profiles() -> impl IntoView {
         });
         shared.profiles.with(Vec::len) < max
     };
+    let load_avatars = move |profile_id: String| {
+        avatar_sets.set(Vec::new());
+        let encoded: String = js_sys::encode_uri_component(&profile_id).into();
+        let path = format!("/v1/profiles/{encoded}/avatars");
+        host::ask(HttpMethod::Get, &path, None, move |status, bytes| {
+            if editing
+                .try_get_untracked()
+                .flatten()
+                .is_none_or(|current| current.id != profile_id)
+            {
+                return;
+            }
+            if (200..300).contains(&status)
+                && let Some(found) = host::read::<contract::account::AvatarSets>(&bytes)
+            {
+                avatar_sets.set(found.sets);
+            }
+        });
+    };
     let enter = move |profile: &Profile| {
         if managing.get_untracked() {
             adding.set(false);
             confirm_delete.set(false);
             trouble.set(None);
             edit_name.set(profile.name.clone());
+            edit_avatar.set(profile.avatar.clone());
             editing.set(Some(profile.clone()));
+            load_avatars(profile.id.clone());
             return;
         }
         if profile.has_pin {
@@ -620,13 +643,17 @@ pub fn Profiles() -> impl IntoView {
             trouble.set(Some("error.name"));
             return;
         }
+        let chosen_avatar = edit_avatar
+            .get_untracked()
+            .filter(|next| profile.avatar.as_deref() != Some(next.as_str()));
         let body = host::write(&contract::account::ProfileUpdate {
             name: Some(name.trim().to_owned()),
             kids: None,
-            avatar: None,
+            avatar: chosen_avatar,
             language: None,
         });
-        let path = format!("/v1/profiles/{}", profile.id);
+        let encoded: String = js_sys::encode_uri_component(&profile.id).into();
+        let path = format!("/v1/profiles/{encoded}");
         host::ask(HttpMethod::Patch, &path, body, move |status, _| {
             if (200..300).contains(&status) {
                 editing.set(None);
@@ -665,6 +692,7 @@ pub fn Profiles() -> impl IntoView {
                         .as_deref()
                         .and_then(safe_image_url)
                         .map(str::to_owned);
+                    let img_failed = RwSignal::new(false);
                     let says = if managing.get() {
                         format!("{}: {}", label_text(shared, "profile.edit"), profile.name)
                     } else if profile.has_pin {
@@ -677,10 +705,23 @@ pub fn Profiles() -> impl IntoView {
                     view! {
                         <button class="person" aria-label=says on:click=move |_| enter(&chosen)>
                             <span class="face" class:kids=kids aria-hidden="true">
-                                {match avatar {
-                                    Some(url) => view! { <img class="face-img" src=url alt=""/> }.into_any(),
-                                    None => view! { {letter} }.into_any(),
-                                }}
+                                <span class="face-letter">{letter.clone()}</span>
+                                {move || avatar.clone().filter(|_| !img_failed.get()).map(|url| view! {
+                                    <img
+                                        class="face-img"
+                                        src=url
+                                        alt=""
+                                        decoding="async"
+                                        on:error=move |_| img_failed.set(true)
+                                    />
+                                })}
+                                {move || managing.get().then(|| view! {
+                                    <span class="face-edit">
+                                        <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false">
+                                            <path fill="currentColor" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25Zm17.71-10.21a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83Z"/>
+                                        </svg>
+                                    </span>
+                                })}
                             </span>
                             <span>{profile.name.clone()}</span>
                             {kids.then(|| view! {
@@ -737,40 +778,113 @@ pub fn Profiles() -> impl IntoView {
                     </div>
                 </form>
             })}
-            {move || managing.get().then(|| editing.get().map(|profile| view! {
-                <form class="profile-form" on:submit=submit_edit>
-                    <h2>{label_text(shared, "profile.edit")}</h2>
-                    <Field id="profile-edit-name" label="profile.name" value=edit_name/>
-                    <div class="row-of-buttons">
-                        <button class="solid" type="submit">{label_text(shared, "common.done")}</button>
-                        <button class="glass" type="button" on:click=move |_| editing.set(None)>
-                            {label_text(shared, "common.cancel")}
-                        </button>
-                    </div>
-                    {(!profile.main).then(|| {
-                        if confirm_delete.get() {
-                            view! {
-                                <div class="settings-confirm">
-                                    <p>{label_text(shared, "profile.delete.ask")}</p>
-                                    <div class="row-of-buttons">
-                                        <button class="join" type="button" on:click=delete_profile>
-                                            {label_text(shared, "profile.delete")}
-                                        </button>
-                                        <button class="glass" type="button" on:click=move |_| confirm_delete.set(false)>
-                                            {label_text(shared, "common.cancel")}
-                                        </button>
-                                    </div>
+            {move || managing.get().then(|| editing.get().map(|profile| {
+                let kids = profile.kids;
+                let letter = profile.name.chars().next().unwrap_or('?').to_string();
+                let preview_failed = RwSignal::new(false);
+                view! {
+                    <form class="profile-form" on:submit=submit_edit>
+                        <h2>{label_text(shared, "profile.edit")}</h2>
+                        <div class="profile-form-head">
+                            <span class="face face-preview" class:kids=kids aria-hidden="true">
+                                <span class="face-letter">{letter}</span>
+                                {move || {
+                                    let url = edit_avatar
+                                        .get()
+                                        .as_deref()
+                                        .and_then(safe_image_url)
+                                        .map(str::to_owned);
+                                    url.filter(|_| !preview_failed.get()).map(|src| view! {
+                                        <img
+                                            class="face-img"
+                                            src=src
+                                            alt=""
+                                            decoding="async"
+                                            on:error=move |_| preview_failed.set(true)
+                                        />
+                                    })
+                                }}
+                            </span>
+                            <Field id="profile-edit-name" label="profile.name" value=edit_name/>
+                        </div>
+                        {move || (!avatar_sets.with(Vec::is_empty)).then(|| view! {
+                            <div class="avatar-picker" role="group" aria-label=move || label_text(shared, "say.avatar_pick")>
+                                <div class="avatar-picker-head">
+                                    <span class="field-name">{move || label_text(shared, "profile.icon")}</span>
+                                    <span class="settings-help">{move || label_text(shared, "profile.icon.help")}</span>
                                 </div>
-                            }.into_any()
-                        } else {
-                            view! {
-                                <button class="plain" type="button" on:click=move |_| confirm_delete.set(true)>
-                                    {label_text(shared, "profile.delete")}
-                                </button>
-                            }.into_any()
-                        }
-                    })}
-                </form>
+                                {move || avatar_sets.get().into_iter().map(|set| {
+                                    let set_name = set.name.clone();
+                                    view! {
+                                        <div class="avatar-set">
+                                            <h3>{set.name}</h3>
+                                            <div class="avatar-grid">
+                                                {set.pictures.into_iter().enumerate().filter_map(|(idx, picture)| {
+                                                    let url = safe_image_url(&picture.path)?.to_owned();
+                                                    let path = picture.path;
+                                                    let path_selected = path.clone();
+                                                    let path_pick = path.clone();
+                                                    let n = super::words::number(shared, (idx + 1) as u32);
+                                                    let says = super::words::filled(shared, "say.avatar_in_set", "n", &n)
+                                                        .map(|text| super::words::fill(&text, "set", &set_name))
+                                                        .unwrap_or_else(|| picture.name.clone());
+                                                    let is_chosen = Memo::new(move |_| {
+                                                        edit_avatar.get().as_deref()
+                                                            == Some(path_selected.as_str())
+                                                    });
+                                                    Some(view! {
+                                                        <button
+                                                            type="button"
+                                                            class="avatar-pick"
+                                                            class:chosen=move || is_chosen.get()
+                                                            aria-label=says
+                                                            aria-pressed=move || if is_chosen.get() { "true" } else { "false" }
+                                                            on:click=move |_| {
+                                                                preview_failed.set(false);
+                                                                edit_avatar.set(Some(path_pick.clone()));
+                                                            }
+                                                        >
+                                                            <img class="face-img" src=url alt="" loading="lazy" decoding="async"/>
+                                                        </button>
+                                                    })
+                                                }).collect_view()}
+                                            </div>
+                                        </div>
+                                    }
+                                }).collect_view()}
+                            </div>
+                        })}
+                        <div class="row-of-buttons">
+                            <button class="solid" type="submit">{label_text(shared, "common.done")}</button>
+                            <button class="glass" type="button" on:click=move |_| editing.set(None)>
+                                {label_text(shared, "common.cancel")}
+                            </button>
+                        </div>
+                        {(!profile.main).then(|| {
+                            if confirm_delete.get() {
+                                view! {
+                                    <div class="settings-confirm">
+                                        <p>{label_text(shared, "profile.delete.ask")}</p>
+                                        <div class="row-of-buttons">
+                                            <button class="join" type="button" on:click=delete_profile>
+                                                {label_text(shared, "profile.delete")}
+                                            </button>
+                                            <button class="glass" type="button" on:click=move |_| confirm_delete.set(false)>
+                                                {label_text(shared, "common.cancel")}
+                                            </button>
+                                        </div>
+                                    </div>
+                                }.into_any()
+                            } else {
+                                view! {
+                                    <button class="plain" type="button" on:click=move |_| confirm_delete.set(true)>
+                                        {label_text(shared, "profile.delete")}
+                                    </button>
+                                }.into_any()
+                            }
+                        })}
+                    </form>
+                }
             }))}
             {move || (!active_is_kids.get()).then(|| view! {
                 <button
@@ -898,10 +1012,14 @@ mod tests {
             "profile.delete",
             "profile.delete.ask",
             "profile.edit",
+            "profile.icon",
+            "profile.icon.help",
             "profile.name",
             "profile.pin.enter",
             "profiles.choose",
             "profiles.manage",
+            "say.avatar_in_set",
+            "say.avatar_pick",
             "say.pin",
             "say.profile_locked",
             "settings.account_name",
