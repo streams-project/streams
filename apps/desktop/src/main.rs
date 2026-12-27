@@ -343,14 +343,14 @@ func savePNG(_ frame: FrameDTO, to outPath: String) throws {
         bytesPerRow: 0,
         bitsPerPixel: 0
     ) else {
-        throw NSError(domain: "StreamsPainter", code: 1)
+        throw NSError(domain: "DesktopPainter", code: 1)
     }
     let canvas = FlippedCanvas(frame: NSRect(x: 0, y: 0, width: CGFloat(w), height: CGFloat(h)))
     canvas.synchronousImages = true
     canvas.frameDTO = frame
     canvas.cacheDisplay(in: canvas.bounds, to: rep)
     guard let png = rep.representation(using: .png, properties: [:]) else {
-        throw NSError(domain: "StreamsPainter", code: 2)
+        throw NSError(domain: "DesktopPainter", code: 2)
     }
     let outURL = URL(fileURLWithPath: outPath)
     try FileManager.default.createDirectory(at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -381,7 +381,7 @@ let winDelegate = WindowDelegate()
 win.delegate = winDelegate
 win.contentView = canvas
 win.minSize = NSSize(width: 320, height: 240)
-win.title = "Streams"
+win.title = ""
 win.makeKeyAndOrderFront(nil)
 win.makeFirstResponder(canvas)
 app.activate(ignoringOtherApps: true)
@@ -399,7 +399,9 @@ DispatchQueue.global(qos: .userInitiated).async {
                 win.setContentSize(targetSize)
                 hasSized = true
             }
-            win.title = frame.title.isEmpty ? "Streams" : frame.title
+            if !frame.title.isEmpty {
+                win.title = frame.title
+            }
             canvas.frameDTO = frame
             canvas.needsDisplay = true
             canvas.displayIfNeeded()
@@ -1636,7 +1638,7 @@ mod tests {
             moved: Vec::new(),
             start_deadline_ms: Vec::new(),
             brand: BrandValues {
-                name: "Streams".to_owned(),
+                name: "Sample Brand".to_owned(),
                 support_email: "support@example.test".to_owned(),
             },
             ttl_s: 300,
