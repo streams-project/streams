@@ -398,7 +398,7 @@ fun Home(shell: Shell, seen: Seen, openDownloads: (() -> Unit)? = null) {
                         .navigationBarsPadding()
                         .padding(bottom = 24.dp)
                         .size(56.dp)
-                        .clip(RoundedCornerShape(minOf(Corner.BUTTON, 28).dp))
+                        .clip(RoundedCornerShape(Corner.BUTTON.dp))
                         .background(Color.White)
                         .clickable { categories = false }
                         // The cross is two lines on a canvas: there is nothing here for a reader to

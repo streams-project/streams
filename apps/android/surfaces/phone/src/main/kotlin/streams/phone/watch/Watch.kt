@@ -997,16 +997,16 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                     ) {
                         Row(
                             Modifier
-                                .clip(RoundedCornerShape(4.dp))
+                                .clip(RoundedCornerShape((Corner.CHIP / 3).dp))
                                 .background(Join.copy(alpha = 0.22f))
-                                .border(1.dp, Join, RoundedCornerShape(4.dp))
+                                .border(1.dp, Join, RoundedCornerShape((Corner.CHIP / 3).dp))
                                 .padding(horizontal = 8.dp, vertical = 3.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Box(Modifier.size(7.dp).background(Join, CircleShape))
                             Text(
-                                "LIVE",
+                                words["player.live"].orEmpty(),
                                 color = Color.White,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.ExtraBold,

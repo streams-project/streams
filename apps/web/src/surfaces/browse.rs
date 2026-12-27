@@ -1425,16 +1425,10 @@ mod tests {
             "say.ranked",
             "say.see_all",
             "say.watched",
+            super::NOTHING_FOUND,
         ] {
             assert!(book.contains_key(label), "strings/en.json has no {label}");
         }
-        // The one key this page asks for that no language has yet, named so the gap cannot outlive
-        // itself: filling it fails this line and the test above it starts drawing the words.
-        assert!(
-            !book.contains_key(super::NOTHING_FOUND),
-            "{} is in strings/en.json now: move it to the list above",
-            super::NOTHING_FOUND
-        );
     }
 
     /// What this page is drawn to, measured live on 2026-11-13.

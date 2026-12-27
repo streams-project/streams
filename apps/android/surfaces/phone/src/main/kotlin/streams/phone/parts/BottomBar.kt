@@ -70,8 +70,8 @@ fun useNavigationRail(): Boolean {
  */
 @Composable
 fun BottomBar(items: List<BarItem>, modifier: Modifier = Modifier) {
-    val barShape = RoundedCornerShape(minOf(Corner.BUTTON, 32).dp)
-    val itemShape = RoundedCornerShape(minOf(Corner.BUTTON, 24).dp)
+    val barShape = RoundedCornerShape(Corner.BUTTON.dp)
+    val itemShape = RoundedCornerShape(Corner.BUTTON.dp)
     val minItemWidth = if (items.size > 4) 58.dp else 66.dp
 
     Row(
@@ -103,7 +103,7 @@ fun BottomBar(items: List<BarItem>, modifier: Modifier = Modifier) {
  */
 @Composable
 fun NavigationRailBar(items: List<BarItem>, modifier: Modifier = Modifier) {
-    val itemShape = RoundedCornerShape(minOf(Corner.BUTTON, 18).dp)
+    val itemShape = RoundedCornerShape(Corner.BUTTON.dp)
     Row(modifier.fillMaxHeight().background(RailFill)) {
         Column(
             Modifier
@@ -185,7 +185,7 @@ private fun BarFace(person: Profile, server: String) {
         person = person,
         server = server,
         modifier = Modifier.size(24.dp),
-        shape = RoundedCornerShape(6.dp),
+        shape = RoundedCornerShape((Corner.CHIP / 2).dp),
         fontSize = 13.sp,
     )
 }

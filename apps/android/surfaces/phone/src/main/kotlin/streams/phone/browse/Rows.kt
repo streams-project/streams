@@ -375,7 +375,7 @@ private fun ContinueCard(
             Box(
                 modifier = Modifier
                     .size(34.dp)
-                    .clip(RoundedCornerShape(17.dp))
+                    .clip(RoundedCornerShape(Corner.BUTTON.dp))
                     .clickable(onClick = openInfo)
                     .says(words["common.more_info"].orEmpty()),
                 contentAlignment = Alignment.Center,
@@ -391,7 +391,7 @@ private fun ContinueCard(
             Box(
                 modifier = Modifier
                     .size(34.dp)
-                    .clip(RoundedCornerShape(17.dp))
+                    .clip(RoundedCornerShape(Corner.BUTTON.dp))
                     .clickable { menuOpen = true }
                     .says(words["say.more_options"].orEmpty()),
                 contentAlignment = Alignment.Center,
@@ -456,7 +456,7 @@ private fun TileCard(
                 words["badge.ranked"].orEmpty().fill("rank", rank),
                 Modifier
                     .padding(6.dp)
-                    .background(Accent, RoundedCornerShape(6.dp))
+                    .background(Accent, RoundedCornerShape((Corner.CHIP / 2).dp))
                     .padding(horizontal = 6.dp, vertical = 2.dp),
                 color = Color.White,
                 fontSize = 12.sp,
@@ -469,7 +469,7 @@ private fun TileCard(
                 Modifier
                     .align(Alignment.TopStart)
                     .padding(6.dp)
-                    .background(Accent, RoundedCornerShape(4.dp))
+                    .background(Accent, RoundedCornerShape((Corner.CHIP / 3).dp))
                     .padding(horizontal = 5.dp, vertical = 2.dp),
                 color = Color.White,
                 fontSize = 10.sp,

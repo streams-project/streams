@@ -246,7 +246,7 @@ fun MineScreen(
                         Text(
                             word("profile.badge.kids"),
                             Modifier
-                                .clip(RoundedCornerShape(4.dp))
+                                .clip(RoundedCornerShape((Corner.CHIP / 3).dp))
                                 .background(Join)
                                 .padding(horizontal = 6.dp, vertical = 2.dp),
                             color = Color.White,
@@ -608,7 +608,7 @@ fun MineScreen(
                                                 Modifier
                                                     .align(Alignment.BottomEnd)
                                                     .offset(x = (-3).dp, y = (-3).dp)
-                                                    .background(Join, RoundedCornerShape(4.dp))
+                                                    .background(Join, RoundedCornerShape((Corner.CHIP / 3).dp))
                                                     .padding(horizontal = 4.dp, vertical = 1.dp),
                                             ) {
                                                 Text(

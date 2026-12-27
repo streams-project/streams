@@ -299,7 +299,7 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false) {
 
                     Box(
                         modifier = Modifier
-                            .border(1.dp, Color.White.copy(alpha = 0.4f), RoundedCornerShape(3.dp))
+                            .border(1.dp, Color.White.copy(alpha = 0.4f), RoundedCornerShape((Corner.CHIP / 4).dp))
                             .padding(horizontal = 5.dp, vertical = 1.dp),
                     ) {
                         Text(

@@ -445,7 +445,7 @@ private fun Wide(word: String, icon: Int, fill: Color, ink: Color, go: () -> Uni
     Row(
         modifier
             .height(48.dp)
-            .clip(RoundedCornerShape(minOf(Corner.BUTTON, 24).dp))
+            .clip(RoundedCornerShape(Corner.BUTTON.dp))
             .background(fill)
             .clickable(onClick = go)
             // The word is drawn in the button, so the button gathers it rather than being given a

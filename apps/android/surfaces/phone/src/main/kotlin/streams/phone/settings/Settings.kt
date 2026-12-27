@@ -453,7 +453,7 @@ fun SettingsScreen(
                         Text(
                             word("settings.subtitle_preview"),
                             Modifier
-                                .background(previewBg, RoundedCornerShape(4.dp))
+                                .background(previewBg, RoundedCornerShape((Corner.CHIP / 3).dp))
                                 .padding(horizontal = 8.dp, vertical = 3.dp),
                             color = previewInk,
                             fontSize = previewSp,

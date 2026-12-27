@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -229,15 +228,15 @@ private fun Bar(seen: Seen, at: Long, playing: Boolean, on: Boolean, live: Boole
         Row(
             Modifier
                 .offset(356.ref, 888.ref)
-                .clip(RoundedCornerShape(6.ref))
+                .clip(shapeOf(Round.chip))
                 .background(Join.copy(alpha = 0.25f))
-                .border(2.ref, Join, RoundedCornerShape(6.ref))
+                .border(2.ref, Join, shapeOf(Round.chip))
                 .padding(horizontal = 14.ref, vertical = 6.ref),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.ref),
         ) {
             Box(Modifier.size(12.ref).background(Join, CircleShape))
-            Text("LIVE", color = Color.White, fontSize = 24.refType, fontWeight = FontWeight.ExtraBold)
+            Text(words["player.live"].orEmpty(), color = Color.White, fontSize = 24.refType, fontWeight = FontWeight.ExtraBold)
         }
     } else {
         Text(clock(at), Modifier.offset(360.ref, 894.ref).width(100.ref), fontSize = 30.refType, textAlign = TextAlign.End)

@@ -49,6 +49,7 @@ import contract.v1.TitleKey
 import streams.ports.Seen
 import streams.ports.Shell
 import streams.shared.Back
+import streams.shared.Corner
 import streams.shared.Muted
 import streams.shared.decoration
 import streams.shared.says
@@ -132,8 +133,8 @@ private fun Card(tile: Tile, width: Int, focused: () -> Unit, open: () -> Unit) 
         Modifier
             .width(width.dp)
             .aspectRatio(16f / 9f)
-            .clip(RoundedCornerShape(12.dp))
-            .border(if (on) 3.dp else 0.dp, Color.White, RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(Corner.CARD.dp))
+            .border(if (on) 3.dp else 0.dp, Color.White, RoundedCornerShape(Corner.CARD.dp))
             .background(Raised)
             .focusRing {
                 on = it
