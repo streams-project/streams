@@ -10,11 +10,12 @@ use std::collections::BTreeMap;
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::sync::mpsc::Receiver;
+use std::time::{Duration, Instant};
 
-use contract::core_msg::{Event, EventBody};
+use contract::core_msg::{Action, Event, EventBody};
 use desktop::surfaces::scene::{Align, Corner, Ink, Mark, Scene};
-use desktop::{Ask, Host, Settings, Surface, Window, server_from_deployment};
+use desktop::{Ask, Host, Settings, Surface, Turn, Window, server_from_deployment};
 
 const BRAND_JSON: &str = include_str!("../../../brand.json");
 
@@ -37,6 +38,7 @@ struct PartDTO: Decodable {
     let size: Double?
     let weight: Int?
     let align: String?
+    let interactive: Bool
     let focused: Bool
     let focusColor: String
 }
@@ -71,28 +73,59 @@ func fontWeight(_ w: Int) -> NSFont.Weight {
     }
 }
 
-var imageCache: [String: NSImage?] = [:]
+var imageCache: [String: NSImage] = [:]
+var imageFailed: Set<String> = []
+var imageInFlight: Set<String> = []
+let maxCachedImages = 256
 
-func loadImage(_ urlStr: String) -> NSImage? {
+func loadImage(_ urlStr: String, synchronous: Bool, canvas: NSView?) -> NSImage? {
     if let cached = imageCache[urlStr] { return cached }
+    if imageFailed.contains(urlStr) { return nil }
     guard let url = URL(string: urlStr) else {
-        imageCache[urlStr] = nil
+        imageFailed.insert(urlStr)
         return nil
     }
     var req = URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: 3.0)
     req.httpMethod = "GET"
-    let sem = DispatchSemaphore(value: 0)
-    var loaded: NSImage? = nil
+    if synchronous {
+        let sem = DispatchSemaphore(value: 0)
+        var loaded: NSImage? = nil
+        URLSession.shared.dataTask(with: req) { data, resp, _ in
+            if let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+               let data = data, let img = NSImage(data: data) {
+                loaded = img
+            }
+            sem.signal()
+        }.resume()
+        _ = sem.wait(timeout: .now() + 3.5)
+        if let img = loaded {
+            if imageCache.count >= maxCachedImages { imageCache.removeAll() }
+            imageCache[urlStr] = img
+        } else {
+            imageFailed.insert(urlStr)
+        }
+        return loaded
+    }
+    if imageInFlight.contains(urlStr) { return nil }
+    imageInFlight.insert(urlStr)
     URLSession.shared.dataTask(with: req) { data, resp, _ in
+        var loaded: NSImage? = nil
         if let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
            let data = data, let img = NSImage(data: data) {
             loaded = img
         }
-        sem.signal()
+        DispatchQueue.main.async {
+            imageInFlight.remove(urlStr)
+            if let img = loaded {
+                if imageCache.count >= maxCachedImages { imageCache.removeAll() }
+                imageCache[urlStr] = img
+            } else {
+                imageFailed.insert(urlStr)
+            }
+            canvas?.needsDisplay = true
+        }
     }.resume()
-    _ = sem.wait(timeout: .now() + 3.5)
-    imageCache[urlStr] = loaded
-    return loaded
+    return nil
 }
 
 func drawText(_ str: String, in rect: NSRect, size: CGFloat, weight: Int, color: NSColor, align: String, rtl: Bool) {
@@ -122,14 +155,53 @@ func drawText(_ str: String, in rect: NSRect, size: CGFloat, weight: Int, color:
     }
 }
 
+final class PartAccessibilityElement: NSAccessibilityElement {
+    private let partRect: NSRect
+    private weak var hostView: NSView?
+
+    init(parent: NSView, rect: NSRect, label: String) {
+        self.hostView = parent
+        self.partRect = rect
+        super.init()
+        setAccessibilityParent(parent)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel(label)
+    }
+
+    override func accessibilityFrame() -> NSRect {
+        guard let view = hostView, let window = view.window else { return .zero }
+        let inWindow = view.convert(partRect, to: nil)
+        return window.convertToScreen(inWindow)
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        emit(["ev": "click", "x": partRect.midX, "y": partRect.midY])
+        return true
+    }
+}
+
 final class FlippedCanvas: NSView {
     var frameDTO: FrameDTO?
+    var synchronousImages = false
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
 
+    override func isAccessibilityElement() -> Bool { false }
+
+    override func accessibilityChildren() -> [Any]? {
+        guard let frame = frameDTO else { return [] }
+        var items: [PartAccessibilityElement] = []
+        for part in frame.parts where part.interactive {
+            let label = (part.says?.isEmpty == false ? part.says : part.text) ?? part.kind
+            let rect = NSRect(x: part.x, y: part.y, width: max(1, part.w), height: max(1, part.h))
+            items.append(PartAccessibilityElement(parent: self, rect: rect, label: label))
+        }
+        return items
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         guard let frame = frameDTO else { return }
-        renderScene(frame)
+        renderScene(frame, synchronousImages: synchronousImages || frame.savePng != nil, canvas: self)
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -145,6 +217,12 @@ final class FlippedCanvas: NSView {
     }
 
     override func keyDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.command),
+           let chars = event.charactersIgnoringModifiers?.lowercased(),
+           chars == "q" || chars == "w" {
+            window?.close()
+            return
+        }
         let shift = event.modifierFlags.contains(.shift)
         switch event.keyCode {
         case 48: emit(["ev": "key", "key": shift ? "Shift+Tab" : "Tab"])
@@ -163,6 +241,26 @@ final class FlippedCanvas: NSView {
     }
 }
 
+final class WindowDelegate: NSObject, NSWindowDelegate {
+    var lastSize = NSSize.zero
+
+    func windowDidResize(_ notification: Notification) {
+        guard let win = notification.object as? NSWindow else { return }
+        let size = win.contentLayoutRect.size
+        let w = max(320.0, Double(size.width.rounded()))
+        let h = max(240.0, Double(size.height.rounded()))
+        if abs(w - Double(lastSize.width)) >= 1.0 || abs(h - Double(lastSize.height)) >= 1.0 {
+            lastSize = NSSize(width: w, height: h)
+            emit(["ev": "resize", "w": w, "h": h])
+        }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        emit(["ev": "close"])
+        NSApplication.shared.terminate(nil)
+    }
+}
+
 func emit(_ obj: [String: Any]) {
     if let data = try? JSONSerialization.data(withJSONObject: obj),
        let line = String(data: data, encoding: .utf8) {
@@ -170,7 +268,7 @@ func emit(_ obj: [String: Any]) {
     }
 }
 
-func renderScene(_ frame: FrameDTO) {
+func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?) {
     guard let ctx = NSGraphicsContext.current else { return }
     ctx.imageInterpolation = .high
     for part in frame.parts {
@@ -183,7 +281,7 @@ func renderScene(_ frame: FrameDTO) {
             color.setFill()
             path.fill()
         case "picture":
-            if let urlStr = part.url, let img = loadImage(urlStr), img.size.width > 0, img.size.height > 0 {
+            if let urlStr = part.url, let img = loadImage(urlStr, synchronous: synchronousImages, canvas: canvas), img.size.width > 0, img.size.height > 0 {
                 ctx.saveGraphicsState()
                 let clip = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
                 clip.addClip()
@@ -245,13 +343,14 @@ func savePNG(_ frame: FrameDTO, to outPath: String) throws {
         bytesPerRow: 0,
         bitsPerPixel: 0
     ) else {
-        throw NSError(domain: "StreamsPainter", code: 1)
+        throw NSError(domain: "DesktopPainter", code: 1)
     }
     let canvas = FlippedCanvas(frame: NSRect(x: 0, y: 0, width: CGFloat(w), height: CGFloat(h)))
+    canvas.synchronousImages = true
     canvas.frameDTO = frame
     canvas.cacheDisplay(in: canvas.bounds, to: rep)
     guard let png = rep.representation(using: .png, properties: [:]) else {
-        throw NSError(domain: "StreamsPainter", code: 2)
+        throw NSError(domain: "DesktopPainter", code: 2)
     }
     let outURL = URL(fileURLWithPath: outPath)
     try FileManager.default.createDirectory(at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -278,22 +377,31 @@ let win = NSWindow(
 )
 let canvas = FlippedCanvas(frame: NSRect(x: 0, y: 0, width: 1280, height: 800))
 canvas.autoresizingMask = [.width, .height]
+let winDelegate = WindowDelegate()
+win.delegate = winDelegate
 win.contentView = canvas
-win.title = "Streams"
+win.minSize = NSSize(width: 320, height: 240)
+win.title = ""
 win.makeKeyAndOrderFront(nil)
 win.makeFirstResponder(canvas)
 app.activate(ignoringOtherApps: true)
+emit(["ev": "ready", "wid": win.windowNumber, "pid": ProcessInfo.processInfo.processIdentifier])
 
+var hasSized = false
 DispatchQueue.global(qos: .userInitiated).async {
     while let line = readLine() {
         guard let data = line.data(using: .utf8),
               let frame = try? JSONDecoder().decode(FrameDTO.self, from: data) else { continue }
         DispatchQueue.main.sync {
-            let targetSize = NSSize(width: frame.wide, height: frame.high)
-            if abs(win.contentLayoutRect.width - targetSize.width) > 1 || abs(win.contentLayoutRect.height - targetSize.height) > 1 {
+            if !hasSized {
+                let targetSize = NSSize(width: frame.wide, height: frame.high)
+                winDelegate.lastSize = targetSize
                 win.setContentSize(targetSize)
+                hasSized = true
             }
-            win.title = frame.title.isEmpty ? "Streams" : frame.title
+            if !frame.title.isEmpty {
+                win.title = frame.title
+            }
             canvas.frameDTO = frame
             canvas.needsDisplay = true
             canvas.displayIfNeeded()
@@ -521,6 +629,7 @@ fn scene_to_painter_json(
         .map(|part| {
             let r = palette.radius(part.corner).min(part.rect.high / 2.0);
             let color = palette.color(part.ink);
+            let interactive = part.touch.is_some();
             match &part.mark {
                 Mark::Plate => serde_json::json!({
                     "kind": "plate",
@@ -530,6 +639,8 @@ fn scene_to_painter_json(
                     "h": part.rect.high,
                     "r": r,
                     "color": color,
+                    "says": part.says,
+                    "interactive": interactive,
                     "focused": part.focused,
                     "focusColor": focus_color,
                 }),
@@ -543,6 +654,7 @@ fn scene_to_painter_json(
                     "color": color,
                     "url": url,
                     "says": part.says,
+                    "interactive": interactive,
                     "focused": part.focused,
                     "focusColor": focus_color,
                 }),
@@ -561,12 +673,14 @@ fn scene_to_painter_json(
                     "r": r,
                     "color": color,
                     "text": text,
+                    "says": part.says,
                     "size": size,
                     "weight": weight,
                     "align": match align {
                         Align::Start => "start",
                         Align::Middle => "middle",
                     },
+                    "interactive": interactive,
                     "focused": part.focused,
                     "focusColor": focus_color,
                 }),
@@ -578,6 +692,7 @@ fn scene_to_painter_json(
                     "h": part.rect.high,
                     "r": 0.0,
                     "color": color,
+                    "interactive": false,
                     "focused": false,
                     "focusColor": focus_color,
                 }),
@@ -589,6 +704,8 @@ fn scene_to_painter_json(
                     "h": part.rect.high,
                     "r": 0.0,
                     "color": color,
+                    "says": part.says,
+                    "interactive": interactive,
                     "focused": part.focused,
                     "focusColor": focus_color,
                 }),
@@ -610,8 +727,8 @@ fn scene_to_painter_json(
 #[cfg(target_os = "macos")]
 fn ensure_macos_painter(cache_dir: &Path) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(cache_dir)?;
-    let src_path = cache_dir.join("streams_macos_painter_v1.swift");
-    let bin_path = cache_dir.join("streams_macos_painter_v1");
+    let src_path = cache_dir.join("streams_macos_painter_v2.swift");
+    let bin_path = cache_dir.join("streams_macos_painter_v2");
     let needs_build = !bin_path.is_file()
         || std::fs::read_to_string(&src_path).ok().as_deref() != Some(MACOS_PAINTER_SWIFT);
     if needs_build {
@@ -665,7 +782,7 @@ fn write_png(
     }
 }
 
-fn dispatch(host: &mut Host, surface: &mut Surface, asks: Vec<Ask>) {
+fn dispatch(host: &mut Host, surface: &mut Surface, asks: Vec<Ask>) -> Option<Duration> {
     let mut events = Vec::new();
     for ask in asks {
         match ask {
@@ -680,7 +797,7 @@ fn dispatch(host: &mut Host, surface: &mut Surface, asks: Vec<Ask>) {
             Ask::Read { id, path } => events.push(Event {
                 id: Some(id),
                 body: EventBody::Action {
-                    action: contract::core_msg::Action::Request {
+                    action: Action::Request {
                         method: contract::core_msg::HttpMethod::Get,
                         path,
                         body: None,
@@ -695,30 +812,275 @@ fn dispatch(host: &mut Host, surface: &mut Surface, asks: Vec<Ask>) {
             } => events.push(Event {
                 id: Some(id),
                 body: EventBody::Action {
-                    action: contract::core_msg::Action::Request { method, path, body },
+                    action: Action::Request { method, path, body },
                 },
             }),
             Ask::Page { .. } | Ask::Local(_) => {}
         }
     }
-    if !events.is_empty() {
-        let turn = host.step(events);
-        let follow = surface.apply(&turn);
-        if !follow.is_empty() {
-            dispatch(host, surface, follow);
+    if events.is_empty() {
+        return None;
+    }
+    let turn = host.step(events);
+    let mut wake = turn.wake_in;
+    let follow = surface.apply(&turn);
+    if !follow.is_empty() {
+        let next = dispatch(host, surface, follow);
+        if next.is_some() {
+            wake = next;
         }
+    }
+    wake
+}
+
+fn turn_has_surface_update(turn: &Turn) -> bool {
+    !turn.views.is_empty()
+        || !turn.pages.is_empty()
+        || !turn.replies.is_empty()
+        || !turn.notices.is_empty()
+        || !turn.opens.is_empty()
+        || !turn.driver_events.is_empty()
+}
+
+fn wake_deadline(wake: Option<Duration>) -> Option<Instant> {
+    wake.map(|d| {
+        let clamped = if d.is_zero() {
+            Duration::from_millis(1)
+        } else {
+            d
+        };
+        Instant::now() + clamped
+    })
+}
+
+fn pump_network(host: &mut Host, surface: &mut Surface, ms: u64) -> Option<Instant> {
+    let deadline = Instant::now() + Duration::from_millis(ms);
+    let mut next_wake = None;
+    while Instant::now() < deadline {
+        let turn = host.wait(Duration::from_millis(80));
+        next_wake = wake_deadline(turn.wake_in);
+        let asks = surface.apply(&turn);
+        if !asks.is_empty()
+            && let Some(w) = dispatch(host, surface, asks)
+        {
+            next_wake = wake_deadline(Some(w));
+        }
+    }
+    next_wake
+}
+
+fn resolve_server(
+    cli: Option<String>,
+    runtime_env: Option<String>,
+    baked_env: Option<&str>,
+    deployment_root: &Path,
+) -> Option<String> {
+    cli.filter(|s| !s.trim().is_empty())
+        .or_else(|| runtime_env.filter(|s| !s.trim().is_empty()))
+        .or_else(|| {
+            baked_env
+                .filter(|s| !s.trim().is_empty())
+                .map(str::to_owned)
+        })
+        .or_else(|| server_from_deployment(deployment_root).ok())
+}
+
+#[derive(Debug, PartialEq)]
+enum WindowEvent {
+    Ready { wid: i64, pid: i64 },
+    Click { x: f64, y: f64 },
+    Wheel { dy: f64 },
+    Key(String),
+    Rub,
+    Text(String),
+    Resize { wide: f64, high: f64 },
+    Saved(String),
+    Close,
+    Eof,
+}
+
+fn parse_window_event(raw: &str) -> Option<WindowEvent> {
+    let ev = serde_json::from_str::<serde_json::Value>(raw).ok()?;
+    match ev.get("ev").and_then(serde_json::Value::as_str)? {
+        "ready" => Some(WindowEvent::Ready {
+            wid: ev
+                .get("wid")
+                .and_then(serde_json::Value::as_i64)
+                .unwrap_or(0),
+            pid: ev
+                .get("pid")
+                .and_then(serde_json::Value::as_i64)
+                .unwrap_or(0),
+        }),
+        "click" => Some(WindowEvent::Click {
+            x: ev
+                .get("x")
+                .and_then(serde_json::Value::as_f64)
+                .unwrap_or(0.0),
+            y: ev
+                .get("y")
+                .and_then(serde_json::Value::as_f64)
+                .unwrap_or(0.0),
+        }),
+        "wheel" => Some(WindowEvent::Wheel {
+            dy: ev
+                .get("dy")
+                .and_then(serde_json::Value::as_f64)
+                .unwrap_or(0.0),
+        }),
+        "key" => ev
+            .get("key")
+            .and_then(serde_json::Value::as_str)
+            .map(|k| WindowEvent::Key(k.to_owned())),
+        "rub" => Some(WindowEvent::Rub),
+        "text" => ev
+            .get("text")
+            .and_then(serde_json::Value::as_str)
+            .map(|t| WindowEvent::Text(t.to_owned())),
+        "resize" => {
+            let wide = ev.get("w").and_then(serde_json::Value::as_f64)?.max(320.0);
+            let high = ev.get("h").and_then(serde_json::Value::as_f64)?.max(240.0);
+            Some(WindowEvent::Resize { wide, high })
+        }
+        "saved" => ev
+            .get("path")
+            .and_then(serde_json::Value::as_str)
+            .map(|p| WindowEvent::Saved(p.to_owned())),
+        "close" => Some(WindowEvent::Close),
+        _ => None,
     }
 }
 
-fn pump_network(host: &mut Host, surface: &mut Surface, ms: u64) {
-    let deadline = std::time::Instant::now() + Duration::from_millis(ms);
-    while std::time::Instant::now() < deadline {
-        let turn = host.wait(Duration::from_millis(80));
-        let asks = surface.apply(&turn);
-        if !asks.is_empty() {
-            dispatch(host, surface, asks);
+fn stop_host_playback(host: &mut Host) {
+    let _ = host.step(vec![Event {
+        id: None,
+        body: EventBody::Action {
+            action: Action::Stop,
+        },
+    }]);
+}
+
+/// Autonomous event-driven loop connecting a native window event stream to `Host` and `Surface`.
+///
+/// Blocks in [`Host::wait_or_idle`] with zero busy polling until a native UI event, async network
+/// reply, player driver telemetry event, or core `wake_in` timer arrives.
+fn drive_window_loop<F>(
+    host: &mut Host,
+    surface: &mut Surface,
+    mut window: Window,
+    initial_wake: Option<Instant>,
+    stop_on_saved: bool,
+    ui_rx: &Receiver<WindowEvent>,
+    mut on_frame: F,
+) -> std::io::Result<()>
+where
+    F: FnMut(&Scene, bool) -> std::io::Result<bool>,
+{
+    let initial = surface.draw(window);
+    if !on_frame(&initial, true)? {
+        stop_host_playback(host);
+        return Ok(());
+    }
+
+    let mut next_wake = initial_wake;
+    let mut dirty = false;
+
+    loop {
+        let mut closed = false;
+        while let Ok(ev) = ui_rx.try_recv() {
+            match ev {
+                WindowEvent::Ready { wid, pid } => {
+                    println!("window_ready wid={wid} pid={pid}");
+                    let _ = std::io::stdout().flush();
+                }
+                WindowEvent::Click { x, y } => {
+                    let asks = surface.click(window, x, y);
+                    if let Some(w) = dispatch(host, surface, asks) {
+                        next_wake = wake_deadline(Some(w));
+                    }
+                    dirty = true;
+                }
+                WindowEvent::Wheel { dy } => {
+                    surface.wheel(window, dy);
+                    dirty = true;
+                }
+                WindowEvent::Key(k) => {
+                    let asks = surface.key(&k);
+                    if let Some(w) = dispatch(host, surface, asks) {
+                        next_wake = wake_deadline(Some(w));
+                    }
+                    dirty = true;
+                }
+                WindowEvent::Rub => {
+                    surface.rubbed();
+                    dirty = true;
+                }
+                WindowEvent::Text(t) => {
+                    for ch in t.chars() {
+                        if ch == ' ' {
+                            let asks = surface.key(" ");
+                            if !asks.is_empty() {
+                                if let Some(w) = dispatch(host, surface, asks) {
+                                    next_wake = wake_deadline(Some(w));
+                                }
+                                continue;
+                            }
+                        }
+                        surface.typed(ch);
+                    }
+                    dirty = true;
+                }
+                WindowEvent::Resize { wide, high } => {
+                    if (window.wide - wide).abs() >= 1.0 || (window.high - high).abs() >= 1.0 {
+                        window = Window::new(wide, high);
+                        dirty = true;
+                    }
+                }
+                WindowEvent::Saved(p) => {
+                    println!("window_captured={p}");
+                    let _ = std::io::stdout().flush();
+                    if stop_on_saved {
+                        closed = true;
+                        break;
+                    }
+                }
+                WindowEvent::Close | WindowEvent::Eof => {
+                    closed = true;
+                    break;
+                }
+            }
+        }
+
+        if closed {
+            stop_host_playback(host);
+            break;
+        }
+
+        if dirty {
+            let next_scene = surface.draw(window);
+            dirty = false;
+            if !on_frame(&next_scene, false)? {
+                stop_host_playback(host);
+                break;
+            }
+        }
+
+        let wait_for = next_wake.map(|deadline| deadline.saturating_duration_since(Instant::now()));
+        if let Some(turn) = host.wait_or_idle(wait_for) {
+            next_wake = wake_deadline(turn.wake_in);
+            let had_update = turn_has_surface_update(&turn);
+            let follow = surface.apply(&turn);
+            let had_follow = !follow.is_empty();
+            if had_follow && let Some(w) = dispatch(host, surface, follow) {
+                next_wake = wake_deadline(Some(w));
+            }
+            if had_update || had_follow {
+                dirty = true;
+            }
         }
     }
+
+    Ok(())
 }
 
 fn write_svg(path: &Path, scene: &Scene, palette: &Palette) -> std::io::Result<()> {
@@ -743,13 +1105,17 @@ fn press_words(surface: &mut Surface, window: Window, words: &str) -> Vec<Ask> {
 }
 
 #[cfg(target_os = "macos")]
+#[allow(clippy::too_many_arguments)]
 fn run_macos_window(
     host: &mut Host,
     surface: &mut Surface,
     palette: &Palette,
     window: Window,
+    initial_wake: Option<Instant>,
     painter_dir: &Path,
     capture_out: Option<&Path>,
+    capture_frames_dir: Option<&Path>,
+    quit_after_ms: Option<u64>,
 ) -> std::io::Result<()> {
     let bin = ensure_macos_painter(painter_dir)?;
     let mut child = Command::new(bin)
@@ -766,87 +1132,79 @@ fn run_macos_window(
         .take()
         .ok_or_else(|| std::io::Error::other("missing painter stdout"))?;
 
-    let initial = surface.draw(window);
-    let line = scene_to_painter_json(&initial, palette, capture_out, capture_out.is_some());
-    writeln!(to_win, "{line}")?;
-    to_win.flush()?;
-
-    let reader = BufReader::new(from_win);
-    for raw in reader.lines().map_while(Result::ok) {
-        let Ok(ev) = serde_json::from_str::<serde_json::Value>(&raw) else {
-            continue;
-        };
-        match ev.get("ev").and_then(serde_json::Value::as_str) {
-            Some("click") => {
-                let x = ev
-                    .get("x")
-                    .and_then(serde_json::Value::as_f64)
-                    .unwrap_or(0.0);
-                let y = ev
-                    .get("y")
-                    .and_then(serde_json::Value::as_f64)
-                    .unwrap_or(0.0);
-                let asks = surface.click(window, x, y);
-                dispatch(host, surface, asks);
-                pump_network(host, surface, 220);
-            }
-            Some("wheel") => {
-                let dy = ev
-                    .get("dy")
-                    .and_then(serde_json::Value::as_f64)
-                    .unwrap_or(0.0);
-                surface.wheel(window, dy);
-            }
-            Some("key") => {
-                if let Some(k) = ev.get("key").and_then(serde_json::Value::as_str) {
-                    let asks = surface.key(k);
-                    dispatch(host, surface, asks);
-                    pump_network(host, surface, 220);
-                }
-            }
-            Some("rub") => surface.rubbed(),
-            Some("text") => {
-                if let Some(t) = ev.get("text").and_then(serde_json::Value::as_str) {
-                    for ch in t.chars() {
-                        if ch == ' ' {
-                            let asks = surface.key(" ");
-                            if !asks.is_empty() {
-                                dispatch(host, surface, asks);
-                                pump_network(host, surface, 120);
-                                continue;
-                            }
-                        }
-                        surface.typed(ch);
-                    }
-                }
-            }
-            Some("saved") => {
-                if let Some(p) = ev.get("path").and_then(serde_json::Value::as_str) {
-                    println!("window_captured={p}");
-                }
-                if capture_out.is_some() {
-                    break;
-                }
-            }
-            _ => {}
-        }
-        let turn = host.drain();
-        let follow = surface.apply(&turn);
-        if !follow.is_empty() {
-            dispatch(host, surface, follow);
-        }
-        let next_scene = surface.draw(window);
-        let payload = scene_to_painter_json(&next_scene, palette, None, false);
-        if writeln!(to_win, "{payload}").is_err() || to_win.flush().is_err() {
-            break;
-        }
+    let (ui_tx, ui_rx) = std::sync::mpsc::channel();
+    let waker = host.waker();
+    if let Some(ms) = quit_after_ms {
+        let timer_tx = ui_tx.clone();
+        let timer_waker = waker.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(ms));
+            let _ = timer_tx.send(WindowEvent::Close);
+            timer_waker.wake();
+        });
     }
+    let reader_thread = std::thread::spawn(move || {
+        let reader = BufReader::new(from_win);
+        for raw in reader.lines().map_while(Result::ok) {
+            if let Some(ev) = parse_window_event(&raw) {
+                let is_close = matches!(ev, WindowEvent::Close);
+                let _ = ui_tx.send(ev);
+                waker.wake();
+                if is_close {
+                    return;
+                }
+            }
+        }
+        let _ = ui_tx.send(WindowEvent::Eof);
+        waker.wake();
+    });
+
+    let mut frame_index: u32 = 0;
+    let started = Instant::now();
+    let result = drive_window_loop(
+        host,
+        surface,
+        window,
+        initial_wake,
+        capture_out.is_some(),
+        &ui_rx,
+        |scene, is_first| {
+            frame_index += 1;
+            let frame_path =
+                capture_frames_dir.map(|dir| dir.join(format!("frame-{frame_index:03}.png")));
+            let save = if is_first && capture_out.is_some() {
+                capture_out
+            } else {
+                frame_path.as_deref()
+            };
+            let quit_after = is_first && capture_out.is_some();
+            if capture_frames_dir.is_some() {
+                let words: Vec<&str> = scene.parts.iter().filter_map(|p| p.text()).collect();
+                println!(
+                    "window_frame={frame_index} elapsed_ms={} size={:.0}x{:.0} words={}",
+                    started.elapsed().as_millis(),
+                    scene.window.wide,
+                    scene.window.high,
+                    words.join(" | ")
+                );
+                let _ = std::io::stdout().flush();
+            }
+            let payload = scene_to_painter_json(scene, palette, save, quit_after);
+            if writeln!(to_win, "{payload}").is_err() || to_win.flush().is_err() {
+                return Ok(false);
+            }
+            Ok(true)
+        },
+    );
+
+    drop(to_win);
     let _ = child.wait();
-    Ok(())
+    let _ = reader_thread.join();
+    result
 }
 
 fn main() {
-    let mut server = std::env::var("STREAMS_SERVER").ok();
+    let mut cli_server: Option<String> = None;
     let mut data_dir = std::env::temp_dir().join("streams-desktop-run");
     let mut width = 1280.0_f64;
     let mut height = 800.0_f64;
@@ -856,12 +1214,14 @@ fn main() {
     let mut png_out: Option<PathBuf> = None;
     let mut window_mode = false;
     let mut window_capture: Option<PathBuf> = None;
+    let mut capture_frames_dir: Option<PathBuf> = None;
+    let mut quit_after_ms: Option<u64> = None;
     let mut interactive = false;
 
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--server" => server = args.next(),
+            "--server" => cli_server = args.next(),
             "--data-dir" => {
                 if let Some(val) = args.next() {
                     data_dir = PathBuf::from(val);
@@ -894,17 +1254,32 @@ fn main() {
                 window_mode = true;
                 window_capture = args.next().map(PathBuf::from);
             }
+            "--capture-frames" => {
+                window_mode = true;
+                capture_frames_dir = args.next().map(PathBuf::from);
+            }
+            "--quit-after-ms" => {
+                if let Some(val) = args.next()
+                    && let Ok(n) = val.parse()
+                {
+                    quit_after_ms = Some(n);
+                }
+            }
             "--interactive" => interactive = true,
             _ => {}
         }
     }
 
-    let server = server
-        .or_else(|| server_from_deployment(Path::new(".")).ok())
-        .unwrap_or_else(|| {
-            eprintln!("error: provide --server <url>, STREAMS_SERVER, or deployment.json");
-            std::process::exit(2);
-        });
+    let server = resolve_server(
+        cli_server,
+        std::env::var("STREAMS_SERVER").ok(),
+        option_env!("STREAMS_SERVER"),
+        Path::new("."),
+    )
+    .unwrap_or_else(|| {
+        eprintln!("error: provide --server <url>, STREAMS_SERVER, or deployment.json");
+        std::process::exit(2);
+    });
 
     let painter_dir = std::env::temp_dir().join("streams-desktop-macos-painter");
     let settings = Settings {
@@ -927,11 +1302,11 @@ fn main() {
     let asks = surface.apply(&initial);
     dispatch(&mut host, &mut surface, asks);
     dispatch(&mut host, &mut surface, vec![Surface::speak(&lang)]);
-    pump_network(&mut host, &mut surface, 650);
+    let mut initial_wake = pump_network(&mut host, &mut surface, 650);
 
     if let Some(target) = route {
         dispatch(&mut host, &mut surface, vec![Ask::Go(target)]);
-        pump_network(&mut host, &mut surface, 700);
+        initial_wake = pump_network(&mut host, &mut surface, 700);
     }
 
     let scene = surface.draw(window);
@@ -964,15 +1339,24 @@ fn main() {
             &mut surface,
             &palette,
             window,
+            initial_wake,
             &painter_dir,
             window_capture.as_deref(),
+            capture_frames_dir.as_deref(),
+            quit_after_ms,
         )
     {
         eprintln!("error: macOS window failed: {err}");
         std::process::exit(1);
     }
     #[cfg(not(target_os = "macos"))]
-    let _ = (window_mode, window_capture);
+    let _ = (
+        window_mode,
+        window_capture,
+        capture_frames_dir,
+        quit_after_ms,
+        initial_wake,
+    );
 
     if interactive {
         let stdin = std::io::stdin();
@@ -1053,5 +1437,340 @@ fn main() {
                 scene.rtl
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use contract::driver::{DriverCommand, DriverEvent};
+    use contract::hello::{BrandValues, Features, Hello, Limits};
+    use contract::play::{Attempt, AttemptKind, PlayAnswer};
+    use contract::version::{VersionRange, WireDate};
+    use desktop::{Answer, Call, Done, DriverReport, Network, Player, Ports, WIRE};
+    use std::sync::{Arc, Mutex};
+
+    struct TestNetwork {
+        hello: Vec<u8>,
+        play: Vec<u8>,
+    }
+
+    impl Network for TestNetwork {
+        fn send(&self, call: Call, done: Done) {
+            let (status, body) = if call.url.ends_with("/v1/hello") {
+                (200, self.hello.clone())
+            } else if call.url.ends_with("/v1/play") {
+                (200, self.play.clone())
+            } else {
+                (503, Vec::new())
+            };
+            done(Answer::Reply {
+                status,
+                etag: None,
+                body,
+            });
+        }
+
+        fn watch(&self, _changed: Box<dyn Fn(bool) + Send + Sync + 'static>) {}
+    }
+
+    struct AutonomousTestPlayer {
+        commands: Arc<Mutex<Vec<DriverCommand>>>,
+        report: Arc<Mutex<Option<DriverReport>>>,
+    }
+
+    impl Player for AutonomousTestPlayer {
+        fn command(&mut self, given: DriverCommand) {
+            if let DriverCommand::Open { generation, .. } = &given {
+                let generation = *generation;
+                if let Some(report) = self.report.lock().expect("lock").as_ref() {
+                    report(generation, DriverEvent::FirstFrame);
+                    report(
+                        generation,
+                        DriverEvent::Position {
+                            time_ms: 1_000,
+                            duration_ms: Some(12_000),
+                            video_width: Some(1280),
+                            has_picture: Some(true),
+                        },
+                    );
+                }
+                let report_slot = Arc::clone(&self.report);
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(80));
+                    if let Some(report) = report_slot.lock().expect("lock").as_ref() {
+                        report(
+                            generation,
+                            DriverEvent::Position {
+                                time_ms: 4_000,
+                                duration_ms: Some(12_000),
+                                video_width: Some(1280),
+                                has_picture: Some(true),
+                            },
+                        );
+                    }
+                });
+            }
+            self.commands.lock().expect("lock").push(given);
+        }
+
+        fn listen(&mut self, report: DriverReport) {
+            *self.report.lock().expect("lock") = Some(report);
+        }
+    }
+
+    #[test]
+    fn resolve_server_prefers_cli_then_runtime_then_baked_then_deployment() {
+        let dir =
+            std::env::temp_dir().join(format!("streams-desktop-resolve-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        std::fs::write(
+            dir.join(desktop::DEPLOYMENT_FILE),
+            r#"{"server":"https://from-file.example"}"#,
+        )
+        .expect("write deployment");
+
+        assert_eq!(
+            resolve_server(
+                Some("https://from-cli.example".into()),
+                Some("https://from-env.example".into()),
+                Some("https://from-baked.example"),
+                &dir,
+            )
+            .as_deref(),
+            Some("https://from-cli.example")
+        );
+        assert_eq!(
+            resolve_server(
+                None,
+                Some("https://from-env.example".into()),
+                Some("https://from-baked.example"),
+                &dir,
+            )
+            .as_deref(),
+            Some("https://from-env.example")
+        );
+        assert_eq!(
+            resolve_server(
+                Some("   ".into()),
+                Some(String::new()),
+                Some("https://from-baked.example"),
+                &dir,
+            )
+            .as_deref(),
+            Some("https://from-baked.example")
+        );
+        assert_eq!(
+            resolve_server(None, None, None, &dir).as_deref(),
+            Some("https://from-file.example")
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parse_window_event_handles_resize_ready_close_and_clamps_minimums() {
+        assert_eq!(
+            parse_window_event(r#"{"ev":"ready","wid":42,"pid":1234}"#),
+            Some(WindowEvent::Ready { wid: 42, pid: 1234 })
+        );
+        assert_eq!(
+            parse_window_event(r#"{"ev":"resize","w":100,"h":120}"#),
+            Some(WindowEvent::Resize {
+                wide: 320.0,
+                high: 240.0
+            })
+        );
+        assert_eq!(
+            parse_window_event(r#"{"ev":"resize","w":1440,"h":900}"#),
+            Some(WindowEvent::Resize {
+                wide: 1440.0,
+                high: 900.0
+            })
+        );
+        assert_eq!(
+            parse_window_event(r#"{"ev":"close"}"#),
+            Some(WindowEvent::Close)
+        );
+        assert_eq!(parse_window_event(r#"{"ev":"unknown"}"#), None);
+    }
+
+    #[test]
+    fn drive_window_loop_advances_playback_clock_autonomously_resizes_and_stops_on_close() {
+        let dir = std::env::temp_dir().join(format!("streams-desktop-loop-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let wire_date = WireDate::default();
+        let hello = Hello {
+            contract: VersionRange {
+                min: wire_date.clone(),
+                max: wire_date,
+            },
+            client_min: Vec::new(),
+            features: Features {
+                accounts_required: false,
+                games: false,
+                clips: false,
+                original_audio: false,
+                visitor_tier: None,
+            },
+            limits: Limits {
+                profiles_max: 4,
+                profile_name_max: 24,
+                pin_digits: 4,
+                password_min: 8,
+                step_up_s: 300,
+                phone_digits_min: 7,
+                phone_digits_max: 15,
+                blocked_title_max: 100,
+                blocked_titles_max: 100,
+                name_max: 48,
+                handle_min: 3,
+                handle_max: 24,
+                code_digits: 6,
+                code_valid_s: 300,
+                command_batch_max: 20,
+            },
+            playback: true,
+            killed_builds: Vec::new(),
+            rollouts: Vec::new(),
+            moved: Vec::new(),
+            start_deadline_ms: Vec::new(),
+            brand: BrandValues {
+                name: "Sample Brand".to_owned(),
+                support_email: "support@example.test".to_owned(),
+            },
+            ttl_s: 300,
+        };
+        let play = PlayAnswer {
+            play_id: "loop-test".to_owned(),
+            attempts: vec![Attempt {
+                id: "c1".to_owned(),
+                url: "http://127.0.0.1:18489/sample.mp4".to_owned(),
+                kind: AttemptKind::File,
+                group: "g1".to_owned(),
+                headers: BTreeMap::new(),
+                verified: true,
+                container: Some("mp4".to_owned()),
+                codecs: Vec::new(),
+                height: Some(720),
+                bitrate: None,
+                audio: Vec::new(),
+                expires_at_ms: None,
+                key: None,
+            }],
+            start_at_ms: 0,
+            age_card: None,
+            audio_default: None,
+            subtitle_default: None,
+            next_episode: None,
+            autoplay_next: false,
+            dropped: 0,
+            more: false,
+        };
+
+        let commands = Arc::new(Mutex::new(Vec::new()));
+        let settings = Settings {
+            server: "http://127.0.0.1:1".to_owned(),
+            data_dir: dir.clone(),
+            storage_bytes: 1024 * 1024,
+        };
+        let mut host = Host::with_ports(
+            &settings,
+            Ports {
+                network: Box::new(TestNetwork {
+                    hello: WIRE.write(&hello).expect("encode hello").0,
+                    play: WIRE.write(&play).expect("encode play").0,
+                }),
+                secrets: Box::new(desktop::FileSecrets::new(dir.join("secrets"))),
+                store: Box::new(desktop::FileStore::new(dir.join("store"))),
+                player: Box::new(AutonomousTestPlayer {
+                    commands: Arc::clone(&commands),
+                    report: Arc::new(Mutex::new(None)),
+                }),
+            },
+        )
+        .expect("host opens");
+
+        let mut surface = Surface::new();
+        let initial = host.step(Vec::new());
+        let asks = surface.apply(&initial);
+        dispatch(&mut host, &mut surface, asks);
+        let ready = host.wait(Duration::from_millis(20));
+        let asks = surface.apply(&ready);
+        dispatch(&mut host, &mut surface, asks);
+        let initial_wake = dispatch(
+            &mut host,
+            &mut surface,
+            vec![Ask::Go("/watch/movie/1".to_owned())],
+        );
+
+        let (ui_tx, ui_rx) = std::sync::mpsc::channel();
+        let waker = host.waker();
+        let driver_thread = std::thread::spawn(move || {
+            // Leave the loop completely idle while playback position advances from 0:01 -> 0:04.
+            std::thread::sleep(Duration::from_millis(220));
+            let _ = ui_tx.send(WindowEvent::Resize {
+                wide: 900.0,
+                high: 600.0,
+            });
+            waker.wake();
+            std::thread::sleep(Duration::from_millis(80));
+            let _ = ui_tx.send(WindowEvent::Close);
+            waker.wake();
+        });
+
+        let mut frames: Vec<(f64, f64, Vec<String>)> = Vec::new();
+        drive_window_loop(
+            &mut host,
+            &mut surface,
+            Window::new(1280.0, 800.0),
+            wake_deadline(initial_wake),
+            false,
+            &ui_rx,
+            |scene, _| {
+                let words = scene
+                    .parts
+                    .iter()
+                    .filter_map(|p| p.text().map(str::to_owned))
+                    .collect();
+                frames.push((scene.window.wide, scene.window.high, words));
+                Ok(true)
+            },
+        )
+        .expect("window loop exits cleanly");
+
+        driver_thread.join().expect("driver thread joins");
+
+        assert!(
+            frames
+                .iter()
+                .any(|(_, _, words)| words.iter().any(|w| w.contains("0:04"))),
+            "autonomous loop must advance playback clock without UI input; saw frames={frames:?}"
+        );
+        assert!(
+            frames
+                .iter()
+                .any(|(w, h, _)| (*w - 900.0).abs() < 1.0 && (*h - 600.0).abs() < 1.0),
+            "resize event must redraw at 900x600; saw sizes={:?}",
+            frames.iter().map(|(w, h, _)| (w, h)).collect::<Vec<_>>()
+        );
+        assert!(
+            frames.len() <= 20,
+            "event-driven loop must not busy-poll; rendered {} frames in ~300ms",
+            frames.len()
+        );
+        assert!(
+            commands
+                .lock()
+                .expect("lock")
+                .iter()
+                .any(|cmd| matches!(cmd, DriverCommand::Close)),
+            "closing window must dispatch Action::Stop -> DriverCommand::Close; commands={:?}",
+            commands.lock().expect("lock")
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

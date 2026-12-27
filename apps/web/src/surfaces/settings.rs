@@ -347,7 +347,7 @@ pub fn Settings() -> impl IntoView {
             return;
         }
         busy_lang.set(true);
-        host::read_words(shared, &code);
+        host::choose_language(shared, &code);
         if let Some(profile_id) = active_profile_id() {
             let body = host::write(&ProfileUpdate {
                 name: None,

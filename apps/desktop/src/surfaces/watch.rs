@@ -930,7 +930,7 @@ mod tests {
             request: "surface.subtitle:es-good".to_owned(),
             status: 200,
             body: on_the_wire::<SubtitleBody>(
-                r#"{"cues":[{"start_ms":1000,"end_ms":4000,"text":"¡Hola desde Streams!"}],"last_end_ms":4000}"#,
+                r#"{"cues":[{"start_ms":1000,"end_ms":4000,"text":"¡Hola desde el reproductor!"}],"last_end_ms":4000}"#,
             ),
         });
         let _ = surface.apply(&cue_reply);
@@ -942,7 +942,7 @@ mod tests {
         assert!(scene.says("العربية"));
         assert!(scene.says("Español"));
         assert!(scene.says(&book["player.subtitles_off"]));
-        assert!(scene.says("¡Hola desde Streams!"));
+        assert!(scene.says("¡Hola desde el reproductor!"));
     }
 
     #[test]

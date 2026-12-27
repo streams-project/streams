@@ -165,6 +165,12 @@ pub fn start(shared: Shared) {
     read_words(shared, &language::preferred());
 }
 
+/// Switch the active interface language and persist the viewer's choice across browser reloads.
+pub fn choose_language(shared: Shared, lang: &str) {
+    language::remember(lang);
+    read_words(shared, lang);
+}
+
 /// The words of the interface, in a language, with the page told which way that language runs.
 ///
 /// A language this server has no file for falls back to English, so a screen always has words. The

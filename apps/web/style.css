@@ -845,25 +845,53 @@ body:has(.watch) .notice { bottom: calc(var(--unit) * 28); }
   }
 }
 
-/* Compact header polish so nav items never clip harshly next to actions on narrow phones. */
-@media (max-width: 600px) {
+/* Collapse secondary header actions into the overflow menu on tablet and phone widths so
+   primary navigation stays readable without mid-word clipping. */
+@media (max-width: 960px) {
   .top {
-    gap: calc(var(--unit) * 2.5);
-    & .logo img { height: 24px; }
+    gap: calc(var(--unit) * 4);
     & nav {
-      gap: calc(var(--unit) * 3);
+      gap: calc(var(--unit) * 4);
       min-width: 0;
-      padding-inline-end: calc(var(--unit) * 4);
-      mask-image: linear-gradient(to right, #000 82%, transparent);
+      padding-inline-end: calc(var(--unit) * 5);
+      mask-image: linear-gradient(to right, #000 90%, transparent);
     }
   }
   [dir="rtl"] .top nav {
-    mask-image: linear-gradient(to left, #000 82%, transparent);
+    mask-image: linear-gradient(to left, #000 90%, transparent);
+  }
+  .top-end { gap: calc(var(--unit) * 3); align-items: center; }
+  .top-extra { display: none; }
+  .top-more { display: inline-flex; }
+}
+
+/* Compact header polish so nav items never clip harshly next to actions on narrow phones. */
+@media (max-width: 600px) {
+  .top {
+    flex-wrap: wrap;
+    row-gap: calc(var(--unit) * 1.5);
+    column-gap: calc(var(--unit) * 2.5);
+    background: linear-gradient(rgb(0 0 0 / 82%) 68%, transparent);
+    & .logo img { height: 24px; }
+    & nav {
+      order: 3;
+      flex: 1 0 100%;
+      gap: calc(var(--unit) * 4);
+      min-width: 0;
+      padding-block: calc(var(--unit) * 0.5);
+      padding-inline-end: calc(var(--unit) * 5);
+      mask-image: linear-gradient(to right, #000 90%, transparent);
+    }
+  }
+  [dir="rtl"] .top nav {
+    mask-image: linear-gradient(to left, #000 90%, transparent);
   }
   .top-end { gap: calc(var(--unit) * 2.5); align-items: center; }
   .link { font-size: 14px; }
-  .top-extra { display: none; }
-  .top-more { display: inline-flex; }
+  .hero-text { max-width: 100%; min-width: 0; }
+  .hero h1 { font-size: clamp(28px, 8.5vw, 40px); overflow-wrap: break-word; }
+  .search { padding-top: calc(72px + 2.5em); }
+  .waiting, .empty-page { padding-top: calc(72px + 2.5em); }
 }
 
 /* Settings, Help, and Profile Management surfaces. */
