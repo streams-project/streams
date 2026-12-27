@@ -59,7 +59,7 @@ struct MacNotificationsView: SwiftUI.View {
                         ForEach(items, id: \.id) { item in
                             Button {
                                 markRead(item)
-                                shell.go(Address.title + macTitlePath(item.tile.title))
+                                shell.go(macTitleAddress(item.tile.title))
                             } label: {
                                 HStack(spacing: 14) {
                                     Circle()
@@ -370,6 +370,8 @@ struct MacSettingsView: SwiftUI.View {
             .padding(28)
             .frame(maxWidth: 760, alignment: .leading)
         }
+        .scrollContentBackground(.hidden)
+        .background(Back)
         .alert(macFallbackWord(seen, "settings.delete_account.ask", "Permanently delete your account, all profiles, and viewing history?"), isPresented: $confirmDeleteAccount) {
             Button(macFallbackWord(seen, "common.cancel", "Cancel"), role: .cancel) {}
             Button(macFallbackWord(seen, "settings.delete_account", "Delete account"), role: .destructive) {

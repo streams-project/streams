@@ -247,7 +247,7 @@ struct SearchView: SwiftUI.View {
                     LazyVGrid(columns: cols, spacing: 20) {
                         ForEach(results, id: \.title.rawValue) { tile in
                             Button {
-                                shell.go(Address.title + tile.title.rawValue.replacingOccurrences(of: ":", with: "/"))
+                                shell.go(titleAddress(tile.title))
                             } label: {
                                 VStack(alignment: .leading, spacing: 8) {
                                     Art(shell.pictures, wide(tile.images) ?? tall(tile.images), box: CGSize(width: 240, height: 135))
@@ -323,7 +323,7 @@ struct NotificationsView: SwiftUI.View {
                         ForEach(items, id: \.id) { item in
                             Button {
                                 markRead(item)
-                                shell.go(Address.title + item.tile.title.rawValue.replacingOccurrences(of: ":", with: "/"))
+                                shell.go(titleAddress(item.tile.title))
                             } label: {
                                 HStack(spacing: 16) {
                                     Circle()

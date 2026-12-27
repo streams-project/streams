@@ -56,12 +56,14 @@ struct PadSidebar: View {
             ) {
                 shell.go(Address.notifications)
             }
-            sidebarLink(
-                icon: "icon_user",
-                label: seen.say("profiles.choose.phone"),
-                here: false
-            ) {
-                shell.go(Address.profiles)
+            if seen.active != nil || !seen.profiles.isEmpty {
+                sidebarLink(
+                    icon: "icon_user",
+                    label: seen.say("profiles.choose.phone"),
+                    here: false
+                ) {
+                    shell.go(Address.profiles)
+                }
             }
             sidebarLink(
                 icon: "icon_more",

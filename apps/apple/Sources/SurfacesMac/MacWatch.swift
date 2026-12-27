@@ -73,6 +73,10 @@ struct MacWatchView: SwiftUI.View {
     @State private var scrubMs: Double = 0
     @State private var subtitleStyle = SubtitleStyleConfig.standard
     @State private var lastHoverPoint: CGPoint?
+    @State private var fetchedDetail: TitleDetail?
+    #if canImport(AppKit) && !canImport(UIKit)
+    @State private var keyMonitor: Any?
+    #endif
 
     var body: some SwiftUI.View {
         let play = seen.play
@@ -81,7 +85,13 @@ struct MacWatchView: SwiftUI.View {
         let buffering = state == .resolving || state == .starting || state == .stalled || state == .switching
         let failed = state == .failed
         let stillAsking = play?.stillAsking == true
-        let titleName = seen.detail?.name ?? ""
+        let titleName: String = {
+            if let play, play.hasTitle {
+                if let d = seen.detail, d.title == play.title, !d.name.isEmpty { return d.name }
+                if let d = fetchedDetail, d.title == play.title, !d.name.isEmpty { return d.name }
+            }
+            return seen.detail?.name ?? fetchedDetail?.name ?? ""
+        }()
         let ratePercent = currentRatePercent(for: play)
         let activeSidecar = activeSidecarFileId(for: play)
         let activeSidecarLang = activeSidecarLanguage(for: play)?.lang
@@ -192,6 +202,37 @@ struct MacWatchView: SwiftUI.View {
                             compact: compact
                         )
                     }
+
+                    if showSpeed || showTracks {
+                        Color.black.opacity(0.001)
+                            .ignoresSafeArea()
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                showSpeed = false
+                                showTracks = false
+                            }
+                            .accessibilityHidden(true)
+
+                        VStack {
+                            Spacer()
+                            HStack {
+                                Spacer()
+                                if showSpeed {
+                                    speedPopover(ratePercent: ratePercent)
+                                        .clipShape(RoundedRectangle(cornerRadius: Corner.panel))
+                                        .overlay(RoundedRectangle(cornerRadius: Corner.panel).stroke(Color.white.opacity(0.14), lineWidth: 1))
+                                        .shadow(color: .black.opacity(0.6), radius: 18, y: 8)
+                                } else if showTracks {
+                                    tracksPopover
+                                        .clipShape(RoundedRectangle(cornerRadius: Corner.panel))
+                                        .overlay(RoundedRectangle(cornerRadius: Corner.panel).stroke(Color.white.opacity(0.14), lineWidth: 1))
+                                        .shadow(color: .black.opacity(0.6), radius: 18, y: 8)
+                                }
+                            }
+                            .padding(.trailing, 20)
+                            .padding(.bottom, 108)
+                        }
+                    }
                 }
             }
             .contentShape(Rectangle())
@@ -214,6 +255,10 @@ struct MacWatchView: SwiftUI.View {
             }
         }
         .environment(\.layoutDirection, .leftToRight)
+        #if canImport(AppKit) && !canImport(UIKit)
+        .onAppear { installKeyMonitor() }
+        .onDisappear { removeKeyMonitor() }
+        #endif
         .onChange(of: showControls, initial: true) { _, visible in
             shell.player.lift(visible ? 0.2 : 0.0)
         }
@@ -230,6 +275,26 @@ struct MacWatchView: SwiftUI.View {
             try? await Task.sleep(nanoseconds: UInt64(macEndedAutoBackSeconds * 1_000_000_000))
             guard !Task.isCancelled else { return }
             leave()
+        }
+        .task(id: play?.title.rawValue) {
+            guard let key = play?.title else { return }
+            if let have = seen.detail, have.title == key {
+                fetchedDetail = have
+            } else {
+                let loaded = await shell.read("/v1/titles/\(macTitlePath(key))")
+                    .flatMap { try? TitleDetail(serializedBytes: $0) }
+                if let loaded {
+                    fetchedDetail = loaded
+                    let subtitle = play.flatMap { $0.hasEpisode ? "S\($0.episode.season) E\($0.episode.episode)" : nil }
+                    shell.player.updateNowPlaying(
+                        title: loaded.name,
+                        subtitle: subtitle,
+                        durationMs: seen.lengthMs,
+                        positionMs: seen.positionMs,
+                        isPlaying: seen.play?.state == .playing
+                    )
+                }
+            }
         }
         .task {
             if let raw = await shell.read("/v1/profiles/me/settings"),
@@ -292,6 +357,84 @@ struct MacWatchView: SwiftUI.View {
         NSApp.keyWindow?.toggleFullScreen(nil)
         #endif
     }
+
+    #if canImport(AppKit) && !canImport(UIKit)
+    private func installKeyMonitor() {
+        removeKeyMonitor()
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            let mods = event.modifierFlags.intersection([.command, .control, .option])
+            guard mods.isEmpty else { return event }
+            if NSApp.keyWindow?.firstResponder is NSTextView {
+                return event
+            }
+            let play = seen.play
+            let failed = play?.state == .failed
+            let stillAsking = play?.stillAsking == true
+            if event.keyCode == 53 { // Escape
+                if showTracks {
+                    showTracks = false
+                } else if showSpeed {
+                    showSpeed = false
+                } else {
+                    leave()
+                }
+                return nil
+            }
+            guard !failed && !stillAsking else { return event }
+            switch event.keyCode {
+            case 49: // Space
+                wake()
+                let isPlaying = play?.state == .playing
+                shell.act(isPlaying ? .pause(ActionPause()) : .unpause(ActionUnpause()))
+                return nil
+            case 123: // Left Arrow
+                wake()
+                shell.act(.seek(ActionSeek(toMs: max(0, Int(seen.positionMs) - 10_000))))
+                return nil
+            case 124: // Right Arrow
+                wake()
+                let target = Int(seen.positionMs) + 10_000
+                let clamped = seen.lengthMs > 0 ? min(Int(seen.lengthMs), target) : target
+                shell.act(.seek(ActionSeek(toMs: clamped)))
+                return nil
+            default:
+                break
+            }
+            switch event.charactersIgnoringModifiers?.lowercased() {
+            case "m":
+                toggleMute()
+                return nil
+            case "r":
+                wake()
+                shell.act(.seek(ActionSeek(toMs: 0)))
+                return nil
+            case "c":
+                wake()
+                showTracks.toggle()
+                if showTracks { showSpeed = false }
+                return nil
+            case "f":
+                toggleFullScreen()
+                return nil
+            case "[":
+                stepSpeed(current: currentRatePercent(for: play), delta: -1)
+                return nil
+            case "]":
+                stepSpeed(current: currentRatePercent(for: play), delta: 1)
+                return nil
+            default:
+                return event
+            }
+        }
+    }
+
+    private func removeKeyMonitor() {
+        if let monitor = keyMonitor {
+            NSEvent.removeMonitor(monitor)
+            keyMonitor = nil
+        }
+    }
+    #endif
 
     private func keyboardShortcuts(playing: Bool, ratePercent: UInt32) -> some SwiftUI.View {
         Group {
@@ -457,6 +600,7 @@ struct MacWatchView: SwiftUI.View {
                 }
                 .buttonStyle(.plain)
                 .saysItsWords()
+                .accessibilityIdentifier("watch.back")
 
                 if !titleName.isEmpty {
                     Text(titleName)
@@ -467,8 +611,9 @@ struct MacWatchView: SwiftUI.View {
                 }
                 if let ep = play.flatMap({ $0.hasEpisode ? $0.episode : nil }) {
                     Text("S\(ep.season) E\(ep.episode)")
-                        .brand(13, 600)
-                        .foregroundStyle(Muted)
+                        .brand(13, 700)
+                        .foregroundStyle(.white.opacity(0.88))
+                        .shadow(color: .black.opacity(0.65), radius: 2, y: 1)
                         .fixedSize()
                 }
                 Spacer(minLength: 8)
@@ -571,6 +716,7 @@ struct MacWatchView: SwiftUI.View {
                     }
                     .buttonStyle(.plain)
                     .says(macFallbackWord(seen, playing ? "say.pause" : "common.play", playing ? "Pause" : "Play"))
+                    .accessibilityIdentifier("watch.play_pause")
 
                     Button {
                         wake()
@@ -628,10 +774,8 @@ struct MacWatchView: SwiftUI.View {
                         .overlay(RoundedRectangle(cornerRadius: Corner.button).stroke(Color.white.opacity(0.14), lineWidth: 1))
                     }
                     .buttonStyle(.plain)
-                    .popover(isPresented: $showSpeed) {
-                        speedPopover(ratePercent: ratePercent)
-                    }
                     .says(macFallbackWord(seen, "player.speed", "Playback speed"), state: playbackRateLabel(ratePercent))
+                    .accessibilityIdentifier("watch.speed")
 
                     if hasMultipleSidecars {
                         Button {
@@ -673,10 +817,8 @@ struct MacWatchView: SwiftUI.View {
                         .overlay(RoundedRectangle(cornerRadius: Corner.button).stroke(Color.white.opacity(0.14), lineWidth: 1))
                     }
                     .buttonStyle(.plain)
-                    .popover(isPresented: $showTracks) {
-                        tracksPopover
-                    }
                     .says(sayBoth(macFallbackWord(seen, "player.audio", "Audio"), macFallbackWord(seen, "player.subtitles", "Subtitles")))
+                    .accessibilityIdentifier("watch.subtitles")
                 }
             }
             .padding(20)
@@ -725,7 +867,9 @@ struct MacWatchView: SwiftUI.View {
     var tracksPopover: some SwiftUI.View {
         let activeSidecar = activeSidecarFileId(for: seen.play)
         let sidecars = sidecarLanguages(for: seen.play)
-        let hasSelectedText = activeSidecar != nil || seen.text.contains(where: \.selected)
+        let sounds = macUniqueTracks(seen.audio)
+        let embeddedText = macUniqueTracks(seen.text)
+        let hasSelectedText = activeSidecar != nil || embeddedText.contains(where: \.selected)
 
         return ScrollView(.vertical, showsIndicators: true) {
             VStack(alignment: .leading, spacing: 10) {
@@ -733,15 +877,15 @@ struct MacWatchView: SwiftUI.View {
                     .brand(13, 700)
                     .foregroundStyle(Muted)
                     .accessibilityAddTraits(.isHeader)
-                if seen.audio.isEmpty {
+                if sounds.isEmpty {
                     Text(macFallbackWord(seen, "settings.off", "Default")).brand(13, 400).foregroundStyle(.white)
                 } else {
-                    ForEach(seen.audio, id: \.id) { track in
+                    ForEach(sounds, id: \.id) { track in
                         Button {
                             shell.act(.selectAudio(ActionSelectAudio(track: track.id)))
                         } label: {
                             HStack {
-                                Text(track.hasLabel ? track.label : (track.hasLang ? track.lang : track.id))
+                                Text(macTrackName(track, seen.language))
                                     .brand(13, track.selected ? 700 : 400)
                                     .foregroundStyle(.white)
                                     .lineLimit(1)
@@ -779,13 +923,13 @@ struct MacWatchView: SwiftUI.View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                ForEach(seen.text, id: \.id) { track in
+                ForEach(embeddedText, id: \.id) { track in
                     let selected = activeSidecar == nil && track.selected
                     Button {
                         shell.act(.selectText(ActionSelectText(track: track.id)))
                     } label: {
                         HStack {
-                            Text(track.hasLabel ? track.label : (track.hasLang ? track.lang : track.id))
+                            Text(macTrackName(track, seen.language))
                                 .brand(13, selected ? 700 : 400)
                                 .foregroundStyle(.white)
                                 .lineLimit(1)
@@ -838,7 +982,32 @@ struct MacWatchView: SwiftUI.View {
             .padding(16)
         }
         .frame(width: 260)
-        .frame(maxHeight: 360)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxHeight: 320)
         .background(Plate)
     }
+}
+
+func macUniqueTracks(_ tracks: [Track]) -> [Track] {
+    var order: [String] = []
+    var groups: [String: [Track]] = [:]
+    for track in tracks {
+        let key = track.hasLang ? track.lang : track.id
+        if groups[key] == nil { order.append(key) }
+        groups[key, default: []].append(track)
+    }
+    return order.compactMap { key in
+        groups[key].flatMap { same in same.first { $0.selected == true } ?? same.first }
+    }
+}
+
+func macTrackName(_ track: Track, _ language: String) -> String {
+    let locale = language.isEmpty ? "en" : language
+    if let lang = track.hasLang ? track.lang : nil,
+       let word = Locale(identifier: locale).localizedString(forLanguageCode: lang),
+       !word.isEmpty {
+        return word.prefix(1).uppercased() + word.dropFirst()
+    }
+    if track.hasLabel, !track.label.isEmpty { return track.label }
+    return track.id
 }
