@@ -24,8 +24,12 @@
 
 mod browse;
 mod door;
+mod downloads;
 mod gate;
+mod help;
+mod notifications;
 pub mod scene;
+mod settings;
 pub mod sizes;
 mod watch;
 
@@ -33,20 +37,30 @@ use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use contract::Body;
-use contract::TitleKey;
-use contract::account::{DeviceDecision, Profile, RecoveryFinish, RecoveryStart, SignUp};
+use contract::account::{
+    CodeSend, Confirm, DeviceDecision, DeviceList, DeviceSession, Profile, RecoveryFinish,
+    RecoveryStart, SignUp,
+};
+use contract::command::{Command, SettingKey};
 use contract::core_msg::{
     Action, HttpMethod, PlayView, RouteTarget, SessionState, SessionView, Target, View,
 };
 use contract::driver::{DriverEvent, Track};
-use contract::error::{ErrorBody, Notice};
+use contract::error::{ErrorBody, ErrorCode, Notice};
 use contract::hello::{Hello, Strings, TextDirection};
-use contract::play::{Cue, SubtitleBody, TimeWindow, WindowKind};
-use contract::screen::{Nav, NavItem, Screen, ScreenName, TitleDetail};
+use contract::help::{HelpArticle, HelpHome, HelpPolicy, HelpResults};
+use contract::notification::{NoticeItem, NotificationCount, NotificationRead, Notifications};
+use contract::play::{
+    Cue, DownloadGrant, DownloadGrantRequest, SubtitleBody, TimeWindow, WindowKind,
+};
+use contract::screen::{Nav, NavItem, Screen, ScreenName, Season, TitleDetail};
+use contract::{EpisodeRef, TitleKey};
 
 use crate::host::{Turn, WIRE};
-pub use scene::{Corner, Ink, Letters, Mark, Part, Rect, Touch};
+pub use downloads::{DownloadItem, DownloadStatus};
+pub use scene::{Corner, Glyph, Ink, Letters, Mark, Part, Rect, ScrimDir, Touch};
 use scene::{Field, Scene};
+pub use settings::{ConfirmAction, SettingsTab, StepUpRetry};
 pub use sizes::Window;
 
 /// The words a screen has before any server has answered.
@@ -62,12 +76,29 @@ const FIRST_WORDS: &str = include_str!("../../../../strings/en.json");
 const WORDS: &str = "surface.words";
 const SUBTITLE_PREFIX: &str = "surface.subtitle:";
 const DETAIL_PREFIX: &str = "surface.detail:";
+const SEASON_PREFIX: &str = "surface.season:";
 const SEARCH_ID: &str = "surface.search";
 const SIGNUP_ID: &str = "surface.signup";
 const RECOVERY_START_ID: &str = "surface.recovery.start";
 const RECOVERY_FINISH_ID: &str = "surface.recovery.finish";
 const DEVICE_APPROVE_ID: &str = "surface.device.approve";
 const DEVICE_DENY_ID: &str = "surface.device.deny";
+const DOWNLOAD_GRANT_PREFIX: &str = "surface.download.grant:";
+const NOTIFICATIONS_PREFIX: &str = "surface.notifications:";
+const NOTIFICATIONS_MORE_PREFIX: &str = "surface.notifications.more:";
+const NOTIFICATIONS_COUNT_PREFIX: &str = "surface.notifications.count:";
+const NOTIFICATIONS_READ_ID: &str = "surface.notifications.read";
+const HELP_HOME_ID: &str = "surface.help.home";
+const HELP_ARTICLE_ID: &str = "surface.help.article";
+const HELP_POLICY_ID: &str = "surface.help.policy";
+const HELP_SEARCH_ID: &str = "surface.help.search";
+const HELP_NET_CHECK_ID: &str = "surface.help.netcheck";
+const DEVICES_LIST_ID: &str = "surface.devices.list";
+const DEVICES_REMOVE_ONE_PREFIX: &str = "surface.devices.remove.one:";
+const DEVICES_REMOVE_OTHERS_ID: &str = "surface.devices.remove.others";
+const ACCOUNT_DELETE_ID: &str = "surface.account.delete";
+const STEPUP_CONFIRM_ID: &str = "surface.stepup.confirm";
+const STEPUP_CODE_ID: &str = "surface.stepup.code";
 
 /// The label a trouble falls back to when the one a refusal named has no words on this server.
 const FAILED: &str = "problem-failed";
@@ -87,9 +118,37 @@ pub enum SignInMode {
 /// Internal state transition handled directly inside `Surface::does` without leaving the surface.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LocalMove {
+    Noop,
     SignInMode(SignInMode),
     Speak(String),
     ToggleAutoplayNext,
+    ToggleAutoplayPreviews,
+    ToggleProfileMenu,
+    ToggleTracksPanel,
+    ToggleSeasonMenu,
+    SelectSeason(u32),
+    CancelPin,
+    OpenDownloads,
+    CloseDownloads,
+    RequestDownload,
+    OpenNotification {
+        id: String,
+        title: TitleKey,
+        unread: bool,
+    },
+    LoadMoreNotifications(String),
+    OpenHelpArticle(String),
+    OpenHelpPolicy(String),
+    HelpBack,
+    ClearHelpSearch,
+    CheckNetwork,
+    SettingsTab(SettingsTab),
+    AskConfirm(ConfirmAction),
+    ConfirmProceed,
+    ConfirmCancel,
+    StepUpSubmit,
+    StepUpToggleCode,
+    StepUpCancel,
 }
 
 /// Which screen is up.
@@ -138,6 +197,26 @@ pub enum Ask {
     Page { section: String, on: bool },
     /// Update internal surface state (sign-in mode, UI language request). Consumed inside `does`.
     Local(LocalMove),
+    /// Download and verify a server-authorized direct media asset into the active profile scope.
+    SaveDownload {
+        scope: String,
+        grant: DownloadGrant,
+        label: Option<String>,
+    },
+    /// Open a verified offline download directly through the native player driver.
+    PlayDownload {
+        scope: String,
+        title: TitleKey,
+        episode: Option<EpisodeRef>,
+    },
+    /// Remove a saved or partial download from local storage.
+    DeleteDownload {
+        scope: String,
+        title: TitleKey,
+        episode: Option<EpisodeRef>,
+    },
+    /// Refresh the list of verified downloads for `scope` from local storage.
+    RefreshDownloads { scope: String },
 }
 
 /// Everything the core and the server have told these screens, and where the viewer is in them.
@@ -155,10 +234,15 @@ pub struct Surface {
     screen: Option<Screen>,
     detail: Option<TitleDetail>,
     loaded_detail: Option<TitleKey>,
+    detail_season: Option<Season>,
+    detail_season_num: Option<u32>,
+    detail_season_menu_open: bool,
+    loaded_season: Option<(TitleKey, u32)>,
     notice: Option<Notice>,
     play: Option<PlayView>,
     position_ms: u64,
     duration_ms: u64,
+    duration_known: bool,
     audio_tracks: Vec<Track>,
     text_tracks: Vec<Track>,
     loaded_subtitle: Option<String>,
@@ -168,6 +252,42 @@ pub struct Surface {
     pending_auth: Option<(String, String)>,
     device_done: Option<&'static str>,
     autoplay_next: bool,
+    autoplay_previews: bool,
+    profile_menu_open: bool,
+    tracks_panel_open: bool,
+    /// Offline downloads state (strictly profile-scoped; cleared on profile switch / sign-out).
+    downloads_open: bool,
+    download_scope_prefix: String,
+    active_scope_key: Option<String>,
+    saved_downloads: Vec<DownloadItem>,
+    download_status: DownloadStatus,
+    download_error: Option<String>,
+    pending_download: Option<(String, TitleKey, Option<EpisodeRef>, String)>,
+    /// Notifications state (`/v1/notifications`, `/v1/notifications/count`).
+    unread_notifications: u32,
+    notifications_count_for: Option<String>,
+    notifications: Vec<NoticeItem>,
+    notifications_cursor: Option<String>,
+    notifications_has_more: bool,
+    notifications_loaded: bool,
+    notifications_asking: bool,
+    /// Help Centre state (`/v1/help`).
+    help_home: Option<HelpHome>,
+    help_loaded: bool,
+    help_unavailable: bool,
+    help_article: Option<HelpArticle>,
+    help_policy: Option<HelpPolicy>,
+    help_results: Option<HelpResults>,
+    help_net_status: Option<String>,
+    /// Account Settings hierarchy, Devices, & Step-Up auth state.
+    settings_tab: SettingsTab,
+    devices: Vec<DeviceSession>,
+    devices_loaded: bool,
+    confirm_action: Option<ConfirmAction>,
+    step_up_open: bool,
+    step_up_use_code: bool,
+    step_up_error: bool,
+    step_up_retry: Option<StepUpRetry>,
     /// What is typed in each field. A secret field's text is here and never in a scene.
     typed: BTreeMap<Field, String>,
     caret: Option<Field>,
@@ -212,10 +332,15 @@ impl Surface {
             screen: None,
             detail: None,
             loaded_detail: None,
+            detail_season: None,
+            detail_season_num: None,
+            detail_season_menu_open: false,
+            loaded_season: None,
             notice: None,
             play: None,
             position_ms: 0,
             duration_ms: 0,
+            duration_known: false,
             audio_tracks: Vec::new(),
             text_tracks: Vec::new(),
             loaded_subtitle: None,
@@ -225,6 +350,38 @@ impl Surface {
             pending_auth: None,
             device_done: None,
             autoplay_next: true,
+            autoplay_previews: true,
+            profile_menu_open: false,
+            tracks_panel_open: false,
+            downloads_open: false,
+            download_scope_prefix: String::new(),
+            active_scope_key: None,
+            saved_downloads: Vec::new(),
+            download_status: DownloadStatus::Idle,
+            download_error: None,
+            pending_download: None,
+            unread_notifications: 0,
+            notifications_count_for: None,
+            notifications: Vec::new(),
+            notifications_cursor: None,
+            notifications_has_more: false,
+            notifications_loaded: false,
+            notifications_asking: false,
+            help_home: None,
+            help_loaded: false,
+            help_unavailable: false,
+            help_article: None,
+            help_policy: None,
+            help_results: None,
+            help_net_status: None,
+            settings_tab: SettingsTab::Overview,
+            devices: Vec::new(),
+            devices_loaded: false,
+            confirm_action: None,
+            step_up_open: false,
+            step_up_use_code: false,
+            step_up_error: false,
+            step_up_retry: None,
             typed: BTreeMap::new(),
             caret: None,
             focus: None,
@@ -277,6 +434,110 @@ impl Surface {
     pub fn clock(&mut self, position_ms: u64, duration_ms: u64) {
         self.position_ms = position_ms;
         self.duration_ms = duration_ms;
+        self.duration_known = true;
+    }
+
+    /// True when the active stream has a known duration of `0` (live stream).
+    #[must_use]
+    pub fn is_live_stream(&self) -> bool {
+        self.duration_known && self.duration_ms == 0
+    }
+
+    /// Configure the server prefix used to scope offline downloads per `(server, profile_id)`.
+    pub fn set_download_scope_prefix(&mut self, server: &str) {
+        self.download_scope_prefix = server.trim().trim_end_matches('/').to_owned();
+    }
+
+    /// Active profile-scoped offline download key, or `None` when signed out / no profile chosen.
+    #[must_use]
+    pub fn active_download_scope(&self) -> Option<String> {
+        let session = self
+            .session
+            .as_ref()
+            .filter(|s| s.state == SessionState::SignedIn)?;
+        let profile = session
+            .profile
+            .as_deref()
+            .filter(|p| !p.trim().is_empty())?;
+        let token = session
+            .scope
+            .as_deref()
+            .filter(|sc| !sc.trim().is_empty())
+            .unwrap_or(profile);
+        if self.download_scope_prefix.is_empty() {
+            Some(token.to_owned())
+        } else {
+            Some(format!("{}/{token}", self.download_scope_prefix))
+        }
+    }
+
+    /// Replace the visible offline downloads list for the active profile.
+    pub fn set_downloads(&mut self, items: Vec<DownloadItem>) {
+        self.saved_downloads = items;
+        if let Some(play) = &self.play
+            && self.is_downloaded(play.title, play.episode.as_ref())
+        {
+            self.download_status = DownloadStatus::Downloaded;
+        }
+    }
+
+    /// Deliver the completion result of a background `SaveDownload` transfer.
+    pub fn set_download_result(
+        &mut self,
+        title: TitleKey,
+        episode: Option<&EpisodeRef>,
+        ok: bool,
+        items: Vec<DownloadItem>,
+    ) {
+        self.saved_downloads = items;
+        let matches_play = self
+            .play
+            .as_ref()
+            .is_some_and(|p| p.title == title && p.episode.as_ref() == episode);
+        if matches_play {
+            self.download_status = if ok {
+                DownloadStatus::Downloaded
+            } else {
+                DownloadStatus::Failed
+            };
+        }
+        if !ok {
+            self.notice = Some(Notice {
+                label: "player.download_failed".to_owned(),
+                text: String::new(),
+                action_label: None,
+                action_address: None,
+            });
+        }
+    }
+
+    /// Record an error opening a saved download (e.g., expired grant or removed file).
+    pub fn set_download_open_error(&mut self) {
+        self.download_error = Some("downloads.open_error".to_owned());
+    }
+
+    /// Open the offline Downloads library view and request a fresh listing for the active scope.
+    pub fn open_downloads(&mut self) -> Vec<Ask> {
+        self.downloads_open = true;
+        self.download_error = None;
+        self.down = 0.0;
+        if let Some(scope) = self.active_download_scope() {
+            vec![Ask::RefreshDownloads { scope }]
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// True while the offline Downloads library view is open.
+    #[must_use]
+    pub const fn is_downloads_open(&self) -> bool {
+        self.downloads_open
+    }
+
+    pub(super) fn is_downloaded(&self, title: TitleKey, episode: Option<&EpisodeRef>) -> bool {
+        self.saved_downloads
+            .iter()
+            .any(|item| item.title == title && item.episode.as_ref() == episode)
     }
 
     /// Update the available audio and subtitle tracks reported by the driver.
@@ -291,13 +552,39 @@ impl Surface {
             self.step_focus(key == "Tab");
             return Vec::new();
         }
-        if key == "Escape"
-            && self
+        if key == "Escape" {
+            if self.tracks_panel_open {
+                self.tracks_panel_open = false;
+                return Vec::new();
+            }
+            if self.profile_menu_open {
+                self.profile_menu_open = false;
+                return Vec::new();
+            }
+            if self.step_up_open {
+                self.step_up_open = false;
+                self.step_up_error = false;
+                self.step_up_use_code = false;
+                self.step_up_retry = None;
+                self.forget_secrets();
+                self.caret = None;
+                return Vec::new();
+            }
+            if self.downloads_open {
+                self.downloads_open = false;
+                return Vec::new();
+            }
+            if self.detail_season_menu_open {
+                self.detail_season_menu_open = false;
+                return Vec::new();
+            }
+            if self
                 .route
                 .as_ref()
                 .is_some_and(|r| r.target == Target::Title)
-        {
-            return vec![Ask::Go(contract::address::HOME.to_owned())];
+            {
+                return vec![Ask::Go(contract::address::HOME.to_owned())];
+            }
         }
         if (key == "Enter" || (key == " " && self.caret.is_none() && self.face() != Face::Watch))
             && let Some(idx) = self.focus
@@ -332,17 +619,27 @@ impl Surface {
                     Action::Unpause
                 })]
             }
-            (Face::Watch, "ArrowLeft") => vec![Ask::Act(Action::Seek {
-                to_ms: self.position_ms.saturating_sub(10_000),
-            })],
-            (Face::Watch, "ArrowRight") => {
-                let next = self.position_ms.saturating_add(10_000);
-                let to_ms = if self.duration_ms > 0 {
-                    next.min(self.duration_ms)
+            (Face::Watch, "ArrowLeft") => {
+                if self.is_live_stream() {
+                    Vec::new()
                 } else {
-                    next
-                };
-                vec![Ask::Act(Action::Seek { to_ms })]
+                    vec![Ask::Act(Action::Seek {
+                        to_ms: self.position_ms.saturating_sub(10_000),
+                    })]
+                }
+            }
+            (Face::Watch, "ArrowRight") => {
+                if self.is_live_stream() {
+                    Vec::new()
+                } else {
+                    let next = self.position_ms.saturating_add(10_000);
+                    let to_ms = if self.duration_ms > 0 {
+                        next.min(self.duration_ms)
+                    } else {
+                        next
+                    };
+                    vec![Ask::Act(Action::Seek { to_ms })]
+                }
             }
             (Face::SignIn | Face::Gate | Face::Browse | Face::Activate, "Enter") => self.submit(),
             (Face::Gate, "Escape") if self.locked.is_some() => {
@@ -427,6 +724,7 @@ impl Surface {
                     self.position_ms = *time_ms;
                     if let Some(dur) = duration_ms {
                         self.duration_ms = *dur;
+                        self.duration_known = true;
                     }
                 }
                 DriverEvent::Tracks { audio, text } => {
@@ -500,7 +798,28 @@ impl Surface {
                 if (200..300).contains(&reply.status)
                     && let Some(detail) = WIRE.read::<TitleDetail>(&reply.body)
                 {
+                    let preferred = detail
+                        .resume
+                        .as_ref()
+                        .and_then(|r| r.episode.as_ref())
+                        .map(|e| e.season)
+                        .filter(|n| detail.seasons.iter().any(|s| s.number == *n))
+                        .or_else(|| detail.seasons.first().map(|s| s.number));
+                    if self.detail.as_ref().map(|d| d.title) != Some(detail.title) {
+                        self.detail_season_num = preferred;
+                        self.detail_season = None;
+                        self.loaded_season = None;
+                    }
                     self.detail = Some(detail);
+                }
+            } else if let Some(spec) = reply.request.strip_prefix(SEASON_PREFIX) {
+                if (200..300).contains(&reply.status)
+                    && let Some(season) = WIRE.read::<Season>(&reply.body)
+                    && self
+                        .loaded_season
+                        .is_some_and(|(key, num)| spec == format!("{key}:{num}") && season.number == num)
+                {
+                    self.detail_season = Some(season);
                 }
             } else if reply.request == SEARCH_ID {
                 if (200..300).contains(&reply.status)
@@ -544,10 +863,302 @@ impl Surface {
                 } else if reply.status != 401 {
                     self.notice = Some(refusal_notice(reply.status, &reply.body, "error.code"));
                 }
+            } else if reply.request.starts_with(DOWNLOAD_GRANT_PREFIX) {
+                let matches_pending = self
+                    .pending_download
+                    .as_ref()
+                    .is_some_and(|(req_id, _, _, _)| req_id == &reply.request);
+                if !matches_pending {
+                    continue;
+                }
+                let Some((_, expected_title, expected_ep, expected_scope)) =
+                    self.pending_download.take()
+                else {
+                    continue;
+                };
+                let current_scope = self.active_download_scope();
+                let current_profile = self
+                    .session
+                    .as_ref()
+                    .and_then(|s| s.profile.as_deref());
+                if current_scope.as_deref() != Some(expected_scope.as_str()) {
+                    continue;
+                }
+                if (200..300).contains(&reply.status)
+                    && let Some(grant) = WIRE.read::<DownloadGrant>(&reply.body)
+                    && current_profile == Some(grant.profile_id.as_str())
+                    && grant.title == expected_title
+                    && grant.episode == expected_ep
+                {
+                    let label = self
+                        .detail
+                        .as_ref()
+                        .filter(|d| d.title == grant.title)
+                        .map(|d| d.name.clone());
+                    out_asks.push(Ask::SaveDownload {
+                        scope: expected_scope,
+                        grant,
+                        label,
+                    });
+                } else {
+                    self.download_status = DownloadStatus::Failed;
+                    self.notice = Some(refusal_notice(
+                        reply.status,
+                        &reply.body,
+                        "player.download_failed",
+                    ));
+                }
+            } else if let Some(req_scope) = reply.request.strip_prefix(NOTIFICATIONS_COUNT_PREFIX) {
+                if self.active_profile_is_adult()
+                    && self.notifications_count_for.as_deref() == Some(req_scope)
+                    && (200..300).contains(&reply.status)
+                    && let Some(count) = WIRE.read::<NotificationCount>(&reply.body)
+                {
+                    self.unread_notifications = count.unread;
+                }
+            } else if let Some(req_scope) = reply
+                .request
+                .strip_prefix(NOTIFICATIONS_MORE_PREFIX)
+                .or_else(|| reply.request.strip_prefix(NOTIFICATIONS_PREFIX))
+            {
+                if self.active_profile_is_adult()
+                    && self.notifications_count_for.as_deref() == Some(req_scope)
+                {
+                    let is_more = reply.request.starts_with(NOTIFICATIONS_MORE_PREFIX);
+                    self.notifications_asking = false;
+                    self.notifications_loaded = true;
+                    if (200..300).contains(&reply.status)
+                        && let Some(feed) = WIRE.read::<Notifications>(&reply.body)
+                    {
+                        if is_more {
+                            for item in feed.items {
+                                if !self.notifications.iter().any(|existing| existing.id == item.id)
+                                {
+                                    self.notifications.push(item);
+                                }
+                            }
+                        } else {
+                            self.notifications = feed.items;
+                        }
+                        let next_cursor = feed.cursor.filter(|c| !c.trim().is_empty());
+                        self.notifications_has_more = feed.has_more && next_cursor.is_some();
+                        self.notifications_cursor = if self.notifications_has_more {
+                            next_cursor
+                        } else {
+                            None
+                        };
+                    } else {
+                        self.notifications_has_more = false;
+                        self.notifications_cursor = None;
+                    }
+                }
+            } else if reply.request == NOTIFICATIONS_READ_ID {
+                if self.active_profile_is_adult()
+                    && let Some(key) = self.notifications_count_for.as_deref()
+                {
+                    out_asks.push(Ask::Read {
+                        id: format!("{NOTIFICATIONS_COUNT_PREFIX}{key}"),
+                        path: "/v1/notifications/count".to_owned(),
+                    });
+                }
+            } else if reply.request == HELP_HOME_ID {
+                self.help_loaded = true;
+                if (200..300).contains(&reply.status)
+                    && let Some(home) = WIRE.read::<HelpHome>(&reply.body)
+                {
+                    self.help_home = Some(home);
+                    self.help_unavailable = false;
+                } else {
+                    self.help_unavailable = true;
+                }
+            } else if reply.request == HELP_ARTICLE_ID {
+                if (200..300).contains(&reply.status)
+                    && let Some(article) = WIRE.read::<HelpArticle>(&reply.body)
+                {
+                    self.help_policy = None;
+                    self.help_article = Some(article);
+                    self.down = 0.0;
+                }
+            } else if reply.request == HELP_POLICY_ID {
+                if (200..300).contains(&reply.status)
+                    && let Some(policy) = WIRE.read::<HelpPolicy>(&reply.body)
+                {
+                    self.help_article = None;
+                    self.help_policy = Some(policy);
+                    self.down = 0.0;
+                }
+            } else if reply.request == HELP_SEARCH_ID {
+                if (200..300).contains(&reply.status)
+                    && let Some(found) = WIRE.read::<HelpResults>(&reply.body)
+                {
+                    self.help_article = None;
+                    self.help_policy = None;
+                    self.help_results = Some(found);
+                }
+            } else if reply.request == HELP_NET_CHECK_ID {
+                if (200..300).contains(&reply.status) {
+                    let ms = reply.elapsed_ms.max(1).to_string();
+                    let ok = self
+                        .filled("help.check.ok", "ms", &self.in_digits(&ms))
+                        .unwrap_or_else(|| self.text("common.done"));
+                    self.help_net_status = Some(ok);
+                } else {
+                    self.help_net_status = Some(self.text("help.check.fail"));
+                }
+            } else if reply.request == DEVICES_LIST_ID {
+                if (200..300).contains(&reply.status)
+                    && let Some(list) = WIRE.read::<DeviceList>(&reply.body)
+                {
+                    self.devices_loaded = true;
+                    self.devices = list.devices;
+                } else if is_step_up_403(reply.status, &reply.body) {
+                    self.devices_loaded = false;
+                    self.open_step_up(StepUpRetry::LoadDevices);
+                } else if reply.status != 401 {
+                    self.devices_loaded = false;
+                    self.notice = Some(refusal_notice(reply.status, &reply.body, FAILED));
+                }
+            } else if reply.request == DEVICES_REMOVE_OTHERS_ID
+                || reply.request.starts_with(DEVICES_REMOVE_ONE_PREFIX)
+            {
+                if (200..300).contains(&reply.status) {
+                    out_asks.push(Ask::Read {
+                        id: DEVICES_LIST_ID.to_owned(),
+                        path: "/v1/devices".to_owned(),
+                    });
+                } else if is_step_up_403(reply.status, &reply.body) {
+                    let retry = if let Some(id) =
+                        reply.request.strip_prefix(DEVICES_REMOVE_ONE_PREFIX)
+                    {
+                        StepUpRetry::RemoveDevice(id.to_owned())
+                    } else {
+                        StepUpRetry::RemoveOtherDevices
+                    };
+                    self.open_step_up(retry);
+                } else if reply.status != 401 {
+                    self.notice = Some(refusal_notice(reply.status, &reply.body, FAILED));
+                }
+            } else if reply.request == ACCOUNT_DELETE_ID {
+                if (200..300).contains(&reply.status) {
+                    self.confirm_action = None;
+                    out_asks.push(Ask::Act(Action::SignOut { everywhere: true }));
+                } else if is_step_up_403(reply.status, &reply.body) {
+                    self.confirm_action = None;
+                    self.open_step_up(StepUpRetry::DeleteAccount);
+                } else if reply.status != 401 {
+                    self.notice = Some(refusal_notice(reply.status, &reply.body, FAILED));
+                }
+            } else if reply.request == STEPUP_CODE_ID {
+                if (200..300).contains(&reply.status) {
+                    self.step_up_use_code = true;
+                    self.step_up_error = false;
+                    self.caret = Some(Field::StepUpCode);
+                } else {
+                    self.step_up_error = true;
+                }
+            } else if reply.request == STEPUP_CONFIRM_ID {
+                if (200..300).contains(&reply.status) {
+                    self.step_up_open = false;
+                    self.step_up_error = false;
+                    self.step_up_use_code = false;
+                    self.caret = None;
+                    self.forget_secrets();
+                    if let Some(retry) = self.step_up_retry.take() {
+                        out_asks.push(self.retry_ask(retry));
+                    }
+                } else {
+                    self.step_up_error = true;
+                }
             }
         }
         if let Some(notice) = turn.notices.last() {
             self.notice = Some(notice.clone());
+        }
+
+        // Keep profile-scoped offline downloads, settings, & notifications strictly isolated.
+        let scope_now = self.active_download_scope();
+        if scope_now != self.active_scope_key {
+            self.active_scope_key.clone_from(&scope_now);
+            self.saved_downloads.clear();
+            self.download_status = DownloadStatus::Idle;
+            self.download_error = None;
+            self.pending_download = None;
+            self.profile_menu_open = false;
+            self.devices.clear();
+            self.devices_loaded = false;
+            self.settings_tab = SettingsTab::Overview;
+            self.confirm_action = None;
+            self.step_up_open = false;
+            self.step_up_error = false;
+            self.step_up_use_code = false;
+            self.step_up_retry = None;
+            self.forget_secrets();
+            self.notifications.clear();
+            self.notifications_loaded = false;
+            self.notifications_asking = false;
+            self.notifications_cursor = None;
+            self.notifications_has_more = false;
+            if let Some(scope) = scope_now {
+                out_asks.push(Ask::RefreshDownloads { scope });
+            } else {
+                self.downloads_open = false;
+            }
+        }
+
+        let notif_key = if self.active_profile_is_adult() {
+            self.active_download_scope().or_else(|| {
+                self.session
+                    .as_ref()
+                    .and_then(|s| s.profile.clone())
+            })
+        } else {
+            None
+        };
+        if notif_key != self.notifications_count_for {
+            self.notifications_count_for.clone_from(&notif_key);
+            self.unread_notifications = 0;
+            if let Some(key) = notif_key.as_deref() {
+                out_asks.push(Ask::Read {
+                    id: format!("{NOTIFICATIONS_COUNT_PREFIX}{key}"),
+                    path: "/v1/notifications/count".to_owned(),
+                });
+            }
+        }
+
+        let active_screen = self.route.as_ref().and_then(|r| r.screen);
+        if active_screen == Some(ScreenName::Notifications)
+            && self.active_profile_is_adult()
+            && !self.notifications_loaded
+            && !self.notifications_asking
+            && let Some(key) = self.notifications_count_for.as_deref()
+        {
+            self.notifications_asking = true;
+            out_asks.push(Ask::Read {
+                id: format!("{NOTIFICATIONS_PREFIX}{key}"),
+                path: "/v1/notifications".to_owned(),
+            });
+            out_asks.push(Ask::Read {
+                id: format!("{NOTIFICATIONS_COUNT_PREFIX}{key}"),
+                path: "/v1/notifications/count".to_owned(),
+            });
+        }
+        if active_screen == Some(ScreenName::Help) && !self.help_loaded {
+            self.help_loaded = true;
+            out_asks.push(Ask::Read {
+                id: HELP_HOME_ID.to_owned(),
+                path: format!("/v1/help?lang={}", url_encode(&self.lang)),
+            });
+        }
+        if active_screen == Some(ScreenName::Settings)
+            && self.settings_tab == SettingsTab::Devices
+            && !self.devices_loaded
+            && self.active_profile_is_adult()
+        {
+            self.devices_loaded = true;
+            out_asks.push(Ask::Read {
+                id: DEVICES_LIST_ID.to_owned(),
+                path: "/v1/devices".to_owned(),
+            });
         }
         let wanted_title = self
             .route
@@ -556,6 +1167,10 @@ impl Surface {
             .and_then(|r| r.title);
         if wanted_title != self.loaded_detail {
             self.loaded_detail = wanted_title;
+            self.detail_season = None;
+            self.detail_season_num = None;
+            self.detail_season_menu_open = false;
+            self.loaded_season = None;
             if let Some(key) = wanted_title {
                 out_asks.push(Ask::Read {
                     id: format!("{DETAIL_PREFIX}{key}"),
@@ -563,6 +1178,31 @@ impl Surface {
                 });
             } else {
                 self.detail = None;
+            }
+        }
+        let wanted_season = wanted_title.and_then(|key| {
+            let detail = self.detail.as_ref().filter(|d| d.title == key)?;
+            if detail.seasons.is_empty() {
+                return None;
+            }
+            let num = self
+                .detail_season_num
+                .filter(|n| detail.seasons.iter().any(|s| s.number == *n))
+                .or_else(|| detail.seasons.first().map(|s| s.number))?;
+            Some((key, num))
+        });
+        if wanted_season != self.loaded_season {
+            self.loaded_season = wanted_season;
+            self.detail_season = None;
+            if let Some((key, num)) = wanted_season {
+                out_asks.push(Ask::Read {
+                    id: format!("{SEASON_PREFIX}{key}:{num}"),
+                    path: format!(
+                        "/v1/titles/{}/{}/seasons/{num}",
+                        key.kind().word(),
+                        key.id()
+                    ),
+                });
             }
         }
         let wanted_sub = self
@@ -585,6 +1225,12 @@ impl Surface {
 
     fn view(&mut self, view: &View) {
         if let Some(session) = &view.session {
+            if self.session.as_ref().map(|s| (&s.state, &s.profile))
+                != Some((&session.state, &session.profile))
+            {
+                self.forget_secrets();
+                self.pending_auth = None;
+            }
             self.session = Some(session.clone());
         }
         if let Some(route) = &view.route {
@@ -597,13 +1243,50 @@ impl Surface {
             if route.screen == Some(ScreenName::Search) {
                 self.caret = Some(Field::Search);
             }
+            if route.screen != Some(ScreenName::Notifications) {
+                self.notifications_loaded = false;
+                self.notifications_asking = false;
+            }
+            if route.screen != Some(ScreenName::Help) {
+                self.help_article = None;
+                self.help_policy = None;
+                self.help_results = None;
+                if self.help_unavailable {
+                    self.help_loaded = false;
+                    self.help_unavailable = false;
+                }
+            }
+            if route.screen != Some(ScreenName::Settings) {
+                self.confirm_action = None;
+                self.step_up_open = false;
+                self.step_up_error = false;
+                self.step_up_retry = None;
+            }
+            if route.target != Target::Watch {
+                self.tracks_panel_open = false;
+            }
+            self.forget_secrets();
+            self.pending_auth = None;
+            self.profile_menu_open = false;
+            self.detail_season_menu_open = false;
+            self.downloads_open = false;
+            self.down = 0.0;
             self.route = Some(route.clone());
             self.notice = None;
             self.focus = None;
         }
         if let Some(gate) = &view.gate {
             self.gate = gate.ask;
-            if !gate.ask {
+            self.forget_secrets();
+            if gate.ask {
+                self.profile_menu_open = false;
+                self.downloads_open = false;
+                self.confirm_action = None;
+                self.step_up_open = false;
+                self.step_up_error = false;
+                self.step_up_use_code = false;
+                self.step_up_retry = None;
+            } else {
                 self.locked = None;
             }
         }
@@ -614,8 +1297,22 @@ impl Surface {
             self.hello = Some(hello.clone());
         }
         if let Some(play) = &view.play {
-            if self.play.as_ref().and_then(|p| p.attempt.as_deref()) != play.attempt.as_deref() {
+            let changed = self.play.as_ref().is_none_or(|prev| {
+                prev.title != play.title
+                    || prev.episode != play.episode
+                    || prev.attempt != play.attempt
+            });
+            if changed {
                 self.failed_subtitles.clear();
+                self.position_ms = 0;
+                self.duration_ms = 0;
+                self.duration_known = false;
+                self.download_status = if self.is_downloaded(play.title, play.episode.as_ref()) {
+                    DownloadStatus::Downloaded
+                } else {
+                    DownloadStatus::Idle
+                };
+                self.pending_download = None;
             }
             self.play = Some(play.clone());
         }
@@ -650,6 +1347,13 @@ impl Surface {
             for part in &mut scene.parts {
                 if part.rect.wide < window.wide {
                     part.rect.x = (window.wide - part.rect.x - part.rect.wide).max(0.0);
+                }
+                if let Mark::Scrim { dir, .. } = &mut part.mark {
+                    *dir = match *dir {
+                        ScrimDir::LeftToRight => ScrimDir::RightToLeft,
+                        ScrimDir::RightToLeft => ScrimDir::LeftToRight,
+                        other => other,
+                    };
                 }
             }
         }
@@ -715,7 +1419,49 @@ impl Surface {
                 *at = if on { *at + 1 } else { at.saturating_sub(1) };
                 Vec::new()
             }
+            Ask::Local(LocalMove::Noop) => Vec::new(),
+            Ask::Local(LocalMove::ToggleProfileMenu) => {
+                self.profile_menu_open = !self.profile_menu_open;
+                Vec::new()
+            }
+            Ask::Local(LocalMove::ToggleTracksPanel) => {
+                self.tracks_panel_open = !self.tracks_panel_open;
+                Vec::new()
+            }
+            Ask::Local(LocalMove::ToggleSeasonMenu) => {
+                self.detail_season_menu_open = !self.detail_season_menu_open;
+                Vec::new()
+            }
+            Ask::Local(LocalMove::SelectSeason(num)) => {
+                self.detail_season_menu_open = false;
+                self.detail_season_num = Some(num);
+                if let Some(detail) = self.detail.as_ref()
+                    && detail.seasons.iter().any(|s| s.number == num)
+                {
+                    let key = detail.title;
+                    if self.loaded_season != Some((key, num)) {
+                        self.loaded_season = Some((key, num));
+                        self.detail_season = None;
+                        return vec![Ask::Read {
+                            id: format!("{SEASON_PREFIX}{key}:{num}"),
+                            path: format!(
+                                "/v1/titles/{}/{}/seasons/{num}",
+                                key.kind().word(),
+                                key.id()
+                            ),
+                        }];
+                    }
+                }
+                Vec::new()
+            }
+            Ask::Local(LocalMove::CancelPin) => {
+                self.locked = None;
+                self.caret = None;
+                self.forget_secrets();
+                Vec::new()
+            }
             Ask::Local(LocalMove::SignInMode(mode)) => {
+                self.forget_secrets();
                 self.sign_in_mode = mode;
                 self.notice = None;
                 self.focus = None;
@@ -738,16 +1484,271 @@ impl Surface {
             }
             Ask::Local(LocalMove::Speak(code)) => {
                 self.lang.clone_from(&code);
+                self.help_loaded = false;
+                self.help_unavailable = false;
                 vec![Self::speak(&code)]
             }
             Ask::Local(LocalMove::ToggleAutoplayNext) => {
                 self.autoplay_next = !self.autoplay_next;
                 vec![Ask::Act(Action::Command {
-                    command: contract::command::Command::Setting {
-                        key: contract::command::SettingKey::AutoplayNext,
+                    command: Command::Setting {
+                        key: SettingKey::AutoplayNext,
                         value: if self.autoplay_next { "true" } else { "false" }.to_owned(),
                     },
                 })]
+            }
+            Ask::Local(LocalMove::ToggleAutoplayPreviews) => {
+                self.autoplay_previews = !self.autoplay_previews;
+                vec![Ask::Act(Action::Command {
+                    command: Command::Setting {
+                        key: SettingKey::AutoplayPreviews,
+                        value: if self.autoplay_previews {
+                            "true"
+                        } else {
+                            "false"
+                        }
+                        .to_owned(),
+                    },
+                })]
+            }
+            Ask::Local(LocalMove::OpenDownloads) => {
+                self.profile_menu_open = false;
+                self.open_downloads()
+            }
+            Ask::Local(LocalMove::CloseDownloads) => {
+                self.downloads_open = false;
+                self.download_error = None;
+                Vec::new()
+            }
+            Ask::Local(LocalMove::RequestDownload) => {
+                let Some(play) = self.play.as_ref() else {
+                    return Vec::new();
+                };
+                let (Some(play_id), Some(attempt_id), Some(scope)) = (
+                    play.download_play_id.as_deref(),
+                    play.attempt.as_deref(),
+                    self.active_download_scope(),
+                ) else {
+                    return Vec::new();
+                };
+                if play_id.is_empty()
+                    || play_id.len() > 128
+                    || !play_id
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+                {
+                    return Vec::new();
+                }
+                let req_id = format!("{DOWNLOAD_GRANT_PREFIX}{play_id}:{attempt_id}");
+                self.download_status = DownloadStatus::Downloading;
+                self.pending_download =
+                    Some((req_id.clone(), play.title, play.episode.clone(), scope));
+                vec![Ask::Request {
+                    id: req_id,
+                    method: HttpMethod::Post,
+                    path: format!("/v1/play/{play_id}/download"),
+                    body: WIRE.write(&DownloadGrantRequest {
+                        attempt_id: attempt_id.to_owned(),
+                    }),
+                }]
+            }
+            Ask::Local(LocalMove::OpenNotification { id, title, unread }) => {
+                let mut out = Vec::new();
+                if unread {
+                    for item in &mut self.notifications {
+                        if item.id == id {
+                            item.unread = false;
+                        }
+                    }
+                    self.unread_notifications = self.unread_notifications.saturating_sub(1);
+                    out.push(Ask::Request {
+                        id: NOTIFICATIONS_READ_ID.to_owned(),
+                        method: HttpMethod::Post,
+                        path: "/v1/notifications/read".to_owned(),
+                        body: WIRE.write(&NotificationRead { up_to: id }),
+                    });
+                }
+                out.push(Ask::Go(format!(
+                    "{}{}-{}",
+                    contract::address::TITLE,
+                    title.kind().word(),
+                    title.id()
+                )));
+                out
+            }
+            Ask::Local(LocalMove::LoadMoreNotifications(cursor)) => {
+                if self.notifications_asking || cursor.trim().is_empty() {
+                    return Vec::new();
+                }
+                let Some(key) = self.notifications_count_for.as_deref() else {
+                    return Vec::new();
+                };
+                self.notifications_asking = true;
+                vec![Ask::Read {
+                    id: format!("{NOTIFICATIONS_MORE_PREFIX}{key}"),
+                    path: format!("/v1/notifications?cursor={}", url_encode(&cursor)),
+                }]
+            }
+            Ask::Local(LocalMove::OpenHelpArticle(slug)) => vec![Ask::Read {
+                id: HELP_ARTICLE_ID.to_owned(),
+                path: format!(
+                    "/v1/help/articles/{}?lang={}",
+                    url_encode(&slug),
+                    url_encode(&self.lang)
+                ),
+            }],
+            Ask::Local(LocalMove::OpenHelpPolicy(id)) => vec![Ask::Read {
+                id: HELP_POLICY_ID.to_owned(),
+                path: format!(
+                    "/v1/help/policies/{}?lang={}",
+                    url_encode(&id),
+                    url_encode(&self.lang)
+                ),
+            }],
+            Ask::Local(LocalMove::HelpBack) => {
+                if self.help_article.is_some() || self.help_policy.is_some() {
+                    self.help_article = None;
+                    self.help_policy = None;
+                } else {
+                    self.help_results = None;
+                }
+                self.down = 0.0;
+                Vec::new()
+            }
+            Ask::Local(LocalMove::ClearHelpSearch) => {
+                self.help_results = None;
+                self.down = 0.0;
+                Vec::new()
+            }
+            Ask::Local(LocalMove::CheckNetwork) => {
+                self.help_net_status = None;
+                vec![Ask::Read {
+                    id: HELP_NET_CHECK_ID.to_owned(),
+                    path: "/v1/hello".to_owned(),
+                }]
+            }
+            Ask::Local(LocalMove::SettingsTab(tab)) => {
+                self.settings_tab = tab;
+                self.confirm_action = None;
+                self.down = 0.0;
+                if tab == SettingsTab::Devices
+                    && !self.devices_loaded
+                    && self.active_profile_is_adult()
+                {
+                    self.devices_loaded = true;
+                    return vec![Ask::Read {
+                        id: DEVICES_LIST_ID.to_owned(),
+                        path: "/v1/devices".to_owned(),
+                    }];
+                }
+                Vec::new()
+            }
+            Ask::Local(LocalMove::AskConfirm(action)) => {
+                self.confirm_action = Some(action);
+                Vec::new()
+            }
+            Ask::Local(LocalMove::ConfirmCancel) => {
+                self.confirm_action = None;
+                Vec::new()
+            }
+            Ask::Local(LocalMove::ConfirmProceed) => {
+                let Some(action) = self.confirm_action.take() else {
+                    return Vec::new();
+                };
+                match action {
+                    ConfirmAction::ClearHistory => {
+                        vec![Ask::Act(Action::Command {
+                            command: Command::ClearHistory,
+                        })]
+                    }
+                    ConfirmAction::SignOutEverywhere => {
+                        vec![Ask::Act(Action::SignOut { everywhere: true })]
+                    }
+                    ConfirmAction::DeleteAccount => vec![Ask::Request {
+                        id: ACCOUNT_DELETE_ID.to_owned(),
+                        method: HttpMethod::Delete,
+                        path: "/v1/account".to_owned(),
+                        body: None,
+                    }],
+                    ConfirmAction::RemoveOtherDevices => vec![Ask::Request {
+                        id: DEVICES_REMOVE_OTHERS_ID.to_owned(),
+                        method: HttpMethod::Delete,
+                        path: "/v1/devices".to_owned(),
+                        body: None,
+                    }],
+                    ConfirmAction::RemoveDevice(id) => vec![Ask::Request {
+                        id: format!("{DEVICES_REMOVE_ONE_PREFIX}{id}"),
+                        method: HttpMethod::Delete,
+                        path: format!("/v1/devices?id={}", url_encode(&id)),
+                        body: None,
+                    }],
+                }
+            }
+            Ask::Local(LocalMove::StepUpToggleCode) => {
+                self.forget_secrets();
+                if self.step_up_use_code {
+                    self.step_up_use_code = false;
+                    self.step_up_error = false;
+                    self.caret = Some(Field::StepUpPassword);
+                    Vec::new()
+                } else {
+                    let email = self
+                        .session
+                        .as_ref()
+                        .and_then(|s| s.email.clone())
+                        .unwrap_or_default();
+                    if email.trim().is_empty() {
+                        self.step_up_error = true;
+                        return Vec::new();
+                    }
+                    vec![Ask::Request {
+                        id: STEPUP_CODE_ID.to_owned(),
+                        method: HttpMethod::Post,
+                        path: "/v1/auth/code".to_owned(),
+                        body: WIRE.write(&CodeSend { email }),
+                    }]
+                }
+            }
+            Ask::Local(LocalMove::StepUpCancel) => {
+                self.step_up_open = false;
+                self.step_up_error = false;
+                self.step_up_use_code = false;
+                self.step_up_retry = None;
+                self.caret = None;
+                self.forget_secrets();
+                Vec::new()
+            }
+            Ask::Local(LocalMove::StepUpSubmit) => {
+                let payload = if self.step_up_use_code {
+                    let code = normalize_code(self.text_in(Field::StepUpCode));
+                    if code.is_empty() {
+                        self.step_up_error = true;
+                        return Vec::new();
+                    }
+                    Confirm {
+                        password: None,
+                        code: Some(code),
+                    }
+                } else {
+                    let pw = self.text_in(Field::StepUpPassword).to_owned();
+                    if pw.is_empty() {
+                        self.step_up_error = true;
+                        return Vec::new();
+                    }
+                    Confirm {
+                        password: Some(pw),
+                        code: None,
+                    }
+                };
+                self.forget_secrets();
+                self.typed.remove(&Field::StepUpCode);
+                self.caret = None;
+                vec![Ask::Request {
+                    id: STEPUP_CONFIRM_ID.to_owned(),
+                    method: HttpMethod::Post,
+                    path: "/v1/auth/confirm".to_owned(),
+                    body: WIRE.write(&payload),
+                }]
             }
             Ask::Request {
                 ref id,
@@ -775,12 +1776,15 @@ impl Surface {
                 self.caret = None;
                 vec![ask]
             }
-            Ask::Act(Action::SelectText { .. }) => {
+            Ask::Act(Action::SelectText { .. } | Action::SelectAudio { .. }) => {
                 self.failed_subtitles.clear();
+                self.tracks_panel_open = false;
                 self.caret = None;
                 vec![ask]
             }
             other => {
+                self.profile_menu_open = false;
+                self.detail_season_menu_open = false;
                 self.forget_secrets();
                 self.caret = None;
                 vec![other]
@@ -815,6 +1819,9 @@ impl Surface {
     /// Enter: what the screen that is up does with what has been typed. It needs no window,
     /// because what a key does is the screen's and not the layout's.
     pub fn submit(&mut self) -> Vec<Ask> {
+        if self.step_up_open {
+            return self.does(Ask::Local(LocalMove::StepUpSubmit));
+        }
         let ask = match self.face() {
             Face::SignIn => Some(self.sign_in_submit_ask()),
             Face::Gate => self.locked.clone().map(|profile| {
@@ -832,11 +1839,69 @@ impl Surface {
             {
                 Some(self.search_submit_ask())
             }
+            Face::Browse
+                if self
+                    .route
+                    .as_ref()
+                    .is_some_and(|r| r.screen == Some(ScreenName::Help)) =>
+            {
+                Some(self.help_search_ask())
+            }
             _ => None,
         };
         match ask {
             Some(ask) => self.does(ask),
             None => Vec::new(),
+        }
+    }
+
+    pub(super) fn help_search_ask(&self) -> Ask {
+        let trimmed = self.text_in(Field::HelpSearch).trim();
+        if trimmed.is_empty() {
+            return Ask::Local(LocalMove::ClearHelpSearch);
+        }
+        Ask::Read {
+            id: HELP_SEARCH_ID.to_owned(),
+            path: format!(
+                "/v1/help/search?q={}&lang={}",
+                url_encode(trimmed),
+                url_encode(&self.lang)
+            ),
+        }
+    }
+
+    fn open_step_up(&mut self, retry: StepUpRetry) {
+        self.step_up_open = true;
+        self.step_up_error = false;
+        self.step_up_use_code = false;
+        self.step_up_retry = Some(retry);
+        self.caret = Some(Field::StepUpPassword);
+    }
+
+    fn retry_ask(&self, retry: StepUpRetry) -> Ask {
+        match retry {
+            StepUpRetry::LoadDevices => Ask::Read {
+                id: DEVICES_LIST_ID.to_owned(),
+                path: "/v1/devices".to_owned(),
+            },
+            StepUpRetry::DeleteAccount => Ask::Request {
+                id: ACCOUNT_DELETE_ID.to_owned(),
+                method: HttpMethod::Delete,
+                path: "/v1/account".to_owned(),
+                body: None,
+            },
+            StepUpRetry::RemoveOtherDevices => Ask::Request {
+                id: DEVICES_REMOVE_OTHERS_ID.to_owned(),
+                method: HttpMethod::Delete,
+                path: "/v1/devices".to_owned(),
+                body: None,
+            },
+            StepUpRetry::RemoveDevice(id) => Ask::Request {
+                id: format!("{DEVICES_REMOVE_ONE_PREFIX}{id}"),
+                method: HttpMethod::Delete,
+                path: format!("/v1/devices?id={}", url_encode(&id)),
+                body: None,
+            },
         }
     }
 
@@ -918,16 +1983,22 @@ impl Surface {
             .is_some_and(|s| s.state == SessionState::SignedIn)
     }
 
-    pub(super) fn active_profile_is_kids(&self) -> bool {
-        let Some(profile_id) = self
-            .session
-            .as_ref()
-            .filter(|s| s.state == SessionState::SignedIn)
-            .and_then(|s| s.profile.as_deref())
-        else {
+    /// Fail-closed check: true only when signed in on a confirmed non-Kids profile.
+    pub(super) fn active_profile_is_adult(&self) -> bool {
+        if !self.signed_in()
+            || self
+                .route
+                .as_ref()
+                .is_some_and(|r| r.target == Target::KidsHome)
+        {
+            return false;
+        }
+        let Some(profile_id) = self.session.as_ref().and_then(|s| s.profile.as_deref()) else {
             return false;
         };
-        self.profiles.iter().any(|p| p.id == profile_id && p.kids)
+        self.profiles
+            .iter()
+            .any(|p| p.id == profile_id && !p.kids)
     }
 
     /// Format plain ASCII digits using the active locale's digit family (`latn`, `arab`, `arabext`).
@@ -1071,6 +2142,13 @@ fn url_encode(raw: &str) -> String {
         }
     }
     out
+}
+
+fn is_step_up_403(status: u32, body: &[u8]) -> bool {
+    status == 403
+        && WIRE
+            .read::<ErrorBody>(body)
+            .is_some_and(|err| err.code == ErrorCode::StepUpRequired)
 }
 
 fn refusal_notice(status: u32, body: &[u8], fallback: &'static str) -> Notice {
@@ -1457,6 +2535,7 @@ mod tests {
         turn.replies.push(Reply {
             request: id,
             status: 200,
+            elapsed_ms: 5,
             // Answers arrive on the host's wire.
             body: on_the_wire::<contract::hello::Strings>(
                 r#"{"lang":"fr","dir":"ltr","texts":{"door.sign_in":"Se connecter"}}"#,
@@ -1582,6 +2661,7 @@ mod tests {
         turn.replies.push(Reply {
             request: super::WORDS.to_owned(),
             status: 200,
+            elapsed_ms: 5,
             body: on_the_wire::<contract::hello::Strings>(
                 r#"{"lang":"ar","dir":"rtl","texts":{"language.dir":"rtl","language.digits":"arab","door.sign_in":"تسجيل الدخول","signin.email":"البريد الإلكتروني","signin.password":"كلمة المرور"}}"#,
             ),

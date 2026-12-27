@@ -32,4 +32,4 @@ pub use host::{
     WIRE, server_from_deployment,
 };
 pub use ports::{Answer, Call, Done, DriverReport, Network, Player, Secrets, Store};
-pub use surfaces::{Ask, Face, Surface, Window};
+pub use surfaces::{Ask, DownloadItem, DownloadStatus, Face, SettingsTab, Surface, Window};

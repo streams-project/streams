@@ -31,7 +31,7 @@ pub(super) fn card(scene: &mut Scene, high: f64) -> Rect {
         wide,
         high,
     );
-    scene.add(Part::plate(rect, Ink::Surface, Corner::Panel));
+    scene.add(Part::plate(rect, Ink::Surface, Corner::Panel).border(Ink::Text, 0.10, 1.0));
     rect
 }
 
@@ -76,18 +76,37 @@ pub(super) fn field(
     label: &str,
 ) -> f64 {
     let wide = scene.window.wide;
-    let (size, line_high) = sizes::body_type(wide);
+    let (body_size, line_high) = sizes::body_type(wide);
+    let label_size = body_size.min(14.5);
+    let input_size = body_size.min(16.0);
     let high = sizes::pill(wide);
     scene.add(Part::words(
         Rect::new(rect.x, rect.y, rect.wide, line_high),
         Ink::Muted,
         surface.text(label),
-        size,
-        400,
+        label_size,
+        500,
     ));
     let box_at = Rect::new(rect.x, rect.y + line_high, rect.wide, high);
     scene.add(
         Part::plate(box_at, Ink::Raised, Corner::Field)
+            .border(
+                if surface.caret == Some(which) {
+                    Ink::Accent
+                } else {
+                    Ink::Text
+                },
+                if surface.caret == Some(which) {
+                    0.85
+                } else {
+                    0.14
+                },
+                if surface.caret == Some(which) {
+                    1.5
+                } else {
+                    1.0
+                },
+            )
             .touched(Touch::Field(which))
             .saying(surface.text(label)),
     );
@@ -98,29 +117,31 @@ pub(super) fn field(
         typed.to_owned()
     };
     let inside = Rect::new(
-        box_at.x + GAP,
-        box_at.y + (high - line_high) / 2.0,
-        (box_at.wide - 2.0 * GAP).max(0.0),
-        line_high,
+        box_at.x + 12.0,
+        box_at.y + (high - 22.0) / 2.0,
+        (box_at.wide - 24.0).max(0.0),
+        22.0,
     );
     if !shown.is_empty() {
-        scene.add(Part::words(inside, Ink::Text, shown, size, 400));
+        scene.add(Part::words(inside, Ink::Text, shown, input_size, 400));
     }
     if surface.caret == Some(which) {
         scene.add(Part {
-            rect: Rect::new(inside.x, inside.y, 2.0, line_high),
+            rect: Rect::new(inside.x, inside.y, 2.0, 22.0),
             ink: Ink::Accent,
             corner: Corner::Square,
             mark: Mark::Caret,
             touch: None,
             says: String::new(),
             focused: false,
+            alpha: 1.0,
+            border: None,
         });
     }
     line_high + high
 }
 
-/// A pill a viewer presses.
+/// A rounded-rectangle action button a viewer presses.
 pub(super) fn button(
     scene: &mut Scene,
     rect: Rect,
@@ -131,18 +152,22 @@ pub(super) fn button(
 ) -> f64 {
     let high = sizes::pill(scene.window.wide);
     let at = Rect::new(rect.x, rect.y, rect.wide, high);
-    scene.add(
-        Part::plate(at, ink, Corner::Button)
-            .touched(Touch::Does(ask))
-            .saying(text),
-    );
+    let mut plate = Part::plate(at, ink, Corner::Button)
+        .touched(Touch::Does(ask))
+        .saying(text);
+    if matches!(ink, Ink::Raised | Ink::Surface) {
+        plate = plate.border(Ink::Text, 0.14, 1.0);
+    }
+    scene.add(plate);
     let (size, line_high) = sizes::body_type(scene.window.wide);
+    let font_size = size.min(17.0);
+    let text_h = line_high.min(24.0);
     scene.add(
         Part::words(
-            Rect::new(at.x, at.y + (high - line_high) / 2.0, at.wide, line_high),
+            Rect::new(at.x + 12.0, at.y + (high - text_h) / 2.0, (at.wide - 24.0).max(0.0), text_h),
             on,
             text,
-            size,
+            font_size,
             500,
         )
         .middle(),
@@ -169,7 +194,14 @@ fn stack(wide: f64, headings: f64, lines: f64, fields: f64, buttons: f64) -> f64
 pub(super) fn landing(surface: &Surface, scene: &mut Scene) {
     let wide = scene.window.wide;
     let join_words = surface.text("door.join");
-    let buttons = if join_words.is_empty() { 1.0 } else { 2.0 };
+    let help_words = surface.text("door.help");
+    let mut buttons = 1.0;
+    if !join_words.is_empty() {
+        buttons += 1.0;
+    }
+    if !help_words.is_empty() {
+        buttons += 1.0;
+    }
     let high = stack(wide, 1.0, 0.0, 0.0, buttons);
     let card = card(scene, high);
     let inset = sizes::hero_inset(wide);
@@ -189,13 +221,23 @@ pub(super) fn landing(surface: &Surface, scene: &mut Scene) {
         Ask::Go(address::SIGN_IN.to_owned()),
     ) + GAP;
     if !join_words.is_empty() {
-        button(
+        at.y += button(
             scene,
             at,
             Ink::Join,
             Ink::JoinText,
             &join_words,
             Ask::Go(address::SIGN_IN.to_owned()),
+        ) + GAP;
+    }
+    if !help_words.is_empty() {
+        button(
+            scene,
+            at,
+            Ink::Raised,
+            Ink::Text,
+            &help_words,
+            Ask::Go(address::HELP.to_owned()),
         );
     }
 }
