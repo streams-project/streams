@@ -15,13 +15,13 @@
 //!   16 px / 400 type are the reference's; the equal share is this file's, and it goes the day a
 //!   painter can be asked how wide a word is.
 
+use contract::EpisodeRef;
 use contract::address;
 use contract::command::Command;
 use contract::core_msg::{Action, Target};
 use contract::screen::{ImageRole, ScreenName, Section, SectionKind, Tile, TitleDetail};
-use contract::EpisodeRef;
 
-use super::scene::{Corner, Field, Glyph, Ink, Mark, Part, Rect, ScrimDir, Scene, Touch};
+use super::scene::{Corner, Field, Glyph, Ink, Mark, Part, Rect, Scene, ScrimDir, Touch};
 use super::{Ask, LocalMove, Surface, downloads, gate, help, here, notifications, settings, sizes};
 
 /// The rows a page draws. A kind this build does not know is drawn as a plain row, which is what
@@ -293,13 +293,19 @@ fn bar(surface: &Surface, scene: &mut Scene) {
             .unwrap_or_else(|| gate::default_avatar_uri(0, !adult_member));
         scene.add(
             Part::plate(chip_rect, Ink::Raised, Corner::Field)
-                .opacity(if surface.profile_menu_open { 0.72 } else { 0.01 })
+                .opacity(if surface.profile_menu_open {
+                    0.72
+                } else {
+                    0.01
+                })
                 .touched(Touch::Does(Ask::Local(LocalMove::ToggleProfileMenu)))
                 .saying(surface.text("menu.settings")),
         );
         let av_rect = Rect::new(chip_rect.x + 2.0, chip_rect.y + 2.0, 32.0, 32.0);
         scene.add(Part::plate(av_rect, Ink::Accent, Corner::CompactCard));
-        scene.add(Part::picture(av_rect, Corner::CompactCard, avatar_url).border(Ink::Text, 0.18, 1.0));
+        scene.add(
+            Part::picture(av_rect, Corner::CompactCard, avatar_url).border(Ink::Text, 0.18, 1.0),
+        );
         scene.add(Part::glyph(
             Rect::new(av_rect.right() + 6.0, chip_rect.y + 11.0, 14.0, 14.0),
             Ink::Text,
@@ -488,7 +494,14 @@ fn hero(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) -> f64 
     let title_size = if wide < 600.0 { 24.0 } else { 38.0 };
     let title_high = if wide < 600.0 { 30.0 } else { 46.0 };
     let tags_line = if !tile.tags.is_empty() {
-        Some(tile.tags.iter().take(4).cloned().collect::<Vec<_>>().join("  •  "))
+        Some(
+            tile.tags
+                .iter()
+                .take(4)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("  •  "),
+        )
     } else {
         None
     };
@@ -509,13 +522,21 @@ fn hero(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) -> f64 
     );
 
     if let Some(tags) = tags_line {
-        scene.add(Part::words(
-            Rect::new(rect.x + inset, text_top + title_high + 4.0, inside.min(560.0), 22.0),
-            Ink::Text,
-            tags,
-            14.5,
-            500,
-        ).opacity(0.82));
+        scene.add(
+            Part::words(
+                Rect::new(
+                    rect.x + inset,
+                    text_top + title_high + 4.0,
+                    inside.min(560.0),
+                    22.0,
+                ),
+                Ink::Text,
+                tags,
+                14.5,
+                500,
+            )
+            .opacity(0.82),
+        );
     }
 
     let details_addr = format!(
@@ -565,7 +586,12 @@ fn hero(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) -> f64 
             Glyph::Play,
         ));
         scene.add(Part::words(
-            Rect::new(play.x + 46.0, play.y + (pill - 22.0) / 2.0, play_w - 60.0, 22.0),
+            Rect::new(
+                play.x + 46.0,
+                play.y + (pill - 22.0) / 2.0,
+                play_w - 60.0,
+                22.0,
+            ),
             Ink::Background,
             play_words,
             17.0,
@@ -590,7 +616,12 @@ fn hero(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) -> f64 
                     Glyph::Info,
                 ));
                 scene.add(Part::words(
-                    Rect::new(more.x + 44.0, more.y + (pill - 22.0) / 2.0, more_w - 58.0, 22.0),
+                    Rect::new(
+                        more.x + 44.0,
+                        more.y + (pill - 22.0) / 2.0,
+                        more_w - 58.0,
+                        22.0,
+                    ),
                     Ink::Text,
                     more_words,
                     17.0,
@@ -699,20 +730,18 @@ fn tile_at(surface: &Surface, scene: &mut Scene, rect: Rect, tile: &Tile, kind: 
             0.0,
         ));
         let pad = 12.0;
-        scene.add(
-            Part::words(
-                Rect::new(
-                    rect.x + pad,
-                    rect.bottom() - 32.0,
-                    (rect.wide - 2.0 * pad).max(0.0),
-                    22.0,
-                ),
-                Ink::Text,
-                tile.name.clone(),
-                14.0,
-                600,
+        scene.add(Part::words(
+            Rect::new(
+                rect.x + pad,
+                rect.bottom() - 32.0,
+                (rect.wide - 2.0 * pad).max(0.0),
+                22.0,
             ),
-        );
+            Ink::Text,
+            tile.name.clone(),
+            14.0,
+            600,
+        ));
     }
     // Netflix desktop Continue Watching progress bar: thin 3 px bar centered cleanly underneath
     // the card (~68% of card width, 8 px gap below the artwork) rather than floating over art.
@@ -1065,7 +1094,12 @@ fn title_modal(surface: &Surface, scene: &mut Scene, detail: &TitleDetail) {
     let title_y = (controls_y - 44.0).max(card.y + 18.0);
     scene.add(
         Part::words(
-            Rect::new(card.x + info_pad, title_y, (card.wide - 2.0 * info_pad).max(80.0), 38.0),
+            Rect::new(
+                card.x + info_pad,
+                title_y,
+                (card.wide - 2.0 * info_pad).max(80.0),
+                38.0,
+            ),
             Ink::Text,
             detail.name.clone(),
             30.0,
@@ -1203,7 +1237,13 @@ fn title_modal(surface: &Surface, scene: &mut Scene, detail: &TitleDetail) {
         let mw: f64 = (joined
             .chars()
             .filter(|c| !matches!(*c, '\u{2068}' | '\u{2069}'))
-            .map(|c| if c.is_whitespace() || c == '·' { 5.0 } else { 9.4 })
+            .map(|c| {
+                if c.is_whitespace() || c == '·' {
+                    5.0
+                } else {
+                    9.4
+                }
+            })
             .sum::<f64>()
             + 12.0)
             .min((left_w - 72.0).max(60.0));
@@ -1219,9 +1259,7 @@ fn title_modal(surface: &Surface, scene: &mut Scene, detail: &TitleDetail) {
     if let Some(age) = &detail.age {
         let aw = ((age.label.chars().count() as f64) * 8.2 + 16.0).clamp(38.0, 84.0);
         let badge = Rect::new(meta_x, ly + 1.0, aw, 22.0);
-        scene.add(
-            Part::plate(badge, Ink::Raised, Corner::Chip).border(Ink::Text, 0.25, 1.0),
-        );
+        scene.add(Part::plate(badge, Ink::Raised, Corner::Chip).border(Ink::Text, 0.25, 1.0));
         scene.add(Part::words(badge, Ink::Text, age.label.clone(), 12.0, 600).middle());
     }
     ly += 30.0;
@@ -1315,7 +1353,12 @@ fn title_modal(surface: &Surface, scene: &mut Scene, detail: &TitleDetail) {
         let ep_heading = surface.text("title.episodes_more");
         scene.add(
             Part::words(
-                Rect::new(card.x + info_pad, ly + 4.0, (info_w * 0.55).max(120.0), 26.0),
+                Rect::new(
+                    card.x + info_pad,
+                    ly + 4.0,
+                    (info_w * 0.55).max(120.0),
+                    26.0,
+                ),
                 Ink::Text,
                 ep_heading,
                 19.0,
@@ -1335,13 +1378,21 @@ fn title_modal(surface: &Surface, scene: &mut Scene, detail: &TitleDetail) {
         let has_multi_seasons = detail.seasons.len() > 1;
         let dd_w = ((active_season_label.chars().count() as f64) * 8.4
             + if has_multi_seasons { 52.0 } else { 32.0 })
-            .clamp(108.0, 176.0);
+        .clamp(108.0, 176.0);
         let dd_rect = Rect::new(card.right() - info_pad - dd_w, ly, dd_w, 34.0);
         let mut dd_plate = Part::plate(dd_rect, Ink::Raised, Corner::Field)
-            .opacity(if surface.detail_season_menu_open { 0.95 } else { 0.72 })
+            .opacity(if surface.detail_season_menu_open {
+                0.95
+            } else {
+                0.72
+            })
             .border(
                 Ink::Text,
-                if surface.detail_season_menu_open { 0.38 } else { 0.22 },
+                if surface.detail_season_menu_open {
+                    0.38
+                } else {
+                    0.22
+                },
                 1.0,
             );
         if has_multi_seasons {
@@ -1397,10 +1448,7 @@ fn title_modal(surface: &Surface, scene: &mut Scene, detail: &TitleDetail) {
                     season: season.number,
                     episode: ep.number,
                 };
-                let is_current = detail
-                    .resume
-                    .as_ref()
-                    .and_then(|r| r.episode.as_ref())
+                let is_current = detail.resume.as_ref().and_then(|r| r.episode.as_ref())
                     == Some(&ep_ref)
                     || (detail.resume.is_none() && idx == 0);
                 scene.add(
@@ -1435,10 +1483,11 @@ fn title_modal(surface: &Surface, scene: &mut Scene, detail: &TitleDetail) {
                     thumb_w,
                     thumb_h,
                 );
-                scene.add(
-                    Part::plate(thumb, Ink::Raised, Corner::CompactCard)
-                        .border(Ink::Text, 0.06, 1.0),
-                );
+                scene.add(Part::plate(thumb, Ink::Raised, Corner::CompactCard).border(
+                    Ink::Text,
+                    0.06,
+                    1.0,
+                ));
                 if let Some(url) = [
                     ImageRole::Still,
                     ImageRole::Backdrop,
@@ -1452,10 +1501,11 @@ fn title_modal(surface: &Surface, scene: &mut Scene, detail: &TitleDetail) {
                         .find(|img| img.role == *role)
                         .map(|img| img.url.clone())
                 }) {
-                    scene.add(
-                        Part::picture(thumb, Corner::CompactCard, url)
-                            .border(Ink::Text, 0.08, 1.0),
-                    );
+                    scene.add(Part::picture(thumb, Corner::CompactCard, url).border(
+                        Ink::Text,
+                        0.08,
+                        1.0,
+                    ));
                 }
                 let play_c = Rect::new(
                     thumb.x + (thumb.wide - 26.0) / 2.0,
@@ -1505,7 +1555,12 @@ fn title_modal(surface: &Surface, scene: &mut Scene, detail: &TitleDetail) {
                         .unwrap_or_else(|| format!("{}m", surface.in_digits(&min.to_string())));
                     scene.add(
                         Part::words(
-                            Rect::new(row_rect.right() - 12.0 - dur_w, row_rect.y + 12.0, dur_w, 22.0),
+                            Rect::new(
+                                row_rect.right() - 12.0 - dur_w,
+                                row_rect.y + 12.0,
+                                dur_w,
+                                22.0,
+                            ),
                             Ink::Muted,
                             dur_text,
                             13.0,
@@ -1516,7 +1571,12 @@ fn title_modal(surface: &Surface, scene: &mut Scene, detail: &TitleDetail) {
                 }
                 if let Some(desc) = ep.overview.as_deref().filter(|s| !s.is_empty()) {
                     scene.add(Part::words(
-                        Rect::new(tx, row_rect.y + 36.0, (row_rect.right() - 14.0 - tx).max(60.0), 38.0),
+                        Rect::new(
+                            tx,
+                            row_rect.y + 36.0,
+                            (row_rect.right() - 14.0 - tx).max(60.0),
+                            38.0,
+                        ),
                         Ink::Muted,
                         desc.to_owned(),
                         12.5,
@@ -1560,7 +1620,12 @@ fn title_modal(surface: &Surface, scene: &mut Scene, detail: &TitleDetail) {
             let visible = detail.seasons.len().min(6);
             let menu_w = 186.0_f64.max(dd_rect.wide);
             let menu_h = pad * 2.0 + (visible as f64) * item_h;
-            let menu = Rect::new(dd_rect.right() - menu_w, dd_rect.bottom() + 6.0, menu_w, menu_h);
+            let menu = Rect::new(
+                dd_rect.right() - menu_w,
+                dd_rect.bottom() + 6.0,
+                menu_w,
+                menu_h,
+            );
             scene.add(
                 Part::plate(menu, Ink::Surface, Corner::Card)
                     .opacity(0.98)
@@ -1615,7 +1680,9 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
     let screen_name = surface.route.as_ref().and_then(|r| r.screen);
     if screen_name == Some(ScreenName::Settings) {
         settings::draw(surface, scene);
-        if !surface.step_up_open {bar(surface, scene);}
+        if !surface.step_up_open {
+            bar(surface, scene);
+        }
         return;
     }
     if screen_name == Some(ScreenName::Notifications) {
@@ -2150,7 +2217,8 @@ mod tests {
         });
         let asks = surface.apply(&turn);
         assert!(
-            asks.iter().any(|a| matches!(a, Ask::Read { path, .. } if path == "/v1/titles/tv/101")),
+            asks.iter()
+                .any(|a| matches!(a, Ask::Read { path, .. } if path == "/v1/titles/tv/101")),
             "expected title detail fetch: {asks:?}"
         );
 
@@ -2172,9 +2240,9 @@ mod tests {
         });
         let season_asks = surface.apply(&detail_turn);
         assert!(
-            season_asks
-                .iter()
-                .any(|a| matches!(a, Ask::Read { path, .. } if path == "/v1/titles/tv/101/seasons/1")),
+            season_asks.iter().any(
+                |a| matches!(a, Ask::Read { path, .. } if path == "/v1/titles/tv/101/seasons/1")
+            ),
             "expected season 1 fetch: {season_asks:?}"
         );
 
@@ -2224,9 +2292,9 @@ mod tests {
             .expect("season label");
         let s2_asks = surface.press(win, &s2_label);
         assert!(
-            s2_asks
-                .iter()
-                .any(|a| matches!(a, Ask::Read { path, .. } if path == "/v1/titles/tv/101/seasons/2")),
+            s2_asks.iter().any(
+                |a| matches!(a, Ask::Read { path, .. } if path == "/v1/titles/tv/101/seasons/2")
+            ),
             "expected season 2 fetch on press: {s2_asks:?}"
         );
     }

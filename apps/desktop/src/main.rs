@@ -15,7 +15,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use contract::core_msg::{Action, Event, EventBody};
-use desktop::surfaces::scene::{Align, Corner, Glyph, Ink, Mark, ScrimDir, Scene};
+use desktop::surfaces::scene::{Align, Corner, Glyph, Ink, Mark, Scene, ScrimDir};
 use desktop::{
     Ask, DownloadItem, FileDownloads, Host, HostWaker, SavedDownload, Settings, Surface, Turn,
     Window, server_from_deployment,
@@ -818,14 +818,12 @@ impl Palette {
             .unwrap_or("Inter")
             .to_owned();
         let assets_dir = find_brand_assets_dir(assets_rel);
-        let mark_url = assets_dir
-            .as_deref()
-            .and_then(|dir| {
-                let p = dir.join("mark.svg").canonicalize().ok()?;
-                p.is_file()
-                    .then(|| reqwest::Url::from_file_path(p).ok().map(Into::into))
-                    .flatten()
-            });
+        let mark_url = assets_dir.as_deref().and_then(|dir| {
+            let p = dir.join("mark.svg").canonicalize().ok()?;
+            p.is_file()
+                .then(|| reqwest::Url::from_file_path(p).ok().map(Into::into))
+                .flatten()
+        });
         let default_avatars = assets_dir
             .as_deref()
             .map(load_avatar_urls)
@@ -850,27 +848,48 @@ impl Palette {
     }
 
     fn radius_for(&self, corner: Corner) -> f64 {
-        corner.role().and_then(|role| self.radii.get(role).copied()).unwrap_or_default()
+        corner
+            .role()
+            .and_then(|role| self.radii.get(role).copied())
+            .unwrap_or_default()
     }
 
     fn resolve_picture_url(&self, raw: &str) -> String {
         if let Some(rest) = raw.strip_prefix("avatar://default/") {
-            return rest.parse::<usize>().ok()
+            return rest
+                .parse::<usize>()
+                .ok()
                 .and_then(|i| i.checked_rem(self.default_avatars.len()))
-                .map(|i| self.default_avatars[i].clone()).unwrap_or_default();
+                .map(|i| self.default_avatars[i].clone())
+                .unwrap_or_default();
         }
-        if raw.is_empty() || raw.starts_with("//") || raw.contains('\\') || raw.split('/').any(|s| s=="..") {
+        if raw.is_empty()
+            || raw.starts_with("//")
+            || raw.contains('\\')
+            || raw.split('/').any(|s| s == "..")
+        {
             return String::new();
         }
-        if raw.starts_with("/avatars/") && let Some(dir) = &self.assets_dir
-            && let Some(url) = avatar_uri(dir, raw) {
+        if raw.starts_with("/avatars/")
+            && let Some(dir) = &self.assets_dir
+            && let Some(url) = avatar_uri(dir, raw)
+        {
             return url;
         }
-        let absolute = if raw.starts_with('/') {format!("{}{raw}",self.server)} else {raw.to_owned()};
-        let Ok(url) = reqwest::Url::parse(&absolute) else {return String::new()};
-        if url.scheme()=="https" || (url.scheme()=="http" && self.server.starts_with("http://")) {
+        let absolute = if raw.starts_with('/') {
+            format!("{}{raw}", self.server)
+        } else {
+            raw.to_owned()
+        };
+        let Ok(url) = reqwest::Url::parse(&absolute) else {
+            return String::new();
+        };
+        if url.scheme() == "https" || (url.scheme() == "http" && self.server.starts_with("http://"))
+        {
             url.into()
-        } else { String::new() }
+        } else {
+            String::new()
+        }
     }
 }
 
@@ -935,7 +954,9 @@ fn find_brand_assets_dir(assets_rel: &str) -> Option<PathBuf> {
 fn avatar_uri(dir: &Path, rel: &str) -> Option<String> {
     let root = dir.canonicalize().ok()?;
     let file = root.join(rel.trim_start_matches('/')).canonicalize().ok()?;
-    if !file.starts_with(root.join("avatars")) || !file.is_file() {return None;}
+    if !file.starts_with(root.join("avatars")) || !file.is_file() {
+        return None;
+    }
     reqwest::Url::from_file_path(file).ok().map(Into::into)
 }
 
@@ -1027,7 +1048,7 @@ fn scene_to_svg(scene: &Scene, palette: &Palette) -> String {
             .radius_for(part.corner)
             .min(part.rect.wide.min(part.rect.high) * 0.5);
         let fill = palette.color(part.ink);
-        let alpha=part.alpha;
+        let alpha = part.alpha;
         match &part.mark {
             Mark::Plate => {
                 if part.alpha > 0.001 {
@@ -1045,7 +1066,13 @@ fn scene_to_svg(scene: &Scene, palette: &Palette) -> String {
                         &mut out,
                         format_args!(
                             r#"<rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{:.1}" fill="none" stroke="{stroke}" stroke-opacity="{:.2}" stroke-width="{:.1}"/>"#,
-                            part.rect.x, part.rect.y, part.rect.wide, part.rect.high, r, b_alpha, b_w
+                            part.rect.x,
+                            part.rect.y,
+                            part.rect.wide,
+                            part.rect.high,
+                            r,
+                            b_alpha,
+                            b_w
                         ),
                     );
                 }
@@ -1173,7 +1200,11 @@ fn scene_to_svg(scene: &Scene, palette: &Palette) -> String {
                         ),
                     );
                 } else {
-                    let x = if scene.rtl { part.rect.right() } else { part.rect.x };
+                    let x = if scene.rtl {
+                        part.rect.right()
+                    } else {
+                        part.rect.x
+                    };
                     let _ = std::fmt::Write::write_fmt(
                         &mut out,
                         format_args!(
@@ -1489,7 +1520,13 @@ fn dispatch(
                         std::thread::spawn(move || {
                             let ok = adapter.download(&scope, &grant, label.as_deref());
                             let items = map_saved(adapter.list(&scope));
-                            let _ = tx.send(WindowEvent::DownloadFinished { scope, title: grant.title, episode: grant.episode, ok, items });
+                            let _ = tx.send(WindowEvent::DownloadFinished {
+                                scope,
+                                title: grant.title,
+                                episode: grant.episode,
+                                ok,
+                                items,
+                            });
                             waker.wake();
                         });
                     } else {
@@ -1608,13 +1645,24 @@ fn resolve_server(
 
 #[derive(Debug, PartialEq)]
 enum WindowEvent {
-    Ready { wid: i64, pid: i64 },
-    Click { x: f64, y: f64 },
-    Wheel { dy: f64 },
+    Ready {
+        wid: i64,
+        pid: i64,
+    },
+    Click {
+        x: f64,
+        y: f64,
+    },
+    Wheel {
+        dy: f64,
+    },
     Key(String),
     Rub,
     Text(String),
-    Resize { wide: f64, high: f64 },
+    Resize {
+        wide: f64,
+        high: f64,
+    },
     Saved(String),
     DownloadFinished {
         title: contract::TitleKey,
@@ -1774,7 +1822,13 @@ where
                         break;
                     }
                 }
-                WindowEvent::DownloadFinished { scope, title, episode, ok, items } => {
+                WindowEvent::DownloadFinished {
+                    scope,
+                    title,
+                    episode,
+                    ok,
+                    items,
+                } => {
                     if surface.active_download_scope().as_deref() == Some(scope.as_str()) {
                         surface.set_download_result(title, episode.as_ref(), ok, items);
                         dirty = true;
@@ -2071,7 +2125,12 @@ fn main() {
             let dl_asks = surface.open_downloads();
             dispatch(&mut host, &mut surface, Some(&dl_sink), dl_asks);
         } else {
-            dispatch(&mut host, &mut surface, Some(&dl_sink), vec![Ask::Go(target)]);
+            dispatch(
+                &mut host,
+                &mut surface,
+                Some(&dl_sink),
+                vec![Ask::Go(target)],
+            );
             initial_wake = pump_network(&mut host, &mut surface, Some(&dl_sink), 700);
         }
     }
@@ -2601,26 +2660,40 @@ mod tests {
         assert_eq!(palette.resolve_picture_url("http://srv.example/a"), "");
         assert_eq!(palette.resolve_picture_url("/a"), "https://srv.example/a");
         let mut palette = palette;
-        let root = std::env::temp_dir().join(format!("desktop avatar #{}?",std::process::id()));
-        let avatars=root.join("avatars");
+        let root = std::env::temp_dir().join(format!("desktop avatar #{}?", std::process::id()));
+        let avatars = root.join("avatars");
         std::fs::create_dir_all(&avatars).unwrap();
         std::fs::write(avatars.join("one.webp"), []).unwrap();
-        std::fs::write(avatars.join("sets.json"), r#"{"sets":[{"pictures":[{"path":"/avatars/one.webp"}]}]}"#).unwrap();
-        palette.default_avatars=load_avatar_urls(&root);
-        palette.assets_dir=Some(root.clone());
-        let first=palette.resolve_picture_url("avatar://default/0");
+        std::fs::write(
+            avatars.join("sets.json"),
+            r#"{"sets":[{"pictures":[{"path":"/avatars/one.webp"}]}]}"#,
+        )
+        .unwrap();
+        palette.default_avatars = load_avatar_urls(&root);
+        palette.assets_dir = Some(root.clone());
+        let first = palette.resolve_picture_url("avatar://default/0");
         assert!(first.contains("%23") && first.contains("%3F"));
-        assert_eq!(first,palette.resolve_picture_url("/avatars/one.webp"));
+        assert_eq!(first, palette.resolve_picture_url("/avatars/one.webp"));
         std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn every_corner_uses_the_exact_configured_role() {
-        let mut palette=Palette::load("");
-        for corner in [Corner::Panel, Corner::Card, Corner::CompactCard, Corner::Field, Corner::Button, Corner::Chip, Corner::ChipEnd] {
+        let mut palette = Palette::load("");
+        for corner in [
+            Corner::Panel,
+            Corner::Card,
+            Corner::CompactCard,
+            Corner::Field,
+            Corner::Button,
+            Corner::Chip,
+            Corner::ChipEnd,
+        ] {
             for radius in [0.0, 7.25, 999.0] {
-                palette.radii.insert(corner.role().unwrap().to_owned(),radius);
-                assert_eq!(palette.radius_for(corner),radius);
+                palette
+                    .radii
+                    .insert(corner.role().unwrap().to_owned(), radius);
+                assert_eq!(palette.radius_for(corner), radius);
             }
         }
     }

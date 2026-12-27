@@ -49,9 +49,12 @@ fn spawn_mock_server() -> (u16, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
     let base = format!("http://127.0.0.1:{port}");
     // Serve real, repository-owned WebP scenery over the same HTTP path as catalogue art.
     let art = |name: &str| {
-        std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../platform/games/breakwater-3d/assets/scenes")
-            .join(format!("bg_{name}.webp"))).expect("catalogue test art")
+        std::fs::read(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../platform/games/breakwater-3d/assets/scenes")
+                .join(format!("bg_{name}.webp")),
+        )
+        .expect("catalogue test art")
     };
     let hero = art("relay_viaduct");
     let tile_a = art("ferry_cove");
@@ -689,7 +692,9 @@ fn spawn_mock_server() -> (u16, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
                 ("GET", p) if p.starts_with("/v1/notifications") => {
                     (200, "application/x-protobuf", (*notif_list_bytes).clone())
                 }
-                ("GET", "/v1/help?lang=en") => (200, "application/x-protobuf", (*help_bytes).clone()),
+                ("GET", "/v1/help?lang=en") => {
+                    (200, "application/x-protobuf", (*help_bytes).clone())
+                }
                 ("GET", "/v1/devices") => (200, "application/x-protobuf", (*devices_bytes).clone()),
                 ("POST", "/v1/play") => (200, "application/x-protobuf", (*play_vod_bytes).clone()),
                 ("GET", p) if p.starts_with("/v1/subtitles/sub-") => {
@@ -707,7 +712,9 @@ fn spawn_mock_server() -> (u16, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
                 ("GET", "/img/c.webp") => (200, "image/webp", tile_c.clone()),
                 ("GET", "/img/d.webp") => (200, "image/webp", tile_d.clone()),
                 ("GET", "/img/poster.webp") => (200, "image/webp", poster_a.clone()),
-                ("GET", "/media/live.m3u8") => (200, "application/x-protobuf", (*play_live_bytes).clone()),
+                ("GET", "/media/live.m3u8") => {
+                    (200, "application/x-protobuf", (*play_live_bytes).clone())
+                }
                 _ => (200, "application/x-protobuf", Vec::new()),
             };
             let head = format!(
@@ -861,7 +868,10 @@ fn desktop_binary_renders_all_primary_and_secondary_screens_end_to_end() {
     }
     script.push_str("press Settings\n");
     if let Some(dir) = &capture_dir {
-        script.push_str(&format!("png {}\n", dir.join("11-profile-menu.png").display()));
+        script.push_str(&format!(
+            "png {}\n",
+            dir.join("11-profile-menu.png").display()
+        ));
     }
     script.push_str("key Escape\n");
     script.push_str("go /title/tv-101\n");
@@ -876,7 +886,10 @@ fn desktop_binary_renders_all_primary_and_secondary_screens_end_to_end() {
     script.push_str("go /notifications\n");
     script.push_str("wait 400\n");
     if let Some(dir) = &capture_dir {
-        script.push_str(&format!("png {}\n", dir.join("05-notifications.png").display()));
+        script.push_str(&format!(
+            "png {}\n",
+            dir.join("05-notifications.png").display()
+        ));
     }
     script.push_str("go /help\n");
     script.push_str("wait 400\n");
@@ -886,11 +899,17 @@ fn desktop_binary_renders_all_primary_and_secondary_screens_end_to_end() {
     script.push_str("go /settings\n");
     script.push_str("wait 400\n");
     if let Some(dir) = &capture_dir {
-        script.push_str(&format!("png {}\n", dir.join("07-settings-overview.png").display()));
+        script.push_str(&format!(
+            "png {}\n",
+            dir.join("07-settings-overview.png").display()
+        ));
     }
     script.push_str("press Account\n");
     if let Some(dir) = &capture_dir {
-        script.push_str(&format!("png {}\n", dir.join("08-settings-security.png").display()));
+        script.push_str(&format!(
+            "png {}\n",
+            dir.join("08-settings-security.png").display()
+        ));
     }
     script.push_str("go /watch/tv/101/1/1\n");
     script.push_str("wait 500\n");
@@ -901,12 +920,18 @@ fn desktop_binary_renders_all_primary_and_secondary_screens_end_to_end() {
     }
     script.push_str("press Audio & Subtitles\n");
     if let Some(dir) = &capture_dir {
-        script.push_str(&format!("png {}\n", dir.join("12-watch-tracks.png").display()));
+        script.push_str(&format!(
+            "png {}\n",
+            dir.join("12-watch-tracks.png").display()
+        ));
     }
     script.push_str("key Escape\n");
     script.push_str("clock 18000 0\n");
     if let Some(dir) = &capture_dir {
-        script.push_str(&format!("png {}\n", dir.join("10-watch-live.png").display()));
+        script.push_str(&format!(
+            "png {}\n",
+            dir.join("10-watch-live.png").display()
+        ));
     }
     script.push_str("quit\n");
 
@@ -952,7 +977,10 @@ fn desktop_binary_renders_all_primary_and_secondary_screens_end_to_end() {
         output.status
     );
     assert!(stdout.contains("face=Gate"), "expected Gate in {stdout}");
-    assert!(stdout.contains("face=Browse"), "expected Browse in {stdout}");
+    assert!(
+        stdout.contains("face=Browse"),
+        "expected Browse in {stdout}"
+    );
     assert!(stdout.contains("face=Watch"), "expected Watch in {stdout}");
 
     if let Some(dir) = &capture_dir {

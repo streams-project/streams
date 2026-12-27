@@ -557,8 +557,10 @@ mod tests {
                 // drawing one. Code may not.
                 let code = line.split("//").next().unwrap_or("");
                 assert!(
-                    !code.split("#").skip(1).any(|tail| matches!(tail.chars().take_while(char::is_ascii_hexdigit).count(),3|4|6|8))
-                        && !code.contains("rgb(")
+                    !code.split("#").skip(1).any(|tail| matches!(
+                        tail.chars().take_while(char::is_ascii_hexdigit).count(),
+                        3 | 4 | 6 | 8
+                    )) && !code.contains("rgb(")
                         && !code.contains("rgba(")
                         && !code.contains("Inter"),
                     "{file}:{} writes a look value: {line}",

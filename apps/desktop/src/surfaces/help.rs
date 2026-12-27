@@ -88,7 +88,12 @@ fn draw_link_row(scene: &mut Scene, rect: Rect, title: &str, summary: Option<&st
         ));
     } else {
         scene.add(Part::words(
-            Rect::new(rect.x + 16.0, rect.y + (rect.high - 20.0) / 2.0, text_w, 20.0),
+            Rect::new(
+                rect.x + 16.0,
+                rect.y + (rect.high - 20.0) / 2.0,
+                text_w,
+                20.0,
+            ),
             Ink::Text,
             title,
             15.0,
@@ -96,18 +101,35 @@ fn draw_link_row(scene: &mut Scene, rect: Rect, title: &str, summary: Option<&st
         ));
     }
     scene.add(Part::glyph(
-        Rect::new(rect.right() - 30.0, rect.y + (rect.high - 16.0) / 2.0, 16.0, 16.0),
+        Rect::new(
+            rect.right() - 30.0,
+            rect.y + (rect.high - 16.0) / 2.0,
+            16.0,
+            16.0,
+        ),
         Ink::Muted,
         Glyph::ChevronRight,
     ));
 }
 
-fn draw_sections(scene: &mut Scene, col_x: f64, col_wide: f64, y: &mut f64, sections: &[HelpSection]) {
+fn draw_sections(
+    scene: &mut Scene,
+    col_x: f64,
+    col_wide: f64,
+    y: &mut f64,
+    sections: &[HelpSection],
+) {
     for section in sections {
         if let Some(title) = section.title.as_deref().filter(|s| !s.is_empty()) {
             scene.add(
-                Part::words(Rect::new(col_x, *y, col_wide, 26.0), Ink::Text, title, 18.0, 600)
-                    .displayed(),
+                Part::words(
+                    Rect::new(col_x, *y, col_wide, 26.0),
+                    Ink::Text,
+                    title,
+                    18.0,
+                    600,
+                )
+                .displayed(),
             );
             *y += 32.0;
         }
@@ -133,10 +155,10 @@ fn draw_sections(scene: &mut Scene, col_x: f64, col_wide: f64, y: &mut f64, sect
                     HelpBlockKind::Note => (14.0, 400, Ink::Muted),
                     _ => (14.5, 400, Ink::Text),
                 };
-                let est_lines =
-                    ((text.chars().count() as f64) / ((col_wide - 32.0) / 8.2).max(24.0))
-                        .ceil()
-                        .max(1.0);
+                let est_lines = ((text.chars().count() as f64)
+                    / ((col_wide - 32.0) / 8.2).max(24.0))
+                .ceil()
+                .max(1.0);
                 let line_h = (est_lines * 21.0).max(22.0);
                 let x = if is_note { col_x + 16.0 } else { col_x };
                 let w = if is_note {
@@ -237,14 +259,26 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         Field::HelpSearch,
         "nav.search",
     );
-    let search_btn = Rect::new(col_x + field_wide + sizes::GUTTER, y + line_high, btn_wide, pill);
+    let search_btn = Rect::new(
+        col_x + field_wide + sizes::GUTTER,
+        y + line_high,
+        btn_wide,
+        pill,
+    );
     scene.add(
         Part::plate(search_btn, Ink::Accent, Corner::Button)
             .touched(Touch::Does(surface.help_search_ask()))
             .saying(surface.text("nav.search")),
     );
     scene.add(
-        Part::words(search_btn, Ink::AccentText, surface.text("nav.search"), 15.0, 600).middle(),
+        Part::words(
+            search_btn,
+            Ink::AccentText,
+            surface.text("nav.search"),
+            15.0,
+            600,
+        )
+        .middle(),
     );
     y += used + 24.0;
 
@@ -309,9 +343,11 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
     if let Some(results) = &surface.help_results {
         if results.articles.is_empty() {
             let empty_card = Rect::new(col_x, y, col_wide, 72.0);
-            scene.add(
-                Part::plate(empty_card, Ink::Surface, Corner::Card).border(Ink::Text, 0.08, 1.0),
-            );
+            scene.add(Part::plate(empty_card, Ink::Surface, Corner::Card).border(
+                Ink::Text,
+                0.08,
+                1.0,
+            ));
             scene.add(Part::words(
                 Rect::new(
                     empty_card.x + 18.0,

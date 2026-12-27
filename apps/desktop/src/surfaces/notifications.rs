@@ -8,7 +8,7 @@ use contract::address;
 use contract::notification::NoticeKind;
 use contract::screen::ImageRole;
 
-use super::scene::{Corner, Glyph, Ink, Part, Rect, ScrimDir, Scene, Touch};
+use super::scene::{Corner, Glyph, Ink, Part, Rect, Scene, ScrimDir, Touch};
 use super::{Ask, LocalMove, Surface, sizes};
 
 /// Localized chip key for a notification kind.
@@ -112,9 +112,7 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         let card = Rect::new(col_x, y + 12.0, col_wide, 200.0);
         scene.add(Part::plate(card, Ink::Surface, Corner::Panel).border(Ink::Text, 0.08, 1.0));
         let icon_box = Rect::new(card.x + (card.wide - 52.0) / 2.0, card.y + 44.0, 52.0, 52.0);
-        scene.add(
-            Part::plate(icon_box, Ink::Raised, Corner::Button).border(Ink::Text, 0.10, 1.0),
-        );
+        scene.add(Part::plate(icon_box, Ink::Raised, Corner::Button).border(Ink::Text, 0.10, 1.0));
         scene.add(Part::glyph(
             Rect::new(icon_box.x + 14.0, icon_box.y + 14.0, 24.0, 24.0),
             Ink::Muted,
@@ -127,7 +125,12 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         };
         scene.add(
             Part::words(
-                Rect::new(card.x + 24.0, icon_box.bottom() + 18.0, card.wide - 48.0, 26.0),
+                Rect::new(
+                    card.x + 24.0,
+                    icon_box.bottom() + 18.0,
+                    card.wide - 48.0,
+                    26.0,
+                ),
                 Ink::Muted,
                 msg,
                 16.0,
@@ -162,7 +165,12 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         // Thumbnail artwork (16:9 cinema still/backdrop/poster).
         let thumb_w = if wide < 520.0 { 96.0 } else { 132.0 };
         let thumb_h = 74.0;
-        let thumb = Rect::new(row.x + 12.0, row.y + (row_h - thumb_h) / 2.0, thumb_w, thumb_h);
+        let thumb = Rect::new(
+            row.x + 12.0,
+            row.y + (row_h - thumb_h) / 2.0,
+            thumb_w,
+            thumb_h,
+        );
         scene.add(Part::plate(thumb, Ink::Surface, Corner::Card).border(Ink::Text, 0.08, 1.0));
         if let Some(url) = [
             ImageRole::Still,
@@ -212,9 +220,7 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
                     chip_plate = chip_plate.border(Ink::Text, 0.16, 1.0);
                 }
                 scene.add(chip_plate);
-                scene.add(
-                    Part::words(chip_rect, chip_fg, chip_text, 11.5, 600).middle(),
-                );
+                scene.add(Part::words(chip_rect, chip_fg, chip_text, 11.5, 600).middle());
                 text_y += 28.0;
             }
         }

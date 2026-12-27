@@ -815,9 +815,9 @@ impl Surface {
             } else if let Some(spec) = reply.request.strip_prefix(SEASON_PREFIX) {
                 if (200..300).contains(&reply.status)
                     && let Some(season) = WIRE.read::<Season>(&reply.body)
-                    && self
-                        .loaded_season
-                        .is_some_and(|(key, num)| spec == format!("{key}:{num}") && season.number == num)
+                    && self.loaded_season.is_some_and(|(key, num)| {
+                        spec == format!("{key}:{num}") && season.number == num
+                    })
                 {
                     self.detail_season = Some(season);
                 }
@@ -877,10 +877,7 @@ impl Surface {
                     continue;
                 };
                 let current_scope = self.active_download_scope();
-                let current_profile = self
-                    .session
-                    .as_ref()
-                    .and_then(|s| s.profile.as_deref());
+                let current_profile = self.session.as_ref().and_then(|s| s.profile.as_deref());
                 if current_scope.as_deref() != Some(expected_scope.as_str()) {
                     continue;
                 }
@@ -932,7 +929,10 @@ impl Surface {
                     {
                         if is_more {
                             for item in feed.items {
-                                if !self.notifications.iter().any(|existing| existing.id == item.id)
+                                if !self
+                                    .notifications
+                                    .iter()
+                                    .any(|existing| existing.id == item.id)
                                 {
                                     self.notifications.push(item);
                                 }
@@ -1027,13 +1027,12 @@ impl Surface {
                         path: "/v1/devices".to_owned(),
                     });
                 } else if is_step_up_403(reply.status, &reply.body) {
-                    let retry = if let Some(id) =
-                        reply.request.strip_prefix(DEVICES_REMOVE_ONE_PREFIX)
-                    {
-                        StepUpRetry::RemoveDevice(id.to_owned())
-                    } else {
-                        StepUpRetry::RemoveOtherDevices
-                    };
+                    let retry =
+                        if let Some(id) = reply.request.strip_prefix(DEVICES_REMOVE_ONE_PREFIX) {
+                            StepUpRetry::RemoveDevice(id.to_owned())
+                        } else {
+                            StepUpRetry::RemoveOtherDevices
+                        };
                     self.open_step_up(retry);
                 } else if reply.status != 401 {
                     self.notice = Some(refusal_notice(reply.status, &reply.body, FAILED));
@@ -1106,11 +1105,8 @@ impl Surface {
         }
 
         let notif_key = if self.active_profile_is_adult() {
-            self.active_download_scope().or_else(|| {
-                self.session
-                    .as_ref()
-                    .and_then(|s| s.profile.clone())
-            })
+            self.active_download_scope()
+                .or_else(|| self.session.as_ref().and_then(|s| s.profile.clone()))
         } else {
             None
         };
@@ -1996,9 +1992,7 @@ impl Surface {
         let Some(profile_id) = self.session.as_ref().and_then(|s| s.profile.as_deref()) else {
             return false;
         };
-        self.profiles
-            .iter()
-            .any(|p| p.id == profile_id && !p.kids)
+        self.profiles.iter().any(|p| p.id == profile_id && !p.kids)
     }
 
     /// Format plain ASCII digits using the active locale's digit family (`latn`, `arab`, `arabext`).

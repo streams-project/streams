@@ -88,12 +88,8 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         let count_text = surface.in_digits(&surface.saved_downloads.len().to_string());
         let badge_w = (count_text.chars().count() as f64 * 10.0 + 20.0).clamp(32.0, 72.0);
         let badge_rect = Rect::new(col_x + col_wide - badge_w, y + 6.0, badge_w, 28.0);
-        scene.add(
-            Part::plate(badge_rect, Ink::Raised, Corner::Chip).border(Ink::Text, 0.10, 1.0),
-        );
-        scene.add(
-            Part::words(badge_rect, Ink::Muted, count_text, 13.0, 600).middle(),
-        );
+        scene.add(Part::plate(badge_rect, Ink::Raised, Corner::Chip).border(Ink::Text, 0.10, 1.0));
+        scene.add(Part::words(badge_rect, Ink::Muted, count_text, 13.0, 600).middle());
     }
 
     y += 60.0;
@@ -109,7 +105,12 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
                     .border(Ink::Join, 0.55, 1.0),
             );
             scene.add(Part::words(
-                Rect::new(err_rect.x + 16.0, err_rect.y + 13.0, err_rect.wide - 32.0, 22.0),
+                Rect::new(
+                    err_rect.x + 16.0,
+                    err_rect.y + 13.0,
+                    err_rect.wide - 32.0,
+                    22.0,
+                ),
                 Ink::Text,
                 err_text,
                 14.0,
@@ -122,13 +123,9 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
     if surface.saved_downloads.is_empty() {
         let empty_h = 220.0;
         let card = Rect::new(col_x, y + 12.0, col_wide, empty_h);
-        scene.add(
-            Part::plate(card, Ink::Surface, Corner::Panel).border(Ink::Text, 0.08, 1.0),
-        );
+        scene.add(Part::plate(card, Ink::Surface, Corner::Panel).border(Ink::Text, 0.08, 1.0));
         let icon_box = Rect::new(card.x + (card.wide - 56.0) / 2.0, card.y + 44.0, 56.0, 56.0);
-        scene.add(
-            Part::plate(icon_box, Ink::Raised, Corner::Button).border(Ink::Text, 0.10, 1.0),
-        );
+        scene.add(Part::plate(icon_box, Ink::Raised, Corner::Button).border(Ink::Text, 0.10, 1.0));
         scene.add(Part::glyph(
             Rect::new(icon_box.x + 15.0, icon_box.y + 15.0, 26.0, 26.0),
             Ink::Muted,
@@ -136,7 +133,12 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         ));
         scene.add(
             Part::words(
-                Rect::new(card.x + 24.0, icon_box.bottom() + 20.0, card.wide - 48.0, 26.0),
+                Rect::new(
+                    card.x + 24.0,
+                    icon_box.bottom() + 20.0,
+                    card.wide - 48.0,
+                    26.0,
+                ),
                 Ink::Text,
                 surface.text("downloads.empty"),
                 17.0,
@@ -157,9 +159,8 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
                 .touched(Touch::Does(Ask::Go(address::HOME.to_owned())))
                 .saying(surface.text("nav.home")),
         );
-        scene.add(
-            Part::words(browse_rect, Ink::Text, surface.text("nav.home"), 14.0, 500).middle(),
-        );
+        scene
+            .add(Part::words(browse_rect, Ink::Text, surface.text("nav.home"), 14.0, 500).middle());
         return;
     }
 
@@ -213,7 +214,8 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         let play_btn_w = if wide < 520.0 {
             0.0
         } else {
-            ((play_word.chars().count() as f64) * 7.8 + 46.0).clamp(124.0, (row.wide * 0.36).max(124.0))
+            ((play_word.chars().count() as f64) * 7.8 + 46.0)
+                .clamp(124.0, (row.wide * 0.36).max(124.0))
         };
         if play_btn_w > 0.0 {
             let play_rect = Rect::new(

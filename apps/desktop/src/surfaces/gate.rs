@@ -13,7 +13,7 @@ use contract::account::Profile;
 use contract::core_msg::Action;
 
 use super::door;
-use super::scene::{Corner, Field, Glyph, Ink, Part, Rect, ScrimDir, Scene, Touch};
+use super::scene::{Corner, Field, Glyph, Ink, Part, Rect, Scene, ScrimDir, Touch};
 use super::{Ask, Surface, sizes};
 
 /// The letter that stands in for a picture of a person: the first of their name.
@@ -95,10 +95,7 @@ fn person(
         .filter(|s| !s.trim().is_empty())
         .map(str::to_owned)
         .unwrap_or_else(|| default_avatar_uri(place, profile.kids));
-    scene.add(
-        Part::picture(rect, Corner::Card, avatar_url)
-            .border(Ink::Text, 0.14, 1.0),
-    );
+    scene.add(Part::picture(rect, Corner::Card, avatar_url).border(Ink::Text, 0.14, 1.0));
     let (name_size, name_high) = sizes::row_title(wide);
     scene.add(
         Part::words(
@@ -133,9 +130,7 @@ fn person(
             badge_w,
             badge_h,
         );
-        scene.add(
-            Part::plate(badge, Ink::Join, Corner::Chip).border(Ink::Text, 0.25, 1.0),
-        );
+        scene.add(Part::plate(badge, Ink::Join, Corner::Chip).border(Ink::Text, 0.25, 1.0));
         scene.add(Part::words(badge, Ink::JoinText, words, 12.0, 700).middle());
     }
 }

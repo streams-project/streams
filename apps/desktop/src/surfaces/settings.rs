@@ -58,13 +58,7 @@ pub(super) fn page_high(surface: &Surface, window: super::Window) -> f64 {
     sizes::BAR_HIGH + base + devices_h
 }
 
-fn nav_row(
-    scene: &mut Scene,
-    rect: Rect,
-    label: &str,
-    active: bool,
-    ask: Ask,
-) {
+fn nav_row(scene: &mut Scene, rect: Rect, label: &str, active: bool, ask: Ask) {
     if active {
         scene.add(
             Part::plate(rect, Ink::Text, Corner::Field)
@@ -82,7 +76,12 @@ fn nav_row(
         );
     }
     scene.add(Part::words(
-        Rect::new(rect.x + 14.0, rect.y + (rect.high - 20.0) / 2.0, rect.wide - 28.0, 20.0),
+        Rect::new(
+            rect.x + 14.0,
+            rect.y + (rect.high - 20.0) / 2.0,
+            rect.wide - 28.0,
+            20.0,
+        ),
         if active { Ink::Text } else { Ink::Muted },
         label,
         14.5,
@@ -122,7 +121,12 @@ fn action_row(
         ));
     } else {
         scene.add(Part::words(
-            Rect::new(rect.x + 16.0, rect.y + (rect.high - 20.0) / 2.0, text_w, 20.0),
+            Rect::new(
+                rect.x + 16.0,
+                rect.y + (rect.high - 20.0) / 2.0,
+                text_w,
+                20.0,
+            ),
             ink,
             label,
             15.0,
@@ -130,7 +134,12 @@ fn action_row(
         ));
     }
     scene.add(Part::glyph(
-        Rect::new(rect.right() - 28.0, rect.y + (rect.high - 16.0) / 2.0, 16.0, 16.0),
+        Rect::new(
+            rect.right() - 28.0,
+            rect.y + (rect.high - 16.0) / 2.0,
+            16.0,
+            16.0,
+        ),
         Ink::Muted,
         Glyph::ChevronRight,
     ));
@@ -147,9 +156,7 @@ fn confirm_card(
 ) {
     let card = Rect::new(col_x, *y, col_wide, 118.0);
     let border_ink = if danger { Ink::Join } else { Ink::Accent };
-    scene.add(
-        Part::plate(card, Ink::Raised, Corner::Card).border(border_ink, 0.55, 1.2),
-    );
+    scene.add(Part::plate(card, Ink::Raised, Corner::Card).border(border_ink, 0.55, 1.2));
     scene.add(Part::words(
         Rect::new(card.x + 16.0, card.y + 14.0, card.wide - 32.0, 42.0),
         Ink::Text,
@@ -192,7 +199,14 @@ fn confirm_card(
             .saying(surface.text("common.cancel")),
     );
     scene.add(
-        Part::words(cancel_rect, Ink::Text, surface.text("common.cancel"), 14.0, 500).middle(),
+        Part::words(
+            cancel_rect,
+            Ink::Text,
+            surface.text("common.cancel"),
+            14.0,
+            500,
+        )
+        .middle(),
     );
     *y += card.high + 16.0;
 }
@@ -220,16 +234,10 @@ fn step_up_modal(surface: &Surface, scene: &mut Scene) {
     } else {
         0.0
     };
-    let card_h = head_high
-        + err_h
-        + (line_high + pill)
-        + pill * 2.0
-        + sizes::GUTTER * 5.0
-        + inset * 2.0;
+    let card_h =
+        head_high + err_h + (line_high + pill) + pill * 2.0 + sizes::GUTTER * 5.0 + inset * 2.0;
     let card = door::card(scene, card_h);
-    scene.add(
-        Part::plate(card, Ink::Surface, Corner::Panel).border(Ink::Text, 0.12, 1.0),
-    );
+    scene.add(Part::plate(card, Ink::Surface, Corner::Panel).border(Ink::Text, 0.12, 1.0));
     let mut at = Rect::new(
         card.x + inset,
         card.y + inset,
@@ -341,7 +349,12 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
             Glyph::Back,
         ));
         scene.add(Part::words(
-            Rect::new(back_rect.x + 38.0, back_rect.y + 10.0, back_rect.wide - 46.0, 20.0),
+            Rect::new(
+                back_rect.x + 38.0,
+                back_rect.y + 10.0,
+                back_rect.wide - 46.0,
+                20.0,
+            ),
             Ink::Text,
             surface.text("nav.home"),
             14.0,
@@ -390,8 +403,12 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
 
         // Subtle divider + quick links to Downloads & Help Centre.
         scene.add(
-            Part::plate(Rect::new(left_x + 8.0, ry, rail_w - 16.0, 1.0), Ink::Text, Corner::Square)
-                .opacity(0.10),
+            Part::plate(
+                Rect::new(left_x + 8.0, ry, rail_w - 16.0, 1.0),
+                Ink::Text,
+                Corner::Square,
+            )
+            .opacity(0.10),
         );
         ry += 14.0;
         if surface.signed_in() {
@@ -434,21 +451,35 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
 
             // Account identity card.
             let id_card = Rect::new(content_x, y, content_w, 86.0);
-            scene.add(Part::plate(id_card, Ink::Surface, Corner::Card).border(Ink::Text, 0.08, 1.0));
+            scene.add(Part::plate(id_card, Ink::Surface, Corner::Card).border(
+                Ink::Text,
+                0.08,
+                1.0,
+            ));
             let email = surface
                 .session
                 .as_ref()
                 .and_then(|s| s.email.as_deref())
                 .unwrap_or("");
             scene.add(Part::words(
-                Rect::new(id_card.x + 18.0, id_card.y + 16.0, id_card.wide - 36.0, 18.0),
+                Rect::new(
+                    id_card.x + 18.0,
+                    id_card.y + 16.0,
+                    id_card.wide - 36.0,
+                    18.0,
+                ),
                 Ink::Muted,
                 surface.text("settings.account_email"),
                 12.5,
                 500,
             ));
             scene.add(Part::words(
-                Rect::new(id_card.x + 18.0, id_card.y + 38.0, id_card.wide - 36.0, 24.0),
+                Rect::new(
+                    id_card.x + 18.0,
+                    id_card.y + 38.0,
+                    id_card.wide - 36.0,
+                    24.0,
+                ),
                 Ink::Text,
                 email,
                 16.0,
@@ -550,10 +581,14 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
                     42.0,
                 );
                 scene.add(
-                    Part::plate(rect, if active { Ink::Accent } else { Ink::Surface }, Corner::Field)
-                        .border(Ink::Text, if active { 0.0 } else { 0.12 }, 1.0)
-                        .touched(Touch::Does(Ask::Local(LocalMove::Speak(code.to_owned()))))
-                        .saying(name),
+                    Part::plate(
+                        rect,
+                        if active { Ink::Accent } else { Ink::Surface },
+                        Corner::Field,
+                    )
+                    .border(Ink::Text, if active { 0.0 } else { 0.12 }, 1.0)
+                    .touched(Touch::Does(Ask::Local(LocalMove::Speak(code.to_owned()))))
+                    .saying(name),
                 );
                 scene.add(
                     Part::words(
@@ -676,11 +711,18 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
             } else {
                 for dev in &surface.devices {
                     let row = Rect::new(content_x, y, content_w, 58.0);
-                    scene.add(
-                        Part::plate(row, Ink::Surface, Corner::Field).border(Ink::Text, 0.08, 1.0),
-                    );
+                    scene.add(Part::plate(row, Ink::Surface, Corner::Field).border(
+                        Ink::Text,
+                        0.08,
+                        1.0,
+                    ));
                     scene.add(Part::words(
-                        Rect::new(row.x + 16.0, row.y + 18.0, (row.wide - 160.0).max(60.0), 22.0),
+                        Rect::new(
+                            row.x + 16.0,
+                            row.y + 18.0,
+                            (row.wide - 160.0).max(60.0),
+                            22.0,
+                        ),
                         Ink::Text,
                         dev.name.clone(),
                         15.0,
@@ -757,19 +799,30 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
 
             if let Some(email) = surface.session.as_ref().and_then(|s| s.email.as_deref()) {
                 let email_card = Rect::new(content_x, y, content_w, 72.0);
-                scene.add(
-                    Part::plate(email_card, Ink::Surface, Corner::Card)
-                        .border(Ink::Text, 0.08, 1.0),
-                );
+                scene.add(Part::plate(email_card, Ink::Surface, Corner::Card).border(
+                    Ink::Text,
+                    0.08,
+                    1.0,
+                ));
                 scene.add(Part::words(
-                    Rect::new(email_card.x + 16.0, email_card.y + 12.0, email_card.wide - 32.0, 18.0),
+                    Rect::new(
+                        email_card.x + 16.0,
+                        email_card.y + 12.0,
+                        email_card.wide - 32.0,
+                        18.0,
+                    ),
                     Ink::Muted,
                     surface.text("settings.account_email"),
                     12.5,
                     500,
                 ));
                 scene.add(Part::words(
-                    Rect::new(email_card.x + 16.0, email_card.y + 34.0, email_card.wide - 32.0, 22.0),
+                    Rect::new(
+                        email_card.x + 16.0,
+                        email_card.y + 34.0,
+                        email_card.wide - 32.0,
+                        22.0,
+                    ),
                     Ink::Text,
                     email,
                     15.5,
@@ -780,18 +833,30 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
 
             // App version metadata card (`help.app_version`).
             let ver_card = Rect::new(content_x, y, content_w, 72.0);
-            scene.add(
-                Part::plate(ver_card, Ink::Surface, Corner::Card).border(Ink::Text, 0.08, 1.0),
-            );
+            scene.add(Part::plate(ver_card, Ink::Surface, Corner::Card).border(
+                Ink::Text,
+                0.08,
+                1.0,
+            ));
             scene.add(Part::words(
-                Rect::new(ver_card.x + 16.0, ver_card.y + 12.0, ver_card.wide - 32.0, 18.0),
+                Rect::new(
+                    ver_card.x + 16.0,
+                    ver_card.y + 12.0,
+                    ver_card.wide - 32.0,
+                    18.0,
+                ),
                 Ink::Muted,
                 surface.text("help.app_version"),
                 12.5,
                 500,
             ));
             scene.add(Part::words(
-                Rect::new(ver_card.x + 16.0, ver_card.y + 34.0, ver_card.wide - 32.0, 22.0),
+                Rect::new(
+                    ver_card.x + 16.0,
+                    ver_card.y + 34.0,
+                    ver_card.wide - 32.0,
+                    22.0,
+                ),
                 Ink::Text,
                 env!("CARGO_PKG_VERSION"),
                 15.0,
@@ -844,7 +909,12 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
                         .saying(surface.text("settings.delete_account")),
                 );
                 scene.add(Part::words(
-                    Rect::new(del_rect.x + 16.0, del_rect.y + 16.0, del_rect.wide - 32.0, 22.0),
+                    Rect::new(
+                        del_rect.x + 16.0,
+                        del_rect.y + 16.0,
+                        del_rect.wide - 32.0,
+                        22.0,
+                    ),
                     Ink::Join,
                     surface.text("settings.delete_account"),
                     15.5,
@@ -862,8 +932,14 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
                     .saying(surface.text("menu.sign_out")),
             );
             scene.add(
-                Part::words(out_rect, Ink::Text, surface.text("menu.sign_out"), 14.5, 500)
-                    .middle(),
+                Part::words(
+                    out_rect,
+                    Ink::Text,
+                    surface.text("menu.sign_out"),
+                    14.5,
+                    500,
+                )
+                .middle(),
             );
         }
     }
@@ -876,7 +952,9 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
 #[cfg(test)]
 mod tests {
     use contract::account::ProfileList;
-    use contract::core_msg::{Action, HttpMethod, RouteTarget, SessionState, SessionView, Target, View};
+    use contract::core_msg::{
+        Action, HttpMethod, RouteTarget, SessionState, SessionView, Target, View,
+    };
     use contract::error::ErrorBody;
     use contract::screen::ScreenName;
 
@@ -927,7 +1005,11 @@ mod tests {
         let _ = surface.press(window, &book["settings.account"]);
         assert!(surface.draw(window).says(&book["settings.delete_account"]));
         let _ = surface.press(window, &book["settings.delete_account"]);
-        assert!(surface.draw(window).says(&book["settings.delete_account.ask"]));
+        assert!(
+            surface
+                .draw(window)
+                .says(&book["settings.delete_account.ask"])
+        );
 
         let del_asks = surface.press(window, &book["common.done"]);
         assert_eq!(del_asks.len(), 1);

@@ -14,7 +14,7 @@ use contract::{EpisodeRef, TitleKey};
 
 use super::door;
 use super::downloads::DownloadStatus;
-use super::scene::{Corner, Glyph, Ink, Part, Rect, ScrimDir, Scene, Touch};
+use super::scene::{Corner, Glyph, Ink, Part, Rect, Scene, ScrimDir, Touch};
 use super::{Ask, LocalMove, Surface, readable_language, sizes};
 
 /// Sleek dark-translucent cinema pill used for secondary Watch actions (Back, Speed, Subtitles, Download).
@@ -26,10 +26,19 @@ fn watch_pill(scene: &mut Scene, rect: Rect, ink: Ink, on: Ink, text: &str, ask:
         plate = plate.opacity(0.20);
     }
     scene.add(plate);
-    let font_size = if scene.window.wide < 600.0 { 12.5 } else { 14.0 };
+    let font_size = if scene.window.wide < 600.0 {
+        12.5
+    } else {
+        14.0
+    };
     scene.add(
         Part::words(
-            Rect::new(rect.x + 12.0, rect.y, (rect.wide - 24.0).max(0.0), rect.high),
+            Rect::new(
+                rect.x + 12.0,
+                rect.y,
+                (rect.wide - 24.0).max(0.0),
+                rect.high,
+            ),
             on,
             text,
             font_size,
@@ -76,7 +85,11 @@ fn watch_icon_pill_styled(
     scene.add(plate);
     let icon_s = 16.0;
     let gap = 8.0;
-    let font_size = if scene.window.wide < 600.0 { 12.5 } else { 14.0 };
+    let font_size = if scene.window.wide < 600.0 {
+        12.5
+    } else {
+        14.0
+    };
     let text_w = (text.chars().count() as f64) * 8.0;
     let group_w = (icon_s + gap + text_w).min((rect.wide - 20.0).max(icon_s));
     let start_x = rect.x + (rect.wide - group_w) / 2.0;
@@ -610,33 +623,32 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         && surface.active_download_scope().is_some()
     {
         let already_saved = surface.is_downloaded(play.title, play.episode.as_ref());
-        let (dl_label, dl_glyph, dl_ink, dl_on, dl_ask) = if already_saved
-            || surface.download_status == DownloadStatus::Downloaded
-        {
-            (
-                surface.text("player.downloaded"),
-                Glyph::Check,
-                Ink::Accent,
-                Ink::AccentText,
-                Ask::Local(LocalMove::OpenDownloads),
-            )
-        } else if surface.download_status == DownloadStatus::Downloading {
-            (
-                surface.text("player.downloading"),
-                Glyph::Download,
-                Ink::Raised,
-                Ink::Muted,
-                Ask::Local(LocalMove::Noop),
-            )
-        } else {
-            (
-                surface.text("player.download"),
-                Glyph::Download,
-                Ink::Surface,
-                Ink::Text,
-                Ask::Local(LocalMove::RequestDownload),
-            )
-        };
+        let (dl_label, dl_glyph, dl_ink, dl_on, dl_ask) =
+            if already_saved || surface.download_status == DownloadStatus::Downloaded {
+                (
+                    surface.text("player.downloaded"),
+                    Glyph::Check,
+                    Ink::Accent,
+                    Ink::AccentText,
+                    Ask::Local(LocalMove::OpenDownloads),
+                )
+            } else if surface.download_status == DownloadStatus::Downloading {
+                (
+                    surface.text("player.downloading"),
+                    Glyph::Download,
+                    Ink::Raised,
+                    Ink::Muted,
+                    Ask::Local(LocalMove::Noop),
+                )
+            } else {
+                (
+                    surface.text("player.download"),
+                    Glyph::Download,
+                    Ink::Surface,
+                    Ink::Text,
+                    Ask::Local(LocalMove::RequestDownload),
+                )
+            };
         let dl_w = pill_width_for(wide, &dl_label, 124.0, 190.0);
         let dl_x = (wide - margin - dl_w).max(margin + back_w + 16.0);
         if dl_x + dl_w <= wide - margin + 0.01 {
@@ -654,10 +666,12 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
 
     let row_h = 44.0_f64;
     let bottom_y = (high - (margin * 0.65).max(20.0) - row_h).max(top_y + pill + 16.0);
-    let playing = surface
-        .play
-        .as_ref()
-        .is_some_and(|play| !matches!(play.state, PlayState::Paused | PlayState::Ended | PlayState::Failed));
+    let playing = surface.play.as_ref().is_some_and(|play| {
+        !matches!(
+            play.state,
+            PlayState::Paused | PlayState::Ended | PlayState::Failed
+        )
+    });
     let transport_word = surface.text(if playing { "say.pause" } else { "common.play" });
     let transport_ask = Ask::Act(if playing {
         Action::Pause
@@ -986,9 +1000,7 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         age_card(scene, wide, age);
     }
 
-    if !is_live
-        && let Some(offer) = skip_offer(play, surface.position_ms)
-    {
+    if !is_live && let Some(offer) = skip_offer(play, surface.position_ms) {
         let words = surface.text(offer.label);
         if !words.is_empty() {
             let skip_w = pill_width_for(wide, &words, 124.0, button_wide);

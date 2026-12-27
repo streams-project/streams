@@ -164,7 +164,12 @@ pub(super) fn button(
     let text_h = line_high.min(24.0);
     scene.add(
         Part::words(
-            Rect::new(at.x + 12.0, at.y + (high - text_h) / 2.0, (at.wide - 24.0).max(0.0), text_h),
+            Rect::new(
+                at.x + 12.0,
+                at.y + (high - text_h) / 2.0,
+                (at.wide - 24.0).max(0.0),
+                text_h,
+            ),
             on,
             text,
             font_size,
