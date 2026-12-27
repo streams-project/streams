@@ -5,7 +5,14 @@ import android.graphics.Canvas
 import android.graphics.Color as AndroidColor
 import android.view.View
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -13,6 +20,8 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -20,6 +29,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
@@ -252,6 +262,52 @@ class HomeCraftTest {
         assertEquals("a little of the row settles back to none", 0f, box(series).height, 0f)
         drag(60)
         assertEquals("most of the row settles to all of it", chip, box(series))
+    }
+
+    @Test
+    fun `chips pulled back near the top never lie on a bare picture`() {
+        val seen = englishHome("harbour")
+        show(seen)
+        val chip = box(seen.words.getValue("nav.series"))
+        drag(-300)
+        drag(200)
+        save("home-chips-back-near-top-en-411x914.png")
+        assertEquals("the chips are out", chip, box(seen.words.getValue("nav.series")))
+        assertTrue("over the billboard", box("Signal Horizon", described = true).top < chip.bottom)
+        // Between the first two chips, where only the header lies over the bright sky.
+        val gap = drawn()
+        val x = (chip.right + px(3)).toInt()
+        assertTrue("the sky does not show through", Color(gap.getPixel(x, chip.center.y.toInt())).luminance() < 0.01f)
+        gap.recycle()
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w360dp-h780dp-xhdpi")
+    fun `every language's places fit the bar on a narrow phone`() = everyLanguageFits(360)
+
+    @Test
+    fun `every language's places fit the bar on a usual phone`() = everyLanguageFits(411)
+
+    private fun everyLanguageFits(wide: Int) {
+        val languages = File(repoRoot(), "strings").listFiles { file -> file.extension == "json" }.orEmpty().map { it.nameWithoutExtension }.sorted()
+        assertTrue("the languages were found: $languages", languages.size >= 18)
+        var seen by mutableStateOf(home("en", tile(101, "Signal Horizon", "tower"), emptyList()))
+        compose.setContent {
+            Brand { Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { BottomBar(phoneBottomBar(Showing(seen), seen, "home") { }) } }
+        }
+        val cut = languages.filter { language ->
+            compose.runOnIdle { seen = home(language, tile(101, "Signal Horizon", "tower"), emptyList()) }
+            compose.waitForIdle()
+            val words = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true).fetchSemanticsNodes()
+            assertTrue("four places in $language, and the face's letter", words.size >= 4)
+            // A word's own width against the room it was given: a cut word keeps the first and loses the second.
+            words.any { node ->
+                val laid = mutableListOf<TextLayoutResult>()
+                node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(laid)
+                laid.single().multiParagraph.intrinsics.maxIntrinsicWidth > laid.single().size.width + 1f || node.boundsInRoot.left < 0f || node.boundsInRoot.right > px(wide)
+            }
+        }
+        assertEquals("languages whose places are cut", emptyList<String>(), cut)
     }
 
     @Test

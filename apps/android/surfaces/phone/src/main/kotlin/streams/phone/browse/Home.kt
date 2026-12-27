@@ -58,6 +58,7 @@ import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -113,6 +114,15 @@ internal class ChipSlide(private val list: LazyListState, private val high: Floa
 
     /** How far up the row is, from [high] negative to 0: never further than the page has moved. */
     fun up(): Float = maxOf(slid, -list.moved())
+
+    /**
+     * How much the row stands over the page, from 0 to 1: the page is clear of it at rest, and past
+     * 24 dp of page under it the header stops being clear, as far as the row is out.
+     */
+    fun over(density: Density): Float {
+        val under = (up() + list.moved()) / with(density) { 24.dp.toPx() }
+        return (1f + up() / high) * under.coerceIn(0f, 1f)
+    }
 
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
         if (consumed.y != 0f) {
@@ -320,7 +330,7 @@ fun Home(shell: Shell, seen: Seen, openDownloads: (() -> Unit)? = null) {
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .drawBehind { drawRect(Color.Black, alpha = headerBlack(list, this)) }
+                    .drawBehind { drawRect(Color.Black, alpha = headerBlack(list, chipSlide, this)) }
                     .statusBarsPadding()
                     // One stop of the page for a screen reader, and the first one.
                     //

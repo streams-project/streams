@@ -78,8 +78,14 @@ private fun LazyListState.along(density: Density, from: Dp, to: Dp): Float {
     return ((moved - start) / (end - start)).coerceIn(0f, 1f)
 }
 
-/** How black the pinned header is. */
-internal fun headerBlack(list: LazyListState, density: Density): Float = list.along(density, HeaderClear, HeaderBlack)
+/**
+ * How black the pinned header is: by how far the page has moved, and also by how much of the page
+ * the chips stand over. Chips pulled back down near the top of a page would otherwise lie on the
+ * billboard's bare picture, whatever its brightness. On the way up they never lie over anything, so
+ * only the page's own move counts then.
+ */
+internal fun headerBlack(list: LazyListState, chips: ChipSlide, density: Density): Float =
+    maxOf(list.along(density, HeaderClear, HeaderBlack), chips.over(density))
 
 /** How much of the page's colour has gone. */
 internal fun colourGone(list: LazyListState, density: Density): Float = list.along(density, ColourWhole, ColourGone)

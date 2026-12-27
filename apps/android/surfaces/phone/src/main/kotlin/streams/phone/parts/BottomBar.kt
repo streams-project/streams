@@ -75,13 +75,13 @@ fun useNavigationRail(): Boolean {
  * corners come from brand.json (`Corner.BUTTON`), never hardcoded CircleShape.
  *
  * Up to four places are 78 dp apart, the reference's pitch (166 px of 900 on a 421.5 dp phone,
- * 2026-12-27). A phone too narrow for that, or one whose words are set larger, keeps the closer 66
- * so the longest word has the room.
+ * 2026-12-27). A phone narrower than 400 dp, or one whose words are set larger, keeps the closer 66
+ * so the longest word has the room: at 360 dp the wider pitch cuts the French words.
  */
 @Composable
 fun BottomBar(items: List<BarItem>, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(Corner.BUTTON.dp)
-    val roomy = LocalConfiguration.current.screenWidthDp >= 360 && LocalDensity.current.fontScale <= 1.15f
+    val roomy = LocalConfiguration.current.screenWidthDp >= 400 && LocalDensity.current.fontScale <= 1.15f
     val minItemWidth = if (items.size > 4) 58.dp else if (roomy) 78.dp else 66.dp
 
     Row(
