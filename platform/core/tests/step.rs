@@ -805,4 +805,28 @@ fn accounts_off_lands_straight_on_home_and_ignores_visitor_401_without_kicking_t
         Some(Target::SignIn),
         "visitor 401 on optional settings probe must never kick to SignIn: {after_401:?}"
     );
+
+    // Navigating to a TV series in accounts-off mode must request /v1/titles/tv/{id}
+    // (which includes seasons/episodes for visitors) instead of /v1/public/titles/tv/{id}.
+    let open_series = step(
+        &mut core,
+        6,
+        vec![ev(json!({"type": "address", "address": "/title/tv-117"}))],
+    );
+    let paths: Vec<&str> = open_series
+        .effects
+        .iter()
+        .filter_map(|e| match &e.body {
+            EffectBody::Http { path, .. } => Some(path.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        paths.contains(&"/v1/titles/tv/117"),
+        "accounts-off title route must fetch /v1/titles/tv/117 so series keep seasons; got {paths:?}"
+    );
+    assert!(
+        !paths.contains(&"/v1/public/titles/tv/117"),
+        "accounts-off title route must not fall back to seasonless /v1/public/titles; got {paths:?}"
+    );
 }

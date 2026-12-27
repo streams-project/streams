@@ -418,11 +418,12 @@ impl Core {
 
     fn load_title(&mut self, now: Now, title: TitleKey, out: &mut Out) {
         let (kind, id) = (title.kind().word(), title.id());
-        let path = if self.session.profile().is_some() {
-            format!("/v1/titles/{kind}/{id}")
-        } else {
-            format!("/v1/public/titles/{kind}/{id}")
-        };
+        let path =
+            if self.session.profile().is_some() || self.config.accounts_required() == Some(false) {
+                format!("/v1/titles/{kind}/{id}")
+            } else {
+                format!("/v1/public/titles/{kind}/{id}")
+            };
         let request = Request::new(HttpMethod::Get, path, Purpose::Page).for_screen();
         self.send(now, request, out);
     }
