@@ -11,6 +11,7 @@ use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::Closure;
 
+use super::report::{self, Trouble};
 use super::words::{fill, in_digits, readable_language};
 use super::{focus, label_text, maybe_text, watch_address};
 use crate::host;
@@ -250,6 +251,204 @@ fn active_skip(shared: Shared) -> Option<(String, SkipOffer)> {
         .with(|play| play.as_ref().and_then(|play| skip_offer(play, at_ms)))?;
     let words = maybe_text(shared, offer.label)?;
     Some((words, offer))
+}
+
+/// One line of the audio and subtitles panel: what choosing it sends, what it is called, and
+/// whether it is the one playing now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct TrackRow {
+    value: String,
+    name: String,
+    chosen: bool,
+}
+
+/// The audio column: every track the driver listed, the playing one chosen.
+fn audio_rows(tracks: &[contract::driver::Track]) -> Vec<TrackRow> {
+    tracks
+        .iter()
+        .map(|track| TrackRow {
+            value: track.id.clone(),
+            name: track_display_name(track.label.as_deref(), track.lang.as_deref(), &track.id),
+            chosen: track.selected,
+        })
+        .collect()
+}
+
+/// The subtitles column: Off first, then the tracks inside the stream, then one line per language
+/// of sidecar files. Off is chosen when nothing else is; a sidecar file outranks an embedded track
+/// the driver still marks, because the core shows the sidecar one. `off` is Off's own words.
+fn subtitle_rows(
+    off: &str,
+    embedded: &[contract::driver::Track],
+    sidecar: &[SubtitleLanguage],
+    active_sidecar: Option<&str>,
+    digits: &str,
+) -> Vec<TrackRow> {
+    let mut rows = Vec::with_capacity(1 + embedded.len() + sidecar.len());
+    let embedded_on = active_sidecar.is_none() && embedded.iter().any(|track| track.selected);
+    rows.push(TrackRow {
+        value: String::new(),
+        name: off.to_owned(),
+        chosen: active_sidecar.is_none() && !embedded_on,
+    });
+    rows.extend(embedded.iter().map(|track| TrackRow {
+        value: track.id.clone(),
+        name: track_display_name(track.label.as_deref(), track.lang.as_deref(), &track.id),
+        chosen: active_sidecar.is_none() && track.selected,
+    }));
+    rows.extend(sidecar.iter().filter_map(|lang| {
+        let (value, name, chosen) = sidecar_option_state(lang, active_sidecar, digits)?;
+        Some(TrackRow {
+            value,
+            name,
+            chosen,
+        })
+    }));
+    rows
+}
+
+/// Whether the player offers the panel at all: a choice of audio, or any subtitles.
+fn offers_tracks(audio: usize, embedded_text: usize, sidecar: &[SubtitleLanguage]) -> bool {
+    audio > 1 || embedded_text > 0 || sidecar.iter().any(|lang| !lang.files.is_empty())
+}
+
+/// The label of the panel's button. Netflix names it "Audio & Subtitles"; until this server has
+/// those words, the two headings the panel already shows name it together.
+const AUDIO_SUBTITLES: &str = "player.audio_subtitles";
+
+fn tracks_button_name(shared: Shared) -> String {
+    maybe_text(shared, AUDIO_SUBTITLES).unwrap_or_else(|| {
+        format!(
+            "{} / {}",
+            label_text(shared, "player.audio"),
+            label_text(shared, "player.subtitles")
+        )
+    })
+}
+
+/// The check beside the chosen line, drawn in the line's start padding as Netflix does.
+fn check_mark() -> impl IntoView {
+    view! {
+        <svg class="watch-tracks-check" viewBox="0 0 24 24" width="23" height="23" aria-hidden="true" focusable="false">
+            <path fill="currentColor" d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41L9 16.17Z"/>
+        </svg>
+    }
+}
+
+/// Audio and subtitles, side by side: Netflix's `selector-audio-subtitle` panel
+/// (`68-netflix-player-reference-2026-10-17.md`): two columns, Audio the wider, headings over
+/// lists of lines, a check on the chosen line, the panel scrolling inside itself. Note 126 keeps
+/// it as ours in how it opens: a press on its button rather than a hover. Choosing a line keeps
+/// the panel open, so a viewer can try a language and hear or read it before closing.
+#[component]
+fn TracksPanel(
+    active_sub_file: Memo<Option<String>>,
+    sidecar_has_more: Memo<bool>,
+    failed_sub_files: RwSignal<BTreeSet<String>>,
+    close: Callback<()>,
+    touched: Callback<()>,
+) -> impl IntoView {
+    let shared = expect_context::<Shared>();
+    let panel = NodeRef::<Div>::new();
+    focus::trap_modal(panel);
+    let audio = Memo::new(move |_| shared.audio.with(|tracks| audio_rows(tracks)));
+    let subtitles = Memo::new(move |_| {
+        let off = label_text(shared, "player.subtitles_off");
+        let digits = shared.digits.get();
+        let active = active_sub_file.get();
+        shared.text.with(|embedded| {
+            shared.play.with(|play| {
+                let sidecar = play
+                    .as_ref()
+                    .and_then(|p| p.subtitles.as_ref())
+                    .map_or(&[][..], |list| list.languages.as_slice());
+                subtitle_rows(&off, embedded, sidecar, active.as_deref(), &digits)
+            })
+        })
+    });
+    view! {
+        <div
+            id="watch-tracks"
+            node_ref=panel
+            class="watch-tracks"
+            role="dialog"
+            aria-modal="true"
+            aria-label=move || tracks_button_name(shared)
+        >
+            <button
+                class="plain close watch-tracks-close"
+                type="button"
+                aria-label=move || label_text(shared, "say.close")
+                on:click=move |_| close.run(())
+            >
+                <span aria-hidden="true">"×"</span>
+            </button>
+            {move || (!audio.with(Vec::is_empty)).then(|| view! {
+                <section class="watch-tracks-column watch-tracks-audio">
+                    <h3 id="watch-tracks-audio-head">{move || label_text(shared, "player.audio")}</h3>
+                    <div class="watch-tracks-list" role="radiogroup" aria-labelledby="watch-tracks-audio-head">
+                        {move || audio.get().into_iter().map(|row| {
+                            let value = row.value.clone();
+                            view! {
+                                <button
+                                    type="button"
+                                    role="radio"
+                                    class="watch-tracks-item"
+                                    class:chosen=row.chosen
+                                    aria-checked=if row.chosen { "true" } else { "false" }
+                                    on:click=move |_| {
+                                        host::act(Action::SelectAudio { track: value.clone() });
+                                        touched.run(());
+                                    }
+                                >
+                                    {row.chosen.then(check_mark)}
+                                    <span dir="auto">{row.name}</span>
+                                </button>
+                            }
+                        }).collect_view()}
+                    </div>
+                </section>
+            })}
+            <section class="watch-tracks-column watch-tracks-subtitles">
+                <h3 id="watch-tracks-subtitles-head">{move || label_text(shared, "player.subtitles")}</h3>
+                <div class="watch-tracks-list" role="radiogroup" aria-labelledby="watch-tracks-subtitles-head">
+                    {move || subtitles.get().into_iter().map(|row| {
+                        let value = row.value.clone();
+                        view! {
+                            <button
+                                type="button"
+                                role="radio"
+                                class="watch-tracks-item"
+                                class:chosen=row.chosen
+                                aria-checked=if row.chosen { "true" } else { "false" }
+                                on:click=move |_| {
+                                    let track = (!value.is_empty()).then(|| value.clone());
+                                    failed_sub_files.set(BTreeSet::new());
+                                    host::act(Action::SelectText { track });
+                                    touched.run(());
+                                }
+                            >
+                                {row.chosen.then(check_mark)}
+                                <span dir="auto">{row.name}</span>
+                            </button>
+                        }
+                    }).collect_view()}
+                </div>
+                {move || sidecar_has_more.get().then(|| view! {
+                    <button
+                        class="watch-tracks-more"
+                        type="button"
+                        on:click=move |_| {
+                            host::act(Action::NextSubtitleFile);
+                            touched.run(());
+                        }
+                    >
+                        {move || label_text(shared, "player.next_subtitle")}
+                    </button>
+                })}
+            </section>
+        </div>
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -550,6 +749,9 @@ pub fn Watch() -> impl IntoView {
     let loaded_sub_file = RwSignal::new(None::<String>);
     let failed_sub_files = RwSignal::new(BTreeSet::<String>::new());
     let tracked_attempt = RwSignal::new(None::<String>);
+    let tracks_open = RwSignal::new(false);
+    let report_open = RwSignal::new(false);
+    let report_preset = RwSignal::new(Trouble::Playback);
 
     let clear_idle = move || {
         if let Some(handle) = idle_timer.try_update(Option::take).flatten() {
@@ -750,6 +952,8 @@ pub fn Watch() -> impl IntoView {
             if idle.try_get_untracked() == Some(count)
                 && state.try_get_untracked() == Some(Some(PlayState::Playing))
                 && !captions_open.try_get_untracked().unwrap_or(false)
+                && !tracks_open.try_get_untracked().unwrap_or(false)
+                && !report_open.try_get_untracked().unwrap_or(false)
             {
                 shown.try_set(false);
             }
@@ -807,9 +1011,25 @@ pub fn Watch() -> impl IntoView {
     // handling so Space/Enter/Arrow keys never hijack interactive controls.
     let _keys = window_event_listener(leptos::ev::keydown, move |event| {
         let key = event.key();
+        if report_open.get_untracked() {
+            if key == "Escape" {
+                report_open.set(false);
+                event.prevent_default();
+                wake();
+            }
+            return;
+        }
         if captions_open.get_untracked() {
             if key == "Escape" {
                 captions_open.set(false);
+                event.prevent_default();
+                wake();
+            }
+            return;
+        }
+        if tracks_open.get_untracked() {
+            if key == "Escape" {
+                tracks_open.set(false);
                 event.prevent_default();
                 wake();
             }
@@ -841,7 +1061,11 @@ pub fn Watch() -> impl IntoView {
             "ArrowDown" => set_vol(volume.get_untracked().saturating_sub(10)),
             "m" => toggle_mute(),
             "f" => player::fullscreen(),
-            "c" => captions_open.update(|open| *open = !*open),
+            "c" => {
+                tracks_open.set(false);
+                report_open.set(false);
+                captions_open.update(|open| *open = !*open);
+            }
             "Escape" => leave(),
             _ => return,
         }
@@ -887,7 +1111,42 @@ pub fn Watch() -> impl IntoView {
         }
     };
     let controls_hidden = move || {
-        !shown.get() && playing() && !failed() && !captions_open.get() && !still_asking.get()
+        !shown.get()
+            && playing()
+            && !failed()
+            && !captions_open.get()
+            && !tracks_open.get()
+            && !report_open.get()
+            && !still_asking.get()
+    };
+    // The flag draws for a signed-in viewer on a server that has its words: the server keeps
+    // reports from members only (`api.rs`, `REPORTS`).
+    let can_report = move || {
+        report::WORDS
+            .iter()
+            .all(|key| maybe_text(shared, key).is_some())
+            && shared.session.with(|session| {
+                session
+                    .as_ref()
+                    .is_some_and(|s| s.state == SessionState::SignedIn)
+            })
+    };
+    let open_report = move |preset: Trouble| {
+        captions_open.set(false);
+        tracks_open.set(false);
+        report_preset.set(preset);
+        report_open.set(true);
+    };
+    let offers_panel = move || {
+        let embedded = shared.text.with(Vec::len);
+        let audio = shared.audio.with(Vec::len);
+        shared.play.with(|play| {
+            let sidecar = play
+                .as_ref()
+                .and_then(|p| p.subtitles.as_ref())
+                .map_or(&[][..], |list| list.languages.as_slice());
+            offers_tracks(audio, embedded, sidecar)
+        })
     };
     view! {
         <div
@@ -926,6 +1185,11 @@ pub fn Watch() -> impl IntoView {
                             {move || label_text(shared, "player.back")}
                         </button>
                     </div>
+                    {move || can_report().then(|| view! {
+                        <button class="plain" type="button" on:click=move |_| open_report(Trouble::Playback)>
+                            {move || label_text(shared, report::REPORT)}
+                        </button>
+                    })}
                 </div>
             })}
             <div class="watch-top">
@@ -936,7 +1200,43 @@ pub fn Watch() -> impl IntoView {
                 >
                     {move || label_text(shared, "player.back")}
                 </button>
+                {move || can_report().then(|| view! {
+                    <button
+                        class="plain watch-flag"
+                        type="button"
+                        aria-label=move || label_text(shared, report::REPORT)
+                        aria-haspopup="dialog"
+                        aria-expanded=move || if report_open.get() { "true" } else { "false" }
+                        on:click=move |_| {
+                            if report_open.get_untracked() {
+                                report_open.set(false);
+                            } else {
+                                open_report(Trouble::Playback);
+                            }
+                            wake();
+                        }
+                    >
+                        <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false">
+                            <path fill="currentColor" d="M5 21V4h9.2l.4 2H20v10h-6.2l-.4-2H7v7H5Zm2-9h8.05l.4 2H18V8h-5.05l-.4-2H7v6Z"/>
+                        </svg>
+                    </button>
+                })}
             </div>
+            {move || report_open.get().then(|| view! {
+                <report::ReportDialog open=report_open preset=report_preset.get_untracked()/>
+            })}
+            {move || tracks_open.get().then(|| view! {
+                <TracksPanel
+                    active_sub_file=active_sub_file
+                    sidecar_has_more=sidecar_has_more
+                    failed_sub_files=failed_sub_files
+                    close=Callback::new(move |()| {
+                        tracks_open.set(false);
+                        wake();
+                    })
+                    touched=Callback::new(move |()| wake())
+                />
+            })}
             {move || captions_open.get().then(|| view! {
                 <CaptionsPopover
                     caption_style=caption_style
@@ -1093,103 +1393,24 @@ pub fn Watch() -> impl IntoView {
                                 </option>
                             }).collect_view()}
                         </select>
-                        {move || (shared.audio.with(Vec::len) > 1).then(|| {
-                            let tracks = shared.audio.get();
-                            let selected_audio = tracks
-                                .iter()
-                                .find(|t| t.selected)
-                                .map(|t| t.id.clone())
-                                .unwrap_or_default();
-                            view! {
-                                <select
-                                    aria-label=move || label_text(shared, "player.audio")
-                                    prop:value=selected_audio
-                                    on:change=move |event| {
-                                        host::act(Action::SelectAudio { track: event_target_value(&event) });
-                                        wake();
-                                    }
-                                >
-                                    {tracks.into_iter().map(|track| {
-                                        let name = track_display_name(
-                                            track.label.as_deref(),
-                                            track.lang.as_deref(),
-                                            &track.id,
-                                        );
-                                        let is_sel = track.selected;
-                                        view! { <option value=track.id selected=is_sel>{name}</option> }
-                                    }).collect_view()}
-                                </select>
-                            }
-                        })}
-                        {move || {
-                            let embedded = shared.text.get();
-                            let digits = shared.digits.get();
-                            let sidecar_langs = shared.play.with(|play| {
-                                play.as_ref()
-                                    .and_then(|p| p.subtitles.as_ref())
-                                    .map(|list| list.languages.clone())
-                                    .unwrap_or_default()
-                            });
-                            let active_sidecar = active_sub_file.get();
-                            let selected_value = active_sidecar
-                                .clone()
-                                .or_else(|| {
-                                    embedded
-                                        .iter()
-                                        .find(|track| track.selected)
-                                        .map(|track| track.id.clone())
-                                })
-                                .unwrap_or_default();
-                            let is_off = selected_value.is_empty();
-                            let has_any = !embedded.is_empty()
-                                || sidecar_langs.iter().any(|lang| !lang.files.is_empty());
-                            has_any.then(|| {
-                                view! {
-                                    <select
-                                        aria-label=move || label_text(shared, "player.subtitles")
-                                        prop:value=selected_value
-                                        on:change=move |event| {
-                                            let track = event_target_value(&event);
-                                            let track = (!track.is_empty()).then_some(track);
-                                            failed_sub_files.set(BTreeSet::new());
-                                            host::act(Action::SelectText { track });
-                                            wake();
-                                        }
-                                    >
-                                        <option value="" selected=is_off>
-                                            {move || label_text(shared, "player.subtitles_off")}
-                                        </option>
-                                        {embedded.into_iter().map(|track| {
-                                            let name = track_display_name(
-                                                track.label.as_deref(),
-                                                track.lang.as_deref(),
-                                                &track.id,
-                                            );
-                                            let is_sel = active_sidecar.is_none() && track.selected;
-                                            view! { <option value=track.id selected=is_sel>{name}</option> }
-                                        }).collect_view()}
-                                        {sidecar_langs.into_iter().filter_map(|lang| {
-                                            let (id, label, is_sel) = sidecar_option_state(
-                                                &lang,
-                                                active_sidecar.as_deref(),
-                                                &digits,
-                                            )?;
-                                            Some(view! { <option value=id selected=is_sel>{label}</option> })
-                                        }).collect_view()}
-                                    </select>
-                                }
-                            })
-                        }}
-                        {move || sidecar_has_more.get().then(|| view! {
+                        {move || offers_panel().then(|| view! {
                             <button
-                                class="plain"
+                                class="plain watch-tracks-button"
                                 type="button"
+                                aria-label=move || tracks_button_name(shared)
+                                aria-haspopup="dialog"
+                                aria-expanded=move || if tracks_open.get() { "true" } else { "false" }
+                                aria-controls="watch-tracks"
                                 on:click=move |_| {
-                                    host::act(Action::NextSubtitleFile);
+                                    captions_open.set(false);
+                                    report_open.set(false);
+                                    tracks_open.update(|open| *open = !*open);
                                     wake();
                                 }
                             >
-                                {move || label_text(shared, "player.next_subtitle")}
+                                <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false">
+                                    <path fill="currentColor" d="M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H8.4L4 21.5V18a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm0 2v10h2v1.5L7.7 16H20V6H4Zm2 3h5v2H6V9Zm7 0h5v2h-5V9Zm-7 3h8v2H6v-2Zm10 0h2v2h-2v-2Z"/>
+                                </svg>
                             </button>
                         })}
                         <button
@@ -1198,6 +1419,8 @@ pub fn Watch() -> impl IntoView {
                             aria-expanded=move || if captions_open.get() { "true" } else { "false" }
                             aria-controls="watch-captions"
                             on:click=move |_| {
+                                tracks_open.set(false);
+                                report_open.set(false);
                                 captions_open.update(|open| *open = !*open);
                                 wake();
                             }
@@ -1646,5 +1869,98 @@ mod tests {
         assert!(!should_advance_unusable_subtitle(422, 2, 2));
         assert!(!should_advance_unusable_subtitle(422, 1, 1));
         assert!(!should_advance_unusable_subtitle(500, 1, 3));
+    }
+
+    #[test]
+    fn audio_and_subtitle_columns_build_clean_two_column_track_rows() {
+        use contract::driver::Track;
+        use contract::play::{SubtitleFile, SubtitleLanguage};
+
+        use super::{TrackRow, audio_rows, offers_tracks, subtitle_rows};
+
+        let audio = vec![
+            Track {
+                id: String::from("a0"),
+                label: Some(String::from("eng")),
+                lang: Some(String::from("en")),
+                selected: true,
+            },
+            Track {
+                id: String::from("a1"),
+                label: Some(String::from("spa")),
+                lang: Some(String::from("es")),
+                selected: false,
+            },
+        ];
+        assert_eq!(
+            audio_rows(&audio),
+            vec![
+                TrackRow {
+                    value: String::from("a0"),
+                    name: String::from("English"),
+                    chosen: true,
+                },
+                TrackRow {
+                    value: String::from("a1"),
+                    name: String::from("Español"),
+                    chosen: false,
+                },
+            ]
+        );
+
+        let embedded = vec![Track {
+            id: String::from("t0"),
+            label: Some(String::from("English [CC]")),
+            lang: Some(String::from("en")),
+            selected: true,
+        }];
+        let sidecar = vec![SubtitleLanguage {
+            lang: String::from("ar"),
+            label: String::from("ar"),
+            files: vec![
+                SubtitleFile {
+                    id: String::from("ar-1"),
+                    hearing_impaired: false,
+                },
+                SubtitleFile {
+                    id: String::from("ar-2"),
+                    hearing_impaired: false,
+                },
+            ],
+        }];
+
+        // With an active sidecar file, Off and embedded tracks are unmarked and the active sidecar
+        // file shows its candidate index in localized digits.
+        let with_sidecar = subtitle_rows("Off", &embedded, &sidecar, Some("ar-2"), "arab");
+        assert_eq!(
+            with_sidecar,
+            vec![
+                TrackRow {
+                    value: String::new(),
+                    name: String::from("Off"),
+                    chosen: false,
+                },
+                TrackRow {
+                    value: String::from("t0"),
+                    name: String::from("English [CC]"),
+                    chosen: false,
+                },
+                TrackRow {
+                    value: String::from("ar-2"),
+                    name: String::from("العربية (٢/٢)"),
+                    chosen: true,
+                },
+            ]
+        );
+
+        // With nothing selected, Off is marked chosen.
+        let off = subtitle_rows("Off", &[], &sidecar, None, "latn");
+        assert!(off[0].chosen);
+        assert!(!off[1].chosen);
+
+        assert!(!offers_tracks(1, 0, &[]));
+        assert!(offers_tracks(2, 0, &[]));
+        assert!(offers_tracks(1, 1, &[]));
+        assert!(offers_tracks(1, 0, &sidecar));
     }
 }

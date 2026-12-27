@@ -14,8 +14,8 @@ use super::door::Logo;
 use super::search::SearchBox;
 use super::words::{fill, filled, number};
 use super::{
-    empty, focus, image_with_role, label_text, maybe_text, notifications, title, title_address,
-    watch_address,
+    empty, focus, image_with_role, label_text, maybe_text, notifications, safe_image_url, title,
+    title_address, watch_address,
 };
 use crate::host;
 use crate::state::Shared;
@@ -283,6 +283,14 @@ fn Top() -> impl IntoView {
                 .is_some_and(|s| s.state == SessionState::SignedIn)
         })
     };
+    let active_profile = Memo::new(move |_| {
+        let id = shared
+            .session
+            .with(|s| s.as_ref().and_then(|session| session.profile.clone()))?;
+        shared
+            .profiles
+            .with(|list| list.iter().find(|p| p.id == id).cloned())
+    });
     // The page still under a title's modal: the one the nav marks while the modal is open.
     let behind = Memo::new(move |_| shared.screen.with(|screen| screen.as_ref().map(|s| s.name)));
     view! {
@@ -324,8 +332,35 @@ fn Top() -> impl IntoView {
                         <button class="link top-extra" on:click=move |_| host::go(address::SETTINGS)>
                             {move || label_text(shared, "menu.settings")}
                         </button>
-                        <button class="link top-extra" on:click=move |_| host::go(address::PROFILES)>
-                            {move || label_text(shared, "menu.switch")}
+                        <button
+                            class="link top-extra top-profile"
+                            aria-label=move || label_text(shared, "menu.switch")
+                            on:click=move |_| host::go(address::PROFILES)
+                        >
+                            {move || active_profile.get().map(|profile| {
+                                let avatar = profile
+                                    .avatar
+                                    .as_deref()
+                                    .and_then(safe_image_url)
+                                    .map(str::to_owned);
+                                let letter = profile.name.chars().next().unwrap_or('?').to_string();
+                                let failed = RwSignal::new(false);
+                                view! {
+                                    <span class="top-avatar" class:kids=profile.kids aria-hidden="true">
+                                        <span class="face-letter">{letter}</span>
+                                        {move || avatar.clone().filter(|_| !failed.get()).map(|url| view! {
+                                            <img
+                                                class="face-img"
+                                                src=url
+                                                alt=""
+                                                decoding="async"
+                                                on:error=move |_| failed.set(true)
+                                            />
+                                        })}
+                                    </span>
+                                }
+                            })}
+                            <span>{move || label_text(shared, "menu.switch")}</span>
                         </button>
                         <button class="link top-extra" on:click=move |_| host::act(Action::SignOut { everywhere: false })>
                             {move || label_text(shared, "menu.sign_out")}
@@ -570,7 +605,10 @@ fn Hero(section: Section) -> impl IntoView {
                 <p class="tags">{tile.tags.join(" · ")}</p>
                 <div class="row-of-buttons">
                     <button class="solid" on:click=play_hero>
-                        {move || label_text(shared, "common.play")}
+                        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+                            <path fill="currentColor" d="M8 5v14l11-7Z"/>
+                        </svg>
+                        <span>{move || label_text(shared, "common.play")}</span>
                     </button>
                     <button class="glass" on:click=move |_| host::go(&details)>
                         {move || label_text(shared, "common.more_info")}
@@ -1704,57 +1742,52 @@ mod tests {
         assert!(phone[3] < stepped[2] && stepped[2] < desk[3]);
     }
 
-    /// The billboard's two controls stand one above the other under the first step and side by
-    /// side above it, at the gap the reference measured on each side of it.
+    /// Mobile billboard controls sit side by side as equal-width brand buttons (`--radius-button`)
+    /// inside an inset `--radius-panel` hero card with a subtle hairline border, transitioning to
+    /// auto-width pills at the 600 px breakpoint — honoring `brand.json` with zero hardcoded clamps.
     #[test]
-    fn the_billboard_s_controls_stack_under_the_first_step() {
+    fn the_billboard_s_controls_follow_the_mobile_and_wide_layouts() {
         let reference = source(WEB_REFERENCE);
-        let css = source(SITE);
+        let css = flat(&source(SITE));
         let unit = unit();
-        let stacked = one_number(
-            &["310 x 40**, stacked with an ", " px gap"],
-            &reference,
-            "the gap between the stacked controls",
-        );
         let beside = one_number(
             &["with a white pill 108 wide, a ", " px gap, then a grey"],
             &reference,
             "the gap between the controls side by side",
         );
-        let column = one_number(
-            &[
-                ".hero .row-of-buttons { flex-direction: column; gap: calc(var(--unit) * ",
-                "); }",
-            ],
-            &css,
-            "the stacked controls' gap",
+        assert!(
+            !css.contains("min(var(--radius-"),
+            "style.css must bind directly to brand.json radius tokens without hardcoded min() clamps"
+        );
+        assert!(
+            css.contains(
+                ".hero .row-of-buttons { flex-direction: row; gap: calc(var(--unit) * 2.5); }"
+            ),
+            "mobile hero controls must sit side by side"
+        );
+        assert!(
+            css.contains(
+                ".hero .row-of-buttons button { flex: 1 1 0; padding: calc(var(--unit) * 2.5) \
+                 calc(var(--unit) * 4); border-radius: var(--radius-button); white-space: nowrap; }"
+            ),
+            "mobile hero buttons must be equal-width and directly honor var(--radius-button)"
         );
         let row = one_number(
             &[
-                ".hero .row-of-buttons { flex-direction: row; gap: calc(var(--unit) * ",
+                "@media (min-width: 600px) { .hero { aspect-ratio: 1 / 1.2048; padding-inline: \
+                 var(--edge); } .hero .row-of-buttons { flex-direction: row; gap: calc(var(--unit) \
+                 * ",
                 "); }",
             ],
             &css,
             "the side by side controls' gap",
         );
-        assert_eq!(column * unit, stacked);
         assert_eq!(row * unit, beside);
-        // The row of them turns back at the width the reference bracketed the step to.
         assert!(
-            flat(&css).contains(
-                "@media (min-width: 600px) { .hero { aspect-ratio: 1 / 1.2048; padding-inline: \
-                 var(--edge); } .hero .row-of-buttons { flex-direction: row;"
+            css.contains(
+                "border-radius: var(--radius-panel); border: 1px solid rgb(255 255 255 / 16%);"
             ),
-            "the controls stand side by side from some other width"
-        );
-        // Stacked, each is the full content width, which is what a column of flex items is
-        // without a width stated: nothing here may state one.
-        assert!(
-            !flat(&css).contains(
-                ".hero .row-of-buttons { flex-direction: column; gap: \
-                 calc(var(--unit) * 2); width"
-            ),
-            "a stacked control states a width of its own"
+            "mobile hero card must use var(--radius-panel) with a subtle hairline border"
         );
     }
 

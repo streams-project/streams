@@ -9,11 +9,12 @@
 use contract::Rating;
 use contract::TitleKey;
 use contract::command::Command;
-use contract::core_msg::{Action, HttpMethod};
+use contract::core_msg::{Action, HttpMethod, SessionState};
 use contract::screen::{AgeTone, ImageRole, Season, Tile, TitleDetail};
 use leptos::html::Article;
 use leptos::prelude::*;
 
+use super::report::{self, ReportSubject, Trouble};
 use super::words::{counted, filled, number};
 use super::{focus, image_with_role, label_text, maybe_text, title_address, watch_address};
 use crate::host;
@@ -168,15 +169,46 @@ fn Episodes(title: TitleKey, seasons: Vec<u32>) -> impl IntoView {
                 season.episodes.into_iter().map(|episode| {
                     let at = contract::EpisodeRef { season: place, episode: episode.number };
                     let address = watch_address(title, Some(&at));
-                    let says = filled(shared, "title.episode", "n", &number(shared, episode.number))
+                    let episode_num = number(shared, episode.number);
+                    let says = filled(shared, "title.episode", "n", &episode_num)
                         .map_or_else(|| episode.name.clone(), |words| format!("{words}: {}", episode.name));
+                    let still = image_with_role(
+                        &episode.images,
+                        &[ImageRole::Still, ImageRole::Backdrop, ImageRole::Poster],
+                    );
+                    let still_failed = RwSignal::new(false);
+                    let runtime = episode
+                        .runtime_min
+                        .and_then(|minutes| length_words(shared, minutes));
+                    let percent = episode.percent.filter(|&p| p > 0).map(|p| p.min(100));
                     view! {
                         <button class="episode" aria-label=says on:click=move |_| host::go(&address)>
                             // The number is drawn beside the name and is already in the control's
                             // own words, so it is a decoration.
-                            <span class="episode-number" aria-hidden="true">{episode.number}</span>
+                            <span class="episode-number" aria-hidden="true">{episode_num}</span>
+                            {move || still.clone().filter(|_| !still_failed.get()).map(|(url, role)| view! {
+                                <span class="episode-thumb" aria-hidden="true">
+                                    <img
+                                        class="episode-thumb-img"
+                                        class:card-img-poster=role == ImageRole::Poster
+                                        src=url
+                                        alt=""
+                                        loading="lazy"
+                                        decoding="async"
+                                        on:error=move |_| still_failed.set(true)
+                                    />
+                                    {percent.map(|p| view! {
+                                        <span class="progress"><span style=format!("width:{p}%")></span></span>
+                                    })}
+                                </span>
+                            })}
                             <span class="episode-text">
-                                <strong>{episode.name.clone()}</strong>
+                                <span class="episode-head">
+                                    <strong>{episode.name.clone()}</strong>
+                                    {runtime.clone().map(|len| view! {
+                                        <span class="episode-runtime">{len}</span>
+                                    })}
+                                </span>
                                 <small>{episode.overview.clone().unwrap_or_default()}</small>
                             </span>
                         </button>
@@ -267,12 +299,25 @@ fn RatingButtons(title: TitleKey, initial: Option<Rating>) -> impl IntoView {
 /// name, closed by Escape as well as by the scrim and the cross, with focus trapped inside and
 /// restored on close.
 #[component]
-fn DetailsPanel(detail: contract::screen::TitleDetail) -> impl IntoView {
+fn DetailsPanel(
+    detail: contract::screen::TitleDetail,
+    report_open: RwSignal<bool>,
+) -> impl IntoView {
     let shared = expect_context::<Shared>();
     let panel = NodeRef::<Article>::new();
     focus::trap_modal(panel);
     let listed = RwSignal::new(detail.in_list);
     let reminded = RwSignal::new(detail.reminder_set);
+    let can_report = move || {
+        report::WORDS
+            .iter()
+            .all(|key| maybe_text(shared, key).is_some())
+            && shared.session.with(|session| {
+                session
+                    .as_ref()
+                    .is_some_and(|s| s.state == SessionState::SignedIn)
+            })
+    };
     let picture = image_with_role(
         &detail.images,
         &[ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster],
@@ -376,6 +421,27 @@ fn DetailsPanel(detail: contract::screen::TitleDetail) -> impl IntoView {
                     </p>
                     <p>{detail.overview.clone().unwrap_or_default()}</p>
                     <p class="tags">{detail.genres.join(" · ")}</p>
+                    {move || can_report().then(|| view! {
+                        <div class="title-report-wrap">
+                            <button
+                                class="plain title-report"
+                                type="button"
+                                aria-haspopup="dialog"
+                                aria-expanded=move || if report_open.get() { "true" } else { "false" }
+                                on:click=move |_| report_open.update(|open| *open = !*open)
+                            >
+                                {move || label_text(shared, report::REPORT)}
+                            </button>
+                            {move || report_open.get().then(|| view! {
+                                <report::ReportDialog
+                                    open=report_open
+                                    preset=Trouble::Playback
+                                    subject=ReportSubject::Title(title)
+                                    class_name="title-report-dialog"
+                                />
+                            })}
+                        </div>
+                    })}
                     {(!seasons.is_empty()).then(|| view! {
                         <Episodes title=title seasons=seasons.clone()/>
                     })}
@@ -395,16 +461,22 @@ fn DetailsPanel(detail: contract::screen::TitleDetail) -> impl IntoView {
 #[component]
 pub fn Details() -> impl IntoView {
     let shared = expect_context::<Shared>();
+    let report_open = RwSignal::new(false);
     let _keys = window_event_listener(leptos::ev::keydown, move |event| {
         if event.key() == "Escape" && shared.detail.with(Option::is_some) {
-            close();
+            if report_open.get_untracked() {
+                report_open.set(false);
+            } else {
+                close();
+            }
         }
     });
     move || {
+        report_open.set(false);
         shared
             .detail
             .get()
-            .map(|detail| view! { <DetailsPanel detail=detail/> })
+            .map(|detail| view! { <DetailsPanel detail=detail report_open=report_open/> })
     }
 }
 

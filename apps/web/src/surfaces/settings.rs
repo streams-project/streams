@@ -10,7 +10,7 @@ use contract::error::{ErrorBody, ErrorCode};
 use contract::hello::{Language, LanguageList};
 use leptos::prelude::*;
 
-use super::{focus, label_text};
+use super::{focus, label_text, privacy};
 use crate::host;
 use crate::ports::address;
 use crate::state::Shared;
@@ -42,7 +42,7 @@ fn normalize_step_up_code(raw: &str) -> String {
 }
 
 #[component]
-fn ConfirmRow(
+pub(super) fn ConfirmRow(
     prompt_key: &'static str,
     on_confirm: Callback<()>,
     on_cancel: Callback<()>,
@@ -86,6 +86,14 @@ pub fn Settings() -> impl IntoView {
     let step_up_error = RwSignal::new(false);
     let step_up_retry = RwSignal::new(None::<String>);
     let devices_loaded_for = RwSignal::new(None::<String>);
+    // A request of the privacy card that the identity dialog let through, for the card to send
+    // again (`privacy::PrivacyCard`).
+    let privacy_confirmed = RwSignal::new(None::<String>);
+    let privacy_step_up = Callback::new(move |tag: &'static str| {
+        step_up_error.set(false);
+        step_up_retry.set(Some(tag.to_owned()));
+        step_up_open.set(true);
+    });
 
     let signed_in = move || {
         shared.session.with(|s| {
@@ -258,6 +266,9 @@ pub fn Settings() -> impl IntoView {
                             if let Some(id) = tag.strip_prefix("remove_device:") {
                                 remove_device_now(id.to_owned());
                             }
+                        }
+                        Some(tag @ (privacy::RETRY_EXPORT | privacy::RETRY_TRANSFER)) => {
+                            privacy_confirmed.set(Some(tag.to_owned()));
                         }
                         _ => {}
                     }
@@ -711,6 +722,14 @@ pub fn Settings() -> impl IntoView {
                             }
                         })}
                     </section>
+                })}
+
+                {move || signed_in().then(|| view! {
+                    <privacy::PrivacyCard
+                        kids=is_kids
+                        step_up=privacy_step_up
+                        confirmed=privacy_confirmed
+                    />
                 })}
             </main>
         </div>
