@@ -21,9 +21,16 @@ android {
     // which probes for a JDK and an SDK and announces loudly when it has neither rather than
     // passing quietly -- a step that proved nothing is not a pass.
     testOptions {
-        unitTests.isReturnDefaultValues = true
-        // Robolectric needs the real resource table, not the stubbed one.
-        unitTests.isIncludeAndroidResources = true
+        unitTests {
+            isReturnDefaultValues = true
+            // Robolectric needs the real resource table, not the stubbed one.
+            isIncludeAndroidResources = true
+            all {
+                System.getProperty("streams.captureFidelity")?.let { capture ->
+                    it.systemProperty("streams.captureFidelity", capture)
+                }
+            }
+        }
     }
 }
 

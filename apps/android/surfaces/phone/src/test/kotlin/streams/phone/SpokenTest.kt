@@ -65,8 +65,8 @@ class SpokenTest {
         }
         assertTrue("the scan found $taps tap chains: it has stopped reading the surface", taps >= 60)
         assertEquals(KNOWN_SILENT, silent.map { it.substringBefore(':') }.toSortedSet())
-        assertEquals("one control is known silent and no more", 1, silent.size)
-        assertEquals("the controls that speak, the tap regions and the one known silent are all of them", taps, spoken + regions + silent.size)
+        assertEquals("zero controls are known silent", 0, silent.size)
+        assertEquals("the controls that speak and the tap regions are all of them", taps, spoken + regions + silent.size)
     }
 
     /**
@@ -93,7 +93,7 @@ class SpokenTest {
             if (calls > 0) census[path] = calls
         }
         assertEquals(SPOKEN, census.toMap())
-        assertEquals(139, census.values.sum())
+        assertEquals(143, census.values.sum())
     }
 
     /**
@@ -151,7 +151,7 @@ class SpokenTest {
         /** A chain that draws no press feedback is a tap region and not a control. */
         val INDICATION = Regex("""indication\s*=\s*null""")
 
-        val KNOWN_SILENT = sortedSetOf("profiles/EditProfile.kt")
+        val KNOWN_SILENT = sortedSetOf<String>()
 
         val SPOKEN = mapOf(
             "browse/Billboard.kt" to 2,
@@ -163,17 +163,17 @@ class SpokenTest {
             "downloads/Downloads.kt" to 6,
             "help/Help.kt" to 5,
             "help/Problem.kt" to 1,
-            "mine/Mine.kt" to 13,
+            "mine/Mine.kt" to 14,
             "mine/ShelfArtwork.kt" to 1,
             "notifications/Notifications.kt" to 4,
             "parts/BottomBar.kt" to 1,
             "profiles/AddProfile.kt" to 5,
-            "profiles/EditProfile.kt" to 20,
+            "profiles/EditProfile.kt" to 22,
             "profiles/GateGrid.kt" to 5,
             "profiles/PinSheet.kt" to 2,
             "app/Root.kt" to 1,
             "search/Search.kt" to 6,
-            "settings/Settings.kt" to 9,
+            "settings/Settings.kt" to 10,
             "title/Episodes.kt" to 5,
             "title/MoreLike.kt" to 1,
             "title/Title.kt" to 9,

@@ -77,8 +77,8 @@ fun BottomBar(items: List<BarItem>, modifier: Modifier = Modifier) {
     Row(
         modifier
             .defaultMinSize(minHeight = 63.dp)
-            .background(BarFill, barShape)
-            .border(1.dp, Color.White.copy(alpha = 0.1f), barShape)
+            .background(BarFill.copy(alpha = 0.94f), barShape)
+            .border(1.dp, Color.White.copy(alpha = 0.16f), barShape)
             .padding(horizontal = 7.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,

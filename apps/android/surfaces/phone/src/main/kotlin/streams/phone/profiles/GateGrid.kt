@@ -62,13 +62,15 @@ fun GateGrid(
     val words = seen.words
     val avatarShape = RoundedCornerShape(10.8.dp)
     val canAdd = profiles.size < profilesMax
+    val activeIsKids = seen.profiles.firstOrNull { it.id == seen.active }?.kids == true
+    val showEditAction = !activeIsKids || manageMode
 
     // Cells to display in the 3-column grid:
     // When manageMode:
     //   profiles + (if canAdd AddTile) + DoneTile
     // When normal:
-    //   profiles + EditTile
-    val itemsCount = profiles.size + (if (manageMode && canAdd) 1 else 0) + 1
+    //   profiles + (if !activeIsKids EditTile)
+    val itemsCount = profiles.size + (if (manageMode && canAdd) 1 else 0) + (if (showEditAction) 1 else 0)
     val rows = (itemsCount + 2) / 3
 
     Column(

@@ -111,6 +111,7 @@ import streams.ports.Shell
 import streams.ports.readOrNull
 import streams.shared.Accent
 import streams.shared.Corner
+import streams.shared.Join
 import streams.shared.Muted
 import streams.shared.Plate
 import streams.shared.R
@@ -131,6 +132,19 @@ private const val GESTURE_HUD_MS = 750L
 private const val CUE_POLL_MS = 200L
 
 internal val PLAYBACK_RATES = listOf(50, 75, 100, 125, 150, 200)
+
+internal fun isLiveStream(seen: Seen): Boolean {
+    val state = seen.play?.state ?: return false
+    if (state in setOf(
+            PlayState.PLAY_STATE_RESOLVING,
+            PlayState.PLAY_STATE_STARTING,
+            PlayState.PLAY_STATE_FAILED,
+        )
+    ) {
+        return false
+    }
+    return seen.lengthMs <= 0L
+}
 
 internal fun activeRatePercent(play: PlayView?): Int =
     if (play?.hasRatePercent() == true && play.ratePercent > 0) play.ratePercent else 100
@@ -324,6 +338,7 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
 
     val playing = play?.state == PlayState.PLAY_STATE_PLAYING
     val failed = play?.state == PlayState.PLAY_STATE_FAILED
+    val live = isLiveStream(seen)
     val stillAsking = play?.stillAsking == true && !failed
     val buffering = play?.state in setOf(
         PlayState.PLAY_STATE_RESOLVING,
@@ -348,6 +363,7 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
     fun toggle() = shell.act(if (playing) ActionPause else ActionUnpause)
 
     fun seekTo(toMs: Long) {
+        if (live) return
         val clamped = if (seen.lengthMs > 0) toMs.coerceIn(0L, seen.lengthMs) else toMs.coerceAtLeast(0L)
         pendingSeekMs = clamped
         woke += 1
@@ -515,6 +531,7 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
 
     val latestShown by rememberUpdatedState(shown)
     val latestPlaying by rememberUpdatedState(playing)
+    val latestLive by rememberUpdatedState(live)
     val latestActiveMs by rememberUpdatedState(activeMs)
     val latestLengthMs by rememberUpdatedState(seen.lengthMs)
     val latestGesturesAllowed by rememberUpdatedState(!tv && !locked && !failed && !showTracks && !showSpeed && !stillAsking)
@@ -529,8 +546,8 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
         }
     }
 
-    val part = if (!failed) windowNow(seen, setOf(WindowKind.WINDOW_KIND_INTRO, WindowKind.WINDOW_KIND_RECAP)) else null
-    val closing = if (!failed && play?.hasNextEpisode() == true) windowNow(seen, setOf(WindowKind.WINDOW_KIND_CREDITS)) else null
+    val part = if (!failed && !live) windowNow(seen, setOf(WindowKind.WINDOW_KIND_INTRO, WindowKind.WINDOW_KIND_RECAP)) else null
+    val closing = if (!failed && !live && play?.hasNextEpisode() == true) windowNow(seen, setOf(WindowKind.WINDOW_KIND_CREDITS)) else null
     val skipWord = when {
         part?.kind == WindowKind.WINDOW_KIND_INTRO -> words["player.skip_intro"]
         part != null -> words["player.skip_recap"]
@@ -549,8 +566,8 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                 woke += 1
                 when (event.key) {
                     Key.DirectionCenter, Key.Enter, Key.MediaPlayPause -> toggle()
-                    Key.DirectionLeft -> seekTo(seekTargetMs(activeMs, seen.lengthMs, -SEEK_MS))
-                    Key.DirectionRight -> seekTo(seekTargetMs(activeMs, seen.lengthMs, SEEK_MS))
+                    Key.DirectionLeft -> if (!live) seekTo(seekTargetMs(activeMs, seen.lengthMs, -SEEK_MS))
+                    Key.DirectionRight -> if (!live) seekTo(seekTargetMs(activeMs, seen.lengthMs, SEEK_MS))
                     else -> return@onKeyEvent false
                 }
                 true
@@ -623,11 +640,13 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                                 if (!latestGesturesAllowed) return@detectTapGestures
                                 when (val zone = doubleTapZone(offset.x, size.width.toFloat())) {
                                     -1, 1 -> {
-                                        val delta = if (zone < 0) -SEEK_MS else SEEK_MS
-                                        seekTo(seekTargetMs(latestActiveMs, latestLengthMs, delta))
-                                        seekFlashSeconds = if (seekFlashDir == zone) seekFlashSeconds + 10 else 10
-                                        seekFlashDir = zone
-                                        seekFlashNonce += 1
+                                        if (!latestLive) {
+                                            val delta = if (zone < 0) -SEEK_MS else SEEK_MS
+                                            seekTo(seekTargetMs(latestActiveMs, latestLengthMs, delta))
+                                            seekFlashSeconds = if (seekFlashDir == zone) seekFlashSeconds + 10 else 10
+                                            seekFlashDir = zone
+                                            seekFlashNonce += 1
+                                        }
                                     }
                                     else -> {
                                         woke += 1
@@ -897,28 +916,30 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                 }
             }
 
-            // Center transport controls: back 10s, play/pause, forward 10s
+            // Center transport controls: play/pause, plus back/forward 10s when seekable (not live).
             if (!failed) {
                 Row(
                     Modifier.align(Alignment.Center),
                     horizontalArrangement = Arrangement.spacedBy(36.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(
-                        Modifier
-                            .size(56.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.45f))
-                            .clickable { seekTo(seekTargetMs(activeMs, seen.lengthMs, -SEEK_MS)) }
-                            .says(words["player.back_10"].orEmpty()),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.icon_back_10),
-                            null,
-                            Modifier.size(32.dp),
-                            tint = Color.White,
-                        )
+                    if (!live) {
+                        Box(
+                            Modifier
+                                .size(56.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.45f))
+                                .clickable { seekTo(seekTargetMs(activeMs, seen.lengthMs, -SEEK_MS)) }
+                                .says(words["player.back_10"].orEmpty()),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painterResource(R.drawable.icon_back_10),
+                                null,
+                                Modifier.size(32.dp),
+                                tint = Color.White,
+                            )
+                        }
                     }
                     Box(
                         Modifier
@@ -939,26 +960,28 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                             tint = Color.White,
                         )
                     }
-                    Box(
-                        Modifier
-                            .size(56.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.45f))
-                            .clickable { seekTo(seekTargetMs(activeMs, seen.lengthMs, SEEK_MS)) }
-                            .says(words["player.forward_10"].orEmpty()),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.icon_forward_10),
-                            null,
-                            Modifier.size(32.dp),
-                            tint = Color.White,
-                        )
+                    if (!live) {
+                        Box(
+                            Modifier
+                                .size(56.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.45f))
+                                .clickable { seekTo(seekTargetMs(activeMs, seen.lengthMs, SEEK_MS)) }
+                                .says(words["player.forward_10"].orEmpty()),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painterResource(R.drawable.icon_forward_10),
+                                null,
+                                Modifier.size(32.dp),
+                                tint = Color.White,
+                            )
+                        }
                     }
                 }
             }
 
-            // Bottom bar: clock, scrubber Slider, and action controls (Lock, Audio & Subtitles)
+            // Bottom bar: LIVE status or clock + scrubber Slider, and action controls.
             Column(
                 Modifier
                     .align(Alignment.BottomStart)
@@ -966,60 +989,99 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                     .navigationBarsPadding()
                     .padding(24.dp),
             ) {
-                Text(
-                    clock(activeMs) + " / " + clock(seen.lengthMs),
-                    Modifier.padding(bottom = 14.dp),
-                    color = Color.White,
-                    fontSize = 14.sp,
-                )
-                Slider(
-                    value = if (seen.lengthMs > 0) activeMs.coerceIn(0L, seen.lengthMs).toFloat() else 0f,
-                    onValueChange = { next ->
-                        dragging = true
-                        dragMs = next.roundToLong().coerceIn(0L, seen.lengthMs)
-                        woke += 1
-                    },
-                    onValueChangeFinished = {
-                        if (dragging) {
-                            dragging = false
-                            seekTo(dragMs)
-                        }
-                    },
-                    valueRange = 0f..maxOf(seen.lengthMs.toFloat(), 1f),
-                    enabled = seen.lengthMs > 0,
-                    colors = SliderDefaults.colors(
-                        thumbColor = Accent,
-                        activeTrackColor = Accent,
-                        inactiveTrackColor = Color(0x55FFFFFF),
-                    ),
-                    track = { sliderState ->
-                        val span = sliderState.valueRange.endInclusive - sliderState.valueRange.start
-                        val fraction = if (span > 0f) {
-                            ((sliderState.value - sliderState.valueRange.start) / span).coerceIn(0f, 1f)
-                        } else {
-                            0f
-                        }
-                        Box(
+                if (live) {
+                    Row(
+                        Modifier.padding(bottom = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
                             Modifier
-                                .fillMaxWidth()
-                                .height(4.dp)
-                                .background(Color(0x55FFFFFF), CircleShape),
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(Join.copy(alpha = 0.22f))
+                                .border(1.dp, Join, RoundedCornerShape(4.dp))
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Box(
-                                Modifier
-                                    .fillMaxWidth(fraction)
-                                    .fillMaxHeight()
-                                    .background(Accent, CircleShape),
+                            Box(Modifier.size(7.dp).background(Join, CircleShape))
+                            Text(
+                                "LIVE",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold,
                             )
                         }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .semantics {
-                            contentDescription = position
-                            stateDescription = position
+                        if (activeMs > 0L) {
+                            Text(
+                                clock(activeMs),
+                                color = Color.White.copy(alpha = 0.85f),
+                                fontSize = 14.sp,
+                            )
+                        }
+                    }
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .background(Join, CircleShape),
+                    )
+                } else {
+                    Text(
+                        clock(activeMs) + " / " + clock(seen.lengthMs),
+                        Modifier.padding(bottom = 14.dp),
+                        color = Color.White,
+                        fontSize = 14.sp,
+                    )
+                    Slider(
+                        value = if (seen.lengthMs > 0) activeMs.coerceIn(0L, seen.lengthMs).toFloat() else 0f,
+                        onValueChange = { next ->
+                            dragging = true
+                            dragMs = next.roundToLong().coerceIn(0L, seen.lengthMs)
+                            woke += 1
                         },
-                )
+                        onValueChangeFinished = {
+                            if (dragging) {
+                                dragging = false
+                                seekTo(dragMs)
+                            }
+                        },
+                        valueRange = 0f..maxOf(seen.lengthMs.toFloat(), 1f),
+                        enabled = seen.lengthMs > 0,
+                        colors = SliderDefaults.colors(
+                            thumbColor = Accent,
+                            activeTrackColor = Accent,
+                            inactiveTrackColor = Color(0x55FFFFFF),
+                        ),
+                        track = { sliderState ->
+                            val span = sliderState.valueRange.endInclusive - sliderState.valueRange.start
+                            val fraction = if (span > 0f) {
+                                ((sliderState.value - sliderState.valueRange.start) / span).coerceIn(0f, 1f)
+                            } else {
+                                0f
+                            }
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(4.dp)
+                                    .background(Color(0x55FFFFFF), CircleShape),
+                            ) {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth(fraction)
+                                        .fillMaxHeight()
+                                        .background(Accent, CircleShape),
+                                )
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics {
+                                contentDescription = position
+                                stateDescription = position
+                            },
+                    )
+                }
                 FlowRow(
                     Modifier
                         .fillMaxWidth()
@@ -1027,32 +1089,34 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    Row(
-                        Modifier
-                            .clip(RoundedCornerShape(Corner.BUTTON.dp))
-                            .clickable {
-                                seekTo(0L)
-                                woke += 1
-                            }
-                            .saysItsWords()
-                            .padding(horizontal = 8.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.icon_restart),
-                            null,
-                            Modifier.size(18.dp),
-                            tint = Color.White,
-                        )
-                        Text(
-                            words["player.restart"].orEmpty(),
-                            color = Color.White,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
+                    if (!live) {
+                        Row(
+                            Modifier
+                                .clip(RoundedCornerShape(Corner.BUTTON.dp))
+                                .clickable {
+                                    seekTo(0L)
+                                    woke += 1
+                                }
+                                .saysItsWords()
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                painterResource(R.drawable.icon_restart),
+                                null,
+                                Modifier.size(18.dp),
+                                tint = Color.White,
+                            )
+                            Text(
+                                words["player.restart"].orEmpty(),
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
                     }
-                    if (play?.hasNextEpisode() == true) {
+                    if (!live && play?.hasNextEpisode() == true) {
                         Row(
                             Modifier
                                 .clip(RoundedCornerShape(Corner.BUTTON.dp))
@@ -1106,33 +1170,35 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                             fontWeight = FontWeight.Medium,
                         )
                     }
-                    val ratePercent = activeRatePercent(play)
-                    val rateLabel = formatRate(ratePercent)
-                    Row(
-                        Modifier
-                            .clip(RoundedCornerShape(Corner.BUTTON.dp))
-                            .clickable {
-                                showSpeed = true
-                                showTracks = false
-                                woke += 1
-                            }
-                            .saysItsWords()
-                            .padding(horizontal = 8.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(
-                            rateLabel,
-                            color = if (ratePercent != 100) Accent else Color.White,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            words["player.speed"].orEmpty(),
-                            color = Color.White,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
+                    if (!live) {
+                        val ratePercent = activeRatePercent(play)
+                        val rateLabel = formatRate(ratePercent)
+                        Row(
+                            Modifier
+                                .clip(RoundedCornerShape(Corner.BUTTON.dp))
+                                .clickable {
+                                    showSpeed = true
+                                    showTracks = false
+                                    woke += 1
+                                }
+                                .saysItsWords()
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                rateLabel,
+                                color = if (ratePercent != 100) Accent else Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                words["player.speed"].orEmpty(),
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
                     }
                     Row(
                         Modifier

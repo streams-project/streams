@@ -38,6 +38,19 @@ val deploymentServer = if (deploymentFile.isFile) {
     ""
 }
 val serverUrl = (providers.gradleProperty("server").orNull ?: deploymentServer).trim().trimEnd('/')
+val appScheme = (brand["command"] as String).trim().lowercase()
+val appHost = run {
+    val raw = serverUrl.ifBlank { (brand["domain"] as? String).orEmpty().trim() }
+    val afterScheme = if ("://" in raw) raw.substringAfter("://") else raw
+    val authority = afterScheme.substringBefore('/').substringBefore('?').substringBefore('#')
+    val hostPort = if ('@' in authority) authority.substringAfterLast('@') else authority
+    val host = when {
+        hostPort.startsWith("[") -> hostPort.substringAfter('[').substringBefore(']')
+        hostPort.count { it == ':' } == 1 -> hostPort.substringBefore(':')
+        else -> hostPort
+    }.trim()
+    host.ifBlank { "*" }
+}
 val releaseKeystore = providers.gradleProperty("keystore").orNull
 val releaseKeystorePassword = providers.gradleProperty("keystorePassword").orNull
 val releaseKeyAlias = providers.gradleProperty("keyAlias").orNull
@@ -204,6 +217,9 @@ android {
         applicationIdSuffix = suffix
         ndk { abiFilters += packagedAbis }
         buildConfigField("String", "SERVER", "\"${serverUrl.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
+        buildConfigField("String", "APP_SCHEME", "\"${appScheme.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
+        manifestPlaceholders["appScheme"] = appScheme
+        manifestPlaceholders["appHost"] = appHost
         resValue("string", "app_name", "${brand["name"]}${suffix.orEmpty()}")
         // The window and the system splash before the first frame take the brand's background, so
         // the opening starts on the same colour with no flash (res/values*/themes.xml).

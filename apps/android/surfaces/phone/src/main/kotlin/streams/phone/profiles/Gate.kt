@@ -312,9 +312,11 @@ fun Gate(shell: Shell, seen: Seen) {
                     }
 
                     else -> {
-                        // Responsive positioning matching Pixel 8
+                        // Responsive positioning keeping both rows and labels inside the viewport.
+                        val needsTwoRows = (seen.profiles.size + 1) > 3
+                        val gridFootprint = if (needsTwoRows) 320.dp else 160.dp
                         val defaultRow1Top = 669.7.dp
-                        val maxRow1Top = maxOf(340.dp, screenHeight - 240.dp)
+                        val maxRow1Top = maxOf(340.dp, screenHeight - gridFootprint)
                         val row1Top = minOf(defaultRow1Top, maxRow1Top)
                         val sheetApex = row1Top + 15.9.dp
                         val blockBottom = row1Top - 65.2.dp

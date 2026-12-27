@@ -70,7 +70,11 @@ class Media3Player(context: Context) : Player {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             view?.keepScreenOn = isPlaying
             main.removeCallbacks(tick)
-            if (isPlaying && !released && engine != null) main.postDelayed(tick, 1000)
+            val active = engine
+            if (isPlaying && !released && active != null) {
+                report(generation, position(active.currentPosition, active.duration.takeIf { it > 0 }))
+                main.postDelayed(tick, 1000)
+            }
         }
 
         override fun onTracksChanged(tracks: Tracks) {
@@ -90,6 +94,12 @@ class Media3Player(context: Context) : Player {
 
         override fun onPlaybackStateChanged(state: Int) {
             when (state) {
+                Media.STATE_READY -> {
+                    val active = engine
+                    if (active != null && !released) {
+                        report(generation, position(active.currentPosition, active.duration.takeIf { it > 0 }))
+                    }
+                }
                 Media.STATE_BUFFERING -> report(generation, DriverEvent.newBuilder().setStalled(DriverEvent.Stalled.getDefaultInstance()).build())
                 Media.STATE_ENDED -> report(generation, DriverEvent.newBuilder().setEnded(DriverEvent.Ended.getDefaultInstance()).build())
                 else -> Unit

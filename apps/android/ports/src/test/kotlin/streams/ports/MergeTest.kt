@@ -69,4 +69,23 @@ class MergeTest {
         assertEquals(0L, wakeAfter(CoreOut.newBuilder().setNextWakeMs(10).build(), 1_000, 60_000))
         assertEquals(60_000L, wakeAfter(CoreOut.newBuilder().setNextWakeMs(999_999).build(), 1_000, 60_000))
     }
+
+    @Test
+    fun `changing the playing title clears stale VOD duration, position, and tracks for live streams`() {
+        val vod = PlayView.newBuilder().setTitle(requireNotNull(titleKey("movie:10"))).build()
+        val live = PlayView.newBuilder().setTitle(requireNotNull(titleKey("tv:900"))).build()
+        val audioTrack = contract.v1.Track.newBuilder().setId("a1").setLabel("English").setSelected(true).build()
+        val duringVod = before.copy(
+            play = vod,
+            positionMs = 45_000L,
+            lengthMs = 634_000L,
+            audio = listOf(audioTrack),
+            text = listOf(audioTrack),
+        )
+        val switched = duringVod.after(View.newBuilder().setPlay(live).build())
+        assertEquals(0L, switched.lengthMs)
+        assertEquals(0L, switched.positionMs)
+        assertEquals(emptyList(), switched.audio)
+        assertEquals(emptyList(), switched.text)
+    }
 }

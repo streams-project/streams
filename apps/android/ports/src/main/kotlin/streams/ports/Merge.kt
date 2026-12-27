@@ -27,9 +27,10 @@ fun Seen.after(view: View): Seen {
     }
     val nextEp = nextPlay?.takeIf { it.hasEpisode() }?.episode
     val prevEp = play?.takeIf { it.hasEpisode() }?.episode
+    val playChanged = view.hasPlay() && (nextPlay?.title != play?.title || nextEp != prevEp)
     val clearLocal = (view.hasSession() && nextScope != sessionScope) ||
         (view.hasRoute() && nextRoute != route) ||
-        (view.hasPlay() && (nextPlay?.title != play?.title || nextEp != prevEp))
+        playChanged
     return copy(
         route = nextRoute,
         device = if (view.hasDeviceSignIn()) view.deviceSignIn else device,
@@ -39,6 +40,10 @@ fun Seen.after(view: View): Seen {
         accountsRequired = accountsRequiredAfter(if (view.hasHello()) view.hello else null, accountsRequired),
         active = nextActive,
         sessionScope = nextScope,
+        positionMs = if (playChanged) 0L else positionMs,
+        lengthMs = if (playChanged) 0L else lengthMs,
+        audio = if (playChanged) emptyList() else audio,
+        text = if (playChanged) emptyList() else text,
         localPlayback = if (clearLocal) null else localPlayback,
     )
 }

@@ -649,4 +649,83 @@ class TvJourneyTest {
             bmp.recycle()
         }
     }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w960dp-h540dp-xhdpi")
+    fun `tv live stream with zero duration shows LIVE state, disables seek and skip controls, and allows pause`() {
+        val key = requireNotNull(titleKey("tv:900"))
+        val intro = contract.v1.TimeWindow.newBuilder()
+            .setKind(contract.v1.WindowKind.WINDOW_KIND_INTRO)
+            .setStartMs(0)
+            .setEndMs(120_000)
+            .setSeekToMs(120_000)
+            .build()
+        val seen = Seen(
+            words = book,
+            language = "en",
+            server = "http://box",
+            play = PlayView.newBuilder()
+                .setState(PlayState.PLAY_STATE_PLAYING)
+                .setTitle(key)
+                .addWindows(intro)
+                .setNextEpisode(contract.v1.EpisodeRef.newBuilder().setSeason(1).setEpisode(2))
+                .build(),
+            detail = TitleDetail.newBuilder().setName("Live News Channel").setTitle(key).build(),
+            positionMs = 45_000,
+            lengthMs = 0,
+            audio = listOf(Track.newBuilder().setId("a1").setLabel("English").setLang("en").setSelected(true).build()),
+        )
+        assertTrue(isLiveStream(seen))
+        assertFalse(isLiveStream(seen.copy(play = seen.play!!.toBuilder().setState(PlayState.PLAY_STATE_STARTING).build())))
+        assertFalse(isLiveStream(seen.copy(play = seen.play!!.toBuilder().setState(PlayState.PLAY_STATE_RESOLVING).build())))
+        assertTrue("live stream choices must omit playback speed", choicesOf(seen).none { it.speed })
+
+        // TrackPanel on a live stream must never enter column 2 (Speed) or emit ActionSetRate.
+        val livePanel = TrackPanelState()
+        val livePanelShell = Watching(seen)
+        livePanel.showSpeed(seen)
+        assertTrue("showSpeed on live stream must not open Speed column", livePanel.column != 2)
+        livePanel.column = 1
+        livePanel.press(Word.RIGHT, livePanelShell, seen, emptyList()) { }
+        assertEquals("RIGHT from Subtitles on live stream must stay on Subtitles", 1, livePanel.column)
+        livePanel.press(Word.OK, livePanelShell, seen, emptyList()) { }
+        assertTrue("live TrackPanel must never emit ActionSetRate", livePanelShell.acted.none { it.hasSetRate() })
+
+        val shell = Watching(seen)
+        compose.mainClock.autoAdvance = false
+        compose.setContent { streams.shared.Brand { Watch(shell, seen) } }
+        compose.waitForIdle()
+
+        val labels = heard().map { it.label }
+        assertTrue("TV live player must show LIVE state, heard: $labels", labels.any { it == "LIVE" })
+        assertFalse("TV live player must not offer Start Over, heard: $labels", labels.any { it == book["player.restart"] })
+        assertFalse("TV live player must not offer Skip Intro, heard: $labels", labels.any { it == book["player.skip_intro"] })
+        assertFalse("TV live player must not offer Next Episode, heard: $labels", labels.any { it == book["player.next"] })
+
+        if (System.getProperty("streams.captureFidelity") == "true") {
+            val outDir = File(repoRoot(), ".tmp/evidence-dec27-fidelity").apply { mkdirs() }
+            compose.runOnIdle {
+                val view: View = compose.activity.window.decorView.rootView
+                val bmp = Bitmap.createBitmap(view.width.coerceAtLeast(1), view.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+                view.draw(Canvas(bmp))
+                FileOutputStream(File(outDir, "watch-live-tv-1920x1080.png")).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                bmp.recycle()
+            }
+        }
+
+        // D-pad Left/Right and hardware Rewind/FF/Next must never emit ActionSeek or navigate.
+        left()
+        right()
+        press(KeyEvent.KEYCODE_MEDIA_REWIND)
+        press(KeyEvent.KEYCODE_MEDIA_FAST_FORWARD)
+        press(KeyEvent.KEYCODE_MEDIA_NEXT)
+        compose.mainClock.advanceTimeBy(500)
+        compose.waitForIdle()
+        assertTrue("live stream must never emit ActionSeek, got ${shell.acted}", shell.acted.none { it.hasSeek() })
+        assertEquals("live stream must not navigate on MediaNext", emptyList<String>(), shell.went)
+
+        // Pause/play on live stream still works.
+        ok()
+        assertEquals(listOf(ActionPause), shell.acted)
+    }
 }

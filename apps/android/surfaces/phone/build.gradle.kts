@@ -24,10 +24,13 @@ android {
             isIncludeAndroidResources = true
             isReturnDefaultValues = true
             all {
-                it.maxHeapSize = "1024m"
+                it.maxHeapSize = "1536m"
                 it.forkEvery = 1L
                 System.getProperty("streams.captureDec27")?.let { capture ->
                     it.systemProperty("streams.captureDec27", capture)
+                }
+                System.getProperty("streams.captureFidelity")?.let { capture ->
+                    it.systemProperty("streams.captureFidelity", capture)
                 }
             }
         }
