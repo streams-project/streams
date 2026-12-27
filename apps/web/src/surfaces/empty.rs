@@ -3,7 +3,7 @@
 //! The port of `apps/android/surfaces/phone/src/main/kotlin/streams/phone/browse/Empty.kt`, and the
 //! same reading of the reference it was written from: a row's name drawn as a plain bar and its
 //! tiles as flat rounded rectangles at their final size, with no shimmer, no message, no retry and
-//! no sign of waiting (`Empty.kt:24-33`, citing `netflix-reference/00-gaps.md:128-132`). That is
+//! no sign of waiting (`Empty.kt:24-33`, citing `00-gaps.md:128-132`). That is
 //! what is here and that is all that is here.
 //!
 //! This replaces a 44 pixel spinning ring, which is the one thing the reference does not draw.
@@ -15,7 +15,7 @@
 //!   height and a row pitch measured on one device and the web has neither;
 //! * the count of tiles in a row is the web's own, because this is the one place where the two
 //!   references disagree. `Empty.kt:54` divides and rounds **up**, so the last tile is cut by the
-//!   screen's edge, which is what the phone's reference draws. `reference/netflix-on-the-web.md`
+//!   screen's edge, which is what the phone's reference draws. the web reference
 //!   measured nine widths from 570 to 1920 and cuts a tile at none of them: the count across steps
 //!   with the window instead, and the tile is what is left over. So this file steps rather than
 //!   rounds up, and the steps are held to that reference's own table by the tests below;
@@ -41,7 +41,7 @@ const WAITING_ROWS: usize = 4;
 /// holds that many. `style.css` carries the same six as media queries and the test below reads
 /// them out of it, so the placeholder row and the row that replaces it are the same length.
 ///
-/// Every one of them is a width `reference/netflix-on-the-web.md` states a count at. The three
+/// Every one of them is a width the web reference states a count at. The three
 /// above 1024 are the queries it names in the page it measured, and 600 is the step it bracketed
 /// to 1 px: 2 across at 599 and 3 at 600, which is also where this page's own margin changes
 /// class. 840 is the one step nothing has bracketed - the reference has 3 across at 768 and 4 at
@@ -243,7 +243,7 @@ mod tests {
     /// The defect this file was changed for on 2026-11-13, stated as the thing under test: a row
     /// whose last tile is cut in half tells a reader the row scrolls, and this surface said that
     /// by accident at 570, 768 and 1024, where a 190 px floor held the tile wider than the row
-    /// could divide. `reference/netflix-on-the-web.md` cuts a tile at none of the nine widths it
+    /// could divide. the web reference cuts a tile at none of the nine widths it
     /// measured.
     ///
     /// Swept rather than sampled, because a floor cuts a tile over a band of widths and not at a

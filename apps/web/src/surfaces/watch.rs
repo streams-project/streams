@@ -13,7 +13,7 @@ use wasm_bindgen::prelude::Closure;
 
 use super::report::{self, Trouble};
 use super::words::{fill, in_digits, readable_language};
-use super::{focus, label_text, maybe_text, watch_address};
+use super::{focus, icons, label_text, maybe_text, on_window, watch_address};
 use crate::host;
 use crate::ports::{address, player};
 use crate::state::Shared;
@@ -312,7 +312,7 @@ fn offers_tracks(audio: usize, embedded_text: usize, sidecar: &[SubtitleLanguage
     audio > 1 || embedded_text > 0 || sidecar.iter().any(|lang| !lang.files.is_empty())
 }
 
-/// The label of the panel's button. Netflix names it "Audio & Subtitles"; until this server has
+/// The label of the panel's button. The reference names it "Audio & Subtitles"; until this server has
 /// those words, the two headings the panel already shows name it together.
 const AUDIO_SUBTITLES: &str = "player.audio_subtitles";
 
@@ -326,7 +326,7 @@ fn tracks_button_name(shared: Shared) -> String {
     })
 }
 
-/// The check beside the chosen line, drawn in the line's start padding as Netflix does.
+/// The check beside the chosen line, drawn in the line's start padding as the reference does.
 fn check_mark() -> impl IntoView {
     view! {
         <svg class="watch-tracks-check" viewBox="0 0 24 24" width="23" height="23" aria-hidden="true" focusable="false">
@@ -335,8 +335,8 @@ fn check_mark() -> impl IntoView {
     }
 }
 
-/// Audio and subtitles, side by side: Netflix's `selector-audio-subtitle` panel
-/// (`68-netflix-player-reference-2026-10-17.md`): two columns, Audio the wider, headings over
+/// Audio and subtitles, side by side: the reference's `selector-audio-subtitle` panel
+/// (player reference of 2026-10-17): two columns, Audio the wider, headings over
 /// lists of lines, a check on the chosen line, the panel scrolling inside itself. Note 126 keeps
 /// it as ours in how it opens: a press on its button rather than a hover. Choosing a line keeps
 /// the panel open, so a viewer can try a language and hear or read it before closing.
@@ -798,7 +798,9 @@ pub fn Watch() -> impl IntoView {
             "/v1/profiles/me/settings",
             None,
             move |status, text| {
-                if !(200..300).contains(&status) || caption_edited.get_untracked() {
+                if !(200..300).contains(&status)
+                    || caption_edited.try_get_untracked().unwrap_or(true)
+                {
                     return;
                 }
                 if let Some(settings) = host::read::<ProfileSettings>(&text) {
@@ -860,7 +862,9 @@ pub fn Watch() -> impl IntoView {
             {
                 sidecar_cues.set(body.cues);
             } else if status == 422 {
-                let mut failed_set = failed_sub_files.get_untracked();
+                let Some(mut failed_set) = failed_sub_files.try_get_untracked() else {
+                    return;
+                };
                 failed_set.insert(expected.clone());
                 let (failed_in_lang, total_in_lang) = shared.play.with_untracked(|play| {
                     play.as_ref()
@@ -1009,7 +1013,7 @@ pub fn Watch() -> impl IntoView {
     };
     // Scoped player keyboard shortcuts: leave form fields, sliders, buttons, and links to native
     // handling so Space/Enter/Arrow keys never hijack interactive controls.
-    let _keys = window_event_listener(leptos::ev::keydown, move |event| {
+    on_window(leptos::ev::keydown, move |event| {
         let key = event.key();
         if report_open.get_untracked() {
             if key == "Escape" {
@@ -1216,9 +1220,7 @@ pub fn Watch() -> impl IntoView {
                             wake();
                         }
                     >
-                        <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false">
-                            <path fill="currentColor" d="M5 21V4h9.2l.4 2H20v10h-6.2l-.4-2H7v7H5Zm2-9h8.05l.4 2H18V8h-5.05l-.4-2H7v6Z"/>
-                        </svg>
+                        {icons::icon(icons::FLAG)}
                     </button>
                 })}
             </div>

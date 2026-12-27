@@ -10,14 +10,16 @@ use contract::Rating;
 use contract::TitleKey;
 use contract::command::Command;
 use contract::core_msg::{Action, HttpMethod, SessionState};
-use contract::screen::{AgeMark, ImageRole, Season, Tile, TitleDetail};
+use contract::screen::{ImageRole, Season, Tile, TitleDetail};
 use leptos::html::Article;
 use leptos::prelude::*;
 
 use super::age::AgeTicket;
 use super::report::{self, ReportSubject, Trouble};
 use super::words::{counted, filled, number};
-use super::{focus, image_with_role, label_text, maybe_text, title_address, watch_address};
+use super::{
+    focus, icons, image_with_role, label_text, maybe_text, on_window, title_address, watch_address,
+};
 use crate::host;
 use crate::ports::address;
 use crate::state::Shared;
@@ -69,20 +71,29 @@ pub(super) fn play_first(title: TitleKey, season: u32) {
     });
 }
 
-/// Read the age mark of a title a page shows as a tile. A tile carries no mark, so it comes from the
-/// title's own facts, as the phone and the television read it for the title their page opens with.
-/// A title that answers nothing, or has no mark, shows none.
-pub(super) fn read_age(title: TitleKey, into: RwSignal<Option<AgeMark>>) {
+/// Read a title's own facts for a page that shows it as a tile. A tile carries neither age mark
+/// nor synopsis, so the billboard reads the title once, as the phone's does. A title that does not
+/// answer leaves `into` as it was.
+pub(super) fn read_detail(title: TitleKey, into: RwSignal<Option<TitleDetail>>) {
     let path = format!("/v1/titles/{}/{}", title.kind().word(), title.id());
     host::ask(HttpMethod::Get, &path, None, move |status, text| {
         if (200..300).contains(&status) {
             // The page can be gone by the time this arrives.
-            let mark = host::read::<TitleDetail>(&text).and_then(|detail| detail.age);
-            let _ = into.try_set(mark);
+            let _ = into.try_set(host::read::<TitleDetail>(&text));
         }
     });
 }
 
+/// What a title is about, or nothing where the server has no words for it: an empty line would
+/// still take a line's room.
+pub(super) fn synopsis(detail: &TitleDetail) -> Option<String> {
+    detail
+        .overview
+        .as_deref()
+        .map(str::trim)
+        .filter(|words| !words.is_empty())
+        .map(str::to_owned)
+}
 /// The words for a length: hours and minutes, or minutes alone. `Title.kt:270-277`, and the TV's
 /// `parts/Facts.kt:27-32` for the same two keys.
 fn length_words(shared: Shared, minutes: u32) -> Option<String> {
@@ -136,7 +147,7 @@ fn Episodes(title: TitleKey, seasons: Vec<u32>) -> impl IntoView {
         let path = format!("/v1/titles/{kind}/{id}/seasons/{number}");
         host::ask(HttpMethod::Get, &path, None, move |status, text| {
             if (200..300).contains(&status) {
-                season.set(host::read(&text));
+                let _ = season.try_set(host::read(&text));
             }
         });
     });
@@ -145,6 +156,7 @@ fn Episodes(title: TitleKey, seasons: Vec<u32>) -> impl IntoView {
         <section class="episodes">
             <h2>{move || label_text(shared, "title.episodes_more")}</h2>
             {many.then(|| view! {
+                <span class="pick">
                 <select
                     aria-label=move || label_text(shared, "say.season_pick")
                     on:change=move |event| {
@@ -163,6 +175,8 @@ fn Episodes(title: TitleKey, seasons: Vec<u32>) -> impl IntoView {
                         }
                     }).collect_view()}
                 </select>
+                {icons::icon(icons::CARET)}
+                </span>
             })}
             {move || season.get().map(|season| {
                 let place = season.number;
@@ -248,6 +262,8 @@ fn like_this(tile: Tile) -> impl IntoView {
     }
 }
 
+/// The three ratings, as discs in the panel's one row of controls. Each is a mark with no words
+/// drawn, so its words are its label and the tip a pointer brings up.
 #[component]
 fn RatingButtons(title: TitleKey, initial: Option<Rating>) -> impl IntoView {
     let shared = expect_context::<Shared>();
@@ -279,12 +295,18 @@ fn RatingButtons(title: TitleKey, initial: Option<Rating>) -> impl IntoView {
                 view! {
                     <button
                         type="button"
-                        class="glass rating-btn"
+                        class="disc rating-btn"
                         class:chosen=active
+                        aria-label=move || label_text(shared, label)
+                        title=move || label_text(shared, label)
                         aria-pressed=move || if active() { "true" } else { "false" }
                         on:click=move |_| set_rating(rating)
                     >
-                        {move || label_text(shared, label)}
+                        {match rating {
+                            Rating::Down => icons::icon(icons::THUMB_DOWN).into_any(),
+                            Rating::Love => icons::two_thumbs().into_any(),
+                            _ => icons::icon(icons::THUMB_UP).into_any(),
+                        }}
                     </button>
                 }
             })
@@ -334,7 +356,12 @@ fn DetailsPanel(
         .is_some_and(|resume| resume.position_s > 0);
     let coming = detail.available_from.clone();
     let age = detail.age.clone();
-    let line = facts(shared, &detail);
+    let about = synopsis(&detail);
+    let genres = detail.genres.clone();
+    // Read as the page draws and not once: a title opened by its own address can answer before the
+    // words do, and a line made then would stay without them.
+    let counted_facts = detail.clone();
+    let line = move || facts(shared, &counted_facts).join(" · ");
     let play = move |_| match &play_at {
         Some(address) => host::go(address),
         None => play_first(title, first_season),
@@ -397,60 +424,79 @@ fn DetailsPanel(
                                 }.into_any(),
                                 None => view! {
                                     <button class="solid" on:click=play>
-                                        {move || label_text(shared, if resuming { "title.resume" } else { "common.play" })}
+                                        {icons::icon(icons::PLAY)}
+                                        <span>{move || label_text(shared, if resuming { "title.resume" } else { "common.play" })}</span>
                                     </button>
                                 }.into_any(),
                             }}
                             <button
-                                class="glass"
+                                class="disc"
+                                type="button"
+                                aria-label=move || label_text(shared, if listed.get() { "list.added" } else { "list.add" })
+                                title=move || label_text(shared, if listed.get() { "list.added" } else { "list.add" })
                                 aria-pressed=move || if listed.get() { "true" } else { "false" }
                                 on:click=toggle
                             >
-                                {move || label_text(shared, if listed.get() { "list.added" } else { "list.add" })}
+                                {move || icons::icon(if listed.get() { icons::CHECK } else { icons::ADD })}
                             </button>
+                            <RatingButtons title=title initial=rating/>
                         </div>
-                        <RatingButtons title=title initial=rating/>
                     </div>
+                    {move || can_report().then(|| view! {
+                        <button
+                            class="disc title-report"
+                            type="button"
+                            aria-label=move || label_text(shared, report::REPORT)
+                            title=move || label_text(shared, report::REPORT)
+                            aria-haspopup="dialog"
+                            aria-expanded=move || if report_open.get() { "true" } else { "false" }
+                            on:click=move |_| report_open.update(|open| *open = !*open)
+                        >
+                            {icons::icon(icons::FLAG)}
+                        </button>
+                    })}
                 </div>
                 <div class="panel-body">
-                    <p class="tags">
-                        {age.map(|mark| view! { <AgeTicket mark=mark/> })}
-                        {line.join(" · ")}
-                    </p>
-                    <p>{detail.overview.clone().unwrap_or_default()}</p>
-                    <p class="tags">{detail.genres.join(" · ")}</p>
-                    {move || can_report().then(|| view! {
-                        <div class="title-report-wrap">
-                            <button
-                                class="plain title-report"
-                                type="button"
-                                aria-haspopup="dialog"
-                                aria-expanded=move || if report_open.get() { "true" } else { "false" }
-                                on:click=move |_| report_open.update(|open| *open = !*open)
-                            >
-                                {move || label_text(shared, report::REPORT)}
-                            </button>
-                            {move || report_open.get().then(|| view! {
-                                <report::ReportDialog
-                                    open=report_open
-                                    preset=Trouble::Playback
-                                    subject=ReportSubject::Title(title)
-                                    class_name="title-report-dialog"
-                                />
-                            })}
+                    <div class="panel-facts">
+                        <div class="panel-about">
+                            <p class="tags">
+                                {age.map(|mark| view! { <AgeTicket mark=mark/> })}
+                                <span>{line}</span>
+                            </p>
+                            // A synopsis can be in another language than the page, and reads its own way round.
+                            {about.map(|words| view! { <p><bdi>{words}</bdi></p> })}
                         </div>
-                    })}
+                        {(!genres.is_empty()).then(|| view! {
+                            <ul class="panel-genres">
+                                {genres.into_iter().map(|genre| view! { <li>{genre}</li> }).collect_view()}
+                            </ul>
+                        })}
+                    </div>
                     {(!seasons.is_empty()).then(|| view! {
                         <Episodes title=title seasons=seasons.clone()/>
                     })}
                     {(!detail.more_like_this.is_empty()).then(|| view! {
-                        <h2>{label_text(shared, "title.more_like")}</h2>
+                        <h2>{move || label_text(shared, "title.more_like")}</h2>
                         <div class="grid">
                             {detail.more_like_this.iter().cloned()
                                 .map(like_this).collect_view()}
                         </div>
                     })}
                 </div>
+                // Over the panel and not inside its picture, which is cut to the panel's corners
+                // and is shorter than this dialog on a phone.
+                {move || report_open.get().then(|| view! {
+                    <div class="title-report-scrim" on:click=move |_| report_open.set(false)>
+                        <div class="title-report-box" on:click=|event| event.stop_propagation()>
+                            <report::ReportDialog
+                                open=report_open
+                                preset=Trouble::Playback
+                                subject=ReportSubject::Title(title)
+                                class_name="title-report-dialog"
+                            />
+                        </div>
+                    </div>
+                })}
             </article>
         </div>
     }
@@ -460,7 +506,7 @@ fn DetailsPanel(
 pub fn Details() -> impl IntoView {
     let shared = expect_context::<Shared>();
     let report_open = RwSignal::new(false);
-    let _keys = window_event_listener(leptos::ev::keydown, move |event| {
+    on_window(leptos::ev::keydown, move |event| {
         if event.key() == "Escape" && shared.detail.with(Option::is_some) {
             if report_open.get_untracked() {
                 report_open.set(false);
@@ -491,6 +537,16 @@ mod tests {
 
     fn detail(json: &str) -> TitleDetail {
         serde_json::from_str(json).expect("a title detail")
+    }
+
+    #[test]
+    fn a_title_with_no_words_about_it_takes_no_line_for_them() {
+        use super::synopsis;
+        let said = detail(r#"{"title":"movie:1","name":"A","overview":"  A story. "}"#);
+        assert_eq!(synopsis(&said).as_deref(), Some("A story."));
+        let blank = detail(r#"{"title":"movie:1","name":"A","overview":"  "}"#);
+        assert_eq!(synopsis(&blank), None);
+        assert_eq!(synopsis(&detail(r#"{"title":"movie:1","name":"A"}"#)), None);
     }
 
     #[test]

@@ -3,6 +3,8 @@
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
+use super::on_window;
+
 const FOCUSABLE: &str = "button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex=\"-1\"])";
 
 fn focusable_elements(root: &web_sys::Element) -> Vec<web_sys::HtmlElement> {
@@ -18,6 +20,46 @@ fn focusable_elements(root: &web_sys::Element) -> Vec<web_sys::HtmlElement> {
         }
     }
     found
+}
+
+/// Where a step through a menu goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Walk {
+    First,
+    Last,
+    Next,
+    Back,
+}
+
+/// The place a step lands on among `count`, from `at`. A menu goes round: past the last line is
+/// the first. With the keyboard on none of them, a step on starts at the first and a step back at
+/// the last.
+fn landed(walk: Walk, at: Option<usize>, count: usize) -> Option<usize> {
+    let last = count.checked_sub(1)?;
+    Some(match (walk, at) {
+        (Walk::First, _) | (Walk::Next, None) => 0,
+        (Walk::Last, _) | (Walk::Back, None | Some(0)) => last,
+        (Walk::Next, Some(at)) => {
+            if at >= last {
+                0
+            } else {
+                at + 1
+            }
+        }
+        (Walk::Back, Some(at)) => at - 1,
+    })
+}
+
+/// Move the keyboard through the controls inside `root`.
+pub fn walk(root: &web_sys::Element, walk: Walk) {
+    let list = focusable_elements(root);
+    let active = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.active_element());
+    let at = active.and_then(|active| list.iter().position(|el| el.is_same_node(Some(&active))));
+    if let Some(to) = landed(walk, at, list.len()) {
+        let _ = list[to].focus();
+    }
 }
 
 /// Move focus into `container` on mount, wrap `Tab` / `Shift+Tab` inside it, and restore focus to
@@ -48,7 +90,7 @@ where
         }
     });
 
-    let _tab = window_event_listener(leptos::ev::keydown, move |event| {
+    on_window(leptos::ev::keydown, move |event| {
         if event.key() != "Tab" {
             return;
         }
@@ -93,4 +135,22 @@ where
             let _ = el.focus();
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Walk, landed};
+
+    #[test]
+    fn a_menu_goes_round_and_an_empty_one_goes_nowhere() {
+        assert_eq!(landed(Walk::Next, Some(0), 3), Some(1));
+        assert_eq!(landed(Walk::Next, Some(2), 3), Some(0));
+        assert_eq!(landed(Walk::Back, Some(0), 3), Some(2));
+        assert_eq!(landed(Walk::Back, Some(2), 3), Some(1));
+        assert_eq!(landed(Walk::Next, None, 3), Some(0));
+        assert_eq!(landed(Walk::Back, None, 3), Some(2));
+        assert_eq!(landed(Walk::First, Some(2), 3), Some(0));
+        assert_eq!(landed(Walk::Last, Some(0), 3), Some(2));
+        assert_eq!(landed(Walk::Next, None, 0), None);
+    }
 }

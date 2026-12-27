@@ -1,7 +1,7 @@
 //! Report a problem with what is playing: `POST /v1/reports`.
 //!
-//! Netflix's web player keeps a report flag at the top right of the picture, 44 px, across from
-//! the back button (`68-netflix-player-reference-2026-10-17.md`: `control-flag` at x1584 y30 on a
+//! The reference's web player keeps a report flag at the top right of the picture, 44 px, across from
+//! the back button (player reference of 2026-10-17: `control-flag` at x1584 y30 on a
 //! 1666 wide page). Here the same flag opens a short list of what went wrong, and the player's
 //! failure box offers it too, already pointed at playback.
 //!
@@ -140,11 +140,12 @@ pub fn ReportDialog(
         };
         let body = host::write(&payload);
         host::ask(HttpMethod::Post, "/v1/reports", body, move |status, _| {
-            sending.set(false);
+            // The dialog can be closed before the server answers.
+            let _ = sending.try_set(false);
             if (200..300).contains(&status) {
-                sent.set(true);
+                let _ = sent.try_set(true);
             } else {
-                trouble.set(true);
+                let _ = trouble.try_set(true);
             }
         });
     };

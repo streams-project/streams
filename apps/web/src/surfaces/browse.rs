@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use contract::account::Profile;
 use contract::address;
 use contract::command::Command;
 use contract::core_msg::{Action, HttpMethod, SessionState, Target};
@@ -9,14 +10,15 @@ use contract::screen::{
     BadgeKind, Cursor, ImageRole, More, NavItem, Screen, ScreenName, Section, SectionKind, Tile,
 };
 use leptos::prelude::*;
+use wasm_bindgen::JsCast;
 
 use super::age::AgeTicket;
 use super::door::Logo;
 use super::search::SearchBox;
 use super::words::{fill, filled, number};
 use super::{
-    empty, focus, image_with_role, label_text, maybe_text, notifications, safe_image_url, title,
-    title_address, watch_address,
+    empty, focus, icons, image_with_role, label_text, maybe_text, notifications, on_window,
+    safe_image_url, title, title_address, watch_address,
 };
 use crate::host;
 use crate::state::Shared;
@@ -24,8 +26,8 @@ use crate::state::Shared;
 /// How much remaining scroll triggers the next part of a list, in viewports of that list.
 ///
 /// Measured on the reference's web page: the DOM is appended in blocks of 7 to 16 titles at about
-/// two viewports of remaining scroll (`notes/netflix-reference/00-gaps.md:29` of the pstream
-/// repository). The citation here read "web README, section 5" until 2026-11-12; that README has
+/// two viewports of remaining scroll (the reference notes of the pstream
+/// repository, `00-gaps.md:29`). The citation here read "web README, section 5" until 2026-11-12; that README has
 /// nine lines and no sections, so the number had no source anybody could open.
 ///
 /// It is used on both axes, because it is the same rule both times. The phone states the sideways
@@ -50,7 +52,7 @@ fn address_of(item: &NavItem) -> String {
     address::of_screen(item.screen, item.genre.as_deref())
 }
 
-/// The nav item the viewer is on. Netflix draws that one at weight 500 and the rest at 400.
+/// The nav item the viewer is on, which the bar draws filled and at weight 500.
 /// Home and the kids' home are a target of their own and carry no screen name, so they are read
 /// back here; every other page names its screen.
 ///
@@ -243,15 +245,10 @@ fn Bell() -> impl IntoView {
     let shared = expect_context::<Shared>();
     let said = move || notifications::bell_says(shared, shared.unread.get());
     view! {
-        <button class="link bell" aria-label=said on:click=move |_| host::go(address::NOTIFICATIONS)>
+        <button class="top-mark bell" aria-label=said on:click=move |_| host::go(address::NOTIFICATIONS)>
             // The bell is a picture with no words in it, so the control above carries them and this
             // is a decoration (`browse/Header.kt:70-71` and `:110` say the same of the phone's).
-            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                <path
-                    fill="currentColor"
-                    d="M12 2a6 6 0 0 0-6 6v3.6l-1.7 3.1a1 1 0 0 0 .9 1.5h13.6a1 1 0 0 0 .9-1.5L18 11.6V8a6 6 0 0 0-6-6Zm0 19a3 3 0 0 0 3-3H9a3 3 0 0 0 3 3Z"
-                />
-            </svg>
+            {icons::icon(icons::BELL)}
             {move || (shared.unread.get() > 0).then(|| view! {
                 <span class="count" aria-hidden="true">
                     {shared.digits.with(|digits| notifications::bell_count(digits, shared.unread.get()))}
@@ -261,29 +258,96 @@ fn Bell() -> impl IntoView {
     }
 }
 
-#[component]
-fn Top() -> impl IntoView {
-    let shared = expect_context::<Shared>();
-    let scrolled = RwSignal::new(false);
-    let more_open = RwSignal::new(false);
-    let _listener = window_event_listener(leptos::ev::scroll, move |_| {
-        let y = web_sys::window()
-            .and_then(|w| w.scroll_y().ok())
-            .unwrap_or(0.0);
-        scrolled.set(y > 8.0);
-    });
-    let _keys = window_event_listener(leptos::ev::keydown, move |event| {
-        if event.key() == "Escape" && more_open.get_untracked() {
-            more_open.set(false);
+/// One line of the menu under the viewer's picture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MenuItem {
+    Switch,
+    Settings,
+    Help,
+    SignOut,
+}
+
+impl MenuItem {
+    /// The lines a viewer has. A visitor has no profile to switch and nothing to sign out of, and
+    /// still reaches the settings and the help from here.
+    const fn shown(signed_in: bool) -> &'static [Self] {
+        if signed_in {
+            &[Self::Switch, Self::Settings, Self::Help, Self::SignOut]
+        } else {
+            &[Self::Settings, Self::Help]
         }
-    });
-    let signed_in = move || {
-        shared.session.with(|session| {
-            session
-                .as_ref()
-                .is_some_and(|s| s.state == SessionState::SignedIn)
-        })
+    }
+
+    const fn label(self) -> &'static str {
+        match self {
+            Self::Switch => "menu.switch",
+            Self::Settings => "menu.settings",
+            Self::Help => "menu.help",
+            Self::SignOut => "menu.sign_out",
+        }
+    }
+
+    const fn mark(self) -> &'static str {
+        match self {
+            Self::Switch => icons::PERSON,
+            Self::Settings => icons::GEAR,
+            Self::Help => icons::HELP,
+            Self::SignOut => icons::LEAVE,
+        }
+    }
+
+    fn open(self) {
+        match self {
+            Self::Switch => host::go(address::PROFILES),
+            Self::Settings => host::go(address::SETTINGS),
+            Self::Help => host::go(address::HELP),
+            Self::SignOut => host::act(Action::SignOut { everywhere: false }),
+        }
+    }
+}
+
+/// The picture of the profile in use, or a plain figure while there is none.
+fn face(profile: Option<Profile>) -> AnyView {
+    let Some(profile) = profile else {
+        return view! { <span class="top-avatar" aria-hidden="true">{icons::icon(icons::PERSON)}</span> }
+            .into_any();
     };
+    let avatar = profile
+        .avatar
+        .as_deref()
+        .and_then(safe_image_url)
+        .map(str::to_owned);
+    let letter = profile.name.chars().next().unwrap_or('?').to_string();
+    let failed = RwSignal::new(false);
+    view! {
+        <span class="top-avatar" class:kids=profile.kids aria-hidden="true">
+            <span class="face-letter">{letter}</span>
+            {move || avatar.clone().filter(|_| !failed.get()).map(|url| view! {
+                <img
+                    class="face-img"
+                    src=url
+                    alt=""
+                    decoding="async"
+                    on:error=move |_| failed.set(true)
+                />
+            })}
+        </span>
+    }
+    .into_any()
+}
+
+/// The viewer's picture and the menu it opens: everything about the account that is not a page of
+/// titles, in one place at every width.
+///
+/// It is a menu as a reader knows one: opening it puts the keyboard on its first line, the arrows
+/// walk it, and Escape or Tab shuts it, Escape going back to the picture.
+#[component]
+fn AccountMenu(signed_in: Memo<bool>) -> impl IntoView {
+    let shared = expect_context::<Shared>();
+    let open = RwSignal::new(false);
+    let whole = NodeRef::<leptos::html::Div>::new();
+    let trigger = NodeRef::<leptos::html::Button>::new();
+    let list = NodeRef::<leptos::html::Div>::new();
     let active_profile = Memo::new(move |_| {
         let id = shared
             .session
@@ -292,13 +356,125 @@ fn Top() -> impl IntoView {
             .profiles
             .with(|list| list.iter().find(|p| p.id == id).cloned())
     });
+    // A press anywhere else shuts it. The picture is inside `whole`, so its own press is left to
+    // its own handler rather than shutting the menu and opening it again.
+    on_window(leptos::ev::pointerdown, move |event| {
+        if !open.get_untracked() {
+            return;
+        }
+        let pressed = event
+            .target()
+            .and_then(|target| target.dyn_into::<web_sys::Node>().ok());
+        let inside = whole
+            .get_untracked()
+            .is_some_and(|whole| whole.contains(pressed.as_ref()));
+        if !inside {
+            open.set(false);
+        }
+    });
+    Effect::new(move |_| {
+        if let Some(list) = list.get() {
+            focus::walk(&list, focus::Walk::First);
+        }
+    });
+    let keys = move |event: leptos::ev::KeyboardEvent| {
+        let Some(list) = list.get_untracked() else {
+            // Shut, and the keyboard on the picture: an arrow opens it, as Enter does.
+            if matches!(event.key().as_str(), "ArrowDown" | "ArrowUp") {
+                event.prevent_default();
+                open.set(true);
+            }
+            return;
+        };
+        let walk = match event.key().as_str() {
+            "ArrowDown" => focus::Walk::Next,
+            "ArrowUp" => focus::Walk::Back,
+            "Home" => focus::Walk::First,
+            "End" => focus::Walk::Last,
+            "Escape" => {
+                open.set(false);
+                if let Some(trigger) = trigger.get_untracked() {
+                    let _ = trigger.focus();
+                }
+                return;
+            }
+            "Tab" => {
+                open.set(false);
+                return;
+            }
+            _ => return,
+        };
+        event.prevent_default();
+        focus::walk(&list, walk);
+    };
+    view! {
+        <div class="top-me" node_ref=whole on:keydown=keys>
+            <button
+                class="top-me-btn"
+                type="button"
+                node_ref=trigger
+                aria-label=move || label_text(shared, "say.more_options")
+                aria-haspopup="menu"
+                aria-expanded=move || if open.get() { "true" } else { "false" }
+                on:click=move |_| open.update(|open| *open = !*open)
+            >
+                {move || face(active_profile.get())}
+                {icons::icon(icons::CARET)}
+            </button>
+            {move || open.get().then(|| view! {
+                <div
+                    class="top-menu"
+                    role="menu"
+                    node_ref=list
+                    aria-label=move || label_text(shared, "say.more_options")
+                >
+                    {move || MenuItem::shown(signed_in.get()).iter().map(|item| {
+                        let item = *item;
+                        view! {
+                            <button
+                                class:top-menu-last=item == MenuItem::SignOut
+                                type="button"
+                                role="menuitem"
+                                on:click=move |_| {
+                                    open.set(false);
+                                    item.open();
+                                }
+                            >
+                                {icons::icon(item.mark())}
+                                <span>{move || label_text(shared, item.label())}</span>
+                            </button>
+                        }
+                    }).collect_view()}
+                </div>
+            })}
+        </div>
+    }
+}
+
+#[component]
+fn Top() -> impl IntoView {
+    let shared = expect_context::<Shared>();
+    let scrolled = RwSignal::new(false);
+    on_window(leptos::ev::scroll, move |_| {
+        let y = web_sys::window()
+            .and_then(|w| w.scroll_y().ok())
+            .unwrap_or(0.0);
+        scrolled.set(y > 8.0);
+    });
+    let signed_in = Memo::new(move |_| {
+        shared.session.with(|session| {
+            session
+                .as_ref()
+                .is_some_and(|s| s.state == SessionState::SignedIn)
+        })
+    });
     // The page still under a title's modal: the one the nav marks while the modal is open.
     let behind = Memo::new(move |_| shared.screen.with(|screen| screen.as_ref().map(|s| s.name)));
     view! {
         <header class="top" class:solid-top=scrolled>
             <Logo/>
             // The menu is a list of links to pages, which is what a reader is told it is, and the
-            // page in view is marked with `aria-current` as well as by weight.
+            // page in view is marked with `aria-current` as well as by its fill.
             <nav aria-label=move || label_text(shared, "nav.home")>
                 {move || shared.nav.get().into_iter().map(|item| {
                     let address = address_of(&item);
@@ -321,126 +497,24 @@ fn Top() -> impl IntoView {
                 }).collect_view()}
             </nav>
             <div class="top-end">
-                <button class="link" on:click=move |_| host::go(address::SEARCH)>
-                    {move || label_text(shared, "nav.search")}
+                <button
+                    class="top-mark"
+                    aria-label=move || label_text(shared, "nav.search")
+                    title=move || label_text(shared, "nav.search")
+                    on:click=move |_| host::go(address::SEARCH)
+                >
+                    {icons::icon(icons::SEARCH)}
                 </button>
-                <button class="link top-extra" on:click=move |_| host::go(address::HELP)>
-                    {move || label_text(shared, "menu.help")}
-                </button>
-                {move || if signed_in() {
-                    view! {
-                        <Bell/>
-                        <button class="link top-extra" on:click=move |_| host::go(address::SETTINGS)>
-                            {move || label_text(shared, "menu.settings")}
-                        </button>
-                        <button
-                            class="link top-extra top-profile"
-                            aria-label=move || label_text(shared, "menu.switch")
-                            on:click=move |_| host::go(address::PROFILES)
-                        >
-                            {move || active_profile.get().map(|profile| {
-                                let avatar = profile
-                                    .avatar
-                                    .as_deref()
-                                    .and_then(safe_image_url)
-                                    .map(str::to_owned);
-                                let letter = profile.name.chars().next().unwrap_or('?').to_string();
-                                let failed = RwSignal::new(false);
-                                view! {
-                                    <span class="top-avatar" class:kids=profile.kids aria-hidden="true">
-                                        <span class="face-letter">{letter}</span>
-                                        {move || avatar.clone().filter(|_| !failed.get()).map(|url| view! {
-                                            <img
-                                                class="face-img"
-                                                src=url
-                                                alt=""
-                                                decoding="async"
-                                                on:error=move |_| failed.set(true)
-                                            />
-                                        })}
-                                    </span>
-                                }
-                            })}
-                            <span>{move || label_text(shared, "menu.switch")}</span>
-                        </button>
-                        <button class="link top-extra" on:click=move |_| host::act(Action::SignOut { everywhere: false })>
-                            {move || label_text(shared, "menu.sign_out")}
-                        </button>
-                    }.into_any()
+                {move || if signed_in.get() {
+                    view! { <Bell/> }.into_any()
                 } else {
                     view! {
-                        <button class="link top-extra" on:click=move |_| host::go(address::SETTINGS)>
-                            {move || label_text(shared, "menu.settings")}
-                        </button>
-                        <button class="link" on:click=move |_| host::go(address::SIGN_IN)>
+                        <button class="solid top-sign-in" on:click=move |_| host::go(address::SIGN_IN)>
                             {move || label_text(shared, "door.sign_in")}
                         </button>
                     }.into_any()
                 }}
-                <div class="top-more">
-                    <button
-                        class="link top-more-btn"
-                        type="button"
-                        aria-label=move || label_text(shared, "say.more_options")
-                        aria-haspopup="menu"
-                        aria-expanded=move || if more_open.get() { "true" } else { "false" }
-                        on:click=move |_| more_open.update(|open| *open = !*open)
-                    >
-                        <span aria-hidden="true">"⋯"</span>
-                    </button>
-                    {move || more_open.get().then(|| view! {
-                        <div class="top-menu" role="menu">
-                            {move || signed_in().then(|| view! {
-                                <button
-                                    class="plain"
-                                    type="button"
-                                    role="menuitem"
-                                    on:click=move |_| {
-                                        more_open.set(false);
-                                        host::go(address::PROFILES);
-                                    }
-                                >
-                                    {move || label_text(shared, "menu.switch")}
-                                </button>
-                            })}
-                            <button
-                                class="plain"
-                                type="button"
-                                role="menuitem"
-                                on:click=move |_| {
-                                    more_open.set(false);
-                                    host::go(address::SETTINGS);
-                                }
-                            >
-                                {move || label_text(shared, "menu.settings")}
-                            </button>
-                            <button
-                                class="plain"
-                                type="button"
-                                role="menuitem"
-                                on:click=move |_| {
-                                    more_open.set(false);
-                                    host::go(address::HELP);
-                                }
-                            >
-                                {move || label_text(shared, "menu.help")}
-                            </button>
-                            {move || signed_in().then(|| view! {
-                                <button
-                                    class="plain"
-                                    type="button"
-                                    role="menuitem"
-                                    on:click=move |_| {
-                                        more_open.set(false);
-                                        host::act(Action::SignOut { everywhere: false });
-                                    }
-                                >
-                                    {move || label_text(shared, "menu.sign_out")}
-                                </button>
-                            })}
-                        </div>
-                    })}
-                </div>
+                <AccountMenu signed_in=signed_in/>
             </div>
         </header>
     }
@@ -580,8 +654,11 @@ fn Hero(section: Section) -> impl IntoView {
     );
     let img_failed = RwSignal::new(false);
     let key = tile.title;
-    let age = RwSignal::new(None);
-    Effect::new(move |_| title::read_age(key, age));
+    // A tile carries neither age mark nor synopsis, so the billboard reads the title once for both.
+    let facts = RwSignal::new(None);
+    Effect::new(move |_| title::read_detail(key, facts));
+    let age = move || facts.with(|facts| facts.as_ref().and_then(|detail| detail.age.clone()));
+    let about = move || facts.with(|facts| facts.as_ref().and_then(title::synopsis));
     let details = title_address(key);
     let play_hero = move |_| {
         if key.kind() == contract::TitleKind::Tv {
@@ -606,14 +683,13 @@ fn Hero(section: Section) -> impl IntoView {
             <div class="hero-text">
                 <h1>{tile.name.clone()}</h1>
                 <p class="tags">
-                    {move || age.get().map(|mark| view! { <AgeTicket mark=mark/> })}
+                    {move || age().map(|mark| view! { <AgeTicket mark=mark/> })}
                     {tile.tags.join(" · ")}
                 </p>
+                {move || about().map(|words| view! { <p class="hero-about"><bdi>{words}</bdi></p> })}
                 <div class="row-of-buttons">
                     <button class="solid" on:click=play_hero>
-                        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
-                            <path fill="currentColor" d="M8 5v14l11-7Z"/>
-                        </svg>
+                        {icons::icon(icons::PLAY)}
                         <span>{move || label_text(shared, "common.play")}</span>
                     </button>
                     <button class="glass" on:click=move |_| host::go(&details)>
@@ -638,7 +714,7 @@ fn WholeRow(section: Section, depth: Depth, close: Callback<()>) -> impl IntoVie
     focus::trap_modal(sheet);
     let name = section.title.clone().unwrap_or_default();
     let watched = section.clone();
-    let _keys = window_event_listener(leptos::ev::keydown, move |event| {
+    on_window(leptos::ev::keydown, move |event| {
         if event.key() == "Escape" {
             close.run(());
         }
@@ -653,11 +729,11 @@ fn WholeRow(section: Section, depth: Depth, close: Callback<()>) -> impl IntoVie
         >
             <header class="sheet-top">
                 <button
-                    class="plain"
+                    class="sheet-back"
                     aria-label=move || label_text(shared, "common.back")
                     on:click=move |_| close.run(())
                 >
-                    {move || label_text(shared, "common.back")}
+                    {icons::turning(icons::BACK)}
                 </button>
                 <h1>{name.clone()}</h1>
             </header>
@@ -675,7 +751,7 @@ fn WholeRow(section: Section, depth: Depth, close: Callback<()>) -> impl IntoVie
 
 /// How far one press of a row's control moves it: a whole page of tiles.
 ///
-/// `reference/netflix-on-the-web.md` measures the distance at two widths and states the same
+/// The web reference (`WEB_REFERENCE` below) measures the distance at two widths and states the same
 /// derivation for both - 1808 px at 1920, which is "one full page of 7 tiles", and 350 at 390,
 /// "the content width 342 plus one gutter, and also exactly 2 x the 175 pitch". The second form is
 /// the one written here, because this surface already knows both of its numbers: the count across
@@ -767,7 +843,7 @@ fn Row(section: Section, depth: Depth) -> impl IntoView {
                 node_ref=strip
                 on:scroll=move |event| {
                     let Some(strip) = event.target().and_then(|target| {
-                        wasm_bindgen::JsCast::dyn_into::<web_sys::Element>(target).ok()
+                        target.dyn_into::<web_sys::Element>().ok()
                     }) else {
                         return;
                     };
@@ -983,8 +1059,8 @@ fn stamp_of(here: &str, screen: Option<&Screen>) -> String {
     }
 }
 
-/// What a search with no matches shows: six lines of plain text, measured on Netflix web
-/// 2026-11-11 - no illustration, no icon, no heading, no button. The words are the server's, so
+/// What a search with no matches shows: six lines of plain text, measured on the
+/// reference's web page 2026-11-11 - no illustration, no icon, no heading, no button. The words are the server's, so
 /// nothing is drawn until the strings carry `search.empty`, and `strings/en.json` does not: it has
 /// only `search.recommended`. So gap 13 of `00-gaps.md` is **not** closed by this - what a viewer
 /// gets today is still a blank result area, and the shape is here waiting for the words. The words
@@ -1032,7 +1108,7 @@ pub fn Browse() -> impl IntoView {
         );
         depth.start();
     });
-    let _listener = window_event_listener(leptos::ev::scroll, move |_| {
+    on_window(leptos::ev::scroll, move |_| {
         let Some(window) = web_sys::window() else {
             return;
         };
@@ -1107,6 +1183,40 @@ mod tests {
 
     const PHONE_PAGING: &str =
         "apps/android/surfaces/phone/src/main/kotlin/streams/phone/browse/Paging.kt";
+
+    /// The bar holds the search, the bell and the picture, and the rest is in the picture's menu:
+    /// a member has all four lines there and a visitor keeps the two that need no account.
+    #[test]
+    fn the_account_s_links_are_in_the_menu_and_not_across_the_bar() {
+        use super::MenuItem;
+        assert_eq!(
+            MenuItem::shown(true)
+                .iter()
+                .map(|item| item.label())
+                .collect::<Vec<_>>(),
+            ["menu.switch", "menu.settings", "menu.help", "menu.sign_out"]
+        );
+        assert_eq!(
+            MenuItem::shown(false)
+                .iter()
+                .map(|item| item.label())
+                .collect::<Vec<_>>(),
+            ["menu.settings", "menu.help"]
+        );
+        let code = source("apps/web/src/surfaces/browse.rs");
+        let bar = code
+            .split_once("fn Top(")
+            .expect("the bar")
+            .1
+            .split_once("\n}\n")
+            .expect("its end")
+            .0;
+        assert!(bar.contains("<AccountMenu"));
+        assert!(
+            !bar.contains("\"menu."),
+            "an account link is loose in the bar"
+        );
+    }
 
     fn item(screen: ScreenName, genre: Option<&str>) -> NavItem {
         NavItem {
