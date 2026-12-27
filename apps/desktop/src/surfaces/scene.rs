@@ -85,6 +85,8 @@ pub enum Corner {
     Square,
     Button,
     Card,
+    CompactCard,
+    ChipEnd,
     Chip,
     Field,
     Panel,
@@ -98,6 +100,8 @@ impl Corner {
             Self::Square => None,
             Self::Button => Some("button_radius"),
             Self::Card => Some("card_radius"),
+            Self::CompactCard => Some("card_radius_compact"),
+            Self::ChipEnd => Some("chip_end_radius"),
             Self::Chip => Some("chip_radius"),
             Self::Field => Some("field_radius"),
             Self::Panel => Some("panel_radius"),
@@ -133,11 +137,55 @@ pub enum Align {
     Middle,
 }
 
+/// Direction of a linear gradient scrim drawn with a part's ink.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScrimDir {
+    TopToBottom,
+    BottomToTop,
+    LeftToRight,
+    RightToLeft,
+}
+
+/// Vector icon glyph drawn cleanly by the native painter and SVG exporter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Glyph {
+    Play,
+    Pause,
+    Info,
+    Search,
+    Bell,
+    Download,
+    Check,
+    Settings,
+    Help,
+    Close,
+    Back,
+    ChevronRight,
+    ChevronLeft,
+    Lock,
+    Trash,
+    Plus,
+    Back10,
+    Forward10,
+    LiveDot,
+    Refresh,
+    Subtitles,
+    ChevronDown,
+}
+
 /// The one thing a part draws.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Mark {
     /// A filled rectangle with this part's corner.
     Plate,
+    /// A linear gradient of this part's ink clipped to this part's corner.
+    Scrim {
+        dir: ScrimDir,
+        from_alpha: f64,
+        to_alpha: f64,
+    },
+    /// A crisp vector icon drawn in this part's ink.
+    Glyph { kind: Glyph },
     /// Words, at a measured size and weight, in this part's ink.
     Words {
         text: String,
@@ -175,6 +223,9 @@ pub enum Field {
     Code,
     Pin,
     Search,
+    HelpSearch,
+    StepUpPassword,
+    StepUpCode,
 }
 
 impl Field {
@@ -182,7 +233,10 @@ impl Field {
     /// typed never reach the scene at all, let alone a painter or a screen capture.
     #[must_use]
     pub const fn secret(self) -> bool {
-        matches!(self, Self::Password | Self::NewPassword | Self::Pin)
+        matches!(
+            self,
+            Self::Password | Self::NewPassword | Self::Pin | Self::StepUpPassword
+        )
     }
 }
 
@@ -199,6 +253,10 @@ pub struct Part {
     pub says: String,
     /// True when keyboard focus currently sits on this interactive part.
     pub focused: bool,
+    /// Opacity multiplier in `0.0..=1.0` applied by the painter to this part's ink.
+    pub alpha: f64,
+    /// Optional stroke outline `(ink, alpha, width_px)` drawn around the part's rounded rect.
+    pub border: Option<(Ink, f64, f64)>,
 }
 
 impl Part {
@@ -212,6 +270,49 @@ impl Part {
             touch: None,
             says: String::new(),
             focused: false,
+            alpha: 1.0,
+            border: None,
+        }
+    }
+
+    #[must_use]
+    pub fn scrim(
+        rect: Rect,
+        ink: Ink,
+        corner: Corner,
+        dir: ScrimDir,
+        from_alpha: f64,
+        to_alpha: f64,
+    ) -> Self {
+        Self {
+            rect,
+            ink,
+            corner,
+            mark: Mark::Scrim {
+                dir,
+                from_alpha: from_alpha.clamp(0.0, 1.0),
+                to_alpha: to_alpha.clamp(0.0, 1.0),
+            },
+            touch: None,
+            says: String::new(),
+            focused: false,
+            alpha: 1.0,
+            border: None,
+        }
+    }
+
+    #[must_use]
+    pub fn glyph(rect: Rect, ink: Ink, kind: Glyph) -> Self {
+        Self {
+            rect,
+            ink,
+            corner: Corner::Square,
+            mark: Mark::Glyph { kind },
+            touch: None,
+            says: String::new(),
+            focused: false,
+            alpha: 1.0,
+            border: None,
         }
     }
 
@@ -231,6 +332,8 @@ impl Part {
             touch: None,
             says: String::new(),
             focused: false,
+            alpha: 1.0,
+            border: None,
         }
     }
 
@@ -253,7 +356,21 @@ impl Part {
             touch: None,
             says: String::new(),
             focused: false,
+            alpha: 1.0,
+            border: None,
         }
+    }
+
+    #[must_use]
+    pub fn opacity(mut self, alpha: f64) -> Self {
+        self.alpha = alpha.clamp(0.0, 1.0);
+        self
+    }
+
+    #[must_use]
+    pub fn border(mut self, ink: Ink, alpha: f64, width: f64) -> Self {
+        self.border = Some((ink, alpha.clamp(0.0, 1.0), width.max(0.5)));
+        self
     }
 
     #[must_use]
@@ -308,6 +425,15 @@ impl Scene {
 
     pub fn add(&mut self, part: Part) {
         self.parts.push(part);
+    }
+
+    /// Clear interactivity on all previously added background parts so a modal traps pointer
+    /// clicks, `Tab` focus cycling, and screen-reader traversal strictly inside itself.
+    pub fn trap_modal(&mut self) {
+        for part in &mut self.parts {
+            part.touch = None;
+            part.focused = false;
+        }
     }
 
     /// Every word this scene draws, in the order it draws them.
@@ -415,6 +541,10 @@ mod tests {
             "gate.rs",
             "browse.rs",
             "watch.rs",
+            "downloads.rs",
+            "notifications.rs",
+            "help.rs",
+            "settings.rs",
         ] {
             let whole =
                 crate::surfaces::reading::source(&format!("apps/desktop/src/surfaces/{file}"));
@@ -427,7 +557,7 @@ mod tests {
                 // drawing one. Code may not.
                 let code = line.split("//").next().unwrap_or("");
                 assert!(
-                    !code.contains("#0")
+                    !code.split("#").skip(1).any(|tail| matches!(tail.chars().take_while(char::is_ascii_hexdigit).count(),3|4|6|8))
                         && !code.contains("rgb(")
                         && !code.contains("rgba(")
                         && !code.contains("Inter"),
@@ -456,10 +586,13 @@ mod tests {
         assert!(Field::Password.secret());
         assert!(Field::NewPassword.secret());
         assert!(Field::Pin.secret());
+        assert!(Field::StepUpPassword.secret());
         assert!(!Field::Name.secret());
         assert!(!Field::Email.secret());
         assert!(!Field::Code.secret());
         assert!(!Field::Search.secret());
+        assert!(!Field::HelpSearch.secret());
+        assert!(!Field::StepUpCode.secret());
     }
 
     #[test]

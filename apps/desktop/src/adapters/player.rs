@@ -970,12 +970,14 @@ fn spawn_ffplay_stderr_listener(
         let mut last_bucket: Option<u64> = None;
 
         let mut handle_line = |raw: &str| {
-            if duration_ms.is_none()
-                && let Some(dur) = parse_ffplay_duration_ms(raw)
-            {
-                duration_ms = Some(dur);
-                if let Some(offset) = parse_ffplay_start_offset_ms(raw) {
-                    start_offset_ms = offset;
+            if duration_ms.is_none() {
+                if let Some(dur) = parse_ffplay_duration_ms(raw) {
+                    duration_ms = Some(dur);
+                    if let Some(offset) = parse_ffplay_start_offset_ms(raw) {
+                        start_offset_ms = offset;
+                    }
+                } else if raw.contains("Duration: N/A") {
+                    duration_ms = Some(0);
                 }
             }
             if video_width.is_none()
@@ -1095,11 +1097,15 @@ fn spawn_mpv_ipc_listener(
             };
             if let Ok(raw) = serde_json::from_str::<serde_json::Value>(&text)
                 && raw.get("name").and_then(serde_json::Value::as_str) == Some("duration")
-                && let Some(secs) = raw.get("data").and_then(serde_json::Value::as_f64)
-                && secs.is_finite()
-                && secs > 0.0
             {
-                last_duration_ms = Some((secs * 1000.0) as u64);
+                if let Some(secs) = raw.get("data").and_then(serde_json::Value::as_f64)
+                    && secs.is_finite()
+                    && secs > 0.0
+                {
+                    last_duration_ms = Some((secs * 1000.0) as u64);
+                } else {
+                    last_duration_ms = Some(0);
+                }
                 continue;
             }
             for event in parse_mpv_ipc_line(&text) {

@@ -149,6 +149,8 @@ pub struct Reply {
     pub status: u32,
     /// On [`WIRE`].
     pub body: Vec<u8>,
+    /// Round-trip duration in milliseconds measured by the host when known.
+    pub elapsed_ms: u32,
 }
 
 /// What one turn of the core left for a surface to draw. Every part is a contract type or an
@@ -209,6 +211,9 @@ pub struct Host {
     started: Instant,
     back: Sender<Back>,
     inbox: Receiver<Back>,
+    local_generation: u32,
+    local_open: bool,
+    last_session_scope: Option<String>,
 }
 
 impl Host {
@@ -264,7 +269,47 @@ impl Host {
             started: Instant::now(),
             back,
             inbox,
+            local_generation: 0x8000_0000,
+            local_open: false,
+            last_session_scope: None,
         })
+    }
+
+    /// Close any active local-file offline playback directly on the player driver.
+    pub fn close_local_file(&mut self) {
+        if self.local_open {
+            self.local_open = false;
+            self.player.command(contract::driver::DriverCommand::Close);
+        }
+    }
+
+    /// Open a verified local `file:///` offline download directly on the native player driver.
+    ///
+    /// Returns `false` if `url` is not a `file://` URI. Any running stream session is closed first
+    /// so online and offline playback never collide.
+    pub fn open_local_file(&mut self, url: &str) -> bool {
+        if !url.starts_with("file://") {
+            return false;
+        }
+        self.close_local_file();
+        let _ = self.step(vec![Event {
+            id: None,
+            body: EventBody::Action {
+                action: contract::core_msg::Action::Stop,
+            },
+        }]);
+        self.local_generation = self.local_generation.wrapping_add(1).max(0x8000_0000);
+        self.local_open = true;
+        self.player.command(contract::driver::DriverCommand::Open {
+            url: url.to_owned(),
+            headers: BTreeMap::new(),
+            start_at_ms: 0,
+            generation: self.local_generation,
+            max_height: None,
+            max_bitrate: None,
+            key: None,
+        });
+        true
     }
 
     /// Hand the core these events and run it until nothing more can be answered at once. An empty
@@ -360,8 +405,26 @@ impl Host {
         let mut events = events;
         for _ in 0..STEPS {
             for event in &events {
-                if let EventBody::Driver { event, .. } = &event.body {
-                    turn.driver_events.push(event.clone());
+                if self.local_open {
+                    let should_close = matches!(
+                        &event.body,
+                        EventBody::EndedElsewhere
+                            | EventBody::Action {
+                                action: contract::core_msg::Action::Stop
+                                    | contract::core_msg::Action::Play { .. }
+                                    | contract::core_msg::Action::EnterProfile { .. }
+                                    | contract::core_msg::Action::SignOut { .. },
+                            }
+                    );
+                    if should_close {
+                        self.close_local_file();
+                    }
+                }
+                if let EventBody::Driver { generation, event } = &event.body {
+                    // Ignore events from a closed local playback generation.
+                    if !(*generation >= 0x8000_0000 && (!self.local_open || *generation != self.local_generation)) {
+                        turn.driver_events.push(event.clone());
+                    }
                 }
             }
             let input = self.input(events);
@@ -404,6 +467,22 @@ impl Host {
             ..
         } = out;
         if let Some(view) = view {
+            if let Some(gate) = &view.gate
+                && gate.ask
+            {
+                self.close_local_file();
+            }
+            if let Some(session) = &view.session {
+                let next_scope = if session.state == contract::core_msg::SessionState::SignedIn {
+                    session.scope.clone().or_else(|| session.profile.clone())
+                } else {
+                    None
+                };
+                if next_scope != self.last_session_scope {
+                    self.last_session_scope = next_scope;
+                    self.close_local_file();
+                }
+            }
             turn.views.push(view);
         }
         turn.wake_in = next_wake_ms.map(|at| {
@@ -438,10 +517,12 @@ impl Host {
                     deadline_ms,
                 };
                 let back = self.back.clone();
+                let sent_at = Instant::now();
                 self.network.send(
                     call,
                     Box::new(move |answer| {
-                        for message in messages(id, to, carried_token, answer) {
+                        let elapsed_ms = u32::try_from(sent_at.elapsed().as_millis()).unwrap_or(u32::MAX);
+                        for message in messages(id, to, carried_token, elapsed_ms, answer) {
                             let _ = back.send(message);
                         }
                     }),
@@ -564,13 +645,20 @@ fn answered(id: String, body: EventBody) -> Event {
 
 /// What an answer means to the core, to a surface that prepared the request, and to a screen when
 /// the body was going to one.
-fn messages(id: String, to: BodyTarget, carried_token: bool, answer: Answer) -> Vec<Back> {
+fn messages(
+    id: String,
+    to: BodyTarget,
+    carried_token: bool,
+    elapsed_ms: u32,
+    answer: Answer,
+) -> Vec<Back> {
     match answer {
         Answer::NoReply { reason } => vec![
             Back::Reply(Reply {
                 request: id.clone(),
                 status: 0,
                 body: Vec::new(),
+                elapsed_ms,
             }),
             Back::Event(answered(id, EventBody::HttpFailed { reason })),
         ],
@@ -597,6 +685,7 @@ fn messages(id: String, to: BodyTarget, carried_token: bool, answer: Answer) -> 
                     request: id.clone(),
                     status,
                     body: body.clone(),
+                    elapsed_ms,
                 }));
             }
             out.push(Back::Event(answered(
@@ -672,7 +761,7 @@ mod tests {
         let mut page = None;
         let mut reply = None;
         let mut event = None;
-        for message in messages(String::from("ask-1"), to, carried_token, answer) {
+        for message in messages(String::from("ask-1"), to, carried_token, 12, answer) {
             match message {
                 Back::Page(body) => {
                     assert_eq!(body.request, "ask-1");

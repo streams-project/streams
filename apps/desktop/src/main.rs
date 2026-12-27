@@ -10,12 +10,16 @@ use std::collections::BTreeMap;
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::mpsc::Receiver;
-use std::time::{Duration, Instant};
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use contract::core_msg::{Action, Event, EventBody};
-use desktop::surfaces::scene::{Align, Corner, Ink, Mark, Scene};
-use desktop::{Ask, Host, Settings, Surface, Turn, Window, server_from_deployment};
+use desktop::surfaces::scene::{Align, Corner, Glyph, Ink, Mark, ScrimDir, Scene};
+use desktop::{
+    Ask, DownloadItem, FileDownloads, Host, HostWaker, SavedDownload, Settings, Surface, Turn,
+    Window, server_from_deployment,
+};
 
 const BRAND_JSON: &str = include_str!("../../../brand.json");
 
@@ -32,12 +36,21 @@ struct PartDTO: Decodable {
     let h: Double
     let r: Double
     let color: String
+    let alpha: Double?
+    let borderColor: String?
+    let borderAlpha: Double?
+    let borderWidth: Double?
+    let scrimDir: String?
+    let fromAlpha: Double?
+    let toAlpha: Double?
+    let glyph: String?
     let text: String?
     let url: String?
     let says: String?
     let size: Double?
     let weight: Int?
     let align: String?
+    let field: Bool?
     let interactive: Bool
     let focused: Bool
     let focusColor: String
@@ -48,19 +61,22 @@ struct FrameDTO: Decodable {
     let high: Double
     let rtl: Bool
     let title: String
+    let bgColor: String?
+    let textColor: String?
+    let markUrl: String?
     let parts: [PartDTO]
     let savePng: String?
     let quitAfterSave: Bool?
 }
 
-func nsColor(_ hex: String) -> NSColor {
+func nsColor(_ hex: String, alpha: CGFloat = 1.0) -> NSColor {
     var s = hex.trimmingCharacters(in: .whitespacesAndNewlines)
     if s.hasPrefix("#") { s.removeFirst() }
-    guard s.count == 6, let val = UInt32(s, radix: 16) else { return .black }
+    guard s.count == 6, let val = UInt32(s, radix: 16) else { return .black.withAlphaComponent(alpha) }
     let r = CGFloat((val >> 16) & 0xFF) / 255.0
     let g = CGFloat((val >> 8) & 0xFF) / 255.0
     let b = CGFloat(val & 0xFF) / 255.0
-    return NSColor(srgbRed: r, green: g, blue: b, alpha: 1.0)
+    return NSColor(srgbRed: r, green: g, blue: b, alpha: max(0.0, min(1.0, alpha)))
 }
 
 func fontWeight(_ w: Int) -> NSFont.Weight {
@@ -74,15 +90,28 @@ func fontWeight(_ w: Int) -> NSFont.Weight {
 }
 
 var imageCache: [String: NSImage] = [:]
-var imageFailed: Set<String> = []
+var imageFailed: [String:Date] = [:]
+func failedImage(_ url: String) {
+    if imageFailed.count >= maxCachedImages { imageFailed.removeAll() }
+    imageFailed[url] = Date()
+}
 var imageInFlight: Set<String> = []
 let maxCachedImages = 256
 
 func loadImage(_ urlStr: String, synchronous: Bool, canvas: NSView?) -> NSImage? {
     if let cached = imageCache[urlStr] { return cached }
-    if imageFailed.contains(urlStr) { return nil }
-    guard let url = URL(string: urlStr) else {
-        imageFailed.insert(urlStr)
+    if let failed = imageFailed[urlStr], Date().timeIntervalSince(failed) < 15 { return nil }
+    guard let url = URL(string: urlStr), ["file", "http", "https"].contains(url.scheme ?? "") else {
+        failedImage(urlStr)
+        return nil
+    }
+    if url.isFileURL {
+        if let img = NSImage(contentsOf: url), img.size.width > 0, img.size.height > 0 {
+            if imageCache.count >= maxCachedImages { imageCache.removeAll() }
+            imageCache[urlStr] = img
+            return img
+        }
+        failedImage(urlStr)
         return nil
     }
     var req = URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: 3.0)
@@ -102,7 +131,7 @@ func loadImage(_ urlStr: String, synchronous: Bool, canvas: NSView?) -> NSImage?
             if imageCache.count >= maxCachedImages { imageCache.removeAll() }
             imageCache[urlStr] = img
         } else {
-            imageFailed.insert(urlStr)
+            failedImage(urlStr)
         }
         return loaded
     }
@@ -120,7 +149,7 @@ func loadImage(_ urlStr: String, synchronous: Bool, canvas: NSView?) -> NSImage?
                 if imageCache.count >= maxCachedImages { imageCache.removeAll() }
                 imageCache[urlStr] = img
             } else {
-                imageFailed.insert(urlStr)
+                failedImage(urlStr)
             }
             canvas?.needsDisplay = true
         }
@@ -128,10 +157,238 @@ func loadImage(_ urlStr: String, synchronous: Bool, canvas: NSView?) -> NSImage?
     return nil
 }
 
+func drawGlyph(_ kind: String, in rect: NSRect, color: NSColor, rtl: Bool) {
+    guard let ctx = NSGraphicsContext.current else { return }
+    ctx.saveGraphicsState()
+    let s = min(rect.width, rect.height)
+    let ox = rect.minX + (rect.width - s) * 0.5
+    let oy = rect.minY + (rect.height - s) * 0.5
+    let mirror = rtl && (kind == "back" || kind == "chevron_right" || kind == "chevron_left")
+    if mirror {
+        var xf = AffineTransform()
+        xf.translate(x: ox + s, y: oy)
+        xf.scale(x: -1.0, y: 1.0)
+        (xf as NSAffineTransform).concat()
+    } else {
+        var xf = AffineTransform()
+        xf.translate(x: ox, y: oy)
+        (xf as NSAffineTransform).concat()
+    }
+    let strokeW = max(1.6, s * 0.105)
+    color.setStroke()
+    color.setFill()
+    func p(_ nx: CGFloat, _ ny: CGFloat) -> NSPoint { NSPoint(x: nx * s, y: ny * s) }
+
+    switch kind {
+    case "play":
+        let path = NSBezierPath()
+        path.move(to: p(0.24, 0.14))
+        path.line(to: p(0.86, 0.50))
+        path.line(to: p(0.24, 0.86))
+        path.close()
+        path.fill()
+    case "pause":
+        NSBezierPath(roundedRect: NSRect(x: 0.22 * s, y: 0.16 * s, width: 0.20 * s, height: 0.68 * s), xRadius: s * 0.05, yRadius: s * 0.05).fill()
+        NSBezierPath(roundedRect: NSRect(x: 0.58 * s, y: 0.16 * s, width: 0.20 * s, height: 0.68 * s), xRadius: s * 0.05, yRadius: s * 0.05).fill()
+    case "info":
+        let ring = NSBezierPath(ovalIn: NSRect(x: 0.10 * s, y: 0.10 * s, width: 0.80 * s, height: 0.80 * s))
+        ring.lineWidth = strokeW
+        ring.stroke()
+        NSBezierPath(ovalIn: NSRect(x: 0.44 * s, y: 0.26 * s, width: 0.12 * s, height: 0.12 * s)).fill()
+        let stem = NSBezierPath()
+        stem.lineWidth = strokeW
+        stem.lineCapStyle = .round
+        stem.move(to: p(0.50, 0.46))
+        stem.line(to: p(0.50, 0.72))
+        stem.stroke()
+    case "search":
+        let circle = NSBezierPath(ovalIn: NSRect(x: 0.14 * s, y: 0.14 * s, width: 0.52 * s, height: 0.52 * s))
+        circle.lineWidth = strokeW
+        circle.stroke()
+        let handle = NSBezierPath()
+        handle.lineWidth = strokeW * 1.1
+        handle.lineCapStyle = .round
+        handle.move(to: p(0.59, 0.59))
+        handle.line(to: p(0.86, 0.86))
+        handle.stroke()
+    case "bell":
+        let body = NSBezierPath()
+        body.lineWidth = strokeW
+        body.lineCapStyle = .round
+        body.lineJoinStyle = .round
+        body.move(to: p(0.24, 0.68))
+        body.line(to: p(0.24, 0.44))
+        body.curve(to: p(0.76, 0.44), controlPoint1: p(0.24, 0.16), controlPoint2: p(0.76, 0.16))
+        body.line(to: p(0.76, 0.68))
+        body.line(to: p(0.84, 0.74))
+        body.line(to: p(0.16, 0.74))
+        body.close()
+        body.stroke()
+        let clapper = NSBezierPath(ovalIn: NSRect(x: 0.42 * s, y: 0.78 * s, width: 0.16 * s, height: 0.12 * s))
+        clapper.fill()
+    case "download":
+        let arrow = NSBezierPath()
+        arrow.lineWidth = strokeW
+        arrow.lineCapStyle = .round
+        arrow.lineJoinStyle = .round
+        arrow.move(to: p(0.50, 0.14))
+        arrow.line(to: p(0.50, 0.64))
+        arrow.move(to: p(0.30, 0.46))
+        arrow.line(to: p(0.50, 0.66))
+        arrow.line(to: p(0.70, 0.46))
+        arrow.move(to: p(0.18, 0.82))
+        arrow.line(to: p(0.82, 0.82))
+        arrow.stroke()
+    case "check":
+        let path = NSBezierPath()
+        path.lineWidth = strokeW * 1.15
+        path.lineCapStyle = .round
+        path.lineJoinStyle = .round
+        path.move(to: p(0.18, 0.54))
+        path.line(to: p(0.41, 0.76))
+        path.line(to: p(0.82, 0.26))
+        path.stroke()
+    case "settings":
+        let outer = NSBezierPath(ovalIn: NSRect(x: 0.20 * s, y: 0.20 * s, width: 0.60 * s, height: 0.60 * s))
+        outer.lineWidth = strokeW
+        outer.stroke()
+        let inner = NSBezierPath(ovalIn: NSRect(x: 0.37 * s, y: 0.37 * s, width: 0.26 * s, height: 0.26 * s))
+        inner.lineWidth = strokeW * 0.9
+        inner.stroke()
+        let teeth = NSBezierPath()
+        teeth.lineWidth = strokeW
+        teeth.lineCapStyle = .round
+        for i in 0..<8 {
+            let ang = CGFloat(i) * .pi / 4.0
+            let c = cos(ang)
+            let sn = sin(ang)
+            teeth.move(to: NSPoint(x: (0.50 + 0.31 * c) * s, y: (0.50 + 0.31 * sn) * s))
+            teeth.line(to: NSPoint(x: (0.50 + 0.42 * c) * s, y: (0.50 + 0.42 * sn) * s))
+        }
+        teeth.stroke()
+    case "help":
+        let ring = NSBezierPath(ovalIn: NSRect(x: 0.10 * s, y: 0.10 * s, width: 0.80 * s, height: 0.80 * s))
+        ring.lineWidth = strokeW
+        ring.stroke()
+        let q = NSBezierPath()
+        q.lineWidth = strokeW
+        q.lineCapStyle = .round
+        q.move(to: p(0.36, 0.36))
+        q.curve(to: p(0.50, 0.56), controlPoint1: p(0.36, 0.22), controlPoint2: p(0.68, 0.28))
+        q.stroke()
+        NSBezierPath(ovalIn: NSRect(x: 0.44 * s, y: 0.68 * s, width: 0.12 * s, height: 0.12 * s)).fill()
+    case "close":
+        let path = NSBezierPath()
+        path.lineWidth = strokeW * 1.1
+        path.lineCapStyle = .round
+        path.move(to: p(0.22, 0.22))
+        path.line(to: p(0.78, 0.78))
+        path.move(to: p(0.78, 0.22))
+        path.line(to: p(0.22, 0.78))
+        path.stroke()
+    case "back":
+        let path = NSBezierPath()
+        path.lineWidth = strokeW
+        path.lineCapStyle = .round
+        path.lineJoinStyle = .round
+        path.move(to: p(0.78, 0.50))
+        path.line(to: p(0.22, 0.50))
+        path.move(to: p(0.46, 0.24))
+        path.line(to: p(0.20, 0.50))
+        path.line(to: p(0.46, 0.76))
+        path.stroke()
+    case "chevron_down":
+        let path = NSBezierPath()
+        path.move(to: p(0.12,0.32))
+        path.line(to: p(0.88,0.32))
+        path.line(to: p(0.50,0.72))
+        path.close()
+        path.fill()
+    case "subtitles":
+        let path = NSBezierPath(roundedRect: NSRect(x:s*0.04,y:s*0.14,width:s*0.92,height:s*0.72),xRadius:s*0.10,yRadius:s*0.10)
+        path.lineWidth = strokeW
+        path.move(to:p(0.19,0.46))
+        path.line(to:p(0.81,0.46))
+        path.move(to:p(0.19,0.66))
+        path.line(to:p(0.42,0.66))
+        path.move(to:p(0.52,0.66))
+        path.line(to:p(0.81,0.66))
+        path.stroke()
+    case "chevron_right":
+        let path = NSBezierPath()
+        path.lineWidth = strokeW
+        path.lineCapStyle = .round
+        path.lineJoinStyle = .round
+        path.move(to: p(0.36, 0.20))
+        path.line(to: p(0.66, 0.50))
+        path.line(to: p(0.36, 0.80))
+        path.stroke()
+    case "chevron_left":
+        let path = NSBezierPath()
+        path.lineWidth = strokeW
+        path.lineCapStyle = .round
+        path.lineJoinStyle = .round
+        path.move(to: p(0.64, 0.20))
+        path.line(to: p(0.34, 0.50))
+        path.line(to: p(0.64, 0.80))
+        path.stroke()
+    case "lock":
+        let shackle = NSBezierPath()
+        shackle.lineWidth = strokeW
+        shackle.lineCapStyle = .round
+        shackle.move(to: p(0.32, 0.46))
+        shackle.line(to: p(0.32, 0.30))
+        shackle.curve(to: p(0.68, 0.30), controlPoint1: p(0.32, 0.10), controlPoint2: p(0.68, 0.10))
+        shackle.line(to: p(0.68, 0.46))
+        shackle.stroke()
+        let body = NSBezierPath(roundedRect: NSRect(x: 0.20 * s, y: 0.46 * s, width: 0.60 * s, height: 0.42 * s), xRadius: s * 0.10, yRadius: s * 0.10)
+        body.fill()
+    case "trash":
+        let path = NSBezierPath()
+        path.lineWidth = strokeW
+        path.lineCapStyle = .round
+        path.lineJoinStyle = .round
+        path.move(to: p(0.18, 0.26))
+        path.line(to: p(0.82, 0.26))
+        path.move(to: p(0.38, 0.16))
+        path.line(to: p(0.62, 0.16))
+        path.move(to: p(0.28, 0.28))
+        path.line(to: p(0.32, 0.84))
+        path.line(to: p(0.68, 0.84))
+        path.line(to: p(0.72, 0.28))
+        path.stroke()
+    case "plus":
+        let path = NSBezierPath()
+        path.lineWidth = strokeW * 1.1
+        path.lineCapStyle = .round
+        path.move(to: p(0.50, 0.20))
+        path.line(to: p(0.50, 0.80))
+        path.move(to: p(0.20, 0.50))
+        path.line(to: p(0.80, 0.50))
+        path.stroke()
+    case "live_dot":
+        NSBezierPath(ovalIn: NSRect(x: 0.10 * s, y: 0.10 * s, width: 0.80 * s, height: 0.80 * s)).fill()
+    case "refresh":
+        let arc = NSBezierPath()
+        arc.lineWidth = strokeW
+        arc.lineCapStyle = .round
+        arc.appendArc(withCenter: p(0.50, 0.50), radius: 0.34 * s, startAngle: 35, endAngle: 315, clockwise: false)
+        arc.stroke()
+        let head = NSBezierPath()
+        head.lineWidth = strokeW
+        head.lineCapStyle = .round
+        head.move(to: p(0.68, 0.18))
+        head.line(to: p(0.82, 0.32))
+        head.line(to: p(0.64, 0.36))
+        head.stroke()
+    default:
+        break
+    }
+    ctx.restoreGraphicsState()
+}
+
 func drawText(_ str: String, in rect: NSRect, size: CGFloat, weight: Int, color: NSColor, align: String, rtl: Bool) {
     let para = NSMutableParagraphStyle()
-    let multiLine = rect.height >= size * 2.1
-    para.lineBreakMode = multiLine ? .byWordWrapping : .byTruncatingTail
     para.baseWritingDirection = rtl ? .rightToLeft : .leftToRight
     if align == "middle" {
         para.alignment = .center
@@ -145,13 +402,26 @@ func drawText(_ str: String, in rect: NSRect, size: CGFloat, weight: Int, color:
         .paragraphStyle: para
     ]
     let attr = NSAttributedString(string: str, attributes: attrs)
-    if multiLine {
-        attr.draw(with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+    let measured = attr.size()
+    let needsWrap = align != "middle" && rect.height >= size * 2.2 && (str.contains("\n") || measured.width > rect.width + 2.0)
+    if needsWrap {
+        para.lineBreakMode = .byWordWrapping
+        let wrapped = NSAttributedString(string: str, attributes: [
+            .font: font,
+            .foregroundColor: color,
+            .paragraphStyle: para
+        ])
+        wrapped.draw(with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
     } else {
-        let measured = attr.size()
+        para.lineBreakMode = .byTruncatingTail
+        let single = NSAttributedString(string: str, attributes: [
+            .font: font,
+            .foregroundColor: color,
+            .paragraphStyle: para
+        ])
         let dy = max(0.0, (rect.height - measured.height) * 0.5)
-        let drawRect = NSRect(x: rect.minX, y: rect.minY + dy, width: rect.width, height: max(measured.height + 4.0, rect.height - dy))
-        attr.draw(with: drawRect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+        let drawRect = NSRect(x: rect.minX, y: rect.minY + dy, width: rect.width, height: measured.height + 1.0)
+        single.draw(with: drawRect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
     }
 }
 
@@ -159,12 +429,12 @@ final class PartAccessibilityElement: NSAccessibilityElement {
     private let partRect: NSRect
     private weak var hostView: NSView?
 
-    init(parent: NSView, rect: NSRect, label: String) {
+    init(parent: NSView, rect: NSRect, label: String, field: Bool) {
         self.hostView = parent
         self.partRect = rect
         super.init()
         setAccessibilityParent(parent)
-        setAccessibilityRole(.button)
+        setAccessibilityRole(field ? .textField : .button)
         setAccessibilityLabel(label)
     }
 
@@ -194,7 +464,7 @@ final class FlippedCanvas: NSView {
         for part in frame.parts where part.interactive {
             let label = (part.says?.isEmpty == false ? part.says : part.text) ?? part.kind
             let rect = NSRect(x: part.x, y: part.y, width: max(1, part.w), height: max(1, part.h))
-            items.append(PartAccessibilityElement(parent: self, rect: rect, label: label))
+            items.append(PartAccessibilityElement(parent: self, rect: rect, label: label, field: part.field == true))
         }
         return items
     }
@@ -268,18 +538,60 @@ func emit(_ obj: [String: Any]) {
     }
 }
 
+func capRadius(_ r: Double, in rect: NSRect) -> CGFloat {
+    let maxR = min(rect.width, rect.height) * 0.5
+    return max(0.0, min(CGFloat(r), maxR))
+}
+
+func strokeBorder(_ part: PartDTO, rect: NSRect, radius: CGFloat) {
+    guard let bc = part.borderColor, let bw = part.borderWidth, bw > 0 else { return }
+    let ba = CGFloat(part.borderAlpha ?? 1.0)
+    guard ba > 0.001 else { return }
+    let inset = CGFloat(bw) * 0.5
+    let br = rect.insetBy(dx: inset, dy: inset)
+    let cr = max(0, min(radius - inset, min(br.width, br.height) * 0.5))
+    let path = NSBezierPath(roundedRect: br, xRadius: cr, yRadius: cr)
+    path.lineWidth = CGFloat(bw)
+    nsColor(bc, alpha: ba).setStroke()
+    path.stroke()
+}
+
 func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?) {
     guard let ctx = NSGraphicsContext.current else { return }
     ctx.imageInterpolation = .high
     for part in frame.parts {
         let rect = NSRect(x: part.x, y: part.y, width: max(0, part.w), height: max(0, part.h))
-        let radius = min(CGFloat(part.r), min(rect.width, rect.height) * 0.5)
-        let color = nsColor(part.color)
+        let radius = capRadius(part.r, in: rect)
+        let alpha = CGFloat(part.alpha ?? 1.0)
+        let color = nsColor(part.color, alpha: alpha)
         switch part.kind {
         case "plate":
-            let path = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
-            color.setFill()
-            path.fill()
+            if alpha > 0.001 {
+                let path = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
+                color.setFill()
+                path.fill()
+            }
+            strokeBorder(part, rect: rect, radius: radius)
+        case "scrim":
+            let fromA = CGFloat(part.fromAlpha ?? 0.85) * alpha
+            let toA = CGFloat(part.toAlpha ?? 0.0) * alpha
+            if let grad = NSGradient(starting: nsColor(part.color, alpha: fromA), ending: nsColor(part.color, alpha: toA)) {
+                ctx.saveGraphicsState()
+                NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).addClip()
+                let angle: CGFloat
+                switch part.scrimDir ?? "t2b" {
+                case "b2t": angle = 270.0
+                case "l2r": angle = 0.0
+                case "r2l": angle = 180.0
+                default: angle = 90.0
+                }
+                grad.draw(in: rect, angle: angle)
+                ctx.restoreGraphicsState()
+            }
+        case "glyph":
+            if let g = part.glyph {
+                drawGlyph(g, in: rect, color: color, rtl: frame.rtl)
+            }
         case "picture":
             if let urlStr = part.url, let img = loadImage(urlStr, synchronous: synchronousImages, canvas: canvas), img.size.width > 0, img.size.height > 0 {
                 ctx.saveGraphicsState()
@@ -292,7 +604,6 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?) {
                 let dh = ih * scale
                 let dx = rect.minX + (rect.width - dw) * 0.5
                 let dy = rect.minY + (rect.height - dh) * 0.5
-                // Flip image right-side up inside flipped coordinate space.
                 var xf = AffineTransform()
                 xf.translate(x: dx, y: dy + dh)
                 xf.scale(x: 1.0, y: -1.0)
@@ -302,8 +613,9 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?) {
                          operation: .sourceOver,
                          fraction: 1.0)
                 ctx.restoreGraphicsState()
-            } else if let fallback = part.says, !fallback.isEmpty {
-                let inset = rect.insetBy(dx: 8, dy: 6)
+                strokeBorder(part, rect: rect, radius: radius)
+            } else if let fallback = part.says, !fallback.isEmpty, !imageInFlight.contains(part.url ?? "") {
+                let inset = rect.insetBy(dx: 10, dy: 8)
                 drawText(fallback, in: inset, size: min(15.0, max(12.0, rect.height * 0.14)), weight: 600, color: nsColor(part.focusColor), align: "middle", rtl: frame.rtl)
             }
         case "words":
@@ -314,14 +626,38 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?) {
             color.setFill()
             NSBezierPath(rect: NSRect(x: rect.minX, y: rect.minY, width: 2.0, height: rect.height)).fill()
         case "lockup":
-            let sz = min(max(rect.height * 0.72, 16.0), 42.0)
-            drawText(frame.title, in: rect, size: sz, weight: 800, color: color, align: "start", rtl: frame.rtl)
+            let sz = min(max(rect.height * 0.78, 17.0), 34.0)
+            let wordColor = frame.textColor.map { nsColor($0, alpha: alpha) } ?? color
+            if let mUrl = frame.markUrl, let img = loadImage(mUrl, synchronous: synchronousImages, canvas: canvas), img.size.width > 0, img.size.height > 0 {
+                let iconS = min(rect.height, 26.0)
+                let gap: CGFloat = 7.0
+                let iconX = frame.rtl ? (rect.maxX - iconS) : rect.minX
+                let iconY = rect.minY + (rect.height - iconS) * 0.5
+                ctx.saveGraphicsState()
+                var xf = AffineTransform()
+                xf.translate(x: iconX, y: iconY + iconS)
+                xf.scale(x: 1.0, y: -1.0)
+                (xf as NSAffineTransform).concat()
+                img.draw(in: NSRect(x: 0, y: 0, width: iconS, height: iconS),
+                         from: NSRect(origin: .zero, size: img.size),
+                         operation: .sourceOver,
+                         fraction: alpha)
+                ctx.restoreGraphicsState()
+                let textRect = frame.rtl
+                    ? NSRect(x: rect.minX, y: rect.minY, width: max(0, rect.width - iconS - gap), height: rect.height)
+                    : NSRect(x: rect.minX + iconS + gap, y: rect.minY, width: max(0, rect.width - iconS - gap), height: rect.height)
+                drawText(frame.title, in: textRect, size: sz, weight: 800, color: wordColor, align: "start", rtl: frame.rtl)
+            } else {
+                drawText(frame.title, in: rect, size: sz, weight: 800, color: wordColor, align: "start", rtl: frame.rtl)
+            }
         default:
             break
         }
         if part.focused {
-            let ring = NSBezierPath(roundedRect: rect.insetBy(dx: -2.0, dy: -2.0), xRadius: radius + 2.0, yRadius: radius + 2.0)
-            ring.lineWidth = 2.0
+            let fr = rect.insetBy(dx: -2.5, dy: -2.5)
+            let fcr = min(radius + 2.5, min(fr.width, fr.height) * 0.5)
+            let ring = NSBezierPath(roundedRect: fr, xRadius: fcr, yRadius: fcr)
+            ring.lineWidth = 2.5
             nsColor(part.focusColor).setStroke()
             ring.stroke()
         }
@@ -375,6 +711,7 @@ let win = NSWindow(
     backing: .buffered,
     defer: false
 )
+win.appearance = NSAppearance(named: .darkAqua)
 let canvas = FlippedCanvas(frame: NSRect(x: 0, y: 0, width: 1280, height: 800))
 canvas.autoresizingMask = [.width, .height]
 let winDelegate = WindowDelegate()
@@ -398,6 +735,9 @@ DispatchQueue.global(qos: .userInitiated).async {
                 winDelegate.lastSize = targetSize
                 win.setContentSize(targetSize)
                 hasSized = true
+            }
+            if let bg = frame.bgColor {
+                win.backgroundColor = nsColor(bg)
             }
             if !frame.title.isEmpty {
                 win.title = frame.title
@@ -433,16 +773,24 @@ struct Palette {
     radii: BTreeMap<String, f64>,
     font_body: String,
     font_display: String,
+    assets_dir: Option<PathBuf>,
+    mark_url: Option<String>,
+    default_avatars: Vec<String>,
+    server: String,
 }
 
 impl Palette {
-    fn load() -> Self {
+    fn load(server: &str) -> Self {
         let value: serde_json::Value = serde_json::from_str(BRAND_JSON).unwrap_or_default();
         let name = value
             .get("name")
             .and_then(serde_json::Value::as_str)
             .unwrap_or("")
             .to_owned();
+        let assets_rel = value
+            .get("assets")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("");
         let mut colors = BTreeMap::new();
         if let Some(map) = value.get("colors").and_then(serde_json::Value::as_object) {
             for (k, v) in map {
@@ -469,12 +817,29 @@ impl Palette {
             .and_then(serde_json::Value::as_str)
             .unwrap_or("Inter")
             .to_owned();
+        let assets_dir = find_brand_assets_dir(assets_rel);
+        let mark_url = assets_dir
+            .as_deref()
+            .and_then(|dir| {
+                let p = dir.join("mark.svg").canonicalize().ok()?;
+                p.is_file()
+                    .then(|| reqwest::Url::from_file_path(p).ok().map(Into::into))
+                    .flatten()
+            });
+        let default_avatars = assets_dir
+            .as_deref()
+            .map(load_avatar_urls)
+            .unwrap_or_default();
         Self {
             name,
             colors,
             radii,
             font_body,
             font_display,
+            assets_dir,
+            mark_url,
+            default_avatars,
+            server: server.trim().trim_end_matches('/').to_owned(),
         }
     }
 
@@ -484,11 +849,154 @@ impl Palette {
             .map_or("#000000", String::as_str)
     }
 
-    fn radius(&self, corner: Corner) -> f64 {
-        corner
-            .role()
-            .and_then(|role| self.radii.get(role).copied())
-            .unwrap_or(0.0)
+    fn radius_for(&self, corner: Corner) -> f64 {
+        corner.role().and_then(|role| self.radii.get(role).copied()).unwrap_or_default()
+    }
+
+    fn resolve_picture_url(&self, raw: &str) -> String {
+        if let Some(rest) = raw.strip_prefix("avatar://default/") {
+            return rest.parse::<usize>().ok()
+                .and_then(|i| i.checked_rem(self.default_avatars.len()))
+                .map(|i| self.default_avatars[i].clone()).unwrap_or_default();
+        }
+        if raw.is_empty() || raw.starts_with("//") || raw.contains('\\') || raw.split('/').any(|s| s=="..") {
+            return String::new();
+        }
+        if raw.starts_with("/avatars/") && let Some(dir) = &self.assets_dir
+            && let Some(url) = avatar_uri(dir, raw) {
+            return url;
+        }
+        let absolute = if raw.starts_with('/') {format!("{}{raw}",self.server)} else {raw.to_owned()};
+        let Ok(url) = reqwest::Url::parse(&absolute) else {return String::new()};
+        if url.scheme()=="https" || (url.scheme()=="http" && self.server.starts_with("http://")) {
+            url.into()
+        } else { String::new() }
+    }
+}
+
+fn primary_checkout_from_git_file(dir: &Path) -> Option<PathBuf> {
+    let dot_git = dir.join(".git");
+    if !dot_git.is_file() {
+        return None;
+    }
+    let text = std::fs::read_to_string(&dot_git).ok()?;
+    let gitdir = text.lines().next()?.strip_prefix("gitdir:")?.trim();
+    let resolved = if Path::new(gitdir).is_absolute() {
+        PathBuf::from(gitdir)
+    } else {
+        dir.join(gitdir)
+    };
+    let commondir_file = resolved.join("commondir");
+    if commondir_file.is_file() {
+        let rel = std::fs::read_to_string(&commondir_file).ok()?;
+        let common = resolved.join(rel.trim()).canonicalize().ok()?;
+        return common.parent().map(Path::to_path_buf);
+    }
+    None
+}
+
+fn find_brand_assets_dir(assets_rel: &str) -> Option<PathBuf> {
+    if assets_rel.trim().is_empty() {
+        return None;
+    }
+    let mut candidates = Vec::new();
+    if let Ok(cwd) = std::env::current_dir() {
+        candidates.push(cwd);
+    }
+    candidates.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")));
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(parent) = exe.parent()
+    {
+        candidates.push(parent.to_path_buf());
+    }
+    let mut worktree_roots = Vec::new();
+    for base in &candidates {
+        let mut cursor = Some(base.as_path());
+        while let Some(dir) = cursor {
+            let candidate = dir.join(assets_rel);
+            if candidate.join("avatars").is_dir() {
+                return candidate.canonicalize().ok().or(Some(candidate));
+            }
+            if let Some(primary) = primary_checkout_from_git_file(dir) {
+                worktree_roots.push(primary);
+            }
+            cursor = dir.parent();
+        }
+    }
+    for primary in worktree_roots {
+        let candidate = primary.join(assets_rel);
+        if candidate.join("avatars").is_dir() {
+            return candidate.canonicalize().ok().or(Some(candidate));
+        }
+    }
+    None
+}
+
+fn avatar_uri(dir: &Path, rel: &str) -> Option<String> {
+    let root = dir.canonicalize().ok()?;
+    let file = root.join(rel.trim_start_matches('/')).canonicalize().ok()?;
+    if !file.starts_with(root.join("avatars")) || !file.is_file() {return None;}
+    reqwest::Url::from_file_path(file).ok().map(Into::into)
+}
+
+fn load_avatar_urls(assets_dir: &Path) -> Vec<String> {
+    let sets_path = assets_dir.join("avatars/sets.json");
+    let Ok(text) = std::fs::read_to_string(&sets_path) else {
+        return Vec::new();
+    };
+    let Ok(json) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    if let Some(sets) = json.get("sets").and_then(serde_json::Value::as_array) {
+        for set in sets {
+            if let Some(pics) = set.get("pictures").and_then(serde_json::Value::as_array) {
+                for pic in pics {
+                    if let Some(rel) = pic.get("path").and_then(serde_json::Value::as_str)
+                        && let Some(url) = avatar_uri(assets_dir, rel)
+                    {
+                        out.push(url);
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+fn glyph_name(kind: Glyph) -> &'static str {
+    match kind {
+        Glyph::Play => "play",
+        Glyph::Pause => "pause",
+        Glyph::Info => "info",
+        Glyph::Search => "search",
+        Glyph::Bell => "bell",
+        Glyph::Download => "download",
+        Glyph::Check => "check",
+        Glyph::Settings => "settings",
+        Glyph::Help => "help",
+        Glyph::Close => "close",
+        Glyph::Back => "back",
+        Glyph::ChevronRight => "chevron_right",
+        Glyph::ChevronLeft => "chevron_left",
+        Glyph::Lock => "lock",
+        Glyph::Trash => "trash",
+        Glyph::Plus => "plus",
+        Glyph::Back10 => "back10",
+        Glyph::Forward10 => "forward10",
+        Glyph::LiveDot => "live_dot",
+        Glyph::Refresh => "refresh",
+        Glyph::ChevronDown => "chevron_down",
+        Glyph::Subtitles => "subtitles",
+    }
+}
+
+fn scrim_dir_name(dir: ScrimDir) -> &'static str {
+    match dir {
+        ScrimDir::TopToBottom => "t2b",
+        ScrimDir::BottomToTop => "b2t",
+        ScrimDir::LeftToRight => "l2r",
+        ScrimDir::RightToLeft => "r2l",
     }
 }
 
@@ -515,36 +1023,87 @@ fn scene_to_svg(scene: &Scene, palette: &Palette) -> String {
     );
     let focus_stroke = palette.color(Ink::Text);
     for (idx, part) in scene.parts.iter().enumerate() {
-        let r = palette.radius(part.corner).min(part.rect.high / 2.0);
+        let r = palette
+            .radius_for(part.corner)
+            .min(part.rect.wide.min(part.rect.high) * 0.5);
         let fill = palette.color(part.ink);
+        let alpha=part.alpha;
         match &part.mark {
             Mark::Plate => {
+                if part.alpha > 0.001 {
+                    let _ = std::fmt::Write::write_fmt(
+                        &mut out,
+                        format_args!(
+                            r#"<rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{:.1}" fill="{fill}" fill-opacity="{:.2}"/>"#,
+                            part.rect.x, part.rect.y, part.rect.wide, part.rect.high, r, part.alpha
+                        ),
+                    );
+                }
+                if let Some((b_ink, b_alpha, b_w)) = part.border {
+                    let stroke = palette.color(b_ink);
+                    let _ = std::fmt::Write::write_fmt(
+                        &mut out,
+                        format_args!(
+                            r#"<rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{:.1}" fill="none" stroke="{stroke}" stroke-opacity="{:.2}" stroke-width="{:.1}"/>"#,
+                            part.rect.x, part.rect.y, part.rect.wide, part.rect.high, r, b_alpha, b_w
+                        ),
+                    );
+                }
+            }
+            Mark::Scrim {
+                dir,
+                from_alpha,
+                to_alpha,
+            } => {
+                let grad_id = format!("scrim-{idx}");
+                let (x1, y1, x2, y2) = match dir {
+                    ScrimDir::TopToBottom => ("0%", "0%", "0%", "100%"),
+                    ScrimDir::BottomToTop => ("0%", "100%", "0%", "0%"),
+                    ScrimDir::LeftToRight => ("0%", "0%", "100%", "0%"),
+                    ScrimDir::RightToLeft => ("100%", "0%", "0%", "0%"),
+                };
                 let _ = std::fmt::Write::write_fmt(
                     &mut out,
                     format_args!(
-                        r#"<rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{:.1}" fill="{fill}"/>"#,
+                        r#"<defs><linearGradient id="{grad_id}" x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}"><stop offset="0%" stop-color="{fill}" stop-opacity="{from_alpha:.2}"/><stop offset="100%" stop-color="{fill}" stop-opacity="{to_alpha:.2}"/></linearGradient></defs><rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{:.1}" fill="url(#{grad_id})" opacity="{alpha}"/>"#,
                         part.rect.x, part.rect.y, part.rect.wide, part.rect.high, r
                     ),
                 );
             }
-            Mark::Picture { url } => {
-                let clip_id = format!("clip-{idx}");
-                let href = escape_xml(url);
+            Mark::Glyph { kind } => {
                 let _ = std::fmt::Write::write_fmt(
                     &mut out,
                     format_args!(
-                        r#"<defs><clipPath id="{clip_id}"><rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{:.1}"/></clipPath></defs><image href="{href}" x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" preserveAspectRatio="xMidYMid slice" clip-path="url(#{clip_id})"/>"#,
-                        part.rect.x,
-                        part.rect.y,
-                        part.rect.wide,
-                        part.rect.high,
-                        r,
-                        part.rect.x,
-                        part.rect.y,
-                        part.rect.wide,
-                        part.rect.high
+                        r#"<circle cx="{:.1}" cy="{:.1}" r="{:.1}" fill="{fill}" fill-opacity="{:.2}" data-glyph="{}"/>"#,
+                        part.rect.x + part.rect.wide / 2.0,
+                        part.rect.y + part.rect.high / 2.0,
+                        part.rect.wide.min(part.rect.high) * 0.35,
+                        part.alpha,
+                        glyph_name(*kind)
                     ),
                 );
+            }
+            Mark::Picture { url } => {
+                let resolved = palette.resolve_picture_url(url);
+                if !resolved.is_empty() {
+                    let clip_id = format!("clip-{idx}");
+                    let href = escape_xml(&resolved);
+                    let _ = std::fmt::Write::write_fmt(
+                        &mut out,
+                        format_args!(
+                            r#"<defs><clipPath id="{clip_id}"><rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{:.1}"/></clipPath></defs><image href="{href}" x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" preserveAspectRatio="xMidYMid slice" clip-path="url(#{clip_id})"/>"#,
+                            part.rect.x,
+                            part.rect.y,
+                            part.rect.wide,
+                            part.rect.high,
+                            r,
+                            part.rect.x,
+                            part.rect.y,
+                            part.rect.wide,
+                            part.rect.high
+                        ),
+                    );
+                }
             }
             Mark::Words {
                 text,
@@ -567,7 +1126,7 @@ fn scene_to_svg(scene: &Scene, palette: &Palette) -> String {
                 let _ = std::fmt::Write::write_fmt(
                     &mut out,
                     format_args!(
-                        r#"<text x="{x:.1}" y="{y:.1}" fill="{fill}" font-family="{family}, system-ui, sans-serif" font-size="{size:.1}" font-weight="{weight}" text-anchor="{anchor}">{escaped}</text>"#
+                        r#"<text x="{x:.1}" y="{y:.1}" fill="{fill}" fill-opacity="{alpha}" font-family="{family}, system-ui, sans-serif" font-size="{size:.1}" font-weight="{weight}" text-anchor="{anchor}">{escaped}</text>"#
                     ),
                 );
             }
@@ -581,21 +1140,48 @@ fn scene_to_svg(scene: &Scene, palette: &Palette) -> String {
                 );
             }
             Mark::Lockup => {
-                let (x, anchor) = if scene.rtl {
-                    (part.rect.right(), "start")
-                } else {
-                    (part.rect.x, "start")
-                };
-                let y = part.rect.y + part.rect.high * 0.72;
-                let size = (part.rect.high * 0.68).clamp(16.0, 42.0);
+                let word_fill = palette.color(Ink::Text);
+                let size = (part.rect.high * 0.78).clamp(16.0, 34.0);
                 let brand = escape_xml(&palette.name);
-                let _ = std::fmt::Write::write_fmt(
-                    &mut out,
-                    format_args!(
-                        r#"<text x="{x:.1}" y="{y:.1}" fill="{fill}" font-family="{}, system-ui, sans-serif" font-size="{size:.1}" font-weight="800" text-anchor="{anchor}">{brand}</text>"#,
-                        palette.font_display
-                    ),
-                );
+                let y = part.rect.y + part.rect.high * 0.74;
+                if let Some(mark_href) = &palette.mark_url {
+                    let icon_s = part.rect.high.min(26.0);
+                    let gap = 7.0;
+                    let icon_x = if scene.rtl {
+                        part.rect.right() - icon_s
+                    } else {
+                        part.rect.x
+                    };
+                    let icon_y = part.rect.y + (part.rect.high - icon_s) * 0.5;
+                    let text_x = if scene.rtl {
+                        part.rect.right() - icon_s - gap
+                    } else {
+                        part.rect.x + icon_s + gap
+                    };
+                    let _ = std::fmt::Write::write_fmt(
+                        &mut out,
+                        format_args!(
+                            r#"<image href="{}" x="{icon_x:.1}" y="{icon_y:.1}" width="{icon_s:.1}" height="{icon_s:.1}"/>"#,
+                            escape_xml(mark_href)
+                        ),
+                    );
+                    let _ = std::fmt::Write::write_fmt(
+                        &mut out,
+                        format_args!(
+                            r#"<text x="{text_x:.1}" y="{y:.1}" fill="{word_fill}" fill-opacity="{alpha}" font-family="{}, system-ui, sans-serif" font-size="{size:.1}" font-weight="800" text-anchor="start">{brand}</text>"#,
+                            palette.font_display
+                        ),
+                    );
+                } else {
+                    let x = if scene.rtl { part.rect.right() } else { part.rect.x };
+                    let _ = std::fmt::Write::write_fmt(
+                        &mut out,
+                        format_args!(
+                            r#"<text x="{x:.1}" y="{y:.1}" fill="{word_fill}" fill-opacity="{alpha}" font-family="{}, system-ui, sans-serif" font-size="{size:.1}" font-weight="800" text-anchor="start">{brand}</text>"#,
+                            palette.font_display
+                        ),
+                    );
+                }
             }
         }
         if part.focused {
@@ -627,9 +1213,13 @@ fn scene_to_painter_json(
         .parts
         .iter()
         .map(|part| {
-            let r = palette.radius(part.corner).min(part.rect.high / 2.0);
+            let r = palette.radius_for(part.corner);
             let color = palette.color(part.ink);
             let interactive = part.touch.is_some();
+            let (b_color, b_alpha, b_width) = match part.border {
+                Some((b_ink, ba, bw)) => (Some(palette.color(b_ink)), Some(ba), Some(bw)),
+                None => (None, None, None),
+            };
             match &part.mark {
                 Mark::Plate => serde_json::json!({
                     "kind": "plate",
@@ -639,7 +1229,47 @@ fn scene_to_painter_json(
                     "h": part.rect.high,
                     "r": r,
                     "color": color,
+                    "alpha": part.alpha,
+                    "borderColor": b_color,
+                    "borderAlpha": b_alpha,
+                    "borderWidth": b_width,
                     "says": part.says,
+                    "field": matches!(&part.touch, Some(desktop::surfaces::scene::Touch::Field(_))),
+                    "interactive": interactive,
+                    "focused": part.focused,
+                    "focusColor": focus_color,
+                }),
+                Mark::Scrim {
+                    dir,
+                    from_alpha,
+                    to_alpha,
+                } => serde_json::json!({
+                    "kind": "scrim",
+                    "x": part.rect.x,
+                    "y": part.rect.y,
+                    "w": part.rect.wide,
+                    "h": part.rect.high,
+                    "r": r,
+                    "color": color,
+                    "scrimDir": scrim_dir_name(*dir),
+                    "fromAlpha": from_alpha,
+                    "toAlpha": to_alpha,
+                    "interactive": false,
+                    "focused": false,
+                    "focusColor": focus_color,
+                }),
+                Mark::Glyph { kind } => serde_json::json!({
+                    "kind": "glyph",
+                    "x": part.rect.x,
+                    "y": part.rect.y,
+                    "w": part.rect.wide,
+                    "h": part.rect.high,
+                    "r": 0.0,
+                    "color": color,
+                    "alpha": part.alpha,
+                    "glyph": glyph_name(*kind),
+                    "says": part.says,
+                    "field": matches!(&part.touch, Some(desktop::surfaces::scene::Touch::Field(_))),
                     "interactive": interactive,
                     "focused": part.focused,
                     "focusColor": focus_color,
@@ -652,8 +1282,12 @@ fn scene_to_painter_json(
                     "h": part.rect.high,
                     "r": r,
                     "color": color,
-                    "url": url,
+                    "borderColor": b_color,
+                    "borderAlpha": b_alpha,
+                    "borderWidth": b_width,
+                    "url": palette.resolve_picture_url(url),
                     "says": part.says,
+                    "field": matches!(&part.touch, Some(desktop::surfaces::scene::Touch::Field(_))),
                     "interactive": interactive,
                     "focused": part.focused,
                     "focusColor": focus_color,
@@ -672,6 +1306,7 @@ fn scene_to_painter_json(
                     "h": part.rect.high,
                     "r": r,
                     "color": color,
+                    "alpha": part.alpha,
                     "text": text,
                     "says": part.says,
                     "size": size,
@@ -680,6 +1315,7 @@ fn scene_to_painter_json(
                         Align::Start => "start",
                         Align::Middle => "middle",
                     },
+                    "field": matches!(&part.touch, Some(desktop::surfaces::scene::Touch::Field(_))),
                     "interactive": interactive,
                     "focused": part.focused,
                     "focusColor": focus_color,
@@ -705,6 +1341,7 @@ fn scene_to_painter_json(
                     "r": 0.0,
                     "color": color,
                     "says": part.says,
+                    "field": matches!(&part.touch, Some(desktop::surfaces::scene::Touch::Field(_))),
                     "interactive": interactive,
                     "focused": part.focused,
                     "focusColor": focus_color,
@@ -717,6 +1354,9 @@ fn scene_to_painter_json(
         "high": scene.window.high,
         "rtl": scene.rtl,
         "title": palette.name,
+        "bgColor": palette.color(Ink::Background),
+        "textColor": palette.color(Ink::Text),
+        "markUrl": palette.mark_url,
         "parts": parts,
         "savePng": save_png.map(|p| p.to_string_lossy().to_string()),
         "quitAfterSave": quit_after_save,
@@ -727,8 +1367,8 @@ fn scene_to_painter_json(
 #[cfg(target_os = "macos")]
 fn ensure_macos_painter(cache_dir: &Path) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(cache_dir)?;
-    let src_path = cache_dir.join("streams_macos_painter_v2.swift");
-    let bin_path = cache_dir.join("streams_macos_painter_v2");
+    let src_path = cache_dir.join("desktop_macos_painter_v3.swift");
+    let bin_path = cache_dir.join("desktop_macos_painter_v3");
     let needs_build = !bin_path.is_file()
         || std::fs::read_to_string(&src_path).ok().as_deref() != Some(MACOS_PAINTER_SWIFT);
     if needs_build {
@@ -782,7 +1422,28 @@ fn write_png(
     }
 }
 
-fn dispatch(host: &mut Host, surface: &mut Surface, asks: Vec<Ask>) -> Option<Duration> {
+fn map_saved(items: Vec<SavedDownload>) -> Vec<DownloadItem> {
+    items
+        .into_iter()
+        .map(|s| DownloadItem {
+            title: s.title,
+            episode: s.episode,
+            label: s.label,
+        })
+        .collect()
+}
+
+struct DownloadSink {
+    adapter: Arc<FileDownloads>,
+    async_tx: Option<(Sender<WindowEvent>, HostWaker)>,
+}
+
+fn dispatch(
+    host: &mut Host,
+    surface: &mut Surface,
+    downloads: Option<&DownloadSink>,
+    asks: Vec<Ask>,
+) -> Option<Duration> {
     let mut events = Vec::new();
     for ask in asks {
         match ask {
@@ -815,6 +1476,61 @@ fn dispatch(host: &mut Host, surface: &mut Surface, asks: Vec<Ask>) -> Option<Du
                     action: Action::Request { method, path, body },
                 },
             }),
+            Ask::SaveDownload {
+                scope,
+                grant,
+                label,
+            } => {
+                if let Some(sink) = downloads {
+                    if let Some((tx, waker)) = &sink.async_tx {
+                        let adapter = Arc::clone(&sink.adapter);
+                        let tx = tx.clone();
+                        let waker = waker.clone();
+                        std::thread::spawn(move || {
+                            let ok = adapter.download(&scope, &grant, label.as_deref());
+                            let items = map_saved(adapter.list(&scope));
+                            let _ = tx.send(WindowEvent::DownloadFinished { scope, title: grant.title, episode: grant.episode, ok, items });
+                            waker.wake();
+                        });
+                    } else {
+                        let ok = sink.adapter.download(&scope, &grant, label.as_deref());
+                        let items = map_saved(sink.adapter.list(&scope));
+                        surface.set_download_result(grant.title, grant.episode.as_ref(), ok, items);
+                    }
+                }
+            }
+            Ask::PlayDownload {
+                scope,
+                title,
+                episode,
+            } => {
+                if let Some(sink) = downloads {
+                    if let Some(file_url) = sink.adapter.ready(&scope, title, episode) {
+                        if !host.open_local_file(&file_url) {
+                            surface.set_download_open_error();
+                        }
+                    } else {
+                        surface.set_download_open_error();
+                        surface.set_downloads(map_saved(sink.adapter.list(&scope)));
+                    }
+                }
+            }
+            Ask::DeleteDownload {
+                scope,
+                title,
+                episode,
+            } => {
+                if let Some(sink) = downloads {
+                    host.close_local_file();
+                    let _ = sink.adapter.remove(&scope, title, episode);
+                    surface.set_downloads(map_saved(sink.adapter.list(&scope)));
+                }
+            }
+            Ask::RefreshDownloads { scope } => {
+                if let Some(sink) = downloads {
+                    surface.set_downloads(map_saved(sink.adapter.list(&scope)));
+                }
+            }
             Ask::Page { .. } | Ask::Local(_) => {}
         }
     }
@@ -825,7 +1541,7 @@ fn dispatch(host: &mut Host, surface: &mut Surface, asks: Vec<Ask>) -> Option<Du
     let mut wake = turn.wake_in;
     let follow = surface.apply(&turn);
     if !follow.is_empty() {
-        let next = dispatch(host, surface, follow);
+        let next = dispatch(host, surface, downloads, follow);
         if next.is_some() {
             wake = next;
         }
@@ -853,7 +1569,12 @@ fn wake_deadline(wake: Option<Duration>) -> Option<Instant> {
     })
 }
 
-fn pump_network(host: &mut Host, surface: &mut Surface, ms: u64) -> Option<Instant> {
+fn pump_network(
+    host: &mut Host,
+    surface: &mut Surface,
+    downloads: Option<&DownloadSink>,
+    ms: u64,
+) -> Option<Instant> {
     let deadline = Instant::now() + Duration::from_millis(ms);
     let mut next_wake = None;
     while Instant::now() < deadline {
@@ -861,7 +1582,7 @@ fn pump_network(host: &mut Host, surface: &mut Surface, ms: u64) -> Option<Insta
         next_wake = wake_deadline(turn.wake_in);
         let asks = surface.apply(&turn);
         if !asks.is_empty()
-            && let Some(w) = dispatch(host, surface, asks)
+            && let Some(w) = dispatch(host, surface, downloads, asks)
         {
             next_wake = wake_deadline(Some(w));
         }
@@ -895,6 +1616,13 @@ enum WindowEvent {
     Text(String),
     Resize { wide: f64, high: f64 },
     Saved(String),
+    DownloadFinished {
+        title: contract::TitleKey,
+        episode: Option<contract::EpisodeRef>,
+        scope: String,
+        ok: bool,
+        items: Vec<DownloadItem>,
+    },
     Close,
     Eof,
 }
@@ -964,9 +1692,11 @@ fn stop_host_playback(host: &mut Host) {
 ///
 /// Blocks in [`Host::wait_or_idle`] with zero busy polling until a native UI event, async network
 /// reply, player driver telemetry event, or core `wake_in` timer arrives.
+#[allow(clippy::too_many_arguments)]
 fn drive_window_loop<F>(
     host: &mut Host,
     surface: &mut Surface,
+    downloads: Option<&DownloadSink>,
     mut window: Window,
     initial_wake: Option<Instant>,
     stop_on_saved: bool,
@@ -995,7 +1725,7 @@ where
                 }
                 WindowEvent::Click { x, y } => {
                     let asks = surface.click(window, x, y);
-                    if let Some(w) = dispatch(host, surface, asks) {
+                    if let Some(w) = dispatch(host, surface, downloads, asks) {
                         next_wake = wake_deadline(Some(w));
                     }
                     dirty = true;
@@ -1006,7 +1736,7 @@ where
                 }
                 WindowEvent::Key(k) => {
                     let asks = surface.key(&k);
-                    if let Some(w) = dispatch(host, surface, asks) {
+                    if let Some(w) = dispatch(host, surface, downloads, asks) {
                         next_wake = wake_deadline(Some(w));
                     }
                     dirty = true;
@@ -1020,7 +1750,7 @@ where
                         if ch == ' ' {
                             let asks = surface.key(" ");
                             if !asks.is_empty() {
-                                if let Some(w) = dispatch(host, surface, asks) {
+                                if let Some(w) = dispatch(host, surface, downloads, asks) {
                                     next_wake = wake_deadline(Some(w));
                                 }
                                 continue;
@@ -1042,6 +1772,12 @@ where
                     if stop_on_saved {
                         closed = true;
                         break;
+                    }
+                }
+                WindowEvent::DownloadFinished { scope, title, episode, ok, items } => {
+                    if surface.active_download_scope().as_deref() == Some(scope.as_str()) {
+                        surface.set_download_result(title, episode.as_ref(), ok, items);
+                        dirty = true;
                     }
                 }
                 WindowEvent::Close | WindowEvent::Eof => {
@@ -1071,7 +1807,7 @@ where
             let had_update = turn_has_surface_update(&turn);
             let follow = surface.apply(&turn);
             let had_follow = !follow.is_empty();
-            if had_follow && let Some(w) = dispatch(host, surface, follow) {
+            if had_follow && let Some(w) = dispatch(host, surface, downloads, follow) {
                 next_wake = wake_deadline(Some(w));
             }
             if had_update || had_follow {
@@ -1109,6 +1845,7 @@ fn press_words(surface: &mut Surface, window: Window, words: &str) -> Vec<Ask> {
 fn run_macos_window(
     host: &mut Host,
     surface: &mut Surface,
+    downloads: Arc<FileDownloads>,
     palette: &Palette,
     window: Window,
     initial_wake: Option<Instant>,
@@ -1134,6 +1871,10 @@ fn run_macos_window(
 
     let (ui_tx, ui_rx) = std::sync::mpsc::channel();
     let waker = host.waker();
+    let dl_sink = DownloadSink {
+        adapter: downloads,
+        async_tx: Some((ui_tx.clone(), waker.clone())),
+    };
     if let Some(ms) = quit_after_ms {
         let timer_tx = ui_tx.clone();
         let timer_waker = waker.clone();
@@ -1164,6 +1905,7 @@ fn run_macos_window(
     let result = drive_window_loop(
         host,
         surface,
+        Some(&dl_sink),
         window,
         initial_wake,
         capture_out.is_some(),
@@ -1281,9 +2023,23 @@ fn main() {
         std::process::exit(2);
     });
 
-    let painter_dir = std::env::temp_dir().join("streams-desktop-macos-painter");
+    let painter_dir = std::env::temp_dir().join("desktop-macos-painter");
+    let downloads = Arc::new(FileDownloads::new(&data_dir));
+    let now_ms = u64::try_from(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis(),
+    )
+    .unwrap_or(u64::MAX);
+    let _ = downloads.purge_expired(now_ms);
+    let dl_sink = DownloadSink {
+        adapter: Arc::clone(&downloads),
+        async_tx: None,
+    };
+
     let settings = Settings {
-        server,
+        server: server.clone(),
         data_dir,
         storage_bytes: 16 * 1024 * 1024,
     };
@@ -1295,18 +2051,29 @@ fn main() {
         }
     };
     let mut surface = Surface::new();
-    let palette = Palette::load();
+    surface.set_download_scope_prefix(&server);
+    let palette = Palette::load(&server);
     let mut window = Window::new(width, height);
 
     let initial = host.step(Vec::new());
     let asks = surface.apply(&initial);
-    dispatch(&mut host, &mut surface, asks);
-    dispatch(&mut host, &mut surface, vec![Surface::speak(&lang)]);
-    let mut initial_wake = pump_network(&mut host, &mut surface, 650);
+    dispatch(&mut host, &mut surface, Some(&dl_sink), asks);
+    dispatch(
+        &mut host,
+        &mut surface,
+        Some(&dl_sink),
+        vec![Surface::speak(&lang)],
+    );
+    let mut initial_wake = pump_network(&mut host, &mut surface, Some(&dl_sink), 650);
 
     if let Some(target) = route {
-        dispatch(&mut host, &mut surface, vec![Ask::Go(target)]);
-        initial_wake = pump_network(&mut host, &mut surface, 700);
+        if target == "/downloads" || target == "downloads" {
+            let dl_asks = surface.open_downloads();
+            dispatch(&mut host, &mut surface, Some(&dl_sink), dl_asks);
+        } else {
+            dispatch(&mut host, &mut surface, Some(&dl_sink), vec![Ask::Go(target)]);
+            initial_wake = pump_network(&mut host, &mut surface, Some(&dl_sink), 700);
+        }
     }
 
     let scene = surface.draw(window);
@@ -1337,6 +2104,7 @@ fn main() {
         && let Err(err) = run_macos_window(
             &mut host,
             &mut surface,
+            Arc::clone(&downloads),
             &palette,
             window,
             initial_wake,
@@ -1368,21 +2136,29 @@ fn main() {
             if trimmed == "quit" || trimmed == "exit" {
                 break;
             }
-            if let Some(path) = trimmed.strip_prefix("go ") {
-                dispatch(&mut host, &mut surface, vec![Ask::Go(path.to_owned())]);
-                pump_network(&mut host, &mut surface, 550);
+            if trimmed == "downloads" {
+                let dl_asks = surface.open_downloads();
+                dispatch(&mut host, &mut surface, Some(&dl_sink), dl_asks);
+            } else if let Some(path) = trimmed.strip_prefix("go ") {
+                dispatch(
+                    &mut host,
+                    &mut surface,
+                    Some(&dl_sink),
+                    vec![Ask::Go(path.to_owned())],
+                );
+                pump_network(&mut host, &mut surface, Some(&dl_sink), 550);
             } else if let Some(key) = trimmed.strip_prefix("key ") {
                 let asks = surface.key(key);
-                dispatch(&mut host, &mut surface, asks);
-                pump_network(&mut host, &mut surface, 450);
+                dispatch(&mut host, &mut surface, Some(&dl_sink), asks);
+                pump_network(&mut host, &mut surface, Some(&dl_sink), 450);
             } else if let Some(text) = trimmed.strip_prefix("type ") {
                 for ch in text.chars() {
                     surface.typed(ch);
                 }
             } else if let Some(words) = trimmed.strip_prefix("press ") {
                 let asks = press_words(&mut surface, window, words);
-                dispatch(&mut host, &mut surface, asks);
-                pump_network(&mut host, &mut surface, 550);
+                dispatch(&mut host, &mut surface, Some(&dl_sink), asks);
+                pump_network(&mut host, &mut surface, Some(&dl_sink), 550);
             } else if let Some(coords) = trimmed.strip_prefix("click ") {
                 let nums: Vec<f64> = coords
                     .split_whitespace()
@@ -1390,8 +2166,8 @@ fn main() {
                     .collect();
                 if nums.len() == 2 {
                     let asks = surface.click(window, nums[0], nums[1]);
-                    dispatch(&mut host, &mut surface, asks);
-                    pump_network(&mut host, &mut surface, 550);
+                    dispatch(&mut host, &mut surface, Some(&dl_sink), asks);
+                    pump_network(&mut host, &mut surface, Some(&dl_sink), 550);
                 }
             } else if let Some(dy) = trimmed.strip_prefix("wheel ") {
                 if let Ok(delta) = dy.parse::<f64>() {
@@ -1406,8 +2182,13 @@ fn main() {
                     window = Window::new(nums[0], nums[1]);
                 }
             } else if let Some(code) = trimmed.strip_prefix("lang ") {
-                dispatch(&mut host, &mut surface, vec![Surface::speak(code)]);
-                pump_network(&mut host, &mut surface, 450);
+                dispatch(
+                    &mut host,
+                    &mut surface,
+                    Some(&dl_sink),
+                    vec![Surface::speak(code)],
+                );
+                pump_network(&mut host, &mut surface, Some(&dl_sink), 450);
             } else if let Some(times) = trimmed.strip_prefix("clock ") {
                 let nums: Vec<u64> = times
                     .split_whitespace()
@@ -1416,9 +2197,35 @@ fn main() {
                 if nums.len() == 2 {
                     surface.clock(nums[0], nums[1]);
                 }
+            } else if let Some(spec) = trimmed.strip_prefix("audio ") {
+                let audio: Vec<contract::driver::Track> = spec
+                    .split(',')
+                    .enumerate()
+                    .filter_map(|(idx, entry)| {
+                        let entry = entry.trim();
+                        if entry.is_empty() {
+                            return None;
+                        }
+                        let (selected, raw) = match entry.strip_suffix('*') {
+                            Some(rest) => (true, rest),
+                            None => (false, entry),
+                        };
+                        let (lang, label) = raw
+                            .split_once(':')
+                            .map(|(l, lbl)| (l.trim(), lbl.trim()))
+                            .unwrap_or((raw, raw));
+                        Some(contract::driver::Track {
+                            id: format!("a{}", idx + 1),
+                            lang: Some(lang.to_owned()),
+                            label: Some(label.to_owned()),
+                            selected,
+                        })
+                    })
+                    .collect();
+                surface.tracks(audio, Vec::new());
             } else if let Some(ms) = trimmed.strip_prefix("wait ") {
                 if let Ok(n) = ms.parse::<u64>() {
-                    pump_network(&mut host, &mut surface, n);
+                    pump_network(&mut host, &mut surface, Some(&dl_sink), n);
                 }
             } else if let Some(target) = trimmed.strip_prefix("svg ") {
                 let scene = surface.draw(window);
@@ -1696,13 +2503,14 @@ mod tests {
         let mut surface = Surface::new();
         let initial = host.step(Vec::new());
         let asks = surface.apply(&initial);
-        dispatch(&mut host, &mut surface, asks);
+        dispatch(&mut host, &mut surface, None, asks);
         let ready = host.wait(Duration::from_millis(20));
         let asks = surface.apply(&ready);
-        dispatch(&mut host, &mut surface, asks);
+        dispatch(&mut host, &mut surface, None, asks);
         let initial_wake = dispatch(
             &mut host,
             &mut surface,
+            None,
             vec![Ask::Go("/watch/movie/1".to_owned())],
         );
 
@@ -1725,6 +2533,7 @@ mod tests {
         drive_window_loop(
             &mut host,
             &mut surface,
+            None,
             Window::new(1280.0, 800.0),
             wake_deadline(initial_wake),
             false,
@@ -1771,6 +2580,48 @@ mod tests {
             commands.lock().expect("lock")
         );
 
+        assert!(host.open_local_file("file:///tmp/demo.mp4"));
+        assert!(!host.open_local_file("https://evil.example/demo.mp4"));
+        assert!(
+            commands.lock().expect("lock").iter().any(|cmd| matches!(
+                cmd,
+                DriverCommand::Open { url, .. } if url == "file:///tmp/demo.mp4"
+            )),
+            "open_local_file must forward file:// URI directly to player driver"
+        );
+
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn palette_loads_brand_avatars_and_resolves_default_and_relative_paths() {
+        let palette = Palette::load("https://srv.example");
+        assert_eq!(palette.resolve_picture_url("file:///etc/passwd"), "");
+        assert_eq!(palette.resolve_picture_url("/avatars/../../secret.png"), "");
+        assert_eq!(palette.resolve_picture_url("http://srv.example/a"), "");
+        assert_eq!(palette.resolve_picture_url("/a"), "https://srv.example/a");
+        let mut palette = palette;
+        let root = std::env::temp_dir().join(format!("desktop avatar #{}?",std::process::id()));
+        let avatars=root.join("avatars");
+        std::fs::create_dir_all(&avatars).unwrap();
+        std::fs::write(avatars.join("one.webp"), []).unwrap();
+        std::fs::write(avatars.join("sets.json"), r#"{"sets":[{"pictures":[{"path":"/avatars/one.webp"}]}]}"#).unwrap();
+        palette.default_avatars=load_avatar_urls(&root);
+        palette.assets_dir=Some(root.clone());
+        let first=palette.resolve_picture_url("avatar://default/0");
+        assert!(first.contains("%23") && first.contains("%3F"));
+        assert_eq!(first,palette.resolve_picture_url("/avatars/one.webp"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn every_corner_uses_the_exact_configured_role() {
+        let mut palette=Palette::load("");
+        for corner in [Corner::Panel, Corner::Card, Corner::CompactCard, Corner::Field, Corner::Button, Corner::Chip, Corner::ChipEnd] {
+            for radius in [0.0, 7.25, 999.0] {
+                palette.radii.insert(corner.role().unwrap().to_owned(),radius);
+                assert_eq!(palette.radius_for(corner),radius);
+            }
+        }
     }
 }

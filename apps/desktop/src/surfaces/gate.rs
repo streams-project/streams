@@ -13,7 +13,7 @@ use contract::account::Profile;
 use contract::core_msg::Action;
 
 use super::door;
-use super::scene::{Corner, Field, Ink, Part, Rect, Scene, Touch};
+use super::scene::{Corner, Field, Glyph, Ink, Part, Rect, ScrimDir, Scene, Touch};
 use super::{Ask, Surface, sizes};
 
 /// The letter that stands in for a picture of a person: the first of their name.
@@ -40,10 +40,25 @@ fn face_at(wide: f64, place: usize) -> Rect {
     )
 }
 
-/// One profile: the face, the name under it, and the mark a child's profile carries.
-fn person(surface: &Surface, scene: &mut Scene, place: usize, profile: &Profile) {
+/// Default brand-asset avatar URI resolved by the native painter from `brand.json`'s `assets`
+/// directory (`avatars/sets.json`) when a profile carries no explicit server avatar URL.
+pub(super) fn default_avatar_uri(place: usize, kids: bool) -> String {
+    let idx = if kids { 6 + (place % 4) } else { place % 6 };
+    format!("avatar://default/{idx}")
+}
+
+/// One profile: the face, the name under it, lock indicator when PIN-protected, and Kids mark.
+fn person(
+    surface: &Surface,
+    scene: &mut Scene,
+    place: usize,
+    profile: &Profile,
+    x_shift: f64,
+    y_shift: f64,
+) {
     let wide = scene.window.wide;
-    let rect = face_at(wide, place);
+    let raw = face_at(wide, place);
+    let rect = Rect::new(raw.x + x_shift, raw.y + y_shift, raw.wide, raw.high);
     let says = if profile.has_pin {
         surface
             .filled("say.profile_locked", "name", &profile.name)
@@ -63,49 +78,65 @@ fn person(surface: &Surface, scene: &mut Scene, place: usize, profile: &Profile)
     };
     scene.add(
         Part::plate(rect, ink, Corner::Card)
+            .border(Ink::Text, 0.14, 1.2)
             .touched(Touch::Does(ask))
             .saying(says),
     );
-    match &profile.avatar {
-        Some(url) => scene.add(Part::picture(rect, Corner::Card, url.clone())),
-        None => {
-            let (size, _) = sizes::row_title(wide);
-            scene.add(
-                Part::words(rect, on, letter(&profile.name), size, 500)
-                    .middle()
-                    .displayed(),
-            );
-        }
-    }
-    let (size, name_high) = sizes::row_title(wide);
+    // Graceful letter fallback behind picture in case an environment has no image assets.
+    let (size, _) = sizes::row_title(wide);
+    scene.add(
+        Part::words(rect, on, letter(&profile.name), size.max(26.0), 600)
+            .middle()
+            .displayed(),
+    );
+    let avatar_url = profile
+        .avatar
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| default_avatar_uri(place, profile.kids));
+    scene.add(
+        Part::picture(rect, Corner::Card, avatar_url)
+            .border(Ink::Text, 0.14, 1.0),
+    );
+    let (name_size, name_high) = sizes::row_title(wide);
     scene.add(
         Part::words(
-            Rect::new(rect.x, rect.bottom(), rect.wide, name_high),
+            Rect::new(rect.x, rect.bottom() + 8.0, rect.wide, name_high),
             Ink::Text,
             profile.name.clone(),
-            size,
-            400,
+            name_size.min(18.0),
+            500,
         )
         .middle(),
     );
+    if profile.has_pin {
+        let lock_box = Rect::new(rect.right() - 28.0, rect.y + 8.0, 20.0, 20.0);
+        scene.add(
+            Part::plate(lock_box, Ink::Background, Corner::Button)
+                .opacity(0.75)
+                .border(Ink::Text, 0.25, 1.0),
+        );
+        scene.add(Part::glyph(
+            Rect::new(lock_box.x + 4.0, lock_box.y + 4.0, 12.0, 12.0),
+            Ink::Text,
+            Glyph::Lock,
+        ));
+    }
     if profile.kids {
         let words = surface.text("profile.badge.kids");
-        let high = sizes::body_type(wide).1;
-        scene.add(Part::plate(
-            Rect::new(rect.x, rect.y, rect.wide, high),
-            Ink::Join,
-            Corner::Chip,
-        ));
-        scene.add(
-            Part::words(
-                Rect::new(rect.x, rect.y, rect.wide, high),
-                Ink::JoinText,
-                words,
-                sizes::body_type(wide).0,
-                500,
-            )
-            .middle(),
+        let badge_h = 22.0;
+        let badge_w = ((words.chars().count() as f64) * 8.0 + 16.0).clamp(44.0, rect.wide - 12.0);
+        let badge = Rect::new(
+            rect.right() - badge_w - 6.0,
+            rect.bottom() - badge_h - 6.0,
+            badge_w,
+            badge_h,
         );
+        scene.add(
+            Part::plate(badge, Ink::Join, Corner::Chip).border(Ink::Text, 0.25, 1.0),
+        );
+        scene.add(Part::words(badge, Ink::JoinText, words, 12.0, 700).middle());
     }
 }
 
@@ -146,26 +177,61 @@ fn pin(surface: &Surface, scene: &mut Scene, profile: &str) {
 
 pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
     let wide = scene.window.wide;
+    let high = scene.window.high;
+    // Subtle atmospheric brand glow at the top of the profile chooser (`132-profile-switching-like-netflix`).
+    scene.add(Part::scrim(
+        Rect::new(0.0, 0.0, wide, (high * 0.42).max(200.0)),
+        Ink::Accent,
+        Corner::Square,
+        ScrimDir::TopToBottom,
+        0.18,
+        0.0,
+    ));
+    let across = sizes::across(wide);
+    let count = f64::from(u32::try_from(surface.profiles.len()).unwrap_or(0));
+    let x_shift = if count > 0.0 && count < across {
+        ((across - count) * sizes::pitch(wide)) / 2.0
+    } else {
+        0.0
+    };
+    let single_row = count > 0.0 && count <= across;
+    let y_shift = if single_row && high >= 640.0 {
+        ((high - 360.0) * 0.28).clamp(24.0, 120.0)
+    } else {
+        0.0
+    };
     let (size, head_high) = sizes::row_title(wide);
     scene.add(
         Part::words(
             Rect::new(
                 sizes::margin(wide),
-                sizes::BAR_HIGH,
+                sizes::BAR_HIGH - 16.0 + y_shift,
                 sizes::content(wide),
-                head_high,
+                head_high + 10.0,
             ),
             Ink::Text,
             surface.text("profiles.choose"),
-            size,
-            500,
+            size.max(30.0),
+            700,
         )
-        .displayed(),
+        .displayed()
+        .middle(),
     );
     for (place, profile) in surface.profiles.iter().enumerate() {
-        person(surface, scene, place, profile);
+        person(surface, scene, place, profile, x_shift, y_shift);
     }
     if let Some(profile) = &surface.locked {
+        scene.trap_modal();
+        scene.add(
+            Part::plate(
+                Rect::new(0.0, 0.0, wide, high),
+                Ink::Background,
+                Corner::Square,
+            )
+            .opacity(0.78)
+            .touched(Touch::Does(Ask::Local(super::LocalMove::CancelPin)))
+            .saying(surface.text("common.cancel")),
+        );
         pin(surface, scene, profile);
     }
 }
