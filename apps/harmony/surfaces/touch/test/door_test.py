@@ -63,6 +63,46 @@ def suite_wiring() -> None:
         "Root.ets isBrowse() excludes both notifications and search screens",
         "return target === 'screen' && !this.isNotifications() && !this.isSearch();" in root_text,
     )
+    ok(
+        "Root.ets imports and routes HelpScreen and SettingsScreen for help and settings screens",
+        "import { HelpScreen } from './Help';" in root_text
+        and "import { SettingsScreen } from './Settings';" in root_text
+        and "this.isHelp()" in root_text
+        and "HelpScreen({" in root_text
+        and "this.isSettings()" in root_text
+        and "SettingsScreen({" in root_text,
+    )
+
+    help_text = no_comments((TOUCH / "Help.ets").read_text(encoding="utf-8"))
+    settings_text = no_comments((TOUCH / "Settings.ets").read_text(encoding="utf-8"))
+    read_text = no_comments((HARMONY / "contract/read.ts").read_text(encoding="utf-8"))
+    ok(
+        "Help.ets loads /v1/help articles/policies, runs /v1/ready check, and links to ADDRESS.SETTINGS",
+        "'/v1/help'" in help_text
+        and "'/v1/ready'" in help_text
+        and "readHelpHome(" in help_text
+        and "readHelpArticle(" in help_text
+        and "readHelpPolicy(" in help_text
+        and "ADDRESS.SETTINGS" in help_text,
+    )
+    ok(
+        "Settings.ets gates account deletion to non-Kids accounts and calls DELETE /v1/account after confirmation",
+        "canManageAccount(" in settings_text
+        and "this.shell.send('DELETE', '/v1/account'" in settings_text
+        and "word(this.seen, 'settings.delete_account')" in settings_text
+        and "word(this.seen, 'settings.delete_account.ask')" in settings_text
+        and "word(this.seen, 'settings.confirm_identity')" in settings_text
+        and "this.shell.send('POST', '/v1/auth/confirm'" in settings_text
+        and "encodeConfirm(this.password)" in settings_text
+        and "encode('contract.v1.Confirm', { password })" in read_text,
+    )
+    ok(
+        "contract/read.ts exports readAccount, readHelpHome, readHelpArticle, and readHelpPolicy",
+        "export function readAccount(" in read_text
+        and "export function readHelpHome(" in read_text
+        and "export function readHelpArticle(" in read_text
+        and "export function readHelpPolicy(" in read_text,
+    )
 
     ok(
         "DoorScreen displays seen.brand and carries no guest accountsRequired/HOME button (96fbcb2a)",
@@ -197,6 +237,7 @@ console.log(JSON.stringify(act));
     ok(
         "Root.ets isBrowse() matches expected target/screen partitioning",
         "return target === 'screen' && !this.isNotifications() && !this.isSearch();" in root_text
+        and "if (this.isHelp() || this.isSettings())" in root_text
         and py_is_browse("home")
         and py_is_browse("kids_home")
         and py_is_browse("screen", "series")
@@ -205,6 +246,47 @@ console.log(JSON.stringify(act));
         and not py_is_browse("start")
         and not py_is_browse("sign_in"),
     )
+
+    node = shutil.which("node")
+    if node is not None:
+        help_src = (TOUCH / "Help.ets").read_text(encoding="utf-8").split("@ComponentV2")[0]
+        settings_src = (TOUCH / "Settings.ets").read_text(encoding="utf-8").split("@ComponentV2")[0]
+        help_clean = re.sub(r"\bexport\s+interface\s+[A-Za-z_][A-Za-z0-9_]*\s*\{[\s\S]*?\n\}", "", help_src)
+        help_clean = re.sub(r"\b(?:const|let)\s+([A-Za-z_][A-Za-z0-9_]*)\s*:\s*[^=]+=", lambda m: m.group(0).split(":")[0] + " =", help_clean)
+        settings_clean = re.sub(r"\b(?:const|let)\s+([A-Za-z_][A-Za-z0-9_]*)\s*:\s*[^=]+=", lambda m: m.group(0).split(":")[0] + " =", settings_src)
+        harness = (
+            strip_types_for_node(help_clean)
+            + "\n"
+            + strip_types_for_node(settings_clean)
+            + r"""
+const results = [];
+const check = (what, cond) => results.push({ what, ok: Boolean(cond) });
+const entries = helpEntries({
+  popular: [{ slug: 'start', title: 'Getting Started' }],
+  topics: [{ title: 'Account', groups: [{ articles: [{ slug: 'start', title: 'Getting Started' }, { slug: 'pin', title: 'Profile PIN' }] }] }],
+  policies: [{ id: 'privacy', title: 'Privacy Policy' }],
+});
+check('helpEntries deduplicates popular and topic articles and appends policies',
+  entries.length === 3 && entries[0].slugOrId === 'start' && entries[1].slugOrId === 'pin' && entries[2].kind === 'policy');
+const lines = flattenHelpSections([
+  { title: 'Overview', blocks: [{ kind: 'steps', lines: [{ runs: [{ text: 'Open Settings' }] }, { runs: [{ text: 'Confirm' }] }] }] },
+]);
+check('flattenHelpSections formats headings and numbered steps cleanly',
+  lines.length === 3 && lines[0] === 'Overview' && lines[1] === '1. Open Settings' && lines[2] === '2. Confirm');
+check('canManageAccount allows adult profiles and blocks guests and Kids profiles',
+  canManageAccount({ profiles: [{ id: 'p1', kids: false }], active: 'p1' }) === true
+  && canManageAccount({ profiles: [{ id: 'p2', kids: true }], active: 'p2' }) === false
+  && canManageAccount({ profiles: [{ id: 'p1', kids: false }], active: null }) === false
+  && canManageAccount({ profiles: [], active: null }) === false);
+console.log(JSON.stringify(results));
+"""
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "help_settings_check.js"
+            script.write_text(harness, encoding="utf-8")
+            proc = subprocess.run([node, str(script)], capture_output=True, text=True, check=True)
+            for item in json.loads(proc.stdout):
+                ok(item["what"], item["ok"])
 
 
 def main() -> int:

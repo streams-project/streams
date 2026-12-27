@@ -551,6 +551,9 @@ void Watch::arrived(const Play &play) {
     const bool was_paused = paused();
     play_ = play;
     if (!same) {
+        has_clock_ = false;
+        position_ms_ = 0;
+        length_ms_ = 0;
         has_aim_ = false;
         panel_.close();
     }
@@ -563,8 +566,34 @@ void Watch::arrived(const Play &play) {
 }
 
 void Watch::tick(std::int64_t position_ms, std::int64_t length_ms) {
+    has_clock_ = true;
     position_ms_ = position_ms;
     length_ms_ = length_ms;
+    if (live()) {
+        has_aim_ = false;
+        if (panel_.open() && panel_.column() == 2) {
+            panel_.close();
+        }
+        if (!panel_.open() && zone_ == Reach::Tracks && audio_.empty() && text_.empty() &&
+            effectiveFiles().empty()) {
+            zone_ = Reach::Bar;
+        }
+    }
+}
+
+std::string Watch::liveLabel(const Words &words) const {
+    if (!live()) {
+        return std::string();
+    }
+    const std::string localized = lookup(words, "player.live");
+    return localized.empty() ? std::string("LIVE") : localized;
+}
+
+Moment Watch::moment() const {
+    if (live()) {
+        return Moment();
+    }
+    return momentAt(play_, position_ms_, shown_);
 }
 
 void Watch::tracks(const std::vector<Track> &audio, const std::vector<Track> &text,
@@ -596,9 +625,12 @@ void Watch::hide() {
 }
 
 std::vector<Control> Watch::controls() const {
-    std::vector<Control> out = {Control::Back, Control::Restart};
-    if (play_.has_next_episode) {
-        out.push_back(Control::Next);
+    std::vector<Control> out = {Control::Back};
+    if (!live()) {
+        out.push_back(Control::Restart);
+        if (play_.has_next_episode) {
+            out.push_back(Control::Next);
+        }
     }
     return out;
 }
@@ -632,6 +664,9 @@ Did Watch::press(Word word, const Words &words) {
     const bool can_cycle = canCycleSubtitleFile(play_);
 
     if (panel_.open()) {
+        if (live() && word == Word::Right && panel_.column() == 1) {
+            return Did::Nothing;
+        }
         return panel_.press(word, audio_, text_, files, rate, can_cycle, chosen_audio_,
                             chose_audio_, chosen_text_, has_chosen_text_, chose_text_,
                             chosen_rate_percent_);
@@ -676,7 +711,7 @@ Did Watch::press(Word word, const Words &words) {
     // on the bar, OK activates the active `TimeWindow` moment pill (`SkipIntro` / `SkipRecap` ->
     // `ActionSeek`, `NextEpisode` -> `goNext()`) before falling back to play/pause.
     if (word == Word::Ok && zone_ == Reach::Bar && was_hidden) {
-        const Moment active = momentAt(play_, position_ms_, false);
+        const Moment active = moment();
         if (active.kind == MomentKind::SkipIntro || active.kind == MomentKind::SkipRecap) {
             seek_to_ms_ = active.seek_to_ms;
             return Did::Seek;
@@ -688,17 +723,29 @@ Did Watch::press(Word word, const Words &words) {
         return Did::Toggle;
     }
 
-    const std::vector<Choice> choices =
+    std::vector<Choice> choices =
         choicesOf(audio_, text_, files, language_, words, rate, can_cycle);
+    if (live()) {
+        choices.erase(
+            std::remove_if(choices.begin(), choices.end(),
+                           [](const Choice &choice) { return choice.speed; }),
+            choices.end());
+    }
     switch (zone_) {
         case Reach::Bar:
             switch (word) {
                 case Word::Ok:
                     return Did::Toggle;
                 case Word::Left:
+                    if (live()) {
+                        return was_hidden ? Did::Moved : Did::Nothing;
+                    }
                     seekBy(-SeekMs);
                     return Did::Seek;
                 case Word::Right:
+                    if (live()) {
+                        return was_hidden ? Did::Moved : Did::Nothing;
+                    }
                     seekBy(SeekMs);
                     return Did::Seek;
                 case Word::Up:
@@ -825,6 +872,9 @@ Did Watch::press(Word word, const Words &words) {
                         case Control::Back:
                             return Did::Went;
                         case Control::Restart:
+                            if (live()) {
+                                return Did::Nothing;
+                            }
                             seek_to_ms_ = 0;
                             return Did::Seek;
                         case Control::Next:
@@ -866,8 +916,14 @@ std::string Watch::saying(const Words &words) const {
         case Reach::Rate:
             return lookup(words, rateKey(static_cast<Rate>(rate_)));
         case Reach::Tracks: {
-            const std::vector<Choice> choices =
+            std::vector<Choice> choices =
                 choicesOf(audio_, text_, files, language_, words, activeRatePercent(play_), can_cycle);
+            if (live()) {
+                choices.erase(
+                    std::remove_if(choices.begin(), choices.end(),
+                                   [](const Choice &choice) { return choice.speed; }),
+                    choices.end());
+            }
             if (track_ >= 0 && static_cast<std::size_t>(track_) < choices.size()) {
                 return choices[static_cast<std::size_t>(track_)].word;
             }

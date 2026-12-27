@@ -22,9 +22,11 @@
 // NOT COMPILED. See ../../OPEN-QUESTIONS.md.
 import { Seen, Shell } from '../../ports/Ports';
 import { DoorScreen, SignInScreen } from './Door';
+import { HelpScreen } from './Help';
 import { Home } from './Home';
 import { Gate } from './Gate';
 import { SearchScreen } from './Search';
+import { SettingsScreen } from './Settings';
 import { NotificationsScreen } from './Notifications';
 import { Title } from './Title';
 import { Watch } from './Watch';
@@ -134,6 +136,16 @@ export struct Root {
         seen: this.seen,
         pictures: this.shell.pictures,
       })
+    } else if (this.isHelp()) {
+      HelpScreen({
+        shell: this.shell,
+        seen: this.seen,
+      })
+    } else if (this.isSettings()) {
+      SettingsScreen({
+        shell: this.shell,
+        seen: this.seen,
+      })
     } else if (this.isSearch()) {
       SearchScreen({
         shell: this.shell,
@@ -173,11 +185,24 @@ export struct Root {
     return this.target() === 'screen' && this.seen.route?.screen === 'notifications';
   }
 
+  /** `help` is a `screen` target handled by `HelpScreen` (`/v1/help` + `/v1/ready`). */
+  private isHelp(): boolean {
+    return this.target() === 'screen' && this.seen.route?.screen === 'help';
+  }
+
+  /** `settings` is a `screen` target handled by `SettingsScreen` (account + deletion). */
+  private isSettings(): boolean {
+    return this.target() === 'screen' && this.seen.route?.screen === 'settings';
+  }
+
   /** `app/Root.kt:74-75`: home, the kids' home, and every other server-built page. */
   private isBrowse(): boolean {
     const target = this.target();
     if (target === 'home' || target === 'kids_home') {
       return true;
+    }
+    if (this.isHelp() || this.isSettings()) {
+      return false;
     }
     return target === 'screen' && !this.isNotifications() && !this.isSearch();
   }

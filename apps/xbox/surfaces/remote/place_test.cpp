@@ -359,6 +359,28 @@ int main() {
            "the fourth is two from the last, and that is where the next rows are asked for");
     }
 
+    // ----------------------------------------------------------------- notifications bell on bar
+    {
+        Feed guest;
+        guest.tabs = {{"Home", "home"}, {"Series", "series"}};
+        guest.active = 1;
+        Place guestPlace(guest, 1);
+        ok(press(guestPlace, "R") == 0 && guestPlace.tab() == 1,
+           "a signed-out bar stops at the last tab with no bell");
+
+        Feed member = guest;
+        member.has_bell = true;
+        Place memberPlace(member, 1);
+        ok(press(memberPlace, "R") == 1 && memberPlace.tab() == Feed::BELL_TAB,
+           "a signed-in bar steps past the last tab onto the notifications bell");
+        ok(memberPlace.choose() == Place::Chose::Notifications,
+           "OK on the bell chooses Chose::Notifications");
+        ok(press(memberPlace, "R") == 0 && memberPlace.tab() == Feed::BELL_TAB,
+           "Right at the bell stops there");
+        ok(press(memberPlace, "L") == 1 && memberPlace.tab() == 1,
+           "Left from the bell returns to the last tab");
+    }
+
     // ----------------------------------------------------------------- the series prefix
     {
         ok(card("tv:1234", "s").series(), "a key that starts tv: is a series");

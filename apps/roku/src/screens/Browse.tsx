@@ -14,13 +14,13 @@
 // The one case that fixture carries - a cursor with no sections behind it - is why it matters: a
 // page that followed a cursor because it was there would read that file forever.
 
-import { Show, createMemo, createSignal } from "@roku-sdk/solid";
+import { Show, createEffect, createMemo, createSignal } from "@roku-sdk/solid";
 
 import { ROUTE, tabAddress, titleAddress, watchAddress } from "../api";
 import { ADDRESS } from "../contract";
 import { decodeMore, decodeTitle } from "../decode";
 import type { More, Section, Tile, TitleDetail } from "../contract";
-import { PageFocus, SEARCH_TAB, WHO_TAB } from "../focus";
+import { BELL_TAB, PageFocus, SEARCH_TAB, WHO_TAB } from "../focus";
 import { PageGrowth } from "../growth";
 import { COLOUR, PAGE_EDGE, ROW_NAME_SIZE, SCREEN_HIGH, SCREEN_WIDE } from "../numbers";
 import { answerIsThisPage, heroOn, rowsOn, screenOf } from "../page";
@@ -66,13 +66,14 @@ export function Browse(props: { shell: Shell }) {
   // The page's focus. It is built once for the page and then told what the page now holds, so a
   // fresh answer that reordered the rows does not throw away where the viewer was. (`Browse.kt:176-181`)
   const focus = new PageFocus(rows(), tabs().length, active(), lead() !== null);
+  let userMoved = false;
   // `PageFocus` is plain mutable state, deliberately: it is the part that had to be checkable
   // without a renderer. SolidJS cannot see into it, so every read of it goes through this counter
   // and every press bumps it. One signal for the whole screen is also what the surface draws like:
   // a press moves the row, the card, the posters and the story at once.
   const [moved, setMoved] = createSignal(0);
   const again = (): void => {
-    setMoved(moved() + 1);
+    setMoved((n) => n + 1);
   };
 
   /**
@@ -148,6 +149,9 @@ export function Browse(props: { shell: Shell }) {
       case "search":
         props.shell.go(tabAddress("search"));
         return;
+      case "notifications":
+        props.shell.go(ADDRESS.NOTIFICATIONS);
+        return;
       case "tab": {
         const item = tabs()[choice.at];
         if (item !== undefined) props.shell.go(tabAddress(item.screen, item.genre));
@@ -174,12 +178,14 @@ export function Browse(props: { shell: Shell }) {
     focus.rows = rows();
     focus.tabs = tabs().length;
     focus.hero = lead() !== null;
+    focus.bell = seen().profiles.length > 0;
     if (word === "ok") {
       choose();
       return true;
     }
     const was = `${focus.where} ${focus.row} ${focus.column}`;
     if (focus.press(word)) {
+      userMoved = true;
       again();
       if (`${focus.where} ${focus.row} ${focus.column}` !== was) look();
       grow();
@@ -209,6 +215,7 @@ export function Browse(props: { shell: Shell }) {
     const words = seen().words;
     if (focus.where === "top" && focus.tab === WHO_TAB) return person()?.name ?? "";
     if (focus.where === "top" && focus.tab === SEARCH_TAB) return say(words, KEY.navSearch);
+    if (focus.where === "top" && focus.tab === BELL_TAB) return say(words, KEY.notificationsTitle);
     if (focus.where === "top") return tabs()[focus.tab]?.label ?? "";
     if (focus.where === "hero") return say(words, focus.button === 1 ? KEY.moreInfo : KEY.play);
     const row = rows()[focus.row];
@@ -223,9 +230,26 @@ export function Browse(props: { shell: Shell }) {
     void moved();
     return rows()[focus.row] ?? null;
   });
+  const openColumn = createMemo(() => {
+    void moved();
+    return focus.column;
+  });
   const below = createMemo(() => {
     void moved();
     return rows()[inRow() ? focus.row + 1 : 0] ?? null;
+  });
+  const belowColumn = createMemo(() => {
+    void moved();
+    return focus.columnOf(inRow() ? focus.row + 1 : 0);
+  });
+  /**
+   * The bar's place the remote is on, or -1. Read through `moved` like every other read of the
+   * focus: a bare `focus.where` here has no signal in it, so SolidJS would hand the bar its first
+   * value forever and the Home tab would stay painted as focused after the remote left it.
+   */
+  const onBar = createMemo(() => {
+    void moved();
+    return focus.where === "top" ? focus.tab : -1;
   });
   /** 0 Play, 1 More info, and -1 when the remote is elsewhere. (`BrowseView.java:140-141,256`) */
   const onButton = createMemo(() => {
@@ -233,8 +257,27 @@ export function Browse(props: { shell: Shell }) {
     return focus.where === "hero" ? focus.button : -1;
   });
 
-  grow();
-  look();
+  // Sync asynchronous screen arrivals into focus so cold boot lands on Hero/first row (`Browse.kt:176-181`).
+  createEffect(() => {
+    const currentRows = rows();
+    const currentLead = lead();
+    focus.rows = currentRows;
+    focus.tabs = tabs().length;
+    focus.hero = currentLead !== null;
+    focus.bell = seen().profiles.length > 0;
+    if (!userMoved && focus.where === "top") {
+      if (currentLead !== null) {
+        focus.where = "hero";
+        again();
+      } else if (currentRows.length > 0) {
+        focus.where = "row";
+        focus.row = 0;
+        again();
+      }
+    }
+    grow();
+    look();
+  });
 
   return (
     <group ref={ref}>
@@ -242,10 +285,12 @@ export function Browse(props: { shell: Shell }) {
       <TopBar
         tabs={tabs()}
         active={active()}
-        focus={focus.where === "top" ? focus.tab : -1}
+        focus={onBar()}
         person={person()}
         server={seen().server}
         words={seen().words}
+        showBell={seen().profiles.length > 0}
+        rtl={seen().rtl}
       />
       {/*
         The hero is the page's own card and the open row takes its place: a page shows one or the
@@ -259,6 +304,7 @@ export function Browse(props: { shell: Shell }) {
             words={seen().words}
             language={seen().language}
             button={onButton()}
+            rtl={seen().rtl}
             eligible={
               detail()?.title === tile.title
                 ? eligible(seen().tier, detail(), blocked())
@@ -271,11 +317,11 @@ export function Browse(props: { shell: Shell }) {
         {(section: Section) => (
           <OpenRow
             section={section}
-            at={focus.column}
+            at={openColumn()}
             detail={detail()}
             words={seen().words}
             language={seen().language}
-            along={seen().rtl ? -1 : 1}
+            rtl={seen().rtl}
           />
         )}
       </Show>
@@ -294,8 +340,9 @@ export function Browse(props: { shell: Shell }) {
           <NextRow
             section={section}
             high={!inRow()}
-            at={focus.columnOf(inRow() ? focus.row + 1 : 0)}
+            at={belowColumn()}
             words={seen().words}
+            rtl={seen().rtl}
           />
         )}
       </Show>

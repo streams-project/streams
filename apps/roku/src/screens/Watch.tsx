@@ -11,7 +11,7 @@
 //     `Subtitles` + sidecar cycling, `Playback speed` `0.5x..2.0x`), `still_asking` prompt, and
 //     `failed` recovery screen.
 
-import { For, Show, createSignal, onCleanup, onMount } from "@roku-sdk/solid";
+import { For, Show, createEffect, createSignal, onCleanup, onMount } from "@roku-sdk/solid";
 
 import { watchAddress } from "../api";
 import type { Attempt, DriverCommand, Rating, Track } from "../contract";
@@ -26,8 +26,10 @@ import {
   activeRatePercent,
   activeSkipWindow,
   canCycleSubtitleFile,
+  canSeekStream,
   formatClock,
   formatRate,
+  isLiveStream,
   mergedSubtitleLines,
   oneOfEachTrack,
   sidecarTracksOf,
@@ -148,9 +150,24 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
 
   const scale = (): string => seen().words[KEY.textScale] ?? "1";
   const digits = (): string => seen().words[KEY.digits] ?? "latn";
+  const live = (): boolean => isLiveStream(play(), seen().lengthMs);
+  const seekable = (): boolean => canSeekStream(seen().lengthMs);
 
-  const topControls = (): TopControl[] =>
-    play()?.next_episode !== undefined ? ["back", "restart", "next"] : ["back", "restart"];
+  createEffect(() => {
+    if (!seekable()) {
+      if (panelCol() === 2) setPanelOpen(false);
+      setTopAt(0);
+    }
+  });
+
+  const topControls = (): TopControl[] => {
+    const out: TopControl[] = ["back"];
+    if (seekable()) {
+      out.push("restart");
+      if (play()?.next_episode !== undefined) out.push("next");
+    }
+    return out;
+  };
 
   const audioLines = (): Track[] => oneOfEachTrack(seen().audio);
   const subtitleLines = (): Track[] => mergedSubtitleLines(seen().text, sidecarTracksOf(play()));
@@ -164,7 +181,7 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
     const firstSub = currentSub ?? subs[0] ?? null;
 
     const out: StripChoice[] = [];
-    if (currentAudio !== undefined) {
+    if (currentAudio !== undefined && (audios.length >= 2 || subs.length > 0)) {
       const audioName = currentAudio.label ?? currentAudio.lang ?? currentAudio.id;
       out.push({
         kind: "pair",
@@ -182,13 +199,22 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
           textId: firstSub.id,
         });
       }
+      if (audios.length > 1 || subs.length > 1) {
+        out.push({
+          kind: "other",
+          word: say(words, KEY.playerOther),
+          ticked: false,
+          initialPanelCol: subs.length > 0 ? 1 : 0,
+        });
+      }
+    } else if (subs.length > 0) {
+      out.push({
+        kind: "other",
+        word: say(words, KEY.playerSubtitles),
+        ticked: currentSub !== null,
+        initialPanelCol: 1,
+      });
     }
-    out.push({
-      kind: "other",
-      word: say(words, KEY.playerOther),
-      ticked: false,
-      initialPanelCol: subs.length > 0 ? 1 : 0,
-    });
     if (canCycleSubtitleFile(play())) {
       out.push({
         kind: "next_subtitle",
@@ -196,13 +222,15 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
         ticked: false,
       });
     }
-    const ratePct = activeRatePercent(play());
-    out.push({
-      kind: "speed",
-      word: `${say(words, KEY.playerSpeed)} ${formatRate(ratePct, digits())}`.trim(),
-      ticked: ratePct !== 100,
-      initialPanelCol: 2,
-    });
+    if (seekable()) {
+      const ratePct = activeRatePercent(play());
+      out.push({
+        kind: "speed",
+        word: `${say(words, KEY.playerSpeed)} ${formatRate(ratePct, digits())}`.trim(),
+        ticked: ratePct !== 100,
+        initialPanelCol: 2,
+      });
+    }
     return out;
   };
 
@@ -272,8 +300,9 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
 
   function seekBy(deltaMs: number): void {
     const len = seen().lengthMs;
+    if (!canSeekStream(len)) return;
     const raw = seen().positionMs + deltaMs;
-    const clamped = len > 0 ? Math.min(len, Math.max(0, raw)) : Math.max(0, raw);
+    const clamped = Math.min(len, Math.max(0, raw));
     props.shell.act({ action: "seek", to_ms: clamped });
   }
 
@@ -281,7 +310,7 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
     const currentPlay = play();
     const nextEp = currentPlay?.next_episode;
     const title = currentPlay?.title ?? seen().route?.title;
-    if (!nextEp || !title) return;
+    if (!seekable() || !nextEp || !title) return;
     props.shell.swap(watchAddress(title, nextEp.season, nextEp.episode));
   }
 
@@ -330,14 +359,16 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
             setPanelRow(Math.max(0, nextItems.findIndex((i) => i.active)));
           }
           return true;
-        case "right":
-          if (col < 2) {
+        case "right": {
+          const maxCol: 1 | 2 = seekable() ? 2 : 1;
+          if (col < maxCol) {
             const nextCol = (col + 1) as 0 | 1 | 2;
             const nextItems = panelItemsFor(nextCol);
             setPanelCol(nextCol);
             setPanelRow(Math.max(0, nextItems.findIndex((i) => i.active)));
           }
           return true;
+        }
         case "up":
           if (panelRow() > 0) setPanelRow(panelRow() - 1);
           return true;
@@ -355,7 +386,7 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
             props.shell.act({ action: "select_text", track: picked.id });
           } else if (picked.kind === "next_sub") {
             props.shell.act({ action: "next_subtitle_file" });
-          } else if (picked.kind === "rate" && picked.rate !== undefined) {
+          } else if (picked.kind === "rate" && seekable() && picked.rate !== undefined) {
             props.shell.act({ action: "set_rate", percent: picked.rate });
           }
           return true;
@@ -407,11 +438,11 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
     const wasHidden = !shown();
     setShown(true);
 
-    const win = activeSkipWindow(play(), seen().positionMs);
+    const win = activeSkipWindow(play(), seen().positionMs, seen().lengthMs);
     if (word === "ok" && wasHidden) {
       if (win !== null) {
         if (win.kind === "credits") goNextEpisode();
-        else props.shell.act({ action: "seek", to_ms: skipWindowTargetMs(win) });
+        else if (seekable()) props.shell.act({ action: "seek", to_ms: skipWindowTargetMs(win) });
       } else {
         togglePlayPause();
       }
@@ -423,14 +454,14 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
         if (word === "ok") {
           if (win !== null && !paused()) {
             if (win.kind === "credits") goNextEpisode();
-            else props.shell.act({ action: "seek", to_ms: skipWindowTargetMs(win) });
+            else if (seekable()) props.shell.act({ action: "seek", to_ms: skipWindowTargetMs(win) });
           } else {
             togglePlayPause();
           }
         } else if (word === "left") {
-          seekBy(-SEEK_MS);
+          if (seekable()) seekBy(-SEEK_MS);
         } else if (word === "right") {
-          seekBy(SEEK_MS);
+          if (seekable()) seekBy(SEEK_MS);
         } else if (word === "up" && !wasHidden) {
           setZone(paused() ? "rate" : "top");
         } else if (word === "down" && !wasHidden) {
@@ -494,7 +525,7 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
         } else if (word === "ok") {
           const ctrl = controls[clampedTop];
           if (ctrl === "back") leave();
-          else if (ctrl === "restart") props.shell.act({ action: "seek", to_ms: 0 });
+          else if (ctrl === "restart" && seekable()) props.shell.act({ action: "seek", to_ms: 0 });
           else if (ctrl === "next") goNextEpisode();
         }
         return true;
@@ -519,15 +550,15 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
         return true;
       case "rewind":
         setShown(true);
-        seekBy(-SEEK_MS);
+        if (seekable()) seekBy(-SEEK_MS);
         return true;
       case "fast_forward":
         setShown(true);
-        seekBy(SEEK_MS);
+        if (seekable()) seekBy(SEEK_MS);
         return true;
       case "replay":
         setShown(true);
-        seekBy(-SEEK_MS);
+        if (seekable()) seekBy(-SEEK_MS);
         return true;
       case "options":
         if (panelOpen()) setPanelOpen(false);
@@ -571,7 +602,7 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
 
   const cueText = (): string => activeCueAt(seen().cues, seen().positionMs);
   const ageText = (): string => activeAgeCard(play(), seen().positionMs);
-  const skipWin = () => activeSkipWindow(play(), seen().positionMs);
+  const skipWin = () => activeSkipWindow(play(), seen().positionMs, seen().lengthMs);
   const skipLabel = (): string => {
     const w = skipWin();
     if (!w) return "";
@@ -641,7 +672,7 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
               props.player?.report(activeGen(), {
                 kind: "position",
                 time_ms: seen().positionMs,
-                ...(durMs > 0 ? { duration_ms: durMs } : {}),
+                duration_ms: Number.isFinite(durMs) ? Math.max(0, durMs) : 0,
               });
             }}
             onAvailableAudioTracks={(tracks) => {
@@ -681,14 +712,14 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
             width={96}
             height={96}
             color={white(22)}
-            effect={<effect borderRadius={48} />}
+            effect={<effect borderRadius={96 / 2} />}
           />
           <rectangle
             translation={[18, 18]}
             width={60}
             height={60}
             color={COLOUR.accent}
-            effect={<effect borderRadius={30} />}
+            effect={<effect borderRadius={60 / 2} />}
           />
         </group>
       </Show>
@@ -700,7 +731,7 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
             width={8}
             height={58}
             color={COLOUR.accent}
-            effect={<effect borderRadius={4} />}
+            effect={<effect borderRadius={8 / 2} />}
           />
           <rectangle
             translation={[8, 0]}
@@ -814,7 +845,7 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
                         width={item.w}
                         height={64}
                         color={focused() ? COLOUR.focus : white(18)}
-                        effect={<effect borderRadius={32} />}
+                        effect={<effect borderRadius={ROUND.button(64)} />}
                       />
                       <label
                         text={item.word}
@@ -870,7 +901,7 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
                         width={68}
                         height={68}
                         color={focused() ? COLOUR.focus : active() ? COLOUR.accent : white(18)}
-                        effect={<effect borderRadius={34} />}
+                        effect={<effect borderRadius={ROUND.button(68)} />}
                       />
                       <poster
                         translation={[15, 15]}
@@ -893,7 +924,7 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
               width={76}
               height={76}
               color={zone() === "bar" ? COLOUR.focus : white(22)}
-              effect={<effect borderRadius={38} />}
+              effect={<effect borderRadius={ROUND.button(76)} />}
             />
             <Show
               when={!paused()}
@@ -912,53 +943,85 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
                   width={9}
                   height={32}
                   color={zone() === "bar" ? COLOUR.background : COLOUR.text}
-                  effect={<effect borderRadius={3} />}
+                  effect={<effect borderRadius={ROUND.chip / 3} />}
                 />
                 <rectangle
                   translation={[17, 0]}
                   width={9}
                   height={32}
                   color={zone() === "bar" ? COLOUR.background : COLOUR.text}
-                  effect={<effect borderRadius={3} />}
+                  effect={<effect borderRadius={ROUND.chip / 3} />}
                 />
               </group>
             </Show>
           </group>
 
-          {/* Progress track (always LTR) */}
-          <group translation={[BAR_X, BAR_Y]}>
-            <rectangle
-              width={BAR_W}
-              height={14}
-              color={white(26)}
-              effect={<effect borderRadius={7} />}
-            />
-            <Show when={progressRatio() > 0}>
+          {/* Progress track (always LTR) or LIVE indicator when duration_ms == 0 */}
+          <Show
+            when={!live()}
+            fallback={
+              <group translation={[BAR_X, BAR_Y - 16]}>
+                <rectangle
+                  width={126}
+                  height={46}
+                  color={white(16)}
+                  effect={<effect borderRadius={ROUND.chip} />}
+                />
+                <rectangle
+                  translation={[18, 16]}
+                  width={14}
+                  height={14}
+                  color={COLOUR.join}
+                  effect={<effect borderRadius={14 / 2} />}
+                />
+                <label
+                  text="LIVE"
+                  translation={[42, 0]}
+                  width={76}
+                  height={46}
+                  vertAlign="center"
+                  font={scaledFont("small", true, scale())}
+                  color={COLOUR.text}
+                />
+              </group>
+            }
+          >
+            <group translation={[BAR_X, BAR_Y]}>
               <rectangle
-                width={Math.max(14, Math.round(BAR_W * progressRatio()))}
+                width={BAR_W}
                 height={14}
-                color={COLOUR.accent}
-                effect={<effect borderRadius={7} />}
+                color={white(26)}
+                effect={<effect borderRadius={14 / 2} />}
               />
-            </Show>
-            <rectangle
-              translation={[Math.round(BAR_W * progressRatio()) - 13, -6]}
-              width={26}
-              height={26}
-              color={zone() === "bar" ? COLOUR.focus : COLOUR.accent}
-              effect={<effect borderRadius={13} />}
-            />
-          </group>
+              <Show when={progressRatio() > 0}>
+                <rectangle
+                  width={Math.max(14, Math.round(BAR_W * progressRatio()))}
+                  height={14}
+                  color={COLOUR.accent}
+                  effect={<effect borderRadius={14 / 2} />}
+                />
+              </Show>
+              <Show when={seekable()}>
+                <rectangle
+                  translation={[Math.round(BAR_W * progressRatio()) - 13, -6]}
+                  width={26}
+                  height={26}
+                  color={zone() === "bar" ? COLOUR.focus : COLOUR.accent}
+                  effect={<effect borderRadius={26 / 2} />}
+                />
+              </Show>
+            </group>
 
-          <label
-            text={`${formatClock(seen().positionMs, digits())} / ${formatClock(seen().lengthMs, digits())}`}
-            translation={[BAR_X + BAR_W + 24, BAR_Y - 18]}
-            width={220}
-            height={48}
-            vertAlign="center"
-            font={scaledFont("small", true, scale())}
-            color={COLOUR.text}
-          />
+            <label
+              text={`${formatClock(seen().positionMs, digits())} / ${formatClock(seen().lengthMs, digits())}`}
+              translation={[BAR_X + BAR_W + 24, BAR_Y - 18]}
+              width={220}
+              height={48}
+              vertAlign="center"
+              font={scaledFont("small", true, scale())}
+              color={COLOUR.text}
+            />
+          </Show>
 
           {/* Bottom quick choice strip (`Choices.kt` + `Try another subtitle` + `Playback speed`) */}
           {(() => {
@@ -985,7 +1048,7 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
                               ? white(28)
                               : white(14)
                         }
-                        effect={<effect borderRadius={30} />}
+                        effect={<effect borderRadius={ROUND.button(60)} />}
                       />
                       <label
                         text={entry.choice.word}
@@ -1017,7 +1080,7 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
                 width={w()}
                 height={72}
                 color={COLOUR.focus}
-                effect={<effect borderRadius={36} />}
+                effect={<effect borderRadius={ROUND.button(72)} />}
               />
               <label
                 text={word()}
@@ -1046,10 +1109,13 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
             />
 
             <For
-              each={[
+              each={seekable() ? [
                 { col: 0 as const, x: 56, titleKey: KEY.playerAudio, w: 472 },
                 { col: 1 as const, x: 564, titleKey: KEY.playerSubtitles, w: 512 },
                 { col: 2 as const, x: 1112, titleKey: KEY.playerSpeed, w: 432 },
+              ] : [
+                { col: 0 as const, x: 56, titleKey: KEY.playerAudio, w: 726 },
+                { col: 1 as const, x: 818, titleKey: KEY.playerSubtitles, w: 726 },
               ]}
             >
               {(column) => (
@@ -1082,7 +1148,7 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
                                   ? COLOUR.tabHere
                                   : COLOUR.none
                             }
-                            effect={<effect borderRadius={31} />}
+                            effect={<effect borderRadius={ROUND.button(62)} />}
                           />
                           <Show when={item.active}>
                             <rectangle
@@ -1090,7 +1156,7 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
                               width={16}
                               height={16}
                               color={focused() ? COLOUR.background : COLOUR.accent}
-                              effect={<effect borderRadius={8} />}
+                              effect={<effect borderRadius={16 / 2} />}
                             />
                           </Show>
                           <label

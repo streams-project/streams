@@ -22,7 +22,7 @@ import { For, Show } from "@roku-sdk/solid";
 import type { Badge, TitleDetail } from "../contract";
 import { badgeWords } from "../badges";
 import { facts as factsOf } from "../facts";
-import { COLOUR, ROUND } from "../numbers";
+import { COLOUR, ROUND, across, alongLine } from "../numbers";
 import { BADGE, FACTS, PILL, badgeHigh, black } from "../parts";
 import { textWide, laidOut } from "../type";
 import { KEY } from "../words";
@@ -44,25 +44,41 @@ export function FactsLine(props: {
   language: string;
   x: number;
   y: number;
+  /**
+   * True on a right to left page. The line then starts `x` from the right of a frame `frame` wide
+   * and runs leftwards, and each dot sits on the far side of the word it follows.
+   */
+  rtl?: boolean;
+  frame?: number;
 }) {
   const said = (): string[] => factsOf(props.detail, props.words, props.language);
   const scaleFactor = (): number => {
     const n = Number(props.words[KEY.textScale] ?? "1");
     return Number.isFinite(n) && n > 1 ? Math.min(n, 1.35) : 1;
   };
-  const places = (): { word: string; x: number }[] => {
-    const line = said();
-    const { at } = laidOut(line, Math.round(FACTS.size * scaleFactor()), FACTS.side * 2 + FACTS.dot);
-    return line.map((word, index) => ({ word, x: at[index] ?? 0 }));
+  const size = (): number => Math.round(30 * scaleFactor());
+  const line = () => laidOut(said(), size(), FACTS.side * 2 + FACTS.dot);
+  const rtl = (): boolean => props.rtl === true;
+  const places = (): { word: string; x: number; w: number; dot: number }[] => {
+    const words = said();
+    const { at, wide } = line();
+    const wides = words.map((word) => textWide(word, size()));
+    const xs = alongLine(at, wides, wide, rtl());
+    return words.map((word, index) => {
+      const x = xs[index] ?? 0;
+      const w = wides[index] ?? 0;
+      const dot = rtl() ? x + w + FACTS.side : x - FACTS.side - FACTS.dot;
+      return { word, x, w, dot };
+    });
   };
   return (
-    <group translation={[props.x, props.y]}>
+    <group translation={[across(props.x, line().wide, rtl(), props.frame), props.y]}>
       <For each={places()}>
-        {(place: { word: string; x: number }, index: () => number) => (
+        {(place: { word: string; x: number; w: number; dot: number }, index: () => number) => (
           <group>
             <Show when={index() > 0}>
               <rectangle
-                translation={[place.x - FACTS.side - FACTS.dot, Math.round((FACTS.size * scaleFactor() - FACTS.dot) / 2)]}
+                translation={[place.dot, Math.round((size() - FACTS.dot) / 2)]}
                 width={FACTS.dot}
                 height={FACTS.dot}
                 color={COLOUR.muted}
@@ -72,6 +88,8 @@ export function FactsLine(props: {
             <label
               text={place.word}
               translation={[place.x, 0]}
+              width={rtl() ? place.w : undefined}
+              horizAlign={rtl() ? "right" : "left"}
               color={COLOUR.text}
               font={scaledFont("small", false, props.words[KEY.textScale])}
             />
@@ -104,6 +122,8 @@ export function Pill(props: {
   fillOn?: string;
   inkOn?: string;
   scale?: string;
+  /** True on a right to left page: the icon sits after the word, at the pill's right. */
+  rtl?: boolean;
 }) {
   const scaleFactor = (): number => {
     const n = Number(props.scale ?? "1");
@@ -113,6 +133,7 @@ export function Pill(props: {
     Math.round(textWide(props.word, PILL.size) * scaleFactor()) +
     PILL.inset * 2 +
     (props.icon === undefined ? 0 : PILL.icon + PILL.gap);
+  const wordWide = (): number => Math.max(40, wide() - PILL.inset * 2 - PILL.icon - PILL.gap);
   const ink = (): string => (props.on ? (props.inkOn ?? COLOUR.background) : COLOUR.text);
   return (
     <Show when={props.word !== "" || props.icon !== undefined}>
@@ -121,14 +142,14 @@ export function Pill(props: {
           width={wide()}
           height={PILL.high}
           color={props.on ? (props.fillOn ?? COLOUR.focus) : COLOUR.tabHere}
-          effect={<effect borderRadius={Math.round(PILL.high / 2)} />}
+          effect={<effect borderRadius={ROUND.button(PILL.high)} />}
         />
         <Show when={props.icon} keyed>
           {(name: string) => (
             <poster
               width={PILL.icon}
               height={PILL.icon}
-              translation={[PILL.inset, (PILL.high - PILL.icon) / 2]}
+              translation={[across(PILL.inset, PILL.icon, props.rtl === true, wide()), (PILL.high - PILL.icon) / 2]}
               blendColor={ink()}
               uri={name}
             />
@@ -137,16 +158,12 @@ export function Pill(props: {
         <label
           text={props.word}
           translation={[
-            props.icon === undefined ? 0 : PILL.inset + PILL.icon + PILL.gap,
+            props.icon === undefined ? 0 : across(PILL.inset + PILL.icon + PILL.gap, wordWide(), props.rtl === true, wide()),
             0,
           ]}
-          width={
-            props.icon === undefined
-              ? wide()
-              : Math.max(40, wide() - PILL.inset * 2 - PILL.icon - PILL.gap)
-          }
+          width={props.icon === undefined ? wide() : wordWide()}
           height={PILL.high}
-          horizAlign={props.icon === undefined ? "center" : "left"}
+          horizAlign={props.icon === undefined ? "center" : props.rtl === true ? "right" : "left"}
           vertAlign="center"
           font={scaledFont("medium", true, props.scale)}
           color={ink()}
@@ -175,23 +192,28 @@ export function TileBadges(props: {
   words: Record<string, string>;
   x: number;
   y: number;
+  /** True on a right to left page: the plates start `x` from the right of a frame `frame` wide. */
+  rtl?: boolean;
+  frame?: number;
 }) {
+  const plateWide = (word: string): number => textWide(word, BADGE.size) + BADGE.across * 2;
   const places = (): { word: string; x: number }[] => {
     const said = badgeWords(props.badges, props.words);
-    let x = 0;
-    return said.map((word) => {
-      const place = { word, x };
-      x += textWide(word, BADGE.size) + BADGE.across * 2 + BADGE.gap;
-      return place;
-    });
+    const { at } = laidOut(said, BADGE.size, BADGE.across * 2 + BADGE.gap);
+    const xs = alongLine(at, said.map(plateWide), lineWide(), props.rtl === true);
+    return said.map((word, index) => ({ word, x: xs[index] ?? 0 }));
+  };
+  const lineWide = (): number => {
+    const said = badgeWords(props.badges, props.words);
+    return laidOut(said, BADGE.size, BADGE.across * 2 + BADGE.gap).wide + (said.length > 0 ? BADGE.across * 2 : 0);
   };
   return (
-    <group translation={[props.x, props.y]}>
+    <group translation={[across(props.x, lineWide(), props.rtl === true, props.frame), props.y]}>
       <For each={places()}>
         {(place: { word: string; x: number }) => (
           <group translation={[place.x, 0]}>
             <rectangle
-              width={textWide(place.word, BADGE.size) + BADGE.across * 2}
+              width={plateWide(place.word)}
               height={badgeHigh()}
               color={black(BADGE.plate)}
               effect={<effect borderRadius={ROUND.chip} />}

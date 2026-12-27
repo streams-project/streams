@@ -15,6 +15,7 @@
 /** The icons the screens in this folder draw. Every name is a key of `platform/icons/icons.json`. */
 export const ICON = {
   search: "search",
+  bell: "bell",
   play: "play",
   plus: "plus",
   check: "check",

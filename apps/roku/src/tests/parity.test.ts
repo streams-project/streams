@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { NoPlayer } from "../adapters";
+import { NoPlayer, VideoBridgePlayer } from "../adapters";
 import { ADDRESS, type Attempt, type CommandOp, type Profile, type ProfileLimits, type Track } from "../contract";
 import { SERVER_PARAMETER } from "../door";
 import { Host } from "../host";
@@ -24,12 +24,14 @@ import {
   activeRatePercent,
   activeSkipWindow,
   canCycleSubtitleFile,
+  canSeekStream,
   clampRatePercent,
   firstTracks,
   firstUsableAttemptIndex,
   formatClock,
   formatRate,
   isCompleted,
+  isLiveStream,
   mergedSubtitleLines,
   nextAttemptIndex,
   nextSidecarFile,
@@ -45,6 +47,7 @@ import {
 import { fromBinary } from "../../wire/runtime/index.js";
 import { CommandBatchSchema } from "../../wire/contract/v1/command_pb";
 import { HelloSchema, StringsSchema } from "../../wire/contract/v1/hello_pb";
+import { PlayAnswerSchema } from "../../wire/contract/v1/play_pb";
 import { NavSchema, ScreenSchema } from "../../wire/contract/v1/screen_pb";
 import { encode } from "../encode";
 import type { Answer, Call, Clock, Launch, Network, Stop, Store } from "../ports";
@@ -426,5 +429,68 @@ describe("Roku watch session lifecycle, CommandOp envelope, and EnterProfile gat
     expect(intro?.kind).toBe("intro");
     if (intro !== null) expect(skipWindowTargetMs(intro)).toBe(42_000);
     expect(activeSkipWindow(playWithWindows, 110_000)?.kind).toBe("credits");
+
+    // Live-stream guard (duration_ms == 0): suppress intro/recap skip pills and flag live state.
+    expect(isLiveStream(playWithWindows, 0)).toBe(true);
+    expect(isLiveStream({ ...playWithWindows, state: "paused" }, 0)).toBe(true);
+    expect(isLiveStream({ ...playWithWindows, state: "resolving" }, 0)).toBe(false);
+    expect(isLiveStream(playWithWindows, 120_000)).toBe(false);
+    expect(canSeekStream(0)).toBe(false);
+    expect(canSeekStream(120_000)).toBe(true);
+    expect(activeSkipWindow(playWithWindows, 15_000, 0)).toBeNull();
+    expect(activeSkipWindow(playWithWindows, 110_000, 0)).toBeNull();
+    expect(activeSkipWindow(playWithWindows, 15_000, 120_000)?.kind).toBe("intro");
+    expect(activeSkipWindow(playWithWindows, 110_000, 120_000)?.kind).toBe("credits");
+  });
+
+  it("Host suppresses seek and rate commands when lengthMs == 0 (live stream) and allows them on VOD", () => {
+    const network = new FakeNetwork();
+    const player = new VideoBridgePlayer();
+    const host = new Host({
+      network,
+      store: new FakeStore(),
+      clock: new FakeClock(),
+      player,
+      launch: new FakeLaunch({ [SERVER_PARAMETER]: "https://live.example" }),
+    });
+    host.start();
+    host.setProfile([MAIN_PROFILE], MAIN_PROFILE.id, LIMITS);
+    host.act({ action: "play", title: "movie:1001" });
+    const playAnswer = JSON.parse(readFileSync(join(CORPUS, "valid", "PlayAnswer.basic.json"), "utf8"));
+    network.answer("/v1/play", 200, encode(PlayAnswerSchema, playAnswer));
+    const gen = player.currentGeneration();
+    expect(gen).toBeGreaterThan(0);
+
+    // Driver reports live stream playback (first_frame + position with duration_ms: 0)
+    player.report(gen, { kind: "first_frame" });
+    player.report(gen, { kind: "position", time_ms: 15_000, duration_ms: 0 });
+    expect(host.seen().lengthMs).toBe(0);
+    expect(isLiveStream(host.seen().play, host.seen().lengthMs)).toBe(true);
+    host.act({ action: "seek", to_ms: 25_000 });
+    host.act({ action: "set_rate", percent: 150 });
+    expect(player.commands.filter((c) => c.op === "seek")).toHaveLength(0);
+    expect(player.commands.filter((c) => c.op === "rate")).toHaveLength(0);
+    expect(host.seen().positionMs).toBe(15_000);
+
+    // Once a positive VOD duration is reported, seek and rate succeed
+    player.report(gen, { kind: "position", time_ms: 15_000, duration_ms: 600_000 });
+    expect(isLiveStream(host.seen().play, host.seen().lengthMs)).toBe(false);
+    host.act({ action: "seek", to_ms: 25_000 });
+    host.act({ action: "set_rate", percent: 150 });
+    expect(player.commands.filter((c) => c.op === "seek")).toEqual([{ op: "seek", to_ms: 25_000 }]);
+    expect(player.commands.filter((c) => c.op === "rate")).toEqual([{ op: "rate", percent: 150 }]);
+    expect(host.seen().positionMs).toBe(25_000);
+
+    // An absent duration keeps the last sample. Explicit zero must revoke VOD controls.
+    player.report(gen, { kind: "position", time_ms: 26_000 });
+    expect(host.seen().lengthMs).toBe(600_000);
+    player.report(gen, { kind: "position", time_ms: 27_000, duration_ms: 0 });
+    player.report(gen, { kind: "stalled" });
+    expect(isLiveStream(host.seen().play, host.seen().lengthMs)).toBe(true);
+    host.act({ action: "seek", to_ms: 0 });
+    host.act({ action: "set_rate", percent: 200 });
+    expect(player.commands.filter((c) => c.op === "seek" || c.op === "rate")).toHaveLength(2);
+    player.report(gen, { kind: "ended" });
+    expect(host.seen().play?.state).toBe("ended");
   });
 });

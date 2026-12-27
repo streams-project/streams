@@ -513,6 +513,73 @@ int main(int argc, char **argv) {
            "Left into Subtitles then Down to Try another subtitle emits Did::NextSubtitleFile");
     }
 
+    {
+        Watch changing(seriesPlay());
+        changing.tick(100, 10000);
+        press(changing, "DO", book);
+        ok(changing.panel().open() && changing.panel().column() == 2, "VOD opens speed");
+        changing.tick(100, 0);
+        ok(!changing.panel().open() && changing.press(Word::Ok, book) == Did::Toggle,
+           "a zero clock closes a speed picker that was already open");
+        Play stale = seriesPlay();
+        stale.still_asking = true;
+        changing.arrived(stale);
+        ok(!changing.asking() && changing.press(Word::Ok, book) != Did::Next,
+           "a stale still-watching prompt cannot advance a live source");
+    }
+
+    // --------------------------------------------------- live stream guard (duration_ms == 0)
+    {
+        Play livePlay = seriesPlay();
+        Watch player(livePlay);
+        player.tick(45000, 0);
+
+        ok(player.live() && !player.canSeek(),
+           "a stream reporting length_ms == 0 is flagged live and non-seekable");
+        ok(player.liveLabel(book) == "LIVE",
+           "liveLabel returns LIVE when player.live is not yet in strings");
+
+        Words localized = book;
+        localized["player.live"] = "EN DIRECT";
+        ok(player.liveLabel(localized) == "EN DIRECT",
+           "liveLabel prefers localized player.live when present");
+
+        ok(player.controls().size() == 1 && player.controls()[0] == Control::Back,
+           "live streams omit Start Over and Next Episode from top controls");
+        ok(player.moment().kind == MomentKind::None,
+           "live streams suppress intro/recap skip moment pills");
+        player.tick(1210000, 0);
+        ok(player.moment().kind == MomentKind::None,
+           "live streams also suppress Next Episode credits moment pill");
+        player.tick(45000, 0);
+        ok(player.press(Word::Down, book) == Did::Nothing && player.zone() == Reach::Bar,
+           "live streams without tracks suppress the Playback speed choice strip");
+        ok(player.press(Word::Left, book) == Did::Nothing &&
+               player.press(Word::Right, book) == Did::Nothing,
+           "Left and Right on the bar do not seek during a live stream");
+        ok(player.displayedPositionMs() == 45000,
+           "suppressed live seeks leave displayedPositionMs untouched");
+
+        player.hide();
+        ok(!player.shown() && player.press(Word::Ok, book) == Did::Toggle,
+           "hidden OK inside an intro window toggles pause/play on a live stream instead of seeking");
+        player.hide();
+        ok(player.press(Word::Right, book) == Did::Moved && player.shown(),
+           "Right while controls are hidden on a live stream wakes controls without seeking");
+
+        // Switching to a VOD duration clears live state and restores Restart, Next, skip pills, and seek.
+        player.tick(45000, 1260000);
+        ok(!player.live() && player.canSeek() && player.liveLabel(book).empty(),
+           "positive length_ms clears live state");
+        ok(player.controls().size() == 3 && player.controls()[1] == Control::Restart &&
+               player.controls()[2] == Control::Next,
+           "VOD stream restores Start Over and Next Episode in top controls");
+        ok(player.moment().kind == MomentKind::SkipIntro,
+           "VOD stream restores Skip Intro moment pill");
+        ok(player.press(Word::Right, book) == Did::Seek && player.seekToMs() == 55000,
+           "VOD stream restores Left/Right seeking");
+    }
+
     if (failures > 0) {
         std::printf("\n%d of %d failed\n", failures, checks);
         return 1;

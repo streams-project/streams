@@ -92,6 +92,9 @@ void Place::arrived(const Feed &feed) {
     feed_ = feed;
     tabs_ = static_cast<int>(feed_.tabs.size());
     hero_ = feed_.has_hero;
+    if (!feed_.has_bell && tab_ == Feed::BELL_TAB) {
+        tab_ = tabs_ > 0 ? tabs_ - 1 : Feed::SEARCH_TAB;
+    }
 }
 
 int Place::columnOf(int index) const {
@@ -152,7 +155,9 @@ bool Place::press(Word word) {
             }
             return true;
         case Word::Left:
-            if (where_ == Where::Top && tab_ > 0) {
+            if (where_ == Where::Top && tab_ == Feed::BELL_TAB) {
+                tab_ = tabs_ > 0 ? tabs_ - 1 : Feed::SEARCH_TAB;
+            } else if (where_ == Where::Top && tab_ > 0) {
                 tab_ -= 1;
             } else if (where_ == Where::Top && tab_ == 0) {
                 tab_ = Feed::SEARCH_TAB;
@@ -170,9 +175,19 @@ bool Place::press(Word word) {
             if (where_ == Where::Top && tab_ == Feed::WHO_TAB) {
                 tab_ = Feed::SEARCH_TAB;
             } else if (where_ == Where::Top && tab_ == Feed::SEARCH_TAB) {
-                tab_ = 0;
+                if (tabs_ > 0) {
+                    tab_ = 0;
+                } else if (feed_.has_bell) {
+                    tab_ = Feed::BELL_TAB;
+                } else {
+                    return false;
+                }
+            } else if (where_ == Where::Top && tab_ == Feed::BELL_TAB) {
+                return false;
             } else if (where_ == Where::Top && tab_ < tabs_ - 1) {
                 tab_ += 1;
+            } else if (where_ == Where::Top && tab_ == tabs_ - 1 && feed_.has_bell) {
+                tab_ = Feed::BELL_TAB;
             } else if (where_ == Where::Hero) {
                 button_ = 1;
             } else if (where_ == Where::Row && column() < lastColumn()) {
@@ -206,6 +221,9 @@ Place::Chose Place::choose() const {
     }
     if (where_ == Where::Top && tab_ == Feed::SEARCH_TAB) {
         return Chose::Search;
+    }
+    if (where_ == Where::Top && tab_ == Feed::BELL_TAB) {
+        return Chose::Notifications;
     }
     if (where_ == Where::Top) {
         return feed_.tab(tab_) == nullptr ? Chose::Nothing : Chose::Tab;

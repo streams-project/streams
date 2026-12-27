@@ -4,8 +4,8 @@
 // dynamic deserialization. Driven by `wire.ts` (generated tables from `contract.descriptor.binpb`).
 // Refuses malformed bodies by returning `null` rather than throwing into a screen.
 import {
-  Hello, More, Nav, NotificationCount, Notifications, ProfileGate, Screen, Season, Strings,
-  SubtitleBody, SubtitleList, TitleDetail,
+  Account, Hello, HelpArticle, HelpHome, HelpPolicy, More, Nav, NotificationCount, Notifications,
+  ProfileGate, Screen, Season, Strings, SubtitleBody, SubtitleList, TitleDetail,
 } from './contract';
 import { decode, encode } from './wire';
 
@@ -69,6 +69,26 @@ export function readSubtitleList(body: ArrayBuffer): SubtitleList | null {
 
 export function readSubtitleBody(body: ArrayBuffer): SubtitleBody | null {
   return read<SubtitleBody>('contract.v1.SubtitleBody', body);
+}
+
+export function readAccount(body: ArrayBuffer): Account | null {
+  return read<Account>('contract.v1.Account', body);
+}
+
+export function readHelpHome(body: ArrayBuffer): HelpHome | null {
+  return read<HelpHome>('contract.v1.HelpHome', body);
+}
+
+export function readHelpArticle(body: ArrayBuffer): HelpArticle | null {
+  return read<HelpArticle>('contract.v1.HelpArticle', body);
+}
+
+export function readHelpPolicy(body: ArrayBuffer): HelpPolicy | null {
+  return read<HelpPolicy>('contract.v1.HelpPolicy', body);
+}
+
+export function encodeConfirm(password: string): ArrayBuffer {
+  return encode('contract.v1.Confirm', { password });
 }
 
 /** `POST /v1/notifications/read` request body as protobuf bytes. */

@@ -15,6 +15,7 @@ import { CommandBatchSchema, CommandSchema } from "../wire/contract/v1/command_p
 import {
   CodeSendSchema,
   CodeSignInSchema,
+  ConfirmSchema,
   DeviceCodeRequestSchema,
   DeviceTokenRequestSchema,
   PasswordSignInSchema,
@@ -22,6 +23,7 @@ import {
   RefreshRequestSchema,
   SignOutSchema,
 } from "../wire/contract/v1/account_pb";
+import { NotificationReadSchema } from "../wire/contract/v1/notification_pb";
 import {
   MarksRequestSchema,
   PlayEventsSchema,
@@ -31,9 +33,11 @@ import type {
   CodeSend,
   CodeSignIn,
   Command,
+  Confirm,
   DeviceCodeRequest,
   DeviceTokenRequest,
   MarksRequest,
+  NotificationRead,
   PasswordSignIn,
   PlayEvents,
   PlayRequest,
@@ -169,3 +173,7 @@ export const encodeMarksRequest = (req: MarksRequest): Uint8Array =>
   encode(MarksRequestSchema, req);
 export const encodePlayEvents = (req: PlayEvents): Uint8Array =>
   encode(PlayEventsSchema, req);
+export const encodeNotificationRead = (req: NotificationRead): Uint8Array =>
+  encode(NotificationReadSchema, req);
+export const encodeConfirm = (req: Confirm): Uint8Array =>
+  encode(ConfirmSchema, req);

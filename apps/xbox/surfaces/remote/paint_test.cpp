@@ -181,6 +181,10 @@ int main(int argc, char **argv) {
         ok(paint::Ink::ACCENT == colourAfter(brand, "accent"), "ACCENT is colors.accent");
         ok(paint::Ink::JOIN == colourAfter(brand, "join"), "JOIN is colors.join");
 
+        ok(paint::Corner::button() == paint::Corner::tv(numberAfter(brand, "button_radius")) &&
+               paint::Corner::compact() == paint::Corner::tv(numberAfter(brand, "card_radius_compact")) &&
+               paint::Corner::chip() == paint::Corner::tv(numberAfter(brand, "chip_radius")) / 2,
+           "button, compact card and chip use their own brand shape roles");
         int cardRadius = numberAfter(brand, "card_radius");
         int panelRadius = numberAfter(brand, "panel_radius");
         int fieldRadius = numberAfter(brand, "field_radius");

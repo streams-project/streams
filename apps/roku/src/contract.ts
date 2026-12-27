@@ -15,6 +15,7 @@
 export { ABI_VERSION, ADDRESS, WIRE_VERSION } from "../../../platform/contract/generated/types/contract";
 
 export type {
+  Account,
   Action,
   Attempt,
   Badge,
@@ -25,6 +26,7 @@ export type {
   CommandAnswer,
   CommandBatch,
   CommandOp,
+  Confirm,
   Cue,
   Cursor,
   DeviceCode,
@@ -38,6 +40,11 @@ export type {
   ErrorBody,
   Features,
   Hello,
+  HelpArticle,
+  HelpBlock,
+  HelpHome,
+  HelpPolicy,
+  HelpSection,
   Image,
   Marks,
   MarksRequest,
@@ -46,6 +53,10 @@ export type {
   MovedAddress,
   Nav,
   NavItem,
+  NoticeItem,
+  NotificationCount,
+  NotificationRead,
+  Notifications,
   OpAnswer,
   PasswordSignIn,
   PlayAnswer,

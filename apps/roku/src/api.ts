@@ -94,8 +94,36 @@ export const ROUTE = {
   /** `api.rs:195`. Limits and features, read again at its `ttl_s`. */
   hello: () => "/v1/hello",
 
+  /** `api.rs:202`. Lightweight readiness probe used by Get Help network check. */
+  ready: () => "/v1/ready",
+
   /** `api.rs:209`. The 301 words of the interface in one language. */
   strings: (lang: string) => `/v1/strings/${lang}`,
+
+  /** `api.rs:217`. Help Centre topics, popular articles, and policy links. */
+  help: () => "/v1/help",
+
+  /** `api.rs:227`. One Help Centre article body. */
+  helpArticle: (slug: string) => `/v1/help/articles/${encodeURIComponent(slug)}`,
+
+  /** `api.rs:237`. One server policy document. */
+  helpPolicy: (id: string) => `/v1/help/policies/${encodeURIComponent(id)}`,
+
+  /** `api.rs:440,457`. Signed-in account profile (`GET`) and permanent deletion (`DELETE`). */
+  account: () => "/v1/account",
+
+  /** `api.rs:345`. Step-up identity confirmation for sensitive account changes. */
+  accountConfirm: () => "/v1/auth/confirm",
+
+  /** `api.rs:700`. Paginated notifications feed for the active profile. */
+  notifications: (cursor?: string | null) =>
+    cursor ? `/v1/notifications?cursor=${encodeURIComponent(cursor)}` : "/v1/notifications",
+
+  /** `api.rs:713`. Unread notification count for the top bar bell. */
+  notificationsCount: () => "/v1/notifications/count",
+
+  /** `api.rs:721`. Mark notifications read up to a given id. */
+  notificationsRead: () => "/v1/notifications/read",
 
   /** `api.rs:274`. Trending titles shown on the Door before signing in. */
   publicTrending: () => "/v1/public/trending",

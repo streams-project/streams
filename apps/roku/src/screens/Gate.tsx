@@ -7,7 +7,7 @@ import { For, Show, createSignal, onMount } from "@roku-sdk/solid";
 
 import { ROUTE } from "../api";
 import { wide } from "../art";
-import type { Profile, ProfileGate } from "../contract";
+import { ADDRESS, type Profile, type ProfileGate } from "../contract";
 import { decodeProfileGate } from "../decode";
 import type { Word } from "../keys";
 import { COLOUR, PAGE_EDGE, ROUND, SCREEN_HIGH, SCREEN_WIDE } from "../numbers";
@@ -35,6 +35,7 @@ export function Gate(props: { shell: Shell; pictures?: Pictures | undefined }) {
   const [gate, setGate] = createSignal<ProfileGate | null>(null);
   const [index, setIndex] = createSignal(0);
   const [onSignOut, setOnSignOut] = createSignal(false);
+  const [footAt, setFootAt] = createSignal<0 | 1 | 2>(0);
   const [locked, setLocked] = createSignal<Profile | null>(null);
   const [pin, setPin] = createSignal("");
   const [pinKeyAt, setPinKeyAt] = createSignal(0);
@@ -115,8 +116,14 @@ export function Gate(props: { shell: Shell; pictures?: Pictures | undefined }) {
     if (onSignOut()) {
       if (word === "up") {
         setOnSignOut(false);
+      } else if (word === "left" && footAt() > 0) {
+        setFootAt((footAt() - 1) as 0 | 1 | 2);
+      } else if (word === "right" && footAt() < 2) {
+        setFootAt((footAt() + 1) as 0 | 1 | 2);
       } else if (word === "ok") {
-        props.shell.act({ action: "sign_out", everywhere: false });
+        if (footAt() === 0) props.shell.act({ action: "sign_out", everywhere: false });
+        else if (footAt() === 1) props.shell.go(ADDRESS.SETTINGS);
+        else props.shell.go(ADDRESS.HELP);
       }
       return true;
     }
@@ -148,7 +155,12 @@ export function Gate(props: { shell: Shell; pictures?: Pictures | undefined }) {
       if (pinKeyAt() < 10) return PIN_KEYS[pinKeyAt()] ?? "";
       return say(words, pinKeyAt() === 10 ? KEY.sayDelete : KEY.cancel);
     }
-    if (onSignOut()) return say(words, KEY.menuSignOut);
+    if (onSignOut()) {
+      return say(
+        words,
+        footAt() === 0 ? KEY.menuSignOut : footAt() === 1 ? KEY.helpSettings : KEY.doorHelp,
+      );
+    }
     const person = seen().profiles[index()];
     if (!person) return say(words, KEY.profilesChoose);
     return person.kids ? `${person.name}\n${say(words, KEY.profileBadgeKids)}` : person.name;
@@ -283,7 +295,7 @@ export function Gate(props: { shell: Shell; pictures?: Pictures | undefined }) {
                     width={CARD_SIZE - 32}
                     height={34}
                     color={black(76)}
-                    effect={<effect borderRadius={17} />}
+                    effect={<effect borderRadius={ROUND.chip} />}
                   />
                   <label
                     text={say(seen().words, KEY.profileBadgeKids)}
@@ -311,24 +323,33 @@ export function Gate(props: { shell: Shell; pictures?: Pictures | undefined }) {
         }}
       </For>
 
-      {/* Sign Out button at bottom center */}
-      <group translation={[780, 824]}>
-        <rectangle
-          width={360}
-          height={72}
-          color={onSignOut() && locked() === null ? COLOUR.focus : COLOUR.tabHere}
-          effect={<effect borderRadius={36} />}
-        />
-        <label
-          text={say(seen().words, KEY.menuSignOut)}
-          width={360}
-          height={72}
-          horizAlign="center"
-          vertAlign="center"
-          font={scaledFont("medium", true, scale())}
-          color={onSignOut() && locked() === null ? COLOUR.background : COLOUR.text}
-        />
-      </group>
+      {/* Bottom utility strip: Sign Out, Settings, Get Help */}
+      <For each={[0, 1, 2] as const}>
+        {(slot: 0 | 1 | 2) => {
+          const visualSlot = () => (seen().rtl ? 2 - slot : slot);
+          const focused = () => onSignOut() && locked() === null && footAt() === slot;
+          const labelKey = slot === 0 ? KEY.menuSignOut : slot === 1 ? KEY.helpSettings : KEY.doorHelp;
+          return (
+            <group translation={[476 + visualSlot() * 336, 824]}>
+              <rectangle
+                width={304}
+                height={72}
+                color={focused() ? COLOUR.focus : COLOUR.tabHere}
+                effect={<effect borderRadius={ROUND.button(72)} />}
+              />
+              <label
+                text={say(seen().words, labelKey)}
+                width={304}
+                height={72}
+                horizAlign="center"
+                vertAlign="center"
+                font={scaledFont("medium", true, scale())}
+                color={focused() ? COLOUR.background : COLOUR.text}
+              />
+            </group>
+          );
+        }}
+      </For>
 
       {/* 4-digit PIN entry modal for locked profiles (`PinPanel` in `Profiles.kt`) */}
       <Show when={locked()} keyed>
@@ -426,7 +447,7 @@ export function Gate(props: { shell: Shell; pictures?: Pictures | undefined }) {
                         width={btn.w}
                         height={68}
                         color={focused() ? COLOUR.focus : COLOUR.tabHere}
-                        effect={<effect borderRadius={34} />}
+                        effect={<effect borderRadius={ROUND.button(68)} />}
                       />
                       <label
                         text={say(seen().words, btn.key)}

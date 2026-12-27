@@ -14,6 +14,7 @@ import type { Season, TitleDetail } from "../contract";
 import { decodeSeason } from "../decode";
 import {
   COLOUR,
+  ROUND,
   PAGE_EDGE,
   SCREEN_HIGH,
   SCREEN_WIDE,
@@ -233,7 +234,7 @@ export function TitlePage(props: { shell: Shell }) {
                             ? COLOUR.focus
                             : COLOUR.tabHere
                         }
-                        effect={<effect borderRadius={Math.round(REACTION_SIZE / 2)} />}
+                        effect={<effect borderRadius={ROUND.button(REACTION_SIZE)} />}
                       />
                       <poster
                         width={38}
@@ -265,7 +266,7 @@ export function TitlePage(props: { shell: Shell }) {
                           width={TITLE_MENU.wide}
                           height={LINE_HIGH}
                           color={focused() ? COLOUR.focus : COLOUR.tabHere}
-                          effect={<effect borderRadius={Math.round(LINE_HIGH / 2)} />}
+                          effect={<effect borderRadius={ROUND.button(LINE_HIGH)} />}
                         />
                         <label
                           text={lineWord(line, held, (moved(), state()?.saved ?? false), seen().words)}

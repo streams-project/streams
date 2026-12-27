@@ -27,13 +27,21 @@ const KEY_ROWS: readonly (readonly string[])[] = [
   [";", "=", "~", "^", "(", ")", "[", "]", "{", "}"],
 ];
 
-export function SignIn(props: { shell: Shell }) {
+/** Reuse the remote keyboard for an authenticated challenge without starting device pairing. */
+export interface PasswordChallenge {
+  submit: (password: string) => void;
+  cancel: () => void;
+  error: string;
+}
+
+export function SignIn(props: { shell: Shell; challenge?: PasswordChallenge }) {
+  const verifying = props.challenge !== undefined;
   const seen = () => props.shell.seen();
 
-  const [way, setWay] = createSignal<SignInWay>("phone");
-  const [onPills, setOnPills] = createSignal(true);
+  const [way, setWay] = createSignal<SignInWay>(verifying ? "remote" : "phone");
+  const [onPills, setOnPills] = createSignal(!verifying);
   const [secretMode, setSecretMode] = createSignal<SecretMode>("password");
-  const [activeField, setActiveField] = createSignal<0 | 1>(0);
+  const [activeField, setActiveField] = createSignal<0 | 1>(verifying ? 1 : 0);
   const [email, setEmail] = createSignal("");
   const [secret, setSecret] = createSignal("");
   const [shifted, setShifted] = createSignal(false);
@@ -44,6 +52,7 @@ export function SignIn(props: { shell: Shell }) {
   const [actionCol, setActionCol] = createSignal(2);
 
   onMount(() => {
+    if (verifying) return;
     props.shell.act({
       action: "device_sign_in",
       device_name: seen().brand || CLIENT_HEADERS["client-app"] || "tv",
@@ -51,6 +60,7 @@ export function SignIn(props: { shell: Shell }) {
   });
 
   onCleanup(() => {
+    if (verifying) return;
     props.shell.act({ action: "device_sign_in_stop" });
   });
 
@@ -68,6 +78,14 @@ export function SignIn(props: { shell: Shell }) {
   function submitPrimary(): void {
     const trimmedEmail = email().trim();
     const trimmedSecret = secret().trim();
+    if (props.challenge) {
+      if (secret().length > 0) {
+        const password = secret();
+        setSecret("");
+        props.challenge.submit(password);
+      }
+      return;
+    }
     if (trimmedEmail === "") {
       setActiveField(0);
       setZone("grid");
@@ -105,6 +123,10 @@ export function SignIn(props: { shell: Shell }) {
 
   function read(word: Word): boolean {
     if (word === "back") {
+      if (props.challenge) {
+        props.challenge.cancel();
+        return true;
+      }
       if (!onPills()) {
         setOnPills(true);
         return true;
@@ -142,8 +164,9 @@ export function SignIn(props: { shell: Shell }) {
     switch (zone()) {
       case "fields":
         if (word === "up") {
-          if (activeField() === 1) setActiveField(0);
-          else setOnPills(true);
+          if (verifying) setZone("grid");
+          else if (activeField() === 1) setActiveField(0);
+          else if (!verifying) setOnPills(true);
         } else if (word === "down") {
           if (activeField() === 0) setActiveField(1);
           else setZone("actions");
@@ -162,7 +185,7 @@ export function SignIn(props: { shell: Shell }) {
           else setZone("fields");
         } else if (word === "up") {
           if (gridRow() > 0) setGridRow(gridRow() - 1);
-          else setOnPills(true);
+          else if (!verifying) setOnPills(true);
         } else if (word === "down") {
           if (gridRow() + 1 < KEY_ROWS.length) setGridRow(gridRow() + 1);
           else setZone("tools");
@@ -189,15 +212,16 @@ export function SignIn(props: { shell: Shell }) {
 
       case "actions":
         if (word === "left") {
-          if (actionCol() > 0) setActionCol(actionCol() - 1);
+          if (actionCol() > 0) setActionCol(verifying ? 0 : actionCol() - 1);
           else setZone("tools");
         } else if (word === "right") {
-          if (actionCol() < 2) setActionCol(actionCol() + 1);
+          if (actionCol() < 2) setActionCol(verifying ? 2 : actionCol() + 1);
         } else if (word === "up") {
           setZone("fields");
         } else if (word === "ok") {
           if (actionCol() === 0) {
-            props.shell.back();
+            if (props.challenge) props.challenge.cancel();
+            else props.shell.back();
           } else if (actionCol() === 1) {
             if (secretMode() === "password") {
               requestEmailCode();
@@ -277,7 +301,7 @@ export function SignIn(props: { shell: Shell }) {
 
       {/* Heading + Phone / Remote segmented pills (`SignIn.kt:52-75`) */}
       <label
-        text={say(seen().words, KEY.signinChoose)}
+        text={say(seen().words, verifying ? KEY.settingsConfirmIdentity : KEY.signinChoose)}
         translation={[460, 48]}
         width={1000}
         horizAlign="center"
@@ -285,12 +309,13 @@ export function SignIn(props: { shell: Shell }) {
         color={COLOUR.text}
       />
 
+      <Show when={!verifying}>
       <group translation={[716, 118]}>
         <rectangle
           width={488}
           height={62}
           color={white(16)}
-          effect={<effect borderRadius={31} />}
+          effect={<effect borderRadius={ROUND.button(62)} />}
         />
         <For
           each={[
@@ -307,7 +332,7 @@ export function SignIn(props: { shell: Shell }) {
                   width={240}
                   height={54}
                   color={focused() ? COLOUR.focus : here() ? white(30) : COLOUR.none}
-                  effect={<effect borderRadius={27} />}
+                  effect={<effect borderRadius={ROUND.button(54)} />}
                 />
                 <label
                   text={say(seen().words, pill.key)}
@@ -324,8 +349,10 @@ export function SignIn(props: { shell: Shell }) {
         </For>
       </group>
 
+      </Show>
+
       {/* Notice / error message */}
-      <Show when={seen().notice} keyed>
+      <Show when={props.challenge?.error ?? seen().notice} keyed>
         {(msg: string) => (
           <label
             text={msg}
@@ -346,7 +373,7 @@ export function SignIn(props: { shell: Shell }) {
               width={52}
               height={52}
               color={white(22)}
-              effect={<effect borderRadius={26} />}
+              effect={<effect borderRadius={ROUND.button(52)} />}
             />
             <label
               text={localizedDigits(1, digits())}
@@ -381,7 +408,7 @@ export function SignIn(props: { shell: Shell }) {
               width={52}
               height={52}
               color={white(22)}
-              effect={<effect borderRadius={26} />}
+              effect={<effect borderRadius={ROUND.button(52)} />}
             />
             <label
               text={localizedDigits(2, digits())}
@@ -514,7 +541,7 @@ export function SignIn(props: { shell: Shell }) {
                 value: (): string => secret(),
                 masked: (): boolean => secretMode() === "password",
               },
-            ]}
+            ].filter((field) => !verifying || field.idx === 1)}
           >
             {(field) => {
               const active = () => activeField() === field.idx;
@@ -567,7 +594,7 @@ export function SignIn(props: { shell: Shell }) {
                 joinFill: false,
               },
               { col: 2, x: 1556, w: 224, key: () => KEY.done, joinFill: true },
-            ]}
+            ].filter((btn) => !verifying || btn.col !== 1)}
           >
             {(btn) => {
               const focused = () => !onPills() && zone() === "actions" && actionCol() === btn.col;
@@ -583,7 +610,7 @@ export function SignIn(props: { shell: Shell }) {
                           : COLOUR.focus
                         : COLOUR.tabHere
                     }
-                    effect={<effect borderRadius={38} />}
+                    effect={<effect borderRadius={ROUND.button(76)} />}
                   />
                   <label
                     text={say(seen().words, btn.key())}

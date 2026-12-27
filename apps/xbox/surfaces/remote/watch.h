@@ -407,7 +407,13 @@ public:
     bool paused() const { return play_.state == State::Paused; }
     bool playing() const { return play_.state == State::Playing; }
     bool failed() const { return play_.state == State::Failed; }
-    bool asking() const { return play_.still_asking; }
+    bool asking() const { return !live() && play_.still_asking; }
+    // True once the driver clock reports unknown/zero duration (`duration_ms == 0`), matching the
+    // live-channel guard across surfaces (`apps/web/src/surfaces/watch.rs:714`).
+    bool live() const { return has_clock_ && length_ms_ <= 0; }
+    bool canSeek() const { return !live(); }
+    // Localized LIVE indicator when `live()` is true (reads `player.live` if present, else `"LIVE"`).
+    std::string liveLabel(const Words &words) const;
 
     bool shown() const { return shown_; }
     float wordsLift() const { return shown_ ? WordsHigh : WordsLow; }
@@ -432,8 +438,9 @@ public:
     TrackPanel &panel() { return panel_; }
 
     // The active `TimeWindow` moment pill (`SkipIntro`, `SkipRecap`, or `NextEpisode`), or
-    // `MomentKind::None` when no window covers `position_ms_` or playback has failed.
-    Moment moment() const { return momentAt(play_, position_ms_, shown_); }
+    // `MomentKind::None` when no window covers `position_ms_`, playback has failed, or a live
+    // stream suppresses seek-based skip pills.
+    Moment moment() const;
 
     // The localized label for the active moment pill from `words`, or empty when none is active.
     std::string momentWord(const Words &words) const { return moment().word(words); }
@@ -468,6 +475,7 @@ private:
     void seekBy(std::int64_t delta_ms);
 
     Play play_;
+    bool has_clock_ = false;
     std::int64_t position_ms_ = 0;
     std::int64_t length_ms_ = 0;
     bool shown_ = true;
