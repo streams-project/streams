@@ -7,6 +7,7 @@
   "common.back": "Terug",
   "common.cancel": "Annuleren",
   "common.done": "Klaar",
+  "common.more": "… meer",
   "common.more_info": "Meer info",
   "common.next": "Verder",
   "common.play": "Afspelen",
@@ -374,8 +375,10 @@
   "title.length.minutes.one": "{n} min",
   "title.more_like": "Meer zoals dit",
   "title.play_episode": "Aflevering {n} afspelen",
+  "title.rate": "Beoordelen",
   "title.resume": "Hervatten",
   "title.season.many": "{n} seizoenen",
   "title.season.number": "Seizoen {n}",
-  "title.season.one": "{n} seizoen"
+  "title.season.one": "{n} seizoen",
+  "title.share": "Delen"
 }

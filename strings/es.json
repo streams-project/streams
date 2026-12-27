@@ -7,6 +7,7 @@
   "common.back": "Atrás",
   "common.cancel": "Cancelar",
   "common.done": "Listo",
+  "common.more": "… más",
   "common.more_info": "Más información",
   "common.next": "Siguiente",
   "common.play": "Reproducir",
@@ -374,8 +375,10 @@
   "title.length.minutes.one": "{n} min",
   "title.more_like": "Títulos similares",
   "title.play_episode": "Ver episodio {n}",
+  "title.rate": "Valorar",
   "title.resume": "Reanudar",
   "title.season.many": "{n} temporadas",
   "title.season.number": "Temporada {n}",
-  "title.season.one": "{n} temporada"
+  "title.season.one": "{n} temporada",
+  "title.share": "Compartir"
 }

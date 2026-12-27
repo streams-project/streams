@@ -7,6 +7,7 @@
   "common.back": "वापस",
   "common.cancel": "रद्द करें",
   "common.done": "हो गया",
+  "common.more": "… और",
   "common.more_info": "ज़्यादा जानकारी",
   "common.next": "आगे",
   "common.play": "चलाएँ",
@@ -374,8 +375,10 @@
   "title.length.minutes.one": "{n} मिनट",
   "title.more_like": "ऐसे और भी",
   "title.play_episode": "एपिसोड {n} चलाएँ",
+  "title.rate": "रेट करें",
   "title.resume": "जारी रखें",
   "title.season.many": "{n} सीज़न",
   "title.season.number": "सीज़न {n}",
-  "title.season.one": "{n} सीज़न"
+  "title.season.one": "{n} सीज़न",
+  "title.share": "शेयर करें"
 }

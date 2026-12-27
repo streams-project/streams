@@ -7,6 +7,7 @@
   "common.back": "Geri",
   "common.cancel": "Vazgeç",
   "common.done": "Bitti",
+  "common.more": "… devamı",
   "common.more_info": "Daha Fazla Bilgi",
   "common.next": "İleri",
   "common.play": "Oynat",
@@ -374,8 +375,10 @@
   "title.length.minutes.one": "{n} dk",
   "title.more_like": "Benzerleri",
   "title.play_episode": "{n}. Bölümü Oynat",
+  "title.rate": "Puanla",
   "title.resume": "Devam Et",
   "title.season.many": "{n} Sezon",
   "title.season.number": "{n}. Sezon",
-  "title.season.one": "{n} Sezon"
+  "title.season.one": "{n} Sezon",
+  "title.share": "Paylaş"
 }

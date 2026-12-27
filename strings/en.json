@@ -7,6 +7,7 @@
   "common.back": "Back",
   "common.cancel": "Cancel",
   "common.done": "Done",
+  "common.more": "… more",
   "common.more_info": "More Info",
   "common.next": "Next",
   "common.play": "Play",
@@ -374,8 +375,10 @@
   "title.length.minutes.one": "{n} minute",
   "title.more_like": "More Like This",
   "title.play_episode": "Play Episode {n}",
+  "title.rate": "Rate",
   "title.resume": "Resume",
   "title.season.many": "{n} Seasons",
   "title.season.number": "Season {n}",
-  "title.season.one": "{n} Season"
+  "title.season.one": "{n} Season",
+  "title.share": "Share"
 }

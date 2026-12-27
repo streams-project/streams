@@ -7,6 +7,7 @@
   "common.back": "返回",
   "common.cancel": "取消",
   "common.done": "完成",
+  "common.more": "… 更多",
   "common.more_info": "详情",
   "common.next": "下一步",
   "common.play": "播放",
@@ -374,8 +375,10 @@
   "title.length.minutes.one": "{n} 分钟",
   "title.more_like": "相关推荐",
   "title.play_episode": "播放第 {n} 集",
+  "title.rate": "评分",
   "title.resume": "继续播放",
   "title.season.many": "共 {n} 季",
   "title.season.number": "第 {n} 季",
-  "title.season.one": "共 {n} 季"
+  "title.season.one": "共 {n} 季",
+  "title.share": "分享"
 }

@@ -7,6 +7,7 @@
   "common.back": "رجوع",
   "common.cancel": "إلغاء",
   "common.done": "تم",
+  "common.more": "… المزيد",
   "common.more_info": "مزيد من المعلومات",
   "common.next": "التالي",
   "common.play": "تشغيل",
@@ -380,11 +381,13 @@
   "title.length.minutes.two": "دقيقتان",
   "title.more_like": "أعمال مشابهة",
   "title.play_episode": "تشغيل الحلقة {n}",
+  "title.rate": "تقييم",
   "title.resume": "استئناف",
   "title.season.few": "{n} مواسم",
   "title.season.many": "{n} موسمًا",
   "title.season.number": "الموسم {n}",
   "title.season.one": "موسم واحد",
   "title.season.other": "{n} موسم",
-  "title.season.two": "موسمان"
+  "title.season.two": "موسمان",
+  "title.share": "مشاركة"
 }

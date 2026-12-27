@@ -7,6 +7,7 @@
   "common.back": "חזרה",
   "common.cancel": "ביטול",
   "common.done": "סיום",
+  "common.more": "… עוד",
   "common.more_info": "מידע נוסף",
   "common.next": "הבא",
   "common.play": "הפעלה",
@@ -378,10 +379,12 @@
   "title.length.minutes.two": "שתי דקות",
   "title.more_like": "עוד בסגנון הזה",
   "title.play_episode": "הפעלת פרק {n}",
+  "title.rate": "דירוג",
   "title.resume": "המשך",
   "title.season.many": "{n} עונות",
   "title.season.number": "עונה {n}",
   "title.season.one": "עונה אחת",
   "title.season.other": "{n} עונות",
-  "title.season.two": "שתי עונות"
+  "title.season.two": "שתי עונות",
+  "title.share": "שיתוף"
 }

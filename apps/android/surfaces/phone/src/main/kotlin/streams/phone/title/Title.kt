@@ -39,9 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -149,7 +147,7 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false) {
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
-        // Pinned 52 dp top bar with back arrow and close button
+        // Pinned 52 dp top bar with back arrow
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -173,21 +171,6 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false) {
                         .graphicsLayer { if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f },
                     tint = Color.White,
                 )
-            }
-            Spacer(modifier = Modifier.weight(1f))
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clickable(onClick = { shell.back() })
-                    // Two lines on a canvas: nothing here for a reader to gather.
-                    .says(words["say.close"].orEmpty()),
-                contentAlignment = Alignment.Center,
-            ) {
-                androidx.compose.foundation.Canvas(modifier = Modifier.size(16.dp)) {
-                    val stroke = 2.dp.toPx()
-                    drawLine(Color.White, Offset(0f, 0f), Offset(size.width, size.height), strokeWidth = stroke, cap = StrokeCap.Round)
-                    drawLine(Color.White, Offset(0f, size.height), Offset(size.width, 0f), strokeWidth = stroke, cap = StrokeCap.Round)
-                }
             }
         }
 
@@ -404,7 +387,7 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false) {
                         )
                         if (!synopsisExpanded && overview.length > 120) {
                             Text(
-                                text = "… more",
+                                text = words["common.more"].orEmpty(),
                                 color = Color(0xFFE7E7E7),
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
@@ -443,7 +426,7 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false) {
                         )
                         if (!castExpanded && genres.size > 3) {
                             Text(
-                                text = "… more",
+                                text = words["common.more"].orEmpty(),
                                 color = Color(0xFFE7E7E7),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium,
@@ -514,7 +497,7 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false) {
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "Rate",
+                                text = words["title.rate"].orEmpty(),
                                 color = Muted,
                                 fontSize = 12.sp,
                                 maxLines = 1,
@@ -600,7 +583,7 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false) {
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "Share",
+                            text = words["title.share"].orEmpty(),
                             color = Muted,
                             fontSize = 12.sp,
                             maxLines = 1,
@@ -664,7 +647,7 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false) {
                             )
                         }
                         Text(
-                            text = words["title.episodes_more"] ?: "Episodes",
+                            text = words["title.episodes_more"].orEmpty(),
                             color = if (epChosen) Color.White else Muted,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,

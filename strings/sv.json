@@ -7,6 +7,7 @@
   "common.back": "Tillbaka",
   "common.cancel": "Avbryt",
   "common.done": "Klar",
+  "common.more": "… mer",
   "common.more_info": "Mer info",
   "common.next": "Nästa",
   "common.play": "Spela upp",
@@ -374,8 +375,10 @@
   "title.length.minutes.one": "{n} min",
   "title.more_like": "Liknande titlar",
   "title.play_episode": "Spela avsnitt {n}",
+  "title.rate": "Betygsätt",
   "title.resume": "Fortsätt",
   "title.season.many": "{n} säsonger",
   "title.season.number": "Säsong {n}",
-  "title.season.one": "{n} säsong"
+  "title.season.one": "{n} säsong",
+  "title.share": "Dela"
 }
