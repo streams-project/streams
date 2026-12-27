@@ -130,6 +130,81 @@ fn base_media_type(raw: Option<&str>) -> &str {
         .unwrap_or("")
 }
 
+fn read_varint(bytes: &[u8], pos: &mut usize) -> Option<u64> {
+    let mut out = 0u64;
+    let mut shift = 0u32;
+    while *pos < bytes.len() && shift < 64 {
+        let byte = bytes[*pos];
+        *pos += 1;
+        out |= u64::from(byte & 0x7f) << shift;
+        if byte & 0x80 == 0 {
+            return Some(out);
+        }
+        shift += 7;
+    }
+    None
+}
+
+/// Validate protobuf wire framing of `FinderHealth` (fields: 1 = string `build`, 2 = enum `state`,
+/// 3 = repeated message `slots`) without pulling `prost`/`contract` into the launcher crate.
+fn is_valid_finder_health_proto(body: &[u8]) -> bool {
+    if body.is_empty() {
+        return false;
+    }
+    let mut pos = 0usize;
+    let mut saw_health_field = false;
+    while pos < body.len() {
+        let Some(tag) = read_varint(body, &mut pos) else {
+            return false;
+        };
+        let field = tag >> 3;
+        let wire = tag & 0x7;
+        if field == 0 {
+            return false;
+        }
+        match wire {
+            0 => {
+                if read_varint(body, &mut pos).is_none() {
+                    return false;
+                }
+                if field == 2 {
+                    saw_health_field = true;
+                }
+            }
+            1 => {
+                if pos.checked_add(8).is_none_or(|end| end > body.len()) {
+                    return false;
+                }
+                pos += 8;
+            }
+            2 => {
+                let Some(len) = read_varint(body, &mut pos).and_then(|n| usize::try_from(n).ok())
+                else {
+                    return false;
+                };
+                let Some(end) = pos.checked_add(len).filter(|&end| end <= body.len()) else {
+                    return false;
+                };
+                if field == 1 {
+                    if std::str::from_utf8(&body[pos..end]).is_err() {
+                        return false;
+                    }
+                    saw_health_field = true;
+                }
+                pos = end;
+            }
+            5 => {
+                if pos.checked_add(4).is_none_or(|end| end > body.len()) {
+                    return false;
+                }
+                pos += 4;
+            }
+            _ => return false,
+        }
+    }
+    saw_health_field
+}
+
 /// Verify that a pack's `/v1/health` response matches the wire protocol the server requires.
 #[must_use]
 pub fn inspect_pack_health(
@@ -159,9 +234,9 @@ pub fn inspect_pack_health(
                     "answered Finder-Protocol {version:?}, expected {EXPECTED_FINDER_PROTOCOL}"
                 ));
             }
-            if body.is_empty() {
+            if !is_valid_finder_health_proto(body) {
                 return PackHealth::Incompatible(String::from(
-                    "returned an empty protobuf health body",
+                    "returned a malformed or non-FinderHealth protobuf body",
                 ));
             }
             PackHealth::Ready
@@ -192,15 +267,23 @@ pub fn inspect_pack_health(
     }
 }
 
-/// Probe a pack's `/v1/health` endpoint until it answers, verifying protocol compatibility.
+/// Probe a pack's `/v1/health` endpoint until it answers, verifying protocol compatibility within
+/// a bounded per-request deadline.
 pub async fn check_pack_health(url: &str, kind: PackKind, within: Duration) -> PackHealth {
     let began = Instant::now();
     let header_name = match kind {
         PackKind::VideoFinder => "finder-protocol",
         PackKind::SubtitlePack => "subtitle-protocol",
     };
-    while began.elapsed() < within {
-        if let Ok(answer) = reqwest::get(url).await
+    while let Some(remaining) = within.checked_sub(began.elapsed()) {
+        if remaining.is_zero() {
+            break;
+        }
+        let per_request = remaining.min(Duration::from_secs(2));
+        let Ok(client) = reqwest::Client::builder().timeout(per_request).build() else {
+            return PackHealth::Unreachable;
+        };
+        if let Ok(answer) = client.get(url).send().await
             && answer.status().is_success()
         {
             let content_type = answer
@@ -216,21 +299,34 @@ pub async fn check_pack_health(url: &str, kind: PackKind, within: Duration) -> P
             let body = answer.bytes().await.unwrap_or_default();
             return inspect_pack_health(kind, content_type.as_deref(), protocol.as_deref(), &body);
         }
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        let Some(left) = within.checked_sub(began.elapsed()) else {
+            break;
+        };
+        tokio::time::sleep(left.min(Duration::from_millis(200))).await;
     }
     PackHealth::Unreachable
 }
 
-/// True once this address answers.
+/// True once this address answers within a bounded per-request deadline.
 pub async fn answers(url: &str, within: Duration) -> bool {
     let began = Instant::now();
-    while began.elapsed() < within {
-        if let Ok(answer) = reqwest::get(url).await
+    while let Some(remaining) = within.checked_sub(began.elapsed()) {
+        if remaining.is_zero() {
+            break;
+        }
+        let per_request = remaining.min(Duration::from_secs(2));
+        let Ok(client) = reqwest::Client::builder().timeout(per_request).build() else {
+            return false;
+        };
+        if let Ok(answer) = client.get(url).send().await
             && answer.status().is_success()
         {
             return true;
         }
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        let Some(left) = within.checked_sub(began.elapsed()) else {
+            break;
+        };
+        tokio::time::sleep(left.min(Duration::from_millis(200))).await;
     }
     false
 }
@@ -319,7 +415,7 @@ mod tests {
         );
         assert_eq!(ok_v2, PackHealth::Ready);
 
-        // Pre-header ABI-2 protobuf binaries stay accepted as long as they speak protobuf.
+        // Pre-header ABI-2 protobuf binaries stay accepted as long as they speak valid FinderHealth protobuf.
         let ok_pre_header = inspect_pack_health(
             PackKind::VideoFinder,
             Some("application/x-protobuf"),
@@ -327,6 +423,72 @@ mod tests {
             b"\x0a\x03dev",
         );
         assert_eq!(ok_pre_header, PackHealth::Ready);
+
+        // Garbage bytes claiming protobuf Content-Type must be rejected.
+        let garbage = inspect_pack_health(
+            PackKind::VideoFinder,
+            Some("application/x-protobuf"),
+            Some("2"),
+            b"not-valid-protobuf",
+        );
+        assert!(
+            matches!(garbage, PackHealth::Incompatible(ref why) if why.contains("malformed")),
+            "expected malformed protobuf rejection, got {garbage:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn check_pack_health_enforces_bounded_timeout_and_validates_live_http() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        // 1. Stalled TCP server that accepts and never replies must return Unreachable within deadline.
+        let stalled = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let stalled_addr = stalled.local_addr().expect("addr");
+        let stall_task = tokio::spawn(async move {
+            if let Ok((_sock, _)) = stalled.accept().await {
+                tokio::time::sleep(Duration::from_secs(5)).await;
+            }
+        });
+        let start = Instant::now();
+        let res = check_pack_health(
+            &format!("http://{stalled_addr}/v1/health"),
+            PackKind::VideoFinder,
+            Duration::from_millis(350),
+        )
+        .await;
+        assert_eq!(res, PackHealth::Unreachable);
+        assert!(
+            start.elapsed() < Duration::from_secs(2),
+            "check_pack_health exceeded bounded deadline: {:?}",
+            start.elapsed()
+        );
+        stall_task.abort();
+
+        // 2. Live HTTP server replying with valid FinderHealth protobuf + Finder-Protocol: 2 -> Ready.
+        let ok_listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let ok_addr = ok_listener.local_addr().expect("addr");
+        let ok_task = tokio::spawn(async move {
+            if let Ok((mut sock, _)) = ok_listener.accept().await {
+                let mut buf = [0u8; 512];
+                let _ = sock.read(&mut buf).await;
+                let body = b"\x0a\x03dev\x10\x01";
+                let header = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/x-protobuf\r\nFinder-Protocol: 2\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = sock.write_all(header.as_bytes()).await;
+                let _ = sock.write_all(body).await;
+            }
+        });
+        let ok = check_pack_health(
+            &format!("http://{ok_addr}/v1/health"),
+            PackKind::VideoFinder,
+            Duration::from_secs(2),
+        )
+        .await;
+        assert_eq!(ok, PackHealth::Ready);
+        let _ = ok_task.await;
     }
 
     #[test]
