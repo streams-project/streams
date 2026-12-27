@@ -73,6 +73,8 @@ import streams.shared.Art
 import streams.shared.decoration
 import streams.shared.says
 import streams.shared.saysItsWords
+import streams.shared.AgeInk
+import streams.shared.AgeTicket
 import streams.shared.Back
 import streams.shared.Corner
 import streams.shared.Muted
@@ -263,21 +265,7 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false) {
                         )
                     }
 
-                    data.takeIf { it.hasAge() }?.age?.label?.let { age ->
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(Corner.FIELD.dp))
-                                .background(Color.White.copy(alpha = 0.15f))
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
-                        ) {
-                            Text(
-                                text = age,
-                                color = Color.White.copy(alpha = 0.9f),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                            )
-                        }
-                    }
+                    data.takeIf { it.hasAge() }?.age?.let { AgeTicket(it.label, AgeInk.of(it), 12.sp) }
 
                     val seasonsCount = data.seasonsList?.size ?: 0
                     val minutes = data.takeIf { it.hasRuntimeMin() }?.runtimeMin

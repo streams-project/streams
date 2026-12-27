@@ -2,6 +2,7 @@ package streams.tv
 
 import streams.shared.fill
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,13 +23,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import contract.v1.Language
 import contract.v1.Profile
+import streams.shared.AgeInk
+import streams.shared.AgeTicket
 import streams.shared.Back
 import streams.shared.R
 import streams.shared.ref
 import streams.shared.refType
+import streams.tv.parts.AgeLabel
 
 private fun Map<String, String>.say(key: String) = this[key].orEmpty()
 
@@ -46,13 +52,31 @@ private fun LowPill(word: String, on: Boolean, top: Int) {
     }
 }
 
+@Composable
+private fun LimitWord(word: String) {
+    if (word.isNotBlank()) Text(word.trim(), fontSize = 24.refType, fontWeight = FontWeight.Bold)
+}
+
 /** What this profile may watch. The server holds the rule, and this only says it. */
 @Composable
 private fun AgeNote(words: Map<String, String>, person: Profile, limit: String, top: Int = 690) {
     val key = if (person.kids) "kids" else limit
-    val chip = words["profile.age.$key"] ?: words.say("profile.age.limit").fill("age", limit)
+    val chip = words["profile.age.$key"] ?: words.say("profile.age.limit").fill("age", ageWords(limit, words))
     val line = words["profile.age.$key.help"] ?: words.say("profile.age.limit.help")
-    Box(Modifier.offset(157.ref, top.ref)) {
+    // A limit that is one certificate is drawn as its ticket, inside the words that hold it. Kids and
+    // "all ratings" have words of their own and are no certificate, so they stay a chip.
+    val around = words["profile.age.limit"]?.split("{age}")
+    if (words["profile.age.$key"] == null && limit.isNotEmpty() && around?.size == 2) {
+        Row(
+            Modifier.offset(157.ref, top.ref).semantics(mergeDescendants = true) { contentDescription = chip },
+            horizontalArrangement = Arrangement.spacedBy(12.ref),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LimitWord(around[0])
+            AgeTicket(ageWords(limit, words), AgeInk.ofLabel(limit), AgeLabel.TYPE.refType, unit = 1.ref)
+            LimitWord(around[1])
+        }
+    } else Box(Modifier.offset(157.ref, top.ref)) {
         Text(
             chip,
             Modifier.background(Color.White.copy(alpha = 0.2f), shapeOf(Round.chip)).padding(horizontal = 10.ref),

@@ -10,10 +10,11 @@ use contract::Rating;
 use contract::TitleKey;
 use contract::command::Command;
 use contract::core_msg::{Action, HttpMethod, SessionState};
-use contract::screen::{AgeTone, ImageRole, Season, Tile, TitleDetail};
+use contract::screen::{AgeMark, ImageRole, Season, Tile, TitleDetail};
 use leptos::html::Article;
 use leptos::prelude::*;
 
+use super::age::AgeTicket;
 use super::report::{self, ReportSubject, Trouble};
 use super::words::{counted, filled, number};
 use super::{focus, image_with_role, label_text, maybe_text, title_address, watch_address};
@@ -68,6 +69,20 @@ pub(super) fn play_first(title: TitleKey, season: u32) {
     });
 }
 
+/// Read the age mark of a title a page shows as a tile. A tile carries no mark, so it comes from the
+/// title's own facts, as the phone and the television read it for the title their page opens with.
+/// A title that answers nothing, or has no mark, shows none.
+pub(super) fn read_age(title: TitleKey, into: RwSignal<Option<AgeMark>>) {
+    let path = format!("/v1/titles/{}/{}", title.kind().word(), title.id());
+    host::ask(HttpMethod::Get, &path, None, move |status, text| {
+        if (200..300).contains(&status) {
+            // The page can be gone by the time this arrives.
+            let mark = host::read::<TitleDetail>(&text).and_then(|detail| detail.age);
+            let _ = into.try_set(mark);
+        }
+    });
+}
+
 /// The words for a length: hours and minutes, or minutes alone. `Title.kt:270-277`, and the TV's
 /// `parts/Facts.kt:27-32` for the same two keys.
 fn length_words(shared: Shared, minutes: u32) -> Option<String> {
@@ -108,21 +123,6 @@ fn facts(shared: Shared, detail: &TitleDetail) -> Vec<String> {
         parts.push(words);
     }
     parts
-}
-
-/// The class an age mark wears, from the tone the server picked. Each surface paints its own; this
-/// one hands the tone to the style sheet rather than deciding a colour in Rust.
-fn age_tone(tone: AgeTone) -> &'static str {
-    match tone {
-        AgeTone::Green => "age-green",
-        AgeTone::Yellow => "age-yellow",
-        AgeTone::Orange => "age-orange",
-        AgeTone::Pink => "age-pink",
-        AgeTone::Red => "age-red",
-        AgeTone::DarkRed => "age-dark-red",
-        AgeTone::Blue => "age-blue",
-        _ => "age-grey",
-    }
 }
 
 #[component]
@@ -414,9 +414,7 @@ fn DetailsPanel(
                 </div>
                 <div class="panel-body">
                     <p class="tags">
-                        {age.map(|age| view! {
-                            <span class=format!("age {}", age_tone(age.tone))>{age.label}</span>
-                        })}
+                        {age.map(|mark| view! { <AgeTicket mark=mark/> })}
                         {line.join(" · ")}
                     </p>
                     <p>{detail.overview.clone().unwrap_or_default()}</p>
@@ -482,33 +480,11 @@ pub fn Details() -> impl IntoView {
 
 #[cfg(test)]
 mod tests {
-    use super::{age_tone, play_from};
-    use crate::surfaces::tests_support::english;
+    use super::play_from;
+    use crate::surfaces::age::age_tone;
+    use crate::surfaces::tests_support::{english, without_css_comments};
     use contract::Rating;
     use contract::screen::{AgeTone, TitleDetail};
-
-    /// The same text with every `/* ... */` as one space, so a scan for a rule cannot match the
-    /// prose about the rule.
-    ///
-    /// Not tidiness. On 2026-11-13 a comment written above the age block spelled a tone's class,
-    /// and the scan below went on passing after the rule itself was renamed, because `contains`
-    /// cannot tell a rule from a sentence about one. `mod.rs::flat` strips line comments for the
-    /// same reason; CSS has only the block form. An unterminated comment swallows the rest, which
-    /// is what a browser does with it too.
-    fn without_comments(text: &str) -> String {
-        let mut out = String::with_capacity(text.len());
-        let mut rest = text;
-        while let Some(at) = rest.find("/*") {
-            out.push_str(&rest[..at]);
-            out.push(' ');
-            match rest[at + 2..].find("*/") {
-                Some(end) => rest = &rest[at + 2 + end + 2..],
-                None => return out,
-            }
-        }
-        out.push_str(rest);
-        out
-    }
 
     /// Every rating the contract has, so a build cannot quietly stop offering one.
     const RATINGS: [Rating; 3] = [Rating::Down, Rating::Up, Rating::Love];
@@ -558,7 +534,7 @@ mod tests {
         // A tone this build does not know falls on the plainest of them rather than on nothing.
         assert_eq!(age_tone(AgeTone::Unknown), age_tone(AgeTone::Grey));
         // And the style sheet draws every one of them, in a rule and not in a comment.
-        let css = without_comments(&crate::surfaces::tests_support::source(
+        let css = without_css_comments(&crate::surfaces::tests_support::source(
             "apps/web/style.css",
         ));
         for tone in tones {

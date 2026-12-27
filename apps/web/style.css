@@ -486,15 +486,42 @@ button { cursor: pointer; border: 0; background: none; }
    names out of this file as text. No comment in this file may spell one of those names, because a
    name spelled in a comment answers that test on its own and the rule below could then go missing
    unnoticed - which is what the first draft of this comment did on 2026-11-13. */
-.age { padding: 1px calc(var(--unit) * 1.5); border-radius: 3px; border: 1px solid currentcolor; font-size: 12px; font-weight: 500; margin-inline-end: var(--unit); }
-.age-green { color: #6ac46a; }
-.age-yellow { color: #e4c04a; }
-.age-orange { color: #e49a4a; }
-.age-pink { color: #e47ab0; }
-.age-red { color: #e4584a; }
-.age-dark-red { color: #b23228; }
-.age-blue { color: #5aa8e4; }
-.age-grey { color: var(--muted); }
+.age { display: inline-flex; vertical-align: middle; margin-inline-end: calc(var(--unit) * 2); font-size: 13px; filter: drop-shadow(0 0 1px rgb(0 0 0 / 55%)); }
+.age-green { --age-bg: #00a826; --age-fg: #0b0b0c; }
+.age-yellow { --age-bg: #f5a800; --age-fg: #0b0b0c; }
+.age-orange { --age-bg: #f05a1a; --age-fg: #0b0b0c; }
+.age-pink { --age-bg: #eb287f; --age-fg: #0b0b0c; }
+.age-red { --age-bg: #dc1420; --age-fg: #ffffff; }
+.age-dark-red { --age-bg: #7f1d1d; --age-fg: #ffffff; }
+.age-blue { --age-bg: #0060cf; --age-fg: #ffffff; }
+.age-grey { --age-bg: #6b6b72; --age-fg: #ffffff; }
+
+/* The ticket itself: a solid colour with a half round notch cut from each short side. The notches
+   are a mask, so the artwork shows through them, and the rim above is on the box around it because
+   a mask would cut it off. Each notch masks the whole box and the two are intersected: a half box
+   each left a hairline down the middle of a ticket whose width was not a whole pixel. Everything is in em, so a ticket follows its type size. Under 12 px a
+   notch is too small to read and its radius is nought. Its colours and its corners are the mark's
+   own and not the brand's: a green ticket means the same thing in every app this is built into. */
+.age-ticket {
+  --notch: min(0.28em, max(0px, (1em - 11.99px) * 999));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.4em;
+  height: 1.7em;
+  padding: 0 0.85em;
+  border-radius: 2px;
+  background: var(--age-bg);
+  color: var(--age-fg);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  line-height: 1;
+  white-space: nowrap;
+  mask: radial-gradient(circle var(--notch) at 0 50%, transparent 97%, #000),
+    radial-gradient(circle var(--notch) at 100% 50%, transparent 97%, #000);
+  mask-composite: intersect;
+}
 
 /* WebVTT cue styling controlled by player caption preferences, plus the player caption popover. */
 video::cue {

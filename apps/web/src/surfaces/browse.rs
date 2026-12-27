@@ -10,6 +10,7 @@ use contract::screen::{
 };
 use leptos::prelude::*;
 
+use super::age::AgeTicket;
 use super::door::Logo;
 use super::search::SearchBox;
 use super::words::{fill, filled, number};
@@ -579,6 +580,8 @@ fn Hero(section: Section) -> impl IntoView {
     );
     let img_failed = RwSignal::new(false);
     let key = tile.title;
+    let age = RwSignal::new(None);
+    Effect::new(move |_| title::read_age(key, age));
     let details = title_address(key);
     let play_hero = move |_| {
         if key.kind() == contract::TitleKind::Tv {
@@ -602,7 +605,10 @@ fn Hero(section: Section) -> impl IntoView {
             })}
             <div class="hero-text">
                 <h1>{tile.name.clone()}</h1>
-                <p class="tags">{tile.tags.join(" · ")}</p>
+                <p class="tags">
+                    {move || age.get().map(|mark| view! { <AgeTicket mark=mark/> })}
+                    {tile.tags.join(" · ")}
+                </p>
                 <div class="row-of-buttons">
                     <button class="solid" on:click=play_hero>
                         <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
