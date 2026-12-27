@@ -303,11 +303,13 @@ fn happy_path_save_verify_reopen_and_library_listing() {
                 title: movie_title,
                 episode: None,
                 label: None,
+                bytes: movie_bytes.len() as u64,
             },
             SavedDownload {
                 title: ep_title,
                 episode: Some(ep_ref),
                 label: Some("Cat's in the Bag".to_owned()),
+                bytes: ep_bytes.len() as u64,
             },
         ]
     );

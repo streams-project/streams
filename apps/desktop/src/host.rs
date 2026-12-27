@@ -422,7 +422,9 @@ impl Host {
                 }
                 if let EventBody::Driver { generation, event } = &event.body {
                     // Ignore events from a closed local playback generation.
-                    if !(*generation >= 0x8000_0000 && (!self.local_open || *generation != self.local_generation)) {
+                    if !(*generation >= 0x8000_0000
+                        && (!self.local_open || *generation != self.local_generation))
+                    {
                         turn.driver_events.push(event.clone());
                     }
                 }
@@ -521,7 +523,8 @@ impl Host {
                 self.network.send(
                     call,
                     Box::new(move |answer| {
-                        let elapsed_ms = u32::try_from(sent_at.elapsed().as_millis()).unwrap_or(u32::MAX);
+                        let elapsed_ms =
+                            u32::try_from(sent_at.elapsed().as_millis()).unwrap_or(u32::MAX);
                         for message in messages(id, to, carried_token, elapsed_ms, answer) {
                             let _ = back.send(message);
                         }

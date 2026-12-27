@@ -12,7 +12,9 @@
 //! `brand.json`, so this surface has no second copy of the brand to drift from it. The tests in
 //! `super` read `brand.json` and hold every role this file names to a key that file really has.
 
-use super::Ask;
+use contract::screen::{AgeMark, AgeTone};
+
+use super::{Ask, LocalMove};
 
 /// A rectangle in the window, in the window's own pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -135,6 +137,8 @@ pub enum Align {
     Start,
     /// In the middle of the box, both ways.
     Middle,
+    /// On the trailing edge, so a column of facts ends in one line.
+    End,
 }
 
 /// Direction of a linear gradient scrim drawn with a part's ink.
@@ -144,6 +148,9 @@ pub enum ScrimDir {
     BottomToTop,
     LeftToRight,
     RightToLeft,
+    /// Out from the middle of the top edge, as a light above the page falls: half the part's
+    /// width across and all of its height down.
+    Glow,
 }
 
 /// Vector icon glyph drawn cleanly by the native painter and SVG exporter.
@@ -171,6 +178,94 @@ pub enum Glyph {
     Refresh,
     Subtitles,
     ChevronDown,
+    Edit,
+    Person,
+    Device,
+}
+
+/// A title's age mark, drawn as a cinema ticket: one solid colour with a half round notch cut out
+/// of each short side, so whatever is behind the ticket shows through.
+///
+/// It names its colour by the tone the server picked and never writes one down. The pairs are the
+/// painter's, because they are a rating's own colours and not the brand's: a green ticket means the
+/// same thing in every app this is built into.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ticket {
+    pub label: String,
+    pub tone: AgeTone,
+    /// The label's type size. Every other measurement is a share of it.
+    pub size: f64,
+}
+
+impl Ticket {
+    /// Height, least width, the room on each side of the label and a notch's radius, in ems.
+    pub const HIGH: f64 = 1.7;
+    pub const LEAST_WIDE: f64 = 2.4;
+    pub const BESIDE: f64 = 0.85;
+    pub const NOTCH: f64 = 0.28;
+    /// The ticket's own crisp corner, in pixels. Not a brand role.
+    pub const CORNER: f64 = 2.0;
+    /// The type size under which a notch is too small to read, and is left out.
+    pub const NOTCH_FROM: f64 = 12.0;
+
+    #[must_use]
+    pub fn new(mark: &AgeMark, size: f64) -> Self {
+        Self {
+            label: mark.label.clone(),
+            // The server knows which system the viewer reads, so a tone that arrives is painted as
+            // it arrived. A label is ranked here only when this build cannot read the tone.
+            tone: match mark.tone {
+                AgeTone::Unknown => tone_of_label(&mark.label),
+                known => known,
+            },
+            size,
+        }
+    }
+
+    #[must_use]
+    pub fn high(&self) -> f64 {
+        self.size * Self::HIGH
+    }
+
+    #[must_use]
+    pub fn notch(&self) -> f64 {
+        if self.size < Self::NOTCH_FROM {
+            0.0
+        } else {
+            self.size * Self::NOTCH
+        }
+    }
+
+    /// About how wide the ticket is. A painter with a font measures the label instead; this is for
+    /// the box a ticket is centred in and for the exporter that has no font.
+    #[must_use]
+    pub fn about_wide(&self) -> f64 {
+        let label: f64 = self
+            .label
+            .chars()
+            .map(|c| match c {
+                ' ' | '-' | '1' => 0.46,
+                'M' | 'W' => 0.92,
+                _ => 0.68,
+            })
+            .sum();
+        self.size * (label + 2.0 * Self::BESIDE).max(Self::LEAST_WIDE)
+    }
+}
+
+/// The tone of a published label that came without a readable one. Anything nobody published is
+/// grey, which is what "not rated" wears: a label is never turned into the nearest certificate.
+fn tone_of_label(label: &str) -> AgeTone {
+    match label.trim().to_ascii_uppercase().as_str() {
+        "U" | "G" | "TV-Y" | "TV-G" | "ALL" => AgeTone::Green,
+        "PG" | "TV-PG" | "TV-Y7" | "TV-Y7-FV" | "8+" => AgeTone::Yellow,
+        "12" | "12A" | "PG-13" | "TV-14" | "12+" => AgeTone::Orange,
+        "15" | "15+" => AgeTone::Pink,
+        "18" | "R" | "TV-MA" | "16+" | "18+" => AgeTone::Red,
+        "NC-17" => AgeTone::DarkRed,
+        "R18" => AgeTone::Blue,
+        _ => AgeTone::Grey,
+    }
 }
 
 /// The one thing a part draws.
@@ -193,12 +288,22 @@ pub enum Mark {
         weight: u16,
         letters: Letters,
         align: Align,
+        /// Baseline to baseline where the words wrap, or the typeface's own when it is nothing.
+        leading: Option<f64>,
+        /// A calendar day, `2026-12-27`, that these words name. A painter that knows how the
+        /// viewer's language writes a day writes it that way, and one that does not draws the words.
+        day: Option<String>,
+        /// A ticket straight after the words. The painter places it, because only the painter has
+        /// a font and knows where the words end. The words are cut short before the ticket is.
+        ticket: Option<Ticket>,
     },
+    /// An age mark on its own, in the middle of its box.
+    Ticket(Ticket),
     /// A picture from this address, filling the part and clipped to its corner. The plate under it
     /// is a part of its own, so a picture that has not arrived leaves the plate showing.
     Picture { url: String },
-    /// Where typing goes.
-    Caret,
+    /// Where typing goes: straight after these words, at this size, which a painter measures.
+    Caret { after: String, size: f64 },
     /// The brand's lockup, at the size of this part. Which file that is comes from `brand.json`'s
     /// own `assets`, so the mark names no file and no brand.
     Lockup,
@@ -226,6 +331,7 @@ pub enum Field {
     HelpSearch,
     StepUpPassword,
     StepUpCode,
+    ProfileName,
 }
 
 impl Field {
@@ -328,6 +434,9 @@ impl Part {
                 weight,
                 letters: Letters::Body,
                 align: Align::Start,
+                leading: None,
+                day: None,
+                ticket: None,
             },
             touch: None,
             says: String::new(),
@@ -344,6 +453,60 @@ impl Part {
             *align = Align::Middle;
         }
         self
+    }
+
+    /// The same words, against the trailing edge of their box.
+    #[must_use]
+    pub fn ending(mut self) -> Self {
+        if let Mark::Words { align, .. } = &mut self.mark {
+            *align = Align::End;
+        }
+        self
+    }
+
+    /// The same words, which name this day of the calendar.
+    #[must_use]
+    pub fn on_day(mut self, date: &str) -> Self {
+        if let Mark::Words { day, .. } = &mut self.mark {
+            *day = Some(date.to_owned());
+        }
+        self
+    }
+
+    /// An age mark in the middle of this box.
+    #[must_use]
+    pub fn ticket(rect: Rect, ticket: Ticket) -> Self {
+        let mut part = Self::plate(rect, Ink::Text, Corner::Square);
+        part.mark = Mark::Ticket(ticket);
+        part
+    }
+
+    /// The same words, with this much from one baseline to the next where they wrap.
+    #[must_use]
+    pub fn leading(mut self, high: f64) -> Self {
+        if let Mark::Words { leading, .. } = &mut self.mark {
+            *leading = Some(high);
+        }
+        self
+    }
+
+    /// The same words, with an age mark straight after them.
+    #[must_use]
+    pub fn then_ticket(mut self, given: Option<Ticket>) -> Self {
+        if let Mark::Words { ticket, .. } = &mut self.mark {
+            *ticket = given;
+        }
+        self
+    }
+
+    /// The age mark this part draws, alone or after its words.
+    #[must_use]
+    pub fn age(&self) -> Option<&Ticket> {
+        match &self.mark {
+            Mark::Ticket(ticket) => Some(ticket),
+            Mark::Words { ticket, .. } => ticket.as_ref(),
+            _ => None,
+        }
     }
 
     #[must_use]
@@ -393,6 +556,16 @@ impl Part {
         self
     }
 
+    /// Whether a viewer can be taken here by the keyboard or by a reader. A part that only stops a
+    /// press from reaching what is behind it answers the pointer and is no place to be.
+    #[must_use]
+    pub fn reachable(&self) -> bool {
+        match &self.touch {
+            Some(Touch::Does(Ask::Local(LocalMove::Noop))) => !self.says.is_empty(),
+            touch => touch.is_some(),
+        }
+    }
+
     /// The words this part draws, or nothing where it draws none.
     #[must_use]
     pub fn text(&self) -> Option<&str> {
@@ -409,6 +582,8 @@ pub struct Scene {
     pub face: super::Face,
     pub window: super::sizes::Window,
     pub rtl: bool,
+    /// The language the words are in, for a painter that writes a day.
+    pub lang: String,
     pub parts: Vec<Part>,
 }
 
@@ -419,6 +594,7 @@ impl Scene {
             face,
             window,
             rtl: false,
+            lang: String::from("en"),
             parts: Vec::new(),
         }
     }
@@ -445,9 +621,11 @@ impl Scene {
     /// Whether this scene draws these words anywhere.
     #[must_use]
     pub fn says(&self, text: &str) -> bool {
-        self.parts
-            .iter()
-            .any(|part| part.text() == Some(text) || part.says == text)
+        self.parts.iter().any(|part| {
+            part.text() == Some(text)
+                || part.says == text
+                || part.age().is_some_and(|ticket| ticket.label == text)
+        })
     }
 
     /// What a press at this place asks for: the front-most part that answers, because the parts
@@ -478,8 +656,9 @@ impl Scene {
 
 #[cfg(test)]
 mod tests {
-    use super::{Corner, Field, Ink, Letters, Part, Rect};
+    use super::{Corner, Field, Ink, Letters, Part, Rect, Ticket, tone_of_label};
     use crate::surfaces::reading::brand;
+    use contract::screen::{AgeMark, AgeTone};
 
     /// Every role this file names is a key `brand.json` really has. This is what makes the surface
     /// brand free rather than brand ignorant: a role that no longer resolves fails here instead of
@@ -557,8 +736,10 @@ mod tests {
                 // drawing one. Code may not.
                 let code = line.split("//").next().unwrap_or("");
                 assert!(
-                    !code.split("#").skip(1).any(|tail| matches!(tail.chars().take_while(char::is_ascii_hexdigit).count(),3|4|6|8))
-                        && !code.contains("rgb(")
+                    !code.split("#").skip(1).any(|tail| matches!(
+                        tail.chars().take_while(char::is_ascii_hexdigit).count(),
+                        3 | 4 | 6 | 8
+                    )) && !code.contains("rgb(")
                         && !code.contains("rgba(")
                         && !code.contains("Inter"),
                     "{file}:{} writes a look value: {line}",
@@ -609,5 +790,56 @@ mod tests {
             Part::plate(Rect::new(0.0, 0.0, 1.0, 1.0), Ink::Raised, Corner::Card).text(),
             None
         );
+    }
+
+    #[test]
+    fn a_ticket_wears_the_server_s_tone_and_ranks_a_label_only_without_one() {
+        let ticket = |label: &str, tone| {
+            Ticket::new(
+                &AgeMark {
+                    label: label.to_owned(),
+                    tone,
+                },
+                14.0,
+            )
+        };
+        // Israel's 16+ is the fourth band there, and the server says so.
+        assert_eq!(ticket("16+", AgeTone::Pink).tone, AgeTone::Pink);
+        assert_eq!(ticket("18", AgeTone::Grey).tone, AgeTone::Grey);
+        assert_eq!(ticket("16+", AgeTone::Unknown).tone, AgeTone::Red);
+        assert_eq!(ticket("FSK 16", AgeTone::Unknown).tone, AgeTone::Grey);
+        for (tone, labels) in [
+            (AgeTone::Green, &["U", "G", "TV-Y", "TV-G", "All"][..]),
+            (AgeTone::Yellow, &["PG", "TV-PG", "TV-Y7", "8+"]),
+            (AgeTone::Orange, &["12", "12A", "PG-13", "TV-14", "12+"]),
+            (AgeTone::Pink, &["15", "15+"]),
+            (AgeTone::Red, &["18", "R", " tv-ma ", "18+"]),
+            (AgeTone::DarkRed, &["NC-17"]),
+            (AgeTone::Blue, &["R18"]),
+            (AgeTone::Grey, &["NR", "", "PG13", "17"]),
+        ] {
+            for label in labels {
+                assert_eq!(tone_of_label(label), tone, "{label:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_ticket_keeps_the_shape_the_other_apps_draw() {
+        let of = |label: &str, size| Ticket {
+            label: label.to_owned(),
+            tone: AgeTone::Red,
+            size,
+        };
+        let ticket = of("16+", 20.0);
+        assert!((ticket.high() - 34.0).abs() < 0.001);
+        assert!((ticket.notch() - 5.6).abs() < 0.001);
+        assert!(
+            (of("U", 20.0).about_wide() - 48.0).abs() < 0.001,
+            "2.4em at least"
+        );
+        assert!(of("TV-MA", 20.0).about_wide() > ticket.about_wide());
+        // Too small to read under 12 px, so there is none.
+        assert!(of("16+", 11.9).notch() == 0.0);
     }
 }

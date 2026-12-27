@@ -35,6 +35,16 @@ pub(super) fn card(scene: &mut Scene, high: f64) -> Rect {
     rect
 }
 
+/// The one card a list sits on. Its rows are told apart by [`hairline`]s and have no box each.
+pub(super) fn list(scene: &mut Scene, rect: Rect) {
+    scene.add(Part::plate(rect, Ink::Surface, Corner::Card).border(Ink::Text, 0.07, 1.0));
+}
+
+/// The line between two rows of a list, 1 px high.
+pub(super) fn hairline(scene: &mut Scene, x: f64, y: f64, wide: f64) {
+    scene.add(Part::plate(Rect::new(x, y, wide, 1.0), Ink::Text, Corner::Square).opacity(0.09));
+}
+
 /// The heading of a card, in the row title's own measured type.
 pub(super) fn heading(scene: &mut Scene, rect: Rect, text: &str) -> f64 {
     let (size, box_high) = sizes::row_title(scene.window.wide);
@@ -123,14 +133,23 @@ pub(super) fn field(
         22.0,
     );
     if !shown.is_empty() {
-        scene.add(Part::words(inside, Ink::Text, shown, input_size, 400));
+        scene.add(Part::words(
+            inside,
+            Ink::Text,
+            shown.clone(),
+            input_size,
+            400,
+        ));
     }
     if surface.caret == Some(which) {
         scene.add(Part {
-            rect: Rect::new(inside.x, inside.y, 2.0, 22.0),
+            rect: inside,
             ink: Ink::Accent,
             corner: Corner::Square,
-            mark: Mark::Caret,
+            mark: Mark::Caret {
+                after: shown,
+                size: input_size,
+            },
             touch: None,
             says: String::new(),
             focused: false,
@@ -164,7 +183,12 @@ pub(super) fn button(
     let text_h = line_high.min(24.0);
     scene.add(
         Part::words(
-            Rect::new(at.x + 12.0, at.y + (high - text_h) / 2.0, (at.wide - 24.0).max(0.0), text_h),
+            Rect::new(
+                at.x + 12.0,
+                at.y + (high - text_h) / 2.0,
+                (at.wide - 24.0).max(0.0),
+                text_h,
+            ),
             on,
             text,
             font_size,

@@ -49,6 +49,8 @@ pub struct SavedDownload {
     pub title: TitleKey,
     pub episode: Option<EpisodeRef>,
     pub label: Option<String>,
+    /// How much of the disk it takes.
+    pub bytes: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -771,6 +773,7 @@ impl FileDownloads {
                 title: metadata.title,
                 episode: metadata.episode,
                 label: metadata.label,
+                bytes: metadata.bytes,
             });
         }
         items.sort_by(|left, right| {

@@ -38,8 +38,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use contract::Body;
 use contract::account::{
-    CodeSend, Confirm, DeviceDecision, DeviceList, DeviceSession, Profile, RecoveryFinish,
-    RecoveryStart, SignUp,
+    CodeSend, Confirm, DeviceDecision, DeviceList, DeviceSession, Profile, ProfileList,
+    ProfileUpdate, RecoveryFinish, RecoveryStart, SignUp,
 };
 use contract::command::{Command, SettingKey};
 use contract::core_msg::{
@@ -58,6 +58,7 @@ use contract::{EpisodeRef, TitleKey};
 
 use crate::host::{Turn, WIRE};
 pub use downloads::{DownloadItem, DownloadStatus};
+pub use scene::Ticket;
 pub use scene::{Corner, Glyph, Ink, Letters, Mark, Part, Rect, ScrimDir, Touch};
 use scene::{Field, Scene};
 pub use settings::{ConfirmAction, SettingsTab, StepUpRetry};
@@ -77,6 +78,7 @@ const WORDS: &str = "surface.words";
 const SUBTITLE_PREFIX: &str = "surface.subtitle:";
 const DETAIL_PREFIX: &str = "surface.detail:";
 const SEASON_PREFIX: &str = "surface.season:";
+const FACTS_PREFIX: &str = "surface.facts:";
 const SEARCH_ID: &str = "surface.search";
 const SIGNUP_ID: &str = "surface.signup";
 const RECOVERY_START_ID: &str = "surface.recovery.start";
@@ -97,8 +99,14 @@ const DEVICES_LIST_ID: &str = "surface.devices.list";
 const DEVICES_REMOVE_ONE_PREFIX: &str = "surface.devices.remove.one:";
 const DEVICES_REMOVE_OTHERS_ID: &str = "surface.devices.remove.others";
 const ACCOUNT_DELETE_ID: &str = "surface.account.delete";
+const PROFILES_ID: &str = "surface.profiles";
+const PROFILE_SAVE_ID: &str = "surface.profile.save";
+const PROFILE_DELETE_ID: &str = "surface.profile.delete";
 const STEPUP_CONFIRM_ID: &str = "surface.stepup.confirm";
 const STEPUP_CODE_ID: &str = "surface.stepup.code";
+
+/// The room kept above and below a part that keyboard focus brings into the window.
+const FOCUS_CLEAR: f64 = 64.0;
 
 /// The label a trouble falls back to when the one a refusal named has no words on this server.
 const FAILED: &str = "problem-failed";
@@ -128,6 +136,14 @@ pub enum LocalMove {
     ToggleSeasonMenu,
     SelectSeason(u32),
     CancelPin,
+    /// Turn choosing a profile into changing one, and back.
+    ManageProfiles,
+    EditProfile(String),
+    CloseProfile,
+    SaveProfile,
+    AskDeleteProfile,
+    KeepProfile,
+    DeleteProfile,
     OpenDownloads,
     CloseDownloads,
     RequestDownload,
@@ -238,6 +254,14 @@ pub struct Surface {
     detail_season_num: Option<u32>,
     detail_season_menu_open: bool,
     loaded_season: Option<(TitleKey, u32)>,
+    /// What the server says about a title that a page shows only as a name: the hero's synopsis and
+    /// age mark, and a download's artwork. Neither a tile nor a saved file carries them.
+    facts: BTreeMap<TitleKey, TitleDetail>,
+    /// The titles already asked about, so each is asked about once.
+    facts_asked: BTreeSet<TitleKey>,
+    /// Which viewer and language the facts are for. It goes out with each question, so an answer
+    /// meant for the profile that was left is not taken for the one that is in.
+    facts_round: u32,
     notice: Option<Notice>,
     play: Option<PlayView>,
     position_ms: u64,
@@ -295,8 +319,16 @@ pub struct Surface {
     last_window: Cell<Window>,
     /// The profile whose PIN is being asked for.
     locked: Option<String>,
+    /// The profiles are being changed rather than chosen.
+    managing: bool,
+    /// The profile whose card is open, by its id.
+    editing: Option<String>,
+    /// That card is asking whether to delete it.
+    deleting: bool,
     /// How far the page of rows is scrolled, in pixels.
     down: f64,
+    /// How far the title page over it is scrolled, in pixels.
+    detail_down: f64,
     /// How many pages each row has been moved along, by its section id.
     paged: BTreeMap<String, u32>,
 }
@@ -336,6 +368,9 @@ impl Surface {
             detail_season_num: None,
             detail_season_menu_open: false,
             loaded_season: None,
+            facts: BTreeMap::new(),
+            facts_asked: BTreeSet::new(),
+            facts_round: 0,
             notice: None,
             play: None,
             position_ms: 0,
@@ -387,7 +422,11 @@ impl Surface {
             focus: None,
             last_window: Cell::new(Window::new(1280.0, 800.0)),
             locked: None,
+            managing: false,
+            editing: None,
+            deleting: false,
             down: 0.0,
+            detail_down: 0.0,
             paged: BTreeMap::new(),
         }
     }
@@ -521,11 +560,63 @@ impl Surface {
         self.downloads_open = true;
         self.download_error = None;
         self.down = 0.0;
-        if let Some(scope) = self.active_download_scope() {
-            vec![Ask::RefreshDownloads { scope }]
-        } else {
-            Vec::new()
+        let Some(scope) = self.active_download_scope() else {
+            return Vec::new();
+        };
+        let mut asks = vec![Ask::RefreshDownloads { scope }];
+        asks.extend(self.ask_facts());
+        asks
+    }
+
+    /// The titles the screen shows and knows only by name, each asked about once.
+    fn ask_facts(&mut self) -> Vec<Ask> {
+        let mut wanted = Vec::new();
+        if self.downloads_open {
+            wanted.extend(self.saved_downloads.iter().map(|item| item.title));
+        } else if self.face() == Face::Browse {
+            wanted.extend(self.screen.as_ref().and_then(browse::hero_title));
+        } else if self.face() == Face::Watch {
+            wanted.extend(self.play.as_ref().map(|play| play.title));
         }
+        let round = self.facts_round;
+        wanted
+            .into_iter()
+            .filter(|key| self.facts_asked.insert(*key))
+            .map(|key| Ask::Read {
+                id: format!("{FACTS_PREFIX}{round}:{key}"),
+                path: format!("/v1/titles/{}/{}", key.kind().word(), key.id()),
+            })
+            .collect()
+    }
+
+    /// What the server has said about this title, or nothing yet.
+    pub(super) fn facts_of(&self, title: TitleKey) -> Option<&TitleDetail> {
+        self.facts
+            .get(&title)
+            .or_else(|| self.detail.as_ref().filter(|detail| detail.title == title))
+    }
+
+    /// Ask again about what was not answered, so one failed read is not for good.
+    fn forget_unanswered_facts(&mut self) {
+        let facts = &self.facts;
+        self.facts_asked.retain(|key| facts.contains_key(key));
+    }
+
+    fn forget_facts(&mut self) {
+        self.facts.clear();
+        self.facts_asked.clear();
+        self.facts_round = self.facts_round.wrapping_add(1);
+    }
+
+    /// The title page is up over the rows, and takes the wheel and the paging keys from them.
+    fn title_page_open(&self) -> bool {
+        self.face() == Face::Browse
+            && !self.downloads_open
+            && self.detail.is_some()
+            && self
+                .route
+                .as_ref()
+                .is_some_and(|route| route.target == Target::Title)
     }
 
     /// True while the offline Downloads library view is open.
@@ -584,6 +675,23 @@ impl Surface {
                 .is_some_and(|r| r.target == Target::Title)
             {
                 return vec![Ask::Go(contract::address::HOME.to_owned())];
+            }
+        }
+        if self.title_page_open() {
+            let window = self.last_window.get();
+            let page = window.high * 0.85;
+            let by = match key {
+                "ArrowDown" => Some(64.0),
+                "ArrowUp" => Some(-64.0),
+                "PageDown" => Some(page),
+                "PageUp" => Some(-page),
+                "Home" => Some(-f64::MAX),
+                "End" => Some(f64::MAX),
+                _ => None,
+            };
+            if let Some(by) = by {
+                self.wheel(window, by);
+                return Vec::new();
             }
         }
         if (key == "Enter" || (key == " " && self.caret.is_none() && self.face() != Face::Watch))
@@ -648,6 +756,15 @@ impl Surface {
                 self.forget_secrets();
                 Vec::new()
             }
+            (Face::Gate, "Escape") if self.deleting => {
+                self.does(Ask::Local(LocalMove::KeepProfile))
+            }
+            (Face::Gate, "Escape") if self.editing.is_some() => {
+                self.does(Ask::Local(LocalMove::CloseProfile))
+            }
+            (Face::Gate, "Escape") if self.managing => {
+                self.does(Ask::Local(LocalMove::ManageProfiles))
+            }
             _ => Vec::new(),
         }
     }
@@ -658,6 +775,7 @@ impl Surface {
             .parts
             .iter()
             .enumerate()
+            .filter(|(_, part)| part.reachable())
             .filter_map(|(idx, part)| part.touch.clone().map(|t| (idx, t)))
             .collect();
         if interactive.is_empty() {
@@ -675,6 +793,20 @@ impl Surface {
         };
         let (part_idx, touch) = &interactive[next_pos];
         self.focus = Some(*part_idx);
+        if self.title_page_open() {
+            // The part the focus lands on is brought into the window. The scrim behind the page
+            // is as tall as the window and is always in it.
+            let rect = scene.parts[*part_idx].rect;
+            let window = scene.window;
+            let by = if rect.high >= window.high {
+                0.0
+            } else if rect.y < FOCUS_CLEAR {
+                rect.y - FOCUS_CLEAR
+            } else {
+                (rect.bottom() + FOCUS_CLEAR - window.high).max(0.0)
+            };
+            self.wheel(window, by);
+        }
         if let Touch::Field(field) = touch {
             self.caret = Some(*field);
         } else {
@@ -741,6 +873,7 @@ impl Surface {
                 self.screen = Some(screen);
                 self.down = 0.0;
                 self.paged.clear();
+                self.forget_unanswered_facts();
             } else if let Some(nav) = WIRE.read::<Nav>(page.body.as_bytes()) {
                 self.nav = nav.items;
             }
@@ -750,6 +883,10 @@ impl Surface {
                 && (200..300).contains(&reply.status)
                 && let Some(strings) = WIRE.read::<Strings>(&reply.body)
             {
+                if self.lang != strings.lang {
+                    // A synopsis and an age mark arrive in the viewer's language.
+                    self.forget_facts();
+                }
                 self.lang = strings.lang;
                 self.rtl = strings.dir == TextDirection::Rtl
                     || strings
@@ -812,12 +949,21 @@ impl Surface {
                     }
                     self.detail = Some(detail);
                 }
+            } else if let Some(asked) = reply.request.strip_prefix(FACTS_PREFIX) {
+                // Held only for the title and the viewer it was asked for. A refusal is silent,
+                // because the page reads without it.
+                if (200..300).contains(&reply.status)
+                    && let Some(detail) = WIRE.read::<TitleDetail>(&reply.body)
+                    && asked == format!("{}:{}", self.facts_round, detail.title)
+                {
+                    self.facts.insert(detail.title, detail);
+                }
             } else if let Some(spec) = reply.request.strip_prefix(SEASON_PREFIX) {
                 if (200..300).contains(&reply.status)
                     && let Some(season) = WIRE.read::<Season>(&reply.body)
-                    && self
-                        .loaded_season
-                        .is_some_and(|(key, num)| spec == format!("{key}:{num}") && season.number == num)
+                    && self.loaded_season.is_some_and(|(key, num)| {
+                        spec == format!("{key}:{num}") && season.number == num
+                    })
                 {
                     self.detail_season = Some(season);
                 }
@@ -877,10 +1023,7 @@ impl Surface {
                     continue;
                 };
                 let current_scope = self.active_download_scope();
-                let current_profile = self
-                    .session
-                    .as_ref()
-                    .and_then(|s| s.profile.as_deref());
+                let current_profile = self.session.as_ref().and_then(|s| s.profile.as_deref());
                 if current_scope.as_deref() != Some(expected_scope.as_str()) {
                     continue;
                 }
@@ -932,7 +1075,10 @@ impl Surface {
                     {
                         if is_more {
                             for item in feed.items {
-                                if !self.notifications.iter().any(|existing| existing.id == item.id)
+                                if !self
+                                    .notifications
+                                    .iter()
+                                    .any(|existing| existing.id == item.id)
                                 {
                                     self.notifications.push(item);
                                 }
@@ -1027,13 +1173,12 @@ impl Surface {
                         path: "/v1/devices".to_owned(),
                     });
                 } else if is_step_up_403(reply.status, &reply.body) {
-                    let retry = if let Some(id) =
-                        reply.request.strip_prefix(DEVICES_REMOVE_ONE_PREFIX)
-                    {
-                        StepUpRetry::RemoveDevice(id.to_owned())
-                    } else {
-                        StepUpRetry::RemoveOtherDevices
-                    };
+                    let retry =
+                        if let Some(id) = reply.request.strip_prefix(DEVICES_REMOVE_ONE_PREFIX) {
+                            StepUpRetry::RemoveDevice(id.to_owned())
+                        } else {
+                            StepUpRetry::RemoveOtherDevices
+                        };
                     self.open_step_up(retry);
                 } else if reply.status != 401 {
                     self.notice = Some(refusal_notice(reply.status, &reply.body, FAILED));
@@ -1047,6 +1192,23 @@ impl Surface {
                     self.open_step_up(StepUpRetry::DeleteAccount);
                 } else if reply.status != 401 {
                     self.notice = Some(refusal_notice(reply.status, &reply.body, FAILED));
+                }
+            } else if reply.request == PROFILE_SAVE_ID || reply.request == PROFILE_DELETE_ID {
+                if (200..300).contains(&reply.status) {
+                    self.close_profile();
+                    out_asks.push(Ask::Read {
+                        id: PROFILES_ID.to_owned(),
+                        path: "/v1/profiles".to_owned(),
+                    });
+                } else if reply.status != 401 {
+                    self.notice = Some(refusal_notice(reply.status, &reply.body, FAILED));
+                }
+            } else if reply.request == PROFILES_ID {
+                if self.signed_in()
+                    && (200..300).contains(&reply.status)
+                    && let Some(list) = WIRE.read::<ProfileList>(&reply.body)
+                {
+                    self.profiles = list.profiles;
                 }
             } else if reply.request == STEPUP_CODE_ID {
                 if (200..300).contains(&reply.status) {
@@ -1079,6 +1241,7 @@ impl Surface {
         let scope_now = self.active_download_scope();
         if scope_now != self.active_scope_key {
             self.active_scope_key.clone_from(&scope_now);
+            self.forget_facts();
             self.saved_downloads.clear();
             self.download_status = DownloadStatus::Idle;
             self.download_error = None;
@@ -1106,11 +1269,8 @@ impl Surface {
         }
 
         let notif_key = if self.active_profile_is_adult() {
-            self.active_download_scope().or_else(|| {
-                self.session
-                    .as_ref()
-                    .and_then(|s| s.profile.clone())
-            })
+            self.active_download_scope()
+                .or_else(|| self.session.as_ref().and_then(|s| s.profile.clone()))
         } else {
             None
         };
@@ -1220,6 +1380,7 @@ impl Surface {
                 self.sidecar_cues.clear();
             }
         }
+        out_asks.extend(self.ask_facts());
         out_asks
     }
 
@@ -1266,11 +1427,13 @@ impl Surface {
                 self.tracks_panel_open = false;
             }
             self.forget_secrets();
+            self.leave_managing();
             self.pending_auth = None;
             self.profile_menu_open = false;
             self.detail_season_menu_open = false;
             self.downloads_open = false;
             self.down = 0.0;
+            self.detail_down = 0.0;
             self.route = Some(route.clone());
             self.notice = None;
             self.focus = None;
@@ -1289,6 +1452,7 @@ impl Surface {
             } else {
                 self.locked = None;
             }
+            self.leave_managing();
         }
         if let Some(profiles) = &view.profiles {
             self.profiles.clone_from(&profiles.profiles);
@@ -1324,6 +1488,7 @@ impl Surface {
         self.last_window.set(window);
         let mut scene = Scene::new(self.face(), window);
         scene.rtl = self.rtl;
+        scene.lang.clone_from(&self.lang);
         scene.add(Part::plate(
             Rect::new(0.0, 0.0, window.wide, window.high),
             Ink::Background,
@@ -1459,6 +1624,84 @@ impl Surface {
                 self.caret = None;
                 self.forget_secrets();
                 Vec::new()
+            }
+            Ask::Local(LocalMove::ManageProfiles) => {
+                let managing = !self.managing;
+                self.leave_managing();
+                self.managing = managing;
+                Vec::new()
+            }
+            Ask::Local(LocalMove::EditProfile(id)) => {
+                if let Some(profile) = self.profiles.iter().find(|p| p.id == id) {
+                    self.typed.insert(Field::ProfileName, profile.name.clone());
+                    self.caret = Some(Field::ProfileName);
+                    self.editing = Some(id);
+                    self.deleting = false;
+                    self.focus = None;
+                    self.notice = None;
+                }
+                Vec::new()
+            }
+            Ask::Local(LocalMove::CloseProfile) => {
+                self.close_profile();
+                Vec::new()
+            }
+            Ask::Local(LocalMove::SaveProfile) => {
+                let Some(profile) = self.edited_profile() else {
+                    return Vec::new();
+                };
+                let name = self.text_in(Field::ProfileName).trim().to_owned();
+                if name.is_empty() {
+                    self.notice = Some(Notice {
+                        label: "error.name".to_owned(),
+                        text: String::new(),
+                        action_label: None,
+                        action_address: None,
+                    });
+                    return Vec::new();
+                }
+                if name == profile.name {
+                    self.close_profile();
+                    return Vec::new();
+                }
+                vec![Ask::Request {
+                    id: PROFILE_SAVE_ID.to_owned(),
+                    method: HttpMethod::Patch,
+                    path: format!("/v1/profiles/{}", url_encode(&profile.id)),
+                    body: WIRE.write(&ProfileUpdate {
+                        name: Some(name),
+                        kids: None,
+                        avatar: None,
+                        language: None,
+                    }),
+                }]
+            }
+            Ask::Local(LocalMove::AskDeleteProfile) => {
+                self.deleting = self
+                    .edited_profile()
+                    .is_some_and(|profile| self.can_delete(profile));
+                self.caret = None;
+                self.focus = None;
+                Vec::new()
+            }
+            Ask::Local(LocalMove::KeepProfile) => {
+                self.deleting = false;
+                self.focus = None;
+                Vec::new()
+            }
+            Ask::Local(LocalMove::DeleteProfile) => {
+                let Some(profile) = self
+                    .edited_profile()
+                    .filter(|profile| self.deleting && self.can_delete(profile))
+                else {
+                    return Vec::new();
+                };
+                vec![Ask::Request {
+                    id: PROFILE_DELETE_ID.to_owned(),
+                    method: HttpMethod::Delete,
+                    path: format!("/v1/profiles/{}", url_encode(&profile.id)),
+                    body: None,
+                }]
             }
             Ask::Local(LocalMove::SignInMode(mode)) => {
                 self.forget_secrets();
@@ -1792,6 +2035,44 @@ impl Surface {
         }
     }
 
+    /// Whether the picker offers to change the profiles: to a member, and never from inside a
+    /// child's profile.
+    fn may_manage_profiles(&self) -> bool {
+        self.signed_in()
+            && !self
+                .session
+                .as_ref()
+                .and_then(|session| session.profile.as_deref())
+                .is_some_and(|id| self.profiles.iter().any(|p| p.id == id && p.kids))
+    }
+
+    /// The profile whose card is open, for as long as the account still has it.
+    fn edited_profile(&self) -> Option<&Profile> {
+        let id = self.editing.as_deref()?;
+        self.profiles.iter().find(|profile| profile.id == id)
+    }
+
+    /// The first profile of an account stays, and so does the one that is watching.
+    fn can_delete(&self, profile: &Profile) -> bool {
+        let watching = self.session.as_ref().and_then(|s| s.profile.as_deref());
+        !profile.main && watching != Some(profile.id.as_str())
+    }
+
+    fn close_profile(&mut self) {
+        self.editing = None;
+        self.deleting = false;
+        self.focus = None;
+        if self.caret == Some(Field::ProfileName) {
+            self.caret = None;
+        }
+        self.typed.remove(&Field::ProfileName);
+    }
+
+    fn leave_managing(&mut self) {
+        self.close_profile();
+        self.managing = false;
+    }
+
     fn profile_is_locked(&self, id: &str) -> bool {
         self.profiles
             .iter()
@@ -1824,6 +2105,8 @@ impl Surface {
         }
         let ask = match self.face() {
             Face::SignIn => Some(self.sign_in_submit_ask()),
+            Face::Gate if self.deleting => None,
+            Face::Gate if self.editing.is_some() => Some(Ask::Local(LocalMove::SaveProfile)),
             Face::Gate => self.locked.clone().map(|profile| {
                 Ask::Act(Action::EnterProfile {
                     profile,
@@ -1996,9 +2279,7 @@ impl Surface {
         let Some(profile_id) = self.session.as_ref().and_then(|s| s.profile.as_deref()) else {
             return false;
         };
-        self.profiles
-            .iter()
-            .any(|p| p.id == profile_id && !p.kids)
+        self.profiles.iter().any(|p| p.id == profile_id && !p.kids)
     }
 
     /// Format plain ASCII digits using the active locale's digit family (`latn`, `arab`, `arabext`).
@@ -2018,9 +2299,15 @@ impl Surface {
             .collect()
     }
 
-    /// A wheel or a two finger drag on a page of rows.
+    /// A wheel or a two finger drag on a page of rows, or on the title page over it.
     pub fn wheel(&mut self, window: Window, by: f64) {
         if self.face() != Face::Browse {
+            return;
+        }
+        if self.title_page_open() {
+            let travel = browse::title_travel(self, window);
+            // From where the page really is: a shorter season can have pulled it up since.
+            self.detail_down = (self.detail_down.min(travel) + by).clamp(0.0, travel);
             return;
         }
         let page = browse::page_high(self, window);
@@ -2052,6 +2339,14 @@ impl Surface {
     /// The text of a label, or nothing at all. Empty rather than English.
     fn text(&self, label: &str) -> String {
         self.maybe_text(label).unwrap_or_default()
+    }
+
+    /// A label the strings file does not carry yet: the server's words where it has them, the given
+    /// ones where the viewer reads English, and nothing in any other language, so no screen mixes
+    /// English into it. Each use is a string waiting to be added to `strings/en.json`.
+    fn words_or(&self, label: &str, english: &str) -> Option<String> {
+        self.maybe_text(label)
+            .or_else(|| (self.lang == "en").then(|| english.to_owned()))
     }
 
     /// A label's words with one `{name}` filled in, or nothing where this server has no such

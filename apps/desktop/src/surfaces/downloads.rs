@@ -7,8 +7,11 @@
 use contract::address;
 use contract::{EpisodeRef, TitleKey};
 
-use super::scene::{Corner, Glyph, Ink, Part, Rect, Scene, Touch};
+use contract::screen::ImageRole;
+
+use super::scene::{Corner, Glyph, Ink, Part, Rect, Scene, ScrimDir, Ticket, Touch};
 use super::{Ask, LocalMove, Surface, sizes};
+use super::{browse, door};
 
 /// A verified, unexpired offline download entry presented by the surface.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -16,6 +19,8 @@ pub struct DownloadItem {
     pub title: TitleKey,
     pub episode: Option<EpisodeRef>,
     pub label: Option<String>,
+    /// How much of the disk it takes, or nothing where that is not known.
+    pub bytes: u64,
 }
 
 /// Lifecycle state of the current Watch screen's download action.
@@ -28,35 +33,71 @@ pub enum DownloadStatus {
     Failed,
 }
 
+/// How tall one saved title is, and its picture, which is 16:9.
+fn row_high(wide: f64) -> f64 {
+    if wide < NARROW { 88.0 } else { 112.0 }
+}
+
+fn art_wide(wide: f64) -> f64 {
+    if wide < NARROW { 104.0 } else { 144.0 }
+}
+
+/// The width under which a row has no room for a button with words beside its picture.
+const NARROW: f64 = 600.0;
+
+/// The head of the page, and the banner under it when a saved file could not be opened.
+const HEAD: f64 = 68.0;
+const BANNER: f64 = 64.0;
+
 /// Total vertical height of the downloads screen for wheel scrolling.
-pub(super) fn page_high(surface: &Surface, _window: super::Window) -> f64 {
-    let header_h = 84.0;
-    let err_h = if surface.download_error.is_some() {
-        64.0
+pub(super) fn page_high(surface: &Surface, window: super::Window) -> f64 {
+    let banner = if surface.download_error.is_some() {
+        BANNER
     } else {
         0.0
     };
-    let rows_h = if surface.saved_downloads.is_empty() {
+    let rows = if surface.saved_downloads.is_empty() {
         260.0
     } else {
-        (surface.saved_downloads.len() as f64) * 88.0 + 48.0
+        surface.saved_downloads.len() as f64 * row_high(window.wide)
     };
-    sizes::BAR_HIGH + header_h + err_h + rows_h + sizes::ROW_GAP
+    sizes::BAR_HIGH + 28.0 + HEAD + banner + rows + 2.0 * sizes::ROW_GAP
+}
+
+/// A size on disk the way a file manager says it, in the viewer's own digits.
+fn disk_size(surface: &Surface, bytes: u64) -> Option<String> {
+    const UNIT: f64 = 1000.0;
+    if bytes == 0 {
+        return None;
+    }
+    let mut left = bytes as f64;
+    let mut name = "B";
+    for next in ["KB", "MB", "GB", "TB"] {
+        if left < UNIT {
+            break;
+        }
+        left /= UNIT;
+        name = next;
+    }
+    let said = if left < 10.0 && name != "B" {
+        format!("{left:.1}")
+    } else {
+        format!("{left:.0}")
+    };
+    Some(format!("{} {name}", surface.in_digits(&said)))
 }
 
 pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
     let wide = scene.window.wide;
     let margin = sizes::margin(wide);
-    let col_wide = sizes::content(wide).min(880.0);
+    let col_wide = sizes::content(wide).min(960.0);
     let col_x = ((wide - col_wide) / 2.0).max(margin);
     let mut y = sizes::BAR_HIGH + 28.0 - surface.down;
 
-    // Header row: Back button + title + count chip.
     let back_rect = Rect::new(col_x, y, 40.0, 40.0);
     scene.add(
         Part::plate(back_rect, Ink::Raised, Corner::Button)
             .opacity(0.85)
-            .border(Ink::Text, 0.12, 1.0)
             .touched(Touch::Does(Ask::Local(LocalMove::CloseDownloads)))
             .saying(surface.text("common.back")),
     );
@@ -65,70 +106,45 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         Ink::Text,
         Glyph::Back,
     ));
-
-    let title_x = col_x + 54.0;
-    let (head_size, head_high) = sizes::row_title(wide);
     scene.add(
         Part::words(
-            Rect::new(
-                title_x,
-                y + (40.0 - head_high) / 2.0,
-                (col_wide - 140.0).max(80.0),
-                head_high,
-            ),
+            Rect::new(col_x + 56.0, y, (col_wide - 56.0).max(80.0), 40.0),
             Ink::Text,
             surface.text("downloads.title"),
-            head_size.max(24.0),
-            600,
+            30.0,
+            700,
         )
         .displayed(),
     );
-
-    if !surface.saved_downloads.is_empty() {
-        let count_text = surface.in_digits(&surface.saved_downloads.len().to_string());
-        let badge_w = (count_text.chars().count() as f64 * 10.0 + 20.0).clamp(32.0, 72.0);
-        let badge_rect = Rect::new(col_x + col_wide - badge_w, y + 6.0, badge_w, 28.0);
-        scene.add(
-            Part::plate(badge_rect, Ink::Raised, Corner::Chip).border(Ink::Text, 0.10, 1.0),
-        );
-        scene.add(
-            Part::words(badge_rect, Ink::Muted, count_text, 13.0, 600).middle(),
-        );
-    }
-
-    y += 60.0;
+    y += HEAD;
 
     // Error banner when opening a saved download fails (expired or missing file).
     if let Some(err_key) = &surface.download_error {
         let err_text = surface.text(err_key);
         if !err_text.is_empty() {
             let err_rect = Rect::new(col_x, y, col_wide, 48.0);
-            scene.add(
-                Part::plate(err_rect, Ink::Join, Corner::Field)
-                    .opacity(0.22)
-                    .border(Ink::Join, 0.55, 1.0),
-            );
+            scene.add(Part::plate(err_rect, Ink::Join, Corner::Field).opacity(0.22));
             scene.add(Part::words(
-                Rect::new(err_rect.x + 16.0, err_rect.y + 13.0, err_rect.wide - 32.0, 22.0),
+                Rect::new(
+                    err_rect.x + 16.0,
+                    err_rect.y + 13.0,
+                    err_rect.wide - 32.0,
+                    22.0,
+                ),
                 Ink::Text,
                 err_text,
                 14.0,
                 500,
             ));
-            y += 64.0;
+            y += BANNER;
         }
     }
 
     if surface.saved_downloads.is_empty() {
-        let empty_h = 220.0;
-        let card = Rect::new(col_x, y + 12.0, col_wide, empty_h);
-        scene.add(
-            Part::plate(card, Ink::Surface, Corner::Panel).border(Ink::Text, 0.08, 1.0),
-        );
+        let card = Rect::new(col_x, y, col_wide, 244.0);
+        door::list(scene, card);
         let icon_box = Rect::new(card.x + (card.wide - 56.0) / 2.0, card.y + 44.0, 56.0, 56.0);
-        scene.add(
-            Part::plate(icon_box, Ink::Raised, Corner::Button).border(Ink::Text, 0.10, 1.0),
-        );
+        scene.add(Part::plate(icon_box, Ink::Raised, Corner::Button));
         scene.add(Part::glyph(
             Rect::new(icon_box.x + 15.0, icon_box.y + 15.0, 26.0, 26.0),
             Ink::Muted,
@@ -136,7 +152,12 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         ));
         scene.add(
             Part::words(
-                Rect::new(card.x + 24.0, icon_box.bottom() + 20.0, card.wide - 48.0, 26.0),
+                Rect::new(
+                    card.x + 24.0,
+                    icon_box.bottom() + 18.0,
+                    card.wide - 48.0,
+                    26.0,
+                ),
                 Ink::Text,
                 surface.text("downloads.empty"),
                 17.0,
@@ -147,156 +168,222 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         let browse_w = 164.0_f64.min(card.wide - 48.0);
         let browse_rect = Rect::new(
             card.x + (card.wide - browse_w) / 2.0,
-            icon_box.bottom() + 58.0,
+            icon_box.bottom() + 60.0,
             browse_w,
             40.0,
         );
         scene.add(
             Part::plate(browse_rect, Ink::Raised, Corner::Button)
-                .border(Ink::Text, 0.12, 1.0)
                 .touched(Touch::Does(Ask::Go(address::HOME.to_owned())))
                 .saying(surface.text("nav.home")),
         );
-        scene.add(
-            Part::words(browse_rect, Ink::Text, surface.text("nav.home"), 14.0, 500).middle(),
-        );
+        scene
+            .add(Part::words(browse_rect, Ink::Text, surface.text("nav.home"), 14.0, 500).middle());
         return;
     }
 
-    let scope = surface.active_download_scope().unwrap_or_default();
-    let play_word = surface.text("player.open_download");
-    let delete_word = surface.text("player.delete_download");
-
-    for item in &surface.saved_downloads {
-        let row_h = 78.0;
-        let row = Rect::new(col_x, y, col_wide, row_h);
-        scene.add(Part::plate(row, Ink::Surface, Corner::Card).border(Ink::Text, 0.08, 1.0));
-
-        // Left circular play indicator.
-        let icon_rect = Rect::new(row.x + 16.0, row.y + (row_h - 44.0) / 2.0, 44.0, 44.0);
-        scene.add(
-            Part::plate(icon_rect, Ink::Raised, Corner::Button)
-                .border(Ink::Text, 0.12, 1.0)
-                .touched(Touch::Does(Ask::PlayDownload {
-                    scope: scope.clone(),
-                    title: item.title,
-                    episode: item.episode.clone(),
-                }))
-                .saying(play_word.clone()),
+    let high = row_high(wide);
+    let count = surface.saved_downloads.len() as f64;
+    door::list(scene, Rect::new(col_x, y, col_wide, count * high));
+    for (place, item) in surface.saved_downloads.iter().enumerate() {
+        saved(
+            surface,
+            scene,
+            Rect::new(col_x, y, col_wide, high),
+            item,
+            place > 0,
         );
+        y += high;
+    }
+}
+
+/// One saved title: its picture, what it is, and the two things a viewer does with it.
+fn saved(surface: &Surface, scene: &mut Scene, row: Rect, item: &DownloadItem, ruled: bool) {
+    let wide = scene.window.wide;
+    let pad = if wide < NARROW { 12.0 } else { 16.0 };
+    let scope = surface.active_download_scope().unwrap_or_default();
+    let play = Ask::PlayDownload {
+        scope: scope.clone(),
+        title: item.title,
+        episode: item.episode.clone(),
+    };
+    let play_says = surface.text("player.open_download");
+    let name = item
+        .label
+        .as_deref()
+        .filter(|said| !said.trim().is_empty())
+        .map_or_else(|| item.title.to_string(), str::to_owned);
+    // The server's own page for the title, when it is in reach. The file plays without it.
+    let facts = surface.facts_of(item.title);
+
+    let art_w = art_wide(wide);
+    let art_h = art_w * 9.0 / 16.0;
+    let art = Rect::new(row.x + pad, row.y + (row.high - art_h) / 2.0, art_w, art_h);
+    let text_x = art.right() + 20.0;
+    if ruled {
+        door::hairline(scene, text_x, row.y, row.right() - pad - text_x);
+    }
+    scene.add(
+        Part::plate(art, Ink::Raised, Corner::CompactCard)
+            .touched(Touch::Does(play.clone()))
+            .saying(play_says.clone()),
+    );
+    let picture = [
+        ImageRole::Backdrop,
+        ImageRole::Still,
+        ImageRole::Art,
+        ImageRole::Poster,
+    ]
+    .iter()
+    .find_map(|role| {
+        let images = facts.map_or(&[][..], |detail| detail.images.as_slice());
+        images.iter().find(|image| image.role == *role)
+    });
+    if let Some(image) = picture {
+        scene.add(Part::picture(art, Corner::CompactCard, image.url.clone()));
+    } else {
+        scene.add(Part::scrim(
+            art,
+            Ink::Accent,
+            Corner::CompactCard,
+            ScrimDir::TopToBottom,
+            0.30,
+            0.06,
+        ));
+    }
+    let disc = Rect::new(
+        art.x + (art.wide - 32.0) / 2.0,
+        art.y + (art.high - 32.0) / 2.0,
+        32.0,
+        32.0,
+    );
+    scene.add(Part::plate(disc, Ink::Background, Corner::Button).opacity(0.58));
+    scene.add(Part::glyph(
+        Rect::new(disc.x + 9.5, disc.y + 9.0, 14.0, 14.0),
+        Ink::Text,
+        Glyph::Play,
+    ));
+
+    let bin = Rect::new(
+        row.right() - pad - 40.0,
+        row.y + (row.high - 40.0) / 2.0,
+        40.0,
+        40.0,
+    );
+    let mut text_right = bin.x - 12.0;
+    if wide >= NARROW {
+        let word = surface.text("common.play");
+        let button_w = (word.chars().count() as f64 * 8.4 + 56.0).clamp(92.0, 180.0);
+        let button = Rect::new(
+            bin.x - 8.0 - button_w,
+            row.y + (row.high - 38.0) / 2.0,
+            button_w,
+            38.0,
+        );
+        scene.add(
+            Part::plate(button, Ink::Text, Corner::Button)
+                .touched(Touch::Does(play))
+                .saying(play_says),
+        );
+        let from = browse::beside_glyph(&word, 14.0, 20.0, button_w);
         scene.add(Part::glyph(
-            Rect::new(icon_rect.x + 13.0, icon_rect.y + 12.0, 20.0, 20.0),
-            Ink::Text,
+            Rect::new(button.x + from, button.y + 12.0, 14.0, 14.0),
+            Ink::Background,
             Glyph::Play,
         ));
-
-        // Delete button at right edge.
-        let del_rect = Rect::new(row.right() - 56.0, row.y + (row_h - 40.0) / 2.0, 40.0, 40.0);
-        scene.add(
-            Part::plate(del_rect, Ink::Raised, Corner::Button)
-                .opacity(0.7)
-                .border(Ink::Text, 0.10, 1.0)
-                .touched(Touch::Does(Ask::DeleteDownload {
-                    scope: scope.clone(),
-                    title: item.title,
-                    episode: item.episode.clone(),
-                }))
-                .saying(delete_word.clone()),
-        );
-        scene.add(Part::glyph(
-            Rect::new(del_rect.x + 10.0, del_rect.y + 10.0, 20.0, 20.0),
-            Ink::Muted,
-            Glyph::Trash,
+        scene.add(Part::words(
+            Rect::new(
+                button.x + from + 20.0,
+                button.y + 9.0,
+                button_w - from - 26.0,
+                20.0,
+            ),
+            Ink::Background,
+            word,
+            14.0,
+            600,
         ));
-
-        // Play download button beside Delete (scales cleanly with localized label length).
-        let play_btn_w = if wide < 520.0 {
-            0.0
-        } else {
-            ((play_word.chars().count() as f64) * 7.8 + 46.0).clamp(124.0, (row.wide * 0.36).max(124.0))
-        };
-        if play_btn_w > 0.0 {
-            let play_rect = Rect::new(
-                del_rect.x - play_btn_w - 10.0,
-                row.y + (row_h - 38.0) / 2.0,
-                play_btn_w,
-                38.0,
-            );
-            scene.add(
-                Part::plate(play_rect, Ink::Text, Corner::Button)
-                    .touched(Touch::Does(Ask::PlayDownload {
-                        scope: scope.clone(),
-                        title: item.title,
-                        episode: item.episode.clone(),
-                    }))
-                    .saying(play_word.clone()),
-            );
-            scene.add(Part::glyph(
-                Rect::new(play_rect.x + 12.0, play_rect.y + 11.0, 16.0, 16.0),
-                Ink::Background,
-                Glyph::Play,
-            ));
-            scene.add(Part::words(
-                Rect::new(
-                    play_rect.x + 34.0,
-                    play_rect.y + 9.0,
-                    play_rect.wide - 42.0,
-                    20.0,
-                ),
-                Ink::Background,
-                play_word.clone(),
-                13.0,
-                600,
-            ));
-        }
-
-        // Title and optional episode label.
-        let text_x = icon_rect.right() + 16.0;
-        let text_right = if play_btn_w > 0.0 {
-            del_rect.x - play_btn_w - 22.0
-        } else {
-            del_rect.x - 12.0
-        };
-        let text_w = (text_right - text_x).max(40.0);
-        let display_name = item
-            .label
-            .as_deref()
-            .filter(|s| !s.trim().is_empty())
-            .map(str::to_owned)
-            .unwrap_or_else(|| item.title.to_string());
-
-        if let Some(ep) = &item.episode {
-            scene.add(Part::words(
-                Rect::new(text_x, row.y + 16.0, text_w, 24.0),
-                Ink::Text,
-                display_name,
-                16.0,
-                600,
-            ));
-            let ep_label = format!(
-                "S{} · E{}",
-                surface.in_digits(&ep.season.to_string()),
-                surface.in_digits(&ep.episode.to_string())
-            );
-            scene.add(Part::words(
-                Rect::new(text_x, row.y + 42.0, text_w, 20.0),
-                Ink::Muted,
-                ep_label,
-                13.0,
-                400,
-            ));
-        } else {
-            scene.add(Part::words(
-                Rect::new(text_x, row.y + (row_h - 24.0) / 2.0, text_w, 24.0),
-                Ink::Text,
-                display_name,
-                16.0,
-                600,
-            ));
-        }
-
-        y += row_h + 10.0;
+        text_right = button.x - 20.0;
     }
+    scene.add(
+        Part::plate(bin, Ink::Raised, Corner::Button)
+            .opacity(0.01)
+            .touched(Touch::Does(Ask::DeleteDownload {
+                scope,
+                title: item.title,
+                episode: item.episode.clone(),
+            }))
+            .saying(surface.text("player.delete_download")),
+    );
+    scene.add(Part::glyph(
+        Rect::new(bin.x + 10.0, bin.y + 10.0, 20.0, 20.0),
+        Ink::Muted,
+        Glyph::Trash,
+    ));
+
+    // Which episode it is, or for a film its year and length, and then how it sits on the disk.
+    let which = if let Some(ep) = &item.episode {
+        format!(
+            "S{} · E{}",
+            surface.in_digits(&ep.season.to_string()),
+            surface.in_digits(&ep.episode.to_string())
+        )
+    } else {
+        let year = facts
+            .and_then(|detail| detail.year)
+            .map(|year| surface.in_digits(&year.to_string()));
+        let length = facts
+            .and_then(|detail| detail.runtime_min)
+            .map(|min| browse::length(surface, min));
+        let said: Vec<String> = [year, length].into_iter().flatten().collect();
+        said.join("  ·  ")
+    };
+    let age = facts
+        .and_then(|detail| detail.age.as_ref())
+        .map(|mark| Ticket::new(mark, 12.0));
+    let mut status = surface.text("player.downloaded");
+    if let Some(size) = disk_size(surface, item.bytes) {
+        status.push_str("  ·  ");
+        status.push_str(&size);
+    }
+    let text_w = (text_right - text_x).max(40.0);
+    let has_which = !which.is_empty() || age.is_some();
+    let block = 24.0 + if has_which { 24.0 } else { 0.0 } + 22.0;
+    let mut at = row.y + (row.high - block) / 2.0;
+    scene.add(Part::words(
+        Rect::new(text_x, at, text_w, 24.0),
+        Ink::Text,
+        name,
+        17.0,
+        600,
+    ));
+    at += 24.0;
+    if has_which {
+        scene.add(
+            Part::words(
+                Rect::new(text_x, at, text_w, 24.0),
+                Ink::Text,
+                which,
+                13.5,
+                500,
+            )
+            .opacity(0.86)
+            .then_ticket(age),
+        );
+        at += 24.0;
+    }
+    scene.add(Part::glyph(
+        Rect::new(text_x, at + 5.0, 12.0, 12.0),
+        Ink::Muted,
+        Glyph::Check,
+    ));
+    scene.add(Part::words(
+        Rect::new(text_x + 18.0, at, (text_w - 18.0).max(20.0), 22.0),
+        Ink::Muted,
+        status,
+        13.0,
+        400,
+    ));
 }
 
 #[cfg(test)]
@@ -373,11 +460,13 @@ mod tests {
                 title: movie,
                 episode: None,
                 label: Some("Glass Horizon".to_owned()),
+                bytes: 1_240_000_000,
             },
             DownloadItem {
                 title: ep_title,
                 episode: Some(ep.clone()),
                 label: Some("Night Shift".to_owned()),
+                bytes: 318_400_000,
             },
         ]);
         let _ = surface.open_downloads();
@@ -385,6 +474,9 @@ mod tests {
         assert!(scene.says("Glass Horizon"));
         assert!(scene.says("Night Shift"));
         assert!(scene.says("S2 · E4"));
+        let downloaded = &book["player.downloaded"];
+        assert!(scene.says(&format!("{downloaded}  ·  1.2 GB")));
+        assert!(scene.says(&format!("{downloaded}  ·  318 MB")));
         assert!(scene.outside().is_empty());
 
         let play_asks = surface.press(window, &book["player.open_download"]);
@@ -442,7 +534,9 @@ mod tests {
             "downloads.open_error",
             "downloads.title",
             "nav.home",
+            "common.play",
             "player.delete_download",
+            "player.downloaded",
             "player.open_download",
         ] {
             assert!(book.contains_key(key), "missing {key} in strings/en.json");
