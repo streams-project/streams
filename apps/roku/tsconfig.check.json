@@ -22,8 +22,15 @@
   "compilerOptions": {
     // Nothing is auto-included from a `node_modules/@types` that does not exist. Without this, a
     // machine that happens to have one nearby would type-check against types CI has not got.
-    "types": []
+    "types": [],
+    "lib": ["ES2020", "DOM"],
+    "noUncheckedIndexedAccess": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "exactOptionalPropertyTypes": true
   },
+  "files": [],
+  "exclude": [],
   "include": [
     "types/*.d.ts",
     "src/*.ts",

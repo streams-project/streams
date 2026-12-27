@@ -10,25 +10,25 @@ import { RootFocusBoundary } from "@roku-sdk/navigation";
 import {
   FieldType,
   defineAnchorNode,
-  enableExceptionTagging,
-  main,
-  registerAnchorNode,
   type AnchorNodeDescriptor,
   type AnchorNodeImplementation,
 } from "@roku-sdk/rsg-ts";
-import { Match, Show, Switch, createSignal } from "@roku-sdk/solid";
+import { getRegistry } from "@roku-sdk/runtime/registry";
+import { Match, Show, Switch, createResource, createSignal, onMount } from "@roku-sdk/solid";
 
 import {
-  FetchNetwork,
   RegistryStore,
   RuntimeLaunch,
   ServerPictures,
   TimerClock,
   VideoBridgePlayer,
 } from "./adapters";
+import { SERVER_PARAMETER } from "./door";
 import { Host } from "./host";
+import { RokuNetwork, type StartBinaryTask } from "./adapters-network";
+import { binaryTasks } from "./adapters/BinaryTasks";
 import { COLOUR, SCREEN_HIGH, SCREEN_WIDE } from "./numbers";
-import type { Pictures, Seen, Shell, VideoSurfacePort } from "./ports";
+import type { Pictures, Seen, Shell, Store, VideoSurfacePort } from "./ports";
 import { Browse } from "./screens/Browse";
 import { Door } from "./screens/Door";
 import { Gate } from "./screens/Gate";
@@ -99,7 +99,7 @@ export function Root(props: {
       initialFocus={SCREEN_FOCUS_ID}
       keyEvent={props.keyEvent ?? null}
       focusActive={props.focusActive ?? true}
-      setHandledKeys={props.setHandledKeys}
+      setHandledKeys={(keys) => props.setHandledKeys?.(keys)}
     >
       <App shell={props.shell} player={props.player} pictures={props.pictures} />
     </RootFocusBoundary>
@@ -123,28 +123,25 @@ export function reactiveShell(host: Host): Shell {
   };
 }
 
-/** Builds and starts the production Roku channel host against real RSG 2.0 adapters. */
-export function startChannel(boundServer = ""): { shell: Shell; player: VideoBridgePlayer; host: Host } {
+/** Builds the channel host once its launch parameters and store are available. */
+function startChannel(startBinary: StartBinaryTask, store: Store, launchServer: string) {
   const clock = new TimerClock();
   const player = new VideoBridgePlayer();
-  const store = new RegistryStore();
   let hostRef: Host | null = null;
-  const launch = new RuntimeLaunch({}, () => {
+  const launch = new RuntimeLaunch({ [SERVER_PARAMETER]: launchServer }, () => {
     hostRef?.start();
   });
   const host = new Host(
     {
-      network: new FetchNetwork(clock),
+      network: new RokuNetwork(clock, startBinary),
       store,
       clock,
       player,
       launch,
     },
-    boundServer,
   );
   hostRef = host;
   const shell = reactiveShell(host);
-  host.start();
   return { shell, player, host };
 }
 
@@ -154,6 +151,8 @@ export const StreamsSceneDescriptor: AnchorNodeDescriptor = {
   inputFields: {
     keyEvent: FieldType.Object(),
     focusActive: FieldType.Boolean(true),
+    launchServer: FieldType.String(""),
+    launchReady: FieldType.Boolean(false),
   },
   outputFields: {
     handledKeys: FieldType.Object(),
@@ -161,24 +160,36 @@ export const StreamsSceneDescriptor: AnchorNodeDescriptor = {
 };
 
 const StreamsSceneImpl: AnchorNodeImplementation<typeof StreamsSceneDescriptor> = (inputs, outputs) => {
-  const { shell, player } = startChannel();
-  return (
-    <Root
-      shell={shell}
-      player={player}
-      keyEvent={inputs.keyEvent as RemoteKeyEvent | null}
-      focusActive={typeof inputs.focusActive === "boolean" ? inputs.focusActive : true}
-      setHandledKeys={outputs.handledKeys as (keys: Record<string, boolean>) => void}
-    />
-  );
+  function Channel() {
+    const [store] = createResource(async () => {
+      try {
+        return new RegistryStore(await getRegistry());
+      } catch {
+        return new RegistryStore();
+      }
+    });
+    return <Show when={store()} keyed>{(ready) => <Running store={ready} />}</Show>;
+  }
+
+  function Running(props: { store: Store }) {
+    const { start, Tasks } = binaryTasks();
+    const launchServer = typeof inputs.launchServer === "string" ? inputs.launchServer : "";
+    const { shell, player, host } = startChannel(start, props.store, launchServer);
+    onMount(() => host.start());
+    return (
+      <>
+        <Tasks />
+        <Root
+          shell={shell}
+          player={player}
+          keyEvent={inputs.keyEvent as RemoteKeyEvent | null}
+          focusActive={typeof inputs.focusActive === "boolean" ? inputs.focusActive : true}
+          setHandledKeys={outputs.handledKeys as (keys: Record<string, boolean>) => void}
+        />
+      </>
+    );
+  }
+  return <Show when={inputs.launchReady === true}><Channel /></Show>;
 };
 
 export const StreamsScene = defineAnchorNode(StreamsSceneDescriptor, StreamsSceneImpl);
-
-/** Registers `StreamsScene` with the Roku OS 16 RSG 2.0 runtime. */
-export function bootChannel(): void {
-  main(() => {
-    enableExceptionTagging();
-    registerAnchorNode(StreamsScene);
-  });
-}

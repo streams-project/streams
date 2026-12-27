@@ -1,5 +1,21 @@
 # roku
 
+## Channel entry and transport
+
+Build with Roku RSG 2.0 SDK 2.20.0 using `rk build --release`. The package includes
+`pkg/source/Main.brs`, the Streams scene and `channel.ts`, the SDK entry that registers the
+app anchor. The launch parameter `server` takes precedence over the address saved in the
+Roku registry.
+
+Bodyless contract requests use firmware fetch. Requests carrying protobuf go through a
+BrightScript Task and `roUrlTransfer.AsyncPostFromFileToFile`. Hex crosses only the local
+SceneGraph fields. The HTTP payload is raw `application/x-protobuf`. The Task retains HTTP
+error responses and cleans up its channel-local temporary files before publishing a result.
+Phone pairing encodes the contract's complete verification URL locally using the MIT-licensed
+`qrcode-generator` 2.0.4 source under `vendor/qrcode/`.
+
+The rest of this page records the original platform investigation and its evidence.
+
 The Roku client. **Roku forces no language on us.** It publishes two first-party routes, and this
 folder takes the newer one for new code:
 

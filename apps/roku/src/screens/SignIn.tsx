@@ -11,6 +11,7 @@ import { COLOUR, ROUND, SCREEN_HIGH, SCREEN_WIDE } from "../numbers";
 import { white } from "../parts";
 import type { Shell } from "../ports";
 import { KEY, fill, number as localizedDigits, say } from "../words";
+import { PairingQr } from "./PairingQr";
 import { scaledFont, screenRemote } from "./remote";
 
 type SignInWay = "phone" | "remote";
@@ -25,53 +26,6 @@ const KEY_ROWS: readonly (readonly string[])[] = [
   ["+", "!", "?", "#", "$", "%", "&", "*", "/", ":"],
   [";", "=", "~", "^", "(", ")", "[", "]", "{", "}"],
 ];
-
-const QR_SIZE = 21;
-
-function isFinderCell(r: number, c: number): "dark" | "light" | null {
-  const checkCorner = (top: number, left: number): "dark" | "light" | null => {
-    const dr = r - top;
-    const dc = c - left;
-    if (dr < -1 || dr > 7 || dc < -1 || dc > 7) return null;
-    if (dr === -1 || dr === 7 || dc === -1 || dc === 7) return "light";
-    if (dr === 0 || dr === 6 || dc === 0 || dc === 6) return "dark";
-    if (dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4) return "dark";
-    return "light";
-  };
-  return (
-    checkCorner(0, 0) ??
-    checkCorner(0, QR_SIZE - 7) ??
-    checkCorner(QR_SIZE - 7, 0)
-  );
-}
-
-/** Deterministic 21x21 QR-style matrix derived from `uri` for visual pairing preview on 16:9 TV. */
-function qrDarkModules(uri: string): { r: number; c: number }[] {
-  let seed = 2166136261;
-  for (let i = 0; i < uri.length; i += 1) {
-    seed ^= uri.charCodeAt(i);
-    seed = Math.imul(seed, 16777619) >>> 0;
-  }
-  const out: { r: number; c: number }[] = [];
-  for (let r = 0; r < QR_SIZE; r += 1) {
-    for (let c = 0; c < QR_SIZE; c += 1) {
-      const finder = isFinderCell(r, c);
-      if (finder === "dark") {
-        out.push({ r, c });
-        continue;
-      }
-      if (finder === "light") continue;
-      if (r === 6 || c === 6) {
-        if ((r + c) % 2 === 0) out.push({ r, c });
-        continue;
-      }
-      seed ^= (r * 31 + c * 17 + (uri.charCodeAt((r * QR_SIZE + c) % Math.max(1, uri.length)) || 0)) >>> 0;
-      seed = Math.imul(seed ^ (seed >>> 15), 2246822507) >>> 0;
-      if ((seed & 1) === 1) out.push({ r, c });
-    }
-  }
-  return out;
-}
 
 export function SignIn(props: { shell: Shell }) {
   const seen = () => props.shell.seen();
@@ -419,31 +373,7 @@ export function SignIn(props: { shell: Shell }) {
           />
 
           <Show when={seen().device?.verification_uri_complete} keyed>
-            {(qrUri: string) => {
-              const cell = 14;
-              const pad = 25;
-              const boxSize = QR_SIZE * cell + pad * 2;
-              return (
-                <group translation={[240, 396]}>
-                  <rectangle
-                    width={boxSize}
-                    height={boxSize}
-                    color={COLOUR.focus}
-                    effect={<effect borderRadius={ROUND.panel} />}
-                  />
-                  <For each={qrDarkModules(qrUri)}>
-                    {(mod: { r: number; c: number }) => (
-                      <rectangle
-                        translation={[pad + mod.c * cell, pad + mod.r * cell]}
-                        width={cell}
-                        height={cell}
-                        color={COLOUR.background}
-                      />
-                    )}
-                  </For>
-                </group>
-              );
-            }}
+            {(uri: string) => <PairingQr uri={uri} />}
           </Show>
 
           <group translation={[1030, 240]}>

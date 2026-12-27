@@ -13,94 +13,8 @@
 //                 (`apps/android/ports/src/main/kotlin/streams/ports/Ports.kt:158-164`);
 //   **standing**  it works for this run of the app and not between runs, and says so.
 //
-// Nothing here is in the type check's blind spot: this file imports no `@roku-sdk` package, so
-// `platform/tools/check_roku.py` type-checks it with everything else. The day the SDK is here, the
-// two refusing adapters and the standing one are the three small files to write, and nothing else
-// in this folder moves.
-
 import type { DriverCommand, DriverEvent } from "./contract";
-import { WIRE_TYPE } from "./ports";
-import type { Answer, Call, Clock, Launch, Network, Pictures, Player, Stop, Store, VideoSurfacePort } from "./ports";
-
-/**
- * **Written.** The network, over `fetch`.
- *
- * `fetch` is not an invention and not an SDK call: Roku's own RSG 2.0 Q&A says network calls use
- * ordinary `async`/`await` with `fetch`, that basic fetch is what the beta supports, and that
- * streaming is not there yet. **Assumed and not verified**: a search of Roku's own domains on
- * 2026-11-14 named the recap and the page was not opened. Basic fetch is all this
- * adapter uses, and the narrow shape it uses is declared in `types/ambient.d.ts` rather than
- * pulled in from a `@types` package this folder does not have.
- *
- * The deadline is honoured by racing the read, not by `AbortController`: that recap names
- * AbortController as something Roku **wants** natively, which is not the same as having it. A read
- * that is abandoned here is still running underneath; what is promised to the caller is that the
- * answer arrives once and on time, and that is what is kept.
- */
-type HttpVerb = "GET" | "POST" | "PUT" | "DELETE" | "PATCH" | "HEAD";
-
-interface FetchReply {
-  status: number;
-  arrayBuffer(): Promise<ArrayBuffer>;
-  headers?: { get(name: string): string | null };
-}
-
-type FetchTransport = (
-  url: string,
-  options?: { method: HttpVerb; headers: Record<string, string>; body?: Uint8Array },
-) => Promise<FetchReply>;
-
-/**
- * **Written (with firmware binary-POST caveat documented from `@roku-sdk/interfaces` v2.20.0).**
- * The network, over `fetch`.
- *
- * Verified against Roku OS 16 RSG 2.0 SDK v2.20.0 (`@roku-sdk/interfaces/src/runtime/fetch.ts`):
- *   * `Response.arrayBuffer()` IS supported on firmware, so all binary protobuf `GET` reads work.
- *   * `RequestInit.body` is typed and documented as `string` only ("Only a string; any other body
- *     rejects"), so binary protobuf `POST` bodies on physical Roku OS 16 hardware require either a
- *     BrightScript `roUrlTransfer` Task bridge or a contract-level text/base64 transport option
- *     when sending binary `application/x-protobuf` payloads.
- */
-export class FetchNetwork implements Network {
-  constructor(
-    private readonly clock: Clock,
-    private readonly ask: FetchTransport = fetch as unknown as FetchTransport,
-  ) {}
-
-  send(call: Call, done: (answer: Answer) => void): void {
-    let answered = false;
-    const once = (answer: Answer): void => {
-      if (answered) return;
-      answered = true;
-      timer.stop();
-      done(answer);
-    };
-    const timer = this.clock.after(call.deadlineMs, () => {
-      once({ kind: "none", reason: "the server did not answer in time" });
-    });
-    const asked: { method: HttpVerb; headers: Record<string, string>; body?: Uint8Array } = {
-      method: call.method as HttpVerb,
-      headers: call.headers,
-    };
-    if (call.body !== null) asked.body = call.body;
-    this.ask(call.url, asked).then(
-      (answer) => {
-        // A success that is not protobuf is a server that ignored `accept`, or something else
-        // answering at that address. Said as no answer: decoding it would read it as corrupt data.
-        const said = answer.headers?.get("content-type") ?? null;
-        if (answer.status >= 200 && answer.status <= 299 && said !== null && said.indexOf(WIRE_TYPE) !== 0) {
-          once({ kind: "none", reason: `the server answered ${said}, not ${WIRE_TYPE}` });
-          return;
-        }
-        answer.arrayBuffer().then(
-          (buffer) => once({ kind: "reply", status: answer.status, body: new Uint8Array(buffer) }),
-          () => once({ kind: "none", reason: "the answer could not be read" }),
-        );
-      },
-      (reason: unknown) => once({ kind: "none", reason: String(reason) }),
-    );
-  }
-}
+import type { Clock, Launch, Pictures, Player, Stop, Store, VideoSurfacePort } from "./ports";
 
 /**
  * **Standing.** What this app keeps, for as long as this run of it lasts.
@@ -247,14 +161,13 @@ interface FirmwareRegistrySection {
   delete(key: string): boolean;
 }
 
-interface FirmwareRegistry {
+export interface FirmwareRegistry {
   create(section: string): FirmwareRegistrySection | undefined;
   flush(): boolean | Promise<boolean>;
 }
 
 interface FirmwareLaunchConfig {
   setLaunchParamsUpdateHandler?(handler: (params: Record<string, string>) => void): void;
-  getLaunchParams?(): Record<string, string>;
 }
 
 function firmwareSingleton<T>(key: string): T | null {
@@ -273,12 +186,10 @@ function firmwareSingleton<T>(key: string): T | null {
  */
 export class RegistryStore implements Store {
   private readonly fallback = new StandingStore();
-  private readonly registry: FirmwareRegistry | null;
   private readonly section: FirmwareRegistrySection | null;
 
-  constructor(sectionName = "streams") {
-    this.registry = firmwareSingleton<FirmwareRegistry>("Registry");
-    this.section = this.registry?.create(sectionName) ?? null;
+  constructor(private readonly registry: FirmwareRegistry | null = null, sectionName = "streams") {
+    this.section = registry?.create(sectionName) ?? null;
   }
 
   get(key: string): string | null {
@@ -330,8 +241,6 @@ export class RuntimeLaunch implements Launch {
     const cfg = firmwareSingleton<FirmwareLaunchConfig>("LaunchConfig");
     if (cfg !== null) {
       try {
-        const existing = cfg.getLaunchParams?.();
-        if (existing) this.current = { ...this.current, ...existing };
         cfg.setLaunchParamsUpdateHandler?.((params) => {
           this.current = { ...this.current, ...params };
           onUpdate?.(this.current);
