@@ -136,6 +136,8 @@ fun choicesOf(seen: Seen, files: List<Track> = sidecarTracksOf(seen.play)): List
         if (canCycleSubtitleFile(seen.play)) {
             add(Choice(seen.words["player.next_subtitle"].orEmpty(), null, null, false, nextSubtitle = true))
         }
-        add(Choice(speedLabel, null, null, ticked = rate != 100, speed = true))
+        if (!isLiveStream(seen)) {
+            add(Choice(speedLabel, null, null, ticked = rate != 100, speed = true))
+        }
     }
 }

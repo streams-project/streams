@@ -635,4 +635,52 @@ class PlayerHeardTest {
         assertEquals(0, compose.onAllNodesWithText("fr").fetchSemanticsNodes().size)
         assertEquals(2, compose.onAllNodesWithText(words.getValue("player.audio")).fetchSemanticsNodes().size)
     }
+
+    @Test
+    fun `live stream with zero duration shows LIVE badge, hides seek and skip controls, and ignores double-tap seek`() {
+        val intro = TimeWindow.newBuilder()
+            .setKind(WindowKind.WINDOW_KIND_INTRO)
+            .setStartMs(0)
+            .setEndMs(120_000)
+            .setSeekToMs(120_000)
+            .build()
+        val seen = playing(
+            state = PlayState.PLAY_STATE_PLAYING,
+            positionMs = 41_000,
+            lengthMs = 0,
+            windows = listOf(intro),
+            nextEpisode = EpisodeRef.newBuilder().setSeason(1).setEpisode(2).build(),
+            title = requireNotNull(titleKey("tv:900")),
+        )
+        val shell = Showing(seen)
+        heardOn(seen, shell = shell, holdClock = false)
+
+        assertTrue(isLiveStream(seen))
+        assertTrue(!isLiveStream(playing(PlayState.PLAY_STATE_RESOLVING, positionMs = 0, lengthMs = 0)))
+        assertTrue(!isLiveStream(playing(PlayState.PLAY_STATE_STARTING, positionMs = 0, lengthMs = 0)))
+        compose.onNodeWithText("LIVE").assertIsDisplayed()
+        assertEquals(0, compose.onAllNodesWithText("0:41 / 0:00").fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithContentDescription(words.getValue("player.back_10")).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithContentDescription(words.getValue("player.forward_10")).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText(words.getValue("player.restart")).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText(words.getValue("player.skip_intro")).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText(words.getValue("player.next")).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText(words.getValue("player.speed")).fetchSemanticsNodes().size)
+        assertEquals(
+            0,
+            compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)).fetchSemanticsNodes().size,
+        )
+        compose.onNodeWithContentDescription(words.getValue("say.pause")).assertIsDisplayed()
+        compose.onNodeWithText(words.getValue("player.lock")).assertIsDisplayed()
+        compose.onNodeWithText(words.getValue("player.subtitles")).assertIsDisplayed()
+        assertEquals(emptyList<String>(), silentControls(compose.onRoot().fetchSemanticsNode()))
+
+        // Left and right double-taps must not emit ActionSeek on live streams.
+        compose.onRoot().performTouchInput {
+            doubleClick(Offset(width * 0.15f, height * 0.5f))
+            doubleClick(Offset(width * 0.85f, height * 0.5f))
+        }
+        compose.waitForIdle()
+        assertTrue("live stream must never emit ActionSeek, got ${shell.acted}", shell.acted.none { it.hasSeek() })
+    }
 }

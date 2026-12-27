@@ -7,11 +7,13 @@ import androidx.compose.runtime.CompositionLocalProvider
 import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -39,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
@@ -67,6 +71,7 @@ import streams.ports.Shell
 import streams.ports.text
 import streams.shared.Accent
 import streams.shared.Back
+import streams.shared.Join
 import streams.shared.fill
 import streams.shared.R
 import streams.shared.ref
@@ -198,8 +203,8 @@ private fun RatePills(focus: Int, chosen: Rating?, words: Map<String, String>) {
 }
 
 @Composable
-private fun Bar(seen: Seen, at: Long, playing: Boolean, on: Boolean, words: Map<String, String>) {
-    val done = if (seen.lengthMs > 0) (at.toFloat() / seen.lengthMs).coerceIn(0f, 1f) else 0f
+private fun Bar(seen: Seen, at: Long, playing: Boolean, on: Boolean, live: Boolean, words: Map<String, String>) {
+    val done = if (!live && seen.lengthMs > 0) (at.toFloat() / seen.lengthMs).coerceIn(0f, 1f) else 1f
     Box(
         Modifier
             .offset(262.ref, 874.ref)
@@ -215,17 +220,59 @@ private fun Bar(seen: Seen, at: Long, playing: Boolean, on: Boolean, words: Map<
             tint = if (on) Back else Color.White,
         )
     }
-    Text(clock(at), Modifier.offset(360.ref, 894.ref).width(100.ref), fontSize = 30.refType, textAlign = TextAlign.End)
+    val barSaid = if (live) {
+        clock(at)
+    } else {
+        words["say.position"].orEmpty().fill("at", clock(at)).fill("length", clock(seen.lengthMs))
+    }
+    if (live) {
+        Row(
+            Modifier
+                .offset(356.ref, 888.ref)
+                .clip(RoundedCornerShape(6.ref))
+                .background(Join.copy(alpha = 0.25f))
+                .border(2.ref, Join, RoundedCornerShape(6.ref))
+                .padding(horizontal = 14.ref, vertical = 6.ref),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.ref),
+        ) {
+            Box(Modifier.size(12.ref).background(Join, CircleShape))
+            Text("LIVE", color = Color.White, fontSize = 24.refType, fontWeight = FontWeight.ExtraBold)
+        }
+    } else {
+        Text(clock(at), Modifier.offset(360.ref, 894.ref).width(100.ref), fontSize = 30.refType, textAlign = TextAlign.End)
+    }
     Box(
         Modifier
-            .offset(476.ref, 910.ref)
-            .size(1052.ref, 6.ref)
-            .background(Color.White.copy(alpha = 0.4f), CircleShape)
-            .says(words["say.position"].orEmpty().fill("at", clock(at)).fill("length", clock(seen.lengthMs))),
+            .offset(if (live) 492.ref else 476.ref, 910.ref)
+            .size(if (live) 1036.ref else 1052.ref, 6.ref)
+            .background(if (live) Join else Color.White.copy(alpha = 0.4f), CircleShape)
+            .says(barSaid),
     ) {
-        Box(Modifier.fillMaxWidth(done).fillMaxHeight().background(Accent, CircleShape))
+        if (!live) {
+            Box(Modifier.fillMaxWidth(done).fillMaxHeight().background(Accent, CircleShape))
+        }
     }
-    Text(clock(seen.lengthMs), Modifier.offset(1548.ref, 894.ref), fontSize = 30.refType)
+    if (live) {
+        if (at > 0L) {
+            Text(clock(at), Modifier.offset(1548.ref, 894.ref), fontSize = 30.refType)
+        }
+    } else {
+        Text(clock(seen.lengthMs), Modifier.offset(1548.ref, 894.ref), fontSize = 30.refType)
+    }
+}
+
+internal fun isLiveStream(seen: Seen): Boolean {
+    val state = seen.play?.state ?: return false
+    if (state in setOf(
+            PlayState.PLAY_STATE_RESOLVING,
+            PlayState.PLAY_STATE_STARTING,
+            PlayState.PLAY_STATE_FAILED,
+        )
+    ) {
+        return false
+    }
+    return seen.lengthMs <= 0L
 }
 
 /** The picture, and the controls that rise over it when the viewer reaches for the remote. */
@@ -236,6 +283,7 @@ fun Watch(shell: Shell, seen: Seen) {
     val paused = play?.state == PlayState.PLAY_STATE_PAUSED
     val playing = play?.state == PlayState.PLAY_STATE_PLAYING
     val failed = play?.state == PlayState.PLAY_STATE_FAILED
+    val live = isLiveStream(seen)
     var awake by remember { mutableIntStateOf(1) }
     var shown by remember { mutableStateOf(true) }
     var zone by remember { mutableStateOf(Reach.BAR) }
@@ -258,14 +306,14 @@ fun Watch(shell: Shell, seen: Seen) {
     val side = remember(play?.title, episode) { SideWords() }
     val sideTracks = sidecarTracksOf(play)
     val choices = choicesOf(seen, sideTracks)
-    val part = seen.windowNow(setOf(WindowKind.WINDOW_KIND_INTRO, WindowKind.WINDOW_KIND_RECAP))
+    val part = if (!live) seen.windowNow(setOf(WindowKind.WINDOW_KIND_INTRO, WindowKind.WINDOW_KIND_RECAP)) else null
     val next = play?.takeIf { it.hasNextEpisode() }?.nextEpisode
-    val closing = seen.windowNow(setOf(WindowKind.WINDOW_KIND_CREDITS))?.takeIf { next != null }
+    val closing = if (!live) seen.windowNow(setOf(WindowKind.WINDOW_KIND_CREDITS))?.takeIf { next != null } else null
     val age = seen.windowNow(setOf(WindowKind.WINDOW_KIND_AGE_CARD))?.takeIf { it.hasText() }?.text
     val controls = buildList {
         add(Control.BACK)
-        add(Control.RESTART)
-        if (next != null) add(Control.NEXT)
+        if (!live) add(Control.RESTART)
+        if (!live && next != null) add(Control.NEXT)
     }
     val topIndex = top.coerceIn(0, controls.lastIndex)
     LaunchedEffect(awake, paused, panel.open) {
@@ -322,6 +370,7 @@ fun Watch(shell: Shell, seen: Seen) {
 
     /** Presses add up from where the last one aimed, as the position only moves once a second. */
     fun seek(by: Long) {
+        if (live) return
         val end = if (seen.lengthMs > 0) seen.lengthMs else Long.MAX_VALUE
         aim = ((aim ?: seen.positionMs) + by).coerceIn(0, end)
     }
@@ -432,8 +481,8 @@ fun Watch(shell: Shell, seen: Seen) {
                 Word.DOWN -> zone = if (paused) Reach.RATE else Reach.BAR
                 Word.OK -> when (controls[topIndex]) {
                     Control.BACK -> leave()
-                    Control.RESTART -> shell.act(ActionSeek(toMs = 0))
-                    Control.NEXT -> goNext()
+                    Control.RESTART -> if (!live) shell.act(ActionSeek(toMs = 0))
+                    Control.NEXT -> if (!live) goNext()
                 }
                 else -> Unit
             }
@@ -447,9 +496,9 @@ fun Watch(shell: Shell, seen: Seen) {
             Key.MediaPlayPause -> { awake += 1; toggle(); true }
             Key.MediaPlay -> { awake += 1; shell.act(ActionUnpause); true }
             Key.MediaPause -> { awake += 1; shell.act(ActionPause); true }
-            Key.MediaRewind -> { awake += 1; seek(-SEEK_MS); true }
-            Key.MediaFastForward -> { awake += 1; seek(SEEK_MS); true }
-            Key.MediaNext -> if (next != null) { goNext(); true } else false
+            Key.MediaRewind -> { awake += 1; if (!live) seek(-SEEK_MS); true }
+            Key.MediaFastForward -> { awake += 1; if (!live) seek(SEEK_MS); true }
+            Key.MediaNext -> if (!live && next != null) { goNext(); true } else false
             Key.MediaStop -> { leave(); true }
             else -> false
         }
@@ -534,7 +583,7 @@ fun Watch(shell: Shell, seen: Seen) {
                 }
             }
             if (paused) RatePills(if (zone == Reach.RATE) rate else -1, rated, words)
-            Bar(seen, aim ?: seen.positionMs, !paused, zone == Reach.BAR, words)
+            Bar(seen, aim ?: seen.positionMs, !paused, zone == Reach.BAR, live, words)
             TrackStrip(choices, if (zone == Reach.TRACKS) track else -1)
         }
         if (!failed && !panel.open) {

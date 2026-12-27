@@ -35,16 +35,19 @@ import streams.adapters.PrefsSecrets
 import streams.adapters.ThisDevice
 import streams.core.Host
 import streams.phone.Root
+import streams.ports.parseActivateDeepLink
 import streams.tv.Television
 
 /** Plugs adapters into ports and hands the surfaces the result. Nothing else knows both sides. */
 class Main : ComponentActivity() {
     private lateinit var host: Host
+    private var isTelevision: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val modes = getSystemService(UiModeManager::class.java)
         val tv = modes.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
+        isTelevision = tv
         host = Host(
             network = HttpNetwork(this),
             secrets = PrefsSecrets(this),
@@ -59,7 +62,9 @@ class Main : ComponentActivity() {
             downloads = if (tv) null else PrivateDownloads(this),
             offlineWordsByLanguage = readOfflineWords(),
         )
-        handleDeepLink(intent)
+        if (savedInstanceState == null) {
+            handleDeepLink(intent)
+        }
         // A phone draws under its status and gesture bars, as the reference does; the pages pad for them.
         if (!tv) enableEdgeToEdge()
         setContent {
@@ -82,7 +87,21 @@ class Main : ComponentActivity() {
     }
 
     private fun handleDeepLink(intent: Intent?) {
-        val titleKey = intent?.getStringExtra("title_key") ?: return
+        if (intent == null) return
+        if (!isTelevision && intent.action == Intent.ACTION_VIEW) {
+            val activateAddress = parseActivateDeepLink(
+                rawUri = intent.dataString,
+                boundServer = BuildConfig.SERVER,
+                allowedScheme = BuildConfig.APP_SCHEME,
+            )
+            if (activateAddress != null) {
+                intent.data = null
+                host.openActivateAddress(activateAddress)
+                return
+            }
+        }
+        val titleKey = intent.getStringExtra("title_key") ?: return
+        intent.removeExtra("title_key")
         host.openTitleKey(titleKey)
     }
 

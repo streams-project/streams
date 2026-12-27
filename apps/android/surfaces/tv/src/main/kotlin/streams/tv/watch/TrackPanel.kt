@@ -81,6 +81,10 @@ class TrackPanelState {
     }
 
     fun showSpeed(seen: Seen) {
+        if (isLiveStream(seen)) {
+            show(seen)
+            return
+        }
         open = true
         column = 2
         val current = activeRatePercent(seen.play)
@@ -92,6 +96,11 @@ class TrackPanelState {
         val sounds = oneOfEach(seen.audio)
         val lines = linesOf(seen, files)
         val hasNextSub = canCycleSubtitleFile(seen.play)
+        val allowSpeed = !isLiveStream(seen)
+        if (!allowSpeed && column == 2) {
+            column = 1
+            line = lines.indexOfFirst { it.playing } + 1
+        }
         if (column == 0 && sounds.isEmpty()) {
             column = 1
             line = lines.indexOfFirst { it.playing } + 1
@@ -121,7 +130,7 @@ class TrackPanelState {
                     column = 1
                     line = (lines.indexOfFirst { it.playing } + 1).coerceIn(0, lines.size + if (hasNextSub) 1 else 0)
                 }
-                1 -> {
+                1 -> if (allowSpeed) {
                     column = 2
                     line = PLAYBACK_RATES.indexOf(activeRatePercent(seen.play)).coerceAtLeast(0)
                 }
@@ -133,7 +142,7 @@ class TrackPanelState {
                     line <= lines.size -> chooseLine(lines.getOrNull(line - 1))
                     hasNextSub -> shell.act(ActionNextSubtitleFile)
                 }
-                else -> PLAYBACK_RATES.getOrNull(line)?.let { shell.act(ActionSetRate(percent = it)) }
+                else -> if (allowSpeed) PLAYBACK_RATES.getOrNull(line)?.let { shell.act(ActionSetRate(percent = it)) }
             }
         }
     }
@@ -147,7 +156,8 @@ class TrackPanelState {
      */
     fun saying(seen: Seen, files: List<Track>): String? {
         val words = seen.words
-        return when (column) {
+        val effectiveColumn = if (isLiveStream(seen) && column == 2) 1 else column
+        return when (effectiveColumn) {
             0 -> {
                 val sounds = oneOfEach(seen.audio)
                 val labels = namesOf(sounds, seen.language, words["player.audio"].orEmpty())
@@ -395,15 +405,17 @@ fun TrackPanel(state: TrackPanelState, seen: Seen, files: List<Track>) {
                 rtl = seen.rtl,
                 modifier = Modifier.weight(1.25f),
             )
-            TrackColumn(
-                head = words["player.speed"].orEmpty(),
-                lines = PLAYBACK_RATES.map(::formatRate),
-                focus = state.line,
-                kept = rateIndex,
-                activeColumn = state.column == 2,
-                rtl = seen.rtl,
-                modifier = Modifier.weight(0.85f),
-            )
+            if (!isLiveStream(seen)) {
+                TrackColumn(
+                    head = words["player.speed"].orEmpty(),
+                    lines = PLAYBACK_RATES.map(::formatRate),
+                    focus = state.line,
+                    kept = rateIndex,
+                    activeColumn = state.column == 2,
+                    rtl = seen.rtl,
+                    modifier = Modifier.weight(0.85f),
+                )
+            }
         }
     }
 }

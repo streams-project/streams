@@ -14,6 +14,7 @@ import contract.v1.CoreIn
 import contract.v1.CoreMode
 import contract.v1.CoreOut
 import contract.v1.DeviceClass
+import contract.v1.DriverCommand
 import contract.v1.DriverEvent
 import contract.v1.Effect
 import contract.v1.Event
@@ -108,6 +109,7 @@ class Host(
     private val trail = ArrayDeque<String>()
     private var here = "/"
     private var pendingTitleAddress: String? = null
+    private var pendingActivateAddress: String? = null
     private var savedPlayback: SavedDownload? = null
     private var localPlaybackError: (() -> Unit)? = null
     private val wake = Runnable { send(emptyList()) }
@@ -151,7 +153,7 @@ class Host(
                 state.update {
                     it.copy(
                         positionMs = position.timeMs,
-                        lengthMs = if (position.hasDurationMs()) position.durationMs else it.lengthMs,
+                        lengthMs = if (position.hasDurationMs()) position.durationMs else 0L,
                     )
                 }
             }
@@ -222,6 +224,26 @@ class Host(
                 }
             } else {
                 pendingTitleAddress = address
+            }
+        }
+    }
+
+    /** Routes a validated `/activate` or `/activate?code=...` deep link once the core is ready. */
+    fun openActivateAddress(rawAddress: String?) {
+        val address = rawAddress?.trim().orEmpty()
+        if (address != Address.ACTIVATE && !address.startsWith("${Address.ACTIVATE}?code=")) return
+        loop.post {
+            if (closed.get()) return@post
+            val target = state.value.route?.target
+            if (handle != 0L && target != null && target != Target.TARGET_WAIT) {
+                pendingActivateAddress = null
+                if (here != address) {
+                    trail.addLast(here)
+                    here = address
+                    deliver(listOf(Events.address(address)))
+                }
+            } else {
+                pendingActivateAddress = address
             }
         }
     }
@@ -503,7 +525,13 @@ class Host(
                 refreshNotifications()
             }
             val routeTarget = state.value.route?.target
-            if (routeTarget == Target.TARGET_START || routeTarget == Target.TARGET_SIGN_IN) {
+            val queuedActivate = pendingActivateAddress
+            if (queuedActivate != null && routeTarget != null && routeTarget != Target.TARGET_WAIT) {
+                pendingActivateAddress = null
+                trail.addLast(here)
+                here = queuedActivate
+                queue.addLast(Events.address(queuedActivate))
+            } else if (routeTarget == Target.TARGET_START || routeTarget == Target.TARGET_SIGN_IN) {
                 pendingTitleAddress = null
             } else {
                 val queued = pendingTitleAddress
@@ -525,7 +553,20 @@ class Host(
             Effect.BodyCase.HTTP -> http(effect.id, effect.http)
             Effect.BodyCase.SECRET -> queue.addLast(secret(effect.id, effect.secret))
             Effect.BodyCase.STORE -> queue.addLast(kept(effect.id, effect.store))
-            Effect.BodyCase.PLAYER -> player.command(effect.player.command)
+            Effect.BodyCase.PLAYER -> {
+                val op = effect.player.command.opCase
+                if (op == DriverCommand.OpCase.OPEN || op == DriverCommand.OpCase.CLOSE) {
+                    state.update {
+                        it.copy(
+                            positionMs = 0L,
+                            lengthMs = 0L,
+                            audio = emptyList(),
+                            text = emptyList(),
+                        )
+                    }
+                }
+                player.command(effect.player.command)
+            }
             Effect.BodyCase.VIEW -> if (effect.view.hasNotice()) {
                 val notice = effect.view.notice
                 state.update { now ->

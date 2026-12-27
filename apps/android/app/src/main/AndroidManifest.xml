@@ -17,11 +17,27 @@
                 <action android:name="streams.action.REMINDER" />
             </intent-filter>
         </receiver>
-        <activity android:name=".Main" android:exported="true" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden|screenLayout">
+        <activity android:name=".Main" android:exported="true" android:launchMode="singleTask" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden|screenLayout">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="${appScheme}" android:host="activate" />
+                <data android:scheme="${appScheme}" android:host="tv2" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="${appHost}" android:pathPrefix="/activate" />
+                <data android:scheme="https" android:host="${appHost}" android:pathPrefix="/tv2" />
+                <data android:scheme="http" android:host="${appHost}" android:pathPrefix="/activate" />
+                <data android:scheme="http" android:host="${appHost}" android:pathPrefix="/tv2" />
             </intent-filter>
         </activity>
     </application>

@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,6 +52,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -347,47 +349,51 @@ fun EditProfile(
                 }
             }
 
-            Spacer(Modifier.height(24.dp))
+            // Kids toggle switch row (hidden for main profile per Note 77: main profile cannot be Kids).
+            if (!person.main) {
+                Spacer(Modifier.height(24.dp))
 
-            // Kids toggle switch row
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(Modifier.weight(1f).padding(end = 16.dp)) {
-                    Text(
-                        words["profile.age.kids"].orEmpty(),
-                        color = Color.White,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        words["profile.age.kids.help"].orEmpty(),
-                        color = Muted,
-                        fontSize = 13.sp,
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(Modifier.weight(1f).padding(end = 16.dp)) {
+                        Text(
+                            words["profile.age.kids"].orEmpty(),
+                            color = Color.White,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            words["profile.age.kids.help"].orEmpty(),
+                            color = Muted,
+                            fontSize = 13.sp,
+                        )
+                    }
+                    Switch(
+                        checked = kids,
+                        onCheckedChange = { kids = it },
+                        modifier = Modifier.saysSwitch(words["profile.add.kids"].orEmpty()),
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = Accent,
+                            uncheckedThumbColor = Muted,
+                            uncheckedTrackColor = Raised,
+                        ),
                     )
                 }
-                Switch(
-                    checked = kids,
-                    onCheckedChange = { kids = it },
-                    modifier = Modifier.saysSwitch(words["profile.add.kids"].orEmpty()),
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
-                        checkedTrackColor = Accent,
-                        uncheckedThumbColor = Muted,
-                        uncheckedTrackColor = Raised,
-                    ),
-                )
             }
 
             Spacer(Modifier.height(12.dp))
 
             // Display Language row
-            val currentLangName = languages.firstOrNull { it.code == language }?.name ?: language
+            val currentLangName = languages.firstOrNull { it.code == language }?.name
+                ?: words["language.name"]?.takeIf { it.isNotBlank() && language == seen.language }
+                ?: language
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -872,17 +878,14 @@ private fun LockFlowSheet(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onDismiss,
-            ),
+            )
+            .says(words["say.close"].orEmpty()),
         contentAlignment = Alignment.BottomCenter,
     ) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {},
-                )
+                .pointerInput(Unit) { detectTapGestures {} }
                 .background(
                     Plate,
                     RoundedCornerShape(topStart = Corner.PANEL.dp, topEnd = Corner.PANEL.dp),
@@ -989,7 +992,8 @@ private fun LockFlowSheet(
                                     .weight(1f)
                                     .height(48.dp)
                                     .background(Accent, RoundedCornerShape(Corner.BUTTON.dp))
-                                    .clickable(enabled = password.isNotBlank() && !busy, onClick = ::verifyPassword),
+                                    .clickable(enabled = password.isNotBlank() && !busy, onClick = ::verifyPassword)
+                                    .saysItsWords(),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(

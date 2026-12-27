@@ -4,17 +4,20 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -24,7 +27,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,10 +44,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import contract.Address
@@ -73,13 +82,15 @@ import streams.ports.Shell
 import streams.shared.Accent
 import streams.shared.Back
 import streams.shared.Corner
+import streams.shared.Face
 import streams.shared.Join
 import streams.shared.Muted
 import streams.shared.Plate
 import streams.shared.R
 import streams.shared.Raised
+import streams.shared.decoration
 import streams.shared.fill
-import streams.shared.Face
+import streams.shared.number
 import streams.shared.says
 import streams.shared.saysItsWords
 import streams.shared.titleAddress
@@ -178,6 +189,8 @@ fun MineScreen(
     val pageLabel = seen.nav.firstOrNull { it.screen.text == "mine" }?.label?.takeIf { it.isNotBlank() }
         ?: word("nav.mine").ifBlank { seen.brand }
     val cardShape = RoundedCornerShape(Corner.CARD.dp)
+    val buttonShape = RoundedCornerShape(Corner.BUTTON.dp)
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val rail = useNavigationRail()
     val barItems = phoneBottomBar(shell, seen, activeScreen = "mine", openDownloads = openDownloads)
 
@@ -216,7 +229,7 @@ fun MineScreen(
                             person = person,
                             server = seen.server,
                             modifier = Modifier.size(34.dp),
-                            shape = RoundedCornerShape(Corner.CARD.dp),
+                            shape = cardShape,
                             fontSize = 16.sp,
                         )
                     }
@@ -259,6 +272,20 @@ fun MineScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(painterResource(R.drawable.icon_download), null, Modifier.size(22.dp), tint = Color.White)
+                        if (savedDownloadCount > 0) {
+                            val countText = if (savedDownloadCount > 9) "${number(9)}+" else number(savedDownloadCount)
+                            Box(
+                                Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 6.dp, end = 4.dp)
+                                    .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
+                                    .background(Accent, buttonShape)
+                                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(countText, color = Color.White, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
                     }
                 }
 
@@ -279,16 +306,17 @@ fun MineScreen(
                     ) {
                         Icon(painterResource(R.drawable.icon_bell), null, Modifier.size(22.dp), tint = Color.White)
                         if (seen.unreadNotifications > 0) {
-                            val countText = if (seen.unreadNotifications > 9) "9+" else seen.unreadNotifications.toString()
+                            val countText = if (seen.unreadNotifications > 9) "${number(9)}+" else number(seen.unreadNotifications)
                             Box(
                                 Modifier
                                     .align(Alignment.TopEnd)
-                                    .padding(top = 8.dp, end = 6.dp)
-                                    .background(Accent, RoundedCornerShape(Corner.BUTTON.dp))
-                                    .padding(horizontal = 4.dp, vertical = 1.dp),
+                                    .padding(top = 6.dp, end = 4.dp)
+                                    .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
+                                    .background(Accent, buttonShape)
+                                    .padding(horizontal = 5.dp, vertical = 1.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text(countText, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                Text(countText, color = Color.White, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -318,8 +346,8 @@ fun MineScreen(
                         Box(Modifier.fillMaxWidth().padding(horizontal = edge)) {
                             Row(
                                 Modifier
-                                    .fillMaxWidth()
                                     .widthIn(max = 760.dp)
+                                    .fillMaxWidth()
                                     .clip(cardShape)
                                     .background(Plate)
                                     .border(1.dp, Color.White.copy(alpha = 0.08f), cardShape)
@@ -332,7 +360,7 @@ fun MineScreen(
                                 Box(
                                     Modifier
                                         .size(44.dp)
-                                        .clip(RoundedCornerShape(Corner.CARD.dp))
+                                        .clip(cardShape)
                                         .background(Accent.copy(alpha = 0.22f)),
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -348,14 +376,19 @@ fun MineScreen(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
-                                        if (savedDownloadCount > 0) savedDownloadCount.toString() else word("downloads.empty"),
+                                        if (savedDownloadCount > 0) number(savedDownloadCount) else word("downloads.empty"),
                                         color = Muted,
                                         fontSize = 13.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
-                                Text("›", color = Muted, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                                Icon(
+                                    painterResource(R.drawable.icon_caret_down),
+                                    null,
+                                    Modifier.size(18.dp).graphicsLayer { rotationZ = if (rtl) 90f else -90f },
+                                    tint = Muted,
+                                )
                             }
                         }
                     }
@@ -428,18 +461,32 @@ fun MineScreen(
                     .says(word("say.close")),
                 contentAlignment = Alignment.BottomCenter,
             ) {
-                val sheetShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+                val sheetShape = RoundedCornerShape(topStart = Corner.PANEL.dp, topEnd = Corner.PANEL.dp)
                 Column(
                     Modifier
-                        .fillMaxWidth()
                         .widthIn(max = 560.dp)
+                        .fillMaxWidth()
                         .clip(sheetShape)
                         .background(Plate)
                         .border(1.dp, Color.White.copy(alpha = 0.12f), sheetShape)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        )
                         .navigationBarsPadding()
-                        .padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
+                    // Drag handle pill per 08-account-settings-hierarchy-android.md.
+                    Box(
+                        Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .width(36.dp)
+                            .height(4.dp)
+                            .background(Color.White.copy(alpha = 0.25f), CircleShape),
+                    )
                     // Header row: Profile title + close button
                     Row(
                         Modifier.fillMaxWidth(),
@@ -458,7 +505,7 @@ fun MineScreen(
                         Box(
                             Modifier
                                 .size(48.dp)
-                                .clip(RoundedCornerShape(Corner.BUTTON.dp))
+                                .clip(buttonShape)
                                 .background(Raised)
                                 .clickable { profileSheetOpen = false }
                                 .says(word("say.close")),
@@ -483,7 +530,7 @@ fun MineScreen(
                                 person = person,
                                 server = seen.server,
                                 modifier = Modifier.size(52.dp),
-                                shape = RoundedCornerShape(Corner.CARD.dp),
+                                shape = cardShape,
                                 fontSize = 22.sp,
                             )
                             Column(Modifier.weight(1f)) {
@@ -503,7 +550,7 @@ fun MineScreen(
                                 Box(
                                     Modifier
                                         .size(48.dp)
-                                        .clip(RoundedCornerShape(Corner.BUTTON.dp))
+                                        .clip(buttonShape)
                                         .background(Plate)
                                         .clickable {
                                             profileSheetOpen = false
@@ -526,10 +573,15 @@ fun MineScreen(
                             contentPadding = PaddingValues(horizontal = 2.dp),
                         ) {
                             items(others, key = { it.id }) { other ->
+                                val otherSays = if (other.hasPin) {
+                                    word("say.profile_locked").fill("name", other.name)
+                                } else {
+                                    other.name
+                                }
                                 Column(
                                     Modifier
                                         .width(72.dp)
-                                        .clip(RoundedCornerShape(Corner.CARD.dp))
+                                        .clip(cardShape)
                                         .clickable {
                                             profileSheetOpen = false
                                             if (other.hasPin) {
@@ -538,18 +590,36 @@ fun MineScreen(
                                                 shell.act(ActionEnterProfile(profile = other.id))
                                             }
                                         }
-                                        .says(other.name)
+                                        .says(otherSays)
                                         .padding(vertical = 4.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    Face(
-                                        person = other,
-                                        server = seen.server,
-                                        modifier = Modifier.size(56.dp),
-                                        shape = RoundedCornerShape(Corner.CARD.dp),
-                                        fontSize = 22.sp,
-                                    )
+                                    Box(Modifier.size(56.dp)) {
+                                        Face(
+                                            person = other,
+                                            server = seen.server,
+                                            modifier = Modifier.fillMaxSize(),
+                                            shape = cardShape,
+                                            fontSize = 22.sp,
+                                        )
+                                        if (other.kids) {
+                                            Box(
+                                                Modifier
+                                                    .align(Alignment.BottomEnd)
+                                                    .offset(x = (-3).dp, y = (-3).dp)
+                                                    .background(Join, RoundedCornerShape(4.dp))
+                                                    .padding(horizontal = 4.dp, vertical = 1.dp),
+                                            ) {
+                                                Text(
+                                                    word("profile.badge.kids"),
+                                                    color = Color.White,
+                                                    fontSize = 8.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                )
+                                            }
+                                        }
+                                    }
                                     Text(
                                         other.name,
                                         color = Color.White,
@@ -558,6 +628,14 @@ fun MineScreen(
                                         overflow = TextOverflow.Ellipsis,
                                         textAlign = TextAlign.Center,
                                     )
+                                    if (other.hasPin) {
+                                        Icon(
+                                            painterResource(R.drawable.icon_locked),
+                                            null,
+                                            Modifier.size(12.dp).decoration(),
+                                            tint = Muted,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -568,6 +646,7 @@ fun MineScreen(
                         SheetRow(
                             icon = R.drawable.icon_person,
                             label = if (isKids) word("menu.switch") else word("profiles.manage"),
+                            rtl = rtl,
                             onClick = {
                                 profileSheetOpen = false
                                 shell.go(Address.PROFILES)
@@ -580,6 +659,7 @@ fun MineScreen(
                         SheetRow(
                             icon = R.drawable.icon_language,
                             label = word("menu.settings"),
+                            rtl = rtl,
                             onClick = {
                                 profileSheetOpen = false
                                 shell.go(Address.SETTINGS)
@@ -591,6 +671,7 @@ fun MineScreen(
                     SheetRow(
                         icon = R.drawable.icon_question,
                         label = word("menu.help"),
+                        rtl = rtl,
                         onClick = {
                             profileSheetOpen = false
                             shell.go(Address.HELP)
@@ -603,6 +684,7 @@ fun MineScreen(
                             icon = R.drawable.icon_leave,
                             label = word("menu.sign_out"),
                             warn = true,
+                            rtl = rtl,
                             onClick = {
                                 profileSheetOpen = false
                                 askSignOut = true
@@ -612,6 +694,7 @@ fun MineScreen(
                         SheetRow(
                             icon = R.drawable.icon_person,
                             label = word("door.sign_in"),
+                            rtl = rtl,
                             onClick = {
                                 profileSheetOpen = false
                                 shell.go(Address.SIGN_IN)
@@ -657,7 +740,7 @@ fun MineScreen(
                         Box(
                             Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(Corner.BUTTON.dp))
+                                .clip(buttonShape)
                                 .background(Raised)
                                 .clickable { askSignOut = false }
                                 .saysItsWords()
@@ -669,7 +752,7 @@ fun MineScreen(
                         Box(
                             Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(Corner.BUTTON.dp))
+                                .clip(buttonShape)
                                 .background(Join)
                                 .clickable {
                                     askSignOut = false
@@ -712,8 +795,8 @@ private fun EmptyShelfCard(
         )
         Column(
             Modifier
-                .fillMaxWidth()
                 .widthIn(max = 760.dp)
+                .fillMaxWidth()
                 .clip(cardShape)
                 .background(Plate)
                 .border(1.dp, Color.White.copy(alpha = 0.08f), cardShape)
@@ -752,6 +835,7 @@ private fun SheetRow(
     icon: Int,
     label: String,
     warn: Boolean = false,
+    rtl: Boolean = false,
     onClick: () -> Unit,
 ) {
     Row(
@@ -775,6 +859,11 @@ private fun SheetRow(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Text("›", color = Muted, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Icon(
+            painterResource(R.drawable.icon_caret_down),
+            null,
+            Modifier.size(18.dp).graphicsLayer { rotationZ = if (rtl) 90f else -90f },
+            tint = Muted,
+        )
     }
 }

@@ -120,7 +120,7 @@ fun SectionRow(
     val tiles = rawTiles.filter { it.title.text !in hiddenTitles }
     if (tiles.isEmpty()) return
 
-    val hasMore = section.hasCursor() || rawTiles.size > 10
+    val hasMore = openGrid != null || section.hasCursor() || rawTiles.size > 10
     var gridOpen by remember { mutableStateOf(false) }
 
     fun onTitleTap() {
@@ -177,7 +177,7 @@ fun SectionRow(
                 if (hasMore) {
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = if (LocalLayoutDirection.current == LayoutDirection.Rtl) "‹" else "›",
+                        text = "›",
                         color = Color.White.copy(alpha = 0.7f),
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,

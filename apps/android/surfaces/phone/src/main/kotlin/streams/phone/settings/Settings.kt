@@ -57,11 +57,13 @@ import contract.v1.DeviceList
 import contract.v1.DeviceSession
 import contract.v1.Language
 import contract.v1.LanguageList
+import contract.v1.Profile
 import contract.v1.ProfileSettings
 import contract.v1.SettingKey
 import kotlinx.coroutines.launch
 import streams.phone.WidthClass
 import streams.phone.pageEdge
+import streams.phone.profiles.EditProfile
 import streams.phone.widthClass
 import streams.ports.ActionCommand
 import streams.ports.ActionSignOut
@@ -73,6 +75,7 @@ import streams.ports.readOrNull
 import streams.shared.Accent
 import streams.shared.Back
 import streams.shared.Corner
+import streams.shared.Face
 import streams.shared.Join
 import streams.shared.Muted
 import streams.shared.Plate
@@ -142,6 +145,7 @@ fun SettingsScreen(
     var stepUpPassword by remember { mutableStateOf("") }
     var stepUpBusy by remember { mutableStateOf(false) }
     var stepUpError by remember { mutableStateOf<String?>(null) }
+    var editingProfile by remember { mutableStateOf<Profile?>(null) }
 
     fun requestStepUp(pending: PendingStepUp) {
         stepUpPending = pending
@@ -252,6 +256,7 @@ fun SettingsScreen(
 
     BackHandler {
         when {
+            editingProfile != null -> editingProfile = null
             stepUpPending != null -> {
                 stepUpPending = null
                 stepUpPassword = ""
@@ -266,11 +271,73 @@ fun SettingsScreen(
         }
     }
 
+    val editTarget = editingProfile
+    if (editTarget != null) {
+        EditProfile(
+            shell = shell,
+            seen = seen,
+            start = editTarget,
+            leave = { editingProfile = null },
+        )
+        return
+    }
+
     val cardShape = RoundedCornerShape(Corner.CARD.dp)
+    val buttonShape = RoundedCornerShape(Corner.BUTTON.dp)
 
     val playbackAndSubtitlesColumn: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (canEditSettings) {
+                // Active profile scope card (08-account-settings-hierarchy-android.md: distinguish per-profile vs account scope).
+                if (person != null) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(cardShape)
+                            .background(Plate)
+                            .border(1.dp, Color.White.copy(alpha = 0.08f), cardShape)
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Face(
+                            person = person,
+                            server = seen.server,
+                            modifier = Modifier.size(44.dp),
+                            shape = cardShape,
+                            fontSize = 18.sp,
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                person.name,
+                                color = Color.White,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                word("profile.edit"),
+                                color = Muted,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Box(
+                            Modifier
+                                .size(48.dp)
+                                .clip(buttonShape)
+                                .background(Raised)
+                                .clickable { editingProfile = person }
+                                .says(word("profile.edit")),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(painterResource(R.drawable.icon_pencil), null, Modifier.size(18.dp), tint = Color.White)
+                        }
+                    }
+                }
+
                 // Playback
                 Column(
                     Modifier
@@ -515,7 +582,7 @@ fun SettingsScreen(
                     Box(
                         Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(Corner.BUTTON.dp))
+                            .clip(buttonShape)
                             .background(Accent)
                             .clickable { shell.go(Address.SIGN_IN) }
                             .saysItsWords()
@@ -615,7 +682,7 @@ fun SettingsScreen(
                         Box(
                             Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(Corner.BUTTON.dp))
+                                .clip(buttonShape)
                                 .background(Raised)
                                 .clickable(enabled = !stepUpBusy) {
                                     stepUpPending = null
@@ -631,7 +698,7 @@ fun SettingsScreen(
                         Box(
                             Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(Corner.BUTTON.dp))
+                                .clip(buttonShape)
                                 .background(Accent)
                                 .clickable(enabled = !stepUpBusy && stepUpPassword.isNotBlank()) {
                                     submitStepUp()
@@ -732,7 +799,7 @@ fun SettingsScreen(
                     Box(
                         Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(Corner.BUTTON.dp))
+                            .clip(buttonShape)
                             .background(Raised)
                             .clickable { langPicker = null }
                             .saysItsWords()
@@ -789,7 +856,7 @@ fun SettingsScreen(
                         Box(
                             Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(Corner.BUTTON.dp))
+                                .clip(buttonShape)
                                 .background(Raised)
                                 .clickable {
                                     confirm = null
@@ -804,7 +871,7 @@ fun SettingsScreen(
                         Box(
                             Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(Corner.BUTTON.dp))
+                                .clip(buttonShape)
                                 .background(if (activeConfirm == ConfirmKind.CLEAR_HISTORY) Accent else Join)
                                 .clickable {
                                     when (activeConfirm) {
