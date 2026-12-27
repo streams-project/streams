@@ -99,24 +99,54 @@ async fn n13_feed_and_count_and_read_marks() {
     let unread_items = feed.items.iter().filter(|i| i.unread).count() as u32;
     assert_eq!(count.unread, unread_items);
 
-    // POST /v1/notifications/read up to the first item
-    let top_item = &feed.items[0];
+    // A stale item ID must not mark any of this profile's current notices read.
+    let missing = call(Method::POST, "/v1/notifications/read")
+        .token(&token)
+        .json(json!({ "up_to": "coming:movie:999999" }))
+        .on(&server.state)
+        .await;
+    assert_eq!(missing.status, StatusCode::OK, "{}", missing.body);
+    let after_missing = get("/v1/notifications/count")
+        .token(&token)
+        .on(&server.state)
+        .await;
+    assert_eq!(
+        after_missing.status,
+        StatusCode::OK,
+        "{}",
+        after_missing.body
+    );
+    assert_eq!(after_missing.body["unread"], count.unread);
+
+    // Both notices are upcoming. Read through the second one by feed order.
+    assert!(feed.items.len() > 2);
     let read_answer = call(Method::POST, "/v1/notifications/read")
         .token(&token)
-        .json(json!({ "up_to": top_item.id }))
+        .json(json!({ "up_to": feed.items[1].id }))
         .on(&server.state)
         .await;
     assert_eq!(read_answer.status, StatusCode::OK, "{}", read_answer.body);
     assert_eq!(read_answer.body["done"], true);
 
-    // After marking read, the read items are marked read
+    let reloaded = get("/v1/notifications")
+        .token(&token)
+        .on(&server.state)
+        .await;
+    assert_eq!(reloaded.status, StatusCode::OK, "{}", reloaded.body);
+    let reloaded: Notifications = serde_json::from_value(reloaded.body).expect("feed");
+    for (index, (before, after)) in feed.items.iter().zip(&reloaded.items).enumerate() {
+        assert_eq!(before.id, after.id);
+        assert_eq!(after.unread, index >= 2 && before.unread, "{}", after.id);
+    }
+    assert_eq!(reloaded.items.len(), feed.items.len());
+
     let count_after = get("/v1/notifications/count")
         .token(&token)
         .on(&server.state)
         .await;
     let count_after: NotificationCount =
         serde_json::from_value(count_after.body).expect("NotificationCount");
-    assert!(count_after.unread <= count.unread);
+    assert_eq!(count_after.unread, count.unread - 2);
 }
 
 #[tokio::test]
@@ -172,6 +202,76 @@ async fn n14_feed_builder_dedupes_by_title_and_caps_at_fifty() {
             );
         }
     }
+}
+
+#[tokio::test]
+async fn unread_count_includes_later_pages_for_the_active_profile() {
+    let server = harness(&[]);
+    let (_, token, _) = enter(&server, false).await;
+    let (_, other, _) = enter(&server, false).await;
+    let count_path = "/v1/notifications/count";
+    let before = get(count_path).token(&other).on(&server.state).await;
+    assert_eq!(before.status, StatusCode::OK, "{}", before.body);
+
+    // Sample titles beyond the fresh list can still produce live reminders.
+    // Give the adult profile enough to reach the feed cap.
+    let ops: Vec<_> = (150..210)
+        .map(|id| {
+            let kind = if id % 3 == 0 { "tv" } else { "movie" };
+            json!({
+                "op_id": format!("remind_{id}"),
+                "command": "remind",
+                "title": format!("{kind}:{id}"),
+                "on": true
+            })
+        })
+        .collect();
+    let answer = call(Method::POST, "/v1/commands")
+        .token(&token)
+        .json(json!({ "ops": ops }))
+        .on(&server.state)
+        .await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
+    let outcomes = answer.body["answers"].as_array().expect("command outcomes");
+    assert_eq!(outcomes.len(), 60);
+    assert!(outcomes.iter().all(|op| op["outcome"] == "applied"));
+
+    let mut path = String::from("/v1/notifications");
+    let mut items = Vec::new();
+    loop {
+        let answer = get(&path).token(&token).on(&server.state).await;
+        assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
+        let feed: Notifications = serde_json::from_value(answer.body).expect("feed");
+        assert!(!feed.items.is_empty());
+        items.extend(feed.items);
+        let Some(cursor) = feed.cursor else { break };
+        assert!(
+            items.len() < 50,
+            "a capped feed must finish within 50 items"
+        );
+        path = format!("/v1/notifications?cursor={cursor}");
+    }
+    assert_eq!(items.len(), 50);
+    assert!(items.iter().all(|item| item.unread));
+
+    let count = get(count_path).token(&token).on(&server.state).await;
+    assert_eq!(count.status, StatusCode::OK, "{}", count.body);
+    assert_eq!(count.body["unread"], 50, "all three pages are unread");
+
+    // Reading the first reminder must affect the badge without changing the cap.
+    let answer = call(Method::POST, "/v1/notifications/read")
+        .token(&token)
+        .json(json!({ "up_to": items[0].id }))
+        .on(&server.state)
+        .await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
+    let count = get(count_path).token(&token).on(&server.state).await;
+    assert_eq!(count.status, StatusCode::OK, "{}", count.body);
+    assert_eq!(count.body["unread"], 49, "the first item was read");
+
+    let after = get(count_path).token(&other).on(&server.state).await;
+    assert_eq!(after.status, StatusCode::OK, "{}", after.body);
+    assert_eq!(after.body, before.body, "the other account is unchanged");
 }
 
 #[tokio::test]
