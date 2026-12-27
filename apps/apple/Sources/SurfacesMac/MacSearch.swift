@@ -13,116 +13,173 @@ struct MacSearchView: SwiftUI.View {
     @State private var searching = false
     @State private var failed = false
     @State private var task: Task<Void, Never>?
+    /// What the page offers before anyone has typed: titles from this profile's own home.
+    @State private var offered: [Tile] = []
+    @State private var offering = true
+    @State private var offerFailed = false
+    @FocusState private var typing: Bool
 
     var body: some SwiftUI.View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(spacing: 10) {
-                Icon("icon_search", 18, tint: Muted)
-                TextField(macFallbackWord(seen, "nav.search", "Search"), text: $query)
-                    .textFieldStyle(.plain)
-                    .font(BrandFont.of(16, 500))
-                    .foregroundStyle(.white)
-                    .onChange(of: query) { _, next in scheduleSearch(next) }
-                    .onSubmit { Task { await runSearch(query) } }
-                if !query.isEmpty {
-                    Button {
-                        query = ""
-                        suggestions = []
-                        results = []
-                        failed = false
-                    } label: {
-                        Text(macFallbackWord(seen, "common.cancel", "Clear")).brand(12, 600).foregroundStyle(Muted)
-                    }
-                    .buttonStyle(.plain)
-                    .keyboardShortcut(.escape, modifiers: [])
-                }
-            }
-            .padding(14)
-            .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Corner.field, style: .continuous).stroke(Color.white.opacity(0.10), lineWidth: 1))
+        GeometryReader { geo in
+            let margin = macPageMargin(for: geo.size.width)
 
-            if !suggestions.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(suggestions, id: \.self) { term in
-                            Button {
-                                query = term
-                                Task { await runSearch(term) }
-                            } label: {
-                                Text(term)
-                                    .brand(13, 600)
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 14)
-                                    .frame(height: 32)
-                                    .background(Plate, in: RoundedRectangle(cornerRadius: Corner.chipEnd, style: .continuous))
-                                    .overlay(RoundedRectangle(cornerRadius: Corner.chipEnd, style: .continuous).stroke(Color.white.opacity(0.1), lineWidth: 1))
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-            }
+            VStack(alignment: .leading, spacing: 0) {
+                field
+                    .padding(.horizontal, margin)
+                    .padding(.top, 14)
 
-            if searching {
-                ProgressView().tint(.white).frame(maxWidth: .infinity, minHeight: 160)
-            } else if failed {
-                VStack(spacing: 12) {
-                    Text(macFallbackWord(seen, "error.no_server", "Search failed.")).brand(15, 500).foregroundStyle(Muted)
-                    Button { Task { await runSearch(query) } } label: {
-                        Text(macFallbackWord(seen, "error.try_again", "Try again"))
-                            .brand(14, 700)
-                            .foregroundStyle(Back)
-                            .padding(.horizontal, 18)
-                            .frame(height: 36)
-                            .background(Color.white, in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
+                if !suggestions.isEmpty {
+                    suggestionRow(margin: margin)
+                        .padding(.top, 16)
                 }
-                .frame(maxWidth: .infinity, minHeight: 160)
-            } else if query.isEmpty {
-                Text(macFallbackWord(seen, "search.recommended", "Search films and series"))
-                    .brand(15, 500)
-                    .foregroundStyle(Muted)
-                    .frame(maxWidth: .infinity, minHeight: 160)
-            } else if results.isEmpty {
-                Text(macFallbackWord(seen, "error.not_found", "No matching titles."))
-                    .brand(15, 500)
-                    .foregroundStyle(Muted)
-                    .frame(maxWidth: .infinity, minHeight: 160)
-            } else {
-                ScrollView {
-                    let cols = [GridItem(.adaptive(minimum: 180, maximum: 240), spacing: 16)]
-                    LazyVGrid(columns: cols, spacing: 16) {
-                        ForEach(results, id: \.title.rawValue) { tile in
-                            Button {
-                                shell.go(macTitleAddress(tile.title))
-                            } label: {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    ZStack {
-                                        RoundedRectangle(cornerRadius: Corner.card)
-                                            .fill(Plate)
-                                        Text(String(tile.name.prefix(2)).uppercased())
-                                            .brand(22, 800)
-                                            .foregroundStyle(Muted.opacity(0.5))
-                                        if let url = wide(tile.images) ?? tall(tile.images) {
-                                            Art(shell.pictures, url, box: CGSize(width: 240, height: 135))
-                                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                        }
-                                    }
-                                    .aspectRatio(16 / 9, contentMode: .fit)
-                                    .clipShape(RoundedRectangle(cornerRadius: Corner.card))
-                                    Text(tile.name).brand(13, 600).foregroundStyle(.white).lineLimit(1)
-                                }
-                            }
-                            .buttonStyle(.plain)
-                            .says(tile.name)
-                        }
+
+                if query.isEmpty {
+                    if !offered.isEmpty {
+                        grid(offered, heading: macFallbackWord(seen, "search.recommended", "Recommended"), width: geo.size.width, margin: margin)
+                    } else if offering {
+                        waiting
+                    } else if offerFailed {
+                        noServer { Task { await readOffered() } }
+                    } else {
+                        Spacer(minLength: 0)
                     }
+                } else if searching {
+                    waiting
+                } else if failed {
+                    noServer { Task { await runSearch(query) } }
+                } else if results.isEmpty {
+                    Text(macFallbackWord(seen, "error.not_found", "No matching titles."))
+                        .brand(15, 500)
+                        .foregroundStyle(Muted)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    grid(results, heading: nil, width: geo.size.width, margin: margin)
                 }
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .padding(28)
+        .task { await readOffered() }
+    }
+
+    private var field: some SwiftUI.View {
+        let shape = MacRounded(Corner.button)
+        return HStack(spacing: 12) {
+            Icon("icon_search", 18, tint: typing ? .white : Muted)
+            TextField(macFallbackWord(seen, "nav.search", "Search"), text: $query)
+                .textFieldStyle(.plain)
+                .font(BrandFont.of(16, 500))
+                .foregroundStyle(.white)
+                .focused($typing)
+                .onChange(of: query) { _, next in scheduleSearch(next) }
+                .onSubmit { Task { await runSearch(query) } }
+            if !query.isEmpty {
+                Button {
+                    query = ""
+                } label: {
+                    Text(macFallbackWord(seen, "common.cancel", "Clear")).brand(13, 600).foregroundStyle(Muted)
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.escape, modifiers: [])
+            }
+        }
+        .padding(.horizontal, 20)
+        .frame(height: 48)
+        .background(Raised, in: shape)
+        .overlay(shape.stroke(Color.white.opacity(typing ? 0.55 : 0.14), lineWidth: 1))
+        .contentShape(shape)
+        .onTapGesture { typing = true }
+        .frame(maxWidth: 680, alignment: .leading)
+    }
+
+    private func suggestionRow(margin: CGFloat) -> some SwiftUI.View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(suggestions, id: \.self) { term in
+                    Button {
+                        query = term
+                        Task { await runSearch(term) }
+                    } label: {
+                        Text(term)
+                            .brand(13, 600)
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 14)
+                            .frame(height: 32)
+                            .background(Plate, in: MacRounded(Corner.chipEnd))
+                            .overlay(MacRounded(Corner.chipEnd).stroke(Color.white.opacity(0.1), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, margin)
+        }
+    }
+
+    private var waiting: some SwiftUI.View {
+        ProgressView().tint(.white).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func noServer(_ again: @escaping () -> Void) -> some SwiftUI.View {
+        VStack(spacing: 12) {
+            Text(macFallbackWord(seen, "error.no_server", "Search failed.")).brand(15, 500).foregroundStyle(Muted)
+            Button(action: again) {
+                Text(macFallbackWord(seen, "error.try_again", "Try again"))
+                    .brand(14, 700)
+                    .foregroundStyle(Back)
+                    .padding(.horizontal, 18)
+                    .frame(height: 36)
+                    .background(Color.white, in: MacRounded(Corner.button))
+            }
+            .buttonStyle(.plain)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// As many columns as a row on the home page has, so a title is one size on both.
+    private func grid(_ tiles: [Tile], heading: String?, width: CGFloat, margin: CGFloat) -> some SwiftUI.View {
+        let count = width >= 1400 ? 5 : (width >= 1040 ? 4 : 3)
+        let gap: CGFloat = 18
+        let wide = max(120, ((width - margin * 2 - gap * CGFloat(count - 1)) / CGFloat(count)).rounded(.down))
+        let box = CGSize(width: wide, height: (wide * 9 / 16).rounded())
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                if let heading {
+                    Text(heading)
+                        .brand(width >= 1280 ? 22 : 19, 700)
+                        .foregroundStyle(.white)
+                        .accessibilityAddTraits(.isHeader)
+                }
+                LazyVGrid(
+                    columns: Array(repeating: GridItem(.fixed(wide), spacing: gap, alignment: .top), count: count),
+                    alignment: .leading,
+                    spacing: 24
+                ) {
+                    ForEach(tiles, id: \.title.rawValue) { tile in
+                        Button { shell.go(macTitleAddress(tile.title)) } label: {
+                            MacTitleCard(pictures: shell.pictures, tile: tile, box: box)
+                        }
+                        .buttonStyle(MacCardStyle())
+                        .says(tile.name)
+                    }
+                }
+            }
+            .padding(.horizontal, margin)
+            .padding(.top, 26)
+            .padding(.bottom, 40)
+        }
+        .scrollContentBackground(.hidden)
+    }
+
+    /// The same read the phone's search makes: the core loads no page for this route, and the last
+    /// page still in hand may be My Streams, or another profile's.
+    private func readOffered() async {
+        guard offered.isEmpty else { return }
+        offering = true
+        offerFailed = false
+        let raw = await shell.read("/v1/screens/home")
+        let page = raw.flatMap { try? Screen(serializedBytes: $0) }
+        offered = page.map { macOffered($0) } ?? []
+        offerFailed = page == nil
+        offering = false
     }
 
     private func scheduleSearch(_ text: String) {
@@ -151,6 +208,8 @@ struct MacSearchView: SwiftUI.View {
         async let suggestReq = shell.read("/v1/search/suggest?q=\(encoded)")
         async let searchReq = shell.read("/v1/search?q=\(encoded)")
         let (suggestRaw, searchRaw) = await (suggestReq, searchReq)
+        // An answer for words that are no longer in the field says nothing about this page.
+        guard query.trimmingCharacters(in: .whitespaces) == trimmed else { return }
         if let suggestRaw, let parsed = try? Suggestions(serializedBytes: suggestRaw) {
             suggestions = parsed.items
         }
@@ -160,5 +219,103 @@ struct MacSearchView: SwiftUI.View {
             failed = searchRaw == nil
         }
         searching = false
+    }
+}
+
+/// Titles to offer from a page of rows: each once, in the page's order, without the row of what is
+/// already being watched.
+func macOffered(_ page: Screen, limit: Int = 24) -> [Tile] {
+    var met = Set<String>()
+    let tiles = page.sections.filter { $0.kind != .continue }.flatMap(\.tiles)
+    return Array(tiles.filter { met.insert($0.title.rawValue).inserted }.prefix(limit))
+}
+
+/// One 16:9 title card: its picture, its name and one word of what it is. The style around it draws
+/// the plate and the ring.
+struct MacTitleCard: SwiftUI.View {
+    let pictures: Ports.Pictures
+    let tile: Tile
+    let box: CGSize
+
+    var body: some SwiftUI.View {
+        VStack(alignment: .leading, spacing: 9) {
+            ZStack {
+                Plate
+                Text(String(tile.name.prefix(2)).uppercased())
+                    .brand(24, 800)
+                    .foregroundStyle(Muted.opacity(0.4))
+                if let url = wide(tile.images) ?? tall(tile.images) {
+                    Art(pictures, url, box: box)
+                }
+            }
+            .frame(width: box.width, height: box.height)
+            .clipShape(RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
+            .modifier(MacCardRing())
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(tile.name)
+                    .brand(14, 600)
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                if let tag = tile.tags.first {
+                    Text(tag)
+                        .brand(12.5, 500)
+                        .foregroundStyle(Muted)
+                        .lineLimit(1)
+                }
+            }
+        }
+        .frame(width: box.width, alignment: .leading)
+    }
+}
+
+private struct MacCardLit: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    fileprivate var macCardLit: Bool {
+        get { self[MacCardLit.self] }
+        set { self[MacCardLit.self] = newValue }
+    }
+}
+
+/// The ring on a card's picture while the pointer or the keyboard is on the card.
+private struct MacCardRing: ViewModifier {
+    @Environment(\.macCardLit) private var lit
+
+    func body(content: Content) -> some SwiftUI.View {
+        content.overlay(
+            RoundedRectangle(cornerRadius: Corner.card, style: .continuous)
+                .strokeBorder(Color.white.opacity(lit ? 1 : 0.08), lineWidth: lit ? 2 : 1)
+        )
+    }
+}
+
+/// A card under the pointer, or under the keyboard's focus, stands on a plate of its own.
+struct MacCardStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some SwiftUI.View {
+        Lit(configuration: configuration)
+    }
+
+    private struct Lit: SwiftUI.View {
+        let configuration: Configuration
+        @State private var hovered = false
+        @Environment(\.isFocused) private var focused
+
+        var body: some SwiftUI.View {
+            let lit = hovered || focused
+            configuration.label
+                .environment(\.macCardLit, lit)
+                .background {
+                    RoundedRectangle(cornerRadius: Corner.panel, style: .continuous)
+                        .fill(Color.white.opacity(lit ? 0.08 : 0))
+                        .padding(-8)
+                }
+                .opacity(configuration.isPressed ? 0.8 : 1)
+                .contentShape(Rectangle())
+                .onHover { hovered = $0 }
+                .animation(.easeOut(duration: 0.14), value: lit)
+        }
     }
 }

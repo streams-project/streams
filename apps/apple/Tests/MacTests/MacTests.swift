@@ -34,6 +34,8 @@ private final class MacFakeReel: Reel {
 
 private final class GeneratedPictures: Pictures, @unchecked Sendable {
     private var cache: [String: NSImage] = [:]
+    /// Every picture a page has asked for, in order.
+    private(set) var asked: [String] = []
 
     init() {
         cache["fixture://hero"] = Self.makeArt(
@@ -56,6 +58,13 @@ private final class GeneratedPictures: Pictures, @unchecked Sendable {
                 bottom: bottom,
                 accent: accent
             )
+        }
+        // Pages rendered to be looked at can stand on real pictures: a folder of them, in name order.
+        if let folder = ProcessInfo.processInfo.environment["STREAMS_APPLE_STILLS_DIR"] {
+            let files = ((try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []).filter { $0.hasSuffix(".jpg") }.sorted()
+            for (name, file) in zip(["hero"] + palettes.map(\.0), files) {
+                if let image = NSImage(contentsOfFile: folder + "/" + file) { cache["fixture://\(name)"] = image }
+            }
         }
     }
 
@@ -86,6 +95,7 @@ private final class GeneratedPictures: Pictures, @unchecked Sendable {
     }
 
     func fetch(_ want: Want, done: @escaping (Ports.Picture) -> Void) -> Stop {
+        asked.append(want.url)
         if let img = cache[want.url] {
             DispatchQueue.main.async { done(.painted(img)) }
         } else {
@@ -97,7 +107,8 @@ private final class GeneratedPictures: Pictures, @unchecked Sendable {
     func warm(_ want: Want, done: @escaping () -> Void) { done() }
 
     func kept(_ want: Want) -> Ports.Picture? {
-        cache[want.url].map { .painted($0) }
+        asked.append(want.url)
+        return cache[want.url].map { .painted($0) }
     }
 }
 
@@ -106,12 +117,19 @@ private final class MacFakeShell: Shell {
     let fakePlayer = MacFakePlayer()
     var player: Player { fakePlayer }
     let reel: Reel = MacFakeReel()
-    let pictures: Pictures = GeneratedPictures()
+    let shown = GeneratedPictures()
+    var pictures: Pictures { shown }
 
     var went: [String] = []
     var actions: [Action] = []
     var askedPaths: [String] = []
     var replies: [String: Data] = [:]
+    /// Paths whose answers wait until `release`, as a slow link's do.
+    var slow: Set<String> = []
+    private var held: [String: (Int, Data) -> Void] = [:]
+
+    func isWaiting(_ path: String) -> Bool { held[path] != nil }
+    func release(_ path: String) { held.removeValue(forKey: path)?(200, replies[path] ?? Data()) }
 
     func retry() {}
     func go(_ address: String) { went.append(address) }
@@ -120,7 +138,9 @@ private final class MacFakeShell: Shell {
     func act(_ action: Action) { actions.append(action) }
     func ask(_ path: String, reply: @escaping (Int, Data) -> Void) {
         askedPaths.append(path)
-        if let data = replies[path] {
+        if slow.contains(path) {
+            held[path] = reply
+        } else if let data = replies[path] {
             reply(200, data)
         } else {
             reply(404, Data())
@@ -540,6 +560,380 @@ final class MacTests: XCTestCase {
             "https://cdn.example/a.webp"
         )
         XCTAssertNil(resolveAvatarURL("", server: "http://127.0.0.1:18084"))
+    }
+
+    // MARK: Maturity ticket
+
+    private func contrast(_ a: UInt32, _ b: UInt32) -> Double {
+        func light(_ rgb: UInt32) -> Double {
+            let parts = [16, 8, 0].map { shift -> Double in
+                let share = Double((rgb >> UInt32(shift)) & 0xFF) / 255
+                return share <= 0.04045 ? share / 12.92 : pow((share + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]
+        }
+        let (one, two) = (light(a), light(b))
+        return (max(one, two) + 0.05) / (min(one, two) + 0.05)
+    }
+
+    private func mark(_ label: String, _ tone: AgeTone = .unspecified) -> AgeMark {
+        AgeMark.with { $0.label = label; $0.tone = tone }
+    }
+
+    func testEveryTicketColourReadsAndTheServersToneWins() {
+        XCTAssertEqual(AgeInk.allCases.count, 8)
+        XCTAssertEqual(Set(AgeInk.allCases.map(\.fill)).count, 8, "two tones share one colour")
+        for tone in AgeInk.allCases {
+            XCTAssertGreaterThanOrEqual(contrast(tone.fill, tone.ink), 4.5, "\(tone) cannot be read")
+        }
+
+        let tones: [(AgeTone, AgeInk)] = [
+            (.green, .green), (.yellow, .yellow), (.orange, .orange), (.pink, .pink),
+            (.red, .red), (.darkRed, .darkRed), (.blue, .blue), (.grey, .grey),
+        ]
+        for (tone, ink) in tones {
+            // A label that would be another colour on its own, so only the tone can give the answer.
+            XCTAssertEqual(AgeInk.of(mark(ink == .green ? "18" : "U", tone)), ink)
+        }
+
+        let labels: [(String, AgeInk)] = [
+            ("U", .green), ("TV-Y7", .yellow), ("PG-13", .orange), ("15", .pink),
+            ("TV-MA", .red), ("NC-17", .darkRed), ("R18", .blue), ("NR", .grey),
+            ("FSK 16", .grey), ("", .grey),
+        ]
+        for (label, ink) in labels { XCTAssertEqual(AgeInk.of(mark(label)), ink, label) }
+    }
+
+    @MainActor
+    private func drawnTicket(_ label: String, rtl: Bool) throws -> NSBitmapImageRep {
+        let renderer = ImageRenderer(
+            content: AgeTicket(mark(label, .orange), size: 20)
+                .environment(\.layoutDirection, rtl ? .rightToLeft : .leftToRight)
+        )
+        renderer.scale = 2
+        return NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
+    }
+
+    @MainActor
+    func testTicketIsNotchedOnBothSidesAndReadsLeftToRightEverywhere() throws {
+        let ticket = try drawnTicket("12+", rtl: false)
+        let (wide, high) = (ticket.pixelsWide, ticket.pixelsHigh)
+        let em = 20 * BrandFont.scale
+        XCTAssertEqual(CGFloat(high) / 2, em * 1.7, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(CGFloat(wide) / 2, em * 2.4 - 1)
+
+        func alpha(_ x: Int, _ y: Int) -> CGFloat { ticket.colorAt(x: x, y: y)?.alphaComponent ?? -1 }
+        for x in [3, wide - 4] {
+            XCTAssertLessThan(alpha(x, high / 2), 0.05, "what is behind the ticket does not show through its notch")
+            XCTAssertGreaterThan(alpha(x, high / 5), 0.95)
+            XCTAssertGreaterThan(alpha(x, high * 4 / 5), 0.95)
+        }
+        // Drawn into a plain sRGB page, because a colour read off a bitmap is given in another space.
+        let page = try XCTUnwrap(CGContext(
+            data: nil, width: wide, height: high, bitsPerComponent: 8, bytesPerRow: wide * 4,
+            space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        page.draw(try XCTUnwrap(ticket.cgImage), in: CGRect(x: 0, y: 0, width: wide, height: high))
+        let bytes = try XCTUnwrap(page.data).assumingMemoryBound(to: UInt8.self)
+        let spot = (high / 5) * wide * 4 + 14 * 4
+        for (at, wanted) in [0xF0, 0x5A, 0x1A].enumerated() {
+            XCTAssertEqual(Int(bytes[spot + at]), wanted, accuracy: 2, "the ticket is not the colour it was given")
+        }
+        XCTAssertEqual(AgeTicket.notchOf(11), 0, "a notch too small to read is still cut")
+        XCTAssertEqual(AgeTicket.notchOf(20), 5.6, accuracy: 0.001)
+
+        let other = try drawnTicket("12+", rtl: true)
+        XCTAssertEqual(ticket.tiffRepresentation, other.tiffRepresentation, "the ticket is turned round on a page that runs right to left")
+        XCTAssertNotEqual(ticket.tiffRepresentation, try drawnTicket("+12", rtl: false).tiffRepresentation)
+    }
+
+    func testTheTicketOverPlaybackIsTheRatingOfWhatIsPlaying() throws {
+        let playing = try TitleKey("tv:201")
+        let play = PlayView.with { $0.title = playing }
+        let own = TitleDetail.with { $0.title = playing; $0.age = mark("15", .pink) }
+        var other = own
+        other.title = try TitleKey("tv:999")
+        var bare = own
+        bare.clearAge()
+
+        XCTAssertEqual(macAgeMark(own, playing: play)?.label, "15")
+        XCTAssertNil(macAgeMark(other, playing: play), "the rating of a title that is not playing")
+        XCTAssertNil(macAgeMark(bare, playing: play))
+        XCTAssertNil(macAgeMark(own, playing: nil))
+    }
+
+    // MARK: Pages
+
+    @MainActor
+    private func hosted<V: SwiftUI.View>(_ view: V, _ size: CGSize) -> NSWindow {
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentView = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
+        window.display()
+        return window
+    }
+
+    @MainActor
+    private func until(_ seconds: Double = 3, _ met: () -> Bool) async throws -> Bool {
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            if met() { return true }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        return met()
+    }
+
+    /// Two series share a season 1. The first one's answer arrives after the viewer has opened the
+    /// second, while the page is on "season 1" of both.
+    @MainActor
+    func testALateSeasonOfTheTitleBeforeIsNotDrawnUnderTheNext() async throws {
+        let shell = MacFakeShell()
+        let seen = shell.seen
+        seen.words = try Self.loadStrings("en")
+        seen.language = "en"
+        let (first, second) = (try TitleKey("tv:1"), try TitleKey("tv:2"))
+        let (firstPath, secondPath) = ("/v1/titles/tv/1/seasons/1", "/v1/titles/tv/2/seasons/1")
+        func season(_ picture: String) -> Data {
+            wire(Season(episodes: [Episode(images: img(picture, role: .still), name: picture, number: 1)], number: 1))
+        }
+        func detail(_ title: TitleKey) -> TitleDetail {
+            TitleDetail(name: title.rawValue, seasons: [SeasonSummary(episodeCount: 1, number: 1)], title: title)
+        }
+        shell.replies = [firstPath: season("late"), secondPath: season("own")]
+        shell.slow = [firstPath, secondPath]
+
+        seen.route = RouteTarget(target: .title, title: first)
+        seen.detail = detail(first)
+        let window = hosted(MacTitleView(shell: shell, seen: seen), CGSize(width: 1280, height: 1400))
+        defer { window.orderOut(nil) }
+        let firstAsked = try await until { shell.isWaiting(firstPath) }
+        XCTAssertTrue(firstAsked)
+
+        seen.route = RouteTarget(target: .title, title: second)
+        seen.detail = detail(second)
+        let secondAsked = try await until { shell.isWaiting(secondPath) }
+        XCTAssertTrue(secondAsked)
+
+        shell.release(firstPath)
+        try await Task.sleep(nanoseconds: 400_000_000)
+        XCTAssertFalse(shell.shown.asked.contains("fixture://late"), "the last title's episodes were drawn under this one")
+
+        shell.release(secondPath)
+        let drew = try await until { shell.shown.asked.contains("fixture://own") }
+        XCTAssertTrue(drew, "this title's own episodes were never drawn, so the check above means nothing")
+        XCTAssertFalse(shell.shown.asked.contains("fixture://late"))
+    }
+
+    @MainActor
+    func testAnEmptySearchOffersTitlesFromHomeOnceEach() async throws {
+        let shell = MacFakeShell()
+        shell.seen.words = try Self.loadStrings("en")
+        shell.seen.language = "en"
+        func tile(_ card: String, _ key: String, _ tag: String) throws -> Tile {
+            Tile(images: img(card), name: "\(tag) \(key)", tags: [tag], title: try TitleKey(key))
+        }
+        let shared = try tile("card1", "movie:1", "Drama")
+        let page = Screen(
+            name: .home,
+            sections: [
+                Contract.Section(id: "c", kind: .continue, tiles: [try tile("hero", "movie:9", "Crime")], title: "Continue"),
+                Contract.Section(id: "a", kind: .row, tiles: [shared, try tile("card2", "tv:2", "Comedy"), try tile("card3", "tv:3", "Mystery")], title: "A"),
+                Contract.Section(id: "b", kind: .row, tiles: [shared, try tile("card4", "movie:4", "Thriller"), try tile("card5", "movie:5", "Family")], title: "B"),
+            ],
+            ttlS: 60
+        )
+        XCTAssertEqual(macOffered(page).map(\.title.rawValue), ["movie:1", "tv:2", "tv:3", "movie:4", "movie:5"])
+        XCTAssertEqual(macOffered(page, limit: 2).count, 2)
+        XCTAssertEqual(macOffered(Screen()).count, 0)
+
+        shell.replies["/v1/screens/home"] = wire(page)
+        try await renderPNG(MacSearchView(shell: shell, seen: shell.seen).background(Back), size: CGSize(width: 1280, height: 720), name: "mac-search-recommended-1280x720")
+        for card in 1...5 {
+            XCTAssertTrue(shell.shown.asked.contains("fixture://card\(card)"), "card \(card) was never drawn")
+        }
+        XCTAssertFalse(shell.shown.asked.contains("fixture://hero"), "a title already being watched is offered")
+    }
+
+    @MainActor
+    func testTheDoorHangsOnlyPicturesThatArrive() async throws {
+        func title(_ key: String, _ urls: [(ImageRole, String)]) throws -> TitleDetail {
+            TitleDetail(images: urls.map { Contract.Image(role: $0.0, url: $0.1) }, name: key, title: try TitleKey(key))
+        }
+        let titles = [
+            try title("tv:1", [(.poster, "p"), (.backdrop, "fixture://card1"), (.still, "fixture://card2")]),
+            try title("movie:2", [(.backdrop, "fixture://card3"), (.backdrop, "fixture://card1")]),
+            try title("movie:3", [(.logo, "l")]),
+            try title("movie:4", [(.backdrop, "fixture://card4")]),
+            try title("movie:5", [(.backdrop, "fixture://card5"), (.still, "fixture://gone")]),
+        ]
+        XCTAssertEqual(
+            macDoorPictures(titles),
+            ["card1", "card3", "card4", "card5", "card2", "gone"].map { "fixture://\($0)" },
+            "one from each title before a second from any, no poster, none twice"
+        )
+        XCTAssertEqual(macDoorPictures(titles, limit: 3).count, 3)
+
+        for language in ["en", "ar"] {
+            let shell = MacFakeShell()
+            shell.seen.brand = "Example"
+            shell.seen.accountsRequired = true
+            shell.seen.words = try Self.loadStrings(language)
+            shell.seen.language = language
+            shell.seen.rtl = language == "ar"
+            shell.seen.route = RouteTarget(target: .start)
+            shell.replies["/v1/public/trending"] = wire(PublicTitles.with { $0.titles = titles })
+            try await renderPNG(MacAppView(shell: shell), size: CGSize(width: 1280, height: 720), name: "mac-door-wall-\(language)-1280x720")
+            XCTAssertTrue(shell.shown.asked.contains("fixture://card5"))
+        }
+    }
+
+    @MainActor
+    func testTheHeroTellsItsOwnTitlesStory() async throws {
+        let shell = MacFakeShell()
+        let seen = shell.seen
+        seen.words = try Self.loadStrings("en")
+        seen.language = "en"
+        // Digits are one setting for the whole app, and a page drawn before this one may have been Arabic.
+        Speaking.code = "en"
+        Speaking.digits = "latn"
+        let key = try TitleKey("tv:7")
+        let tile = Tile(images: img("hero"), name: "Harbor", tags: ["Drama"], title: key)
+        XCTAssertEqual(macHeroFacts(tile, nil, seen), [seen.say("title.kind.series"), "Drama"])
+        let detail = TitleDetail(
+            age: mark("15", .pink), name: "Harbor", overview: String(repeating: "A long story about a harbor. ", count: 12),
+            seasons: [SeasonSummary(episodeCount: 8, number: 1), SeasonSummary(episodeCount: 8, number: 2)], title: key, year: 2026
+        )
+        let facts = macHeroFacts(tile, detail, seen).map { $0.filter { !"\u{2068}\u{2069}".contains($0) } }
+        XCTAssertEqual(facts, [seen.say("title.kind.series"), "Drama", "2026", "2 Seasons"])
+
+        seen.brand = "Example"
+        seen.accountsRequired = false
+        seen.route = RouteTarget(screen: .home, target: .home)
+        seen.screen = Screen(name: .home, sections: [Contract.Section(id: "h", kind: .hero, tiles: [tile], title: "")], ttlS: 60)
+        shell.replies["/v1/titles/tv/7"] = wire(detail)
+        try await renderPNG(MacAppView(shell: shell), size: CGSize(width: 1440, height: 900), name: "mac-home-hero-synopsis-1440x900")
+        XCTAssertTrue(shell.askedPaths.contains("/v1/titles/tv/7"))
+    }
+
+    // MARK: Settings and shapes
+
+    func testADeviceIsNeverCalledATelevisionOnAMac() throws {
+        func device(_ name: String, _ kind: DeviceClass, current: Bool, seen: UInt64 = 1_700_000_000_000) -> DeviceSession {
+            DeviceSession.with { $0.name = name; $0.`class` = kind; $0.current = current; $0.lastSeenMs = seen }
+        }
+        XCTAssertEqual(macDeviceName(device("apple", .desktop, current: true)), "Mac")
+        XCTAssertEqual(macDeviceName(device("", .desktop, current: true)), "Mac")
+        XCTAssertEqual(macDeviceName(device("MacBook Pro", .desktop, current: true)), "MacBook Pro")
+        XCTAssertEqual(macDeviceName(device("apple", .phone, current: false)), "iPhone")
+        XCTAssertEqual(macDeviceName(device("apple", .tablet, current: false)), "iPad")
+        XCTAssertEqual(macDeviceName(device("apple", .tv, current: false)), "Apple TV")
+        XCTAssertEqual(macDeviceName(device("apple", .desktop, current: false)), "Apple", "a Mac and a Vision sign in as the same class")
+
+        let folder = Self.repoRoot().appendingPathComponent("strings")
+        let languages = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.hasSuffix(".json") }.map { String($0.dropLast(5)) }
+        XCTAssertGreaterThanOrEqual(languages.count, 18)
+        for language in languages {
+            guard let tv = try? Self.loadStrings(language)["settings.device_current"] else { continue }
+            let mine = device("apple", .desktop, current: true)
+            XCTAssertNotEqual(macDeviceName(mine), tv, language)
+            XCTAssertNotEqual(macDeviceLine(mine, language: language), tv, language)
+        }
+        XCTAssertTrue(macDeviceLine(device("x", .tv, current: false), language: "en").contains("2023"))
+        XCTAssertEqual(macDeviceLine(device("x", .tv, current: false, seen: 0), language: "en"), "")
+    }
+
+    @MainActor
+    func testASwitchTurnsWhenItIsClicked() async throws {
+        final class Held: ObservableObject { @Published var on = false }
+        struct Row: SwiftUI.View {
+            @ObservedObject var held: Held
+            var body: some SwiftUI.View { Toggle("Autoplay", isOn: $held.on).toggleStyle(MacSwitchStyle()) }
+        }
+        let held = Held()
+        let window = hosted(Row(held: held), CGSize(width: 300, height: 40))
+        defer { window.orderOut(nil) }
+        window.orderFrontRegardless()
+        try await Task.sleep(nanoseconds: 200_000_000)
+        // On the switch itself, at the far end from its label.
+        let spot = NSPoint(x: 280, y: 20)
+        for turn in [true, false] {
+            for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                let event = try XCTUnwrap(NSEvent.mouseEvent(
+                    with: kind, location: spot, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+                ))
+                window.sendEvent(event)
+            }
+            let turned = try await until { held.on == turn }
+            XCTAssertTrue(turned, "a click did not turn the switch \(turn ? "on" : "off")")
+        }
+    }
+
+    func testAFullyRoundEndIsAHalfCircleAndASmallerCornerIsKept() {
+        let box = CGRect(x: 0, y: 0, width: 200, height: 40)
+        XCTAssertEqual(MacRounded(999).path(in: box), Path(roundedRect: box, cornerRadius: 20, style: .circular))
+        XCTAssertEqual(MacRounded(8).path(in: box), Path(roundedRect: box, cornerRadius: 8, style: .continuous))
+        XCTAssertTrue(MacRounded(8).inset(by: 30).path(in: box).isEmpty)
+    }
+
+    /// Sheets to look at: every ticket on light and dark, and pages taller than a window.
+    @MainActor
+    func testRenderTicketsTallTitleAndDevices() async throws {
+        let marks: [(String, AgeTone)] = [
+            ("U", .green), ("PG", .yellow), ("12+", .orange), ("PG-13", .orange), ("15", .pink),
+            ("18", .red), ("TV-MA", .red), ("NC-17", .darkRed), ("R18", .blue), ("NR", .grey),
+        ]
+        func row(_ size: CGFloat) -> some SwiftUI.View {
+            HStack(spacing: 14) { ForEach(marks, id: \.0) { AgeTicket(self.mark($0.0, $0.1), size: size) } }
+        }
+        try await renderPNG(
+            VStack(spacing: 0) {
+                VStack(spacing: 18) { row(22); row(13); row(11) }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(LinearGradient(colors: [.yellow.opacity(0.4), .cyan], startPoint: .leading, endPoint: .trailing))
+                VStack(spacing: 18) { row(22); row(13); row(11) }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Back)
+            },
+            size: CGSize(width: 1000, height: 360), name: "mac-every-ticket"
+        )
+
+        for language in ["en", "ar"] {
+            let shell = MacFakeShell()
+            let seen = shell.seen
+            seen.brand = "Example"
+            seen.accountsRequired = true
+            seen.words = try Self.loadStrings(language)
+            seen.language = language
+            seen.rtl = language == "ar"
+            seen.profiles = [Profile(hasPin: false, id: "p1", kids: false, main: true, name: "Alex")]
+            seen.active = "p1"
+            let key = try TitleKey("tv:5")
+            shell.replies["/v1/titles/tv/5/seasons/1"] = wire(Season(
+                episodes: (1...4).map { (each: Int) in
+                    Episode(images: img("card\(each)"), name: "Low Tide \(each)", number: each, overview: "A keeper finds a light that should not be lit, and a boat that nobody reported missing.", runtimeMin: 44)
+                },
+                number: 1
+            ))
+            seen.detail = TitleDetail(
+                age: mark("15", .pink), genres: ["Drama", "Mystery"], images: img("hero"), name: "Signal at Breakwater Point",
+                overview: "A coastal radio operator uncovers a decades-old maritime broadcast.",
+                seasons: [SeasonSummary(episodeCount: 4, number: 1), SeasonSummary(episodeCount: 8, number: 2)], title: key, year: 2026
+            )
+            seen.route = RouteTarget(target: .title, title: key)
+            try await renderPNG(MacAppView(shell: shell), size: CGSize(width: 1280, height: 1300), name: "mac-title-tall-\(language)-1280x1300")
+
+            shell.replies["/v1/devices"] = wire(DeviceList.with {
+                $0.devices = [
+                    DeviceSession.with { $0.id = "a"; $0.name = "apple"; $0.`class` = .desktop; $0.current = true },
+                    DeviceSession.with { $0.id = "b"; $0.name = "apple"; $0.`class` = .phone; $0.lastSeenMs = 1_760_000_000_000 },
+                    DeviceSession.with { $0.id = "c"; $0.name = "Living Room"; $0.`class` = .tv; $0.lastSeenMs = 1_700_000_000_000 },
+                ]
+            })
+            seen.route = RouteTarget(screen: .settings, target: .screen)
+            try await renderPNG(MacAppView(shell: shell), size: CGSize(width: 1280, height: 1100), name: "mac-settings-devices-\(language)-1280x1100")
+        }
     }
 }
 #endif

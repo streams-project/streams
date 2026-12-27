@@ -3,55 +3,55 @@ import Ports
 import SurfacesShared
 import SwiftUI
 
+/// The way in for someone who is not signed in: today's titles behind one headline and one button.
+///
+/// Every way on is here once. Signing in is at the top, joining is the button, help is the quiet
+/// line under it.
 struct MacDoorView: SwiftUI.View {
+    @Environment(\.macWindowButtons) private var windowButtons
     let shell: Shell
     let seen: Seen
+    /// Opens the sign-in page: true to join, false to sign in.
+    let enter: (_ joining: Bool) -> Void
 
     @State private var hoveredCta: String?
+    /// Pictures that have really arrived, in the order the titles came. A picture that never comes
+    /// has no cell, so the wall has no empty frames in it.
+    @State private var wall: [SwiftUI.Image] = []
+    @Environment(\.displayScale) private var scale
 
     var body: some SwiftUI.View {
         GeometryReader { geo in
             let margin = macPageMargin(for: geo.size.width)
-            let leadingPad: CGFloat = seen.rtl ? margin : max(margin, 82)
-            let trailingPad: CGFloat = seen.rtl ? max(margin, 82) : margin
+            let leadingPad: CGFloat = seen.rtl ? margin : max(margin, windowButtons)
+            let trailingPad: CGFloat = seen.rtl ? max(margin, windowButtons) : margin
+            let compact = geo.size.width < 920
 
             ZStack {
-                cinemaBackdrop(size: geo.size)
+                MacDoorBackdrop(wall: wall, size: geo.size)
 
                 VStack(spacing: 0) {
-                    // Cinema Door top bar (`door-top` pattern)
-                    HStack(spacing: 16) {
-                        HStack(spacing: 10) {
-                            Mark(28)
-                            if !seen.brand.isEmpty {
-                                Text(seen.brand)
-                                    .brand(20, 800)
-                                    .foregroundStyle(.white)
-                            }
+                    HStack(spacing: 10) {
+                        Mark(28)
+                        if !seen.brand.isEmpty {
+                            Text(seen.brand)
+                                .brand(20, 800)
+                                .foregroundStyle(.white)
                         }
-
                         Spacer()
-
-                        Button { shell.go(Address.help) } label: {
-                            Text(macFallbackWord(seen, "door.help", "Get Help"))
-                                .brand(14, 500)
-                                .foregroundStyle(.white.opacity(hoveredCta == "help" ? 1.0 : 0.78))
-                                .padding(.horizontal, 12)
-                                .frame(height: 36)
-                        }
-                        .buttonStyle(.plain)
-                        .onHover { hoveredCta = $0 ? "help" : (hoveredCta == "help" ? nil : hoveredCta) }
-                        .saysItsWords()
-
-                        Button { shell.go(Address.sign_in) } label: {
+                        Button { enter(false) } label: {
                             Text(macFallbackWord(seen, "door.sign_in", "Sign In"))
                                 .brand(14, 700)
-                                .foregroundStyle(Back)
-                                .padding(.horizontal, 18)
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 20)
                                 .frame(height: 36)
                                 .background(
-                                    Color.white.opacity(hoveredCta == "top_signin" ? 0.88 : 1.0),
-                                    in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous)
+                                    Color.white.opacity(hoveredCta == "top_signin" ? 0.26 : 0.16),
+                                    in: MacRounded(Corner.button)
+                                )
+                                .overlay(
+                                    MacRounded(Corner.button)
+                                        .stroke(Color.white.opacity(0.30), lineWidth: 1)
                                 )
                         }
                         .buttonStyle(.plain)
@@ -61,135 +61,214 @@ struct MacDoorView: SwiftUI.View {
                     }
                     .padding(.leading, leadingPad)
                     .padding(.trailing, trailingPad)
-                    .frame(height: 68)
+                    .frame(height: macChromeHeight)
 
                     Spacer()
 
-                    // Editorial centered cinema hero
-                    VStack(spacing: 22) {
-                        Mark(68)
-                            .shadow(color: Accent.opacity(0.45), radius: 24, y: 6)
+                    VStack(spacing: compact ? 26 : 34) {
+                        Text(macFallbackWord(seen, "door.watch", "Join to Watch"))
+                            .brand(compact ? 52 : 76, 800)
+                            .tracking(compact ? -1.2 : -2.2)
+                            .foregroundStyle(.white)
+                            .multilineTextAlignment(.center)
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.6)
+                            .shadow(color: .black.opacity(0.55), radius: 22, y: 4)
+                            .accessibilityAddTraits(.isHeader)
 
-                        VStack(spacing: 10) {
-                            Text(macFallbackWord(seen, "door.watch", "Join to Watch"))
-                                .brand(geo.size.width < 920 ? 34 : 44, 800)
-                                .foregroundStyle(.white)
-                                .multilineTextAlignment(.center)
-                                .accessibilityAddTraits(.isHeader)
-
-                            if !seen.brand.isEmpty {
-                                Text(seen.brand)
-                                    .brand(18, 500)
-                                    .foregroundStyle(.white.opacity(0.76))
-                            }
-                        }
-
-                        HStack(spacing: 14) {
-                            Button { shell.go(Address.sign_in) } label: {
-                                Text(macFallbackWord(seen, "door.sign_in", "Sign In"))
-                                    .brand(15, 700)
+                        VStack(spacing: 16) {
+                            Button { enter(true) } label: {
+                                Text(macFallbackWord(seen, "door.join", "Get Started"))
+                                    .brand(18, 700)
                                     .foregroundStyle(.white)
-                                    .padding(.horizontal, 28)
-                                    .frame(minWidth: 180, minHeight: 46)
+                                    .padding(.horizontal, 44)
+                                    .frame(minWidth: 220, minHeight: 56)
                                     .background(
-                                        Accent.opacity(hoveredCta == "primary" ? 0.88 : 1.0),
-                                        in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous)
+                                        Accent,
+                                        in: MacRounded(Corner.button)
                                     )
+                                    .brightness(hoveredCta == "primary" ? 0.08 : 0)
+                                    .shadow(color: Accent.opacity(hoveredCta == "primary" ? 0.55 : 0.35), radius: 22, y: 6)
                             }
                             .buttonStyle(.plain)
+                            .keyboardShortcut(.defaultAction)
                             .onHover { hoveredCta = $0 ? "primary" : (hoveredCta == "primary" ? nil : hoveredCta) }
                             .saysItsWords()
+                            .accessibilityIdentifier("door.join")
 
                             Button { shell.go(Address.help) } label: {
                                 Text(macFallbackWord(seen, "door.help", "Get Help"))
-                                    .brand(15, 600)
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 24)
-                                    .frame(minHeight: 46)
-                                    .background(
-                                        Color.white.opacity(hoveredCta == "secondary" ? 0.18 : 0.11),
-                                        in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous)
-                                    )
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: Corner.button, style: .continuous)
-                                            .stroke(Color.white.opacity(0.18), lineWidth: 1)
-                                    )
+                                    .brand(14, 500)
+                                    .underline(hoveredCta == "help")
+                                    .foregroundStyle(.white.opacity(hoveredCta == "help" ? 1.0 : 0.78))
+                                    .padding(.horizontal, 12)
+                                    .frame(height: 32)
+                                    .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            .onHover { hoveredCta = $0 ? "secondary" : (hoveredCta == "secondary" ? nil : hoveredCta) }
+                            .onHover { hoveredCta = $0 ? "help" : (hoveredCta == "help" ? nil : hoveredCta) }
                             .saysItsWords()
+                            .accessibilityIdentifier("door.help")
                         }
-                        .padding(.top, 4)
                     }
-                    .frame(maxWidth: 620)
                     .padding(.horizontal, margin)
 
                     Spacer()
-                    Spacer().frame(height: 36)
+                    Spacer().frame(height: 44)
                 }
             }
         }
+        .task { await hangWall() }
     }
 
-    private func cinemaBackdrop(size: CGSize) -> some SwiftUI.View {
+    /// Today's titles, which the server offers a visitor when its owner has set a visitor tier. With
+    /// none, or with no pictures, the backdrop stands on its own.
+    private func hangWall() async {
+        guard wall.isEmpty,
+              let raw = await shell.read("/v1/public/trending"),
+              let titles = try? PublicTitles(serializedBytes: raw).titles else { return }
+        let wants = macDoorPictures(titles).map { wanted($0, MacDoorBackdrop.cell, scale) }
+        // Started together, then taken in order.
+        for want in wants { shell.pictures.warm(want) {} }
+        var arrived: [SwiftUI.Image] = []
+        for want in wants {
+            guard !Task.isCancelled else { return }
+            let answer = await shell.pictures.picture(want)
+            if let picture = drawn(answer) { arrived.append(picture) }
+        }
+        // All at once, so the wall never fills in one square at a time.
+        guard arrived.count >= MacDoorBackdrop.fewest else { return }
+        withAnimation(.easeOut(duration: 0.5)) { wall = arrived }
+    }
+}
+
+/// The wide pictures of these titles, one from each title before a second from any, each once.
+func macDoorPictures(_ titles: [TitleDetail], limit: Int = 24) -> [String] {
+    let each = titles.map { title in
+        title.images.filter { $0.role == .backdrop || $0.role == .still }.map(\.url)
+    }
+    var met = Set<String>()
+    var found: [String] = []
+    for turn in 0..<(each.map(\.count).max() ?? 0) {
+        for urls in each where turn < urls.count && !urls[turn].isEmpty && met.insert(urls[turn]).inserted {
+            found.append(urls[turn])
+        }
+    }
+    return Array(found.prefix(limit))
+}
+
+/// What stands behind the door: a leaning wall of pictures under a light that keeps the middle dark
+/// enough to read on, or, with no pictures, that light alone. It never draws a frame with nothing in it.
+struct MacDoorBackdrop: SwiftUI.View {
+    /// One picture's box, in points.
+    static let cell = CGSize(width: 304, height: 171)
+    /// Fewer than this repeat too plainly to be a wall.
+    static let fewest = 5
+    private static let gap: CGFloat = 14
+
+    let wall: [SwiftUI.Image]
+    let size: CGSize
+
+    var body: some SwiftUI.View {
         ZStack {
             Back
-                .ignoresSafeArea()
-
-            // Subtle cinema stage wall of atmospheric poster-frame silhouettes (pure original brand geometry)
-            HStack(spacing: 18) {
-                ForEach(0..<6, id: \.self) { col in
-                    VStack(spacing: 18) {
-                        ForEach(0..<4, id: \.self) { row in
-                            stageTile(col: col, row: row)
-                        }
-                    }
-                    .offset(y: col.isMultiple(of: 2) ? -32 : 28)
-                }
+            if wall.isEmpty {
+                stageLight
+            } else {
+                pictures
+                    .transition(.opacity)
+                shade
             }
-            .rotationEffect(.degrees(-7))
-            .scaleEffect(1.12)
-            .opacity(0.55)
-            .frame(width: size.width, height: size.height)
-            .clipped()
-            .ignoresSafeArea()
-            .accessibilityHidden(true)
+        }
+        .frame(width: size.width, height: size.height)
+        .clipped()
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
+    }
 
-            // Ambient brand blue stage illumination
-            RadialGradient(
-                colors: [Accent.opacity(0.24), Color.clear],
-                center: UnitPoint(x: 0.5, y: 0.28),
-                startRadius: 20,
-                endRadius: max(size.width, size.height) * 0.65
+    private var pictures: some SwiftUI.View {
+        // Leaning by 8 degrees uncovers the corners, so the wall is hung past every edge.
+        let columns = Int((size.width * 1.3 / (Self.cell.width + Self.gap)).rounded(.up)) + 1
+        let rows = Int((size.height * 1.6 / (Self.cell.height + Self.gap)).rounded(.up)) + 1
+        return HStack(spacing: Self.gap) {
+            ForEach(0..<columns, id: \.self) { column in
+                VStack(spacing: Self.gap) {
+                    ForEach(0..<rows, id: \.self) { row in
+                        wall[(column * rows + row) % wall.count]
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: Self.cell.width, height: Self.cell.height)
+                            .clipShape(RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
+                    }
+                }
+                .offset(y: column.isMultiple(of: 2) ? -Self.cell.height / 4 : Self.cell.height / 4)
+            }
+        }
+        .rotationEffect(.degrees(-8))
+        .frame(width: size.width, height: size.height)
+    }
+
+    private var shade: some SwiftUI.View {
+        ZStack {
+            Color.black.opacity(0.24)
+            LinearGradient(
+                stops: [
+                    .init(color: Back.opacity(0.88), location: 0.0),
+                    .init(color: Back.opacity(0.10), location: 0.30),
+                    .init(color: Back.opacity(0.10), location: 0.62),
+                    .init(color: Back.opacity(0.94), location: 1.0),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
             )
-            .ignoresSafeArea()
-            .accessibilityHidden(true)
-
-            // Cinematic radial + vertical vignette for crisp focal legibility
-            RadialGradient(
-                colors: [Color.black.opacity(0.52), Color.black.opacity(0.88)],
+            EllipticalGradient(
+                stops: [
+                    .init(color: Color.black.opacity(0.74), location: 0.0),
+                    .init(color: Color.black.opacity(0.50), location: 0.45),
+                    .init(color: Color.clear, location: 1.0),
+                ],
                 center: .center,
-                startRadius: 80,
-                endRadius: max(size.width, size.height) * 0.72
+                startRadiusFraction: 0,
+                endRadiusFraction: 0.52
             )
-            .ignoresSafeArea()
-            .accessibilityHidden(true)
         }
     }
 
-    private func stageTile(col: Int, row: Int) -> some SwiftUI.View {
-        let r = Double(0x16 + ((col * 17 + row * 9) % 24)) / 255.0
-        let g = Double(0x1C + ((col * 11 + row * 13) % 26)) / 255.0
-        let b = Double(0x2D + ((col * 23 + row * 7) % 42)) / 255.0
-        let topColor = Color(red: r, green: g, blue: b)
-        let bottomColor = Color(red: 12.0 / 255.0, green: 13.0 / 255.0, blue: 20.0 / 255.0)
-        return RoundedRectangle(cornerRadius: Corner.card, style: .continuous)
-            .fill(LinearGradient(colors: [topColor, bottomColor], startPoint: .topLeading, endPoint: .bottomTrailing))
-            .overlay(
-                RoundedRectangle(cornerRadius: Corner.card, style: .continuous)
-                    .stroke(Color.white.opacity(0.05), lineWidth: 1)
+    /// A dark hall with the screen's light low in it, in the brand's own two colours.
+    private var stageLight: some SwiftUI.View {
+        ZStack {
+            LinearGradient(
+                stops: [
+                    .init(color: Back, location: 0.0),
+                    .init(color: Plate, location: 0.55),
+                    .init(color: Back, location: 1.0),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
             )
-            .frame(width: 240, height: 138)
+            EllipticalGradient(
+                stops: [
+                    .init(color: Accent.opacity(0.46), location: 0.0),
+                    .init(color: Accent.opacity(0.16), location: 0.45),
+                    .init(color: Color.clear, location: 1.0),
+                ],
+                center: UnitPoint(x: 0.5, y: 1.06),
+                startRadiusFraction: 0,
+                endRadiusFraction: 0.78
+            )
+            EllipticalGradient(
+                colors: [Join.opacity(0.20), Color.clear],
+                center: UnitPoint(x: 0.14, y: 1.02),
+                startRadiusFraction: 0,
+                endRadiusFraction: 0.42
+            )
+            EllipticalGradient(
+                colors: [Accent.opacity(0.20), Color.clear],
+                center: UnitPoint(x: 0.88, y: -0.04),
+                startRadiusFraction: 0,
+                endRadiusFraction: 0.46
+            )
+        }
     }
 }
 
@@ -204,7 +283,7 @@ struct MacSignInView: SwiftUI.View {
     let shell: Shell
     let seen: Seen
 
-    @State private var mode: Mode = .password
+    @State private var mode: Mode
     @State private var email = ""
     @State private var password = ""
     @State private var firstName = ""
@@ -217,6 +296,15 @@ struct MacSignInView: SwiftUI.View {
     @State private var statusMessage: String?
     @State private var errorMessage: String?
     @State private var noticeBaseline = 0
+    /// Where the door opened this page, so Back from there is back to the door.
+    private let opened: Mode
+
+    init(shell: Shell, seen: Seen, joining: Bool = false) {
+        self.shell = shell
+        self.seen = seen
+        opened = joining ? .signUp : .password
+        _mode = State(initialValue: joining ? .signUp : .password)
+    }
 
     var body: some SwiftUI.View {
         ZStack {
@@ -239,7 +327,7 @@ struct MacSignInView: SwiftUI.View {
                 VStack(alignment: .leading, spacing: 18) {
                     HStack {
                         Button {
-                            if mode == .password {
+                            if mode == .password || mode == opened {
                                 shell.back()
                             } else {
                                 switchMode(.password)
@@ -501,7 +589,7 @@ struct MacSignInView: SwiftUI.View {
             .frame(maxWidth: .infinity, minHeight: 46)
             .background(
                 disabled ? Accent.opacity(0.38) : Accent,
-                in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous)
+                in: MacRounded(Corner.button)
             )
         }
         .buttonStyle(.plain)
@@ -721,7 +809,7 @@ struct MacActivateView: SwiftUI.View {
                             .brand(14, 700)
                             .foregroundStyle(Back)
                             .frame(maxWidth: .infinity, minHeight: 42)
-                            .background(Color.white, in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous))
+                            .background(Color.white, in: MacRounded(Corner.button))
                     }
                     .buttonStyle(.plain)
                     .saysItsWords()
@@ -757,7 +845,7 @@ struct MacActivateView: SwiftUI.View {
                                 }
                             }
                             .frame(maxWidth: .infinity, minHeight: 42)
-                            .background(Color.white, in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous))
+                            .background(Color.white, in: MacRounded(Corner.button))
                         }
                         .buttonStyle(.plain)
                         .disabled(sending || code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -767,7 +855,7 @@ struct MacActivateView: SwiftUI.View {
                                 .brand(14, 600)
                                 .foregroundStyle(.white)
                                 .frame(maxWidth: .infinity, minHeight: 42)
-                                .background(Raised, in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous))
+                                .background(Raised, in: MacRounded(Corner.button))
                         }
                         .buttonStyle(.plain)
                         .disabled(sending || code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

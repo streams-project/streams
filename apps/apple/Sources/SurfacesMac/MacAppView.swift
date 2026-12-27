@@ -7,6 +7,9 @@ import SwiftUI
 public struct MacAppView: SwiftUI.View {
     let shell: Shell
     @State private var toastVisible = false
+    /// True when the door's Get Started opened the sign-in page, which then starts on joining.
+    @State private var joining = false
+    @State private var fillsScreen = false
 
     public init(shell: Shell) {
         self.shell = shell
@@ -32,8 +35,8 @@ public struct MacAppView: SwiftUI.View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
-                .background(Raised.opacity(0.96), in: RoundedRectangle(cornerRadius: Corner.button))
-                .overlay(RoundedRectangle(cornerRadius: Corner.button).stroke(Color.white.opacity(0.12), lineWidth: 1))
+                .background(Raised.opacity(0.96), in: MacRounded(Corner.button))
+                .overlay(MacRounded(Corner.button).stroke(Color.white.opacity(0.12), lineWidth: 1))
                 .padding(.bottom, seen.route?.target == .watch ? 136 : 24)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -41,6 +44,13 @@ public struct MacAppView: SwiftUI.View {
         .frame(minWidth: 820, minHeight: 560)
         .environment(\.layoutDirection, seen.rtl ? .rightToLeft : .leftToRight)
         .preferredColorScheme(.dark)
+        .environment(\.macWindowButtons, fillsScreen ? macWindowButtonsHidden : macWindowButtonsShown)
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willEnterFullScreenNotification)) { _ in
+            fillsScreen = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willExitFullScreenNotification)) { _ in
+            fillsScreen = false
+        }
         .onChange(of: seen.notices) { _, _ in
             guard let notice = seen.notice, !notice.isEmpty else { return }
             withAnimation(.easeOut(duration: 0.2)) { toastVisible = true }
@@ -55,17 +65,18 @@ public struct MacAppView: SwiftUI.View {
     private func routeView(_ seen: Seen) -> some SwiftUI.View {
         switch seen.route?.target {
         case .start:
-            MacDoorView(shell: shell, seen: seen)
+            MacDoorView(shell: shell, seen: seen) { join in
+                joining = join
+                shell.go(Address.sign_in)
+            }
         case .signIn:
-            MacSignInView(shell: shell, seen: seen)
+            MacSignInView(shell: shell, seen: seen, joining: joining)
         case .activate:
             MacActivateView(shell: shell, seen: seen)
         case .profiles:
             MacProfilesView(shell: shell, seen: seen)
         case .title:
-            MacShellScaffold(shell: shell, seen: seen) {
-                MacTitleView(shell: shell, seen: seen)
-            }
+            MacTitleView(shell: shell, seen: seen)
         case .watch:
             MacWatchView(shell: shell, seen: seen)
         case .notFound:
@@ -83,7 +94,7 @@ public struct MacAppView: SwiftUI.View {
                         .foregroundStyle(Back)
                         .padding(.horizontal, 22)
                         .frame(height: 40)
-                        .background(Color.white, in: RoundedRectangle(cornerRadius: Corner.button))
+                        .background(Color.white, in: MacRounded(Corner.button))
                 }
                 .buttonStyle(.plain)
                 .saysItsWords()
@@ -105,7 +116,7 @@ public struct MacAppView: SwiftUI.View {
             .padding(32)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .home, .kidsHome, .screen:
-            MacShellScaffold(shell: shell, seen: seen) {
+            MacShellScaffold(shell: shell, seen: seen, bleeds: macBleeds(seen.route)) {
                 switch seen.route?.screen {
                 case .search:
                     MacSearchView(shell: shell, seen: seen)
@@ -126,6 +137,14 @@ public struct MacAppView: SwiftUI.View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+}
+
+/// True for the pages of rows, whose first picture runs up under the chrome.
+func macBleeds(_ route: RouteTarget?) -> Bool {
+    switch route?.screen {
+    case .search, .notifications, .settings, .help: false
+    default: true
     }
 }
 
@@ -160,4 +179,13 @@ func macFallbackWord(_ seen: Seen, _ key: String, _ fallback: String) -> String 
     let value = raw.isEmpty ? fallback : raw
     let brand = seen.brand
     return value.replacingOccurrences(of: "{brand}", with: brand)
+}
+
+/// A word `strings/` does not have yet: its own when it arrives, English on an English page, and
+/// `elsewhere` on every other, so no page shows a language it is not in.
+@MainActor
+func macWordOrEnglish(_ seen: Seen, _ key: String, english: String, elsewhere: String) -> String {
+    let word = seen.say(key)
+    if !word.isEmpty { return word }
+    return seen.language.isEmpty || seen.language.hasPrefix("en") ? english : elsewhere
 }

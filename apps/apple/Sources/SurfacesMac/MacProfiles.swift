@@ -6,6 +6,7 @@ import SwiftUI
 extension Profile: Identifiable {}
 
 struct MacProfilesView: SwiftUI.View {
+    @Environment(\.macWindowButtons) private var windowButtons
     let shell: Shell
     let seen: Seen
 
@@ -20,7 +21,7 @@ struct MacProfilesView: SwiftUI.View {
             let compact = geo.size.width < 940
             let avatarSize: CGFloat = compact ? 118 : 144
             let margin = macPageMargin(for: geo.size.width)
-            let leadingPad: CGFloat = seen.rtl ? margin : max(margin, 82)
+            let leadingPad: CGFloat = seen.rtl ? margin : max(margin, windowButtons)
 
             ZStack {
                 Back.ignoresSafeArea()
@@ -47,8 +48,8 @@ struct MacProfilesView: SwiftUI.View {
                         Spacer()
                     }
                     .padding(.leading, leadingPad)
-                    .padding(.trailing, margin)
-                    .frame(height: 64)
+                    .padding(.trailing, seen.rtl ? max(margin, windowButtons) : margin)
+                    .frame(height: macChromeHeight)
 
                     Spacer()
 
@@ -88,10 +89,10 @@ struct MacProfilesView: SwiftUI.View {
                                 .frame(height: 40)
                                 .background(
                                     managing ? Color.white : Color.white.opacity(hoveredId == "__manage" ? 0.12 : 0.04),
-                                    in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous)
+                                    in: MacRounded(Corner.button)
                                 )
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: Corner.button, style: .continuous)
+                                    MacRounded(Corner.button)
                                         .stroke(
                                             managing ? Color.clear : Color.white.opacity(hoveredId == "__manage" ? 0.55 : 0.28),
                                             lineWidth: 1
@@ -184,7 +185,7 @@ struct MacProfilesView: SwiftUI.View {
             }
             .padding(12)
             .background(
-                // Netflix desktop hover plate (`note 132`: white at 8.5%)
+                // Desktop hover plate (`note 132`: white at 8.5%)
                 isHovered ? Color.white.opacity(0.085) : Color.clear,
                 in: RoundedRectangle(cornerRadius: Corner.panel, style: .continuous)
             )

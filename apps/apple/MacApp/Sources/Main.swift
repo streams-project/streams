@@ -30,13 +30,46 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
         onTerminate?()
     }
 
-    static func configureCinemaWindow(_ window: NSWindow) {
+    @MainActor static func configureCinemaWindow(_ window: NSWindow) {
         window.styleMask.insert(.fullSizeContentView)
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.isMovableByWindowBackground = true
         window.backgroundColor = NSColor(red: 0x0B / 255.0, green: 0x0B / 255.0, blue: 0x10 / 255.0, alpha: 1.0)
         window.hasShadow = true
+        if !window.styleMask.contains(.fullScreen) { giveToolbar(window) }
+        keepFullScreenClear()
+    }
+
+    /// An empty toolbar gives the window the system's unified title bar, whose buttons stand on one
+    /// line with the controls the app floats beside them.
+    @MainActor private static func giveToolbar(_ window: NSWindow) {
+        guard window.toolbar == nil else { return }
+        window.toolbar = NSToolbar(identifier: "cinema")
+        window.toolbarStyle = .unified
+        window.titlebarSeparatorStyle = .none
+    }
+
+    private static var watching = false
+
+    /// In full screen a toolbar would hang as a bar over the picture, so there is none until the
+    /// window is back.
+    private static func keepFullScreenClear() {
+        guard !watching else { return }
+        watching = true
+        let centre = NotificationCenter.default
+        centre.addObserver(forName: NSWindow.willEnterFullScreenNotification, object: nil, queue: .main) { note in
+            MainActor.assumeIsolated { (note.object as? NSWindow)?.toolbar = nil }
+        }
+        // As the way out begins and again at its end: a way out that is interrupted never says it ended,
+        // and the window's buttons would then stand on top of the app's own mark.
+        for name in [NSWindow.willExitFullScreenNotification, NSWindow.didExitFullScreenNotification] {
+            centre.addObserver(forName: name, object: nil, queue: .main) { note in
+                MainActor.assumeIsolated {
+                    if let window = note.object as? NSWindow { giveToolbar(window) }
+                }
+            }
+        }
     }
 }
 

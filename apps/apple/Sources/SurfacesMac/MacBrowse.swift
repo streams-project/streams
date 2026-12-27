@@ -9,190 +9,174 @@ func macPageMargin(for width: CGFloat) -> CGFloat {
     return 28
 }
 
-/// Full-bleed cinema top navigation chrome matching Netflix desktop web (`01-desktop-home.md`),
-/// replacing generic macOS split-view sidebars with a sticky translucent cinema header.
+/// The frame around every page but a title's and the player: no bar, only controls that float over the
+/// page on frosted glass. The brand is at the leading edge, the places to go are one capsule in the
+/// middle, and what belongs to the viewer is at the trailing edge.
 struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
+    @Environment(\.macWindowButtons) private var windowButtons
     let shell: Shell
     let seen: Seen
+    /// True when the page draws a picture up to the top edge and leaves room for the chrome itself.
+    var bleeds = false
     @ViewBuilder let content: () -> Content
 
     @State private var hoveredNav: String?
     @State private var showProfileMenu = false
+    @Namespace private var glass
 
     var body: some SwiftUI.View {
         GeometryReader { geo in
             let margin = macPageMargin(for: geo.size.width)
-            let compact = geo.size.width < 960
 
             ZStack(alignment: .top) {
                 Back.ignoresSafeArea()
 
                 content()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(.top, 64)
+                    .padding(.top, bleeds ? 0 : macChromeRoom)
 
-                VStack(spacing: 0) {
-                    topBar(margin: margin, compact: compact)
-                    if seen.offline {
-                        offlineBanner(margin: margin)
-                    }
+                if bleeds { MacTopFade() }
+
+                VStack(spacing: 6) {
+                    chrome(margin: margin, compact: geo.size.width < 960)
+                    if seen.offline { MacOfflineLine(shell: shell, seen: seen) }
                 }
             }
             .background(Back)
         }
     }
 
-    private func topBar(margin: CGFloat, compact: Bool) -> some SwiftUI.View {
+    private func chrome(margin: CGFloat, compact: Bool) -> some SwiftUI.View {
         let here = seen.route.flatMap { $0.hasScreen ? $0.screen.word : nil } ?? "home"
-        let isTitle = seen.route?.target == .title
-        let isSignedIn = seen.active != nil || !seen.profiles.isEmpty
-        // Leave clean clearance for macOS window traffic lights on the physical top-left.
-        let leadingPad: CGFloat = seen.rtl ? margin : max(margin, 86)
-        let trailingPad: CGFloat = seen.rtl ? max(margin, 92) : margin
+        // The window's own buttons stay at the physical top left on a page of either direction.
+        let leadingPad: CGFloat = seen.rtl ? margin : max(margin, windowButtons)
+        let trailingPad: CGFloat = seen.rtl ? max(margin, windowButtons) : margin
 
-        return HStack(spacing: compact ? 14 : 24) {
-            // Brand mark + wordmark
+        // Two sides that grow alike keep the capsule in the middle, and none can lie over another.
+        return HStack(spacing: 12) {
             Button { shell.go(Address.home) } label: {
                 HStack(spacing: 9) {
-                    Mark(24)
-                    if !seen.brand.isEmpty {
+                    Mark(26)
+                    if !seen.brand.isEmpty, !compact {
                         Text(seen.brand)
-                            .brand(17, 800)
+                            .brand(18, 800)
                             .foregroundStyle(.white)
                             .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
+                            .shadow(color: .black.opacity(0.4), radius: 6)
                     }
                 }
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .says(seen.brand.isEmpty ? macFallbackWord(seen, "nav.home", "Home") : seen.brand)
+            .padding(.leading, leadingPad)
+            .frame(maxWidth: .infinity, alignment: .leading)
 
-            // Primary cinema nav links
-            HStack(spacing: 4) {
-                navTab(
-                    macFallbackWord(seen, "nav.home", "Home"),
-                    id: "nav.home",
-                    active: !isTitle && (here == "home" || here == "kids")
-                ) { shell.go(Address.home) }
+            places(here: here)
+                .layoutPriority(1)
 
-                navTab(
-                    macFallbackWord(seen, "nav.series", "Series"),
-                    id: "nav.series",
-                    active: here == "series"
-                ) { shell.go(Address.series) }
+            viewer(here: here)
+                .padding(.trailing, trailingPad)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .frame(height: macChromeHeight)
+    }
 
-                navTab(
-                    macFallbackWord(seen, "nav.films", "Films"),
-                    id: "nav.films",
-                    active: here == "films"
-                ) { shell.go(Address.films) }
-
-                if isSignedIn {
-                    navTab(
-                        macFallbackWord(seen, "nav.mine", "My Library"),
-                        id: "nav.mine",
-                        active: here == "mine" || here == "my-list"
-                    ) { shell.go(Address.mine) }
-                }
+    private func places(here: String) -> some SwiftUI.View {
+        HStack(spacing: 2) {
+            navTab(macFallbackWord(seen, "nav.home", "Home"), id: "nav.home", active: here == "home" || here == "kids") {
+                shell.go(Address.home)
             }
-
-            Spacer(minLength: 12)
-
-            // Right utility cluster: search, bell (signed-in), profile menu or visitor settings/help
-            HStack(spacing: 8) {
-                topIconButton(
-                    icon: "icon_search",
-                    label: macFallbackWord(seen, "nav.search", "Search"),
-                    id: "nav.search",
-                    active: here == "search"
-                ) {
-                    shell.go(Address.search)
-                }
-
-                if isSignedIn {
-                    topIconButton(
-                        icon: "icon_bell",
-                        label: macFallbackWord(seen, "notifications.title", "Notifications"),
-                        id: "nav.notifications",
-                        active: here == "notifications",
-                        badge: seen.unreadNotifications
-                    ) {
-                        shell.go(Address.notifications)
-                    }
-
-                    if let active = seen.profiles.first(where: { $0.id == seen.active }) ?? seen.profiles.first {
-                        Button {
-                            showProfileMenu.toggle()
-                        } label: {
-                            HStack(spacing: 6) {
-                                ProfileAvatar(
-                                    pictures: shell.pictures,
-                                    profile: active,
-                                    server: seen.server,
-                                    size: 30,
-                                    cornerRadius: Corner.field * 0.5
-                                )
-                                Image(systemName: "chevron.down")
-                                    .font(.system(size: 10, weight: .bold))
-                                    .foregroundStyle(.white.opacity(0.8))
-                                    .rotationEffect(.degrees(showProfileMenu ? 180 : 0))
-                                    .animation(.easeOut(duration: 0.14), value: showProfileMenu)
-                            }
-                            .padding(.horizontal, 6)
-                            .frame(height: 36)
-                            .background(
-                                (hoveredNav == "nav.profiles" || showProfileMenu) ? Color.white.opacity(0.12) : Color.clear,
-                                in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous)
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .fixedSize()
-                        .onHover { hovering in
-                            hoveredNav = hovering ? "nav.profiles" : (hoveredNav == "nav.profiles" ? nil : hoveredNav)
-                        }
-                        .popover(isPresented: $showProfileMenu, arrowEdge: .bottom) {
-                            profileDropdown(active: active)
-                        }
-                        .accessibilityLabel(active.name)
-                        .accessibilityIdentifier("nav.profiles")
-                    }
-                } else {
-                    topIconButton(
-                        icon: "icon_more",
-                        systemIcon: "gearshape",
-                        label: macFallbackWord(seen, "settings.title", "Settings"),
-                        id: "nav.settings",
-                        active: here == "settings"
-                    ) {
-                        shell.go(Address.settings)
-                    }
-
-                    topIconButton(
-                        icon: "icon_question",
-                        label: macFallbackWord(seen, "help.title", "Get Help"),
-                        id: "nav.help",
-                        active: here == "help"
-                    ) {
-                        shell.go(Address.help)
-                    }
+            navTab(macFallbackWord(seen, "nav.series", "Series"), id: "nav.series", active: here == "series") {
+                shell.go(Address.series)
+            }
+            navTab(macFallbackWord(seen, "nav.films", "Films"), id: "nav.films", active: here == "films") {
+                shell.go(Address.films)
+            }
+            if isSignedIn {
+                navTab(macFallbackWord(seen, "nav.mine", "My Library"), id: "nav.mine", active: here == "mine" || here == "my-list") {
+                    shell.go(Address.mine)
                 }
             }
         }
-        .padding(.leading, leadingPad)
-        .padding(.trailing, trailingPad)
-        .frame(height: 64)
-        .background(
-            LinearGradient(
-                stops: [
-                    .init(color: Back.opacity(0.96), location: 0.0),
-                    .init(color: Back.opacity(0.86), location: 0.68),
-                    .init(color: Back.opacity(0.0), location: 1.0),
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea(edges: .top)
-        )
+        .padding(4)
+        .macGlass(Corner.button)
+        .animation(.snappy(duration: 0.24), value: here)
+    }
+
+    private var isSignedIn: Bool { seen.active != nil || !seen.profiles.isEmpty }
+
+    private func viewer(here: String) -> some SwiftUI.View {
+        HStack(spacing: 8) {
+            topIconButton(
+                icon: "icon_search",
+                label: macFallbackWord(seen, "nav.search", "Search"),
+                id: "nav.search",
+                active: here == "search"
+            ) { shell.go(Address.search) }
+
+            if isSignedIn {
+                topIconButton(
+                    icon: "icon_bell",
+                    label: macFallbackWord(seen, "notifications.title", "Notifications"),
+                    id: "nav.notifications",
+                    active: here == "notifications",
+                    badge: seen.unreadNotifications
+                ) { shell.go(Address.notifications) }
+
+                if let active = seen.profiles.first(where: { $0.id == seen.active }) ?? seen.profiles.first {
+                    profileButton(active)
+                }
+            } else {
+                topIconButton(
+                    icon: "icon_more",
+                    systemIcon: "gearshape",
+                    label: macFallbackWord(seen, "settings.title", "Settings"),
+                    id: "nav.settings",
+                    active: here == "settings"
+                ) { shell.go(Address.settings) }
+
+                topIconButton(
+                    icon: "icon_question",
+                    label: macFallbackWord(seen, "help.title", "Get Help"),
+                    id: "nav.help",
+                    active: here == "help"
+                ) { shell.go(Address.help) }
+            }
+        }
+    }
+
+    private func profileButton(_ active: Profile) -> some SwiftUI.View {
+        Button { showProfileMenu.toggle() } label: {
+            HStack(spacing: 7) {
+                ProfileAvatar(
+                    pictures: shell.pictures,
+                    profile: active,
+                    server: seen.server,
+                    size: 28,
+                    cornerRadius: min(Corner.button, 14)
+                )
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.85))
+                    .rotationEffect(.degrees(showProfileMenu ? 180 : 0))
+                    .animation(.easeOut(duration: 0.14), value: showProfileMenu)
+            }
+            .padding(.leading, 5)
+            .padding(.trailing, 11)
+            .frame(height: 38)
+            .macGlass(Corner.button, lit: hoveredNav == "nav.profiles" || showProfileMenu)
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .onHover { hovering in
+            hoveredNav = hovering ? "nav.profiles" : (hoveredNav == "nav.profiles" ? nil : hoveredNav)
+        }
+        .popover(isPresented: $showProfileMenu, arrowEdge: .bottom) {
+            profileDropdown(active: active)
+        }
+        .accessibilityLabel(active.name)
+        .accessibilityIdentifier("nav.profiles")
     }
 
     private func profileDropdown(active: Profile) -> some SwiftUI.View {
@@ -275,19 +259,26 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
 
     private func navTab(_ label: String, id: String, active: Bool, action: @escaping () -> Void) -> some SwiftUI.View {
         let isHovered = hoveredNav == id
-        let shape = RoundedRectangle(cornerRadius: Corner.button, style: .continuous)
+        let shape = MacRounded(Corner.button)
         return Button(action: action) {
             Text(label)
                 .brand(14, active ? 600 : 500)
-                .foregroundStyle(active ? .white : .white.opacity(isHovered ? 0.92 : 0.70))
+                .foregroundStyle(.white.opacity(active || isHovered ? 1 : 0.86))
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
-                .padding(.horizontal, 13)
-                .frame(height: 34)
-                .background(
-                    active ? Color.white.opacity(0.18) : (isHovered ? Color.white.opacity(0.09) : Color.clear),
-                    in: shape
-                )
+                .padding(.horizontal, 15)
+                .frame(height: 32)
+                .background {
+                    if active {
+                        // One highlight for the whole capsule, so it slides from place to place.
+                        shape.fill(Color.white.opacity(0.22))
+                            .overlay(shape.strokeBorder(Color.white.opacity(0.30), lineWidth: 0.5))
+                            .matchedGeometryEffect(id: "here", in: glass)
+                    } else if isHovered {
+                        shape.fill(Color.white.opacity(0.10))
+                    }
+                }
+                .contentShape(shape)
         }
         .buttonStyle(.plain)
         .onHover { hovering in
@@ -313,16 +304,13 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
                     if let systemIcon {
                         Image(systemName: systemIcon)
                             .font(.system(size: 16, weight: .medium))
-                            .foregroundStyle(active ? .white : .white.opacity(0.84))
+                            .foregroundStyle(.white)
                     } else {
-                        Icon(icon, 19, tint: active ? .white : .white.opacity(0.84))
+                        Icon(icon, 18, tint: .white)
                     }
                 }
-                .frame(width: 36, height: 36)
-                .background(
-                    active ? Color.white.opacity(0.18) : (isHovered ? Color.white.opacity(0.12) : Color.clear),
-                    in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous)
-                )
+                .frame(width: 38, height: 38)
+                .macGlass(Corner.button, lit: active || isHovered)
 
                 if badge > 0 {
                     Text(number(badge > 9 ? "9+" : badge))
@@ -330,7 +318,7 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 4)
                         .frame(minWidth: 15, minHeight: 15)
-                        .background(Join, in: RoundedRectangle(cornerRadius: Corner.chipEnd, style: .continuous))
+                        .background(Join, in: MacRounded(Corner.chipEnd))
                         .offset(x: 2, y: 1)
                 }
             }
@@ -341,30 +329,6 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
         }
         .says(label, on: active)
         .accessibilityIdentifier(id)
-    }
-
-    private func offlineBanner(margin: CGFloat) -> some SwiftUI.View {
-        HStack(spacing: 10) {
-            Image(systemName: "wifi.slash")
-                .foregroundStyle(.white)
-            Text(macFallbackWord(seen, "error.offline", "You appear to be offline."))
-                .brand(13, 600)
-                .foregroundStyle(.white)
-            Spacer(minLength: 8)
-            Button { shell.retry() } label: {
-                Text(macFallbackWord(seen, "error.try_again", "Try again"))
-                    .brand(12, 700)
-                    .foregroundStyle(Back)
-                    .padding(.horizontal, 12)
-                    .frame(height: 26)
-                    .background(Color.white, in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .saysItsWords()
-        }
-        .padding(.horizontal, margin)
-        .padding(.vertical, 8)
-        .background(Join.opacity(0.92))
     }
 }
 
@@ -389,6 +353,8 @@ struct MacBrowseView: SwiftUI.View {
     @State private var nextCursor: String?
     @State private var loadingMore = false
     @State private var pagedScreenKey: String = ""
+    /// The hero's own title page. A tile has no story, no year and no rating, so it is read once.
+    @State private var heroDetail: TitleDetail?
 
     var body: some SwiftUI.View {
         let screenMatches = macScreenHere(seen)
@@ -415,7 +381,7 @@ struct MacBrowseView: SwiftUI.View {
                                 .foregroundStyle(Back)
                                 .padding(.horizontal, 20)
                                 .frame(height: 40)
-                                .background(Color.white, in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous))
+                                .background(Color.white, in: MacRounded(Corner.button))
                         }
                         .buttonStyle(.plain)
                         .saysItsWords()
@@ -444,7 +410,7 @@ struct MacBrowseView: SwiftUI.View {
                             .foregroundStyle(Back)
                             .padding(.horizontal, 20)
                             .frame(height: 40)
-                            .background(Color.white, in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous))
+                            .background(Color.white, in: MacRounded(Corner.button))
                     }
                     .buttonStyle(.plain)
                     .saysItsWords()
@@ -453,14 +419,15 @@ struct MacBrowseView: SwiftUI.View {
             } else {
                 GeometryReader { geo in
                     let margin = macPageMargin(for: geo.size.width)
-                    let contentWidth = max(480, geo.size.width - margin * 2)
                     let tileBox = tileDimensions(for: geo.size.width, margin: margin)
 
                     ScrollView {
                         VStack(alignment: .leading, spacing: 30) {
                             if let hero {
-                                heroCard(hero, availableWidth: contentWidth, compact: geo.size.width < 960)
-                                    .padding(.horizontal, margin)
+                                heroCard(hero, page: geo.size, margin: margin, compact: geo.size.width < 960)
+                                    // The first row stands on the end of the picture's fade.
+                                    .padding(.bottom, -26)
+                                    .task(id: hero.title.rawValue) { await readHero(hero.title) }
                             }
                             ForEach(Array(rows.enumerated()), id: \.element.id) { index, section in
                                 rowView(section, margin: margin, tileBox: tileBox, titleSize: geo.size.width >= 1280 ? 21 : 17)
@@ -477,10 +444,11 @@ struct MacBrowseView: SwiftUI.View {
                                     .padding(.vertical, 12)
                             }
                         }
-                        .padding(.top, 8)
+                        .padding(.top, hero == nil ? macChromeRoom + 6 : 0)
                         .padding(.bottom, 36)
                     }
                     .scrollContentBackground(.hidden)
+                    .scrollIndicators(.never)
                     .background(Back)
                 }
             }
@@ -505,6 +473,14 @@ struct MacBrowseView: SwiftUI.View {
         return CGSize(width: w, height: h)
     }
 
+    private func readHero(_ title: TitleKey) async {
+        guard heroDetail?.title != title,
+              let raw = await shell.read("/v1/titles/\(macTitlePath(title))"),
+              let detail = try? TitleDetail(serializedBytes: raw),
+              detail.title == title, !Task.isCancelled else { return }
+        heroDetail = detail
+    }
+
     private func loadMore() async {
         guard !loadingMore, let cursor = nextCursor, !cursor.isEmpty else { return }
         let startKey = pagedScreenKey
@@ -524,61 +500,50 @@ struct MacBrowseView: SwiftUI.View {
         }
     }
 
-    private func heroCard(_ tile: Tile, availableWidth: CGFloat, compact: Bool) -> some SwiftUI.View {
-        // Netflix desktop billboard ~2.18:1 aspect ratio, clamped so row 1 peeks cleanly below.
-        let heroHeight = min(max((availableWidth / 2.22).rounded(), compact ? 270 : 350), 470)
-        let shape = RoundedRectangle(cornerRadius: Corner.panel, style: .continuous)
+    private func heroCard(_ tile: Tile, page: CGSize, margin: CGFloat, compact: Bool) -> some SwiftUI.View {
+        // The picture runs to the top edge and stops where the first row still shows under it.
+        let heroHeight = min((page.width * 9 / 16).rounded(), max(400, (page.height * 0.78).rounded()))
+        // Never the story or the rating of the title that stood here before.
+        let detail = heroDetail.flatMap { $0.title == tile.title ? $0 : nil }
+        let facts = macHeroFacts(tile, detail, seen)
 
         return ZStack(alignment: .bottomLeading) {
-            ZStack {
-                LinearGradient(
-                    colors: [Color(red: 0x15 / 255.0, green: 0x24 / 255.0, blue: 0x45 / 255.0), Plate],
-                    startPoint: .topTrailing,
-                    endPoint: .bottomLeading
-                )
-                if let url = wide(tile.images) {
-                    Art(shell.pictures, url, box: CGSize(width: availableWidth, height: heroHeight))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-                LinearGradient(
-                    stops: [
-                        .init(color: Color.black.opacity(0.84), location: 0.0),
-                        .init(color: Color.black.opacity(0.42), location: 0.48),
-                        .init(color: Color.clear, location: 1.0),
-                    ],
-                    startPoint: seen.rtl ? .trailing : .leading,
-                    endPoint: seen.rtl ? .leading : .trailing
-                )
-                LinearGradient(
-                    colors: [Color.clear, Color.black.opacity(0.72)],
-                    startPoint: .center,
-                    endPoint: .bottom
-                )
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: heroHeight)
-            .clipped()
+            MacBleed(pictures: shell.pictures, url: wide(tile.images), size: CGSize(width: page.width, height: heroHeight), rtl: seen.rtl)
 
             VStack(alignment: .leading, spacing: compact ? 12 : 16) {
                 TitleWordmark(
                     shell.pictures,
                     logoURL: logo(tile.images),
                     title: tile.name,
-                    box: CGSize(width: compact ? 260 : 360, height: compact ? 76 : 104),
-                    fontSize: compact ? 30 : 42
+                    box: CGSize(width: compact ? 260 : 400, height: compact ? 76 : 116),
+                    fontSize: compact ? 34 : 52
                 )
 
-                if !tile.tags.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 8) {
-                        ForEach(Array(tile.tags.prefix(3).enumerated()), id: \.offset) { idx, tag in
+                        ForEach(Array(facts.enumerated()), id: \.offset) { idx, fact in
                             if idx > 0 {
-                                Text("•").brand(14, 500).foregroundStyle(.white.opacity(0.4))
+                                Text("•").brand(14, 500).foregroundStyle(.white.opacity(0.5))
                             }
-                            Text(tag)
-                                .brand(14, 500)
-                                .foregroundStyle(.white.opacity(0.88))
+                            Text(fact)
+                                .brand(14, 600)
+                                .foregroundStyle(.white.opacity(0.92))
                                 .lineLimit(1)
                         }
+                        if let detail, detail.hasAge, !detail.age.label.isEmpty {
+                            AgeTicket(detail.age, size: 13)
+                                .padding(.leading, facts.isEmpty ? 0 : 4)
+                        }
+                    }
+
+                    if let detail, detail.hasOverview, !detail.overview.isEmpty {
+                        Text(detail.overview)
+                            .brand(compact ? 14 : 16, 500)
+                            .foregroundStyle(.white.opacity(0.94))
+                            .lineSpacing(3)
+                            .lineLimit(2)
+                            .frame(maxWidth: compact ? 440 : 540, alignment: .leading)
+                            .shadow(color: .black.opacity(0.5), radius: 4, y: 1)
                     }
                 }
 
@@ -595,7 +560,7 @@ struct MacBrowseView: SwiftUI.View {
                         }
                         .padding(.horizontal, 24)
                         .frame(height: 44)
-                        .background(Color.white, in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous))
+                        .background(Color.white, in: MacRounded(Corner.button))
                     }
                     .buttonStyle(.plain)
                     .saysItsWords()
@@ -613,22 +578,17 @@ struct MacBrowseView: SwiftUI.View {
                         }
                         .padding(.horizontal, 22)
                         .frame(height: 44)
-                        .background(Color(white: 0.5, opacity: 0.36), in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: Corner.button, style: .continuous)
-                                .stroke(Color.white.opacity(0.14), lineWidth: 1)
-                        )
+                        .macGlass(Corner.button)
                     }
                     .buttonStyle(.plain)
                     .saysItsWords()
                     .accessibilityIdentifier("hero.more_info")
                 }
             }
-            .padding(compact ? 24 : 36)
-            .frame(maxWidth: 560, alignment: .leading)
+            .frame(maxWidth: compact ? 560 : 760, alignment: .leading)
+            .padding(.horizontal, margin)
+            .padding(.bottom, compact ? 44 : 60)
         }
-        .clipShape(shape)
-        .overlay(shape.stroke(Color.white.opacity(0.08), lineWidth: 1))
     }
 
     private func rowView(_ section: Contract.Section, margin: CGFloat, tileBox: CGSize, titleSize: CGFloat) -> some SwiftUI.View {
@@ -655,7 +615,7 @@ struct MacBrowseView: SwiftUI.View {
                     .padding(.vertical, 6)
                 }
 
-                // Subtle Netflix right-edge peek scrim (`00-design-tokens.md`: 48pt wide 50% Back)
+                // Subtle right-edge peek scrim (`00-design-tokens.md`: 48pt wide 50% Back)
                 LinearGradient(
                     colors: [Back.opacity(0.0), Back.opacity(0.65)],
                     startPoint: seen.rtl ? .trailing : .leading,
@@ -773,4 +733,22 @@ struct MacBrowseView: SwiftUI.View {
         }
         .says(tile.name)
     }
+}
+
+/// The line under a hero's name: its kind, one genre, its year and how much of it there is. Before
+/// its page has been read, only what the tile knows.
+@MainActor
+func macHeroFacts(_ tile: Tile, _ detail: TitleDetail?, _ seen: Seen) -> [String] {
+    let series = macIsSeries(tile.title)
+    var facts = [seen.say(series ? "title.kind.series" : "title.kind.film")]
+    facts.append(tile.tags.first ?? detail?.genres.first ?? "")
+    if let detail {
+        if detail.hasYear { facts.append(number(Int(detail.year))) }
+        if series {
+            if !detail.seasons.isEmpty { facts.append(seen.words.counted("title.season", detail.seasons.count)) }
+        } else if detail.hasRuntimeMin {
+            facts.append(formatLength(seen.words, Int(detail.runtimeMin)))
+        }
+    }
+    return facts.filter { !$0.isEmpty }
 }
