@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -91,7 +90,20 @@ private val TagInk = Color(0xFFD4D4D1)
 /** The My List button's fill over the tinted page, as the reference's. */
 private val SecondFill = Color(0xFF3A3F47).copy(alpha = 0.9f)
 
-private val Fade = Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.88f))
+/**
+ * The dark at the foot of the tall card, which the name, the tags and the buttons stand on. Eased in
+ * over several stops so no edge shows where it starts, and already past half where a one line name
+ * begins (0.71 of the height), so white words read over a bright sky without a box behind them.
+ */
+private val Fade = Brush.verticalGradient(
+    0.36f to Color.Transparent,
+    0.48f to Color.Black.copy(alpha = 0.09f),
+    0.58f to Color.Black.copy(alpha = 0.28f),
+    0.69f to Color.Black.copy(alpha = 0.56f),
+    0.80f to Color.Black.copy(alpha = 0.77f),
+    0.90f to Color.Black.copy(alpha = 0.88f),
+    1f to Color.Black.copy(alpha = 0.92f),
+)
 private val WideBottomFade = Brush.verticalGradient(0.25f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.86f))
 private val SplitSurface = Brush.verticalGradient(0f to Color(0xFF1D2436), 1f to Color(0xFF11141E))
 
@@ -138,7 +150,9 @@ fun Billboard(
 
         val cardModifier = when {
             !useWideHero -> {
-                val viewportHigh = (cfg.screenHeightDp - 78).coerceAtLeast(360).dp
+                // The whole screen, as the share was measured: the bar floats over the page and
+                // takes no height from it.
+                val viewportHigh = cfg.screenHeightDp.coerceAtLeast(360).dp
                 val high = minOf(filled / CARD_RATIO, viewportHigh * CARD_SHARE)
                 val wide = minOf(filled, high * CARD_RATIO)
                 Modifier.align(Alignment.TopCenter).width(wide).height(high)
@@ -193,7 +207,7 @@ fun Billboard(
                                 .padding(20.dp)
                                 .width(32.dp)
                                 .height(4.dp)
-                                .background(Accent.copy(alpha = 0.85f), CircleShape),
+                                .background(Accent.copy(alpha = 0.85f), RoundedCornerShape(Corner.BUTTON.dp)),
                         )
                     }
                     Box(Modifier.fillMaxSize().background(Fade))
@@ -337,7 +351,7 @@ fun Billboard(
                                 Modifier
                                     .width(32.dp)
                                     .height(4.dp)
-                                    .background(Accent.copy(alpha = 0.9f), CircleShape),
+                                    .background(Accent.copy(alpha = 0.9f), RoundedCornerShape(Corner.BUTTON.dp)),
                             )
                             Spacer(Modifier.height(12.dp))
                             if (logo != null && !logoFailed) {
@@ -445,7 +459,7 @@ private fun Wide(word: String, icon: Int, fill: Color, ink: Color, go: () -> Uni
     Row(
         modifier
             .height(48.dp)
-            .clip(RoundedCornerShape(minOf(Corner.BUTTON, 24).dp))
+            .clip(RoundedCornerShape(Corner.BUTTON.dp))
             .background(fill)
             .clickable(onClick = go)
             // The word is drawn in the button, so the button gathers it rather than being given a

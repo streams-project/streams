@@ -25,8 +25,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,6 +55,9 @@ private val RailFill = Color(0xFF141418)
 private val ChosenFill = Color(0xFF383838)
 private val IdleInk = Color(0xFFC0C0C0)
 
+/** The bar's 1 dp edge, brighter along the top where the page's light would catch it. */
+private val BarRim = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.10f)))
+
 /**
  * True when wide landscape geometry should place primary navigation in a start-edge rail instead
  * of a bottom bar, reclaiming vertical height on phone landscape and eliminating bottom clutter
@@ -67,18 +73,25 @@ fun useNavigationRail(): Boolean {
  * The bar at the foot of every main page on portrait phones, foldables, and portrait tablets.
  * It sits in the reading direction, so it turns with a right to left language. All shapes and
  * corners come from brand.json (`Corner.BUTTON`), never hardcoded CircleShape.
+ *
+ * Up to four places are 78 dp apart, the reference's pitch (166 px of 900 on a 421.5 dp phone,
+ * 2026-12-27). A phone too narrow for that, or one whose words are set larger, keeps the closer 66
+ * so the longest word has the room.
  */
 @Composable
 fun BottomBar(items: List<BarItem>, modifier: Modifier = Modifier) {
-    val barShape = RoundedCornerShape(minOf(Corner.BUTTON, 32).dp)
-    val itemShape = RoundedCornerShape(minOf(Corner.BUTTON, 24).dp)
-    val minItemWidth = if (items.size > 4) 58.dp else 66.dp
+    val shape = RoundedCornerShape(Corner.BUTTON.dp)
+    val roomy = LocalConfiguration.current.screenWidthDp >= 360 && LocalDensity.current.fontScale <= 1.15f
+    val minItemWidth = if (items.size > 4) 58.dp else if (roomy) 78.dp else 66.dp
 
     Row(
         modifier
             .defaultMinSize(minHeight = 63.dp)
-            .background(BarFill.copy(alpha = 0.94f), barShape)
-            .border(1.dp, Color.White.copy(alpha = 0.16f), barShape)
+            // The page runs on behind the bar, so a tap between two places stops here instead of
+            // opening the tile under it.
+            .pointerInput(Unit) {}
+            .background(BarFill.copy(alpha = 0.94f), shape)
+            .border(1.dp, BarRim, shape)
             .padding(horizontal = 7.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
@@ -86,7 +99,7 @@ fun BottomBar(items: List<BarItem>, modifier: Modifier = Modifier) {
         items.forEach { item ->
             NavBarItem(
                 item = item,
-                itemShape = itemShape,
+                itemShape = shape,
                 horizontalPad = 6.dp,
                 verticalPad = 4.dp,
                 modifier = Modifier
@@ -103,7 +116,7 @@ fun BottomBar(items: List<BarItem>, modifier: Modifier = Modifier) {
  */
 @Composable
 fun NavigationRailBar(items: List<BarItem>, modifier: Modifier = Modifier) {
-    val itemShape = RoundedCornerShape(minOf(Corner.BUTTON, 18).dp)
+    val itemShape = RoundedCornerShape(Corner.BUTTON.dp)
     Row(modifier.fillMaxHeight().background(RailFill)) {
         Column(
             Modifier
@@ -170,6 +183,7 @@ private fun NavBarItem(
                 item.word,
                 color = if (item.here) Color.White else IdleInk,
                 fontSize = 11.sp,
+                fontWeight = if (item.here) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
@@ -178,6 +192,9 @@ private fun NavBarItem(
     }
 }
 
+/** The brand's card corner on a face this small: the same share of it as of a 56 dp face. */
+private val FaceCorner = Corner.CARD.dp * (24f / 56f)
+
 /** The profile's face at the bar's icon size: its picture, or its first letter on its colour. */
 @Composable
 private fun BarFace(person: Profile, server: String) {
@@ -185,7 +202,7 @@ private fun BarFace(person: Profile, server: String) {
         person = person,
         server = server,
         modifier = Modifier.size(24.dp),
-        shape = RoundedCornerShape(6.dp),
+        shape = RoundedCornerShape(FaceCorner),
         fontSize = 13.sp,
     )
 }

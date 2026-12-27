@@ -4,7 +4,7 @@ import streams.ports.text
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -34,29 +34,31 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import streams.ports.ActionCommand
@@ -68,6 +70,9 @@ import contract.v1.Target
 import contract.v1.Tile
 import java.text.Collator
 import java.util.Locale
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import streams.ports.Seen
 import streams.ports.Shell
 import streams.shared.Back
@@ -87,6 +92,47 @@ private val FirstTint = Color(0xFF1A2A55)
 
 /** The pages the chips offer, in the reference's order; the rest of the menu lives in the bar. */
 private val ChipScreens = listOf("series", "films", "games", "new")
+
+/** The page's foot behind the floating bar: clear above it, black under it. */
+private val FootFade = Brush.verticalGradient(
+    0f to Color.Transparent,
+    0.35f to Color.Black.copy(alpha = 0.35f),
+    0.75f to Color.Black.copy(alpha = 0.88f),
+    1f to Color.Black,
+)
+
+/**
+ * The chip row's slide behind the top bar. It goes up with the page, as far as the page went, and
+ * comes back as soon as the page is pulled down, wherever on the page that is. Let go part way, it
+ * settles to whichever end is nearer, except at the very top of the page, where the chips are simply
+ * the first thing on it and stay where the page left them.
+ */
+internal class ChipSlide(private val list: LazyListState, private val high: Float, private val scope: CoroutineScope) : NestedScrollConnection {
+    private var slid by mutableFloatStateOf(0f)
+    private var settling: Job? = null
+
+    /** How far up the row is, from [high] negative to 0: never further than the page has moved. */
+    fun up(): Float = maxOf(slid, -list.moved())
+
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+        if (consumed.y != 0f) {
+            settling?.cancel()
+            slid = (up() + consumed.y).coerceIn(-high, 0f)
+        }
+        return Offset.Zero
+    }
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+        val from = up()
+        if (from > -high && from < 0f && list.moved() >= high) {
+            settling?.cancel()
+            settling = scope.launch {
+                animate(from, if (from < -high / 2) -high else 0f, animationSpec = tween(220)) { value, _ -> slid = value }
+            }
+        }
+        return Velocity.Zero
+    }
+}
 
 /**
  * A main page (Home, Series, Films): the pinned header, the billboard, the rows, and the floating
@@ -141,27 +187,18 @@ fun Home(shell: Shell, seen: Seen, openDownloads: (() -> Unit)? = null) {
 
     var tint by remember { mutableStateOf(FirstTint) }
     val shownTint by animateColorAsState(tint, tween(600), label = "tint")
-    var chipsHidden by remember { mutableStateOf(false) }
-    val chipShift by animateFloatAsState(if (chipsHidden) 1f else 0f, tween(220), label = "chips")
-    LaunchedEffect(screenKey) { chipsHidden = false }
-
-    val atTop by remember(list) { derivedStateOf { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset < 24 } }
-    val scroll = remember {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (available.y < -2f) chipsHidden = true
-                if (available.y > 2f) chipsHidden = false
-                return Offset.Zero
-            }
-        }
-    }
+    val density = LocalDensity.current
+    val chipHigh = with(density) { CHIP_ROW.dp.toPx() }
+    val scope = rememberCoroutineScope()
+    val chipSlide = remember(list, chipHigh) { ChipSlide(list, chipHigh, scope) }
     val store = rememberDetails()
     val detail = lead?.let { detailOf(shell, store, it.title).value }
     var saved by remember(lead?.title) { mutableStateOf<Boolean?>(null) }
     val inList = saved ?: detail?.inList ?: false
     var categories by remember { mutableStateOf(false) }
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val chipHigh = with(LocalDensity.current) { CHIP_ROW.dp.toPx() }
+    // How much of the page's foot the floating bar covers, so the last row can be scrolled clear of it.
+    var footHigh by remember { mutableStateOf(0.dp) }
 
     BackHandler(enabled = categories || !onHome) {
         if (categories) {
@@ -185,15 +222,16 @@ fun Home(shell: Shell, seen: Seen, openDownloads: (() -> Unit)? = null) {
     val barItems = phoneBottomBar(shell, seen, activeScreen = if (onHome) "home" else here, openDownloads = openDownloads)
 
     val pageContent: @Composable (Modifier) -> Unit = { areaModifier ->
-        Box(areaModifier.nestedScroll(scroll)) {
-            // The billboard's colour behind the top of the page, fading to black.
+        Box(areaModifier.nestedScroll(chipSlide)) {
+            // The billboard's colour behind the top of the page, held dark and fading to black, both
+            // down the page and as the page scrolls past the billboard.
             Box(
                 Modifier
                     .fillMaxWidth()
                     .height(top + 640.dp)
-                    .background(Brush.verticalGradient(0f to shownTint.copy(alpha = 0.95f), 1f to Back)),
+                    .ambientWash({ shownTint }, list),
             )
-            val headroom = PaddingValues(top = top + TOP_BAR.dp + CHIP_ROW.dp, bottom = 24.dp)
+            val headroom = PaddingValues(top = top + TOP_BAR.dp + CHIP_ROW.dp, bottom = footHigh + 24.dp)
             val gridCols = searchColumns()
             val gridEdge = pageEdge().dp
             if (!hasScreen && rows.isEmpty()) {
@@ -277,11 +315,12 @@ fun Home(shell: Shell, seen: Seen, openDownloads: (() -> Unit)? = null) {
                     }
                 }
             }
-            // The pinned header: clear over the colour at the top, black once the page moves.
+            // The pinned header: clear over the colour at the top, darker as the billboard passes
+            // under it, black once it has.
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .background(if (atTop) Color.Transparent else Back.copy(alpha = 0.97f))
+                    .drawBehind { drawRect(Color.Black, alpha = headerBlack(list, this)) }
                     .statusBarsPadding()
                     // One stop of the page for a screen reader, and the first one.
                     //
@@ -311,44 +350,44 @@ fun Home(shell: Shell, seen: Seen, openDownloads: (() -> Unit)? = null) {
                     .semantics { isTraversalGroup = true; traversalIndex = -1f },
             ) {
                 TopBar(
-                    seen.server,
                     title,
                     back = if (onHome) null else ({ shell.back() }),
                     bell = if (isKids) null else ({ shell.go(Address.NOTIFICATIONS) }),
                     unreadCount = seen.unreadNotifications,
                     words = words,
                 )
-                Box(
-                    Modifier
-                        .height(CHIP_ROW.dp * (1f - chipShift))
-                        .graphicsLayer { translationY = -chipShift * chipHigh },
-                ) {
-                    ChipRow(chips(seen, onHome, here, pickedGenre?.label, { shell.go(tabAddress(it)) }) { categories = true }, 1f - chipShift)
+                SlidesUp(chipSlide::up) {
+                    ChipRow(chips(seen, onHome, here, pickedGenre?.label, { shell.go(tabAddress(it)) }) { categories = true })
                 }
             }
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Back)) {
+    // Black, and not the brand's near black: the reference's page ends on it, and the header and the
+    // colour behind it both fade to it, so nothing shows where one stops.
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
         if (rail) {
             Row(Modifier.fillMaxSize()) {
                 NavigationRailBar(barItems)
                 pageContent(Modifier.weight(1f).fillMaxHeight())
             }
         } else {
-            Column(Modifier.fillMaxSize()) {
-                pageContent(Modifier.weight(1f).fillMaxWidth())
-                // Dedicated non-occluding bottom navigation slot so tiles are never covered.
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .background(Back)
-                        .navigationBarsPadding()
-                        .padding(top = 6.dp, bottom = 9.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    BottomBar(barItems)
-                }
+            pageContent(Modifier.fillMaxSize())
+            // The bar floats over the page, which runs on behind it to the foot of the screen and
+            // darkens there, as the reference's does.
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .onSizeChanged { footHigh = with(density) { it.height.toDp() } }
+                    .background(FootFade)
+                    .navigationBarsPadding()
+                    .padding(top = 16.dp, bottom = 9.dp)
+                    // Read after the page it floats over, whatever is behind it.
+                    .semantics { isTraversalGroup = true; traversalIndex = 1f },
+                contentAlignment = Alignment.Center,
+            ) {
+                BottomBar(barItems)
             }
         }
 
@@ -398,7 +437,7 @@ fun Home(shell: Shell, seen: Seen, openDownloads: (() -> Unit)? = null) {
                         .navigationBarsPadding()
                         .padding(bottom = 24.dp)
                         .size(56.dp)
-                        .clip(RoundedCornerShape(minOf(Corner.BUTTON, 28).dp))
+                        .clip(RoundedCornerShape(Corner.BUTTON.dp))
                         .background(Color.White)
                         .clickable { categories = false }
                         // The cross is two lines on a canvas: there is nothing here for a reader to

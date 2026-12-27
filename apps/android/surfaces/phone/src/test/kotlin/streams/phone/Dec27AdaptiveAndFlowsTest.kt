@@ -224,7 +224,9 @@ class Dec27AdaptiveAndFlowsTest {
         fun makeTiles(prefix: String, fromId: Int, count: Int): List<Tile> = (1..count).map { i ->
             val b = Tile.newBuilder()
                 .setTitle(requireNotNull(titleKey("movie:${fromId + i}")))
-                .setName(if (rtl) "فيلم تجريبي $i" else "$prefix $i")
+                // Each row's titles have names of their own in Arabic too: the page runs on behind the
+                // floating bar, so two rows are there to be asked about at once.
+                .setName(if (rtl) (if (fromId == 200) "فيلم تجريبي $i" else "فيلم رائج $i") else "$prefix $i")
             if (artMode != HeroArtMode.EMPTY) {
                 b.addImages(Image.newBuilder().setRole(ImageRole.IMAGE_ROLE_POSTER).setUrl(artUris.getValue("poster-${((i - 1) % 6) + 1}.png")))
             }

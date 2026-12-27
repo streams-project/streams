@@ -5,9 +5,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -22,10 +22,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -33,12 +34,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
+import kotlin.math.roundToInt
 import streams.shared.Accent
 import streams.shared.Corner
 import streams.shared.R
 import streams.shared.decoration
 import streams.shared.fill
+import streams.shared.number
 import streams.shared.says
 import streams.shared.saysItsWords
 
@@ -55,7 +57,6 @@ private const val OUTLINE_HIGH = 43
  */
 @Composable
 fun TopBar(
-    server: String,
     name: String,
     back: (() -> Unit)?,
     bell: (() -> Unit)?,
@@ -84,7 +85,7 @@ fun TopBar(
                     tint = Color.White,
                 )
             } else {
-                AsyncImage("$server/mark.svg", null, Modifier.size(30.dp))
+                Mark(30.dp)
             }
         }
         Text(
@@ -109,11 +110,12 @@ fun TopBar(
             ) {
                 Icon(painterResource(R.drawable.icon_bell), null, Modifier.size(24.dp), tint = Color.White)
                 if (unreadCount > 0) {
-                    val countText = if (unreadCount > 9) "9+" else unreadCount.toString()
+                    val countText = if (unreadCount > 9) "${number(9)}+" else number(unreadCount)
                     Box(
                         Modifier
                             .align(Alignment.TopEnd)
-                            .padding(top = 8.dp, end = 6.dp)
+                            .padding(top = 6.dp, end = 8.dp)
+                            .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
                             .background(Accent, RoundedCornerShape(Corner.BUTTON.dp))
                             .padding(horizontal = 4.dp, vertical = 1.dp),
                         contentAlignment = Alignment.Center,
@@ -122,6 +124,7 @@ fun TopBar(
                             text = countText,
                             color = Color.White,
                             fontSize = 10.sp,
+                            lineHeight = 12.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                         )
@@ -147,13 +150,13 @@ data class Chip(val word: String, val chosen: Boolean, val drops: Boolean = fals
  * direction, so the group mirrors in Arabic and Hebrew.
  */
 @Composable
-fun ChipRow(chips: List<Chip>, shown: Float) {
+fun ChipRow(chips: List<Chip>) {
     val outline = chips.size == 1 && chips[0].drops
     val high = if (outline) OUTLINE_HIGH else CHIP_HIGH
     val inner = Corner.CHIP.dp
     val outer = minOf(Corner.CHIP_END, high / 2).dp
     LazyRow(
-        Modifier.fillMaxWidth().height(CHIP_ROW.dp).alpha(shown),
+        Modifier.fillMaxWidth().height(CHIP_ROW.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
         contentPadding = PaddingValues(horizontal = 16.dp),
@@ -218,8 +221,19 @@ fun ChipRow(chips: List<Chip>, shown: Float) {
     }
 }
 
-/** The header block: top bar and chip row together, the chips sliding away as the page scrolls down. */
+/**
+ * What stands under the pinned top bar and slides up behind it. [up] is how far it has gone, in
+ * pixels from its own height negative to 0, and is read while laying out, so a finger on the page
+ * composes nothing. It is cut at the top bar's foot, as the reference cuts it: a chip on its way out
+ * is never drawn over the page's name.
+ */
 @Composable
-fun Header(top: @Composable () -> Unit, chips: @Composable () -> Unit) {
-    Column { top(); chips() }
+fun SlidesUp(up: () -> Float, content: @Composable () -> Unit) {
+    Box(
+        Modifier.clipToBounds().layout { measurable, constraints ->
+            val whole = measurable.measure(constraints)
+            val gone = up().roundToInt().coerceIn(-whole.height, 0)
+            layout(whole.width, whole.height + gone) { whole.place(0, gone) }
+        },
+    ) { content() }
 }
