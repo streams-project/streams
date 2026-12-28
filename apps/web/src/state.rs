@@ -7,7 +7,7 @@ use contract::core_msg::{AccountStepView, PlayView, RouteTarget, SessionView, Ta
 use contract::driver::Track;
 use contract::error::Notice;
 use contract::hello::Hello;
-use contract::screen::{NavItem, Screen, TitleDetail};
+use contract::screen::{NavItem, Screen, Tile, TitleDetail};
 use leptos::prelude::*;
 
 /// Position of the playing title.
@@ -22,6 +22,61 @@ pub const fn says_trouble_itself(page: Target) -> bool {
     matches!(page, Target::SignIn | Target::Activate)
 }
 
+/// What the search page holds. It is here and not in the page, which is built again when a title is
+/// opened over it and when the viewer comes back.
+#[derive(Clone, Copy, Debug)]
+pub struct Search {
+    /// What is in the field.
+    pub text: RwSignal<String>,
+    /// The words the results on the page are for.
+    pub asked: RwSignal<String>,
+    pub found: RwSignal<Option<Screen>>,
+    /// What a page with nothing typed offers.
+    pub offered: RwSignal<Vec<Tile>>,
+    /// The number of the newest ask, so an older answer never lands on a newer one.
+    pub round: RwSignal<u32>,
+    /// True on the search page, and on a title opened from it.
+    pub open: RwSignal<bool>,
+}
+
+impl Search {
+    fn new() -> Self {
+        Self {
+            text: RwSignal::new(String::new()),
+            asked: RwSignal::new(String::new()),
+            found: RwSignal::new(None),
+            offered: RwSignal::new(Vec::new()),
+            round: RwSignal::new(0),
+            open: RwSignal::new(false),
+        }
+    }
+
+    /// Nothing typed and nothing found, and an answer still on its way is not wanted.
+    pub fn clear(self) {
+        self.round.update(|round| *round = round.wrapping_add(1));
+        self.text.set(String::new());
+        self.asked.set(String::new());
+        self.found.set(None);
+    }
+
+    /// Another viewer's search starts with nothing of the last one's.
+    pub fn forget(self) {
+        self.clear();
+        self.offered.set(Vec::new());
+    }
+
+    /// The page in view changed: a title, or a film played from one, keeps the search it came from.
+    pub fn follow(self, target: Target, search: bool) {
+        if matches!(target, Target::Title | Target::Watch) {
+            return;
+        }
+        if !search {
+            self.clear();
+        }
+        self.open.set(search);
+    }
+}
+
 /// Every lasting thing the core or the server told this page.
 #[derive(Clone, Copy, Debug)]
 pub struct Shared {
@@ -33,6 +88,7 @@ pub struct Shared {
     pub hello: RwSignal<Option<Hello>>,
     pub nav: RwSignal<Vec<NavItem>>,
     pub screen: RwSignal<Option<Screen>>,
+    pub search: Search,
     pub detail: RwSignal<Option<TitleDetail>>,
     pub notice: RwSignal<Option<Notice>>,
     /// Where the last thing asked about the account stands.
@@ -68,6 +124,7 @@ impl Shared {
             hello: RwSignal::new(None),
             nav: RwSignal::new(Vec::new()),
             screen: RwSignal::new(None),
+            search: Search::new(),
             detail: RwSignal::new(None),
             notice: RwSignal::new(None),
             account: RwSignal::new(None),

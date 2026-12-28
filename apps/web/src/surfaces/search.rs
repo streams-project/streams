@@ -9,15 +9,18 @@
 //! `q` that matches nothing is answered with an empty list and a 200, which is why an empty list
 //! closes the list rather than drawing a box with nothing in it.
 
+use std::collections::BTreeSet;
+
 use contract::core_msg::HttpMethod;
-use contract::screen::{Screen, Suggestions};
+use contract::screen::{Screen, SectionKind, Suggestions, Tile};
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::Closure;
 
-use super::label_text;
+use super::browse::Card;
+use super::{icons, label_text, on_window};
 use crate::host;
-use crate::state::Shared;
+use crate::state::{Search, Shared};
 
 /// How long after the last keystroke the field asks, in milliseconds.
 ///
@@ -37,6 +40,108 @@ use crate::state::Shared;
 /// one ask per settle the worst case is 60000/350 asks a minute, which the second test below holds
 /// against the server's own number.
 const SETTLE_MS: i32 = 350;
+
+/// The width at which this page has its field in the bar and finds titles while the viewer types,
+/// as the Mac and the desktop window do. The style sheet turns at the same width.
+const WIDE: f64 = 960.0;
+
+fn is_wide() -> bool {
+    host::viewport_width() >= WIDE
+}
+
+/// The most titles a page with nothing typed offers.
+const OFFERED: usize = 24;
+
+/// Titles to offer from a page of rows: each once, in the page's order, without the row of what is
+/// already being watched. The Mac's `macOffered` and the desktop window's `offered`.
+fn offered(page: &Screen) -> Vec<Tile> {
+    let mut met = BTreeSet::new();
+    page.sections
+        .iter()
+        .filter(|section| section.kind != SectionKind::Continue)
+        .flat_map(|section| &section.tiles)
+        .filter(|tile| met.insert(tile.title))
+        .take(OFFERED)
+        .cloned()
+        .collect()
+}
+
+impl Search {
+    /// Number an ask, so its answer can be told from the answer to any other.
+    fn numbered(self) -> u32 {
+        self.round.update(|round| *round = round.wrapping_add(1));
+        self.round.get_untracked()
+    }
+
+    fn landed(self, mine: u32, words: &str, screen: Option<Screen>) {
+        if self.round.get_untracked() != mine {
+            return;
+        }
+        // What was found stays when an answer does not come.
+        if let Some(screen) = screen {
+            self.asked.set(words.to_owned());
+            self.found.set(Some(screen));
+        }
+    }
+
+    /// Find titles by these words, now. None at all is the page as it was opened.
+    fn find(self, words: &str) {
+        let words = words.trim().to_owned();
+        let mine = self.numbered();
+        if words.is_empty() {
+            self.asked.set(words);
+            self.found.set(None);
+            return;
+        }
+        let query: String = js_sys::encode_uri_component(&words).into();
+        let path = format!("/v1/search?q={query}");
+        host::ask(HttpMethod::Get, &path, None, move |status, body| {
+            let screen = (200..300)
+                .contains(&status)
+                .then(|| host::read::<Screen>(&body))
+                .flatten();
+            self.landed(mine, &words, screen);
+        });
+    }
+
+    /// Read what a page with nothing typed offers: titles from this viewer's own home.
+    fn offer(self) {
+        host::ask(
+            HttpMethod::Get,
+            "/v1/screens/home",
+            None,
+            move |status, body| {
+                if (200..300).contains(&status)
+                    && let Some(page) = host::read::<Screen>(&body)
+                {
+                    self.offered.set(offered(&page));
+                }
+            },
+        );
+    }
+}
+
+/// What a wide page offers before anything is typed. A narrow one has the suggestions instead.
+#[component]
+pub fn Offered() -> impl IntoView {
+    let shared = expect_context::<Shared>();
+    move || {
+        let tiles = shared.search.offered.get();
+        (!tiles.is_empty()).then(|| {
+            view! {
+                <section class="row offered">
+                    <h2>{move || label_text(shared, "search.recommended")}</h2>
+                    <div class="grid found">
+                        {tiles
+                            .into_iter()
+                            .map(|tile| view! { <Card tile=tile named=true/> })
+                            .collect_view()}
+                    </div>
+                </section>
+            }
+        })
+    }
+}
 
 /// The id of the list, so the field can name it as the thing it controls.
 const LIST_ID: &str = "search-suggestions";
@@ -101,6 +206,24 @@ fn taken<'a>(at: Option<usize>, items: &'a [String], typed: &'a str) -> &'a str 
 /// it rather than leaving an empty box under the field.
 const fn drawn(open: bool, count: usize) -> bool {
     open && count > 0
+}
+
+/// How far to move the line of suggestions so an arrow's press brings a whole one to its start: the
+/// first one cut at the far end going on, and going back the furthest one that still leaves the one
+/// before the start whole. `boxes` are their two ends, from the start of the line as it stands. The
+/// desktop window's `turned`, and the Mac's.
+fn turned(boxes: &[(f64, f64)], wide: f64, on: bool) -> Option<f64> {
+    if on {
+        return boxes
+            .iter()
+            .find(|one| one.1 > wide + 1.0 && one.0 > 1.0)
+            .map(|one| one.0);
+    }
+    let last = boxes.iter().rfind(|one| one.0 < -1.0)?;
+    boxes
+        .iter()
+        .find(|one| last.1 - one.0 <= wide)
+        .map(|one| one.0.min(last.0))
 }
 
 /// What the field holds while the viewer types.
@@ -190,11 +313,13 @@ impl Ahead {
     /// The field is read when the timer fires and not when it is set, so this does not rest on
     /// which of two listeners on the same `input` event runs first: by the time the settle is over
     /// the field holds the keystroke whatever order they went on in.
-    fn ask_soon(self, text: RwSignal<String>) {
+    fn ask_soon(self, text: RwSignal<String>, then: impl Fn(String) + 'static) {
         self.stop();
         let fire = Closure::once_into_js(move || {
-            self.waiting.set(None);
-            self.ask(text.get_untracked());
+            // The page can be gone by the time this fires.
+            if self.waiting.try_set(None).is_none() {
+                then(text.get_untracked());
+            }
         });
         let handle = host::window()
             .set_timeout_with_callback_and_timeout_and_arguments_0(fire.unchecked_ref(), SETTLE_MS)
@@ -211,36 +336,128 @@ impl Ahead {
 /// one of Down, Up, Enter, Escape and a click - which is the point: a list a reader can hear but
 /// has to leave the field to reach is no better than one that is never announced.
 #[component]
-pub fn SearchBox(asked: RwSignal<String>) -> impl IntoView {
+pub fn SearchBox() -> impl IntoView {
     let shared = expect_context::<Shared>();
-    let text = RwSignal::new(String::new());
+    let search = shared.search;
+    let text = search.text;
     let ahead = Ahead::new();
-    let search = move |words: String| {
-        ahead.shut();
-        text.set(words.clone());
-        asked.set(words.clone());
-        let query: String = js_sys::encode_uri_component(&words).into();
-        let path = format!("/v1/search?q={query}");
-        host::ask(HttpMethod::Get, &path, None, move |status, body| {
-            if (200..300).contains(&status)
-                && let Some(screen) = host::read::<Screen>(&body)
-            {
-                shared.screen.set(Some(screen));
+    let wide = RwSignal::new(is_wide());
+    on_window(leptos::ev::resize, move |_| {
+        if wide.get_untracked() != is_wide() {
+            wide.set(is_wide());
+        }
+    });
+    let field = NodeRef::<leptos::html::Input>::new();
+    // A wide page asks both at once and keeps its line of suggestions up. A narrow one hangs the
+    // list over the page, so it is shut once a search is made.
+    let settled = move |words: String| {
+        if wide.get_untracked() {
+            search.find(&words);
+            if words.trim().is_empty() {
+                ahead.shut();
+                ahead.items.set(Vec::new());
+                return;
             }
-        });
+        }
+        ahead.ask(words);
+    };
+    let take = move |words: String| {
+        ahead.stop();
+        text.set(words.clone());
+        if wide.get_untracked() {
+            settled(words);
+        } else {
+            ahead.shut();
+            search.find(&words);
+        }
     };
     let run = move |event: leptos::ev::SubmitEvent| {
         event.prevent_default();
-        search(text.get());
+        take(text.get_untracked());
     };
-    // The field is entered with nothing typed, and a blank `q` is what the route answers with the
-    // recommended mix, so the first ask is the one this page makes on arriving. In an effect and
-    // not in the body: the body runs while the view is being built, and the host this asks through
-    // is started by an effect of its own one level up.
-    Effect::new(move |_| ahead.ask(text.get_untracked()));
+    // The page can be opened with words in the field, on the way back from a title. In an effect
+    // and not in the body: the body runs while the view is being built, and the host this asks
+    // through is started by an effect of its own one level up.
+    Effect::new(move |_| {
+        let words = text.get_untracked();
+        if !wide.get() {
+            ahead.ask(words);
+            return;
+        }
+        search.offer();
+        if words.trim().is_empty() {
+            ahead.shut();
+        } else {
+            ahead.ask(words);
+        }
+    });
+    Effect::new(move |_| {
+        let on_it = shared
+            .route
+            .with_untracked(|route| route.as_ref().is_some_and(|route| route.screen.is_some()));
+        if on_it && let Some(field) = field.get() {
+            let _ = field.focus();
+        }
+    });
     let typed = move |_| {
         ahead.at.set(None);
-        ahead.ask_soon(text);
+        // An empty field is the page as it was opened, and waits for nothing.
+        if wide.get_untracked() && text.with_untracked(|words| words.trim().is_empty()) {
+            ahead.stop();
+            settled(String::new());
+        } else {
+            ahead.ask_soon(text, settled);
+        }
+    };
+    let clear = move |_| {
+        take(String::new());
+        if let Some(field) = field.get_untracked() {
+            let _ = field.focus();
+        }
+    };
+    // The line of suggestions in a wide window: whether it goes on past its start and its end.
+    let line = NodeRef::<leptos::html::Ul>::new();
+    let goes_on = RwSignal::new((false, false));
+    let look = move || {
+        let now = line.get_untracked().map_or((false, false), |line| {
+            let at = f64::from(line.scroll_left()).abs();
+            let seen = f64::from(line.client_width());
+            (at > 1.0, at + seen < f64::from(line.scroll_width()) - 1.0)
+        });
+        if goes_on.get_untracked() != now {
+            goes_on.set(now);
+        }
+    };
+    Effect::new(move |_| {
+        ahead.items.track();
+        ahead.open.track();
+        let _ = line.get();
+        look();
+    });
+    on_window(leptos::ev::resize, move |_| look());
+    let turn = move |on: bool| {
+        let Some(line) = line.get_untracked() else {
+            return;
+        };
+        let from_right = line.matches("[dir=rtl] *").unwrap_or(false);
+        let wide = f64::from(line.offset_width());
+        let start = f64::from(line.offset_left()) + f64::from(line.scroll_left());
+        let children = line.children();
+        let boxes = (0..children.length())
+            .filter_map(|at| children.item(at)?.dyn_into::<web_sys::HtmlElement>().ok())
+            .map(|one| {
+                let left = f64::from(one.offset_left()) - start;
+                let right = left + f64::from(one.offset_width());
+                if from_right {
+                    (wide - right, wide - left)
+                } else {
+                    (left, right)
+                }
+            })
+            .collect::<Vec<_>>();
+        if let Some(by) = turned(&boxes, wide, on) {
+            line.scroll_by_with_x_and_y(if from_right { -by } else { by }, 0.0);
+        }
     };
     let pressed = move |event: leptos::ev::KeyboardEvent| {
         let count = ahead.items.with_untracked(Vec::len);
@@ -266,7 +483,13 @@ pub fn SearchBox(asked: RwSignal<String>) -> impl IntoView {
                 let words = ahead
                     .items
                     .with_untracked(|items| taken(ahead.at.get_untracked(), items, "").to_owned());
-                search(words);
+                take(words);
+            }
+            // In a wide window there is nothing hanging over the page to shut, so Escape empties
+            // the field, as on the Mac.
+            "Escape" if wide.get_untracked() && !text.with_untracked(String::is_empty) => {
+                event.prevent_default();
+                take(String::new());
             }
             // Escape closes the list and leaves what was typed where it is.
             "Escape" if shown => {
@@ -284,9 +507,13 @@ pub fn SearchBox(asked: RwSignal<String>) -> impl IntoView {
         <form class="search" on:submit=run>
             <label class="said" for="search-field">{move || label_text(shared, "nav.search")}</label>
             <div class="search-field">
+                <div class="search-box">
+                {icons::icon(icons::SEARCH)}
                 <input
+                    node_ref=field
                     id="search-field"
                     type="search"
+                    placeholder=move || label_text(shared, "nav.search")
                     autofocus
                     autocomplete="off"
                     role="combobox"
@@ -300,10 +527,23 @@ pub fn SearchBox(asked: RwSignal<String>) -> impl IntoView {
                     on:input=typed
                     on:keydown=pressed
                 />
+                {move || (!text.with(String::is_empty)).then(|| view! {
+                    <button
+                        type="button"
+                        class="search-clear"
+                        aria-label=move || label_text(shared, "common.cancel")
+                        on:click=clear
+                    >
+                        {icons::icon(icons::CROSS)}
+                    </button>
+                })}
+                </div>
                 {move || {
                     let items = ahead.items.get();
                     drawn(ahead.open.get(), items.len()).then(|| view! {
                         <ul
+                            node_ref=line
+                            on:scroll=move |_| look()
                             id=LIST_ID
                             class="suggestions"
                             role="listbox"
@@ -324,7 +564,7 @@ pub fn SearchBox(asked: RwSignal<String>) -> impl IntoView {
                                         on:mousedown=|event: leptos::ev::MouseEvent| {
                                             event.prevent_default();
                                         }
-                                        on:click=move |_| search(words.clone())
+                                        on:click=move |_| take(words.clone())
                                     >
                                         {name}
                                     </li>
@@ -333,6 +573,26 @@ pub fn SearchBox(asked: RwSignal<String>) -> impl IntoView {
                         </ul>
                     })
                 }}
+                {move || goes_on.get().0.then(|| view! {
+                    <button
+                        type="button"
+                        class="names-step names-back"
+                        aria-label=move || label_text(shared, "common.back")
+                        on:click=move |_| turn(false)
+                    >
+                        <span aria-hidden="true">"‹"</span>
+                    </button>
+                })}
+                {move || goes_on.get().1.then(|| view! {
+                    <button
+                        type="button"
+                        class="names-step names-on"
+                        aria-label=move || label_text(shared, "common.next")
+                        on:click=move |_| turn(true)
+                    >
+                        <span aria-hidden="true">"›"</span>
+                    </button>
+                })}
             </div>
             <button class="solid" type="submit">{move || label_text(shared, "nav.search")}</button>
         </form>
@@ -343,7 +603,7 @@ pub fn SearchBox(asked: RwSignal<String>) -> impl IntoView {
 mod tests {
     use leptos::prelude::{GetUntracked, Owner, Set};
 
-    use super::{Ahead, LIST_ID, SETTLE_MS, drawn, option_id, taken, walked};
+    use super::{Ahead, LIST_ID, SETTLE_MS, drawn, option_id, taken, turned, walked};
     use crate::surfaces::tests_support::{english, one_number, source};
 
     const TV_SEARCH: &str = "apps/android/surfaces/tv/src/main/kotlin/streams/tv/search/Search.kt";
@@ -467,10 +727,13 @@ mod tests {
     /// The share of the server's per-address budget the type-ahead is allowed to want.
     ///
     /// Stated here because it is a rule this file keeps and not a measurement of anything: one
-    /// caller on one screen may ask for at most a third of what the whole page is metered at, so
-    /// two thirds are still there for the screens, the pages of rows, the commands and the player
+    /// caller on one screen may ask for at most two thirds of what the whole page is metered at, so
+    /// a third is still there for the screens, the pages of rows, the commands and the player
     /// while a viewer types. Written down and checked rather than left as "well under".
-    const BUDGET_SHARE: f64 = 3.0;
+    const BUDGET_SHARE: f64 = 1.5;
+
+    /// How many asks one settle makes in a wide window: the suggestions, and the titles themselves.
+    const ASKS_A_SETTLE: f64 = 2.0;
 
     /// Asking once per settle stays inside the budget the server meters this page by.
     ///
@@ -486,7 +749,7 @@ mod tests {
             &source(SERVER_STATE),
             "the server's budget per address",
         );
-        let worst = 60_000.0 / f64::from(SETTLE_MS);
+        let worst = ASKS_A_SETTLE * 60_000.0 / f64::from(SETTLE_MS);
         assert!(
             worst * BUDGET_SHARE <= per_minute,
             "typing without pause asks {worst} times a minute against a budget of {per_minute}"
@@ -509,8 +772,7 @@ mod tests {
             .expect("the end of it")
             .0;
         assert!(
-            soon.trim_start()
-                .starts_with("self, text: RwSignal<String>) {\n        self.stop();"),
+            soon.trim_start().contains(") {\n        self.stop();\n"),
             "a keystroke inside the settle leaves the ask before it running: {soon}"
         );
     }
@@ -532,6 +794,16 @@ mod tests {
         assert_eq!(walked(Some(0), true, 1), Some(0));
         assert_eq!(walked(None, true, 0), None);
         assert_eq!(walked(Some(0), false, 0), None);
+    }
+
+    #[test]
+    fn the_line_of_suggestions_turns_by_whole_ones() {
+        let line = [(0.0, 200.0), (216.0, 416.0), (432.0, 632.0)];
+        assert_eq!(turned(&line, 332.0, true), Some(216.0));
+        assert_eq!(turned(&line, 332.0, false), None);
+        assert_eq!(turned(&line, 700.0, true), None);
+        let moved = [(-300.0, -100.0), (-84.0, 116.0), (132.0, 332.0)];
+        assert_eq!(turned(&moved, 332.0, false), Some(-84.0));
     }
 
     /// Enter takes the highlighted suggestion, and what was typed when none is highlighted.

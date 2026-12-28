@@ -99,7 +99,7 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
     @Environment(\.macWindowButtons) private var windowButtons
     @Namespace private var glass
 
-    private static var chip: CGSize { CGSize(width: 68, height: macChromeControl) }
+    private static var chip: CGSize { CGSize(width: 78, height: macChromeControl) }
 
     var body: some SwiftUI.View {
         GeometryReader { geo in
@@ -151,7 +151,7 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
                         mark("icon_back", says: macFallbackWord(seen, "common.back", "Back"), id: "nav.back") { shell.back() }
                     }
                     Button { shell.go(Address.home) } label: {
-                        Lockup(32).contentShape(Rectangle())
+                        Lockup(36).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .says(seen.brand.isEmpty ? macFallbackWord(seen, "nav.home", "Home") : seen.brand)
@@ -164,7 +164,7 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
 
             if !focused {
                 let ends = margin + Self.chip.width + CGFloat(isSignedIn ? 2 : 1) * (8 + macChromeControl)
-                places(MacCapsule(seen, wide: wide, from: start + Lockup.wide(32) + 12, to: wide - (end - margin) - ends - 12))
+                places(MacCapsule(seen, wide: wide, from: start + Lockup.wide(36) + 12, to: wide - (end - margin) - ends - 12), wide: wide)
             }
         }
         .frame(height: macChromeHeight)
@@ -183,17 +183,17 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
         }
     }
 
-    private func places(_ capsule: MacCapsule) -> some SwiftUI.View {
+    private func places(_ capsule: MacCapsule, wide: CGFloat) -> some SwiftUI.View {
         HStack(spacing: MacCapsule.gap) {
             ForEach(Array(zip(seen.nav, capsule.wides)), id: \.0.id) { item, itsWidth in
                 let on = macNavHere(seen.route, item)
                 let shape = MacRounded(Corner.button)
                 Button { shell.go(macNavAddress(item)) } label: {
                     Text(item.label)
-                        .brand(15, on ? 600 : 500)
+                        .brand(MacCapsule.type(wide).size, on ? 600 : 500)
                         .foregroundStyle(.white.opacity(on || hovered == item.id ? 1 : 0.86))
                         .lineLimit(1)
-                        .frame(width: itsWidth, height: 38)
+                        .frame(width: itsWidth, height: 46)
                         .background {
                             if on {
                                 // One highlight for the whole capsule, so it slides from place to place.
@@ -221,7 +221,7 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
     private var viewer: some SwiftUI.View {
         HStack(spacing: 8) {
             if let searchField {
-                searchField.frame(width: 340, alignment: .trailing)
+                searchField.frame(width: 400, alignment: .trailing)
             } else if here != .settings && here != .help {
                 mark("icon_search", says: macFallbackWord(seen, "nav.search", "Search"), id: "nav.search") { shell.go(Address.search) }
                 if isSignedIn {
@@ -243,19 +243,19 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
         } label: {
             HStack(spacing: 6) {
                 if let active {
-                    ProfileAvatar(pictures: shell.pictures, profile: active, server: seen.server, size: 32, cornerRadius: round)
+                    ProfileAvatar(pictures: shell.pictures, profile: active, server: seen.server, size: 38, cornerRadius: round)
                 } else {
-                    Icon("icon_person", 22, tint: .white)
-                        .frame(width: 32, height: 32)
+                    Icon("icon_person", 26, tint: .white)
+                        .frame(width: 38, height: 38)
                         .background(Accent, in: MacRounded(round))
                 }
-                Icon("icon_caret_down", 16, tint: .white)
+                Icon("icon_caret_down", 18, tint: .white)
                     .rotationEffect(.degrees(menuOpen ? 180 : 0))
                     .animation(still ? nil : .easeOut(duration: 0.16), value: menuOpen)
             }
-            .padding(.leading, (macChromeControl - 32) / 2)
+            .padding(.leading, (macChromeControl - 38) / 2)
             .frame(width: Self.chip.width, height: Self.chip.height, alignment: .leading)
-            .macGlass(round + (macChromeControl - 32) / 2, lit: menuOpen || hovered == "nav.profiles")
+            .macGlass(Corner.card, lit: menuOpen || hovered == "nav.profiles")
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -330,7 +330,7 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
     private func mark(_ icon: String, says: String, id: String, on: Bool = false, count: Int = 0,
                       action: @escaping () -> Void) -> some SwiftUI.View {
         Button(action: action) {
-            Icon(icon, 18, tint: .white)
+            Icon(icon, 22, tint: .white)
                 .frame(width: macChromeControl, height: macChromeControl)
                 .overlay(alignment: .topTrailing) {
                     if count > 0 {
@@ -358,13 +358,16 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
 /// desktop window's rule (`browse.rs`, `bar`).
 struct MacCapsule: Equatable {
     static let gap: CGFloat = 2
-    static let beside: CGFloat = 5
+    static let beside: CGFloat = 6
+
+    /// The type of a place to go and the air at each end of it, both less in a narrow window.
+    static func type(_ wide: CGFloat) -> (size: CGFloat, beside: CGFloat) { wide <= 1140 ? (15, 10) : (17, 20) }
 
     let left: CGFloat
     let wides: [CGFloat]
 
     init(words: [CGFloat], wide: CGFloat, from: CGFloat, to: CGFloat) {
-        let own = words.map { $0 + 2 * (wide <= 1140 ? 10 : 16) }
+        let own = words.map { $0 + 2 * Self.type(wide).beside }
         let edges = CGFloat(max(words.count - 1, 0)) * Self.gap + 2 * Self.beside
         let all = own.reduce(0, +)
         let squeeze = all > 0 ? min(1, max(0, to - from - edges) / all) : 1
@@ -374,7 +377,7 @@ struct MacCapsule: Equatable {
     }
 
     @MainActor init(_ seen: Seen, wide: CGFloat, from: CGFloat, to: CGFloat) {
-        let words = seen.nav.map { BrandFont.wide($0.label, 15, macNavHere(seen.route, $0) ? 600 : 500) }
+        let words = seen.nav.map { BrandFont.wide($0.label, Self.type(wide).size, macNavHere(seen.route, $0) ? 600 : 500) }
         self.init(words: words, wide: wide, from: from, to: to)
     }
 }

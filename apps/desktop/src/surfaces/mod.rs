@@ -32,6 +32,7 @@ mod letters;
 mod notifications;
 mod profile;
 pub mod scene;
+mod search;
 mod settings;
 pub mod sizes;
 mod title;
@@ -84,7 +85,9 @@ const SUBTITLE_PREFIX: &str = "surface.subtitle:";
 const DETAIL_PREFIX: &str = "surface.detail:";
 const SEASON_PREFIX: &str = "surface.season:";
 const FACTS_PREFIX: &str = "surface.facts:";
-const SEARCH_ID: &str = "surface.search";
+const SEARCH_PREFIX: &str = "surface.search:";
+const SEARCH_NAMES_PREFIX: &str = "surface.search.names:";
+const SEARCH_OFFERED_PREFIX: &str = "surface.search.offered:";
 const DOOR_WALL_ID: &str = "surface.door.wall";
 const DOWNLOAD_GRANT_PREFIX: &str = "surface.download.grant:";
 const NOTIFICATIONS_PREFIX: &str = "surface.notifications:";
@@ -105,6 +108,10 @@ const PROFILE_ADD_ID: &str = "surface.profile.add";
 const PROFILE_DELETE_ID: &str = "surface.profile.delete";
 const STEPUP_CONFIRM_ID: &str = "surface.stepup.confirm";
 const STEPUP_CODE_ID: &str = "surface.stepup.code";
+
+/// How long after the last key Search asks: the web's `SETTLE_MS` (`search.rs`), which is the
+/// television's.
+const SETTLE: Duration = Duration::from_millis(350);
 
 /// The room kept above and below a part that keyboard focus brings into the window.
 const FOCUS_CLEAR: f64 = 64.0;
@@ -160,6 +167,12 @@ pub enum LocalMove {
     LockNext,
     AddProfile,
     ToggleNewKids,
+    /// Leave a page that has no menu over it for the one it was opened from.
+    LeavePage,
+    /// Search for these words now: a suggestion that was pressed, or none to empty the field.
+    SearchFor(String),
+    /// Bring this suggestion to the start of the line of them.
+    NamesFrom(usize),
     /// Shut the title and go back to what it was opened from.
     CloseTitle,
     CloseProfile,
@@ -365,6 +378,9 @@ pub struct Surface {
     down: f64,
     /// How far the title page over it is scrolled, in pixels.
     detail_down: f64,
+    search: search::Search,
+    /// The page Search, Settings or Help was opened from, and how far down it was.
+    came_from: Option<(String, f64)>,
     /// The page a title was opened from, which stays drawn until the title has come.
     under: Option<RouteTarget>,
     /// The way back out of the titles opened one from another: each address, and how far it was
@@ -477,6 +493,8 @@ impl Surface {
             new_kids: false,
             down: 0.0,
             detail_down: 0.0,
+            search: search::Search::default(),
+            came_from: None,
             under: None,
             trail: Vec::new(),
             returning: None,
@@ -756,6 +774,12 @@ impl Surface {
                 .is_some_and(|r| r.target == Target::Title)
             {
                 return self.does(Ask::Local(LocalMove::CloseTitle));
+            }
+            if self.face() == Face::Browse
+                && self.caret == Some(Field::Search)
+                && !self.text_in(Field::Search).is_empty()
+            {
+                return self.does(Ask::Local(LocalMove::SearchFor(String::new())));
             }
         }
         if self.title_page_open() {
@@ -1066,12 +1090,7 @@ impl Surface {
                 {
                     self.detail_season = Some(season);
                 }
-            } else if reply.request == SEARCH_ID {
-                if (200..300).contains(&reply.status)
-                    && let Some(screen) = WIRE.read::<Screen>(&reply.body)
-                {
-                    self.screen = Some(screen);
-                }
+            } else if self.search_answered(reply) {
             } else if reply.request == DOOR_WALL_ID {
                 if (200..300).contains(&reply.status)
                     && let Some(found) = WIRE.read::<PublicTitles>(&reply.body)
@@ -1319,6 +1338,7 @@ impl Surface {
         if scope_now != self.active_scope_key {
             self.active_scope_key.clone_from(&scope_now);
             self.forget_facts();
+            self.forget_search();
             self.saved_downloads.clear();
             self.download_status = DownloadStatus::Idle;
             self.download_error = None;
@@ -1378,6 +1398,9 @@ impl Surface {
                 id: format!("{NOTIFICATIONS_COUNT_PREFIX}{key}"),
                 path: "/v1/notifications/count".to_owned(),
             });
+        }
+        if active_screen == Some(ScreenName::Search) {
+            out_asks.extend(self.offer_titles());
         }
         if active_screen == Some(ScreenName::Help) && !self.help_loaded {
             self.help_loaded = true;
@@ -1485,6 +1508,21 @@ impl Surface {
             }
             if route.screen == Some(ScreenName::Search) {
                 self.caret = Some(Field::Search);
+            } else if !matches!(route.target, Target::Title | Target::Watch) {
+                self.leave_search();
+            }
+            let stands_alone = |screen: Option<ScreenName>| {
+                matches!(
+                    screen,
+                    Some(ScreenName::Search | ScreenName::Settings | ScreenName::Help)
+                )
+            };
+            if stands_alone(route.screen)
+                && let Some(now) = &self.route
+                && matches!(now.target, Target::Home | Target::KidsHome | Target::Screen)
+                && !stands_alone(now.screen)
+            {
+                self.came_from = Some(self.place());
             }
             if route.screen != Some(ScreenName::Notifications) {
                 self.notifications_loaded = false;
@@ -1710,6 +1748,23 @@ impl Surface {
                     self.trail.push(here);
                 }
                 vec![Ask::Go(address)]
+            }
+            Ask::Local(LocalMove::LeavePage) => {
+                let (address, down) = self
+                    .came_from
+                    .take()
+                    .unwrap_or_else(|| (contract::address::HOME.to_owned(), 0.0));
+                self.returning = Some(down);
+                vec![Ask::Go(address)]
+            }
+            Ask::Local(LocalMove::SearchFor(words)) => {
+                self.typed.insert(Field::Search, words);
+                self.caret = Some(Field::Search);
+                self.search_now()
+            }
+            Ask::Local(LocalMove::NamesFrom(first)) => {
+                self.search.names_from = first;
+                Vec::new()
             }
             Ask::Local(LocalMove::CloseTitle) => {
                 let (address, down) = self
@@ -2250,12 +2305,18 @@ impl Surface {
             }
         }
         self.typed.entry(field).or_default().push(mark);
+        if field == Field::Search {
+            self.search_soon();
+        }
     }
 
     /// Backspace.
     pub fn rubbed(&mut self) {
         if let Some(field) = self.caret {
             self.typed.entry(field).or_default().pop();
+            if field == Field::Search {
+                self.search_soon();
+            }
         }
     }
 
@@ -2291,7 +2352,7 @@ impl Surface {
                     .as_ref()
                     .is_some_and(|r| r.screen == Some(ScreenName::Search)) =>
             {
-                Some(self.search_submit_ask())
+                return self.search_now();
             }
             Face::Browse
                 if self
@@ -2456,6 +2517,24 @@ impl Surface {
     /// How long until what is drawn changes with nothing happening: a countdown on screen.
     #[must_use]
     pub fn redraw_in(&self) -> Option<Duration> {
+        let now = Instant::now();
+        let due = self.search.due().map(|at| {
+            at.saturating_duration_since(now)
+                .max(Duration::from_millis(1))
+        });
+        [self.countdown(), due].into_iter().flatten().min()
+    }
+
+    /// What was waiting for this moment: the words in Search, once the typing has stopped.
+    pub fn tick(&mut self, now: Instant) -> Vec<Ask> {
+        if self.search.due().is_some_and(|at| at <= now) {
+            return self.search_now();
+        }
+        Vec::new()
+    }
+
+    /// How long until the count beside a code changes.
+    fn countdown(&self) -> Option<Duration> {
         let counts = self.face() == Face::SignIn
             && matches!(
                 self.sign_in_mode,
@@ -2511,14 +2590,6 @@ impl Surface {
                     .hello
                     .as_ref()
                     .map_or(5, |hello| hello.limits.profiles_max as usize)
-    }
-
-    pub(super) fn search_submit_ask(&self) -> Ask {
-        let q = url_encode(self.text_in(Field::Search).trim());
-        Ask::Read {
-            id: SEARCH_ID.to_owned(),
-            path: format!("/v1/search?q={q}"),
-        }
     }
 
     pub(super) fn signed_in(&self) -> bool {

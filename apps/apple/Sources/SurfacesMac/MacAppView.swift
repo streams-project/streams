@@ -11,6 +11,8 @@ public struct MacAppView: SwiftUI.View {
     @State private var joining = false
     /// The address typed at the door, which the page it leads to starts with.
     @State private var email = ""
+    /// Kept here, so what was found is still there after a title was opened from it.
+    @State private var search = MacSearch()
     private let fillsScreen: Bool
 
     public init(shell: Shell, fillsScreen: Bool = false) {
@@ -48,6 +50,11 @@ public struct MacAppView: SwiftUI.View {
         .environment(\.layoutDirection, seen.rtl ? .rightToLeft : .leftToRight)
         .preferredColorScheme(.dark)
         .environment(\.macWindowButtons, fillsScreen ? macWindowButtonsHidden : macWindowButtonsShown)
+        .onChange(of: seen.active) { _, _ in search.forget() }
+        .onChange(of: seen.route) { _, now in
+            let stays = now?.target == .title || now?.target == .watch || now?.screen == .search
+            if !stays { search.clear() }
+        }
         .onChange(of: seen.notices) { _, _ in
             guard let notice = seen.macNotice, !notice.isEmpty else { return }
             withAnimation(.easeOut(duration: 0.2)) { toastVisible = true }
@@ -113,7 +120,7 @@ public struct MacAppView: SwiftUI.View {
             .padding(32)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .screen where seen.route?.screen == .search:
-            MacSearchView(shell: shell, seen: seen)
+            MacSearchView(shell: shell, seen: seen, search: search)
         case .home, .kidsHome, .screen:
             MacShellScaffold(shell: shell, seen: seen, bleeds: macBleeds(seen.route)) {
                 switch seen.route?.screen {

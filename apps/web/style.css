@@ -647,8 +647,35 @@ button { cursor: pointer; border: 0; background: none; }
 }
 
 /* A mark on a tile, and the mark on a kids' profile. */
+.rank-place { display: none; }
+.card > picture { display: contents; }
+/* A place in a Top 10 row, in a wide window: a poster in the end half of the tile, and in the other a
+   numeral as tall as the poster that goes on under it. Two digits are smaller, and in the middle of its
+   height. A hundredth of the poster's width is 1 here (apps/desktop/src/surfaces/sizes.rs, `rank_place`). */
+@media (min-width: 960px) {
+  .tile.ranked { aspect-ratio: 250.2 / 178.8;
+    &:has(.card:hover), &:has(.card:focus-visible) { transform: none; }
+    & .rank { display: none; }
+    & .card { position: absolute; z-index: 1; inset-block: 0; inset-inline-end: 0; width: 50%; transition: transform 160ms ease-out;
+      &:hover, &:focus-visible { transform: scale(1.03); }
+    }
+    & .card-name { padding-inline-start: calc(var(--unit) * 2); }
+  }
+  .rank-place { display: block; position: absolute; inset-block: 0; inset-inline-start: 0; width: 50%; height: 100%; overflow: visible; pointer-events: none;
+    & > text { --at: 9.25px; transform: translate(var(--at), 137.2px); font-size: 181.1px; font-weight: 800; fill: color-mix(in srgb, var(--background) 35%, black); stroke: color-mix(in srgb, var(--background) 72%, var(--text)); stroke-width: 7.4px; paint-order: stroke; }
+    & > .first { --at: 32.2px; }
+    & > .two { --at: -2.9px; transform: translate(var(--at), 121.7px); font-size: 138.2px; }
+  }
+  [dir="rtl"] .rank-place > text { transform: translate(calc(100px - var(--at)), 137.2px); }
+  [dir="rtl"] .rank-place > .two { transform: translate(calc(100px - var(--at)), 121.7px); }
+}
 .badge { padding: 2px calc(var(--unit) * 1.5); border-radius: var(--radius-chip); background: var(--accent); color: var(--accent-text); font-size: 10px; font-weight: 700; }
 .tile .badge, .card .badge { position: absolute; top: 6px; inset-inline-start: 6px; pointer-events: none; }
+@media (min-width: 960px) {
+  .tile .badge { top: auto; bottom: 8px; inset-inline-start: 50%; z-index: 2; padding: 0 9px; transform: translateX(-50%); background: var(--join); color: var(--join-text); font-size: 13px; line-height: 22px; }
+  [dir="rtl"] .tile .badge { transform: translateX(50%); }
+  .tile.ranked .badge { inset-inline-start: 75%; }
+}
 
 /* A Continue Watching tile. The picture stands alone with its bar under it, as on every other
    screen of ours. Its two controls come up over the foot of the picture under a pointer or the
@@ -1072,6 +1099,23 @@ body:has(.watch) .notice { bottom: calc(var(--unit) * 28); }
   &:hover { background: rgb(255 255 255 / 10%); }
 }
 
+/* The bar of a wide window. Its tabs, its marks, the lockup and the viewer's picture are as large as
+   the Mac's and the desktop window's. */
+@media (min-width: 960px) {
+  .top .logo img { height: 36px; }
+  .top-mark { width: 52px; height: 52px;
+    & .icon { width: 22px; height: 22px; }
+  }
+  .top-end { gap: calc(var(--unit) * 2); }
+  .top-me-btn { gap: 6px; height: 52px; padding: 7px 9px 7px 7px; padding-inline: 7px 9px; border-radius: var(--radius-card);
+    & > .icon { width: 18px; height: 18px; }
+  }
+  .top-avatar { width: 38px; height: 38px;
+    & .icon { width: 26px; height: 26px; }
+  }
+}
+@media (min-width: 1141px) { .link { padding: 13px 20px; font-size: 17px; } }
+
 /* The billboard stands under the bar and not behind it, as the reference's does. */
 .page:has(> .hero) { padding-top: calc(80px + var(--hero-top, 8px)); }
 /* What the billboard's title is about, in three lines, where there is room for them. */
@@ -1097,7 +1141,63 @@ body:has(.watch) .notice { bottom: calc(var(--unit) * 28); }
   .strip { padding-block: 16px; margin-block: -12px; }
   .strip-step { top: 12px; bottom: 12px; }
 }
-[dir="rtl"] .hero::before { transform: scaleX(-1); }
+/* Search in a wide window: the field stands in the bar beside the viewer's picture, one line of
+   suggestions comes while words are typed, and what is found is a grid on larger pictures. The Mac
+   (MacSearch.swift) and the desktop window (search.rs) draw the same page number for
+   number, and a test in the second reads this block. */
+.search-box > .icon, .search-clear, .names-step, .offered, .card-foot { display: none; }
+.search-box { display: contents;
+  & > input::placeholder { color: transparent; }
+}
+/* How many titles a line of a search has: one fewer than a row from 1600 up. */
+@media (min-width: 960px) { :root { --found-across: 4; --found-between: 16px; } }
+@media (min-width: 1280px) { :root { --found-across: 5; --found-between: 20px; } }
+@media (min-width: 1920px) { :root { --found-across: 6; --found-between: 24px; } }
+@media (min-width: 960px) {
+  .top.searching .top-mark { display: none; }
+  .search { display: block; padding: 112px 0 0;
+    & > .solid { display: none; }
+  }
+  .search-field { position: static; }
+  .search-box { position: fixed; z-index: 21; top: 12px; inset-inline-end: calc(var(--edge) + 86px); display: flex; align-items: center; gap: 8px; width: 400px; height: 56px; padding: 0 16px; border-radius: var(--radius-button); background: var(--background); box-shadow: inset 0 0 0 1px var(--glass-strong); color: var(--muted);
+    &:focus-within { color: var(--text); }
+    & > .icon { display: block; width: 24px; height: 24px; }
+    & > input { flex: 1; min-width: 0; padding: 0; border: 0; border-radius: 0; outline: 0; background: none; color: var(--text); font-size: 16px; font-weight: 400; line-height: 20px; appearance: none;
+      &::-webkit-search-cancel-button { display: none; }
+      &::placeholder { color: var(--muted); opacity: 1; }
+    }
+  }
+  .search-clear { display: grid; place-items: center; flex: none; width: 24px; height: 24px; padding: 0; border-radius: var(--radius-button); background: rgb(from var(--text) r g b / 20%); color: var(--background);
+    &:hover, &:focus-visible { background: var(--muted); }
+    & > .icon { width: 16px; height: 16px; }
+  }
+  .suggestions { position: static; display: flex; gap: 16px; max-height: none; margin: 0 var(--edge) 24px; padding: 0; overflow: auto hidden; scroll-behavior: smooth; scrollbar-width: none; border: 0; border-radius: 0; background: none; }
+  .names-step { position: absolute; z-index: 1; top: 116px; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border-radius: var(--radius-button); background: var(--background); color: var(--text); font-size: 28px; line-height: 40px;
+    &::before { content: ""; position: absolute; z-index: -1; top: -4px; width: 64px; height: 48px; pointer-events: none; }
+  }
+  .names-back { inset-inline-start: calc(var(--edge) + 4px);
+    &::before { inset-inline-start: -4px; background: linear-gradient(to right, var(--background), rgb(from var(--background) r g b / 93.3%) 16.67%, rgb(from var(--background) r g b / 75%) 33.33%, rgb(from var(--background) r g b / 50%) 50%, rgb(from var(--background) r g b / 25%) 66.67%, rgb(from var(--background) r g b / 6.7%) 83.33%, transparent); }
+  }
+  .names-on { inset-inline-end: calc(var(--edge) + 4px);
+    &::before { inset-inline-end: -4px; background: linear-gradient(to left, var(--background), rgb(from var(--background) r g b / 93.3%) 16.67%, rgb(from var(--background) r g b / 75%) 33.33%, rgb(from var(--background) r g b / 50%) 50%, rgb(from var(--background) r g b / 25%) 66.67%, rgb(from var(--background) r g b / 6.7%) 83.33%, transparent); }
+  }
+  .suggestion { flex: none; padding: 0 24px; border-radius: var(--radius-chip); background: rgb(from var(--text) r g b / 10%); color: rgb(from var(--text) r g b / 80%); font-size: 16px; font-weight: 500; line-height: 48px; white-space: nowrap;
+    &:hover, &.here { background: rgb(from var(--text) r g b / 20%); color: var(--text); }
+  }
+  .offered { display: block; padding: 0;
+    & h2 { margin-bottom: 18px; }
+  }
+  .grid.found { grid-template-columns: repeat(var(--found-across), minmax(0, 1fr)); gap: var(--found-between) 8px; padding: 0 var(--edge) 40px;
+    & .badge, & .card-name { display: none; }
+    & .card-foot { position: absolute; inset: 0; display: flex; align-items: flex-end; padding: 0 12px 11px; background: linear-gradient(to top, rgb(from var(--background) r g b / 80%), rgb(from var(--background) r g b / 74.6%) 8.33%, rgb(from var(--background) r g b / 60%) 16.67%, rgb(from var(--background) r g b / 40%) 25%, rgb(from var(--background) r g b / 20%) 33.33%, rgb(from var(--background) r g b / 5.4%) 41.67%, transparent 50%); font-size: 15px; font-weight: 700; line-height: 18px; text-align: start;
+      & > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    }
+  }
+  .page:has(> .search) { padding-bottom: 0; }
+  .search + .empty { margin-top: 64px; }
+}
+@media (min-width: 960px) and (max-width: 1279px) { .top.searching nav { display: none; } }
+[dir="rtl"] .hero::before, [dir="rtl"] .names-step { transform: scaleX(-1); }
 @media (min-width: 1280px) {
   :root { --hero-top: 8px; --hero-foot: 36px; --row-name: 30.5px; }
   .hero-about { font-size: 20px; line-height: 28px; }

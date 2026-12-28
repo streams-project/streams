@@ -15,7 +15,7 @@ use wasm_bindgen::JsCast;
 use super::age::AgeTicket;
 use super::door::Logo;
 use super::glow::Glow;
-use super::search::SearchBox;
+use super::search::{Offered, SearchBox};
 use super::words::{fill, filled, number};
 use super::{
     empty, focus, icons, image_with_role, label_text, maybe_text, notifications, on_window, title,
@@ -465,10 +465,11 @@ fn Top() -> impl IntoView {
                 .is_some_and(|s| s.state == SessionState::SignedIn)
         })
     });
+    let searching = shared.search.open;
     // The page still under a title's modal: the one the nav marks while the modal is open.
     let behind = Memo::new(move |_| shared.screen.with(|screen| screen.as_ref().map(|s| s.name)));
     view! {
-        <header class="top" class:solid-top=scrolled>
+        <header class="top" class:solid-top=scrolled class:searching=searching>
             <Logo/>
             // The menu is a list of links to pages, which is what a reader is told it is, and the
             // page in view is marked with `aria-current` as well as by its fill.
@@ -536,7 +537,13 @@ fn tile_says(shared: Shared, tile: &Tile, rank: Option<u32>) -> String {
 }
 
 #[component]
-fn Card(tile: Tile, #[prop(default = None)] rank: Option<u32>) -> impl IntoView {
+pub(super) fn Card(
+    tile: Tile,
+    #[prop(default = None)] rank: Option<u32>,
+    /// The name stands in the foot of the picture: a grid of titles looked for by name.
+    #[prop(default = false)]
+    named: bool,
+) -> impl IntoView {
     let shared = expect_context::<Shared>();
     let picture = image_with_role(
         &tile.images,
@@ -546,13 +553,22 @@ fn Card(tile: Tile, #[prop(default = None)] rank: Option<u32>) -> impl IntoView 
     let address = title_address(tile.title);
     let percent = tile.percent;
     let name = tile.name.clone();
+    let caption = named.then(|| tile.name.clone());
+    // In a wide window a place in a Top 10 row is a poster with its numeral beside it.
+    let poster = rank.and_then(|_| {
+        image_with_role(&tile.images, &[ImageRole::Poster, ImageRole::Art]).map(|(url, _)| url)
+    });
     let new = tile.badges.iter().any(|badge| badge.kind == BadgeKind::New);
     let says = tile_says(shared, &tile, rank);
     view! {
-        <div class="tile">
+        <div class="tile" class:ranked=rank.is_some()>
             <button class="card" on:click=move |_| host::go(&address) aria-label=says>
                 {move || match picture.clone().filter(|_| !img_failed.get()) {
                     Some((url, role)) => view! {
+                        <picture>
+                        {poster.clone().map(|poster| view! {
+                            <source media="(min-width: 960px)" srcset=poster/>
+                        })}
                         <img
                             class="card-img"
                             class:card-img-poster=role == ImageRole::Poster
@@ -562,9 +578,13 @@ fn Card(tile: Tile, #[prop(default = None)] rank: Option<u32>) -> impl IntoView 
                             decoding="async"
                             on:error=move |_| img_failed.set(true)
                         />
+                        </picture>
                     }.into_any(),
                     None => view! { <span class="card-name">{name.clone()}</span> }.into_any(),
                 }}
+                {caption.map(|name| view! {
+                    <span class="card-foot" aria-hidden="true"><span>{name}</span></span>
+                })}
             </button>
             // How far through it is stands under the picture, where no round corner cuts it.
             {percent.map(|percent| view! {
@@ -577,6 +597,9 @@ fn Card(tile: Tile, #[prop(default = None)] rank: Option<u32>) -> impl IntoView 
             // and WCAG 2.5.3 / Axe visible-text extraction includes `aria-hidden` descendants.
             {rank.map(|rank| view! {
                 <span class="rank" aria-hidden="true">{number(shared, rank)}</span>
+                <svg class="rank-place" aria-hidden="true" viewBox="0 0 100 142.926">
+                    <text class:first={rank == 1} class:two={rank > 9}>{number(shared, rank)}</text>
+                </svg>
             })}
             {new.then(|| view! {
                 <span class="badge" aria-hidden="true">{label_text(shared, "badge.new")}</span>
@@ -1139,25 +1162,29 @@ pub fn Browse() -> impl IntoView {
             page.more();
         }
     });
-    let searching = move || {
-        shared.route.with(|route| {
-            route
-                .as_ref()
-                .is_some_and(|route| route.screen == Some(ScreenName::Search))
-        })
-    };
-    let asked = RwSignal::new(String::new());
+    let searching = shared.search.open;
     view! {
         <a class="skip-link" href="#main-content">{move || label_text(shared, "nav.home")}</a>
         <Top/>
         <main id="main-content" class="page" tabindex="-1">
-            {move || searching().then(|| view! { <SearchBox asked=asked/> })}
-            {move || match shared.screen.get() {
-                None if searching() => ().into_any(),
-                None => view! { <empty::WaitingRows/> }.into_any(),
-                Some(screen) if searching() && nothing_found(&screen) => {
-                    view! { <NothingFound asked=asked/> }.into_any()
+            {move || searching.get().then(|| view! { <SearchBox/> })}
+            {move || match if searching.get() { shared.search.found.get() } else { shared.screen.get() } {
+                None if searching.get() => view! { <Offered/> }.into_any(),
+                Some(screen) if searching.get() && nothing_found(&screen) => {
+                    view! { <NothingFound asked=shared.search.asked/> }.into_any()
                 }
+                Some(screen) if searching.get() => view! {
+                    <div class="grid found">
+                        {screen
+                            .sections
+                            .into_iter()
+                            .flat_map(|section| section.tiles)
+                            .map(|tile| view! { <Card tile=tile named=true/> })
+                            .collect_view()}
+                    </div>
+                }
+                .into_any(),
+                None => view! { <empty::WaitingRows/> }.into_any(),
                 Some(screen)
                     if matches!(screen.name, ScreenName::Mine | ScreenName::MyList)
                         && nothing_found(&screen) =>

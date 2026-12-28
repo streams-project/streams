@@ -773,7 +773,7 @@ final class MacTests: XCTestCase {
         XCTAssertEqual(macOffered(Screen()).count, 0)
 
         shell.replies["/v1/screens/home"] = wire(page)
-        try await renderPNG(MacSearchView(shell: shell, seen: shell.seen).background(Back), size: CGSize(width: 1280, height: 720), name: "mac-search-recommended-1280x720")
+        try await renderPNG(MacSearchView(shell: shell, seen: shell.seen, search: MacSearch()).background(Back), size: CGSize(width: 1280, height: 720), name: "mac-search-recommended-1280x720")
         for card in 1...5 {
             XCTAssertTrue(shell.shown.asked.contains("fixture://card\(card)"), "card \(card) was never drawn")
         }
@@ -1082,18 +1082,32 @@ final class MacTests: XCTestCase {
         }
     }
 
+    /// A search has its own number of titles across and its own line of suggestions, as the web has.
+    @MainActor
+    func testSearchIsLaidOutAsTheWebIs() throws {
+        let css = try String(contentsOf: Self.repoRoot().appendingPathComponent("apps/web/style.css"), encoding: .utf8)
+        for wide: CGFloat in [960, 1280, 1920] {
+            let found = MacBrowseLayout(page: CGSize(width: wide, height: 1000)).found
+            XCTAssertTrue(css.contains("@media (min-width: \(Int(wide))px) { :root { --found-across: \(found.across); --found-between: \(Int(found.between))px; } }"))
+        }
+        XCTAssertEqual(MacBrowseLayout(page: CGSize(width: 1722, height: 1000)).found.across, 5)
+        XCTAssertEqual(macTurned([0...200, 216...416], wide: 332, on: true), 1)
+        XCTAssertNil(macTurned([0...200], wide: 332, on: true))
+        XCTAssertEqual(macTurned([-300 ... -100, -84 ... 116, 132...332], wide: 332, on: false), 1)
+    }
+
     /// The capsule stands in the middle, gives way to what is beside it, and squeezes last.
     func testTheCapsuleKeepsClearOfBothEnds() {
         let words: [CGFloat] = [44, 46, 38, 106, 50, 86]
         let roomy = MacCapsule(words: words, wide: 1440, from: 237, to: 1200)
-        XCTAssertEqual(roomy.left + (roomy.wides.reduce(0, +) + 20) / 2, 720, accuracy: 0.01)
-        XCTAssertEqual(roomy.wides, words.map { $0 + 32 })
+        XCTAssertEqual(roomy.left + (roomy.wides.reduce(0, +) + 22) / 2, 720, accuracy: 0.01)
+        XCTAssertEqual(roomy.wides, words.map { $0 + 40 })
         let tight = MacCapsule(words: words, wide: 960, from: 237, to: 790)
         XCTAssertEqual(tight.left, 237)
         XCTAssertEqual(tight.wides, words.map { $0 + 20 })
         let none = MacCapsule(words: words, wide: 960, from: 237, to: 600)
         XCTAssertEqual(none.left, 237)
-        XCTAssertEqual(none.wides.reduce(0, +) + 20, 363, accuracy: 0.01)
+        XCTAssertEqual(none.wides.reduce(0, +) + 22, 363, accuracy: 0.01)
     }
 
     @MainActor

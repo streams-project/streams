@@ -9,7 +9,7 @@ let macChromeHeight: CGFloat = 80
 /// The line the bar's own controls are centred on, and so the window's buttons beside them.
 public let macChromeMiddle = macChromeHeight / 2
 let macChromeRoom = macChromeHeight
-let macChromeControl: CGFloat = 44
+let macChromeControl: CGFloat = 52
 
 /// The room to leave at the physical left for the window's own three buttons, with air after them.
 /// A window that fills the screen has none, and a gap left for them there reads as a mistake.
@@ -168,7 +168,7 @@ struct MacDisc: ViewModifier {
     func body(content: Content) -> some SwiftUI.View {
         let shape = MacRounded(Corner.button)
         content
-            .frame(width: macChromeControl, height: macChromeControl)
+            .frame(width: 44, height: 44)
             .background(on ? Color(white: hovered ? 0.84 : 1) : MacOverPicture.opacity(hovered ? 0.6 : 0.4), in: shape)
             .contentShape(shape)
     }

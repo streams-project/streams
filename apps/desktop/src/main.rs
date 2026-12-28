@@ -154,6 +154,43 @@ func brandFont(_ size: CGFloat, _ weight: Int, even: Bool = false) -> NSFont {
     return made
 }
 
+/// A numeral that starts at its box's start and is written on its foot. The line round it is one
+/// colour inside and out, so it is the ground's own with that much ink in it and not seen through.
+func drawNumeral(_ text: String, in box: NSRect, size: CGFloat, line: CGFloat, color: NSColor, ground: NSColor, rtl: Bool) {
+    guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+    let set = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: brandFont(size, 800)]))
+    let left = rtl ? box.maxX - CGFloat(CTLineGetTypographicBounds(set, nil, nil, nil)) : box.minX
+    let digits = CGMutablePath()
+    for run in CTLineGetGlyphRuns(set) as? [CTRun] ?? [] {
+        let count = CTRunGetGlyphCount(run)
+        var glyphs = [CGGlyph](repeating: 0, count: count), places = [CGPoint](repeating: .zero, count: count)
+        CTRunGetGlyphs(run, CFRange(), &glyphs)
+        CTRunGetPositions(run, CFRange(), &places)
+        // The face a run is set in, which is another one for digits this face does not have.
+        guard let face = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName] else { continue }
+        for (glyph, place) in zip(glyphs, places) {
+            var to = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: left + place.x, ty: box.maxY - place.y)
+            if let path = CTFontCreatePathForGlyph(face as! CTFont, glyph, &to) { digits.addPath(path) }
+        }
+    }
+    ctx.saveGState()
+    ctx.addPath(digits)
+    ctx.setStrokeColor(mixed(ground, color, color.alphaComponent).cgColor)
+    ctx.setLineWidth(line * 2)
+    ctx.strokePath()
+    ctx.addPath(digits)
+    ctx.setFillColor(mixed(ground, .black, 0.65).cgColor)
+    ctx.fillPath()
+    ctx.restoreGState()
+}
+
+/// So much of one colour in another, channel by channel as a browser mixes them.
+func mixed(_ under: NSColor, _ over: NSColor, _ share: CGFloat) -> NSColor {
+    guard let a = under.usingColorSpace(.sRGB), let b = over.usingColorSpace(.sRGB) else { return under }
+    func part(_ x: CGFloat, _ y: CGFloat) -> CGFloat { x + (y - x) * share }
+    return NSColor(srgbRed: part(a.redComponent, b.redComponent), green: part(a.greenComponent, b.greenComponent), blue: part(a.blueComponent, b.blueComponent), alpha: 1)
+}
+
 func fontWeight(_ w: Int) -> NSFont.Weight {
     switch w {
     case 800...: return .heavy
@@ -1241,6 +1278,8 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
                 }
                 ctx.restoreGraphicsState()
             }
+        case "numeral":
+            drawNumeral(part.text ?? "", in: rect, size: CGFloat(part.size ?? 0), line: CGFloat(part.borderWidth ?? 0), color: color, ground: nsColor(part.focusColor), rtl: frame.rtl)
         case "ticket":
             if let t = part.ticket {
                 drawTicket(t, x: rect.midX - ticketWidth(t) * 0.5, midY: rect.midY, alpha: alpha)
@@ -1996,6 +2035,20 @@ fn scene_to_svg(scene: &Scene, palette: &Palette) -> String {
                 let x = part.rect.x + (part.rect.wide - ticket.about_wide()) / 2.0;
                 out.push_str(&ticket_svg(ticket, x, part.rect.y + part.rect.high / 2.0));
             }
+            Mark::Numeral { text, size, line } => {
+                let _ = std::fmt::Write::write_fmt(
+                    &mut out,
+                    format_args!(
+                        r#"<text x="{:.2}" y="{:.2}" font-size="{size:.2}" font-weight="800" fill="{}" stroke="{fill}" stroke-opacity="{:.2}" stroke-width="{:.2}" paint-order="stroke">{}</text>"#,
+                        part.rect.x,
+                        part.rect.bottom(),
+                        palette.color(Ink::Background),
+                        part.alpha,
+                        line * 2.0,
+                        escape_xml(text),
+                    ),
+                );
+            }
             Mark::Code { across, dark } => {
                 let cell = part.rect.wide / (*across).max(1) as f64;
                 let mut path = String::new();
@@ -2259,6 +2312,23 @@ fn scene_to_painter_json(
                     "focused": scene.ringed(part),
                     "focusColor": focus_color,
                 }),
+                Mark::Numeral { text, size, line } => serde_json::json!({
+                    "kind": "numeral",
+                    "x": part.rect.x,
+                    "y": part.rect.y,
+                    "w": part.rect.wide,
+                    "h": part.rect.high,
+                    "r": 0.0,
+                    "color": color,
+                    "alpha": part.alpha,
+                    "text": text,
+                    "size": size,
+                    "borderWidth": line,
+                    "says": part.says,
+                    "interactive": false,
+                    "focused": false,
+                    "focusColor": palette.color(Ink::Background),
+                }),
                 Mark::Ticket(ticket) => serde_json::json!({
                     "kind": "ticket",
                     "x": part.rect.x,
@@ -2358,8 +2428,8 @@ fn scene_to_painter_json(
 #[cfg(target_os = "macos")]
 fn ensure_macos_painter(cache_dir: &Path) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(cache_dir)?;
-    let src_path = cache_dir.join("desktop_macos_painter_v13.swift");
-    let bin_path = cache_dir.join("desktop_macos_painter_v13");
+    let src_path = cache_dir.join("desktop_macos_painter_v14.swift");
+    let bin_path = cache_dir.join("desktop_macos_painter_v14");
     let font_path = cache_dir.join("inter.ttf");
     if std::fs::metadata(&font_path).map_or(0, |file| file.len()) != BRAND_FONT.len() as u64 {
         std::fs::write(&font_path, BRAND_FONT)?;
@@ -2585,7 +2655,8 @@ fn pump_network(
     while Instant::now() < deadline {
         let turn = host.wait(Duration::from_millis(80));
         next_wake = wake_deadline(turn.wake_in);
-        let asks = surface.apply(&turn);
+        let mut asks = surface.apply(&turn);
+        asks.extend(surface.tick(Instant::now()));
         if !asks.is_empty()
             && let Some(w) = dispatch(host, surface, downloads, asks)
         {
@@ -2812,6 +2883,14 @@ where
         if closed {
             stop_host_playback(host);
             break;
+        }
+
+        let due = surface.tick(Instant::now());
+        if !due.is_empty() {
+            dirty = true;
+            if let Some(w) = dispatch(host, surface, downloads, due) {
+                next_wake = wake_deadline(Some(w));
+            }
         }
 
         if dirty {

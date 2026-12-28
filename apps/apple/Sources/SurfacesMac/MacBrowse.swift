@@ -14,12 +14,17 @@ struct MacBrowseLayout {
     static let nameGap: CGFloat = 10
     static let tileAir: CGFloat = 4
     static let rowGap: CGFloat = 32
+    /// A Top 10 poster's height for a width of one: the desktop window's `RANKED_HIGH`.
+    static let posterHigh: CGFloat = 178.8 / 125.1
 
     let page: CGSize
     let margin: CGFloat
     let gap: CGFloat = 8
     let across: Int
     let tile: CGSize
+    /// A search's own titles across, the space between two lines of them, and their size: one fewer
+    /// than a row from 1600 up. The desktop window's `sizes::found`.
+    let found: (across: Int, between: CGFloat, tile: CGSize)
     let hero: CGSize
     let heroMost: CGFloat
     let heroTop: CGFloat
@@ -36,6 +41,9 @@ struct MacBrowseLayout {
         let width = max(0, wide - 2 * margin)
         let tileWide = max(0, (width - gap * CGFloat(across - 1)) / CGFloat(across))
         tile = CGSize(width: tileWide, height: tileWide * 0.5614)
+        let many = wide < 1280 ? 4 : wide < 1920 ? 5 : 6
+        let foundWide = max(0, (width - gap * CGFloat(many - 1)) / CGFloat(many))
+        found = (many, wide < 1280 ? 16 : wide < 1920 ? 20 : 24, CGSize(width: foundWide, height: foundWide * 0.5614))
 
         heroTop = wide < 1280 ? 6 : wide < 1920 ? 8 : 12
         heroFoot = wide < 1280 ? 26 : wide < 1600 ? 36 : 32
@@ -404,7 +412,7 @@ struct MacRow: SwiftUI.View {
                 .brand(28, 400)
                 .foregroundStyle(.white)
                 .flipsForRightToLeftLayoutDirection(true)
-                .frame(width: layout.margin, height: layout.tile.height + 2 * MacBrowseLayout.tileAir)
+                .frame(width: layout.margin, height: (section.kind == .ranked ? layout.tile.width / 2 * MacBrowseLayout.posterHigh : layout.tile.height) + 2 * MacBrowseLayout.tileAir)
                 .background(Back.opacity(0.5))
                 .contentShape(Rectangle())
         }
@@ -414,24 +422,19 @@ struct MacRow: SwiftUI.View {
     }
 
     private func card(_ tile: Tile, rankFallback: Int) -> some SwiftUI.View {
-        let box = layout.tile
+        let half = layout.tile.width / 2
+        let ranked = section.kind == .ranked
+        let box = ranked ? CGSize(width: half, height: half * MacBrowseLayout.posterHigh) : layout.tile
         let lit = hovered == tile.title.rawValue
-        let rank = tile.badges.first(where: { $0.kind == .ranked && $0.hasRank }).map { Int($0.rank) }
-            ?? (section.kind == .ranked ? rankFallback : nil)
+        let rank = ranked ? tile.badges.first(where: { $0.hasRank }).map { Int($0.rank) } ?? rankFallback : nil
         let isNew = tile.badges.contains(where: { $0.kind == .new })
 
         return Button {
             shell.go(macTitleAddress(tile.title))
         } label: {
-            MacTileFace(pictures: shell.pictures, tile: tile, box: box, page: layout.page.width)
-                .overlay(alignment: .topLeading) {
-                    HStack(spacing: 5) {
-                        if let rank {
-                            badge(macFallbackWord(seen, "badge.ranked", "#{rank}").fill("rank", rank), Color.black.opacity(0.82))
-                        }
-                        if isNew { badge(macFallbackWord(seen, "badge.new", "New"), Accent) }
-                    }
-                    .padding(6)
+            MacTileFace(pictures: shell.pictures, tile: tile, box: box, page: layout.page.width, poster: rank != nil)
+                .overlay(alignment: .bottom) {
+                    if isNew { newMark.padding(.bottom, 8) }
                 }
                 .overlay {
                     MacRounded(Corner.card + 4).strokeBorder(Color.white.opacity(lit ? 1 : 0), lineWidth: 2).padding(-4)
@@ -475,15 +478,52 @@ struct MacRow: SwiftUI.View {
             hovered = on ? id : (hovered == id ? nil : hovered)
         }
         .says(tile.name)
+        // The numeral goes on under the poster.
+        .background(alignment: .topLeading) {
+            if let rank { MacRankPlace(rank: rank, box: box) }
+        }
+        .padding(.leading, rank == nil ? 0 : box.width)
     }
 
-    private func badge(_ words: String, _ ground: Color) -> some SwiftUI.View {
-        Text(words)
-            .brand(10, 700)
+    private var newMark: some SwiftUI.View {
+        Text(macFallbackWord(seen, "badge.new", "New"))
+            .brand(13, 700)
             .foregroundStyle(.white)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(ground, in: MacRounded(Corner.chip))
+            .padding(.horizontal, 9)
+            .frame(height: 22)
+            .background(Join, in: MacRounded(Corner.chip))
+    }
+}
+
+/// A place in a Top 10 row: a numeral as tall as the poster that goes on under it. Two digits are
+/// smaller, and in the middle of its height. The desktop window's numbers (`sizes.rs`, `rank_place`).
+private struct MacRankPlace: SwiftUI.View {
+    let rank: Int
+    /// The poster.
+    let box: CGSize
+    @Environment(\.layoutDirection) private var direction
+
+    var body: some SwiftUI.View {
+        let half = box.width
+        let (size, foot, start): (CGFloat, CGFloat, CGFloat) = switch rank {
+        case 1: (1.811, 1.372, 0.322)
+        case ..<10: (1.811, 1.372, 0.0925)
+        default: (1.382, 1.217, -0.029)
+        }
+        let room = half * 0.1
+        Canvas { context, canvas in
+            let digits = BrandFont.outline(number(rank), half * size, 800)
+            let at = room + half * start
+            let left = direction == .rightToLeft ? canvas.width - at - digits.wide : at
+            let path = Path(digits.path).applying(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: left, ty: room + half * foot))
+            // Filled over its line, so the strokes a digit is built of never show.
+            context.stroke(path, with: .color(.white.opacity(0.28)), lineWidth: half * 0.074)
+            context.fill(path, with: .color(Back))
+            context.fill(path, with: .color(.black.opacity(0.65)))
+        }
+        .frame(width: half * 1.7 + 2 * room, height: box.height + 2 * room)
+        .offset(x: -half - room, y: -room)
+        .allowsHitTesting(false)
     }
 }
 
@@ -493,9 +533,10 @@ struct MacTileFace: SwiftUI.View {
     let tile: Tile
     let box: CGSize
     let page: CGFloat
+    var poster = false
 
     var body: some SwiftUI.View {
-        let url = wide(tile.images)
+        let url = poster ? tall(tile.images) ?? wide(tile.images) : wide(tile.images)
         ZStack {
             Raised
             Text(tile.name)
@@ -505,7 +546,7 @@ struct MacTileFace: SwiftUI.View {
                 .padding(.horizontal, 8)
                 .opacity(url == nil ? 1 : 0)
             if let url {
-                Art(pictures, url, box: box, fit: url == macPosterOnly(tile))
+                Art(pictures, url, box: box, fit: !poster && url == macPosterOnly(tile))
             }
         }
         .frame(width: box.width, height: box.height)

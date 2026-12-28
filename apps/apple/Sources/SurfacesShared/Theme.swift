@@ -43,6 +43,27 @@ public enum BrandFont {
         return CTLineGetTypographicBounds(line, nil, nil, nil)
     }
 
+    /// The outline of these words on one line, from their own baseline and up, and how wide they are.
+    public static func outline(_ words: String, _ size: CGFloat, _ weight: Int) -> (path: CGPath, wide: CGFloat) {
+        let path = CGMutablePath()
+        _ = of(size, weight)
+        guard let font = made[Int(size * scale * 10) * 1000 + weight] else { return (path, 0) }
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: words, attributes: [.font: font]))
+        for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
+            let count = CTRunGetGlyphCount(run)
+            var glyphs = [CGGlyph](repeating: 0, count: count), places = [CGPoint](repeating: .zero, count: count)
+            CTRunGetGlyphs(run, CFRange(), &glyphs)
+            CTRunGetPositions(run, CFRange(), &places)
+            // The face a run is set in, which is another one for digits this face does not have.
+            guard let face = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName] else { continue }
+            for (glyph, place) in zip(glyphs, places) {
+                var to = CGAffineTransform(translationX: place.x, y: place.y)
+                if let one = CTFontCreatePathForGlyph(face as! CTFont, glyph, &to) { path.addPath(one) }
+            }
+        }
+        return (path, CTLineGetTypographicBounds(line, nil, nil, nil))
+    }
+
     /// How high the system sets a line of this face with nothing added: what stands over the line and
     /// what hangs under it (`hhea` in the file), each to a whole point.
     static func natural(_ size: CGFloat) -> CGFloat {

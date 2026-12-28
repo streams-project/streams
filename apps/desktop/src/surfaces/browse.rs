@@ -9,10 +9,10 @@
 
 use contract::address;
 use contract::core_msg::Action;
-use contract::screen::{ImageRole, NavItem, ScreenName, Section, SectionKind, Tile};
+use contract::screen::{BadgeKind, ImageRole, NavItem, ScreenName, Section, SectionKind, Tile};
 
 use super::letters::{lines_of, wide_of};
-use super::scene::{Corner, Field, Glyph, Ink, Mark, Part, Rect, Scene, ScrimDir, Ticket, Touch};
+use super::scene::{Corner, Glyph, Ink, Mark, Part, Rect, Scene, ScrimDir, Ticket, Touch};
 use super::{
     Ask, LocalMove, Surface, downloads, gate, help, here, notifications, settings, sizes, title,
 };
@@ -27,7 +27,7 @@ const ROWS: [SectionKind; 4] = [
 ];
 
 /// The first image of the first role that has one.
-fn image(tile: &Tile, roles: &[ImageRole]) -> Option<String> {
+pub(super) fn image(tile: &Tile, roles: &[ImageRole]) -> Option<String> {
     roles.iter().find_map(|role| {
         tile.images
             .iter()
@@ -92,12 +92,7 @@ fn active_sheet(surface: &Surface) -> bool {
     surface.downloads_open
         || matches!(
             surface.page_behind().and_then(|r| r.screen),
-            Some(
-                ScreenName::Settings
-                    | ScreenName::Notifications
-                    | ScreenName::Help
-                    | ScreenName::Search
-            )
+            Some(ScreenName::Settings | ScreenName::Notifications | ScreenName::Help)
         )
 }
 
@@ -118,10 +113,10 @@ fn bar_icon_button(
     );
     scene.add(Part::glyph(
         Rect::new(
-            rect.x + (rect.wide - 18.0) / 2.0,
-            rect.y + (rect.high - 18.0) / 2.0,
-            18.0,
-            18.0,
+            rect.x + (rect.wide - BAR_GLYPH) / 2.0,
+            rect.y + (rect.high - BAR_GLYPH) / 2.0,
+            BAR_GLYPH,
+            BAR_GLYPH,
         ),
         Ink::Text,
         glyph,
@@ -227,14 +222,21 @@ fn profile_dropdown(surface: &Surface, scene: &mut Scene, right_edge: f64) {
 }
 
 /// The capsule in the bar: its height, the air at its two ends, and the words in it.
-const CAPSULE_HIGH: f64 = 50.0;
-const CAPSULE_BESIDE: f64 = 5.0;
-const NAV_HIGH: f64 = 38.0;
-const NAV_TYPE: f64 = 15.0;
+const CAPSULE_HIGH: f64 = 58.0;
+const CAPSULE_BESIDE: f64 = 6.0;
+const NAV_HIGH: f64 = 46.0;
+/// The type of a place to go and the air at each end of it, and both in a window too narrow for them.
+const NAV_TYPE: (f64, f64) = (17.0, 20.0);
+const NAV_TYPE_CLOSE: (f64, f64) = (15.0, 10.0);
+/// A round control of the bar, and the drawing in it.
+const BAR_DISC: f64 = 52.0;
+const BAR_GLYPH: f64 = 22.0;
 const NAV_GAP: f64 = 2.0;
 
-/// The viewer's picture and its caret, as one control.
-const CHIP: (f64, f64) = (68.0, 44.0);
+/// The viewer's picture and its caret, as one control: how large it is, the picture, and the caret.
+const CHIP: (f64, f64) = (78.0, BAR_DISC);
+const CHIP_FACE: f64 = 38.0;
+const CHIP_CARET: f64 = 18.0;
 
 /// How much of the page's own colour stands behind the bar once the page is under it, and how far
 /// down the bar that holds before it goes.
@@ -279,10 +281,33 @@ fn bar(surface: &Surface, scene: &mut Scene) {
         ));
     }
 
+    let screen_now = surface.page_behind().and_then(|r| r.screen);
+    // Settings has a list of its own down the side, Help its own search, and Search is what is typed
+    // in it. Over them the bar keeps the way back, the way home and who is watching.
+    let bare = !surface.downloads_open
+        && matches!(
+            screen_now,
+            Some(ScreenName::Settings | ScreenName::Help | ScreenName::Search)
+        );
+    let icon_s = BAR_DISC;
+    let icon_y = (sizes::BAR_HIGH - icon_s) / 2.0;
+    let mut brand_x = margin;
+    if bare {
+        bar_icon_button(
+            scene,
+            Rect::new(margin, icon_y, icon_s, icon_s),
+            Glyph::Back,
+            false,
+            surface.text("common.back"),
+            Ask::Local(LocalMove::LeavePage),
+        );
+        brand_x += icon_s + 12.0;
+    }
+
     let (logo_wide, logo_high) = sizes::LOGO;
     scene.add(Part {
         rect: Rect::new(
-            margin,
+            brand_x,
             (sizes::BAR_HIGH - logo_high) / 2.0,
             logo_wide,
             logo_high,
@@ -300,18 +325,11 @@ fn bar(surface: &Surface, scene: &mut Scene) {
         past: false,
     });
 
-    let screen_now = surface.page_behind().and_then(|r| r.screen);
     let signed_in = surface.signed_in();
     let adult_member = surface.active_profile_is_adult();
-    // Settings has a list of its own down the side, and Help its own search. Two sets of places to
-    // go on one screen is one too many, so the bar over them keeps the way home and who is watching, and nothing else.
-    let bare = !surface.downloads_open
-        && matches!(screen_now, Some(ScreenName::Settings | ScreenName::Help));
 
     // Clean Netflix desktop right cluster (`01-desktop-home.md`): Search, Bell (adult), Avatar+Caret.
     let mut right_cursor = wide - margin;
-    let icon_s = 44.0;
-    let icon_y = (sizes::BAR_HIGH - icon_s) / 2.0;
     let util_gap = 8.0;
 
     if signed_in || surface.hello.is_some() {
@@ -332,7 +350,7 @@ fn bar(surface: &Surface, scene: &mut Scene) {
         let avatar_url = active_profile
             .map(|(idx, prof)| gate::wears(idx, prof))
             .unwrap_or_else(|| gate::default_avatar_uri(0, !adult_member));
-        // As round as the picture in it and the 6 around that.
+        // As round as the picture in it and the air around that.
         scene.add(Part::glass(chip_rect, Corner::Card));
         scene.add(
             Part::plate(chip_rect, Ink::Text, Corner::Card)
@@ -340,20 +358,30 @@ fn bar(surface: &Surface, scene: &mut Scene) {
                 .touched(Touch::Does(Ask::Local(LocalMove::ToggleProfileMenu)))
                 .saying(surface.text("say.more_options")),
         );
-        let av_rect = Rect::new(chip_rect.x + 6.0, chip_rect.y + 6.0, 32.0, 32.0);
+        let av_rect = Rect::new(
+            chip_rect.x + (chip_h - CHIP_FACE) / 2.0,
+            chip_rect.y + (chip_h - CHIP_FACE) / 2.0,
+            CHIP_FACE,
+            CHIP_FACE,
+        );
         scene.add(Part::plate(av_rect, Ink::Accent, Corner::Face));
         if signed_in {
             scene.add(Part::picture(av_rect, Corner::Face, avatar_url));
         } else {
             // A visitor, where accounts are off: a plain figure, as on the web.
             scene.add(Part::glyph(
-                Rect::new(av_rect.x + 5.0, av_rect.y + 5.0, 22.0, 22.0),
+                Rect::new(av_rect.x + 6.0, av_rect.y + 6.0, 26.0, 26.0),
                 Ink::AccentText,
                 Glyph::Person,
             ));
         }
         scene.add(Part::glyph(
-            Rect::new(av_rect.right() + 6.0, chip_rect.y + 14.0, 16.0, 16.0),
+            Rect::new(
+                av_rect.right() + 6.0,
+                chip_rect.y + (chip_h - CHIP_CARET) / 2.0,
+                CHIP_CARET,
+                CHIP_CARET,
+            ),
             Ink::Text,
             Glyph::Caret,
         ));
@@ -361,6 +389,9 @@ fn bar(surface: &Surface, scene: &mut Scene) {
     }
 
     if bare {
+        if screen_now == Some(ScreenName::Search) {
+            super::search::field(surface, scene, right_cursor, brand_x + logo_wide + 12.0);
+        }
         if surface.profile_menu_open {
             profile_dropdown(surface, scene, wide - margin);
         }
@@ -407,7 +438,11 @@ fn bar(surface: &Surface, scene: &mut Scene) {
     }
 
     // The places to go: one capsule in the middle of the window, or as near it as the two ends leave.
-    let beside = if wide <= 1140.0 { 10.0 } else { 16.0 };
+    let (nav_type, beside) = if wide <= 1140.0 {
+        NAV_TYPE_CLOSE
+    } else {
+        NAV_TYPE
+    };
     let on_it = |item: &NavItem| !surface.downloads_open && here(surface.page_behind(), item);
     let weight_of = |item: &NavItem| if on_it(item) { 600 } else { 500 };
     let from = margin + logo_wide + 12.0;
@@ -416,7 +451,7 @@ fn bar(surface: &Surface, scene: &mut Scene) {
     let wides: Vec<f64> = surface
         .nav
         .iter()
-        .map(|item| wide_of(&item.label, NAV_TYPE, weight_of(item)) + 2.0 * beside)
+        .map(|item| wide_of(&item.label, nav_type, weight_of(item)) + 2.0 * beside)
         .collect();
     let edges = gaps + 2.0 * CAPSULE_BESIDE;
     if !wides.is_empty() && room > edges {
@@ -446,7 +481,7 @@ fn bar(surface: &Surface, scene: &mut Scene) {
                     rect,
                     Ink::Text,
                     item.label.clone(),
-                    NAV_TYPE,
+                    nav_type,
                     weight_of(item),
                 )
                 .middle()
@@ -775,7 +810,7 @@ fn hero_buttons(surface: &Surface, scene: &mut Scene, tile: &Tile, at: Rect, sta
 }
 
 /// The page of the title on this tile.
-fn title_address(tile: &Tile) -> String {
+pub(super) fn title_address(tile: &Tile) -> String {
     format!(
         "{}{}-{}",
         address::TITLE,
@@ -785,7 +820,56 @@ fn title_address(tile: &Tile) -> String {
 }
 
 /// The pictures a tile may wear, best first.
-const TILE_ART: [ImageRole; 3] = [ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster];
+pub(super) const TILE_ART: [ImageRole; 3] =
+    [ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster];
+
+/// The pictures a place in a Top 10 row may wear, best first.
+const POSTER_ART: [ImageRole; 2] = [ImageRole::Poster, ImageRole::Art];
+
+/// The numeral of a place in a Top 10 row, beside this poster.
+fn rank_place(surface: &Surface, scene: &mut Scene, poster: Rect, tile: &Tile) {
+    let Some(rank) = tile.badges.iter().find_map(|badge| badge.rank) else {
+        return;
+    };
+    let (size, foot, start) = sizes::rank_place(rank);
+    let half = poster.wide;
+    scene.add(
+        Part::numeral(
+            Rect::new(
+                poster.x - half + half * start,
+                poster.y,
+                half * 1.5,
+                half * foot,
+            ),
+            surface.in_digits(&rank.to_string()),
+            half * size,
+            half * sizes::RANK_LINE,
+        )
+        .opacity(sizes::RANK_LINE_INK)
+        .running_past(),
+    );
+}
+
+/// What says a title has just come: in the middle of its picture, near the foot.
+fn new_mark(surface: &Surface, scene: &mut Scene, picture: Rect, tile: &Tile) {
+    if !tile.badges.iter().any(|badge| badge.kind == BadgeKind::New) {
+        return;
+    }
+    let words = surface.text("badge.new");
+    let (size, high, beside, up) = NEW_MARK;
+    let wide = wide_of(&words, size, 700) + 2.0 * beside;
+    let mark = Rect::new(
+        picture.x + (picture.wide - wide) / 2.0,
+        picture.bottom() - up - high,
+        wide,
+        high,
+    );
+    scene.add(Part::plate(mark, Ink::Join, Corner::Chip));
+    scene.add(Part::words(mark, Ink::JoinText, words, size, 700).middle());
+}
+
+/// Its type, its height, the air beside its words, and how far over the picture's foot it is.
+const NEW_MARK: (f64, f64, f64, f64) = (13.0, 22.0, 9.0, 8.0);
 
 /// One tile of a row, with what it is marked with.
 fn tile_at(surface: &Surface, scene: &mut Scene, rect: Rect, tile: &Tile, kind: SectionKind) {
@@ -795,12 +879,14 @@ fn tile_at(surface: &Surface, scene: &mut Scene, rect: Rect, tile: &Tile, kind: 
         // portrait poster appears on a page of rows.
         let half = rect.wide / 2.0;
         let poster = Rect::new(rect.x + half, rect.y, half, half * sizes::RANKED_HIGH);
+        // Its end goes under the poster, so it is drawn first.
+        rank_place(surface, scene, poster, tile);
         scene.add(
             Part::plate(poster, Ink::Raised, Corner::Card)
                 .touched(Touch::Does(ask.clone()))
                 .saying(tile.name.clone()),
         );
-        if let Some(url) = image(tile, &[ImageRole::Poster, ImageRole::Art]) {
+        if let Some(url) = image(tile, &POSTER_ART) {
             scene.add(Part::picture(poster, Corner::Card, url).saying(tile.name.clone()));
         } else {
             let pad = sizes::GUTTER;
@@ -820,26 +906,7 @@ fn tile_at(surface: &Surface, scene: &mut Scene, rect: Rect, tile: &Tile, kind: 
                 .middle(),
             );
         }
-        if let Some(rank) = tile.badges.first().and_then(|badge| badge.rank) {
-            let words = surface
-                .filled(
-                    "badge.ranked",
-                    "rank",
-                    &surface.in_digits(&rank.to_string()),
-                )
-                .unwrap_or_default();
-            scene.add(
-                Part::words(
-                    Rect::new(rect.x, rect.y, half, poster.high),
-                    Ink::Text,
-                    words,
-                    poster.high / 2.0,
-                    500,
-                )
-                .middle()
-                .displayed(),
-            );
-        }
+        new_mark(surface, scene, poster, tile);
         return;
     }
     scene.add(
@@ -867,6 +934,7 @@ fn tile_at(surface: &Surface, scene: &mut Scene, rect: Rect, tile: &Tile, kind: 
             .middle(),
         );
     }
+    new_mark(surface, scene, rect, tile);
     // Netflix desktop Continue Watching progress bar: thin 3 px bar centered cleanly underneath
     // the card (~68% of card width, 8 px gap below the artwork) rather than floating over art.
     if kind == SectionKind::Continue {
@@ -899,7 +967,7 @@ fn tile_at(surface: &Surface, scene: &mut Scene, rect: Rect, tile: &Tile, kind: 
 
 /// One row: its title, the page of tiles the viewer is on, and the controls that move it.
 /// The arrow in the strip that pages a row: 28 on a line of 56, as the reference's is.
-fn row_arrow(strip: Rect, arrow: &str) -> Part {
+pub(super) fn row_arrow(strip: Rect, arrow: &str) -> Part {
     Part::words(
         Rect::new(
             strip.x,
@@ -932,6 +1000,7 @@ fn row(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) -> f64 {
         );
     }
     let kind = section.kind.drawn_as();
+    let ranked = kind == SectionKind::Ranked;
     let top = y + box_high + sizes::TITLE_GAP + sizes::SCROLLER_INSET;
     let across = sizes::across(wide);
     let count = usize::try_from(across.max(0.0) as u64).unwrap_or(0);
@@ -943,7 +1012,7 @@ fn row(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) -> f64 {
             margin + at * sizes::pitch(wide),
             top,
             sizes::tile(wide),
-            sizes::tile(wide) * sizes::TILE_HIGH,
+            sizes::row_tile_high(wide, ranked),
         )
     };
     // The next tile and the last one show in the margins, so a row says it goes on. They are only
@@ -953,9 +1022,19 @@ fn row(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) -> f64 {
         (Some(from + count), rect_of(across)),
     ];
     for (place, rect) in beside {
+        let (roles, rect) = if ranked {
+            let half = rect.wide / 2.0;
+            let poster = Rect::new(rect.x + half, rect.y, half, rect.high);
+            if let Some(tile) = place.and_then(|place| section.tiles.get(place)) {
+                rank_place(surface, scene, poster, tile);
+            }
+            (&POSTER_ART[..], poster)
+        } else {
+            (&TILE_ART[..], rect)
+        };
         if let Some(url) = place
             .and_then(|place| section.tiles.get(place))
-            .and_then(|tile| image(tile, &TILE_ART))
+            .and_then(|tile| image(tile, roles))
         {
             scene.add(Part::picture(rect, Corner::Card, url).running_past());
         }
@@ -966,7 +1045,7 @@ fn row(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) -> f64 {
     }
     // The controls that page the row, each in a translucent scrim as wide as the page margin.
     let scrim = sizes::scrim(wide);
-    let scroller = sizes::scroller(wide);
+    let scroller = sizes::row_tile_high(wide, ranked) + 2.0 * sizes::SCROLLER_INSET;
     if from + count < section.tiles.len() {
         let next_rect = Rect::new(wide - scrim, top - sizes::SCROLLER_INSET, scrim, scroller);
         scene.add(
@@ -993,7 +1072,7 @@ fn row(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) -> f64 {
         );
         scene.add(row_arrow(prev_rect, "\u{2039}"));
     }
-    sizes::row_pitch(wide)
+    sizes::row_pitch_of(wide, ranked)
 }
 
 /// Which sections a page draws, in the order it draws them.
@@ -1079,54 +1158,22 @@ pub(super) fn page_high(surface: &Surface, window: super::Window) -> f64 {
         Some(ScreenName::Settings) => return settings::page_high(surface, window),
         Some(ScreenName::Notifications) => return notifications::page_high(surface, window),
         Some(ScreenName::Help) => return help::page_high(surface, window),
+        Some(ScreenName::Search) => return super::search::page_high(surface, window),
         _ => {}
     }
     let wide = window.wide;
     let mut high = sizes::BAR_HIGH;
-    if surface
-        .route
-        .as_ref()
-        .is_some_and(|r| r.screen == Some(ScreenName::Search))
-    {
-        high += sizes::body_type(wide).1 + sizes::pill(wide) + sizes::HERO_GAP;
-    }
     for section in drawn(surface) {
         if section.kind.drawn_as() == SectionKind::Hero {
             high += sizes::hero_top(wide) + hero_high(window) + sizes::hero_foot(wide);
         } else if section.kind.drawn_as() == SectionKind::Notice {
             high += notice_pitch(wide);
         } else if ROWS.contains(&section.kind.drawn_as()) {
-            high += sizes::row_pitch(wide);
+            let ranked = section.kind.drawn_as() == SectionKind::Ranked;
+            high += sizes::row_pitch_of(wide, ranked);
         }
     }
     high
-}
-
-fn search_bar(surface: &Surface, scene: &mut Scene, y: f64) -> f64 {
-    let wide = scene.window.wide;
-    let margin = sizes::margin(wide);
-    let content = sizes::content(wide);
-    let pill = sizes::pill(wide);
-    let (_, line_high) = sizes::body_type(wide);
-    let btn_wide = (content * 0.22).clamp(84.0, 160.0);
-    let field_wide = (content - btn_wide - sizes::GUTTER).max(80.0);
-    let field_rect = Rect::new(margin, y + sizes::GUTTER, field_wide, 0.0);
-    let used = super::cards::field(surface, scene, field_rect, Field::Search, "nav.search");
-    let btn_rect = Rect::new(
-        margin + field_wide + sizes::GUTTER,
-        y + sizes::GUTTER + line_high,
-        btn_wide,
-        pill,
-    );
-    super::cards::button(
-        scene,
-        btn_rect,
-        Ink::Accent,
-        Ink::AccentText,
-        &surface.text("nav.search"),
-        surface.search_submit_ask(),
-    );
-    used + sizes::HERO_GAP
 }
 
 /// What is open: a title, or a page. The page a title is opened from stays until the title is here.
@@ -1162,10 +1209,12 @@ fn page(surface: &Surface, scene: &mut Scene) {
         bar(surface, scene);
         return;
     }
-    let mut y = sizes::BAR_HIGH - surface.down;
     if screen_name == Some(ScreenName::Search) {
-        y += search_bar(surface, scene, y);
+        super::search::draw(surface, scene);
+        bar(surface, scene);
+        return;
     }
+    let mut y = sizes::BAR_HIGH - surface.down;
     for section in drawn(surface) {
         let kind = section.kind.drawn_as();
         if kind == SectionKind::Hero {
@@ -1176,7 +1225,7 @@ fn page(surface: &Surface, scene: &mut Scene) {
             y += row(surface, scene, section, y);
         }
     }
-    if surface.screen.is_none() && screen_name != Some(ScreenName::Search) {
+    if surface.screen.is_none() {
         waiting(surface, scene);
     }
     bar(surface, scene);
@@ -1229,6 +1278,7 @@ mod tests {
     use super::super::{Ask, Face, Surface, Window, sizes};
     use crate::host::Turn;
     use crate::surfaces::reading::on_the_wire;
+    use crate::surfaces::reading::{flat, source};
     use contract::core_msg::{Action, Target};
     use contract::screen::{Nav, Screen};
 
@@ -2011,5 +2061,42 @@ mod tests {
         let surface = Surface::new();
         assert_eq!(super::length(&surface, 47), "47m");
         assert_eq!(super::length(&surface, 112), "1h 52m");
+    }
+
+    /// A place in a Top 10 row is drawn from one set of numbers by the web, the Mac and this window:
+    /// a digit as tall as its poster, and two digits smaller and never squeezed.
+    #[test]
+    fn the_web_and_the_mac_draw_the_same_place_in_a_top_ten() {
+        let css = flat(&source("apps/web/style.css"));
+        let mac = flat(&source("apps/apple/Sources/SurfacesMac/MacBrowse.swift"));
+        let hundred = |n: f64| {
+            let n = (n * 1000.0).round() / 10.0;
+            format!("{n}px")
+        };
+        for (rank, case) in [(1, "case 1"), (9, "case ..<10"), (10, "default")] {
+            let (size, foot, start) = sizes::rank_place(rank);
+            for says in [
+                format!("font-size: {}", hundred(size)),
+                format!("translate(var(--at), {})", hundred(foot)),
+            ] {
+                assert!(css.contains(&says), "{says}");
+            }
+            let says = format!("{case}: ({size}, {foot}, {start})");
+            assert!(mac.contains(&says), "{says}");
+        }
+        assert!(css.contains(&format!(
+            "stroke-width: {}; paint-order: stroke",
+            hundred(sizes::RANK_LINE * 2.0)
+        )));
+        let painter = source("apps/desktop/src/main.rs");
+        assert!(painter.contains(&format!("mixed(ground, .black, {})", sizes::RANK_DARK)));
+        assert!(css.contains("aspect-ratio: 250.2 / 178.8"));
+        assert!((sizes::RANKED_HIGH / 2.0 - 178.8 / 250.2).abs() < 1e-9);
+
+        // The digit and the line round it are as tall as the poster, to a hundredth of its width.
+        let (size, foot, _) = sizes::rank_place(8);
+        let (over, under) = (0.737 * size, 0.01 * size);
+        assert!((foot - over - sizes::RANK_LINE).abs() < 0.01);
+        assert!((foot + under + sizes::RANK_LINE - sizes::RANKED_HIGH).abs() < 0.01);
     }
 }

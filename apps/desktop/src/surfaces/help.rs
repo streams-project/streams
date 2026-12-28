@@ -1,6 +1,5 @@
 //! Help Centre screen (`/help`): topics, search, articles, policies, contact info, and network check.
 
-use contract::address;
 use contract::help::{HelpBlockKind, HelpLine, HelpLink, HelpSection};
 
 use super::scene::{Corner, Field, Glyph, Ink, Mark, Part, Rect, Scene, Touch};
@@ -193,27 +192,26 @@ fn body(surface: &Surface, scene: &mut Scene) -> f64 {
     let in_subpage = surface.help_article.is_some()
         || surface.help_policy.is_some()
         || surface.help_results.is_some();
-    let back_ask = if in_subpage {
-        Ask::Local(LocalMove::HelpBack)
-    } else {
-        Ask::Go(address::HOME.to_owned())
-    };
-    let back_rect = Rect::new(col_x, y, 40.0, 40.0);
-    scene.add(
-        Part::plate(back_rect, Ink::Raised, Corner::Button)
-            .opacity(0.85)
-            .touched(Touch::Does(back_ask))
-            .saying(surface.text("common.back")),
-    );
-    scene.add(Part::glyph(
-        Rect::new(back_rect.x + 10.0, back_rect.y + 10.0, 20.0, 20.0),
-        Ink::Text,
-        Glyph::Back,
-    ));
-
+    // The way back to Help's first page. The bar's own leaves Help.
+    let mut title_x = col_x;
+    if in_subpage {
+        let back = Rect::new(col_x, y, 40.0, 40.0);
+        scene.add(
+            Part::plate(back, Ink::Raised, Corner::Button)
+                .opacity(0.85)
+                .touched(Touch::Does(Ask::Local(LocalMove::HelpBack)))
+                .saying(surface.text("help.back")),
+        );
+        scene.add(Part::glyph(
+            Rect::new(back.x + 10.0, back.y + 10.0, 20.0, 20.0),
+            Ink::Text,
+            Glyph::Back,
+        ));
+        title_x += 56.0;
+    }
     scene.add(
         Part::words(
-            Rect::new(col_x + 56.0, y, (col_wide - 56.0).max(80.0), 40.0),
+            Rect::new(title_x, y, (col_x + col_wide - title_x).max(80.0), 40.0),
             Ink::Text,
             surface.text("help.centre"),
             30.0,
@@ -501,7 +499,7 @@ mod tests {
         assert!(art_scene.says("Pick any title to watch."));
 
         // Back returns to Help Home.
-        let _ = surface.press(window, &book["common.back"]);
+        let _ = surface.press(window, &book["help.back"]);
         assert!(surface.draw(window).says("Privacy Statement"));
 
         // Open a policy.
@@ -529,7 +527,7 @@ mod tests {
         });
         let _ = surface.apply(&pol_turn);
         assert!(surface.draw(window).says("2026-12-01"));
-        let _ = surface.press(window, &book["common.back"]);
+        let _ = surface.press(window, &book["help.back"]);
 
         // Search help articles.
         surface.write(Field::HelpSearch, "subtitles");
@@ -554,7 +552,7 @@ mod tests {
         assert!(surface.draw(window).says("Subtitle Fix"));
 
         // Back clears search results and returns to Help Home.
-        let _ = surface.press(window, &book["common.back"]);
+        let _ = surface.press(window, &book["help.back"]);
 
         // Network check calls /v1/hello.
         let net_asks = surface.press(window, &book["help.check"]);
@@ -586,7 +584,7 @@ mod tests {
     fn every_label_help_names_is_in_the_strings_file() {
         let book = english();
         for key in [
-            "common.back",
+            "help.back",
             "error.not_found",
             "help.centre",
             "help.check",

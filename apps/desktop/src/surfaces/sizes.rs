@@ -105,6 +105,24 @@ pub fn across(wide: f64) -> f64 {
     }
 }
 
+/// How many titles a line of a search has, and what is between two lines of them. One fewer than a
+/// row from 1600 up: a search is read for a picture that is known, so its pictures are larger. The
+/// reference's own steps, read from its style sheet on 2026-12-28.
+#[must_use]
+pub fn found(wide: f64) -> (f64, f64) {
+    if wide < FIRST_STEP {
+        (2.0, 16.0)
+    } else if wide < WIDE_STEP {
+        (3.0, 16.0)
+    } else if wide < 1280.0 {
+        (4.0, 16.0)
+    } else if wide < 1920.0 {
+        (5.0, 20.0)
+    } else {
+        (6.0, 24.0)
+    }
+}
+
 /// The content box: the window less its two margins. The hero is exactly this wide at every width
 /// measured, and so is a full page of tiles.
 #[must_use]
@@ -119,7 +137,12 @@ pub fn content(wide: f64) -> f64 {
 /// every one of them.
 #[must_use]
 pub fn tile(wide: f64) -> f64 {
-    let across = across(wide);
+    tile_of(wide, across(wide))
+}
+
+/// The same rule for any number across.
+#[must_use]
+pub fn tile_of(wide: f64, across: f64) -> f64 {
     ((content(wide) - (across - 1.0) * GUTTER) / across).max(0.0)
 }
 
@@ -285,7 +308,7 @@ pub fn card(wide: f64) -> f64 {
 
 /// The brand's lockup in the top bar, at its own shape. The reference's is 76 x 20; ours is taller
 /// because it is a mark and a word.
-pub const LOGO: (f64, f64) = (125.48, 32.0);
+pub const LOGO: (f64, f64) = (141.165, 36.0);
 
 /// The gap between the logo and the first navigation label: 160 - 136 at 1920, where the logo ends
 /// at x 136 and the first label starts at x 160.
@@ -299,6 +322,42 @@ pub const PROGRESS: f64 = 8.0;
 /// into two halves of 125.1: the rank numeral in the left half and a portrait poster in the right.
 /// The two readings give one constant, the poster's own shape, and the test holds both.
 pub const RANKED_HIGH: f64 = 178.8 / 125.1;
+
+/// The numeral beside that poster, in posters' widths: its type, where its line of writing is under
+/// the poster's top, and where it starts from the tile's own start. One digit is as tall as the
+/// poster and goes on under it; a one is narrow and starts further in; two digits are three quarters
+/// as tall, in the middle of the poster's height, and never squeezed. Measured on the reference on
+/// 2026-12-28, whose half was 129.9 wide.
+#[must_use]
+pub const fn rank_place(rank: u32) -> (f64, f64, f64) {
+    match rank {
+        1 => (1.811, 1.372, 0.322),
+        ..10 => (1.811, 1.372, 0.0925),
+        _ => (1.382, 1.217, -0.029),
+    }
+}
+
+/// The line round it, all of it outside the digit, and how strongly it stands out from the ground.
+/// The digit is filled over it, so the strokes a digit is built of never show. What it goes round is as much darker than the ground as [`RANK_DARK`] says.
+pub const RANK_LINE: f64 = 0.037;
+pub const RANK_LINE_INK: f64 = 0.28;
+pub const RANK_DARK: f64 = 0.65;
+
+/// How tall the pictures of a row are. A Top 10 row's are posters, and it is that much taller.
+#[must_use]
+pub fn row_tile_high(wide: f64, ranked: bool) -> f64 {
+    if ranked {
+        tile(wide) / 2.0 * RANKED_HIGH
+    } else {
+        tile(wide) * TILE_HIGH
+    }
+}
+
+/// What a row of either kind takes, with the air under it.
+#[must_use]
+pub fn row_pitch_of(wide: f64, ranked: bool) -> f64 {
+    row_pitch(wide) + row_tile_high(wide, ranked) - row_tile_high(wide, false)
+}
 
 #[cfg(test)]
 mod tests {

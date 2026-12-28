@@ -97,7 +97,7 @@ enum MacJourneyDriver {
             let size = (value(for: "--journey-size", in: CommandLine.arguments) ?? "1440x900").split(separator: "x").compactMap { Double($0) }
             resize(window, width: size[0], height: size[1])
             for place in (value(for: "--journey-look", in: CommandLine.arguments) ?? "home=/").split(separator: ",") {
-                // A place is `name=/address`, and may go on with `;scroll:Y`, `;click:X:Y` and `;point:X:Y`.
+                // A place is `name=/address`, and may go on with `;scroll:Y`, `;click:X:Y`, `;point:X:Y` and `;type:words`.
                 let part = place.split(separator: "=", maxSplits: 1).map(String.init)
                 let steps = part[1].split(separator: ";").map(String.init)
                 host.go(steps[0])
@@ -109,6 +109,7 @@ enum MacJourneyDriver {
                     let word = step.split(separator: ":").map(String.init)
                     let at = word.dropFirst().compactMap { Double($0) }
                     if word[0] == "scroll" { scroll(window, to: at[0]) }
+                    if word[0] == "type" { (window.firstResponder as? NSTextView)?.insertText(word[1], replacementRange: NSRange(location: NSNotFound, length: 0)) }
                     if word[0] == "click" { click(window, x: at[0], fromTop: at[1]) }
                     if word[0] == "point" { point(window, x: at[0], fromTop: at[1]) }
                     await settle(1)

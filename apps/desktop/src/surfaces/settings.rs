@@ -1244,7 +1244,9 @@ mod tests {
         let scene = surface.draw(window);
         assert!(!scene.says("Films"));
         assert!(!scene.says(&book["nav.search"]));
-        assert!(!scene.says(&book["common.back"]));
+        // The bar's own way back is the only one.
+        let back = scene.parts.iter().filter(|p| p.says == book["common.back"]);
+        assert_eq!(back.count(), 1);
         // The lockup is still the way home, and there is one of it.
         let home = scene.parts.iter().filter(|p| p.says == book["nav.home"]);
         assert_eq!(home.count(), 1);

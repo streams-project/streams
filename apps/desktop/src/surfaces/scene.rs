@@ -253,6 +253,10 @@ impl Glyph {
             Self::ThumbDown => drawn!("icon_thumb_down"),
             Self::ThumbUp => drawn!("icon_thumb_up"),
             Self::Love => drawn!("icon_love"),
+            // The web's own cross (`icons.rs`, `CROSS`): the shared set has none.
+            Self::Close => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>"#
+            }
             _ => return None,
         })
     }
@@ -376,6 +380,9 @@ pub enum Mark {
         /// The stretch of the words that stands out: heavier, and in the text ink.
         loud: Option<String>,
     },
+    /// A numeral that starts at its box's start and is written on its foot: a line of this part's ink
+    /// round a fill darker than the ground, by `sizes::RANK_DARK`.
+    Numeral { text: String, size: f64, line: f64 },
     /// An age mark on its own, in the middle of its box.
     Ticket(Ticket),
     /// A picture from this address, filling the part and clipped to its corner. The plate under it
@@ -634,6 +641,18 @@ impl Part {
     }
 
     /// A square for a camera to read.
+    /// A place in a list, as a numeral in outline.
+    #[must_use]
+    pub fn numeral(rect: Rect, text: impl Into<String>, size: f64, line: f64) -> Self {
+        let mut part = Self::plate(rect, Ink::Text, Corner::Square);
+        part.mark = Mark::Numeral {
+            text: text.into(),
+            size,
+            line,
+        };
+        part
+    }
+
     #[must_use]
     pub fn code(rect: Rect, ink: Ink, across: usize, dark: Vec<bool>) -> Self {
         let mut part = Self::plate(rect, ink, Corner::Square);

@@ -98,7 +98,7 @@ fn form_of(width_px: f64) -> &'static str {
 
 /// A width a browser will not give reads as a desktop, which is the shortest idle limit of the
 /// three, so an unknown device is never left open for longer than a known one.
-fn viewport_width() -> f64 {
+pub fn viewport_width() -> f64 {
     window()
         .inner_width()
         .ok()
@@ -479,10 +479,20 @@ fn show(view: View, shared: Shared) {
         });
     }
     if let Some(session) = view.session {
+        let same = shared.session.with_untracked(|held| {
+            held.as_ref()
+                .is_some_and(|held| held.state == session.state && held.profile == session.profile)
+        });
+        if !same {
+            shared.search.forget();
+        }
         shared.session.set(Some(session));
     }
     if let Some(route) = view.route {
         let prev_route = shared.route.get_untracked();
+        shared
+            .search
+            .follow(route.target, route.screen == Some(ScreenName::Search));
         // Search starts empty, and the last page stays up elsewhere until the next one arrives.
         if route.screen == Some(ScreenName::Search) {
             shared.screen.set(None);
