@@ -798,6 +798,87 @@ func strokeBorder(_ part: PartDTO, rect: NSRect, radius: CGFloat) {
     path.stroke()
 }
 
+/// The colour a billboard's picture throws on the page: the strongest family of hues in it,
+/// quietened, and brought to one level of light. `pixels` is four bytes each. One rule in three
+/// places, held to the same examples: `apps/web/src/surfaces/glow.rs`, the desktop window's painter
+/// and the Mac app.
+func artGlow(_ pixels: [UInt8]) -> (red: Int, green: Int, blue: Int)? {
+    var hues = [[Double]](repeating: [0, 0, 0, 0], count: 12)
+    var sum = [0.0, 0.0, 0.0]
+    let count = pixels.count / 4
+    guard count > 0 else { return nil }
+    for i in 0..<count {
+        let c = (0..<3).map { Double(pixels[i * 4 + $0]) / 255 }
+        for k in 0..<3 { sum[k] += c[k] }
+        let most = c.max()!, colour = most - c.min()!
+        guard colour > 0 else { continue }
+        var sixth: Double
+        if most == c[0] {
+            sixth = (c[1] - c[2]) / colour
+            if sixth < 0 { sixth += 6 }
+        } else if most == c[1] {
+            sixth = (c[2] - c[0]) / colour + 2
+        } else {
+            sixth = (c[0] - c[1]) / colour + 4
+        }
+        let hue = Int(sixth * 2) % 12
+        hues[hue][0] += colour
+        for k in 0..<3 { hues[hue][k + 1] += c[k] * colour }
+    }
+    let best = hues.dropFirst().reduce(hues[0]) { $1[0] > $0[0] ? $1 : $0 }
+    // Under a hundredth of colour a picture is grey, and its plain average is used.
+    return artGlowLit(best[0] / Double(count) < 0.01 ? sum.map { $0 / Double(count) } : best.dropFirst().map { $0 / best[0] })
+}
+
+/// This colour, held to a quiet strength and to the glow's own light.
+func artGlowLit(_ colour: [Double]) -> (red: Int, green: Int, blue: Int) {
+    let most = colour.max()!, least = colour.min()!
+    guard most > 0 else { return (0, 0, 0) }
+    let strength = (most - least) / most
+    let keep = strength > 0.35 ? 0.35 / strength : 1
+    // Scaled as light and not as the numbers of a colour, so the hue holds.
+    let light = colour.map { (v: Double) -> Double in
+        let q = most - (most - v) * keep
+        return q <= 0.04045 ? q / 12.92 : pow((q + 0.055) / 1.055, 2.4)
+    }
+    let by = min(0.045 / (0.2126 * light[0] + 0.7152 * light[1] + 0.0722 * light[2]), 3)
+    let out = light.map { (v: Double) -> Int in
+        let l = min(max(v * by, 0), 1)
+        return Int(((l <= 0.0031308 ? l * 12.92 : 1.055 * pow(l, 1 / 2.4) - 0.055) * 255).rounded())
+    }
+    return (out[0], out[1], out[2])
+}
+
+/// The picture as 32 by 18 pixels, which is enough to tell its colours apart.
+func artGlowPixels(_ picture: CGImage) -> [UInt8]? {
+    var pixels = [UInt8](repeating: 0, count: 32 * 18 * 4)
+    let drawn = pixels.withUnsafeMutableBytes { room -> Bool in
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let ctx = CGContext(data: room.baseAddress, width: 32, height: 18, bitsPerComponent: 8, bytesPerRow: 32 * 4, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+        else { return false }
+        ctx.interpolationQuality = .medium
+        ctx.draw(picture, in: CGRect(x: 0, y: 0, width: 32, height: 18))
+        return true
+    }
+    return drawn ? pixels : nil
+}
+
+/// How strong the glow is down its own height, read off the reference's page on 2026-12-28.
+let artGlowStops: [(at: CGFloat, strength: CGFloat)] = [
+    (0, 1), (0.13, 1), (0.23, 0.82), (0.30, 0.70), (0.44, 0.50), (0.58, 0.32), (0.72, 0.18), (0.86, 0.08), (1, 0),
+]
+
+var glowCache: [String: (red: Int, green: Int, blue: Int)] = [:]
+
+func glowOf(_ img: NSImage, _ url: String) -> (red: Int, green: Int, blue: Int)? {
+    if let kept = glowCache[url] { return kept }
+    guard let whole = img.cgImage(forProposedRect: nil, context: nil, hints: nil),
+          let pixels = artGlowPixels(whole), let made = artGlow(pixels) else { return nil }
+    if glowCache.count >= maxCachedImages { glowCache.removeAll() }
+    glowCache[url] = made
+    return made
+}
+
 /// The scrim behind a modal answers a press and is not a control to light up.
 func coversWindow(_ part: PartDTO, _ frame: FrameDTO?) -> Bool {
     guard let frame = frame else { return false }
@@ -884,6 +965,13 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
                 }
                 grad.draw(in: rect, angle: angle)
                 ctx.restoreGraphicsState()
+            }
+        case "glow":
+            if let url = part.url, let img = loadImage(url, synchronous: synchronousImages, canvas: canvas), let ink = glowOf(img, url) {
+                let inks = artGlowStops.map { stop in
+                    NSColor(srgbRed: CGFloat(ink.red) / 255, green: CGFloat(ink.green) / 255, blue: CGFloat(ink.blue) / 255, alpha: stop.strength)
+                }
+                NSGradient(colors: inks, atLocations: artGlowStops.map { $0.at }, colorSpace: .sRGB)?.draw(in: rect, angle: 90.0)
             }
         case "glyph":
             if let g = part.glyph {
@@ -1567,6 +1655,8 @@ fn scene_to_svg(scene: &Scene, palette: &Palette) -> String {
                     ),
                 );
             }
+            // Its colour is read off the picture, which this exporter never opens.
+            Mark::Glow { .. } => {}
             Mark::Picture { url } => {
                 let resolved = palette.resolve_picture_url(url);
                 if !resolved.is_empty() {
@@ -1821,6 +1911,19 @@ fn scene_to_painter_json(
                     "focused": scene.ringed(part),
                     "focusColor": focus_color,
                 }),
+                Mark::Glow { url } => serde_json::json!({
+                    "kind": "glow",
+                    "x": part.rect.x,
+                    "y": part.rect.y,
+                    "w": part.rect.wide,
+                    "h": part.rect.high,
+                    "r": 0.0,
+                    "color": color,
+                    "url": palette.resolve_picture_url(url),
+                    "interactive": false,
+                    "focused": false,
+                    "focusColor": focus_color,
+                }),
                 Mark::Picture { url } => serde_json::json!({
                     "kind": "picture",
                     "x": part.rect.x,
@@ -1958,8 +2061,8 @@ fn scene_to_painter_json(
 #[cfg(target_os = "macos")]
 fn ensure_macos_painter(cache_dir: &Path) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(cache_dir)?;
-    let src_path = cache_dir.join("desktop_macos_painter_v8.swift");
-    let bin_path = cache_dir.join("desktop_macos_painter_v8");
+    let src_path = cache_dir.join("desktop_macos_painter_v9.swift");
+    let bin_path = cache_dir.join("desktop_macos_painter_v9");
     let needs_build = !bin_path.is_file()
         || std::fs::read_to_string(&src_path).ok().as_deref() != Some(MACOS_PAINTER_SWIFT);
     if needs_build {
@@ -3309,6 +3412,16 @@ mod tests {
             assert!(measured >= 4.5, "{tone:?} reads at {measured:.2}");
             assert!(fills.insert(fill), "{tone:?} shares a colour");
         }
+    }
+
+    /// The Mac app's tests hold the rule for a billboard's light to worked examples, and this
+    /// painter carries the same words, so it is held to them too.
+    #[test]
+    fn the_painter_reads_a_picture_s_light_by_the_mac_app_s_own_rule() {
+        let shared = include_str!("../../apple/Sources/SurfacesShared/ArtGlow.swift");
+        let (_, rule) = shared.split_once("import Foundation\n\n").unwrap();
+        assert!(rule.contains("func artGlow("));
+        assert!(super::MACOS_PAINTER_SWIFT.contains(&rule.replace("public ", "")));
     }
 
     /// Both painters get the same ticket, and its notches are cut into the outline: the SVG path

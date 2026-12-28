@@ -5,6 +5,7 @@ mod browse;
 mod door;
 mod empty;
 mod focus;
+mod glow;
 mod help;
 mod icons;
 mod notifications;

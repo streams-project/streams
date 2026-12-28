@@ -491,6 +491,14 @@ struct MacBrowseView: SwiftUI.View {
                         }
                         .padding(.top, macChromeRoom)
                         .padding(.bottom, 36)
+                        .background(alignment: .top) {
+                            if let hero {
+                                // Behind the bar and down to a fifth above the card's foot. It is
+                                // part of the page, so it leaves with the card.
+                                MacHeroGlow(pictures: shell.pictures, url: wide(hero.images))
+                                    .frame(height: macChromeRoom + layout.hero.height * 0.8)
+                            }
+                        }
                     }
                     .scrollContentBackground(.hidden)
                     .scrollIndicators(.never)
@@ -767,6 +775,29 @@ struct MacBrowseView: SwiftUI.View {
             hoveredTileId = hovering ? tile.title.rawValue : (hoveredTileId == tile.title.rawValue ? nil : hoveredTileId)
         }
         .says(tile.name)
+    }
+}
+
+/// The light a hero's picture throws on the page behind it. Nothing until the picture is read.
+private struct MacHeroGlow: SwiftUI.View {
+    let pictures: Ports.Pictures
+    let url: String?
+    @State private var ink: Color?
+
+    var body: some SwiftUI.View {
+        LinearGradient(
+            stops: artGlowStops.map { .init(color: (ink ?? .clear).opacity(ink == nil ? 0 : $0.strength), location: $0.at) },
+            startPoint: .top, endPoint: .bottom
+        )
+        .animation(.linear(duration: 0.6), value: ink)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .task(id: url) {
+            guard let url, case .painted(let held) = await pictures.picture(wanted(url, CGSize(width: 320, height: 180), 1, pixels: true)),
+                  let image = (held as? NSImage)?.cgImage(forProposedRect: nil, context: nil, hints: nil),
+                  let pixels = artGlowPixels(image), let found = artGlow(pixels), !Task.isCancelled else { return }
+            ink = Color(red: Double(found.red) / 255, green: Double(found.green) / 255, blue: Double(found.blue) / 255)
+        }
     }
 }
 

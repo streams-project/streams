@@ -63,9 +63,11 @@
 
 * { box-sizing: border-box; }
 
+/* The page colour is the window's alone: on the body as well it would cover the light a billboard
+   throws, which stands behind everything the body holds. */
+html { background: var(--background); }
 html, body {
   margin: 0;
-  background: var(--background);
   color: var(--text);
   font-family: var(--font-body), var(--font-arabic), var(--font-hebrew), system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -360,6 +362,23 @@ button { cursor: pointer; border: 0; background: none; }
   & .tags { font-size: 16px; font-weight: 500; }
 }
 .hero-text { position: relative; max-width: 620px; }
+
+/* The billboard's own colour behind the top of the page (src/surfaces/glow.rs), scrolling away with
+   it. The stops are the reference's, read off its page on 2026-12-28 down the empty margin: whole
+   behind the bar, half gone by the middle of the billboard, and gone above the first row. The
+   height follows the billboard's, which follows the width in three steps. */
+@property --art { syntax: "<color>"; inherits: false; initial-value: transparent; }
+.hero-glow {
+  position: absolute; z-index: -1; top: 0; inset-inline: 0; height: calc(90px + 118vw); pointer-events: none;
+  --art: transparent; transition: --art 600ms linear;
+  background: linear-gradient(var(--art) 13%,
+    color-mix(in srgb, var(--art) 82%, transparent) 23%, color-mix(in srgb, var(--art) 70%, transparent) 30%,
+    color-mix(in srgb, var(--art) 50%, transparent) 44%, color-mix(in srgb, var(--art) 32%, transparent) 58%,
+    color-mix(in srgb, var(--art) 18%, transparent) 72%, color-mix(in srgb, var(--art) 8%, transparent) 86%,
+    transparent);
+}
+@media (min-width: 600px) { .hero-glow { height: calc(72px + 66vw); } }
+@media (min-width: 840px) { .hero-glow { height: calc(72px + min(64svh, 36vw)); } }
 .tags { color: var(--muted); margin-top: calc(var(--unit) * 3); }
 
 /* Mobile billboard controls sit side by side as equal-width brand buttons inside an inset

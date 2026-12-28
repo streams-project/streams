@@ -212,7 +212,7 @@ export function Door(props: { shell: Shell; pictures?: Pictures | undefined }) {
           <effect
             gradientStyle="linear"
             gradientAngle={rtl() ? 225 : 315}
-            gradientColors={["0x5f28eb55", "0x5f28eb14", "0x0b0b1000"]}
+            gradientColors={["0x5f28eb55", "0x5f28eb14", "0x17171700"]}
           />
         }
       />
@@ -364,7 +364,7 @@ export function Door(props: { shell: Shell; pictures?: Pictures | undefined }) {
                 borderRadius={ROUND.panel}
                 gradientStyle="linear"
                 gradientAngle={270}
-                gradientColors={["0x14173000", "0x0b0b10dd"]}
+                gradientColors={["0x14173000", "0x171717dd"]}
               />
             }
           />
@@ -481,7 +481,7 @@ export function Door(props: { shell: Shell; pictures?: Pictures | undefined }) {
                     borderRadius={ROUND.panel}
                     gradientStyle="linear"
                     gradientAngle={rtl() ? 180 : 0}
-                    gradientColors={["0x0b0b10e6", "0x0b0b1088", "0x0b0b1022"]}
+                    gradientColors={["0x171717e6", "0x17171788", "0x17171722"]}
                   />
                 }
               />

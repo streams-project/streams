@@ -17,11 +17,11 @@
  * the same picture and needs no second colour format; the two gradients that need a per-stop alpha
  * use [argb], which is marked ASSUMED below.
  */
-export const BACK: string = '#0b0b10';
-export const PLATE: string = '#16161d';
-export const RAISED: string = '#24242e';
+export const BACK: string = '#171717';
+export const PLATE: string = '#181818';
+export const RAISED: string = '#262626';
 export const INK: string = '#ffffff';
-export const MUTED: string = '#a6a6b3';
+export const MUTED: string = '#a3a3a3';
 export const ACCENT: string = '#2f6bff';
 export const JOIN: string = '#e5352b';
 export const BLACK: string = '#000000';
@@ -93,4 +93,4 @@ export const MORE_INK: string = '#e7e7e7';
 export const FIRST_TINT: string = '#1a2a55';
 
 /** The billboard's plate under its picture. `browse/Billboard.kt:119`. */
-export const CARD_PLATE: string = '#16161d';
+export const CARD_PLATE: string = '#181818';

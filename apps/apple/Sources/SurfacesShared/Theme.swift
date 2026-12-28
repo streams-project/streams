@@ -8,10 +8,10 @@ import UIKit
 import AppKit
 #endif
 
-public let Back = Color(red: 0x0B / 255.0, green: 0x0B / 255.0, blue: 0x10 / 255.0)
-public let Plate = Color(red: 0x16 / 255.0, green: 0x16 / 255.0, blue: 0x1D / 255.0)
-public let Raised = Color(red: 0x24 / 255.0, green: 0x24 / 255.0, blue: 0x2E / 255.0)
-public let Muted = Color(red: 0xA6 / 255.0, green: 0xA6 / 255.0, blue: 0xB3 / 255.0)
+public let Back = Color(red: 0x17 / 255.0, green: 0x17 / 255.0, blue: 0x17 / 255.0)
+public let Plate = Color(red: 0x18 / 255.0, green: 0x18 / 255.0, blue: 0x18 / 255.0)
+public let Raised = Color(red: 0x26 / 255.0, green: 0x26 / 255.0, blue: 0x26 / 255.0)
+public let Muted = Color(red: 0xA3 / 255.0, green: 0xA3 / 255.0, blue: 0xA3 / 255.0)
 public let Accent = Color(red: 0x2F / 255.0, green: 0x6B / 255.0, blue: 0xFF / 255.0)
 public let Join = Color(red: 0xE5 / 255.0, green: 0x35 / 255.0, blue: 0x2B / 255.0)
 
