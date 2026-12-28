@@ -133,7 +133,7 @@ impl Slowdown {
 /// 64 bits of an IPv6 one, since whoever has one of those has all the addresses under it.
 #[must_use]
 pub fn network_of(address: &str) -> String {
-    match address.parse::<std::net::Ipv6Addr>() {
+    match address.parse::<core::net::Ipv6Addr>() {
         Ok(ip) => match ip.to_ipv4_mapped() {
             Some(four) => four.to_string(),
             None => {
