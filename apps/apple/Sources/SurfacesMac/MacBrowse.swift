@@ -12,6 +12,11 @@ func macPageMargin(for width: CGFloat) -> CGFloat {
 /// The hero and the first complete set of tiles share both edges. Any next tile
 /// starts inside the trailing margin, so the viewer can see the row scrolls.
 struct MacBrowseLayout {
+    /// AgeTicket applies the language scale before it decides whether to cut the notches.
+    static func heroTicketSize(for scale: CGFloat) -> CGFloat {
+        max(12.5, AgeTicket.notchFrom / scale)
+    }
+
     let margin: CGFloat
     let gap: CGFloat = 10
     let tile: CGSize
@@ -26,7 +31,7 @@ struct MacBrowseLayout {
 
         // Keep the first row's titles visible on shorter windows.
         let available = page.height - macChromeRoom - 80 - tile.height
-        hero = CGSize(width: width, height: min(width * 0.46, max(300, available)))
+        hero = CGSize(width: width, height: min(width * 0.46, max(288, available)))
     }
 }
 
@@ -186,14 +191,15 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
     }
 
     private func profileButton(_ active: Profile) -> some SwiftUI.View {
-        Button { showProfileMenu.toggle() } label: {
+        let avatarSize: CGFloat = 32
+        return Button { showProfileMenu.toggle() } label: {
             HStack(spacing: 7) {
                 ProfileAvatar(
                     pictures: shell.pictures,
                     profile: active,
                     server: seen.server,
-                    size: 28,
-                    cornerRadius: min(Corner.button, 14)
+                    size: avatarSize,
+                    cornerRadius: min(Corner.button, avatarSize / 2)
                 )
                 Image(systemName: "chevron.down")
                     .font(.system(size: 9, weight: .bold))
@@ -201,9 +207,9 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
                     .rotationEffect(.degrees(showProfileMenu ? 180 : 0))
                     .animation(.easeOut(duration: 0.14), value: showProfileMenu)
             }
-            .padding(.leading, 5)
+            .padding(.leading, (macChromeControl - avatarSize) / 2)
             .padding(.trailing, 11)
-            .frame(height: 38)
+            .frame(height: macChromeControl)
             .macGlass(Corner.button, lit: hoveredNav == "nav.profiles" || showProfileMenu)
         }
         .buttonStyle(.plain)
@@ -301,12 +307,12 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
         let shape = MacRounded(Corner.button)
         return Button(action: action) {
             Text(label)
-                .brand(14, active ? 600 : 500)
+                .brand(15, active ? 600 : 500)
                 .foregroundStyle(.white.opacity(active || isHovered ? 1 : 0.86))
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
-                .padding(.horizontal, 15)
-                .frame(height: 32)
+                .padding(.horizontal, 16)
+                .frame(height: 38)
                 .background {
                     if active {
                         // One highlight for the whole capsule, so it slides from place to place.
@@ -348,7 +354,7 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
                         Icon(icon, 18, tint: .white)
                     }
                 }
-                .frame(width: 38, height: 38)
+                .frame(width: macChromeControl, height: macChromeControl)
                 .macGlass(Corner.button, lit: active || isHovered)
 
                 if badge > 0 {
@@ -565,7 +571,8 @@ struct MacBrowseView: SwiftUI.View {
                         if !facts.isEmpty {
                             Text("·").foregroundStyle(.white.opacity(0.7))
                         }
-                        AgeTicket(detail.age, size: 10).fixedSize()
+                        AgeTicket(detail.age, size: MacBrowseLayout.heroTicketSize(for: BrandFont.scale))
+                            .fixedSize()
                     }
                 }
                 .padding(.bottom, compact ? 4 : 10)

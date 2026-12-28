@@ -91,8 +91,8 @@ struct MacSearchView: SwiftUI.View {
                 .keyboardShortcut(.escape, modifiers: [])
             }
         }
-        .padding(.horizontal, expanded ? 16 : 10)
-        .frame(width: expanded ? 340 : 38, height: 38, alignment: .leading)
+        .padding(.horizontal, expanded ? 16 : (macChromeControl - 18) / 2)
+        .frame(width: expanded ? 340 : macChromeControl, height: macChromeControl, alignment: .leading)
         .clipShape(shape)
         .macGlass(Corner.button, lit: typing)
         .contentShape(shape)

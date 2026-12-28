@@ -621,9 +621,9 @@ final class MacTests: XCTestCase {
     }
 
     @MainActor
-    private func drawnTicket(_ label: String, rtl: Bool) throws -> NSBitmapImageRep {
+    private func drawnTicket(_ label: String, rtl: Bool, size: CGFloat = 20) throws -> NSBitmapImageRep {
         let renderer = ImageRenderer(
-            content: AgeTicket(mark(label, .orange), size: 20)
+            content: AgeTicket(mark(label, .orange), size: size)
                 .environment(\.layoutDirection, rtl ? .rightToLeft : .leftToRight)
         )
         renderer.scale = 2
@@ -801,6 +801,24 @@ final class MacTests: XCTestCase {
             shell.replies["/v1/public/trending"] = wire(PublicTitles.with { $0.titles = titles })
             try await renderPNG(MacAppView(shell: shell), size: CGSize(width: 1280, height: 720), name: "mac-door-wall-\(language)-1280x720")
             XCTAssertTrue(shell.shown.asked.contains("fixture://card5"))
+        }
+    }
+
+    @MainActor
+    func testBrowseHeroKeepsBothTicketNotches() throws {
+        for scale: CGFloat in [0.8, 1, 1.12, 1.4] {
+            let size = MacBrowseLayout.heroTicketSize(for: scale)
+            XCTAssertGreaterThanOrEqual(size, AgeTicket.notchFrom)
+            XCTAssertGreaterThan(AgeTicket.notchOf(size * scale), 0)
+        }
+
+        let size = MacBrowseLayout.heroTicketSize(for: BrandFont.scale)
+        let ticket = try drawnTicket("12", rtl: false, size: size)
+        for x in [3, ticket.pixelsWide - 4] {
+            let middle = try XCTUnwrap(ticket.colorAt(x: x, y: ticket.pixelsHigh / 2))
+            let shoulder = try XCTUnwrap(ticket.colorAt(x: x, y: ticket.pixelsHigh / 5))
+            XCTAssertLessThan(middle.alphaComponent, 0.05)
+            XCTAssertGreaterThan(shoulder.alphaComponent, 0.95)
         }
     }
 

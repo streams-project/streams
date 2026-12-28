@@ -195,7 +195,7 @@ enum MacJourneyDriver {
         await settle(0.5)
 
         // A real click on the capsule, through the window's own title bar.
-        click(window, x: 657, fromTop: 26)
+        click(window, x: 657, fromTop: 32)
         checks["nav_click_reaches_films"] = await waitUntil(timeout: 4.0) { host.seen.route?.screen == .films }
         await settle(1.8)
         capture(window, to: outDir.appendingPathComponent("films-1280x720.png"), log: log)
@@ -207,13 +207,13 @@ enum MacJourneyDriver {
         }
 
         // Search the live help catalogue, then follow the first article.
-        click(window, x: 540, fromTop: 205)
+        click(window, x: 540, fromTop: 217)
         await settle(0.2)
         if let editor = window.firstResponder as? NSTextView {
             editor.insertText("subtitles", replacementRange: editor.selectedRange())
             await settle(1.0)
             capture(window, to: outDir.appendingPathComponent("help-search-1280x720.png"), log: log)
-            click(window, x: 395, fromTop: 292)
+            click(window, x: 395, fromTop: 304)
             await settle(1.0)
             capture(window, to: outDir.appendingPathComponent("help-article-1280x720.png"), log: log)
         }

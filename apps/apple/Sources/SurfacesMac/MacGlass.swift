@@ -4,11 +4,10 @@ import Ports
 import SurfacesShared
 import SwiftUI
 
-/// The strip the floating chrome stands in, in points: as high as the system's own unified title bar,
-/// so every control is on one line with the window's buttons.
-let macChromeHeight: CGFloat = 52
-/// Where a page without a picture under the chrome begins.
-let macChromeRoom: CGFloat = 70
+/// The floating navigation capsule sits between two seven-point margins.
+let macChromeHeight: CGFloat = 64
+let macChromeRoom = macChromeHeight + 18
+let macChromeControl: CGFloat = 44
 
 /// The room to leave at the physical left for the window's own three buttons, with air after them.
 /// A window that fills the screen has none, and a gap left for them there reads as a mistake.
