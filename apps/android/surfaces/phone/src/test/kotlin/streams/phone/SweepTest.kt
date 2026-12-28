@@ -10,6 +10,7 @@ import contract.v1.ScreenName
 import contract.v1.Suggestions
 import contract.v1.Target
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -117,9 +118,12 @@ class SweepTest {
             .setVerificationUri("$SERVER/link")
             .setExpiresIn(600)
             .build()
-        sweep("Code", listOf(words.getValue("signin.phone"), words.getValue("signin.step2"), "KHTP-2291", "$SERVER/link")) {
+        val says = listOf("signin.phone", "signin.step1", "signin.step2").map(words::getValue) + "KHTP-2291"
+        val reading = sweep("Code", says) {
             Code(Showing(), seen(Target.TARGET_SIGN_IN).copy(device = device))
         }
+        // The code carries the address. A viewer is never read one.
+        assertTrue(reading.words(), reading.none { it.label.contains("://") || it.label.contains("/link") })
     }
 
     @Test fun gate() {
