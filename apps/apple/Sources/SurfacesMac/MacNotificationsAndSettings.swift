@@ -33,9 +33,9 @@ struct MacNotificationsView: SwiftUI.View {
                 ProgressView().tint(.white).frame(maxWidth: .infinity, minHeight: 160)
             } else if failed && items.isEmpty {
                 VStack(spacing: 12) {
-                    Text(macFallbackWord(seen, "error.no_server", "Unable to load notifications.")).brand(15, 500).foregroundStyle(Muted)
+                    Text(macFallbackWord(seen, "problem.offline.help", "Unable to load notifications.")).brand(15, 500).foregroundStyle(Muted)
                     Button { Task { await load() } } label: {
-                        Text(macFallbackWord(seen, "error.try_again", "Try again"))
+                        Text(macFallbackWord(seen, "problem.retry", "Try again"))
                             .brand(14, 700)
                             .foregroundStyle(Back)
                             .padding(.horizontal, 18)
@@ -287,7 +287,7 @@ struct MacSettingsView: SwiftUI.View {
                                 )
                         }
                         .frame(height: 64)
-                        .overlay(RoundedRectangle(cornerRadius: Corner.field, style: .continuous).stroke(Color.white.opacity(0.08), lineWidth: 1))
+                        .macRim(Corner.field)
 
                         HStack(spacing: 8) {
                             Text(macFallbackWord(seen, "settings.subtitle_size", "Text size")).brand(13, 600).foregroundStyle(Muted).frame(width: 110, alignment: .leading)
@@ -323,7 +323,7 @@ struct MacSettingsView: SwiftUI.View {
                                     deviceRow(device)
                                 }
                             } else {
-                                Text(macFallbackWord(seen, "help.contact.none", "No connected devices."))
+                                Text(macFallbackWord(seen, "error.not_found", "No connected devices."))
                                     .brand(14, 400)
                                     .foregroundStyle(Muted)
                             }
@@ -337,7 +337,6 @@ struct MacSettingsView: SwiftUI.View {
                                 }
                             }
                             HStack(spacing: 12) {
-                                Text(seen.server).brand(13, 400).foregroundStyle(Muted)
                                 Spacer()
                                 Button { shell.go(Address.activate) } label: {
                                     Text(macFallbackWord(seen, "settings.pair_tv", "Sign in on TV"))
@@ -382,12 +381,6 @@ struct MacSettingsView: SwiftUI.View {
                                 .disabled(deletingAccount)
                                 Spacer()
                             }
-                        }
-                    } else {
-                        card(macFallbackWord(seen, "help.server", "Server")) {
-                            Text(seen.server.isEmpty ? "–" : seen.server)
-                                .brand(13, 500)
-                                .foregroundStyle(.white)
                         }
                     }
                 }
@@ -620,8 +613,8 @@ struct MacSettingsView: SwiftUI.View {
             VStack(alignment: .leading, spacing: 12) { content() }
                 .padding(18)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Plate, in: RoundedRectangle(cornerRadius: Corner.panel, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: Corner.panel, style: .continuous).stroke(Color.white.opacity(0.08), lineWidth: 1))
+                .background(Color(white: 0.105), in: MacRounded(Corner.panel))
+                .macRim(Corner.panel)
         }
     }
 }
@@ -702,84 +695,5 @@ private func macDeviceSymbol(_ kind: DeviceClass) -> String {
     case .car: "car"
     case .web: "globe"
     default: "laptopcomputer"
-    }
-}
-
-struct MacHelpView: SwiftUI.View {
-    let shell: Shell
-    let seen: Seen
-
-    @State private var checking = false
-    @State private var result: String?
-
-    var body: some SwiftUI.View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                Text(macFallbackWord(seen, "help.title", "Get Help"))
-                    .brand(24, 800)
-                    .foregroundStyle(.white)
-                    .accessibilityAddTraits(.isHeader)
-
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(macFallbackWord(seen, "help.server", "Server")).brand(13, 700).foregroundStyle(Muted)
-                    Text(seen.server.isEmpty ? "–" : seen.server).brand(14, 500).foregroundStyle(.white)
-                    if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
-                        Text("\(macFallbackWord(seen, "help.app_version", "App Version")): \(version)")
-                            .brand(13, 400)
-                            .foregroundStyle(Muted)
-                    }
-                }
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Plate, in: RoundedRectangle(cornerRadius: Corner.panel))
-
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(macFallbackWord(seen, "help.network", "Network")).brand(15, 700).foregroundStyle(.white)
-                    Text(macFallbackWord(seen, "help.check.hint", "Tests the connection to this server."))
-                        .brand(13, 400)
-                        .foregroundStyle(Muted)
-                    Button(action: runCheck) {
-                        HStack(spacing: 8) {
-                            if checking { ProgressView().tint(Back).scaleEffect(0.8) }
-                            Text(macFallbackWord(seen, "help.check", "Check your network"))
-                                .brand(13, 700)
-                                .foregroundStyle(Back)
-                        }
-                        .padding(.horizontal, 16)
-                        .frame(height: 36)
-                        .background(Color.white, in: MacRounded(Corner.button))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(checking)
-                    if let result {
-                        Text(result).brand(13, 500).foregroundStyle(Muted)
-                    }
-                }
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Plate, in: RoundedRectangle(cornerRadius: Corner.panel))
-            }
-            .padding(28)
-            .frame(maxWidth: 720, alignment: .leading)
-        }
-    }
-
-    private func runCheck() {
-        checking = true
-        result = nil
-        let started = Date()
-        Task {
-            let reply = await shell.read("/v1/ready")
-            let ms = max(1, Int(Date().timeIntervalSince(started) * 1000))
-            if reply != nil {
-                result = macFallbackWord(seen, "help.check.ok", "{brand} answered in {ms} ms.")
-                    .fill("brand", seen.brand)
-                    .fill("ms", ms)
-            } else {
-                result = macFallbackWord(seen, "help.check.fail", "{brand} did not answer.")
-                    .fill("brand", seen.brand)
-            }
-            checking = false
-        }
     }
 }

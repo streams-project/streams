@@ -18,16 +18,25 @@ struct MacSearchView: SwiftUI.View {
     @State private var offering = true
     @State private var offerFailed = false
     @FocusState private var typing: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var expanded = false
 
     var body: some SwiftUI.View {
+        MacShellScaffold(shell: shell, seen: seen, searchField: AnyView(field)) {
+            resultsPage
+        }
+        .onAppear {
+            typing = true
+            withAnimation(reduceMotion ? nil : .snappy(duration: 0.28)) { expanded = true }
+        }
+        .onDisappear { task?.cancel() }
+    }
+
+    private var resultsPage: some SwiftUI.View {
         GeometryReader { geo in
             let margin = macPageMargin(for: geo.size.width)
 
             VStack(alignment: .leading, spacing: 0) {
-                field
-                    .padding(.horizontal, margin)
-                    .padding(.top, 14)
-
                 if !suggestions.isEmpty {
                     suggestionRow(margin: margin)
                         .padding(.top, 16)
@@ -82,13 +91,12 @@ struct MacSearchView: SwiftUI.View {
                 .keyboardShortcut(.escape, modifiers: [])
             }
         }
-        .padding(.horizontal, 20)
-        .frame(height: 48)
-        .background(Raised, in: shape)
-        .overlay(shape.stroke(Color.white.opacity(typing ? 0.55 : 0.14), lineWidth: 1))
+        .padding(.horizontal, expanded ? 16 : 10)
+        .frame(width: expanded ? 340 : 38, height: 38, alignment: .leading)
+        .clipShape(shape)
+        .macGlass(Corner.button, lit: typing)
         .contentShape(shape)
         .onTapGesture { typing = true }
-        .frame(maxWidth: 680, alignment: .leading)
     }
 
     private func suggestionRow(margin: CGFloat) -> some SwiftUI.View {
@@ -105,7 +113,7 @@ struct MacSearchView: SwiftUI.View {
                             .padding(.horizontal, 14)
                             .frame(height: 32)
                             .background(Plate, in: MacRounded(Corner.chipEnd))
-                            .overlay(MacRounded(Corner.chipEnd).stroke(Color.white.opacity(0.1), lineWidth: 1))
+                            .macRim(Corner.chipEnd)
                     }
                     .buttonStyle(.plain)
                 }
@@ -120,9 +128,9 @@ struct MacSearchView: SwiftUI.View {
 
     private func noServer(_ again: @escaping () -> Void) -> some SwiftUI.View {
         VStack(spacing: 12) {
-            Text(macFallbackWord(seen, "error.no_server", "Search failed.")).brand(15, 500).foregroundStyle(Muted)
+            Text(macFallbackWord(seen, "problem.offline.help", "Search failed.")).brand(15, 500).foregroundStyle(Muted)
             Button(action: again) {
-                Text(macFallbackWord(seen, "error.try_again", "Try again"))
+                Text(macFallbackWord(seen, "problem.retry", "Try again"))
                     .brand(14, 700)
                     .foregroundStyle(Back)
                     .padding(.horizontal, 18)
@@ -151,7 +159,7 @@ struct MacSearchView: SwiftUI.View {
                 LazyVGrid(
                     columns: Array(repeating: GridItem(.fixed(wide), spacing: gap, alignment: .top), count: count),
                     alignment: .leading,
-                    spacing: 24
+                    spacing: gap
                 ) {
                     ForEach(tiles, id: \.title.rawValue) { tile in
                         Button { shell.go(macTitleAddress(tile.title)) } label: {
@@ -230,42 +238,44 @@ func macOffered(_ page: Screen, limit: Int = 24) -> [Tile] {
     return Array(tiles.filter { met.insert($0.title.rawValue).inserted }.prefix(limit))
 }
 
-/// One 16:9 title card: its picture, its name and one word of what it is. The style around it draws
-/// the plate and the ring.
+/// Search and related titles share the same 16:9 artwork and inset title treatment.
 struct MacTitleCard: SwiftUI.View {
     let pictures: Ports.Pictures
     let tile: Tile
     let box: CGSize
 
     var body: some SwiftUI.View {
-        VStack(alignment: .leading, spacing: 9) {
-            ZStack {
-                Plate
-                Text(String(tile.name.prefix(2)).uppercased())
-                    .brand(24, 800)
-                    .foregroundStyle(Muted.opacity(0.4))
-                if let url = wide(tile.images) ?? tall(tile.images) {
-                    Art(pictures, url, box: box)
-                }
+        ZStack {
+            Plate
+            if let url = wide(tile.images) ?? tall(tile.images) {
+                Art(pictures, url, box: box)
+                    .frame(width: box.width, height: box.height)
             }
-            .frame(width: box.width, height: box.height)
-            .clipShape(RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
-            .modifier(MacCardRing())
+            MacTileCaption(name: tile.name)
+        }
+        .frame(width: box.width, height: box.height)
+        .clipShape(MacRounded(Corner.card))
+        .modifier(MacCardRing())
+    }
+}
 
-            VStack(alignment: .leading, spacing: 3) {
-                Text(tile.name)
-                    .brand(14, 600)
+/// The title stays inside the picture, even when the catalogue has no artwork.
+struct MacTileCaption: SwiftUI.View {
+    let name: String
+
+    var body: some SwiftUI.View {
+        LinearGradient(colors: [.clear, .black.opacity(0.80)], startPoint: .center, endPoint: .bottom)
+            .overlay(alignment: .bottomLeading) {
+                Text(name)
+                    .brand(15, 700)
                     .foregroundStyle(.white)
                     .lineLimit(1)
-                if let tag = tile.tags.first {
-                    Text(tag)
-                        .brand(12.5, 500)
-                        .foregroundStyle(Muted)
-                        .lineLimit(1)
-                }
+                    .minimumScaleFactor(0.84)
+                    .shadow(color: .black.opacity(0.7), radius: 3)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 11)
             }
-        }
-        .frame(width: box.width, alignment: .leading)
+            .allowsHitTesting(false)
     }
 }
 
@@ -287,7 +297,7 @@ private struct MacCardRing: ViewModifier {
     func body(content: Content) -> some SwiftUI.View {
         content.overlay(
             RoundedRectangle(cornerRadius: Corner.card, style: .continuous)
-                .strokeBorder(Color.white.opacity(lit ? 1 : 0.08), lineWidth: lit ? 2 : 1)
+                .strokeBorder(lit ? Color.white : Color.clear, lineWidth: 2)
         )
     }
 }

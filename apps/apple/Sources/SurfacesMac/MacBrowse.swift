@@ -18,6 +18,7 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
     let seen: Seen
     /// True when the page draws a picture up to the top edge and leaves room for the chrome itself.
     var bleeds = false
+    var searchField: AnyView? = nil
     @ViewBuilder let content: () -> Content
 
     @State private var hoveredNav: String?
@@ -50,32 +51,43 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
         let here = seen.route.flatMap { $0.hasScreen ? $0.screen.word : nil } ?? "home"
         // The window's own buttons stay at the physical top left on a page of either direction.
         let leadingPad: CGFloat = seen.rtl ? margin : max(margin, windowButtons)
-        let trailingPad: CGFloat = seen.rtl ? max(margin, windowButtons) : margin
+        let trailingPad: CGFloat = seen.rtl ? max(margin, windowButtons + 16) : margin
+        let focused = searchField != nil || here == "settings" || here == "help"
 
         // Two sides that grow alike keep the capsule in the middle, and none can lie over another.
         return HStack(spacing: 12) {
-            Button { shell.go(Address.home) } label: {
-                HStack(spacing: 9) {
-                    Mark(26)
-                    if !seen.brand.isEmpty, !compact {
-                        Text(seen.brand)
-                            .brand(18, 800)
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                            .shadow(color: .black.opacity(0.4), radius: 6)
-                    }
+            HStack(spacing: 14) {
+                if focused {
+                    topIconButton(icon: "icon_back", label: macFallbackWord(seen, "common.back", "Back"),
+                                  id: "nav.back", active: false) { shell.back() }
                 }
-                .contentShape(Rectangle())
+                Button { shell.go(Address.home) } label: {
+                    HStack(spacing: 9) {
+                        Mark(26)
+                        if !seen.brand.isEmpty, !compact {
+                            Text(seen.brand)
+                                .brand(18, 800)
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                                .shadow(color: .black.opacity(0.4), radius: 6)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .says(seen.brand.isEmpty ? macFallbackWord(seen, "nav.home", "Home") : seen.brand)
             }
-            .buttonStyle(.plain)
-            .says(seen.brand.isEmpty ? macFallbackWord(seen, "nav.home", "Home") : seen.brand)
             .padding(.leading, leadingPad)
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            places(here: here)
-                .layoutPriority(1)
+            if !focused {
+                places(here: here)
+                    .layoutPriority(1)
+            }
 
             viewer(here: here)
+                .macGlassGroup()
+                .layoutPriority(searchField == nil ? 0 : 1)
                 .padding(.trailing, trailingPad)
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }
@@ -99,7 +111,8 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
                 }
             }
         }
-        .padding(4)
+        .padding(.horizontal, 5)
+        .padding(.vertical, 6)
         .macGlass(Corner.button)
         .animation(.snappy(duration: 0.24), value: here)
     }
@@ -108,26 +121,31 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
 
     private func viewer(here: String) -> some SwiftUI.View {
         HStack(spacing: 8) {
-            topIconButton(
-                icon: "icon_search",
-                label: macFallbackWord(seen, "nav.search", "Search"),
-                id: "nav.search",
-                active: here == "search"
-            ) { shell.go(Address.search) }
+            if let searchField {
+                searchField.frame(width: 340, alignment: .trailing)
+            } else if here != "settings" && here != "help" {
+                topIconButton(
+                    icon: "icon_search",
+                    label: macFallbackWord(seen, "nav.search", "Search"),
+                    id: "nav.search",
+                    active: false
+                ) { shell.go(Address.search) }
+            }
 
             if isSignedIn {
-                topIconButton(
-                    icon: "icon_bell",
-                    label: macFallbackWord(seen, "notifications.title", "Notifications"),
-                    id: "nav.notifications",
-                    active: here == "notifications",
-                    badge: seen.unreadNotifications
-                ) { shell.go(Address.notifications) }
-
+                if here != "settings" && here != "help" {
+                    topIconButton(
+                        icon: "icon_bell",
+                        label: macFallbackWord(seen, "notifications.title", "Notifications"),
+                        id: "nav.notifications",
+                        active: here == "notifications",
+                        badge: seen.unreadNotifications
+                    ) { shell.go(Address.notifications) }
+                }
                 if let active = seen.profiles.first(where: { $0.id == seen.active }) ?? seen.profiles.first {
                     profileButton(active)
                 }
-            } else {
+            } else if here != "settings" && here != "help" {
                 topIconButton(
                     icon: "icon_more",
                     systemIcon: "gearshape",
@@ -272,7 +290,7 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
                     if active {
                         // One highlight for the whole capsule, so it slides from place to place.
                         shape.fill(Color.white.opacity(0.22))
-                            .overlay(shape.strokeBorder(Color.white.opacity(0.30), lineWidth: 0.5))
+                            .macRim(Corner.button)
                             .matchedGeometryEffect(id: "here", in: glass)
                     } else if isHovered {
                         shape.fill(Color.white.opacity(0.10))
@@ -318,7 +336,7 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 4)
                         .frame(minWidth: 15, minHeight: 15)
-                        .background(Join, in: MacRounded(Corner.chipEnd))
+                        .background(Accent, in: MacRounded(Corner.chipEnd))
                         .offset(x: 2, y: 1)
                 }
             }
@@ -369,14 +387,14 @@ struct MacBrowseView: SwiftUI.View {
             if !screenMatches {
                 VStack(spacing: 14) {
                     if timedOut {
-                        Text(macFallbackWord(seen, "error.no_server", "Unable to load content."))
+                        Text(macFallbackWord(seen, "problem.offline.help", "Unable to load content."))
                             .brand(16, 600)
                             .foregroundStyle(Muted)
                         Button {
                             timedOut = false
                             shell.retry()
                         } label: {
-                            Text(macFallbackWord(seen, "error.try_again", "Try again"))
+                            Text(macFallbackWord(seen, "problem.retry", "Try again"))
                                 .brand(14, 700)
                                 .foregroundStyle(Back)
                                 .padding(.horizontal, 20)
@@ -404,8 +422,10 @@ struct MacBrowseView: SwiftUI.View {
                     Text(macFallbackWord(seen, isMine ? "mine.empty" : "error.page_refused", isMine ? "Nothing saved yet." : "Nothing to show here yet."))
                         .brand(16, 600)
                         .foregroundStyle(Muted)
-                    Button { shell.retry() } label: {
-                        Text(macFallbackWord(seen, "error.try_again", "Try again"))
+                    Button {
+                        if isMine { shell.go(Address.home) } else { shell.retry() }
+                    } label: {
+                        Text(isMine ? macFallbackWord(seen, "nav.home", "Home") : macFallbackWord(seen, "problem.retry", "Try again"))
                             .brand(14, 700)
                             .foregroundStyle(Back)
                             .padding(.horizontal, 20)
@@ -449,6 +469,7 @@ struct MacBrowseView: SwiftUI.View {
                     }
                     .scrollContentBackground(.hidden)
                     .scrollIndicators(.never)
+                    .macSoftEdge()
                     .background(Back)
                 }
             }
@@ -486,7 +507,7 @@ struct MacBrowseView: SwiftUI.View {
         let startKey = pagedScreenKey
         loadingMore = true
         if let raw = await shell.read("/v1/more/\(cursor)"),
-           let page = try? Screen(serializedBytes: raw),
+           let page = try? More(serializedBytes: raw),
            pagedScreenKey == startKey {
             let existingIds = Set((seen.screen?.sections ?? []).map(\.id) + extraSections.map(\.id))
             let fresh = page.sections.filter { $0.kind != .hero && !$0.tiles.isEmpty && !existingIds.contains($0.id) }
@@ -506,6 +527,8 @@ struct MacBrowseView: SwiftUI.View {
         // Never the story or the rating of the title that stood here before.
         let detail = heroDetail.flatMap { $0.title == tile.title ? $0 : nil }
         let facts = macHeroFacts(tile, detail, seen)
+        let actionHeight: CGFloat = compact ? 40 : 44
+        let actionInset: CGFloat = compact ? 20 : 24
 
         return ZStack(alignment: .bottomLeading) {
             MacBleed(pictures: shell.pictures, url: wide(tile.images), size: CGSize(width: page.width, height: heroHeight), rtl: seen.rtl)
@@ -518,9 +541,10 @@ struct MacBrowseView: SwiftUI.View {
                     box: CGSize(width: compact ? 260 : 400, height: compact ? 76 : 116),
                     fontSize: compact ? 34 : 52
                 )
+                .frame(maxWidth: .infinity, alignment: .leading)
 
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 8) {
+                    HStack(alignment: .center, spacing: 8) {
                         ForEach(Array(facts.enumerated()), id: \.offset) { idx, fact in
                             if idx > 0 {
                                 Text("•").brand(14, 500).foregroundStyle(.white.opacity(0.5))
@@ -531,13 +555,14 @@ struct MacBrowseView: SwiftUI.View {
                                 .lineLimit(1)
                         }
                         if let detail, detail.hasAge, !detail.age.label.isEmpty {
-                            AgeTicket(detail.age, size: 13)
-                                .padding(.leading, facts.isEmpty ? 0 : 4)
+                            AgeTicket(detail.age, size: 12)
+                                .fixedSize()
+                                .padding(.leading, facts.isEmpty ? 0 : 2)
                         }
                     }
 
                     if let detail, detail.hasOverview, !detail.overview.isEmpty {
-                        Text(detail.overview)
+                        Text(detail.macSynopsis)
                             .brand(compact ? 14 : 16, 500)
                             .foregroundStyle(.white.opacity(0.94))
                             .lineSpacing(3)
@@ -558,8 +583,8 @@ struct MacBrowseView: SwiftUI.View {
                                 .foregroundStyle(Back)
                                 .lineLimit(1)
                         }
-                        .padding(.horizontal, 24)
-                        .frame(height: 44)
+                        .padding(.horizontal, actionInset)
+                        .frame(height: actionHeight)
                         .background(Color.white, in: MacRounded(Corner.button))
                     }
                     .buttonStyle(.plain)
@@ -576,8 +601,8 @@ struct MacBrowseView: SwiftUI.View {
                                 .foregroundStyle(.white)
                                 .lineLimit(1)
                         }
-                        .padding(.horizontal, 22)
-                        .frame(height: 44)
+                        .padding(.horizontal, actionInset)
+                        .frame(height: actionHeight)
                         .macGlass(Corner.button)
                     }
                     .buttonStyle(.plain)
@@ -638,77 +663,61 @@ struct MacBrowseView: SwiftUI.View {
         return Button {
             shell.go(macTitleAddress(tile.title))
         } label: {
-            VStack(alignment: .leading, spacing: 7) {
-                ZStack {
-                    cardShape.fill(Plate)
-                    Text(String(tile.name.prefix(2)).uppercased())
-                        .brand(22, 800)
-                        .foregroundStyle(Muted.opacity(0.4))
-                    if let url = wide(tile.images) ?? tall(tile.images) {
-                        Art(shell.pictures, url, box: box)
-                            .frame(width: box.width, height: box.height)
-                    }
-                    LinearGradient(
-                        colors: [Color.clear, Color.black.opacity(0.32)],
-                        startPoint: .center,
-                        endPoint: .bottom
-                    )
-                    if rankBadge != nil || isNew {
-                        VStack {
-                            HStack(spacing: 5) {
-                                if let rankBadge {
-                                    Text(macFallbackWord(seen, "badge.ranked", "#{rank}").fill("rank", rankBadge))
-                                        .brand(10, 800)
-                                        .foregroundStyle(.white)
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 3)
-                                        .background(Color.black.opacity(0.82), in: RoundedRectangle(cornerRadius: Corner.chip, style: .continuous))
-                                }
-                                if isNew {
-                                    Text(macFallbackWord(seen, "badge.new", "New"))
-                                        .brand(10, 800)
-                                        .foregroundStyle(.white)
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 3)
-                                        .background(Accent.opacity(0.95), in: RoundedRectangle(cornerRadius: Corner.chip, style: .continuous))
-                                }
-                                Spacer(minLength: 0)
+            ZStack {
+                cardShape.fill(Plate)
+                if let url = wide(tile.images) ?? tall(tile.images) {
+                    Art(shell.pictures, url, box: box)
+                        .frame(width: box.width, height: box.height)
+                }
+                MacTileCaption(name: tile.name)
+                if rankBadge != nil || isNew {
+                    VStack {
+                        HStack(spacing: 5) {
+                            if let rankBadge {
+                                Text(macFallbackWord(seen, "badge.ranked", "#{rank}").fill("rank", rankBadge))
+                                    .brand(10, 800)
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 3)
+                                    .background(Color.black.opacity(0.82), in: RoundedRectangle(cornerRadius: Corner.chip, style: .continuous))
                             }
-                            .padding(8)
+                            if isNew {
+                                Text(macFallbackWord(seen, "badge.new", "New"))
+                                    .brand(10, 800)
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 3)
+                                    .background(Accent.opacity(0.95), in: RoundedRectangle(cornerRadius: Corner.chip, style: .continuous))
+                            }
                             Spacer(minLength: 0)
                         }
-                    }
-                    if tile.hasPercent, tile.percent > 0 {
-                        let pct = tile.percent
-                        VStack {
-                            Spacer()
-                            GeometryReader { geo in
-                                ZStack(alignment: .leading) {
-                                    Rectangle().fill(Color.white.opacity(0.24))
-                                    Rectangle().fill(Accent).frame(width: geo.size.width * min(1, max(0, CGFloat(pct) / 100.0)))
-                                }
-                            }
-                            .frame(height: 3)
-                        }
+                        .padding(8)
+                        Spacer(minLength: 0)
                     }
                 }
-                .frame(width: box.width, height: box.height)
-                .clipShape(cardShape)
-                .overlay(
-                    RoundedRectangle(cornerRadius: focusRadius, style: .continuous)
-                        .stroke(isHovered ? Color.white : Color.white.opacity(0.07), lineWidth: isHovered ? 2 : 1)
-                        .padding(isHovered ? -2 : 0)
-                )
-                .scaleEffect(isHovered ? 1.03 : 1.0)
-                .animation(.easeOut(duration: 0.14), value: isHovered)
-
-                Text(tile.name)
-                    .brand(13, isHovered ? 600 : 500)
-                    .foregroundStyle(isHovered ? .white : .white.opacity(0.86))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .frame(width: box.width, alignment: .leading)
+                if tile.hasPercent, tile.percent > 0 {
+                    let pct = tile.percent
+                    VStack {
+                        Spacer()
+                        GeometryReader { geo in
+                            ZStack(alignment: .leading) {
+                                Rectangle().fill(Color.white.opacity(0.24))
+                                Rectangle().fill(Join).frame(width: geo.size.width * min(1, max(0, CGFloat(pct) / 100.0)))
+                            }
+                        }
+                        .frame(height: 3)
+                    }
+                }
             }
+            .frame(width: box.width, height: box.height)
+            .clipShape(cardShape)
+            .overlay(
+                RoundedRectangle(cornerRadius: focusRadius, style: .continuous)
+                    .stroke(isHovered ? Color.white : Color.clear, lineWidth: 2)
+                    .padding(isHovered ? -2 : 0)
+            )
+            .scaleEffect(isHovered ? 1.03 : 1.0)
+            .animation(.easeOut(duration: 0.14), value: isHovered)
         }
         .buttonStyle(.plain)
         .contextMenu {

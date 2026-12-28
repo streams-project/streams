@@ -200,6 +200,24 @@ enum MacJourneyDriver {
         await settle(1.8)
         capture(window, to: outDir.appendingPathComponent("films-1280x720.png"), log: log)
 
+        for (address, name) in [(Address.series, "series"), (Address.mine, "mine"), (Address.notifications, "notifications"), (Address.help, "help")] {
+            host.go(address)
+            await settle(1.6)
+            capture(window, to: outDir.appendingPathComponent("\(name)-1280x720.png"), log: log)
+        }
+
+        // Search the live help catalogue, then follow the first article.
+        click(window, x: 540, fromTop: 205)
+        await settle(0.2)
+        if let editor = window.firstResponder as? NSTextView {
+            editor.insertText("subtitles", replacementRange: editor.selectedRange())
+            await settle(1.0)
+            capture(window, to: outDir.appendingPathComponent("help-search-1280x720.png"), log: log)
+            click(window, x: 395, fromTop: 292)
+            await settle(1.0)
+            capture(window, to: outDir.appendingPathComponent("help-article-1280x720.png"), log: log)
+        }
+
         // Keyboard shortcut Cmd+F -> Search
         sendKey(window: window, chars: "f", keyCode: 3, modifiers: [.command])
         let searchViaKey = await waitUntil(timeout: 3.0) { host.seen.route?.screen == .search }
@@ -218,6 +236,11 @@ enum MacJourneyDriver {
         capture(window, to: outDir.appendingPathComponent("search-1440x900.png"), log: log)
         resize(window, width: 1280, height: 720)
         await settle(0.4)
+
+        resize(window, width: 820, height: 560)
+        await settle(0.5)
+        capture(window, to: outDir.appendingPathComponent("search-820x560.png"), log: log)
+        resize(window, width: 1280, height: 720)
 
         // Return Home via Cmd+1
         sendKey(window: window, chars: "1", keyCode: 18, modifiers: [.command])
@@ -350,7 +373,7 @@ enum MacJourneyDriver {
 
             // Captions / Subtitles: open in-window Subtitles & Audio panel via real 'c' key
             sendKey(window: window, chars: "c", keyCode: 8, modifiers: [])
-            await settle(0.5)
+            await settle(3.6)
             capture(window, to: outDir.appendingPathComponent("watch-subtitles-panel-1280x720.png"), log: log)
             if let firstLang = host.seen.play?.subtitles.languages.first, let firstFile = firstLang.files.first {
                 host.act(.selectText(ActionSelectText(track: firstFile.id)))
@@ -381,15 +404,32 @@ enum MacJourneyDriver {
             await settle(0.4)
 
             // Full screen holds the picture and nothing else.
-            window.toggleFullScreen(nil)
-            await settle(2.2)
-            checks["full_screen_has_no_toolbar"] = window.styleMask.contains(.fullScreen) && window.toolbar == nil
-            capture(window, to: outDir.appendingPathComponent("watch-full-screen.png"), log: log)
-            window.toggleFullScreen(nil)
-            let back = await waitUntil(timeout: 6) { !window.styleMask.contains(.fullScreen) && window.toolbar != nil }
+            var clean = true
+            var back = true
+            for cycle in 1...4 {
+                window.toggleFullScreen(nil)
+                await settle(2.2)
+                let clear = window.styleMask.contains(.fullScreen) && window.toolbar == nil
+                clean = clean && clear
+                if !clear { fail("Full screen toolbar on cycle \(cycle)") }
+                if cycle == 1 {
+                    capture(window, to: outDir.appendingPathComponent("watch-full-screen.png"), log: log)
+                }
+                guard window.styleMask.contains(.fullScreen) else { back = false; break }
+                window.toggleFullScreen(nil)
+                let restored = await waitUntil(timeout: 6) { !window.styleMask.contains(.fullScreen) && window.toolbar != nil }
+                await settle(1.0)
+                let stable = restored && !window.styleMask.contains(.fullScreen) && window.toolbar?.isVisible == true
+                log("Exit \(cycle): restored=\(restored) visible=\(window.toolbar?.isVisible == true) windowed=\(!window.styleMask.contains(.fullScreen))")
+                checks["toolbar_exit_\(cycle)"] = stable
+                if !stable {
+                    back = false
+                    fail("The window did not keep its toolbar after full screen on cycle \(cycle)")
+                    break
+                }
+            }
+            checks["full_screen_has_no_toolbar"] = clean
             checks["toolbar_back_after_full_screen"] = back
-            if !back { fail("The window did not get its toolbar back after full screen") }
-            await settle(1.0)
 
             // Exit Watch via real Escape key event
             sendKey(window: window, chars: "\u{1B}", keyCode: 53, modifiers: [])
@@ -576,7 +616,9 @@ enum MacJourneyDriver {
                 with: kind, location: spot, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
             ) {
-                window.sendEvent(event)
+                // The field editor runs its own mouse tracking loop on press. Queue both
+                // events first so it can consume the release without a physical click.
+                NSApp.postEvent(event, atStart: false)
             }
         }
     }

@@ -9,9 +9,10 @@ public struct MacAppView: SwiftUI.View {
     @State private var toastVisible = false
     /// True when the door's Get Started opened the sign-in page, which then starts on joining.
     @State private var joining = false
-    @State private var fillsScreen = false
+    private let fillsScreen: Bool
 
-    public init(shell: Shell) {
+    public init(shell: Shell, fillsScreen: Bool = false) {
+        self.fillsScreen = fillsScreen
         self.shell = shell
     }
 
@@ -25,7 +26,7 @@ public struct MacAppView: SwiftUI.View {
             Back.ignoresSafeArea()
             routeView(seen)
 
-            if let notice = seen.notice, !notice.isEmpty, toastVisible {
+            if let notice = seen.macNotice, !notice.isEmpty, toastVisible {
                 HStack(spacing: 10) {
                     Image(systemName: "info.circle.fill")
                         .foregroundStyle(Accent)
@@ -45,14 +46,8 @@ public struct MacAppView: SwiftUI.View {
         .environment(\.layoutDirection, seen.rtl ? .rightToLeft : .leftToRight)
         .preferredColorScheme(.dark)
         .environment(\.macWindowButtons, fillsScreen ? macWindowButtonsHidden : macWindowButtonsShown)
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willEnterFullScreenNotification)) { _ in
-            fillsScreen = true
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willExitFullScreenNotification)) { _ in
-            fillsScreen = false
-        }
         .onChange(of: seen.notices) { _, _ in
-            guard let notice = seen.notice, !notice.isEmpty else { return }
+            guard let notice = seen.macNotice, !notice.isEmpty else { return }
             withAnimation(.easeOut(duration: 0.2)) { toastVisible = true }
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 4_000_000_000)
@@ -115,11 +110,11 @@ public struct MacAppView: SwiftUI.View {
             }
             .padding(32)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .screen where seen.route?.screen == .search:
+            MacSearchView(shell: shell, seen: seen)
         case .home, .kidsHome, .screen:
             MacShellScaffold(shell: shell, seen: seen, bleeds: macBleeds(seen.route)) {
                 switch seen.route?.screen {
-                case .search:
-                    MacSearchView(shell: shell, seen: seen)
                 case .notifications:
                     MacNotificationsView(shell: shell, seen: seen)
                 case .settings:
@@ -188,4 +183,20 @@ func macWordOrEnglish(_ seen: Seen, _ key: String, english: String, elsewhere: S
     let word = seen.say(key)
     if !word.isEmpty { return word }
     return seen.language.isEmpty || seen.language.hasPrefix("en") ? english : elsewhere
+}
+
+extension Seen {
+    /// Core notices can arrive already localized. Keep connection details out of the viewer UI.
+    @MainActor var macNotice: String? {
+        guard let message = notice, !message.isEmpty else { return nil }
+        if message == words["notice.off.playback"] { return say("error.no_finder") }
+        if message == words["notice.off.accounts"] || message == words["signin.off"] {
+            return say("notice.off.sign_in")
+        }
+        if message == words["error.no_server"] || message == words["problem.offline"]
+            || (!server.isEmpty && message.contains(server)) {
+            return macFallbackWord(self, "problem.offline.help", "Check your connection and try again.")
+        }
+        return message
+    }
 }

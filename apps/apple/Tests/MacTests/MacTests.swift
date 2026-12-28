@@ -192,16 +192,24 @@ final class MacTests: XCTestCase {
         window.appearance = NSAppearance(named: .darkAqua)
         window.backgroundColor = NSColor(red: 0x0B / 255.0, green: 0x0B / 255.0, blue: 0x10 / 255.0, alpha: 1.0)
         window.contentView = hosting
+        // Native glass is composited by WindowServer, outside cacheDisplay's bitmap.
+        window.orderBack(nil)
+        defer { window.orderOut(nil) }
         window.display()
         try await Task.sleep(nanoseconds: 300_000_000)
         hosting.layoutSubtreeIfNeeded()
         try await Task.sleep(nanoseconds: 120_000_000)
 
-        guard let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else {
-            XCTFail("Failed to allocate bitmap rep for \(name)")
-            return
+        let image = try XCTUnwrap(CGWindowListCreateImage(
+            .null, .optionIncludingWindow, CGWindowID(window.windowNumber), [.boundsIgnoreFraming, .bestResolution]
+        ), "Cannot capture \(name)")
+        let rep = NSBitmapImageRep(cgImage: image)
+        let samples = stride(from: 0, to: rep.pixelsHigh, by: 24).flatMap { y in
+            stride(from: 0, to: rep.pixelsWide, by: 24).compactMap { x in
+                rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB)?.brightnessComponent
+            }
         }
-        hosting.cacheDisplay(in: hosting.bounds, to: rep)
+        XCTAssertGreaterThan((samples.max() ?? 0) - (samples.min() ?? 0), 0.1, "Blank render: \(name)")
         guard let png = rep.representation(using: .png, properties: [:]) else {
             XCTFail("Failed to encode PNG for \(name)")
             return
@@ -209,7 +217,6 @@ final class MacTests: XCTestCase {
         let target = outDir.appendingPathComponent("\(name).png")
         try png.write(to: target)
         XCTAssertGreaterThan(png.count, 4_000, "Rendered PNG \(name) looks unexpectedly tiny")
-        window.orderOut(nil)
     }
 
     private func img(_ name: String, role: ImageRole = .backdrop) -> [Contract.Image] {
@@ -550,6 +557,15 @@ final class MacTests: XCTestCase {
         XCTAssertEqual(macTrackName(t3, "en"), "Spanish")
         XCTAssertEqual(macTrackName(tUnd, "en"), "Original Track")
 
+        let unnamed = Track.with { $0.id = "audio:4"; $0.lang = "und"; $0.label = " Unknown " }
+        XCTAssertEqual(macTrackName(unnamed, "en"), "Original")
+        XCTAssertEqual(macTrackName(unnamed, "ar", fallback: "الصوت"), "الصوت")
+
+        let hello = Hello.with { $0.limits.profilesMax = 3 }
+        XCTAssertTrue(macCanAddProfile(count: 2, hello: hello))
+        XCTAssertFalse(macCanAddProfile(count: 3, hello: hello))
+        XCTAssertFalse(macCanAddProfile(count: 5, hello: nil))
+
         // Relative /avatars/... paths must resolve against seen.server for UrlPictures.
         XCTAssertEqual(
             resolveAvatarURL("/avatars/orange.webp", server: "http://127.0.0.1:18084/"),
@@ -875,6 +891,44 @@ final class MacTests: XCTestCase {
         XCTAssertEqual(MacRounded(999).path(in: box), Path(roundedRect: box, cornerRadius: 20, style: .circular))
         XCTAssertEqual(MacRounded(8).path(in: box), Path(roundedRect: box, cornerRadius: 8, style: .continuous))
         XCTAssertTrue(MacRounded(8).inset(by: 30).path(in: box).isEmpty)
+    }
+
+    @MainActor
+    func testHelpUsesTheCurrentLanguageAndKeepsSearchTermsInOneParameter() async throws {
+        XCTAssertEqual(MacHelpPage.results("A&B + ?").path(language: "ar"),
+                       "/v1/help/search?q=A%26B%20%2B%20%3F&lang=ar")
+        XCTAssertEqual(MacHelpPage.article("profile-pin").path(language: "en"), "/v1/help/articles/profile-pin?lang=en")
+        XCTAssertEqual(MacHelpPage.policy("privacy").path(language: ""), "/v1/help/policies/privacy")
+        let shell = MacFakeShell()
+        shell.seen.language = "ar"
+        let path = "/v1/help?lang=ar"
+        shell.replies[path] = try HelpHome.with {
+            $0.popular = [Contract.HelpLink.with { $0.title = "Subtitles"; $0.slug = "subtitles" }]
+        }.serializedData()
+        let window = hosted(MacHelpView(shell: shell, seen: shell.seen), CGSize(width: 900, height: 600))
+        defer { window.orderOut(nil) }
+        let requested = try await until { shell.askedPaths.contains(path) }
+        XCTAssertTrue(requested)
+    }
+
+    @MainActor
+    func testViewerCopyKeepsEditorialDescriptionsAndOmitsConnectionDetails() throws {
+        var title = TitleDetail.with {
+            $0.name = "Harbor"
+            $0.overview = "An invented story about Harbor that only exists for tests of this server."
+        }
+        XCTAssertEqual(title.macSynopsis, "An invented story about Harbor.")
+        title.overview = "A server in a seaside restaurant opens a letter."
+        XCTAssertEqual(title.macSynopsis, title.overview)
+        let seen = Seen()
+        seen.words = try Self.loadStrings("ar")
+        seen.server = "https://example.invalid"
+        seen.notice = "Cannot reach \(seen.server)"
+        XCTAssertEqual(seen.macNotice, seen.words["problem.offline.help"])
+        seen.notice = seen.words["error.no_server"]
+        XCTAssertEqual(seen.macNotice, seen.words["problem.offline.help"])
+        seen.notice = seen.words["error.password"]
+        XCTAssertEqual(seen.macNotice, seen.notice)
     }
 
     /// Sheets to look at: every ticket on light and dark, and pages taller than a window.

@@ -32,6 +32,8 @@ public typealias PlatformImage = NSImage
 public final class UrlPictures: Pictures, @unchecked Sendable {
     private let session: URLSession
     private let most: Int
+    private let decodes = OperationQueue()
+    private let decoder: @Sendable (Data, Want) -> PlatformImage?
 
     private let lock = NSLock()
     private var pictures: [Want: PlatformImage] = [:]
@@ -43,7 +45,15 @@ public final class UrlPictures: Pictures, @unchecked Sendable {
     ///   - diskBytes: what it keeps between runs, encoded. 512 MB, the same way.
     ///   - most: how many decoded pictures are held. 400, which is what `Art.swift` held - a phone
     ///     Home of 23 rows and a television page of posters both scroll back over more than a row.
-    public init(memoryBytes: Int = 64 << 20, diskBytes: Int = 512 << 20, most: Int = 400) {
+    public convenience init(memoryBytes: Int = 64 << 20, diskBytes: Int = 512 << 20, most: Int = 400) {
+        self.init(memoryBytes: memoryBytes, diskBytes: diskBytes, most: most) { UrlPictures.decode($0, $1) }
+    }
+
+    init(memoryBytes: Int = 64 << 20, diskBytes: Int = 512 << 20, most: Int = 400,
+         decoder: @escaping @Sendable (Data, Want) -> PlatformImage?) {
+        self.decoder = decoder
+        decodes.maxConcurrentOperationCount = 4
+        decodes.qualityOfService = .userInitiated
         let config = URLSessionConfiguration.default
         config.urlCache = URLCache(memoryCapacity: memoryBytes, diskCapacity: diskBytes, directory: nil)
         config.requestCachePolicy = .returnCacheDataElseLoad
@@ -92,34 +102,46 @@ public final class UrlPictures: Pictures, @unchecked Sendable {
     }
 
     public func fetch(_ want: Want, done: @escaping (Ports.Picture) -> Void) -> Stop {
+        let once = Once()
+        // Claim delivery on main, so cancellation also wins while an answer is in transit.
+        @Sendable func deliver(_ result: Ports.Picture) {
+            once.deliver(result, to: done)
+        }
         if let picture = remembered(want) {
-            answer(.painted(picture), done)
-            return Stop {}
+            deliver(.painted(picture))
+            return Stop { once.close() }
         }
         guard let address = URL(string: want.url), address.scheme != nil else {
-            answer(.unpainted(reason: "bad_url"), done)
-            return Stop {}
+            deliver(.unpainted(reason: "bad_url"))
+            return Stop { once.close() }
         }
-        let once = Once()
-        let task = session.dataTask(with: address) { [weak self] data, response, error in
-            guard once.raise() else { return }
-            let answered: Ports.Picture
+        let task = session.dataTask(with: address) { [self] data, response, error in
+            guard once.open else { return }
             if let error {
-                answered = .unpainted(reason: (error as? URLError)?.code == .timedOut ? "timeout" : "offline")
+                deliver(.unpainted(reason: (error as? URLError)?.code == .timedOut ? "timeout" : "offline"))
             } else if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-                answered = .unpainted(reason: "status_\(http.statusCode)")
-            } else if let data, let picture = Self.decode(data, Self.key(want)) {
-                self?.remember(want, picture)
-                answered = .painted(picture)
+                deliver(.unpainted(reason: "status_\(http.statusCode)"))
+            } else if let data {
+                // Keep ImageIO off the serial session callback queue. A warm request may
+                // have filled this rung by the time a worker is free.
+                decodes.addOperation { [self] in
+                    guard once.open else { return }
+                    if let cached = remembered(want) {
+                        deliver(.painted(cached))
+                    } else if let image = decoder(data, Self.key(want)) {
+                        guard once.open else { return }
+                        remember(want, image)
+                        deliver(.painted(image))
+                    } else {
+                        deliver(.unpainted(reason: "not_a_picture"))
+                    }
+                }
             } else {
-                answered = .unpainted(reason: "not_a_picture")
+                deliver(.unpainted(reason: "not_a_picture"))
             }
-            DispatchQueue.main.async { done(answered) }
         }
         task.resume()
         return Stop {
-            // Closed before the cancel, because cancelling makes the task report an error of its
-            // own and a read that was stopped answers neither.
             once.close()
             task.cancel()
         }
@@ -173,13 +195,6 @@ public final class UrlPictures: Pictures, @unchecked Sendable {
         }
         pictures[key] = picture
     }
-
-    /// Every answer reaches the caller the same way, on the main queue, whether it came from the
-    /// network or from memory: a port that answers in place sometimes and later other times makes
-    /// the order a surface's own state changes in depend on a cache hit.
-    private func answer(_ picture: Ports.Picture, _ done: @escaping (Ports.Picture) -> Void) {
-        DispatchQueue.main.async { done(picture) }
-    }
 }
 
 /// One answer, once. A stopped read closes it and the task's own cancellation error is dropped.
@@ -187,7 +202,17 @@ private final class Once: @unchecked Sendable {
     private let lock = NSLock()
     private var spent = false
 
-    func raise() -> Bool {
+    var open: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return !spent
+    }
+
+    func deliver(_ result: Ports.Picture, to done: @escaping (Ports.Picture) -> Void) {
+        DispatchQueue.main.async { if self.raise() { done(result) } }
+    }
+
+    private func raise() -> Bool {
         lock.lock()
         defer { lock.unlock() }
         if spent { return false }

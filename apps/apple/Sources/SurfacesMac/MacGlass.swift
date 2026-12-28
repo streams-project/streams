@@ -1,3 +1,4 @@
+import AppKit
 import Contract
 import Ports
 import SurfacesShared
@@ -25,26 +26,64 @@ extension EnvironmentValues {
     }
 }
 
-/// Frosted glass over whatever is behind it: the system's own material, a thin light rim and a soft
-/// shadow, so a control stays legible on a bright picture without a bar behind it. The material turns
-/// solid by itself when the viewer has asked their Mac for less transparency.
+private struct MacBackdropMaterial: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.blendingMode = .withinWindow
+        view.material = .hudWindow
+        view.state = .active
+        return view
+    }
+
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
+}
+
 struct MacGlass: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var opaque
     let corner: CGFloat
     var lit = false
 
     func body(content: Content) -> some SwiftUI.View {
         let shape = MacRounded(corner)
-        content
-            .background(Color.white.opacity(lit ? 0.16 : 0.04), in: shape)
-            .background(.ultraThinMaterial, in: shape)
-            .overlay(shape.strokeBorder(Color.white.opacity(lit ? 0.34 : 0.20), lineWidth: 0.5))
-            .shadow(color: .black.opacity(0.28), radius: 14, y: 4)
+        if opaque {
+            content.background(lit ? Raised : Plate, in: shape).macRim(corner)
+        } else if #available(macOS 26, *) {
+            content.glassEffect(.regular.tint(.black.opacity(lit ? 0.18 : 0.34)), in: shape)
+        } else {
+            content
+                .background(Color.white.opacity(lit ? 0.16 : 0.04), in: shape)
+                .background { MacBackdropMaterial().clipShape(shape).allowsHitTesting(false) }
+                .macRim(corner)
+                .shadow(color: .black.opacity(0.28), radius: 14, y: 4)
+        }
     }
 }
 
 extension SwiftUI.View {
     func macGlass(_ corner: CGFloat, lit: Bool = false) -> some SwiftUI.View {
         modifier(MacGlass(corner: corner, lit: lit))
+    }
+
+    func macRim(_ corner: CGFloat) -> some SwiftUI.View {
+        overlay {
+            MacRounded(corner).strokeBorder(
+                LinearGradient(colors: [.white.opacity(0.22), .white.opacity(0.04), .clear, .white.opacity(0.09)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing),
+                lineWidth: 0.7
+            ).allowsHitTesting(false)
+        }
+    }
+
+    @ViewBuilder func macGlassGroup() -> some SwiftUI.View {
+        if #available(macOS 26, *) {
+            GlassEffectContainer(spacing: 8) { self }
+        } else { self }
+    }
+
+    @ViewBuilder func macSoftEdge() -> some SwiftUI.View {
+        if #available(macOS 26, *) {
+            scrollEdgeEffectStyle(.soft, for: .top)
+        } else { self }
     }
 }
 
@@ -130,8 +169,8 @@ struct MacDisc: ViewModifier {
         let shape = MacRounded(Corner.button)
         content
             .frame(width: 42, height: 42)
-            .background(on ? Color.white.opacity(0.26) : Color(white: 0.16, opacity: hovered ? 0.88 : 0.60), in: shape)
-            .overlay(shape.strokeBorder(Color.white.opacity(on || hovered ? 1 : 0.5), lineWidth: 1.5))
+            .background(Color.white.opacity(on ? 0.36 : hovered ? 0.14 : 0), in: shape)
+            .macGlass(Corner.button, lit: on || hovered)
             .contentShape(shape)
     }
 }
@@ -146,11 +185,11 @@ struct MacOfflineLine: SwiftUI.View {
             Image(systemName: "wifi.slash")
                 .foregroundStyle(.white)
                 .accessibilityHidden(true)
-            Text(macFallbackWord(seen, "error.offline", "You appear to be offline."))
+            Text(macFallbackWord(seen, "problem-offline", "You appear to be offline."))
                 .brand(13, 600)
                 .foregroundStyle(.white)
             Button { shell.retry() } label: {
-                Text(macFallbackWord(seen, "error.try_again", "Try again"))
+                Text(macFallbackWord(seen, "problem.retry", "Try again"))
                     .brand(12, 700)
                     .foregroundStyle(Back)
                     .padding(.horizontal, 12)

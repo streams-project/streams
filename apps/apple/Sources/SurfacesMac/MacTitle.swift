@@ -62,7 +62,7 @@ struct MacTitleView: SwiftUI.View {
     private var waiting: some SwiftUI.View {
         VStack(spacing: 16) {
             if timedOut {
-                Text(macFallbackWord(seen, "error.no_server", "Cannot reach your server."))
+                Text(macFallbackWord(seen, "problem.offline.help", "Check your connection and try again."))
                     .brand(16, 600)
                     .foregroundStyle(Muted)
                 Button {
@@ -144,6 +144,7 @@ struct MacTitleView: SwiftUI.View {
             .scrollContentBackground(.hidden)
             // A scroll bar with a gutter would take its width from the picture.
             .scrollIndicators(.never)
+            .macSoftEdge()
             // Another title opened from this one starts at its own top.
             .id(detail.title.rawValue)
             .task(id: detail.title.rawValue) {
@@ -274,7 +275,7 @@ struct MacTitleView: SwiftUI.View {
                 .frame(minHeight: 26)
 
                 if detail.hasOverview, !detail.overview.isEmpty {
-                    Text(detail.overview)
+                    Text(detail.macSynopsis)
                         .brand(16, 400)
                         .foregroundStyle(.white.opacity(0.94))
                         .lineSpacing(6)
@@ -305,10 +306,8 @@ struct MacTitleView: SwiftUI.View {
         return words.filter { !$0.isEmpty }
     }
 
-    /// `strings/` has no word for this yet, so a page in another language names the genres alone
-    /// and shows no English.
     private var genresLabel: String {
-        let word = macWordOrEnglish(seen, "title.genres", english: "Genres", elsewhere: "")
+        let word = macWordOrEnglish(seen, "title.genres", english: "Genres", elsewhere: seen.say("nav.categories"))
         return word.isEmpty ? "" : word + ": "
     }
 
@@ -458,7 +457,7 @@ struct MacTitleView: SwiftUI.View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
                 Rectangle().fill(Color.white.opacity(0.3))
-                Rectangle().fill(Accent).frame(width: geo.size.width * min(1, max(0, share)))
+                Rectangle().fill(Join).frame(width: geo.size.width * min(1, max(0, share)))
             }
         }
         .frame(height: 3)
@@ -476,7 +475,7 @@ struct MacTitleView: SwiftUI.View {
             LazyVGrid(
                 columns: Array(repeating: GridItem(.fixed(wide), spacing: gap, alignment: .top), count: columns),
                 alignment: .leading,
-                spacing: 24
+                spacing: gap
             ) {
                 ForEach(more, id: \.title.rawValue) { tile in
                     Button { shell.go(macTitleAddress(tile.title)) } label: {
@@ -544,5 +543,14 @@ struct MacHairline: SwiftUI.View {
             .fill(Color.white.opacity(0.12))
             .frame(height: 1)
             .accessibilityHidden(true)
+    }
+}
+
+extension TitleDetail {
+    /// The bundled starter catalogue appends a test-environment note to its generated
+    /// description. Only recognize that complete template, never edit editorial copy.
+    var macSynopsis: String {
+        let starter = "An invented story about \(name)"
+        return overview == starter + " that only exists for tests of this server." ? starter + "." : overview
     }
 }

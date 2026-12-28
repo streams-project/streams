@@ -15,11 +15,6 @@ struct MacDoorView: SwiftUI.View {
     let enter: (_ joining: Bool) -> Void
 
     @State private var hoveredCta: String?
-    /// Pictures that have really arrived, in the order the titles came. A picture that never comes
-    /// has no cell, so the wall has no empty frames in it.
-    @State private var wall: [SwiftUI.Image] = []
-    @Environment(\.displayScale) private var scale
-
     var body: some SwiftUI.View {
         GeometryReader { geo in
             let margin = macPageMargin(for: geo.size.width)
@@ -28,7 +23,7 @@ struct MacDoorView: SwiftUI.View {
             let compact = geo.size.width < 920
 
             ZStack {
-                MacDoorBackdrop(wall: wall, size: geo.size)
+                MacEntranceWall(shell: shell)
 
                 VStack(spacing: 0) {
                     HStack(spacing: 10) {
@@ -45,14 +40,7 @@ struct MacDoorView: SwiftUI.View {
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 20)
                                 .frame(height: 36)
-                                .background(
-                                    Color.white.opacity(hoveredCta == "top_signin" ? 0.26 : 0.16),
-                                    in: MacRounded(Corner.button)
-                                )
-                                .overlay(
-                                    MacRounded(Corner.button)
-                                        .stroke(Color.white.opacity(0.30), lineWidth: 1)
-                                )
+                                .macGlass(Corner.button, lit: hoveredCta == "top_signin")
                         }
                         .buttonStyle(.plain)
                         .onHover { hoveredCta = $0 ? "top_signin" : (hoveredCta == "top_signin" ? nil : hoveredCta) }
@@ -117,6 +105,20 @@ struct MacDoorView: SwiftUI.View {
                     Spacer().frame(height: 44)
                 }
             }
+        }
+    }
+}
+
+private struct MacEntranceWall: SwiftUI.View {
+    let shell: Shell
+    /// Pictures that have really arrived, in the order the titles came. A picture that never comes
+    /// has no cell, so the wall has no empty frames in it.
+    @State private var wall: [SwiftUI.Image] = []
+    @Environment(\.displayScale) private var scale
+
+    var body: some SwiftUI.View {
+        GeometryReader { geo in
+            MacDoorBackdrop(wall: wall, size: geo.size)
         }
         .task { await hangWall() }
     }
@@ -248,8 +250,8 @@ struct MacDoorBackdrop: SwiftUI.View {
             )
             EllipticalGradient(
                 stops: [
-                    .init(color: Accent.opacity(0.46), location: 0.0),
-                    .init(color: Accent.opacity(0.16), location: 0.45),
+                    .init(color: Accent.opacity(0.24), location: 0.0),
+                    .init(color: Accent.opacity(0.08), location: 0.45),
                     .init(color: Color.clear, location: 1.0),
                 ],
                 center: UnitPoint(x: 0.5, y: 1.06),
@@ -257,13 +259,13 @@ struct MacDoorBackdrop: SwiftUI.View {
                 endRadiusFraction: 0.78
             )
             EllipticalGradient(
-                colors: [Join.opacity(0.20), Color.clear],
+                colors: [Color.white.opacity(0.08), Color.clear],
                 center: UnitPoint(x: 0.14, y: 1.02),
                 startRadiusFraction: 0,
                 endRadiusFraction: 0.42
             )
             EllipticalGradient(
-                colors: [Accent.opacity(0.20), Color.clear],
+                colors: [Color.white.opacity(0.08), Color.clear],
                 center: UnitPoint(x: 0.88, y: -0.04),
                 startRadiusFraction: 0,
                 endRadiusFraction: 0.46
@@ -283,6 +285,7 @@ struct MacSignInView: SwiftUI.View {
     let shell: Shell
     let seen: Seen
 
+    @Environment(\.macWindowButtons) private var windowButtons
     @State private var mode: Mode
     @State private var email = ""
     @State private var password = ""
@@ -308,45 +311,12 @@ struct MacSignInView: SwiftUI.View {
 
     var body: some SwiftUI.View {
         ZStack {
-            LinearGradient(
-                colors: [Color(red: 0x0C / 255.0, green: 0x13 / 255.0, blue: 0x26 / 255.0), Back],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea()
-
-            RadialGradient(
-                colors: [Accent.opacity(0.16), Color.clear],
-                center: UnitPoint(x: 0.5, y: 0.15),
-                startRadius: 10,
-                endRadius: 520
-            )
-            .ignoresSafeArea()
+            MacEntranceWall(shell: shell)
+                .overlay(Color.black.opacity(0.25))
+                .ignoresSafeArea()
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    HStack {
-                        Button {
-                            if mode == .password || mode == opened {
-                                shell.back()
-                            } else {
-                                switchMode(.password)
-                            }
-                        } label: {
-                            HStack(spacing: 6) {
-                                Icon("icon_back", 16, tint: Muted)
-                                Text(macFallbackWord(seen, "common.back", "Back"))
-                                    .brand(13, 600)
-                                    .foregroundStyle(Muted)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .keyboardShortcut(.escape, modifiers: [])
-                        .saysItsWords()
-                        Spacer()
-                        Mark(26)
-                    }
-
                     Text(heading)
                         .brand(28, 800)
                         .foregroundStyle(.white)
@@ -361,7 +331,7 @@ struct MacSignInView: SwiftUI.View {
                             .padding(.horizontal, 14)
                             .frame(height: 44)
                             .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: Corner.field, style: .continuous).stroke(Color.white.opacity(0.10), lineWidth: 1))
+                            .macRim(Corner.field)
                             .foregroundStyle(.white)
                             .accessibilityLabel(macFallbackWord(seen, "signin.email", "Email address"))
                     }
@@ -395,14 +365,37 @@ struct MacSignInView: SwiftUI.View {
                 }
                 .padding(32)
                 .frame(maxWidth: 440)
-                .background(Plate.opacity(0.94), in: RoundedRectangle(cornerRadius: Corner.panel, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: Corner.panel, style: .continuous).stroke(Color.white.opacity(0.10), lineWidth: 1))
+                .background(Color.black.opacity(0.52), in: MacRounded(Corner.panel))
+                .macGlass(Corner.panel)
                 .shadow(color: .black.opacity(0.55), radius: 28, y: 14)
                 .frame(maxWidth: .infinity)
                 .padding(.top, 76)
                 .padding(.bottom, 40)
             }
             .scrollContentBackground(.hidden)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                HStack(spacing: 12) {
+                    Button {
+                        if mode == .password || mode == opened {
+                            shell.back()
+                        } else {
+                            switchMode(.password)
+                        }
+                    } label: {
+                        Icon("icon_back", 17, tint: .white)
+                            .frame(width: 40, height: 40)
+                            .macGlass(Corner.button)
+                    }
+                    .buttonStyle(.plain)
+                    .keyboardShortcut(.escape, modifiers: [])
+                    .says(macFallbackWord(seen, "common.back", "Back"))
+                    Mark(26)
+                    Text(seen.brand).brand(18, 800).foregroundStyle(.white)
+                    Spacer()
+                }
+                .padding(.leading, seen.rtl ? 28 : windowButtons)
+                .frame(height: macChromeHeight)
+            }
         }
         .onAppear {
             noticeBaseline = seen.notices
@@ -422,7 +415,7 @@ struct MacSignInView: SwiftUI.View {
 
     private var activeError: String? {
         if let errorMessage, !errorMessage.isEmpty { return errorMessage }
-        if seen.notices > noticeBaseline, let notice = seen.notice, !notice.isEmpty {
+        if seen.notices > noticeBaseline, let notice = seen.macNotice, !notice.isEmpty {
             return notice
         }
         return nil
@@ -442,7 +435,7 @@ struct MacSignInView: SwiftUI.View {
                 .padding(.horizontal, 14)
                 .frame(height: 44)
                 .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: Corner.field, style: .continuous).stroke(Color.white.opacity(0.10), lineWidth: 1))
+                .macRim(Corner.field)
                 .foregroundStyle(.white)
                 .accessibilityLabel(macFallbackWord(seen, "signin.password", "Password"))
                 .onSubmit(submitPassword)
@@ -461,7 +454,7 @@ struct MacSignInView: SwiftUI.View {
                         .padding(.horizontal, 14)
                         .frame(height: 44)
                         .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: Corner.field, style: .continuous).stroke(Color.white.opacity(0.10), lineWidth: 1))
+                        .macRim(Corner.field)
                         .foregroundStyle(.white)
                         .accessibilityLabel(macFallbackWord(seen, "signin.code", "Verification code"))
                         .onSubmit(submitCodeVerify)
@@ -481,7 +474,7 @@ struct MacSignInView: SwiftUI.View {
                     .padding(.horizontal, 14)
                     .frame(height: 44)
                     .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: Corner.field, style: .continuous).stroke(Color.white.opacity(0.10), lineWidth: 1))
+                    .macRim(Corner.field)
                     .foregroundStyle(.white)
                     .accessibilityLabel(macFallbackWord(seen, "profile.name", "Name"))
             }
@@ -495,7 +488,7 @@ struct MacSignInView: SwiftUI.View {
                     .padding(.horizontal, 14)
                     .frame(height: 44)
                     .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: Corner.field, style: .continuous).stroke(Color.white.opacity(0.10), lineWidth: 1))
+                    .macRim(Corner.field)
                     .foregroundStyle(.white)
                     .accessibilityLabel(macFallbackWord(seen, "signin.password", "Password"))
                     .onSubmit { Task { await submitSignUp() } }
@@ -516,7 +509,7 @@ struct MacSignInView: SwiftUI.View {
                             .padding(.horizontal, 14)
                             .frame(height: 44)
                             .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: Corner.field, style: .continuous).stroke(Color.white.opacity(0.10), lineWidth: 1))
+                            .macRim(Corner.field)
                             .foregroundStyle(.white)
                             .accessibilityLabel(macFallbackWord(seen, "signin.code", "Verification code"))
                     }
@@ -529,7 +522,7 @@ struct MacSignInView: SwiftUI.View {
                             .padding(.horizontal, 14)
                             .frame(height: 44)
                             .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: Corner.field, style: .continuous).stroke(Color.white.opacity(0.10), lineWidth: 1))
+                            .macRim(Corner.field)
                             .foregroundStyle(.white)
                             .accessibilityLabel(macFallbackWord(seen, "signin.new_password", "New password"))
                             .onSubmit { Task { await submitRecoveryFinish() } }
@@ -588,7 +581,7 @@ struct MacSignInView: SwiftUI.View {
             }
             .frame(maxWidth: .infinity, minHeight: 46)
             .background(
-                disabled ? Accent.opacity(0.38) : Accent,
+                disabled ? Accent.opacity(0.45) : Accent,
                 in: MacRounded(Corner.button)
             )
         }
@@ -605,7 +598,7 @@ struct MacSignInView: SwiftUI.View {
                     Button { switchMode(.code) } label: {
                         Text(macFallbackWord(seen, "signin.code.send", "Email me a sign-in code"))
                             .brand(13, 600)
-                            .foregroundStyle(Accent)
+                            .foregroundStyle(.white.opacity(0.84))
                     }
                     .buttonStyle(.plain)
                     .saysItsWords()
@@ -865,7 +858,7 @@ struct MacActivateView: SwiftUI.View {
             .padding(32)
             .frame(maxWidth: 420)
             .background(Plate, in: RoundedRectangle(cornerRadius: Corner.panel, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Corner.panel, style: .continuous).stroke(Color.white.opacity(0.10), lineWidth: 1))
+            .macRim(Corner.panel)
         }
         .onAppear {
             if code.isEmpty, let initial = seen.route.flatMap({ $0.hasCode ? $0.code : nil }) {

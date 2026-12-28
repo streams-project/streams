@@ -94,6 +94,8 @@ struct MacWatchView: SwiftUI.View {
     @State private var hoveredTrackRow: String?
     @State private var subtitleStyle = SubtitleStyleConfig.standard
     @State private var lastHoverPoint: CGPoint?
+    @State private var startedItem: String?
+    @State private var showingTicket = false
     @State private var fetchedDetail: TitleDetail?
     @State private var flashKind: WatchFlashKind?
     @State private var flashToken = 0
@@ -105,6 +107,7 @@ struct MacWatchView: SwiftUI.View {
         let play = seen.play
         let state = play?.state
         let playing = state == .playing
+        let item = play.map { "\($0.title.rawValue)/\($0.episode.season)/\($0.episode.episode)" }
         let paused = state == .paused
         let buffering = state == .resolving || state == .starting || state == .stalled || state == .switching
         let failed = state == .failed
@@ -114,11 +117,9 @@ struct MacWatchView: SwiftUI.View {
                 if let d = seen.detail, d.title == play.title { return d }
                 if let d = fetchedDetail, d.title == play.title { return d }
             }
-            return seen.detail ?? fetchedDetail
+            return nil
         }()
         let titleName = activeDetail?.name ?? ""
-        // The detail above may still be the last title's while this one is read. A name put right a
-        // moment later is a flicker; a rating is a claim, so it waits for the title that is playing.
         let ageMark = activeDetail.flatMap { macAgeMark($0, playing: play) }
         let ratePercent = currentRatePercent(for: play)
         let activeSidecar = activeSidecarFileId(for: play)
@@ -171,7 +172,7 @@ struct MacWatchView: SwiftUI.View {
                 } else if stillAsking {
                     stillAskingOverlay(play: play)
                 } else if showPauseScreen && paused {
-                    pauseIdleOverlay(detail: activeDetail, age: ageMark, play: play)
+                    pauseIdleOverlay(detail: activeDetail, play: play)
                 } else {
                     // Contextual Skip Intro/Recap & Credits Next Episode pill
                     if let offer = activeOffer {
@@ -198,7 +199,6 @@ struct MacWatchView: SwiftUI.View {
                     if showControls {
                         controlsOverlay(
                             titleName: titleName,
-                            age: ageMark,
                             play: play,
                             playing: playing,
                             displayMs: displayMs,
@@ -234,6 +234,17 @@ struct MacWatchView: SwiftUI.View {
                     }
                 }
             }
+            .overlay(alignment: .topLeading) {
+                if showingTicket, startedItem == item, let ageMark, !failed {
+                    AgeTicket(ageMark, size: 16)
+                        .shadow(color: .black.opacity(0.55), radius: 5)
+                        .padding(.leading, 30)
+                        .padding(.top, macChromeHeight + 16)
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                }
+            }
+            .animation(.easeInOut(duration: 0.4), value: showingTicket)
             .contentShape(Rectangle())
             .onTapGesture {
                 guard !failed && !stillAsking else { return }
@@ -306,6 +317,16 @@ struct MacWatchView: SwiftUI.View {
             try? await Task.sleep(nanoseconds: UInt64(macEndedAutoBackSeconds * 1_000_000_000))
             guard !Task.isCancelled else { return }
             leave()
+        }
+        // Start once per episode, independent of control visibility, stalls and pause/resume.
+        .onChange(of: playing ? item : nil, initial: true) { _, current in
+            if let current { startedItem = current }
+        }
+        .task(id: startedItem) {
+            guard startedItem != nil else { return }
+            showingTicket = true
+            do { try await Task.sleep(for: .seconds(5)) } catch { return }
+            showingTicket = false
         }
         .task(id: play?.title.rawValue) {
             guard let key = play?.title else { return }
@@ -534,7 +555,7 @@ struct MacWatchView: SwiftUI.View {
     }
 
     /// Idle pause screen (`01-pause-screen-85.353s.jpg`).
-    private func pauseIdleOverlay(detail: TitleDetail?, age: AgeMark?, play: PlayView?) -> some SwiftUI.View {
+    private func pauseIdleOverlay(detail: TitleDetail?, play: PlayView?) -> some SwiftUI.View {
         ZStack {
             Color.black.opacity(0.52).ignoresSafeArea()
             VStack(alignment: .leading, spacing: 10) {
@@ -554,11 +575,8 @@ struct MacWatchView: SwiftUI.View {
                             .brand(18, 600)
                             .foregroundStyle(.white.opacity(0.88))
                     }
-                    if let age {
-                        AgeTicket(age, size: 15)
-                    }
                 }
-                if let overview = detail?.overview, !overview.isEmpty {
+                if let overview = detail?.macSynopsis, !overview.isEmpty {
                     Text(overview)
                         .brand(15, 400)
                         .foregroundStyle(.white.opacity(0.75))
@@ -589,7 +607,7 @@ struct MacWatchView: SwiftUI.View {
 
     private func failedOverlay(play: PlayView?) -> some SwiftUI.View {
         VStack(spacing: 16) {
-            Text(seen.notice ?? macFallbackWord(seen, "error.no_source", "This title cannot play right now."))
+            Text(seen.macNotice ?? macFallbackWord(seen, "error.no_source", "This title cannot play right now."))
                 .brand(18, 700)
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.center)
@@ -619,8 +637,8 @@ struct MacWatchView: SwiftUI.View {
             }
         }
         .padding(28)
-        .background(Plate.opacity(0.96), in: RoundedRectangle(cornerRadius: Corner.panel, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Corner.panel, style: .continuous).stroke(Color.white.opacity(0.10), lineWidth: 1))
+        .background(Color.black.opacity(0.60), in: MacRounded(Corner.panel))
+        .macGlass(Corner.panel)
     }
 
     private func stillAskingOverlay(play: PlayView?) -> some SwiftUI.View {
@@ -660,15 +678,14 @@ struct MacWatchView: SwiftUI.View {
             }
         }
         .padding(28)
-        .background(Plate.opacity(0.96), in: RoundedRectangle(cornerRadius: Corner.panel, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Corner.panel, style: .continuous).stroke(Color.white.opacity(0.10), lineWidth: 1))
+        .background(Color.black.opacity(0.60), in: MacRounded(Corner.panel))
+        .macGlass(Corner.panel)
     }
 
     // MARK: - Full-Bleed Cinema Chrome
 
     private func controlsOverlay(
         titleName: String,
-        age: AgeMark?,
         play: PlayView?,
         playing: Bool,
         displayMs: Int64,
@@ -677,19 +694,22 @@ struct MacWatchView: SwiftUI.View {
         compact: Bool
     ) -> some SwiftUI.View {
         VStack(spacing: 0) {
-            // Minimal borderless top bar (matching `02-pause-screen-dismissed`)
             HStack {
-                cinemaIconButton("icon_back", size: 24, id: "watch.back", label: macFallbackWord(seen, "player.back", "Back")) {
-                    leave()
+                Button { leave() } label: {
+                    Icon("icon_back", 17, tint: .white)
+                        .frame(width: 40, height: 40)
+                        .macGlass(Corner.button, lit: hoveredButton == "watch.back")
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .onHover { hoveredButton = $0 ? "watch.back" : nil }
+                .says(macFallbackWord(seen, "player.back", "Back"))
+                .accessibilityIdentifier("watch.back")
                 Spacer()
-                if let age {
-                    AgeTicket(age, size: 14)
-                }
             }
             // On the line of the window's own buttons, which stay at the physical left in either direction.
-            .padding(.leading, seen.rtl ? 28 : windowButtons)
-            .padding(.trailing, seen.rtl ? windowButtons : 28)
+            .padding(.leading, windowButtons)
+            .padding(.trailing, 28)
             .frame(height: macChromeHeight)
             .padding(.bottom, 32)
             .background(
@@ -956,12 +976,12 @@ struct MacWatchView: SwiftUI.View {
 
                     // Played fill (brand accent)
                     Capsule()
-                        .fill(Accent)
+                        .fill(Join)
                         .frame(width: max(0, width * frac), height: barHeight)
 
                     // Scrubber thumb
                     Circle()
-                        .fill(Accent)
+                        .fill(Join)
                         .frame(width: thumbSize, height: thumbSize)
                         .shadow(color: .black.opacity(0.45), radius: 3)
                         .offset(x: max(0, min(width - thumbSize, width * frac - thumbSize / 2)))
@@ -1060,8 +1080,8 @@ struct MacWatchView: SwiftUI.View {
         .padding(.horizontal, 22)
         .padding(.vertical, 18)
         .frame(width: 390)
-        .background(Plate.opacity(0.96), in: RoundedRectangle(cornerRadius: Corner.panel, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Corner.panel, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 1))
+        .background(Color.black.opacity(0.60), in: MacRounded(Corner.panel))
+        .macGlass(Corner.panel)
         .shadow(color: .black.opacity(0.65), radius: 22, y: 10)
     }
 
@@ -1099,7 +1119,7 @@ struct MacWatchView: SwiftUI.View {
                                 ForEach(sounds, id: \.id) { track in
                                     trackOptionRow(
                                         id: "audio.\(track.id)",
-                                        label: macTrackName(track, seen.language),
+                                        label: macTrackName(track, seen.language, fallback: macWordOrEnglish(seen, "player.original", english: "Original", elsewhere: seen.say("player.audio"))),
                                         selected: track.selected
                                     ) {
                                         shell.act(.selectAudio(ActionSelectAudio(track: track.id)))
@@ -1142,7 +1162,7 @@ struct MacWatchView: SwiftUI.View {
                                 let selected = activeSidecar == nil && track.selected
                                 trackOptionRow(
                                     id: "sub.\(track.id)",
-                                    label: macTrackName(track, seen.language),
+                                    label: macTrackName(track, seen.language, fallback: macFallbackWord(seen, "player.subtitles", "Subtitles")),
                                     selected: selected
                                 ) {
                                     shell.act(.selectText(ActionSelectText(track: track.id)))
@@ -1189,8 +1209,8 @@ struct MacWatchView: SwiftUI.View {
             }
         }
         .fixedSize(horizontal: true, vertical: true)
-        .background(Plate.opacity(0.96), in: RoundedRectangle(cornerRadius: Corner.panel, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Corner.panel, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 1))
+        .background(Color.black.opacity(0.60), in: MacRounded(Corner.panel))
+        .macGlass(Corner.panel)
         .shadow(color: .black.opacity(0.65), radius: 22, y: 10)
     }
 
@@ -1243,7 +1263,7 @@ func macUniqueTracks(_ tracks: [Track]) -> [Track] {
     }
 }
 
-func macTrackName(_ track: Track, _ language: String) -> String {
+func macTrackName(_ track: Track, _ language: String, fallback: String = "Original") -> String {
     let locale = language.isEmpty ? "en" : language
     if let lang = track.hasLang ? track.lang.lowercased() : nil,
        !lang.isEmpty, lang != "und", lang != "zxx",
@@ -1251,6 +1271,6 @@ func macTrackName(_ track: Track, _ language: String) -> String {
        !word.isEmpty {
         return word.prefix(1).uppercased() + word.dropFirst()
     }
-    if track.hasLabel, !track.label.isEmpty { return track.label }
-    return track.id
+    let label = track.label.trimmingCharacters(in: .whitespacesAndNewlines)
+    return label.isEmpty || ["unknown", "und", "zxx"].contains(label.lowercased()) ? fallback : label
 }
