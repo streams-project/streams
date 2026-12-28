@@ -37,5 +37,8 @@
 "email-device-button": "Cihazlarınızı gözden geçirin",
 "email-taken-subject": "Birisi adresinle kayıt olmayı denedi",
 "email-taken-title": "Bu adres zaten kullanılıyor",
-"email-taken-body": "Birisi bu adresle { $brand } hesabı oluşturmayı denedi. Bu adrese ait bir hesap zaten var, bu yüzden hiçbir şey değişmedi. Sen denediysen giriş yap, şifreni unuttuysan sıfırla."
+"email-taken-body": "Birisi bu adresle { $brand } hesabı oluşturmayı denedi. Bu adrese ait bir hesap zaten var, bu yüzden hiçbir şey değişmedi. Sen denediysen giriş yap, şifreni unuttuysan sıfırla.",
+"email-tried-subject": "Birisi hesabın için yanlış kodlar girdi",
+"email-tried-title": "Kodun durduruldu",
+"email-tried-body": "Birisi { $brand } hesabın için birkaç kez yanlış kod girdi, bu yüzden o kod artık çalışmıyor. Kimse giriş yapmadı. Sen denediysen yeni bir kod iste. Sen değilsen kodlarını kimseyle paylaşma."
 }

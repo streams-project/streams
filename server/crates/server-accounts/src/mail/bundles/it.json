@@ -37,5 +37,8 @@
 "email-device-button": "Rivedi i dispositivi",
 "email-taken-subject": "Qualcuno ha provato a registrarsi con il tuo indirizzo",
 "email-taken-title": "Il tuo indirizzo è già in uso",
-"email-taken-body": "Qualcuno ha provato a creare un account { $brand } con questo indirizzo. Ne esiste già uno, quindi non è cambiato nulla. Se sei stato tu, accedi, oppure reimposta la password se l'hai dimenticata."
+"email-taken-body": "Qualcuno ha provato a creare un account { $brand } con questo indirizzo. Ne esiste già uno, quindi non è cambiato nulla. Se sei stato tu, accedi, oppure reimposta la password se l'hai dimenticata.",
+"email-tried-subject": "Qualcuno ha inserito codici errati per il tuo account",
+"email-tried-title": "Il tuo codice è stato bloccato",
+"email-tried-body": "Qualcuno ha inserito più volte un codice errato per il tuo account { $brand }, quindi quel codice non funziona più. Nessuno ha effettuato l’accesso. Se sei stato tu, richiedi un nuovo codice. In caso contrario, non condividere mai i tuoi codici."
 }

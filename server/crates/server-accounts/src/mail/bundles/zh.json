@@ -37,5 +37,8 @@
 "email-device-button": "查看你的设备",
 "email-taken-subject": "有人尝试用你的邮箱注册",
 "email-taken-title": "该邮箱已在使用中",
-"email-taken-body": "有人尝试用这个邮箱创建 { $brand } 账号。该邮箱已有账号，所以没有任何变动。如果是你，直接登录即可；忘记密码可以重新设置。"
+"email-taken-body": "有人尝试用这个邮箱创建 { $brand } 账号。该邮箱已有账号，所以没有任何变动。如果是你，直接登录即可；忘记密码可以重新设置。",
+"email-tried-subject": "有人为你的帐户输入了错误的验证码",
+"email-tried-title": "你的验证码已停用",
+"email-tried-body": "有人多次为你的 { $brand } 帐户输入错误的验证码，因此该验证码已失效。没有人登录。如果是你本人，请重新获取验证码。如果不是，请勿将验证码告诉任何人。"
 }

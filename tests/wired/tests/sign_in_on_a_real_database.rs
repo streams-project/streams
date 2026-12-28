@@ -8,7 +8,7 @@ use launcher::postgres::{Postgres, install};
 use server_accounts::{AuthError, AuthService, BuiltInAuth, CodePost};
 
 #[derive(Default)]
-struct Letterbox(Mutex<Vec<(String, bool)>>);
+struct Letterbox(Mutex<Vec<(String, bool)>>, Mutex<Vec<String>>);
 
 #[async_trait]
 impl CodePost for Letterbox {
@@ -17,6 +17,11 @@ impl CodePost for Letterbox {
             .lock()
             .expect("the box")
             .push((code.to_owned(), recovery));
+        Ok(())
+    }
+
+    async fn warn_tried(&self, email: &str) -> Result<(), AuthError> {
+        self.1.lock().expect("the warnings").push(email.to_owned());
         Ok(())
     }
 }
@@ -28,6 +33,21 @@ impl Letterbox {
     }
     fn count(&self) -> usize {
         self.0.lock().expect("the box").len()
+    }
+    fn warnings(&self) -> Vec<String> {
+        self.1.lock().expect("the warnings").clone()
+    }
+    /// The warnings leave beside the answer, so a test waits for the number it expects.
+    async fn warned(&self, times: usize) -> Vec<String> {
+        for _ in 0..200 {
+            if self.warnings().len() >= times {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        // Long enough for one too many to arrive as well.
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        self.warnings()
     }
 }
 
@@ -119,11 +139,7 @@ async fn sign_in_holds_on_a_real_database() {
     // Five wrong tries end a code, even for the person holding the right one.
     auth.send_code(EMAIL).await.expect("a code");
     let code = post.last();
-    let wrong = if code == "00000000" {
-        "00000001"
-    } else {
-        "00000000"
-    };
+    let wrong = if code == "0000" { "0001" } else { "0000" };
     for _ in 0..5 {
         assert_eq!(
             auth.check_code(EMAIL, wrong).await.err(),
@@ -134,6 +150,48 @@ async fn sign_in_holds_on_a_real_database() {
         auth.check_code(EMAIL, &code).await.err(),
         Some(AuthError::Refused)
     );
+
+    // The holder hears of it once. A stranger who asks for more codes and ends those too does not
+    // fill their letterbox, and a day later it is said again.
+    assert_eq!(post.warned(1).await, [EMAIL]);
+    let end_a_code = async || {
+        auth.send_code(EMAIL).await.expect("a code");
+        let wrong = if post.last() == "0000" {
+            "0001"
+        } else {
+            "0000"
+        };
+        for _ in 0..5 {
+            assert!(auth.check_code(EMAIL, wrong).await.is_err());
+        }
+    };
+    end_a_code().await;
+    assert_eq!(post.warned(2).await, [EMAIL], "not twice in one day");
+    sqlx::query("update auth.login_codes set warned_at = now() - interval '25 hours'")
+        .execute(&pool)
+        .await
+        .expect("a day passes");
+    end_a_code().await;
+    assert_eq!(post.warned(2).await, [EMAIL, EMAIL]);
+    // Wrong codes for an address with no account write to nobody and keep nothing.
+    for _ in 0..6 {
+        assert!(
+            auth.check_code("nobody@example.test", "0000")
+                .await
+                .is_err()
+        );
+    }
+    assert_eq!(post.warned(3).await.len(), 2);
+
+    // A code lives fifteen minutes.
+    auth.send_code(EMAIL).await.expect("a code");
+    let lives: f64 = sqlx::query_scalar(
+        "select extract(epoch from expires_at - now())::float8 from auth.login_codes",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("a row");
+    assert!((890.0..=900.0).contains(&lives), "{lives} seconds");
 
     // An expired code is refused.
     auth.send_code(EMAIL).await.expect("a code");

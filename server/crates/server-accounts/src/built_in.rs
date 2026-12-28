@@ -1,6 +1,7 @@
 //! Sign in inside the server, so a deployment needs no separate auth service. Passwords are bcrypt
 //! hashes in `auth.users`, the same table and hash the outside service kept, so accounts carry over.
-//! Codes are random, hashed, single use, expire in ten minutes and allow five tries.
+//! Codes are random, hashed and single use. Their length and life are in `AccountLimits`, five wrong
+//! tries end one, and the holder of the address is then told by e-mail.
 
 use std::sync::Arc;
 
@@ -11,16 +12,18 @@ use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
 use server_domain::AccountId;
+use server_domain::limits::DEFAULT_LIMITS;
 
 use crate::auth::{AuthError, AuthService, Identity, PASSWORD_MAX_BYTES};
 use crate::mail::render::{Brand, Kind, Request, render};
 use crate::mail::{Letter, MailSender};
 use crate::pin::{BcryptError, BcryptLimiter, shared_bcrypt_limiter};
 
-/// Digits in a code.
-pub const CODE_DIGITS: u32 = 8;
-const CODE_MINUTES: i32 = 10;
-const MAX_TRIES: i32 = 5;
+/// Digits in a code, the same number `/v1/hello` tells every screen.
+pub const CODE_DIGITS: u32 = DEFAULT_LIMITS.code_digits;
+const CODE_MINUTES: u32 = DEFAULT_LIMITS.code_valid_s / 60;
+/// Wrong tries that end a code.
+const CODE_TRIES: i32 = 5;
 const PASSWORD_MIN: usize = 8;
 const SIGN_IN: &str = "sign_in";
 const RECOVERY: &str = "recovery";
@@ -43,6 +46,11 @@ pub trait CodePost: Send + Sync {
     /// Tell the holder of an address that someone tried to use it for an account. A post that
     /// carries only codes sends nothing.
     async fn warn_taken(&self, _email: &str) -> Result<(), AuthError> {
+        Ok(())
+    }
+
+    /// Tell the holder of an address that wrong codes were typed for it and the code was ended.
+    async fn warn_tried(&self, _email: &str) -> Result<(), AuthError> {
         Ok(())
     }
 }
@@ -79,7 +87,7 @@ impl MailPost {
                 profile: None,
                 link: None,
                 code: code.map(str::to_owned),
-                minutes: CODE_MINUTES.unsigned_abs(),
+                minutes: CODE_MINUTES,
                 new_email: None,
                 device: None,
             },
@@ -107,6 +115,10 @@ impl CodePost for MailPost {
 
     async fn warn_taken(&self, email: &str) -> Result<(), AuthError> {
         self.post(email, Kind::Taken, None).await
+    }
+
+    async fn warn_tried(&self, email: &str) -> Result<(), AuthError> {
+        self.post(email, Kind::Tried, None).await
     }
 }
 
@@ -155,14 +167,14 @@ impl BuiltInAuth {
         let code = new_code();
         sqlx::query(
             "insert into auth.login_codes (email, purpose, code_hash, expires_at) \
-             values ($1, $2, $3, now() + make_interval(mins => $4)) \
+             values ($1, $2, $3, now() + make_interval(secs => $4)) \
              on conflict (email, purpose) do update \
              set code_hash = excluded.code_hash, expires_at = excluded.expires_at, tries = 0",
         )
         .bind(&email)
         .bind(purpose)
         .bind(code_hash(&email, &code))
-        .bind(CODE_MINUTES)
+        .bind(f64::from(DEFAULT_LIMITS.code_valid_s))
         .execute(&self.pool)
         .await
         .map_err(gone)?;
@@ -189,7 +201,7 @@ impl BuiltInAuth {
         )
         .bind(email)
         .bind(purpose)
-        .bind(MAX_TRIES)
+        .bind(CODE_TRIES)
         .bind(code_hash(email, code))
         .fetch_optional(&self.pool)
         .await
@@ -199,16 +211,32 @@ impl BuiltInAuth {
         }
         // Nothing was taken, so this was a wrong code, or one already used or spent. A try is
         // spent on whatever row is still there, and the fifth wrong try ends the code for good.
-        sqlx::query(
-            "update auth.login_codes set tries = tries + 1 \
-             where email = $1 and purpose = $2 and expires_at > now() and tries < $3",
+        // That same statement decides whether to write to the holder: only the try that ended the
+        // code, and only when this address has not been told in the last day.
+        let warn: Option<bool> = sqlx::query_scalar(
+            "update auth.login_codes set tries = tries + 1, \
+             warned_at = case when tries + 1 >= $3 \
+               and (warned_at is null or warned_at < now() - interval '1 day') \
+               then now() else warned_at end \
+             where email = $1 and purpose = $2 and expires_at > now() and tries < $3 \
+             returning coalesce(tries >= $3 and warned_at = now(), false)",
         )
         .bind(email)
         .bind(purpose)
-        .bind(MAX_TRIES)
-        .execute(&self.pool)
+        .bind(CODE_TRIES)
+        .fetch_optional(&self.pool)
         .await
         .map_err(gone)?;
+        if warn == Some(true) {
+            // Sent beside the answer and not before it. A letter takes time, and only an address
+            // with an account gets one, so waiting here would tell a stranger which it is.
+            let (post, email) = (self.post.clone(), email.to_owned());
+            tokio::spawn(async move {
+                if let Err(error) = post.warn_tried(&email).await {
+                    tracing::warn!("a wrong code notice did not leave: {error}");
+                }
+            });
+        }
         Ok(false)
     }
 
@@ -445,18 +473,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_code_is_eight_digits_and_they_vary() {
+    fn a_code_is_four_digits_for_fifteen_minutes_and_they_vary() {
         let first = new_code();
-        assert_eq!(first.len(), 8);
+        assert_eq!(first.len(), 4);
+        assert_eq!(CODE_MINUTES, 15);
         assert!(first.chars().all(|c| c.is_ascii_digit()));
         assert!((0..20).any(|_| new_code() != first));
     }
 
     #[test]
     fn a_code_is_kept_only_as_a_hash_tied_to_its_address() {
-        let hashed = code_hash("a@example.test", "12345678");
-        assert!(!hashed.contains("12345678"));
-        assert_ne!(hashed, code_hash("b@example.test", "12345678"));
+        let hashed = code_hash("a@example.test", "4829");
+        assert!(!hashed.contains("4829"));
+        assert_ne!(hashed, code_hash("b@example.test", "4829"));
     }
 
     #[test]

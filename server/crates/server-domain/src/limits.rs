@@ -40,8 +40,10 @@ pub const DEFAULT_LIMITS: AccountLimits = AccountLimits {
     name_max: 60,
     handle_min: 3,
     handle_max: 16,
-    code_digits: 8,
-    code_valid_s: 600,
+    // Owner decision 40: four digits for fifteen minutes. What makes four digits safe is in
+    // `CODE_TRIES` and in `Door::slow_wrong_codes`.
+    code_digits: 4,
+    code_valid_s: 900,
     command_batch_max: 500,
     access_s: 900,
     idle_s: 30 * 86_400,

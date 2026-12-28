@@ -37,5 +37,8 @@
 "email-device-button": "Przejrzyj urządzenia",
 "email-taken-subject": "Ktoś próbował założyć konto na Twój adres",
 "email-taken-title": "Ten adres jest już używany",
-"email-taken-body": "Ktoś próbował utworzyć konto { $brand } na ten adres. Konto już istnieje, więc nic się nie zmieniło. Jeśli to byłeś Ty, po prostu się zaloguj albo zmień hasło, jeśli je zapomniałeś."
+"email-taken-body": "Ktoś próbował utworzyć konto { $brand } na ten adres. Konto już istnieje, więc nic się nie zmieniło. Jeśli to byłeś Ty, po prostu się zaloguj albo zmień hasło, jeśli je zapomniałeś.",
+"email-tried-subject": "Ktoś wpisał błędne kody do Twojego konta",
+"email-tried-title": "Twój kod został wyłączony",
+"email-tried-body": "Ktoś kilka razy wpisał błędny kod do Twojego konta { $brand }, więc ten kod już nie działa. Nikt się nie zalogował. Jeśli to Ty, poproś o nowy kod. Jeśli nie, nigdy nikomu nie podawaj swoich kodów."
 }

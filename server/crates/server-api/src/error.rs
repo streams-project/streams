@@ -61,7 +61,9 @@ impl ApiError {
         );
         error.notice = Some(Box::new(Notice {
             label: format!("notice.off.{feature}"),
-            text: format!("This server has {feature} turned off."),
+            // Drawn as it is by a client with no words for this label, so it says what a viewer can
+            // use and not which part of the deployment is missing. The label carries that.
+            text: "This is not available right now.".to_owned(),
             action_label: None,
             action_address: None,
         }));

@@ -37,5 +37,8 @@
 "email-device-button": "Geräte überprüfen",
 "email-taken-subject": "Jemand hat versucht, sich mit Ihrer Adresse zu registrieren",
 "email-taken-title": "Ihre Adresse wird bereits verwendet",
-"email-taken-body": "Jemand hat versucht, mit dieser Adresse ein { $brand }-Konto zu erstellen. Dafür gibt es schon ein Konto, daher hat sich nichts geändert. Falls Sie das waren, melden Sie sich einfach an, oder setzen Sie Ihr Passwort zurück, wenn Sie es vergessen haben."
+"email-taken-body": "Jemand hat versucht, mit dieser Adresse ein { $brand }-Konto zu erstellen. Dafür gibt es schon ein Konto, daher hat sich nichts geändert. Falls Sie das waren, melden Sie sich einfach an, oder setzen Sie Ihr Passwort zurück, wenn Sie es vergessen haben.",
+"email-tried-subject": "Jemand hat falsche Codes für Ihr Konto eingegeben",
+"email-tried-title": "Ihr Anmeldecode wurde gestoppt",
+"email-tried-body": "Jemand hat mehrere falsche Codes für Ihr { $brand }-Konto eingegeben, daher funktioniert dieser Code nicht mehr. Niemand wurde angemeldet. Falls Sie das waren, fordern Sie einen neuen Code an. Falls nicht, geben Sie Ihre Codes an niemanden weiter."
 }
