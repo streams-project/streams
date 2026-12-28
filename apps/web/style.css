@@ -648,7 +648,8 @@ button { cursor: pointer; border: 0; background: none; }
     & .plain { pointer-events: auto; }
   }
 }
-.going-menu { position: absolute; z-index: 3; top: 100%; inset-inline-end: 0; padding: var(--unit); background: var(--surface); border-radius: var(--radius-field); box-shadow: 0 8px 24px rgb(0 0 0 / 50%); white-space: nowrap; }
+/* Over the picture and not under the card: a row that scrolls cuts off whatever stands below it. */
+.going-menu { position: absolute; z-index: 4; bottom: 56px; inset-inline-end: var(--unit); padding: var(--unit); background: var(--surface); border-radius: var(--radius-field); box-shadow: 0 8px 24px rgb(0 0 0 / 50%); white-space: nowrap; }
 
 /* A row's name, when the row holds more than it shows. */
 .see-all { display: inline-flex; align-items: center; gap: var(--unit); padding: 0; font: inherit; color: inherit; }
