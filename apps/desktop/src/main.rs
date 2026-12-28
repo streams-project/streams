@@ -6,6 +6,10 @@
 //! `CoreText` + `NSImage` windows and exact-pixel PNG renders without any `unsafe` Rust or extra
 //! Cargo crate dependencies.
 
+// Only macOS has a painter so far. Elsewhere the window loop and what it draws with are still
+// compiled, for their tests, and `main` does not reach them.
+#![cfg_attr(not(target_os = "macos"), allow(dead_code, unused_imports))]
+
 use std::collections::BTreeMap;
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::path::{Path, PathBuf};
@@ -27,7 +31,7 @@ const BRAND_JSON: &str = include_str!("../../../brand.json");
 #[cfg(target_os = "macos")]
 const BRAND_FONT: &[u8] = include_bytes!("../../apple/Sources/SurfacesShared/Resources/inter.ttf");
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", test))]
 const MACOS_PAINTER_SWIFT: &str = r##"
 import AppKit
 import Foundation
