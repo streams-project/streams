@@ -1,0 +1,6 @@
+{
+  "action": "finish_recovery",
+  "code": "1234",
+  "email": "viewer@host.example",
+  "new_password": "long-enough"
+}

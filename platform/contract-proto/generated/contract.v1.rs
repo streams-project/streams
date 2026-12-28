@@ -1000,6 +1000,97 @@ impl DeviceSignInState {
         }
     }
 }
+/// Which account action `View.account` speaks of. Each word is an `Action` of the same
+/// name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum AccountStep {
+    Unspecified = 0,
+    SignIn = 1,
+    SendCode = 2,
+    SignInCode = 3,
+    SignUp = 4,
+    StartRecovery = 5,
+    FinishRecovery = 6,
+    Confirm = 7,
+    ApproveDevice = 8,
+    DenyDevice = 9,
+}
+impl AccountStep {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "ACCOUNT_STEP_UNSPECIFIED",
+            Self::SignIn => "ACCOUNT_STEP_SIGN_IN",
+            Self::SendCode => "ACCOUNT_STEP_SEND_CODE",
+            Self::SignInCode => "ACCOUNT_STEP_SIGN_IN_CODE",
+            Self::SignUp => "ACCOUNT_STEP_SIGN_UP",
+            Self::StartRecovery => "ACCOUNT_STEP_START_RECOVERY",
+            Self::FinishRecovery => "ACCOUNT_STEP_FINISH_RECOVERY",
+            Self::Confirm => "ACCOUNT_STEP_CONFIRM",
+            Self::ApproveDevice => "ACCOUNT_STEP_APPROVE_DEVICE",
+            Self::DenyDevice => "ACCOUNT_STEP_DENY_DEVICE",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "ACCOUNT_STEP_UNSPECIFIED" => Some(Self::Unspecified),
+            "ACCOUNT_STEP_SIGN_IN" => Some(Self::SignIn),
+            "ACCOUNT_STEP_SEND_CODE" => Some(Self::SendCode),
+            "ACCOUNT_STEP_SIGN_IN_CODE" => Some(Self::SignInCode),
+            "ACCOUNT_STEP_SIGN_UP" => Some(Self::SignUp),
+            "ACCOUNT_STEP_START_RECOVERY" => Some(Self::StartRecovery),
+            "ACCOUNT_STEP_FINISH_RECOVERY" => Some(Self::FinishRecovery),
+            "ACCOUNT_STEP_CONFIRM" => Some(Self::Confirm),
+            "ACCOUNT_STEP_APPROVE_DEVICE" => Some(Self::ApproveDevice),
+            "ACCOUNT_STEP_DENY_DEVICE" => Some(Self::DenyDevice),
+            _ => None,
+        }
+    }
+}
+/// Where that action stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum AccountStepState {
+    Unspecified = 0,
+    /// Nothing is running, and what the last one said no longer applies.
+    Idle = 1,
+    Sending = 2,
+    Done = 3,
+    /// It did not go through. The reason arrives beside it as the notice of a `View`
+    /// effect.
+    Failed = 4,
+}
+impl AccountStepState {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "ACCOUNT_STEP_STATE_UNSPECIFIED",
+            Self::Idle => "ACCOUNT_STEP_STATE_IDLE",
+            Self::Sending => "ACCOUNT_STEP_STATE_SENDING",
+            Self::Done => "ACCOUNT_STEP_STATE_DONE",
+            Self::Failed => "ACCOUNT_STEP_STATE_FAILED",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "ACCOUNT_STEP_STATE_UNSPECIFIED" => Some(Self::Unspecified),
+            "ACCOUNT_STEP_STATE_IDLE" => Some(Self::Idle),
+            "ACCOUNT_STEP_STATE_SENDING" => Some(Self::Sending),
+            "ACCOUNT_STEP_STATE_DONE" => Some(Self::Done),
+            "ACCOUNT_STEP_STATE_FAILED" => Some(Self::Failed),
+            _ => None,
+        }
+    }
+}
 /// Why a session ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
@@ -3720,7 +3811,7 @@ pub struct LayerConfig {
 pub struct Action {
     #[prost(
         oneof = "action::Action",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24"
     )]
     pub action: ::core::option::Option<action::Action>,
 }
@@ -3821,6 +3912,51 @@ pub mod action {
         #[prost(bytes = "vec", optional, tag = "3")]
         pub body: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
     }
+    /// Make an account and sign in to it. `name` is the whole name in one field.
+    #[derive(Clone, PartialEq, ::prost::Message)]
+    pub struct SignUp {
+        #[prost(string, optional, tag = "1")]
+        pub email: ::core::option::Option<::prost::alloc::string::String>,
+        #[prost(string, optional, tag = "2")]
+        pub password: ::core::option::Option<::prost::alloc::string::String>,
+        #[prost(string, optional, tag = "3")]
+        pub name: ::core::option::Option<::prost::alloc::string::String>,
+    }
+    /// Ask for a code that sets a new password.
+    #[derive(Clone, PartialEq, ::prost::Message)]
+    pub struct StartRecovery {
+        #[prost(string, optional, tag = "1")]
+        pub email: ::core::option::Option<::prost::alloc::string::String>,
+    }
+    /// Set the new password with that code, and sign in with it.
+    #[derive(Clone, PartialEq, ::prost::Message)]
+    pub struct FinishRecovery {
+        #[prost(string, optional, tag = "1")]
+        pub email: ::core::option::Option<::prost::alloc::string::String>,
+        #[prost(string, optional, tag = "2")]
+        pub code: ::core::option::Option<::prost::alloc::string::String>,
+        #[prost(string, optional, tag = "3")]
+        pub new_password: ::core::option::Option<::prost::alloc::string::String>,
+    }
+    /// Prove it is the account holder, with either one, before a change that asks for it.
+    #[derive(Clone, PartialEq, ::prost::Message)]
+    pub struct Confirm {
+        #[prost(string, optional, tag = "1")]
+        pub password: ::core::option::Option<::prost::alloc::string::String>,
+        #[prost(string, optional, tag = "2")]
+        pub code: ::core::option::Option<::prost::alloc::string::String>,
+    }
+    /// Let the device that shows this code sign in to this account.
+    #[derive(Clone, PartialEq, ::prost::Message)]
+    pub struct ApproveDevice {
+        #[prost(string, optional, tag = "1")]
+        pub user_code: ::core::option::Option<::prost::alloc::string::String>,
+    }
+    #[derive(Clone, PartialEq, ::prost::Message)]
+    pub struct DenyDevice {
+        #[prost(string, optional, tag = "1")]
+        pub user_code: ::core::option::Option<::prost::alloc::string::String>,
+    }
     #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Action {
         #[prost(message, tag = "1")]
@@ -3859,6 +3995,18 @@ pub mod action {
         Request(Request),
         #[prost(message, tag = "18")]
         SetRate(SetRate),
+        #[prost(message, tag = "19")]
+        SignUp(SignUp),
+        #[prost(message, tag = "20")]
+        StartRecovery(StartRecovery),
+        #[prost(message, tag = "21")]
+        FinishRecovery(FinishRecovery),
+        #[prost(message, tag = "22")]
+        Confirm(Confirm),
+        #[prost(message, tag = "23")]
+        ApproveDevice(ApproveDevice),
+        #[prost(message, tag = "24")]
+        DenyDevice(DenyDevice),
     }
 }
 /// One event. `id` is the id of the effect it answers, when it answers one.
@@ -4188,6 +4336,21 @@ pub struct DeviceSignInView {
     #[prost(uint32, optional, tag = "5")]
     pub expires_in: ::core::option::Option<u32>,
 }
+/// Where the last account action stands, so a screen can show that it is working and
+/// move on when it is done.
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct AccountStepView {
+    #[prost(enumeration = "AccountStep", optional, tag = "1")]
+    pub step: ::core::option::Option<i32>,
+    #[prost(enumeration = "AccountStepState", optional, tag = "2")]
+    pub state: ::core::option::Option<i32>,
+    /// Seconds until another code may be asked for, counted from when it reached this view.
+    #[prost(uint32, optional, tag = "3")]
+    pub resend_in: ::core::option::Option<u32>,
+    /// Seconds the code that was sent lives, or the proof that was given holds.
+    #[prost(uint32, optional, tag = "4")]
+    pub expires_in: ::core::option::Option<u32>,
+}
 /// True while the who is watching prompt should show.
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct GateView {
@@ -4245,6 +4408,8 @@ pub struct View {
     /// The last hello read, so a screen takes limits and features from one place.
     #[prost(message, optional, tag = "7")]
     pub hello: ::core::option::Option<Hello>,
+    #[prost(message, optional, tag = "8")]
+    pub account: ::core::option::Option<AccountStepView>,
 }
 /// One step of output.
 #[derive(Clone, PartialEq, ::prost::Message)]

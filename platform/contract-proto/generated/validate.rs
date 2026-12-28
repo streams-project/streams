@@ -4,8 +4,8 @@
 // does. Every line below comes from a field option in proto/contract/v1, so no
 // rule can be stated in one language and not another.
 //
-// 227 messages in the contract, 194 with a validator, 701 fields read.
-// Rules: required 356, bounds 3, closed 2, value 1.
+// 234 messages in the contract, 200 with a validator, 723 fields read.
+// Rules: required 367, bounds 3, closed 2, value 1.
 // Declared losses: 49 repeated fields refuse absence today and cannot on a
 // proto3 wire.
 
@@ -50,6 +50,20 @@ pub fn account_export(m: &c::AccountExport) -> Result<(), Refused> {
     Ok(())
 }
 
+/// `contract.v1.AccountStepView`.
+///
+/// # Errors
+/// The first rule the message breaks, naming the field.
+pub fn account_step_view(m: &c::AccountStepView) -> Result<(), Refused> {
+    if m.step.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.AccountStepView.step"));
+    }
+    if m.state.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.AccountStepView.state"));
+    }
+    Ok(())
+}
+
 /// `contract.v1.Action`.
 ///
 /// # Errors
@@ -70,8 +84,24 @@ pub fn action(m: &c::Action) -> Result<(), Refused> {
             c::action::Action::Command(inner) => action_command_action(inner)?,
             c::action::Action::Request(inner) => action_request(inner)?,
             c::action::Action::SetRate(inner) => action_set_rate(inner)?,
+            c::action::Action::SignUp(inner) => action_sign_up(inner)?,
+            c::action::Action::StartRecovery(inner) => action_start_recovery(inner)?,
+            c::action::Action::FinishRecovery(inner) => action_finish_recovery(inner)?,
+            c::action::Action::ApproveDevice(inner) => action_approve_device(inner)?,
+            c::action::Action::DenyDevice(inner) => action_deny_device(inner)?,
             _ => {}
         }
+    }
+    Ok(())
+}
+
+/// `contract.v1.Action.ApproveDevice`.
+///
+/// # Errors
+/// The first rule the message breaks, naming the field.
+pub fn action_approve_device(m: &c::action::ApproveDevice) -> Result<(), Refused> {
+    if m.user_code.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.Action.ApproveDevice.user_code"));
     }
     Ok(())
 }
@@ -84,6 +114,17 @@ pub fn action_command_action(m: &c::action::CommandAction) -> Result<(), Refused
     match &m.command {
         None => return Err(Refused::new(Rule::Required, "contract.v1.Action.CommandAction.command")),
         Some(inner) => command(inner)?,
+    }
+    Ok(())
+}
+
+/// `contract.v1.Action.DenyDevice`.
+///
+/// # Errors
+/// The first rule the message breaks, naming the field.
+pub fn action_deny_device(m: &c::action::DenyDevice) -> Result<(), Refused> {
+    if m.user_code.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.Action.DenyDevice.user_code"));
     }
     Ok(())
 }
@@ -106,6 +147,23 @@ pub fn action_device_sign_in(m: &c::action::DeviceSignIn) -> Result<(), Refused>
 pub fn action_enter_profile(m: &c::action::EnterProfile) -> Result<(), Refused> {
     if m.profile.is_none() {
         return Err(Refused::new(Rule::Required, "contract.v1.Action.EnterProfile.profile"));
+    }
+    Ok(())
+}
+
+/// `contract.v1.Action.FinishRecovery`.
+///
+/// # Errors
+/// The first rule the message breaks, naming the field.
+pub fn action_finish_recovery(m: &c::action::FinishRecovery) -> Result<(), Refused> {
+    if m.email.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.Action.FinishRecovery.email"));
+    }
+    if m.code.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.Action.FinishRecovery.code"));
+    }
+    if m.new_password.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.Action.FinishRecovery.new_password"));
     }
     Ok(())
 }
@@ -218,6 +276,34 @@ pub fn action_sign_in_code(m: &c::action::SignInCode) -> Result<(), Refused> {
 pub fn action_sign_out(m: &c::action::SignOut) -> Result<(), Refused> {
     if m.everywhere.is_none() {
         return Err(Refused::new(Rule::Required, "contract.v1.Action.SignOut.everywhere"));
+    }
+    Ok(())
+}
+
+/// `contract.v1.Action.SignUp`.
+///
+/// # Errors
+/// The first rule the message breaks, naming the field.
+pub fn action_sign_up(m: &c::action::SignUp) -> Result<(), Refused> {
+    if m.email.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.Action.SignUp.email"));
+    }
+    if m.password.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.Action.SignUp.password"));
+    }
+    if m.name.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.Action.SignUp.name"));
+    }
+    Ok(())
+}
+
+/// `contract.v1.Action.StartRecovery`.
+///
+/// # Errors
+/// The first rule the message breaks, naming the field.
+pub fn action_start_recovery(m: &c::action::StartRecovery) -> Result<(), Refused> {
+    if m.email.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.Action.StartRecovery.email"));
     }
     Ok(())
 }
@@ -3073,6 +3159,9 @@ pub fn view(m: &c::View) -> Result<(), Refused> {
     }
     if let Some(inner) = &m.hello {
         hello(inner)?;
+    }
+    if let Some(inner) = &m.account {
+        account_step_view(inner)?;
     }
     Ok(())
 }

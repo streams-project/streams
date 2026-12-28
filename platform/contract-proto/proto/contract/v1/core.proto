@@ -118,6 +118,35 @@ message Action {
     optional bytes body = 3;
   }
 
+  // Make an account and sign in to it. `name` is the whole name in one field.
+  message SignUp {
+    optional string email = 1 [(contract.constraints.v1.field) = {required: true}];
+    optional string password = 2 [(contract.constraints.v1.field) = {required: true}];
+    optional string name = 3 [(contract.constraints.v1.field) = {required: true}];
+  }
+  // Ask for a code that sets a new password.
+  message StartRecovery {
+    optional string email = 1 [(contract.constraints.v1.field) = {required: true}];
+  }
+  // Set the new password with that code, and sign in with it.
+  message FinishRecovery {
+    optional string email = 1 [(contract.constraints.v1.field) = {required: true}];
+    optional string code = 2 [(contract.constraints.v1.field) = {required: true}];
+    optional string new_password = 3 [(contract.constraints.v1.field) = {required: true}];
+  }
+  // Prove it is the account holder, with either one, before a change that asks for it.
+  message Confirm {
+    optional string password = 1;
+    optional string code = 2;
+  }
+  // Let the device that shows this code sign in to this account.
+  message ApproveDevice {
+    optional string user_code = 1 [(contract.constraints.v1.field) = {required: true}];
+  }
+  message DenyDevice {
+    optional string user_code = 1 [(contract.constraints.v1.field) = {required: true}];
+  }
+
   oneof action {
     SignIn sign_in = 1;
     SendCode send_code = 2;
@@ -137,6 +166,12 @@ message Action {
     CommandAction command = 16;
     Request request = 17;
     SetRate set_rate = 18;
+    SignUp sign_up = 19;
+    StartRecovery start_recovery = 20;
+    FinishRecovery finish_recovery = 21;
+    Confirm confirm = 22;
+    ApproveDevice approve_device = 23;
+    DenyDevice deny_device = 24;
   }
 }
 
@@ -334,6 +369,17 @@ message DeviceSignInView {
   optional uint32 expires_in = 5;
 }
 
+// Where the last account action stands, so a screen can show that it is working and
+// move on when it is done.
+message AccountStepView {
+  optional AccountStep step = 1 [(contract.constraints.v1.field) = {required: true}];
+  optional AccountStepState state = 2 [(contract.constraints.v1.field) = {required: true}];
+  // Seconds until another code may be asked for, counted from when it reached this view.
+  optional uint32 resend_in = 3;
+  // Seconds the code that was sent lives, or the proof that was given holds.
+  optional uint32 expires_in = 4;
+}
+
 // True while the who is watching prompt should show.
 message GateView {
   optional bool ask = 1 [(contract.constraints.v1.field) = {required: true}];
@@ -371,6 +417,7 @@ message View {
   optional ProfileList profiles = 6;
   // The last hello read, so a screen takes limits and features from one place.
   optional Hello hello = 7;
+  optional AccountStepView account = 8;
 }
 
 // One step of output.

@@ -537,6 +537,168 @@ public final class Contract {
         }
     }
 
+    /** Which account action `View.account` speaks of. Each word is an `Action` of the same name. */
+    public static final class AccountStep implements Wire {
+        public static final AccountStep SIGN_IN = new AccountStep("sign_in");
+        public static final AccountStep SEND_CODE = new AccountStep("send_code");
+        public static final AccountStep SIGN_IN_CODE = new AccountStep("sign_in_code");
+        public static final AccountStep SIGN_UP = new AccountStep("sign_up");
+        public static final AccountStep START_RECOVERY = new AccountStep("start_recovery");
+        public static final AccountStep FINISH_RECOVERY = new AccountStep("finish_recovery");
+        public static final AccountStep CONFIRM = new AccountStep("confirm");
+        public static final AccountStep APPROVE_DEVICE = new AccountStep("approve_device");
+        public static final AccountStep DENY_DEVICE = new AccountStep("deny_device");
+
+        private final String value;
+
+        public AccountStep(String value) {
+            this.value = value;
+        }
+
+        public String value() {
+            return value;
+        }
+
+        public static AccountStep read(Object $json) {
+            return new AccountStep(Json.asText($json));
+        }
+
+        @Override
+        public void write(StringBuilder $out) {
+            Json.text($out, value);
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof AccountStep && (((AccountStep) other).value).equals(value);
+        }
+
+        @Override
+        public int hashCode() {
+            return value.hashCode();
+        }
+
+        @Override
+        public String toString() {
+            return value;
+        }
+    }
+
+    /** Where that action stands. */
+    public static final class AccountStepState implements Wire {
+        public static final AccountStepState SENDING = new AccountStepState("sending");
+        public static final AccountStepState DONE = new AccountStepState("done");
+        public static final AccountStepState IDLE = new AccountStepState("idle");
+        public static final AccountStepState FAILED = new AccountStepState("failed");
+
+        private final String value;
+
+        public AccountStepState(String value) {
+            this.value = value;
+        }
+
+        public String value() {
+            return value;
+        }
+
+        public static AccountStepState read(Object $json) {
+            return new AccountStepState(Json.asText($json));
+        }
+
+        @Override
+        public void write(StringBuilder $out) {
+            Json.text($out, value);
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof AccountStepState && (((AccountStepState) other).value).equals(value);
+        }
+
+        @Override
+        public int hashCode() {
+            return value.hashCode();
+        }
+
+        @Override
+        public String toString() {
+            return value;
+        }
+    }
+
+    /** Where the last account action stands, so a screen can show that it is working and move on when it is done. */
+    public static final class AccountStepView implements Wire {
+        private final Long expiresIn;
+        private final Long resendIn;
+        private final AccountStepState state;
+        private final AccountStep step;
+
+        public AccountStepView(Long expiresIn, Long resendIn, AccountStepState state, AccountStep step) {
+            this.expiresIn = expiresIn;
+            this.resendIn = resendIn;
+            this.state = state;
+            this.step = step;
+        }
+
+        /** Seconds the code that was sent lives, or the proof that was given holds. */
+        public boolean hasExpiresIn() {
+            return expiresIn != null;
+        }
+
+        public long getExpiresIn() {
+            return expiresIn == null ? 0L : expiresIn;
+        }
+
+        /** Seconds until another code may be asked for, counted from when it reached this view. */
+        public boolean hasResendIn() {
+            return resendIn != null;
+        }
+
+        public long getResendIn() {
+            return resendIn == null ? 0L : resendIn;
+        }
+
+        public AccountStepState getState() {
+            return state;
+        }
+
+        public AccountStep getStep() {
+            return step;
+        }
+
+        public static AccountStepView read(Object $json) {
+            Map<String, Object> $fields = Json.object($json);
+            Object $raw0 = Json.at($fields, "expires_in");
+            Object $raw1 = Json.at($fields, "resend_in");
+            Object $raw2 = Json.need($fields, "state", "AccountStepView");
+            Object $raw3 = Json.need($fields, "step", "AccountStepView");
+            return new AccountStepView(
+                    $raw0 == null ? null : Long.valueOf(Json.asLong($raw0)),
+                    $raw1 == null ? null : Long.valueOf(Json.asLong($raw1)),
+                    AccountStepState.read($raw2),
+                    AccountStep.read($raw3));
+        }
+
+        @Override
+        public void write(StringBuilder $out) {
+            $out.append('{');
+            int $count = 0;
+            if (expiresIn != null) {
+                $count = Json.key($out, $count, "expires_in");
+                $out.append(expiresIn);
+            }
+            if (resendIn != null) {
+                $count = Json.key($out, $count, "resend_in");
+                $out.append(resendIn);
+            }
+            $count = Json.key($out, $count, "state");
+            state.write($out);
+            $count = Json.key($out, $count, "step");
+            step.write($out);
+            $out.append('}');
+        }
+    }
+
     public static final class AccountUpdate implements Wire {
         private final String firstName;
         private final String lastName;
@@ -599,6 +761,24 @@ public final class Contract {
             }
             if ("sign_in_code".equals($tag)) {
                 return ActionSignInCode.read($json);
+            }
+            if ("sign_up".equals($tag)) {
+                return ActionSignUp.read($json);
+            }
+            if ("start_recovery".equals($tag)) {
+                return ActionStartRecovery.read($json);
+            }
+            if ("finish_recovery".equals($tag)) {
+                return ActionFinishRecovery.read($json);
+            }
+            if ("confirm".equals($tag)) {
+                return ActionConfirm.read($json);
+            }
+            if ("approve_device".equals($tag)) {
+                return ActionApproveDevice.read($json);
+            }
+            if ("deny_device".equals($tag)) {
+                return ActionDenyDevice.read($json);
             }
             if ("device_sign_in".equals($tag)) {
                 return ActionDeviceSignIn.read($json);
@@ -725,6 +905,7 @@ public final class Contract {
         }
     }
 
+    /** The code as it was typed. The core drops spaces and hyphens, here and in every other action that carries one. */
     public static final class ActionSignInCode extends Action {
         private final String code;
         private final String email;
@@ -764,6 +945,271 @@ public final class Contract {
             Json.text($out, code);
             $count = Json.key($out, $count, "email");
             Json.text($out, email);
+            $out.append('}');
+        }
+    }
+
+    /** Make an account and sign in to it. `name` is the whole name in one field. */
+    public static final class ActionSignUp extends Action {
+        private final String email;
+        private final String name;
+        private final String password;
+
+        public ActionSignUp(String email, String name, String password) {
+            this.email = email;
+            this.name = name;
+            this.password = password;
+        }
+
+        public String getEmail() {
+            return email;
+        }
+
+        public String getName() {
+            return name;
+        }
+
+        public String getPassword() {
+            return password;
+        }
+
+        public static ActionSignUp read(Object $json) {
+            Map<String, Object> $fields = Json.object($json);
+            if (!"sign_up".equals(Json.asText(Json.need($fields, "action", "Action")))) {
+                throw new IllegalArgumentException("not a ActionSignUp");
+            }
+            Object $raw0 = Json.need($fields, "email", "Action");
+            Object $raw1 = Json.need($fields, "name", "Action");
+            Object $raw2 = Json.need($fields, "password", "Action");
+            return new ActionSignUp(
+                    Json.asText($raw0),
+                    Json.asText($raw1),
+                    Json.asText($raw2));
+        }
+
+        @Override
+        public void write(StringBuilder $out) {
+            $out.append('{');
+            int $count = 0;
+            $count = Json.key($out, $count, "action");
+            Json.text($out, "sign_up");
+            $count = Json.key($out, $count, "email");
+            Json.text($out, email);
+            $count = Json.key($out, $count, "name");
+            Json.text($out, name);
+            $count = Json.key($out, $count, "password");
+            Json.text($out, password);
+            $out.append('}');
+        }
+    }
+
+    /** Ask for a code that sets a new password. */
+    public static final class ActionStartRecovery extends Action {
+        private final String email;
+
+        public ActionStartRecovery(String email) {
+            this.email = email;
+        }
+
+        public String getEmail() {
+            return email;
+        }
+
+        public static ActionStartRecovery read(Object $json) {
+            Map<String, Object> $fields = Json.object($json);
+            if (!"start_recovery".equals(Json.asText(Json.need($fields, "action", "Action")))) {
+                throw new IllegalArgumentException("not a ActionStartRecovery");
+            }
+            Object $raw0 = Json.need($fields, "email", "Action");
+            return new ActionStartRecovery(
+                    Json.asText($raw0));
+        }
+
+        @Override
+        public void write(StringBuilder $out) {
+            $out.append('{');
+            int $count = 0;
+            $count = Json.key($out, $count, "action");
+            Json.text($out, "start_recovery");
+            $count = Json.key($out, $count, "email");
+            Json.text($out, email);
+            $out.append('}');
+        }
+    }
+
+    /** Set the new password with that code, and sign in with it. */
+    public static final class ActionFinishRecovery extends Action {
+        private final String code;
+        private final String email;
+        private final String newPassword;
+
+        public ActionFinishRecovery(String code, String email, String newPassword) {
+            this.code = code;
+            this.email = email;
+            this.newPassword = newPassword;
+        }
+
+        public String getCode() {
+            return code;
+        }
+
+        public String getEmail() {
+            return email;
+        }
+
+        public String getNewPassword() {
+            return newPassword;
+        }
+
+        public static ActionFinishRecovery read(Object $json) {
+            Map<String, Object> $fields = Json.object($json);
+            if (!"finish_recovery".equals(Json.asText(Json.need($fields, "action", "Action")))) {
+                throw new IllegalArgumentException("not a ActionFinishRecovery");
+            }
+            Object $raw0 = Json.need($fields, "code", "Action");
+            Object $raw1 = Json.need($fields, "email", "Action");
+            Object $raw2 = Json.need($fields, "new_password", "Action");
+            return new ActionFinishRecovery(
+                    Json.asText($raw0),
+                    Json.asText($raw1),
+                    Json.asText($raw2));
+        }
+
+        @Override
+        public void write(StringBuilder $out) {
+            $out.append('{');
+            int $count = 0;
+            $count = Json.key($out, $count, "action");
+            Json.text($out, "finish_recovery");
+            $count = Json.key($out, $count, "code");
+            Json.text($out, code);
+            $count = Json.key($out, $count, "email");
+            Json.text($out, email);
+            $count = Json.key($out, $count, "new_password");
+            Json.text($out, newPassword);
+            $out.append('}');
+        }
+    }
+
+    /** Prove it is the account holder, with either one, before a change that asks for it. */
+    public static final class ActionConfirm extends Action {
+        private final String code;
+        private final String password;
+
+        public ActionConfirm(String code, String password) {
+            this.code = code;
+            this.password = password;
+        }
+
+        public boolean hasCode() {
+            return code != null;
+        }
+
+        public String getCode() {
+            return code == null ? "" : code;
+        }
+
+        public boolean hasPassword() {
+            return password != null;
+        }
+
+        public String getPassword() {
+            return password == null ? "" : password;
+        }
+
+        public static ActionConfirm read(Object $json) {
+            Map<String, Object> $fields = Json.object($json);
+            if (!"confirm".equals(Json.asText(Json.need($fields, "action", "Action")))) {
+                throw new IllegalArgumentException("not a ActionConfirm");
+            }
+            Object $raw0 = Json.at($fields, "code");
+            Object $raw1 = Json.at($fields, "password");
+            return new ActionConfirm(
+                    $raw0 == null ? null : Json.asText($raw0),
+                    $raw1 == null ? null : Json.asText($raw1));
+        }
+
+        @Override
+        public void write(StringBuilder $out) {
+            $out.append('{');
+            int $count = 0;
+            $count = Json.key($out, $count, "action");
+            Json.text($out, "confirm");
+            if (code != null) {
+                $count = Json.key($out, $count, "code");
+                Json.text($out, code);
+            }
+            if (password != null) {
+                $count = Json.key($out, $count, "password");
+                Json.text($out, password);
+            }
+            $out.append('}');
+        }
+    }
+
+    /** Let the device that shows this code sign in to this account. */
+    public static final class ActionApproveDevice extends Action {
+        private final String userCode;
+
+        public ActionApproveDevice(String userCode) {
+            this.userCode = userCode;
+        }
+
+        public String getUserCode() {
+            return userCode;
+        }
+
+        public static ActionApproveDevice read(Object $json) {
+            Map<String, Object> $fields = Json.object($json);
+            if (!"approve_device".equals(Json.asText(Json.need($fields, "action", "Action")))) {
+                throw new IllegalArgumentException("not a ActionApproveDevice");
+            }
+            Object $raw0 = Json.need($fields, "user_code", "Action");
+            return new ActionApproveDevice(
+                    Json.asText($raw0));
+        }
+
+        @Override
+        public void write(StringBuilder $out) {
+            $out.append('{');
+            int $count = 0;
+            $count = Json.key($out, $count, "action");
+            Json.text($out, "approve_device");
+            $count = Json.key($out, $count, "user_code");
+            Json.text($out, userCode);
+            $out.append('}');
+        }
+    }
+
+    public static final class ActionDenyDevice extends Action {
+        private final String userCode;
+
+        public ActionDenyDevice(String userCode) {
+            this.userCode = userCode;
+        }
+
+        public String getUserCode() {
+            return userCode;
+        }
+
+        public static ActionDenyDevice read(Object $json) {
+            Map<String, Object> $fields = Json.object($json);
+            if (!"deny_device".equals(Json.asText(Json.need($fields, "action", "Action")))) {
+                throw new IllegalArgumentException("not a ActionDenyDevice");
+            }
+            Object $raw0 = Json.need($fields, "user_code", "Action");
+            return new ActionDenyDevice(
+                    Json.asText($raw0));
+        }
+
+        @Override
+        public void write(StringBuilder $out) {
+            $out.append('{');
+            int $count = 0;
+            $count = Json.key($out, $count, "action");
+            Json.text($out, "deny_device");
+            $count = Json.key($out, $count, "user_code");
+            Json.text($out, userCode);
             $out.append('}');
         }
     }
@@ -16616,6 +17062,7 @@ public final class Contract {
 
     /** Changed screen state. A part that is absent did not change. */
     public static final class View implements Wire {
+        private final AccountStepView account;
         private final DeviceSignInView deviceSignIn;
         private final GateView gate;
         private final Hello hello;
@@ -16624,7 +17071,8 @@ public final class Contract {
         private final RouteTarget route;
         private final SessionView session;
 
-        public View(DeviceSignInView deviceSignIn, GateView gate, Hello hello, PlayView play, ProfileList profiles, RouteTarget route, SessionView session) {
+        public View(AccountStepView account, DeviceSignInView deviceSignIn, GateView gate, Hello hello, PlayView play, ProfileList profiles, RouteTarget route, SessionView session) {
+            this.account = account;
             this.deviceSignIn = deviceSignIn;
             this.gate = gate;
             this.hello = hello;
@@ -16632,6 +17080,14 @@ public final class Contract {
             this.profiles = profiles;
             this.route = route;
             this.session = session;
+        }
+
+        public boolean hasAccount() {
+            return account != null;
+        }
+
+        public AccountStepView getAccount() {
+            return account == null ? null : account;
         }
 
         public boolean hasDeviceSignIn() {
@@ -16694,27 +17150,33 @@ public final class Contract {
 
         public static View read(Object $json) {
             Map<String, Object> $fields = Json.object($json);
-            Object $raw0 = Json.at($fields, "device_sign_in");
-            Object $raw1 = Json.at($fields, "gate");
-            Object $raw2 = Json.at($fields, "hello");
-            Object $raw3 = Json.at($fields, "play");
-            Object $raw4 = Json.at($fields, "profiles");
-            Object $raw5 = Json.at($fields, "route");
-            Object $raw6 = Json.at($fields, "session");
+            Object $raw0 = Json.at($fields, "account");
+            Object $raw1 = Json.at($fields, "device_sign_in");
+            Object $raw2 = Json.at($fields, "gate");
+            Object $raw3 = Json.at($fields, "hello");
+            Object $raw4 = Json.at($fields, "play");
+            Object $raw5 = Json.at($fields, "profiles");
+            Object $raw6 = Json.at($fields, "route");
+            Object $raw7 = Json.at($fields, "session");
             return new View(
-                    $raw0 == null ? null : DeviceSignInView.read($raw0),
-                    $raw1 == null ? null : GateView.read($raw1),
-                    $raw2 == null ? null : Hello.read($raw2),
-                    $raw3 == null ? null : PlayView.read($raw3),
-                    $raw4 == null ? null : ProfileList.read($raw4),
-                    $raw5 == null ? null : RouteTarget.read($raw5),
-                    $raw6 == null ? null : SessionView.read($raw6));
+                    $raw0 == null ? null : AccountStepView.read($raw0),
+                    $raw1 == null ? null : DeviceSignInView.read($raw1),
+                    $raw2 == null ? null : GateView.read($raw2),
+                    $raw3 == null ? null : Hello.read($raw3),
+                    $raw4 == null ? null : PlayView.read($raw4),
+                    $raw5 == null ? null : ProfileList.read($raw5),
+                    $raw6 == null ? null : RouteTarget.read($raw6),
+                    $raw7 == null ? null : SessionView.read($raw7));
         }
 
         @Override
         public void write(StringBuilder $out) {
             $out.append('{');
             int $count = 0;
+            if (account != null) {
+                $count = Json.key($out, $count, "account");
+                account.write($out);
+            }
             if (deviceSignIn != null) {
                 $count = Json.key($out, $count, "device_sign_in");
                 deviceSignIn.write($out);

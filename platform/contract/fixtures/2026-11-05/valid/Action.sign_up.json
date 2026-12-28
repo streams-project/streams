@@ -1,0 +1,6 @@
+{
+  "action": "sign_up",
+  "email": "viewer@host.example",
+  "name": "Ada Lovelace",
+  "password": "long-enough"
+}

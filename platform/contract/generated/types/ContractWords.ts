@@ -1,6 +1,23 @@
 // Generated from the contract. Do not edit.
 
 export const WORDS: { readonly [type: string]: { readonly [value: string]: string } } = {
+  "contract.v1.AccountStep": {
+    "ACCOUNT_STEP_SIGN_IN": "sign_in",
+    "ACCOUNT_STEP_SEND_CODE": "send_code",
+    "ACCOUNT_STEP_SIGN_IN_CODE": "sign_in_code",
+    "ACCOUNT_STEP_SIGN_UP": "sign_up",
+    "ACCOUNT_STEP_START_RECOVERY": "start_recovery",
+    "ACCOUNT_STEP_FINISH_RECOVERY": "finish_recovery",
+    "ACCOUNT_STEP_CONFIRM": "confirm",
+    "ACCOUNT_STEP_APPROVE_DEVICE": "approve_device",
+    "ACCOUNT_STEP_DENY_DEVICE": "deny_device",
+  },
+  "contract.v1.AccountStepState": {
+    "ACCOUNT_STEP_STATE_SENDING": "sending",
+    "ACCOUNT_STEP_STATE_DONE": "done",
+    "ACCOUNT_STEP_STATE_IDLE": "idle",
+    "ACCOUNT_STEP_STATE_FAILED": "failed",
+  },
   "contract.v1.AgeTone": {
     "AGE_TONE_GREEN": "green",
     "AGE_TONE_YELLOW": "yellow",
@@ -312,6 +329,7 @@ export const WORDS: { readonly [type: string]: { readonly [value: string]: strin
  * rather than carries as false, 0 or empty. */
 export const OPTIONAL: { readonly [message: string]: readonly string[] } = {
   "Account": ["phone"],
+  "AccountStepView": ["expires_in", "resend_in"],
   "AccountUpdate": ["first_name", "last_name"],
   "AgeCard": ["reasons"],
   "Attempt": ["audio", "bitrate", "codecs", "container", "expires_at_ms", "height", "key"],
@@ -375,5 +393,5 @@ export const OPTIONAL: { readonly [message: string]: readonly string[] } = {
   "TimeWindow": ["seek_to_ms", "text"],
   "TitleDetail": ["age", "available_from", "genres", "images", "in_list", "more_like_this", "overview", "rating", "reminder_set", "resume", "runtime_min", "seasons", "year"],
   "Track": ["label", "lang", "selected"],
-  "View": ["device_sign_in", "gate", "hello", "play", "profiles", "route", "session"],
+  "View": ["account", "device_sign_in", "gate", "hello", "play", "profiles", "route", "session"],
 };

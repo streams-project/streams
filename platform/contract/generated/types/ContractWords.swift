@@ -1,5 +1,63 @@
 // Generated from the contract. Do not edit.
 
+extension AccountStep {
+    /// The word the JSON contract wrote, for keys and addresses; "" for a value this build does not know.
+    public var word: String {
+        switch self {
+        case .signIn: return "sign_in"
+        case .sendCode: return "send_code"
+        case .signInCode: return "sign_in_code"
+        case .signUp: return "sign_up"
+        case .startRecovery: return "start_recovery"
+        case .finishRecovery: return "finish_recovery"
+        case .confirm: return "confirm"
+        case .approveDevice: return "approve_device"
+        case .denyDevice: return "deny_device"
+        default: return ""
+        }
+    }
+
+    /// The value a word names, or nil for a word this build does not know.
+    public init?(word: String) {
+        switch word {
+        case "sign_in": self = .signIn
+        case "send_code": self = .sendCode
+        case "sign_in_code": self = .signInCode
+        case "sign_up": self = .signUp
+        case "start_recovery": self = .startRecovery
+        case "finish_recovery": self = .finishRecovery
+        case "confirm": self = .confirm
+        case "approve_device": self = .approveDevice
+        case "deny_device": self = .denyDevice
+        default: return nil
+        }
+    }
+}
+
+extension AccountStepState {
+    /// The word the JSON contract wrote, for keys and addresses; "" for a value this build does not know.
+    public var word: String {
+        switch self {
+        case .sending: return "sending"
+        case .done: return "done"
+        case .idle: return "idle"
+        case .failed: return "failed"
+        default: return ""
+        }
+    }
+
+    /// The value a word names, or nil for a word this build does not know.
+    public init?(word: String) {
+        switch word {
+        case "sending": self = .sending
+        case "done": self = .done
+        case "idle": self = .idle
+        case "failed": self = .failed
+        default: return nil
+        }
+    }
+}
+
 extension AgeTone {
     /// The word the JSON contract wrote, for keys and addresses; "" for a value this build does not know.
     public var word: String {

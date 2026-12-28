@@ -168,8 +168,11 @@ pub fn class_of(method: HttpMethod, path: &str) -> HttpClass {
 pub(crate) enum Purpose {
     Hello,
     Refresh,
-    SignIn,
-    CodeSent,
+    /// A sign in, with the serial of the account action that sent it. Tokens are taken whatever
+    /// the serial is, because a session the server opened is one the viewer asked for.
+    SignIn(u32),
+    /// Any other account action, with the same serial.
+    Account(u32),
     /// Device sign in, with the serial of the sign in that sent it.
     DeviceCode(u32),
     DevicePoll(u32),

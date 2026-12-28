@@ -1,0 +1,8 @@
+{
+  "account": {
+    "expires_in": 900,
+    "resend_in": 30,
+    "state": "done",
+    "step": "send_code"
+  }
+}

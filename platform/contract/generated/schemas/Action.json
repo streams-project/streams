@@ -319,6 +319,7 @@
       "type": "object"
     },
     {
+      "description": "The code as it was typed. The core drops spaces and hyphens, here and in every other\naction that carries one.",
       "properties": {
         "action": {
           "const": "sign_in_code",
@@ -335,6 +336,125 @@
         "action",
         "email",
         "code"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Make an account and sign in to it. `name` is the whole name in one field.",
+      "properties": {
+        "action": {
+          "const": "sign_up",
+          "type": "string"
+        },
+        "email": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "password": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "email",
+        "password",
+        "name"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Ask for a code that sets a new password.",
+      "properties": {
+        "action": {
+          "const": "start_recovery",
+          "type": "string"
+        },
+        "email": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "email"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Set the new password with that code, and sign in with it.",
+      "properties": {
+        "action": {
+          "const": "finish_recovery",
+          "type": "string"
+        },
+        "code": {
+          "type": "string"
+        },
+        "email": {
+          "type": "string"
+        },
+        "new_password": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "email",
+        "code",
+        "new_password"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Prove it is the account holder, with either one, before a change that asks for it.",
+      "properties": {
+        "action": {
+          "const": "confirm",
+          "type": "string"
+        },
+        "code": {
+          "type": "string"
+        },
+        "password": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Let the device that shows this code sign in to this account.",
+      "properties": {
+        "action": {
+          "const": "approve_device",
+          "type": "string"
+        },
+        "user_code": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "user_code"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "action": {
+          "const": "deny_device",
+          "type": "string"
+        },
+        "user_code": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "user_code"
       ],
       "type": "object"
     },

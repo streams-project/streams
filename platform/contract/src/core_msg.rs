@@ -155,6 +155,33 @@ words! {
 }
 
 words! {
+    /// Which account action `View.account` speaks of. Each word is an `Action` of the same name.
+    pub enum AccountStep {
+        SignIn,
+        SendCode,
+        SignInCode,
+        SignUp,
+        StartRecovery,
+        FinishRecovery,
+        Confirm,
+        ApproveDevice,
+        DenyDevice,
+    }
+}
+
+words! {
+    /// Where that action stands.
+    pub enum AccountStepState {
+        /// Nothing is running, and what the last one said no longer applies.
+        Idle,
+        Sending,
+        Done,
+        /// It did not go through. The reason arrives beside it as the notice of a `View` effect.
+        Failed,
+    }
+}
+
+words! {
     /// Why a session ended.
     pub enum EndReason {
         SignedOut,
@@ -235,7 +262,29 @@ wire! {
     pub enum Action {
         SignIn { email: String, password: String },
         SendCode { email: String },
+        /// The code as it was typed. The core drops spaces and hyphens, here and in every other
+        /// action that carries one.
         SignInCode { email: String, code: String },
+        /// Make an account and sign in to it. `name` is the whole name in one field.
+        SignUp { email: String, password: String, name: String },
+        /// Ask for a code that sets a new password.
+        StartRecovery { email: String },
+        /// Set the new password with that code, and sign in with it.
+        FinishRecovery {
+            email: String,
+            code: String,
+            new_password: String,
+        },
+        /// Prove it is the account holder, with either one, before a change that asks for it.
+        Confirm {
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            password: Option<String>,
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            code: Option<String>,
+        },
+        /// Let the device that shows this code sign in to this account.
+        ApproveDevice { user_code: String },
+        DenyDevice { user_code: String },
         /// Start device sign in. The core asks for a code, polls and renews it, and the screen
         /// draws `View.device_sign_in`. While a code is live this changes nothing.
         DeviceSignIn { device_name: String },
@@ -476,6 +525,19 @@ wire! {
         pub expires_in: Option<u32>,
     }
 
+    /// Where the last account action stands, so a screen can show that it is working and move on
+    /// when it is done.
+    pub struct AccountStepView {
+        pub step: AccountStep,
+        pub state: AccountStepState,
+        /// Seconds until another code may be asked for, counted from when it reached this view.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub resend_in: Option<u32>,
+        /// Seconds the code that was sent lives, or the proof that was given holds.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub expires_in: Option<u32>,
+    }
+
     /// True while the who is watching prompt should show.
     pub struct GateView {
         pub ask: bool,
@@ -532,6 +594,8 @@ wire! {
         /// The last hello read, so a screen takes limits and features from one place.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub hello: Option<Hello>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub account: Option<AccountStepView>,
     }
 
     /// One step of output.

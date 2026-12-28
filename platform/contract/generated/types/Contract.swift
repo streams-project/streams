@@ -99,6 +99,55 @@ public struct AccountExport: Codable, Equatable, Sendable {
     }
 }
 
+/// Which account action `View.account` speaks of. Each word is an `Action` of the same name.
+public struct AccountStep: RawRepresentable, Codable, Hashable, Sendable {
+    public var rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public static let signIn = AccountStep(rawValue: "sign_in")
+    public static let sendCode = AccountStep(rawValue: "send_code")
+    public static let signInCode = AccountStep(rawValue: "sign_in_code")
+    public static let signUp = AccountStep(rawValue: "sign_up")
+    public static let startRecovery = AccountStep(rawValue: "start_recovery")
+    public static let finishRecovery = AccountStep(rawValue: "finish_recovery")
+    public static let confirm = AccountStep(rawValue: "confirm")
+    public static let approveDevice = AccountStep(rawValue: "approve_device")
+    public static let denyDevice = AccountStep(rawValue: "deny_device")
+}
+
+/// Where that action stands.
+public struct AccountStepState: RawRepresentable, Codable, Hashable, Sendable {
+    public var rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public static let sending = AccountStepState(rawValue: "sending")
+    public static let done = AccountStepState(rawValue: "done")
+    public static let idle = AccountStepState(rawValue: "idle")
+    public static let failed = AccountStepState(rawValue: "failed")
+}
+
+/// Where the last account action stands, so a screen can show that it is working and move on when it is done.
+public struct AccountStepView: Codable, Equatable, Sendable {
+    /// Seconds the code that was sent lives, or the proof that was given holds.
+    public var expiresIn: Int?
+    /// Seconds until another code may be asked for, counted from when it reached this view.
+    public var resendIn: Int?
+    public var state: AccountStepState
+    public var step: AccountStep
+
+    enum CodingKeys: String, CodingKey {
+        case expiresIn = "expires_in"
+        case resendIn = "resend_in"
+        case state = "state"
+        case step = "step"
+    }
+
+    public init(expiresIn: Int? = nil, resendIn: Int? = nil, state: AccountStepState, step: AccountStep) {
+        self.expiresIn = expiresIn
+        self.resendIn = resendIn
+        self.state = state
+        self.step = step
+    }
+}
+
 public struct AccountUpdate: Codable, Equatable, Sendable {
     public var firstName: String?
     public var lastName: String?
@@ -142,6 +191,7 @@ public struct ActionSendCode: Codable, Equatable, Sendable {
     }
 }
 
+/// The code as it was typed. The core drops spaces and hyphens, here and in every other action that carries one.
 public struct ActionSignInCode: Codable, Equatable, Sendable {
     public var code: String
     public var email: String
@@ -154,6 +204,98 @@ public struct ActionSignInCode: Codable, Equatable, Sendable {
     public init(code: String, email: String) {
         self.code = code
         self.email = email
+    }
+}
+
+/// Make an account and sign in to it. `name` is the whole name in one field.
+public struct ActionSignUp: Codable, Equatable, Sendable {
+    public var email: String
+    public var name: String
+    public var password: String
+
+    enum CodingKeys: String, CodingKey {
+        case email = "email"
+        case name = "name"
+        case password = "password"
+    }
+
+    public init(email: String, name: String, password: String) {
+        self.email = email
+        self.name = name
+        self.password = password
+    }
+}
+
+/// Ask for a code that sets a new password.
+public struct ActionStartRecovery: Codable, Equatable, Sendable {
+    public var email: String
+
+    enum CodingKeys: String, CodingKey {
+        case email = "email"
+    }
+
+    public init(email: String) {
+        self.email = email
+    }
+}
+
+/// Set the new password with that code, and sign in with it.
+public struct ActionFinishRecovery: Codable, Equatable, Sendable {
+    public var code: String
+    public var email: String
+    public var newPassword: String
+
+    enum CodingKeys: String, CodingKey {
+        case code = "code"
+        case email = "email"
+        case newPassword = "new_password"
+    }
+
+    public init(code: String, email: String, newPassword: String) {
+        self.code = code
+        self.email = email
+        self.newPassword = newPassword
+    }
+}
+
+/// Prove it is the account holder, with either one, before a change that asks for it.
+public struct ActionConfirm: Codable, Equatable, Sendable {
+    public var code: String?
+    public var password: String?
+
+    enum CodingKeys: String, CodingKey {
+        case code = "code"
+        case password = "password"
+    }
+
+    public init(code: String? = nil, password: String? = nil) {
+        self.code = code
+        self.password = password
+    }
+}
+
+/// Let the device that shows this code sign in to this account.
+public struct ActionApproveDevice: Codable, Equatable, Sendable {
+    public var userCode: String
+
+    enum CodingKeys: String, CodingKey {
+        case userCode = "user_code"
+    }
+
+    public init(userCode: String) {
+        self.userCode = userCode
+    }
+}
+
+public struct ActionDenyDevice: Codable, Equatable, Sendable {
+    public var userCode: String
+
+    enum CodingKeys: String, CodingKey {
+        case userCode = "user_code"
+    }
+
+    public init(userCode: String) {
+        self.userCode = userCode
     }
 }
 
@@ -326,6 +468,12 @@ public enum Action: Codable, Equatable, Sendable {
     case signIn(ActionSignIn)
     case sendCode(ActionSendCode)
     case signInCode(ActionSignInCode)
+    case signUp(ActionSignUp)
+    case startRecovery(ActionStartRecovery)
+    case finishRecovery(ActionFinishRecovery)
+    case confirm(ActionConfirm)
+    case approveDevice(ActionApproveDevice)
+    case denyDevice(ActionDenyDevice)
     case deviceSignIn(ActionDeviceSignIn)
     case deviceSignInStop(ActionDeviceSignInStop)
     case signOut(ActionSignOut)
@@ -353,6 +501,12 @@ public enum Action: Codable, Equatable, Sendable {
         case "sign_in": self = .signIn(try ActionSignIn(from: decoder))
         case "send_code": self = .sendCode(try ActionSendCode(from: decoder))
         case "sign_in_code": self = .signInCode(try ActionSignInCode(from: decoder))
+        case "sign_up": self = .signUp(try ActionSignUp(from: decoder))
+        case "start_recovery": self = .startRecovery(try ActionStartRecovery(from: decoder))
+        case "finish_recovery": self = .finishRecovery(try ActionFinishRecovery(from: decoder))
+        case "confirm": self = .confirm(try ActionConfirm(from: decoder))
+        case "approve_device": self = .approveDevice(try ActionApproveDevice(from: decoder))
+        case "deny_device": self = .denyDevice(try ActionDenyDevice(from: decoder))
         case "device_sign_in": self = .deviceSignIn(try ActionDeviceSignIn(from: decoder))
         case "device_sign_in_stop": self = .deviceSignInStop(try ActionDeviceSignInStop(from: decoder))
         case "sign_out": self = .signOut(try ActionSignOut(from: decoder))
@@ -383,6 +537,24 @@ public enum Action: Codable, Equatable, Sendable {
             try value.encode(to: encoder)
         case .signInCode(let value):
             try tagged.encode("sign_in_code", forKey: .tag)
+            try value.encode(to: encoder)
+        case .signUp(let value):
+            try tagged.encode("sign_up", forKey: .tag)
+            try value.encode(to: encoder)
+        case .startRecovery(let value):
+            try tagged.encode("start_recovery", forKey: .tag)
+            try value.encode(to: encoder)
+        case .finishRecovery(let value):
+            try tagged.encode("finish_recovery", forKey: .tag)
+            try value.encode(to: encoder)
+        case .confirm(let value):
+            try tagged.encode("confirm", forKey: .tag)
+            try value.encode(to: encoder)
+        case .approveDevice(let value):
+            try tagged.encode("approve_device", forKey: .tag)
+            try value.encode(to: encoder)
+        case .denyDevice(let value):
+            try tagged.encode("deny_device", forKey: .tag)
             try value.encode(to: encoder)
         case .deviceSignIn(let value):
             try tagged.encode("device_sign_in", forKey: .tag)
@@ -5232,6 +5404,7 @@ public struct VersionRange: Codable, Equatable, Sendable {
 
 /// Changed screen state. A part that is absent did not change.
 public struct View: Codable, Equatable, Sendable {
+    public var account: AccountStepView?
     public var deviceSignIn: DeviceSignInView?
     public var gate: GateView?
     /// The last hello read, so a screen takes limits and features from one place.
@@ -5243,6 +5416,7 @@ public struct View: Codable, Equatable, Sendable {
     public var session: SessionView?
 
     enum CodingKeys: String, CodingKey {
+        case account = "account"
         case deviceSignIn = "device_sign_in"
         case gate = "gate"
         case hello = "hello"
@@ -5252,7 +5426,8 @@ public struct View: Codable, Equatable, Sendable {
         case session = "session"
     }
 
-    public init(deviceSignIn: DeviceSignInView? = nil, gate: GateView? = nil, hello: Hello? = nil, play: PlayView? = nil, profiles: ProfileList? = nil, route: RouteTarget? = nil, session: SessionView? = nil) {
+    public init(account: AccountStepView? = nil, deviceSignIn: DeviceSignInView? = nil, gate: GateView? = nil, hello: Hello? = nil, play: PlayView? = nil, profiles: ProfileList? = nil, route: RouteTarget? = nil, session: SessionView? = nil) {
+        self.account = account
         self.deviceSignIn = deviceSignIn
         self.gate = gate
         self.hello = hello

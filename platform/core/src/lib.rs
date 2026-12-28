@@ -4,6 +4,7 @@
 
 extern crate alloc;
 
+mod account;
 pub mod config;
 pub mod gate;
 pub mod net;
@@ -20,15 +21,16 @@ use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 use contract::account::{
-    CodeSend, CodeSignIn, DeviceCardAnswer, DeviceCardRequest, DeviceCode, DeviceCodeRequest,
-    DeviceTokenAnswer, DeviceTokenRequest, PasswordSignIn, ProfileEnter, ProfileEntered,
-    ProfileList, RefreshRequest, SignOut, SignedIn,
+    CodeSend, CodeSent, CodeSignIn, Confirm, Confirmed, DeviceCardAnswer, DeviceCardRequest,
+    DeviceCode, DeviceCodeRequest, DeviceDecision, DeviceTokenAnswer, DeviceTokenRequest,
+    PasswordSignIn, ProfileEnter, ProfileEntered, ProfileList, RecoveryFinish, RecoveryStart,
+    RefreshRequest, SignOut, SignedIn,
 };
 use contract::command::{Command, CommandBatch, CommandOp};
 use contract::core_msg::{
-    Action, CoreConfig, CoreIn, CoreOut, CoreOutTag, Effect, EffectBody, EndReason, Event,
-    EventBody, GateView, HttpMethod, LogLevel, NoAnswerReason, RouteTarget, SecretOp, SessionState,
-    Target, View,
+    AccountStep, Action, CoreConfig, CoreIn, CoreOut, CoreOutTag, Effect, EffectBody, EndReason,
+    Event, EventBody, GateView, HttpMethod, LogLevel, NoAnswerReason, RouteTarget, SecretOp,
+    SessionState, Target, View,
 };
 use contract::error::{ErrorBody, ErrorCode, Notice};
 use contract::hello::Hello;
@@ -37,6 +39,7 @@ use contract::screen::ScreenName;
 use contract::version::WireDate;
 use contract::{Body, TitleKey};
 
+use account::{Account, typed_code, typed_email};
 use config::{Config, Standing};
 use gate::Gate;
 use net::{Backoff, Held, Net, Pending, Problem, Purpose, Request};
@@ -89,6 +92,7 @@ pub struct Core {
     net: Net,
     session: Session,
     pairing: Pairing,
+    account: Account,
     player: Player,
     gate: Gate,
     started: bool,
@@ -139,6 +143,7 @@ impl Core {
             config,
             session,
             pairing: Pairing::new(),
+            account: Account::new(),
             player: Player::new(),
             started: false,
             secrets: BTreeMap::new(),
@@ -355,6 +360,7 @@ impl Core {
             return;
         }
         if !same {
+            self.account.clear();
             self.route = Some(route.clone());
             out.view.route = Some(route.clone());
             let id = self.net.new_id();
@@ -652,6 +658,7 @@ impl Core {
 
     fn signed_in(&mut self, now: Now, answer: SignedIn, out: &mut Out) {
         self.pairing.stop();
+        self.account.clear();
         self.session.accept(answer, now);
         self.after_tokens(now, out);
         self.settle(now, out);
@@ -659,30 +666,15 @@ impl Core {
 
     fn action(&mut self, now: Now, id: Option<String>, action: Action, out: &mut Out) {
         match action {
-            Action::SignIn { email, password } => {
-                self.post_sign_in(
-                    now,
-                    "/v1/auth/password",
-                    &PasswordSignIn { email, password },
-                    out,
-                );
-            }
-            Action::SendCode { email } => {
-                if let Some(body) = self.wire.write(&CodeSend { email }) {
-                    let request =
-                        Request::new(HttpMethod::Post, "/v1/auth/code", Purpose::CodeSent)
-                            .with_body(body);
-                    self.send(now, request, out);
-                }
-            }
-            Action::SignInCode { email, code } => {
-                self.post_sign_in(
-                    now,
-                    "/v1/auth/code/verify",
-                    &CodeSignIn { email, code },
-                    out,
-                );
-            }
+            Action::SignIn { .. }
+            | Action::SendCode { .. }
+            | Action::SignInCode { .. }
+            | Action::SignUp { .. }
+            | Action::StartRecovery { .. }
+            | Action::FinishRecovery { .. }
+            | Action::Confirm { .. }
+            | Action::ApproveDevice { .. }
+            | Action::DenyDevice { .. } => self.account_action(now, action, out),
             Action::DeviceSignIn { device_name } => {
                 if !self.session.signed_in() && !self.upgrade {
                     self.pairing.start(device_name, now.mono_ms);
@@ -736,10 +728,183 @@ impl Core {
         }
     }
 
-    fn post_sign_in<T: wire::Wired>(&mut self, now: Now, path: &str, body: &T, out: &mut Out) {
+    /// The account actions. Each sends one request; making an account and setting a new password
+    /// sign in with the same password once that is done.
+    fn account_action(&mut self, now: Now, action: Action, out: &mut Out) {
+        use AccountStep as Step;
+        match action {
+            Action::SignIn { email, password } => {
+                if let Some(email) = self.address(Step::SignIn, &email, out) {
+                    let serial = self.account.start(Step::SignIn, None);
+                    self.sign_in_with(now, serial, &PasswordSignIn { email, password }, out);
+                }
+            }
+            Action::SignInCode { email, code } => {
+                if let Some(email) = self.address(Step::SignInCode, &email, out) {
+                    let purpose = Purpose::SignIn(self.account.start(Step::SignInCode, None));
+                    let code = typed_code(&code);
+                    let body = CodeSignIn { email, code };
+                    self.post(now, "/v1/auth/code/verify", purpose, &body, out);
+                }
+            }
+            Action::SendCode { email } => {
+                if let Some(email) = self.address(Step::SendCode, &email, out) {
+                    let purpose = Purpose::Account(self.account.start(Step::SendCode, None));
+                    self.post(now, "/v1/auth/code", purpose, &CodeSend { email }, out);
+                }
+            }
+            Action::SignUp {
+                email,
+                password,
+                name,
+            } => {
+                if let Some(email) = self.address(Step::SignUp, &email, out) {
+                    let then = PasswordSignIn {
+                        email: email.clone(),
+                        password: password.clone(),
+                    };
+                    let purpose = Purpose::Account(self.account.start(Step::SignUp, Some(then)));
+                    let body = account::sign_up(email, password, &name);
+                    self.post(now, "/v1/auth/signup", purpose, &body, out);
+                }
+            }
+            Action::StartRecovery { email } => {
+                if let Some(email) = self.address(Step::StartRecovery, &email, out) {
+                    let purpose = Purpose::Account(self.account.start(Step::StartRecovery, None));
+                    let body = RecoveryStart { email };
+                    self.post(now, "/v1/auth/recovery/start", purpose, &body, out);
+                }
+            }
+            Action::FinishRecovery {
+                email,
+                code,
+                new_password,
+            } => {
+                if let Some(email) = self.address(Step::FinishRecovery, &email, out) {
+                    let then = PasswordSignIn {
+                        email: email.clone(),
+                        password: new_password.clone(),
+                    };
+                    let serial = self.account.start(Step::FinishRecovery, Some(then));
+                    let body = RecoveryFinish {
+                        email,
+                        code: typed_code(&code),
+                        new_password,
+                    };
+                    let purpose = Purpose::Account(serial);
+                    self.post(now, "/v1/auth/recovery/finish", purpose, &body, out);
+                }
+            }
+            Action::Confirm { password, code } => {
+                let purpose = Purpose::Account(self.account.start(Step::Confirm, None));
+                let code = code.as_deref().map(typed_code);
+                if password.is_none() && code.is_some() {
+                    self.account.proving_by_code();
+                }
+                let body = Confirm { password, code };
+                self.post(now, "/v1/auth/confirm", purpose, &body, out);
+            }
+            Action::ApproveDevice { user_code } => {
+                let path = "/v1/auth/device/approve";
+                self.answer_device(now, Step::ApproveDevice, path, &user_code, out);
+            }
+            Action::DenyDevice { user_code } => {
+                let path = "/v1/auth/device/deny";
+                self.answer_device(now, Step::DenyDevice, path, &user_code, out);
+            }
+            _ => {}
+        }
+    }
+
+    fn answer_device(
+        &mut self,
+        now: Now,
+        step: AccountStep,
+        path: &str,
+        typed: &str,
+        out: &mut Out,
+    ) {
+        let user_code = typed_code(typed);
+        let purpose = Purpose::Account(self.account.start(step, None));
+        if user_code.is_empty() {
+            self.account.failed();
+            self.label_notice("error.code", out);
+            return;
+        }
+        self.post(now, path, purpose, &DeviceDecision { user_code }, out);
+    }
+
+    /// The address typed for this step, or the step refused on the spot when it cannot be one.
+    fn address(&mut self, step: AccountStep, typed: &str, out: &mut Out) -> Option<String> {
+        let email = typed_email(typed);
+        if email.is_none() {
+            self.account.start(step, None);
+            self.account.failed();
+            self.label_notice("error.email", out);
+        }
+        email
+    }
+
+    fn sign_in_with(&mut self, now: Now, serial: u32, who: &PasswordSignIn, out: &mut Out) {
+        self.post(now, "/v1/auth/password", Purpose::SignIn(serial), who, out);
+    }
+
+    fn post<T: wire::Wired>(
+        &mut self,
+        now: Now,
+        path: &str,
+        purpose: Purpose,
+        body: &T,
+        out: &mut Out,
+    ) {
         if let Some(body) = self.wire.write(body) {
-            let request = Request::new(HttpMethod::Post, path, Purpose::SignIn).with_body(body);
+            let request = Request::new(HttpMethod::Post, path, purpose).with_body(body);
             self.send(now, request, out);
+        }
+    }
+
+    /// An account action went through.
+    fn account_done(&mut self, now: Now, serial: u32, text: &[u8], out: &mut Out) {
+        if !self.account.is_current(serial) {
+            return;
+        }
+        if let Some(who) = self.account.take_then() {
+            self.sign_in_with(now, serial, &who, out);
+            return;
+        }
+        match self.account.step() {
+            AccountStep::SendCode => {
+                let valid_s = self.wire.read::<CodeSent>(text).map(|sent| sent.expires_in);
+                self.account.code_sent(valid_s);
+            }
+            AccountStep::StartRecovery => {
+                let valid_s = self.config.hello().map(|hello| hello.limits.code_valid_s);
+                self.account.code_sent(valid_s);
+            }
+            AccountStep::Confirm => match self.wire.read::<Confirmed>(text) {
+                Some(held) => self.account.proved(held.valid_s),
+                None => self.account.done(),
+            },
+            _ => self.account.done(),
+        }
+    }
+
+    /// An account action did not go through. One the viewer has moved on from says nothing.
+    fn account_failed(
+        &mut self,
+        serial: u32,
+        problem: Problem,
+        error: Option<ErrorBody>,
+        out: &mut Out,
+    ) {
+        if !self.account.is_current(serial) {
+            return;
+        }
+        let label = error.as_ref().and_then(|error| self.account.label(error));
+        self.account.failed();
+        match label {
+            Some(label) => self.label_notice(label, out),
+            None => self.problem(problem, error, out),
         }
     }
 
@@ -828,6 +993,8 @@ impl Core {
                     | Purpose::More(_)
                     | Purpose::DeviceCode(_)
                     | Purpose::DevicePoll(_)
+                    | Purpose::SignIn(_)
+                    | Purpose::Account(_)
             );
             if waited_on {
                 self.http_failed(now, pending, NoAnswerReason::Cancelled, out);
@@ -1017,10 +1184,11 @@ impl Core {
                 }
                 None => self.refresh_missed(now, out),
             },
-            Purpose::SignIn => match wire.read::<SignedIn>(&text) {
+            Purpose::SignIn(serial) => match wire.read::<SignedIn>(&text) {
                 Some(answer) => self.signed_in(now, answer, out),
-                None => self.label_notice(Problem::Failed.label(), out),
+                None => self.account_failed(serial, Problem::Failed, None, out),
             },
+            Purpose::Account(serial) => self.account_done(now, serial, &text, out),
             Purpose::DeviceCode(serial) => match wire.read::<DeviceCode>(&text) {
                 Some(code) => self.pairing.code_read(serial, code, now.mono_ms),
                 None => self.pairing.no_answer(serial, None, now.mono_ms),
@@ -1083,8 +1251,7 @@ impl Core {
                     self.run_tick(now, tick, out);
                 }
             }
-            Purpose::CodeSent
-            | Purpose::SignOut
+            Purpose::SignOut
             | Purpose::Page
             | Purpose::Command
             | Purpose::Events
@@ -1206,9 +1373,10 @@ impl Core {
                 }
                 _ => self.pairing.no_answer(serial, None, now.mono_ms),
             },
-            Purpose::SignIn | Purpose::CodeSent | Purpose::Enter | Purpose::Profiles => {
-                self.problem(problem, error, out);
+            Purpose::SignIn(serial) | Purpose::Account(serial) => {
+                self.account_failed(serial, problem, error, out);
             }
+            Purpose::Enter | Purpose::Profiles => self.problem(problem, error, out),
             Purpose::SignOut
             | Purpose::Card
             | Purpose::Marks(_)
@@ -1336,6 +1504,7 @@ impl Step for Core {
         }
         self.tick(now, &mut out);
         out.view.device_sign_in = self.pairing.take_view();
+        out.view.account = self.account.take_view();
         CoreOut {
             contract: WireDate::current(),
             tag: CoreOutTag::default(),
