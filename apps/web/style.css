@@ -11,6 +11,8 @@
   /* The least a column of the whole-row grid may be. A scrolling row has no floor: how many
      tiles fill one is a step of the window's width, below, and the tile is what is left over. */
   --tile-least: 190px;
+  /* A small face, as in the top bar: half as round as a field, so it follows a rebrand. */
+  --radius-face: calc(var(--radius-field) / 2);
   /* The line round the field in use: plain and white, with no ring of colour and no glow. */
   --line-in-use: 2px solid var(--text);
   /* The one light a page of signing in has, from above the window and gone before the lower half. */
@@ -107,7 +109,7 @@ button { cursor: pointer; border: 0; background: none; }
    drawn three times over, so the corner, the hairline and the fill are stated here once and each of
    the three keeps only its own width or flex below. Until 2026-11-13 this rule stood in four places
    and a corner changed in one of them changed three quarters of the product. */
-.pin input, .search input, .field input {
+.search input, .field input {
   padding: calc(var(--unit) * 3);
   border-radius: var(--radius-field);
   border: 1px solid var(--glass-strong);
@@ -194,7 +196,7 @@ button { cursor: pointer; border: 0; background: none; }
 .entry input:focus { outline: var(--line-in-use); outline-offset: -2px; }
 .entry-secret input, .entry-secret label { padding-inline-end: 56px; }
 .entry-secret label { padding-inline-end: 40px; }
-.entry .entry-eye { position: absolute; top: 8px; inset-inline-end: 6px; width: 48px; border-radius: var(--radius-button); color: var(--muted);
+.entry .entry-eye { position: absolute; top: 8px; inset-inline-end: 6px; display: grid; place-items: center; width: 48px; height: 48px; padding: 0; border-radius: var(--radius-button); color: var(--muted);
   &:hover, &:focus-visible { color: var(--text); }
   & .icon { width: 22px; height: 22px; }
 }
@@ -297,13 +299,14 @@ button { cursor: pointer; border: 0; background: none; }
 }
 .gate-manage { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 48px; margin-top: 44px; padding: 0 26px; border-radius: var(--radius-button); background: rgb(255 255 255 / 14%); font-size: 15px; font-weight: 600;
   &:hover { background: rgb(255 255 255 / 20%); }
+  &.done, &.done:hover { background: var(--text); color: var(--background); }
   & .icon { width: 18px; height: 18px; }
 }
-/* A card over the faces: a new profile, a change to one, or a PIN. */
+/* A card over the faces: a new profile, or a PIN. */
 .gate-card { position: fixed; inset: 0; z-index: 4; display: grid; align-content: safe center; justify-items: center; overflow-y: auto; padding: calc(var(--unit) * 6) var(--edge); background: color-mix(in srgb, var(--background) 72%, transparent); }
 .pin { display: grid; justify-items: center; gap: calc(var(--unit) * 5); width: min(400px, 100%); padding: calc(var(--unit) * 8); border-radius: var(--radius-panel); background: var(--surface); border: 1px solid rgb(255 255 255 / 10%);
   & h2 { font-size: 20px; font-weight: 600; text-align: center; }
-  & input { width: 160px; height: 64px; text-align: center; font-size: 24px; letter-spacing: 0.3em; }
+  & .boxes { width: 100%; margin-top: 0; }
   & .row-of-buttons { width: 100%; margin-top: 0; }
   & .row-of-buttons > * { flex: 1; }
 }
@@ -394,7 +397,7 @@ button { cursor: pointer; border: 0; background: none; }
 }
 @media (min-width: 600px) { .row h2 { font-size: 18px; line-height: normal; } }
 @media (min-width: 840px) { .row h2 { font-size: 24px; line-height: 30.5px; } }
-.strip { display: flex; gap: calc(var(--unit) * 2); overflow-x: auto; padding: calc(var(--unit) * 2) var(--edge); scroll-padding: var(--edge); scroll-snap-type: x proximity; scrollbar-width: none;
+.strip { display: flex; gap: calc(var(--unit) * 2); align-items: flex-start; overflow-x: auto; padding: calc(var(--unit) * 2) var(--edge); scroll-padding: var(--edge); scroll-snap-type: x proximity; scrollbar-width: none;
   --tile-wide: calc((100% - var(--unit) * 2 * (var(--tile-across) - 1)) / var(--tile-across));
   & > .tile, & > .card, & > .going { flex: 0 0 var(--tile-wide); scroll-snap-align: start; }
 }
@@ -433,6 +436,12 @@ button { cursor: pointer; border: 0; background: none; }
 .progress { position: absolute; inset-inline: 0; bottom: 0; height: 4px; background: var(--glass);
   & span { display: block; height: 100%; background: var(--join); }
 }
+/* Under a tile the bar is 3 high, 8 below the picture and 68 % as wide, and the row is that much
+   taller, as the reference's Continue Watching row is. */
+.tile > .progress { inset-inline: 16%; bottom: -11px; height: 3px; border-radius: var(--radius-button); overflow: hidden; background: rgb(255 255 255 / 24%); pointer-events: none;
+  & span { border-radius: inherit; }
+}
+.tile:has(> .progress) { margin-bottom: 11px; }
 
 .search { display: flex; gap: calc(var(--unit) * 3); padding: 96px var(--edge) calc(var(--unit) * 4);
   & input { width: 100%; }
@@ -622,11 +631,20 @@ button { cursor: pointer; border: 0; background: none; }
 .badge { padding: 2px calc(var(--unit) * 1.5); border-radius: var(--radius-chip); background: var(--accent); color: var(--accent-text); font-size: 10px; font-weight: 700; }
 .tile .badge, .card .badge { position: absolute; top: 6px; inset-inline-start: 6px; pointer-events: none; }
 
-/* A Continue Watching tile, which carries its two controls under the art (browse/Rows.kt:306-410). */
-.going { position: relative; display: grid; background: var(--raised); border-radius: var(--radius-card); overflow: visible;
-  & .card { border-end-start-radius: 0; border-end-end-radius: 0; }
-}
+/* A Continue Watching tile. The picture stands alone with its bar under it, as on every other
+   screen of ours. Its two controls come up over the foot of the picture under a pointer or the
+   keyboard, and stand under the bar where there is no pointer to hover with. */
+.going { position: relative; display: grid; align-content: start; }
 .going-row { display: flex; justify-content: space-between; align-items: center; padding: 0 var(--unit); }
+@media (hover: hover) and (pointer: fine) {
+  .going .tile { transform: none; }
+  .going-row { position: absolute; z-index: 3; inset-inline: 0; bottom: 11px; opacity: 0; pointer-events: none; border-end-start-radius: var(--radius-card); border-end-end-radius: var(--radius-card); background: rgb(from var(--background) r g b / 80%); transition: opacity 160ms ease-out;
+    & .plain { color: var(--text); }
+  }
+  .going:hover .going-row, .going:focus-within .going-row, .going-row:has([aria-expanded="true"]) { opacity: 1;
+    & .plain { pointer-events: auto; }
+  }
+}
 .going-menu { position: absolute; z-index: 3; top: 100%; inset-inline-end: 0; padding: var(--unit); background: var(--surface); border-radius: var(--radius-field); box-shadow: 0 8px 24px rgb(0 0 0 / 50%); white-space: nowrap; }
 
 /* A row's name, when the row holds more than it shows. */
@@ -994,12 +1012,14 @@ body:has(.watch) .notice { bottom: calc(var(--unit) * 28); }
 }
 .top-sign-in { padding: calc(var(--unit) * 1.5) calc(var(--unit) * 4); font-size: 14px; white-space: nowrap; }
 .top-me { position: relative; flex: none; }
-.top-me-btn { display: inline-flex; align-items: center; gap: calc(var(--unit) * 0.5); min-height: 40px; padding: 0 0 0 var(--unit); border-radius: var(--radius-field); color: var(--text);
+/* The picture is a rounded square of 32 in a trigger that is round to match it: 4 between the two,
+   so 8 inside 12. */
+.top-me-btn { display: inline-flex; align-items: center; gap: calc(var(--unit) * 0.5); min-height: 40px; padding: var(--unit); border-radius: var(--radius-chip); color: var(--text); transition: background-color 120ms linear;
+  &:hover, &[aria-expanded="true"] { background: rgb(255 255 255 / 10%); }
   & > .icon { width: 20px; height: 20px; transition: transform 160ms ease-out; }
   &[aria-expanded="true"] > .icon { transform: rotate(180deg); }
 }
-[dir="rtl"] .top-me-btn { padding: 0 var(--unit) 0 0; }
-.top-avatar { position: relative; display: grid; place-items: center; width: 32px; height: 32px; flex: none; overflow: hidden; border-radius: var(--radius-field); background: var(--accent); color: var(--accent-text); font-size: 14px; font-weight: 700;
+.top-avatar { position: relative; display: grid; place-items: center; width: 32px; height: 32px; flex: none; overflow: hidden; border-radius: var(--radius-face); background: var(--accent); color: var(--accent-text); font-size: 14px; font-weight: 700;
   &.kids { background: var(--join); }
   & .icon { width: 22px; height: 22px; }
 }
@@ -1169,8 +1189,6 @@ body:has(.watch) .notice { bottom: calc(var(--unit) * 28); }
   & .row-of-buttons { margin-top: 0; gap: calc(var(--unit) * 2); }
   & button { min-height: 36px; padding: 0 calc(var(--unit) * 5); font-size: 14px; }
 }
-/* The same question inside the form that edits a profile stands in a box of its own. */
-.profile-form .settings-confirm { display: grid; border-radius: var(--radius-field); background: var(--raised); }
 .settings-device:has(.settings-confirm) { flex-wrap: wrap;
   & .settings-confirm { flex: 1 0 100%; padding: 0; }
 }
@@ -1259,20 +1277,11 @@ body:has(.watch) .notice { bottom: calc(var(--unit) * 28); }
   & .row-of-buttons { margin-top: 0; }
   & > .row-of-buttons > * { flex: 1; min-height: 48px; }
 }
-.profile-form-head {
-  display: flex;
-  align-items: center;
-  gap: calc(var(--unit) * 4);
-  & .entry { flex: 1; }
-}
 .profile-kids { display: flex; align-items: center; justify-content: space-between; gap: calc(var(--unit) * 4); min-height: 48px; padding: 0; text-align: start; font-size: 16px; font-weight: 500; }
-.face-preview { width: 72px; height: 72px; font-size: 28px; flex: none; }
-.avatar-picker { display: grid; gap: calc(var(--unit) * 3); }
-.avatar-picker-head { display: grid; gap: calc(var(--unit) * 0.5); }
-.avatar-set { display: grid; gap: calc(var(--unit) * 2);
-  & h3 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0; }
+.avatar-set { display: grid; gap: calc(var(--unit) * 3);
+  & h2 { font-size: 18px; line-height: 24px; font-weight: 500; }
 }
-.avatar-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: calc(var(--unit) * 2.5); }
+.avatar-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: calc(var(--unit) * 3); }
 .avatar-pick {
   position: relative;
   aspect-ratio: 1;
@@ -1282,7 +1291,51 @@ body:has(.watch) .notice { bottom: calc(var(--unit) * 28); }
   background: var(--raised);
   transition: transform 120ms ease-out;
   &:hover, &:focus-visible { transform: scale(1.04); outline: 2px solid var(--text); outline-offset: 2px; }
-  &.chosen { outline: 2px solid var(--accent); outline-offset: 2px; }
+  &.chosen { outline: 2px solid var(--text); outline-offset: 2px; }
+}
+
+/* One profile's own settings, in the place of the faces: the arrow at the page's edge, and one
+   column of cards as wide as the reference's (690). A row is 88 high with a picture or a mark, a
+   name of 18 and a line of 14 under it. */
+.gate.gate-page { align-content: start; justify-items: stretch; background: var(--background); }
+.profile-page { position: relative; display: grid; justify-items: center;
+  & > .sheet-back { position: absolute; top: 4px; inset-inline-start: 0; margin: 0; width: 48px; height: 48px; }
+  & .settings-row { min-height: 88px; padding: calc(var(--unit) * 4) calc(var(--unit) * 5); }
+  & .settings-card > * + .settings-row::before { inset-inline: calc(var(--unit) * 5); }
+  & .settings-row > .face { flex: none; width: 40px; height: 40px; border-radius: var(--radius-chip); font-size: 18px; }
+  & .settings-row > .icon:first-child { width: 40px; height: 24px; color: var(--text); }
+  & .settings-name { font-size: 18px; line-height: 24px; }
+  & .profile-language { min-height: 60px; padding-block: calc(var(--unit) * 3); }
+  & .profile-language .settings-name { font-size: 17px; }
+  & .settings-delete { justify-self: start; min-height: 52px; font-weight: 600; }
+  & .settings-confirm .settings-confirm-text { flex-basis: 100%; font-size: 17px; line-height: 24px; }
+  & .settings-confirm button { width: auto; min-height: 48px; font-size: 16px; }
+}
+.gate .profile-column { display: grid; gap: calc(var(--unit) * 8); width: min(690px, 100%);
+  & h1 { padding-block: 4px; font-size: 40px; line-height: 48px; text-align: start; outline: none; scroll-margin-top: 96px; }
+}
+.profile-help { margin-top: calc(var(--unit) * -5); color: var(--muted); font-size: 17px; line-height: 24px; }
+.profile-gone { border-radius: var(--radius-button); background: var(--join); color: var(--join-text); font-weight: 600;
+  &:hover { background: color-mix(in srgb, var(--join) 88%, var(--text)); }
+}
+.profile-edit { display: grid; gap: calc(var(--unit) * 6); max-width: 440px;
+  & > .profile-help { margin-top: calc(var(--unit) * -5); }
+  & .entry, & .boxes, & .door-trouble, & .row-of-buttons, & .go, & .quiet { margin-top: 0; }
+  & .row-of-buttons > * { flex: 1; }
+}
+.profile-face { position: relative; justify-self: start; padding: 0; width: 120px; height: 120px; border-radius: var(--radius-field);
+  & .face { width: 120px; height: 120px; font-size: 44px; }
+}
+.profile-face-pencil { position: absolute; inset-inline-end: 8px; bottom: 8px; z-index: 2; display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--radius-button); background: color-mix(in srgb, var(--background) 80%, transparent);
+  & .icon { width: 18px; height: 18px; }
+}
+@media (max-width: 919px) {
+  .profile-page { justify-items: stretch;
+    & > .sheet-back { position: static; margin-inline-start: -12px; }
+  }
+  .gate .profile-column { gap: calc(var(--unit) * 6); width: 100%; max-width: 690px;
+    & h1 { font-size: 30px; line-height: 38px; }
+  }
 }
 
 /* Two-column Audio & Subtitles panel (player reference of 2026-10-17), plus Report

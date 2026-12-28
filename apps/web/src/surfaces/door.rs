@@ -15,6 +15,7 @@ use contract::screen::{ImageRole, PublicTitles, TitleDetail};
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
+use super::profile::ProfileSettings;
 use super::{brand_name, focus, icons, label_text, notice_words, safe_image_url, words};
 use crate::host;
 use crate::state::Shared;
@@ -65,10 +66,11 @@ const CODE: &str = "signin-code";
 const DEVICE_CODE: &str = "activate-code";
 
 /// Put the keyboard on a line once the page that holds it is drawn.
-fn put_on(id: &'static str) {
+pub(super) fn put_on(id: &str) {
+    let id = id.to_owned();
     request_animation_frame(move || {
         let line = document()
-            .get_element_by_id(id)
+            .get_element_by_id(&id)
             .and_then(|line| line.dyn_into::<web_sys::HtmlElement>().ok());
         if let Some(line) = line {
             let _ = line.focus();
@@ -90,7 +92,7 @@ fn first_empty(lines: &[(&'static str, RwSignal<String>)]) -> Option<&'static st
 /// while: a placeholder is gone the moment anything is typed, and a reader need not be told it. A
 /// password can be looked at, so a slip in one is found before it is sent.
 #[component]
-fn Field(
+pub(super) fn Field(
     id: &'static str,
     label: &'static str,
     value: RwSignal<String>,
@@ -131,11 +133,17 @@ fn Field(
 }
 
 /// A box for each digit of a code, with one line under all of them, so a reader and a keyboard
-/// meet a code and not four letters. A code reads one way on a page of either direction.
+/// meet a code and not four letters. A code reads one way on a page of either direction. A PIN
+/// shows that a digit is there and not which.
 #[component]
-fn CodeBoxes(value: RwSignal<String>) -> impl IntoView {
+pub(super) fn CodeBoxes(
+    id: &'static str,
+    label: &'static str,
+    value: RwSignal<String>,
+    #[prop(into)] digits: Signal<usize>,
+    #[prop(default = false)] secret: bool,
+) -> impl IntoView {
     let shared = expect_context::<Shared>();
-    let digits = Memo::new(move |_| code_digits(shared) as usize);
     let typed = move |event: leptos::ev::Event| {
         let line = event_target::<web_sys::HtmlInputElement>(&event);
         let kept: String = line
@@ -150,9 +158,10 @@ fn CodeBoxes(value: RwSignal<String>) -> impl IntoView {
     view! {
         <div class="boxes" dir="ltr">
             <input
-                id=CODE
-                aria-label=move || label_text(shared, "signin.code")
-                autocomplete="one-time-code"
+                id=id
+                type=if secret { "password" } else { "text" }
+                aria-label=move || label_text(shared, label)
+                autocomplete=if secret { "off" } else { "one-time-code" }
                 inputmode="numeric"
                 spellcheck="false"
                 prop:value=value
@@ -164,12 +173,26 @@ fn CodeBoxes(value: RwSignal<String>) -> impl IntoView {
                 };
                 view! {
                     <span class="box" class:here=here aria-hidden="true">
-                        {move || value.with(|typed| typed.chars().nth(place))}
+                        {move || value.with(|typed| typed.chars().nth(place))
+                            .map(|mark| if secret { '•' } else { mark })}
                     </span>
                 }
             }).collect_view()}
         </div>
     }
+}
+
+fn email_digits(shared: Shared) -> Signal<usize> {
+    Signal::derive(move || code_digits(shared) as usize)
+}
+
+pub(super) fn pin_digits(shared: Shared) -> Signal<usize> {
+    Signal::derive(move || {
+        shared
+            .hello
+            .with(|hello| hello.as_ref().map_or(4, |hello| hello.limits.pin_digits))
+            .max(1) as usize
+    })
 }
 
 fn code_digits(shared: Shared) -> u32 {
@@ -720,7 +743,7 @@ pub fn SignIn() -> impl IntoView {
         Page::EmailCode => view! {
             {heading("signin.code.enter")}
             <Sent email=email/>
-            <CodeBoxes value=code/>
+            <CodeBoxes id=CODE label="signin.code" value=code digits=email_digits(shared)/>
             <Trouble/>
             <Go label="door.sign_in" step=AccountStep::SignInCode/>
             <Or/>
@@ -754,7 +777,7 @@ pub fn SignIn() -> impl IntoView {
         Page::RecoveryFinish => view! {
             {heading("recover.new")}
             <Sent email=email/>
-            <CodeBoxes value=code/>
+            <CodeBoxes id=CODE label="signin.code" value=code digits=email_digits(shared)/>
             <Field id=NEW_PASSWORD label="signin.new_password" kind="password" fills="new-password" value=new_password/>
             <PasswordHint/>
             <Trouble/>
@@ -902,6 +925,11 @@ pub fn read_faces(shared: Shared) {
     });
 }
 
+/// The id of one profile's face on the page.
+fn face_id(profile: &str) -> String {
+    format!("person-{profile}")
+}
+
 const PIN: &str = "gate-pin";
 const PROFILE_NAME: &str = "profile-new-name";
 
@@ -919,13 +947,9 @@ pub fn Profiles() -> impl IntoView {
     let pin = RwSignal::new(String::new());
     let managing = RwSignal::new(false);
     let adding = RwSignal::new(false);
-    let editing = RwSignal::new(None::<Profile>);
+    let opened = RwSignal::new(None::<String>);
     let new_name = RwSignal::new(String::new());
     let new_kids = RwSignal::new(false);
-    let edit_name = RwSignal::new(String::new());
-    let edit_avatar = RwSignal::new(None::<String>);
-    let avatar_sets = RwSignal::new(Vec::<contract::account::AvatarSet>::new());
-    let confirm_delete = RwSignal::new(false);
     let trouble = RwSignal::new(None::<&'static str>);
     let active_is_kids = Memo::new(move |_| {
         let active_id = shared
@@ -941,7 +965,7 @@ pub fn Profiles() -> impl IntoView {
         if active_is_kids.get() && managing.get_untracked() {
             managing.set(false);
             adding.set(false);
-            editing.set(None);
+            opened.set(None);
         }
     });
 
@@ -966,31 +990,9 @@ pub fn Profiles() -> impl IntoView {
         });
         shared.profiles.with(Vec::len) < max
     };
-    let load_avatars = move |profile_id: String| {
-        avatar_sets.set(Vec::new());
-        let encoded: String = js_sys::encode_uri_component(&profile_id).into();
-        let path = format!("/v1/profiles/{encoded}/avatars");
-        host::ask(HttpMethod::Get, &path, None, move |status, bytes| {
-            if editing
-                .try_get_untracked()
-                .flatten()
-                .is_none_or(|current| current.id != profile_id)
-            {
-                return;
-            }
-            if (200..300).contains(&status)
-                && let Some(found) = host::read::<contract::account::AvatarSets>(&bytes)
-            {
-                avatar_sets.set(found.sets);
-            }
-        });
-    };
-    let card_open =
-        move || adding.get() || editing.with(Option::is_some) || pin_for.with(Option::is_some);
+    let card_open = move || adding.get() || pin_for.with(Option::is_some);
     let close_card = move || {
         adding.set(false);
-        editing.set(None);
-        confirm_delete.set(false);
         pin_for.set(None);
         pin.set(String::new());
         trouble.set(None);
@@ -1002,13 +1004,8 @@ pub fn Profiles() -> impl IntoView {
     });
     let enter = move |profile: &Profile| {
         if managing.get_untracked() {
-            adding.set(false);
-            confirm_delete.set(false);
-            trouble.set(None);
-            edit_name.set(profile.name.clone());
-            edit_avatar.set(profile.avatar.clone());
-            editing.set(Some(profile.clone()));
-            load_avatars(profile.id.clone());
+            close_card();
+            opened.set(Some(profile.id.clone()));
             return;
         }
         if profile.has_pin {
@@ -1023,6 +1020,10 @@ pub fn Profiles() -> impl IntoView {
     };
     let submit_pin = move |event: leptos::ev::SubmitEvent| {
         event.prevent_default();
+        if pin.with_untracked(|pin| pin.chars().count()) < pin_digits(shared).get_untracked() {
+            put_on(PIN);
+            return;
+        }
         if let Some(profile) = pin_for.get() {
             host::act(Action::EnterProfile {
                 profile,
@@ -1054,53 +1055,13 @@ pub fn Profiles() -> impl IntoView {
             }
         });
     };
-    let submit_edit = move |event: leptos::ev::SubmitEvent| {
-        event.prevent_default();
-        let Some(profile) = editing.get_untracked() else {
-            return;
-        };
-        let name = edit_name.get_untracked();
-        if name.trim().is_empty() {
-            trouble.set(Some("error.name"));
-            return;
+    // Back at the pencils, with the keyboard on the profile that was open.
+    let leave = Callback::new(move |()| {
+        if let Some(id) = opened.get_untracked() {
+            opened.set(None);
+            put_on(&face_id(&id));
         }
-        let chosen_avatar = edit_avatar
-            .get_untracked()
-            .filter(|next| profile.avatar.as_deref() != Some(next.as_str()));
-        let body = host::write(&contract::account::ProfileUpdate {
-            name: Some(name.trim().to_owned()),
-            kids: None,
-            avatar: chosen_avatar,
-            language: None,
-        });
-        let encoded: String = js_sys::encode_uri_component(&profile.id).into();
-        let path = format!("/v1/profiles/{encoded}");
-        host::ask(HttpMethod::Patch, &path, body, move |status, _| {
-            if (200..300).contains(&status) {
-                editing.set(None);
-                trouble.set(None);
-                refresh_profiles();
-            } else {
-                trouble.set(Some("problem-failed"));
-            }
-        });
-    };
-    let delete_profile = move |_| {
-        let Some(profile) = editing.get_untracked() else {
-            return;
-        };
-        let path = format!("/v1/profiles/{}", profile.id);
-        host::ask(HttpMethod::Delete, &path, None, move |status, _| {
-            if (200..300).contains(&status) {
-                confirm_delete.set(false);
-                editing.set(None);
-                trouble.set(None);
-                refresh_profiles();
-            } else {
-                trouble.set(Some("problem-failed"));
-            }
-        });
-    };
+    });
     let said = move || {
         trouble.get().map(|key| {
             view! {
@@ -1108,11 +1069,9 @@ pub fn Profiles() -> impl IntoView {
             }
         })
     };
-    view! {
-        <div class="gate" node_ref=gate role="dialog" aria-modal="true" aria-label=move || label_text(shared, "profiles.who")>
-            <header class="door-top">
-                <span class="logo"><img src="/lockup.svg" alt=move || brand_name(shared)/></span>
-            </header>
+    // The faces go while a profile's page is open, so nothing behind it can be pressed or read.
+    let faces = move || {
+        view! {
             <h1>{move || label_text(shared, if managing.get() { "profiles.manage" } else { "profiles.who" })}</h1>
             <div class="people" inert=card_open>
                 {move || shared.profiles.get().into_iter().enumerate().map(|(place, profile)| {
@@ -1131,7 +1090,7 @@ pub fn Profiles() -> impl IntoView {
                     let kids = profile.kids;
                     let locked = profile.has_pin;
                     view! {
-                        <button class="person" aria-label=says on:click=move |_| enter(&chosen)>
+                        <button class="person" id=face_id(&profile.id) aria-label=says on:click=move |_| enter(&chosen)>
                             <span class="face" class:kids=kids aria-hidden="true">
                                 <span class="face-letter">{letter.clone()}</span>
                                 {move || avatar.clone().filter(|_| !img_failed.get()).map(|url| view! {
@@ -1165,8 +1124,6 @@ pub fn Profiles() -> impl IntoView {
                         type="button"
                         aria-label=move || label_text(shared, "profile.add")
                         on:click=move |_| {
-                            editing.set(None);
-                            confirm_delete.set(false);
                             trouble.set(None);
                             adding.set(true);
                             put_on(PROFILE_NAME);
@@ -1180,9 +1137,8 @@ pub fn Profiles() -> impl IntoView {
             {move || (!managing.get()).then(|| pin_for.get().map(|_| view! {
                 <div class="gate-card">
                     <form class="pin" on:submit=submit_pin>
-                        <label class="said" for=PIN>{label_text(shared, "say.pin")}</label>
                         <h2>{label_text(shared, "profile.pin.enter")}</h2>
-                        <input id=PIN type="password" inputmode="numeric" autocomplete="off" maxlength="4" bind:value=pin/>
+                        <CodeBoxes id=PIN label="say.pin" value=pin digits=pin_digits(shared) secret=true/>
                         <div class="row-of-buttons">
                             <button class="solid" type="submit">{label_text(shared, "common.done")}</button>
                             <button class="glass" type="button" on:click=move |_| close_card()>
@@ -1217,131 +1173,16 @@ pub fn Profiles() -> impl IntoView {
                 </form>
                 </div>
             })}
-            {move || managing.get().then(|| editing.get().map(|profile| {
-                let kids = profile.kids;
-                let letter = profile.name.chars().next().unwrap_or('?').to_string();
-                let preview_failed = RwSignal::new(false);
-                let place = shared
-                    .profiles
-                    .with(|list| list.iter().position(|p| p.id == profile.id))
-                    .unwrap_or_default();
-                let worn = profile.clone();
-                view! {
-                    <div class="gate-card">
-                    <form class="profile-form" novalidate on:submit=submit_edit>
-                        <h2>{label_text(shared, "profile.edit")}</h2>
-                        <div class="profile-form-head">
-                            <span class="face face-preview" class:kids=kids aria-hidden="true">
-                                <span class="face-letter">{letter}</span>
-                                {move || {
-                                    let mut shown = worn.clone();
-                                    shown.avatar = edit_avatar.get();
-                                    let url = wears(shared, place, &shown);
-                                    url.filter(|_| !preview_failed.get()).map(|src| view! {
-                                        <img
-                                            class="face-img"
-                                            src=src
-                                            alt=""
-                                            decoding="async"
-                                            on:error=move |_| preview_failed.set(true)
-                                        />
-                                    })
-                                }}
-                            </span>
-                            <Field id="profile-edit-name" label="profile.name" value=edit_name/>
-                        </div>
-                        {said}
-                        {move || (!avatar_sets.with(Vec::is_empty)).then(|| view! {
-                            <div class="avatar-picker" role="group" aria-label=move || label_text(shared, "say.avatar_pick")>
-                                <div class="avatar-picker-head">
-                                    <span class="field-name">{move || label_text(shared, "profile.icon")}</span>
-                                    <span class="settings-help">{move || label_text(shared, "profile.icon.help")}</span>
-                                </div>
-                                {move || avatar_sets.get().into_iter().map(|set| {
-                                    let set_name = set.name.clone();
-                                    view! {
-                                        <div class="avatar-set">
-                                            <h3>{set.name}</h3>
-                                            <div class="avatar-grid">
-                                                {set.pictures.into_iter().enumerate().filter_map(|(idx, picture)| {
-                                                    let url = safe_image_url(&picture.path)?.to_owned();
-                                                    let path = picture.path;
-                                                    let path_selected = path.clone();
-                                                    let path_pick = path.clone();
-                                                    let n = super::words::number(shared, (idx + 1) as u32);
-                                                    let says = super::words::filled(shared, "say.avatar_in_set", "n", &n)
-                                                        .map(|text| super::words::fill(&text, "set", &set_name))
-                                                        .unwrap_or_else(|| picture.name.clone());
-                                                    let is_chosen = Memo::new(move |_| {
-                                                        edit_avatar.get().as_deref()
-                                                            == Some(path_selected.as_str())
-                                                    });
-                                                    Some(view! {
-                                                        <button
-                                                            type="button"
-                                                            class="avatar-pick"
-                                                            class:chosen=move || is_chosen.get()
-                                                            aria-label=says
-                                                            aria-pressed=move || if is_chosen.get() { "true" } else { "false" }
-                                                            on:click=move |_| {
-                                                                preview_failed.set(false);
-                                                                edit_avatar.set(Some(path_pick.clone()));
-                                                            }
-                                                        >
-                                                            <img class="face-img" src=url alt="" loading="lazy" decoding="async"/>
-                                                        </button>
-                                                    })
-                                                }).collect_view()}
-                                            </div>
-                                        </div>
-                                    }
-                                }).collect_view()}
-                            </div>
-                        })}
-                        <div class="row-of-buttons">
-                            <button class="solid" type="submit">{label_text(shared, "common.done")}</button>
-                            <button class="glass" type="button" on:click=move |_| close_card()>
-                                {label_text(shared, "common.cancel")}
-                            </button>
-                        </div>
-                        {(!profile.main).then(|| {
-                            if confirm_delete.get() {
-                                view! {
-                                    <div class="settings-confirm">
-                                        <p>{label_text(shared, "profile.delete.ask")}</p>
-                                        <div class="row-of-buttons">
-                                            <button class="join" type="button" on:click=delete_profile>
-                                                {label_text(shared, "profile.delete")}
-                                            </button>
-                                            <button class="glass" type="button" on:click=move |_| confirm_delete.set(false)>
-                                                {label_text(shared, "common.cancel")}
-                                            </button>
-                                        </div>
-                                    </div>
-                                }.into_any()
-                            } else {
-                                view! {
-                                    <button class="plain" type="button" on:click=move |_| confirm_delete.set(true)>
-                                        {label_text(shared, "profile.delete")}
-                                    </button>
-                                }.into_any()
-                            }
-                        })}
-                    </form>
-                    </div>
-                }
-            }))}
             {move || (!active_is_kids.get()).then(|| view! {
                 <button
                     class="gate-manage"
+                    class:done=move || managing.get()
                     type="button"
                     inert=card_open
                     on:click=move |_| {
                         let next = !managing.get_untracked();
                         managing.set(next);
                         adding.set(false);
-                        editing.set(None);
-                        confirm_delete.set(false);
                         trouble.set(None);
                         pin_for.set(None);
                     }
@@ -1350,6 +1191,27 @@ pub fn Profiles() -> impl IntoView {
                     <span>{move || label_text(shared, if managing.get() { "common.done" } else { "profiles.manage" })}</span>
                 </button>
             })}
+        }
+    };
+    view! {
+        <div
+            class="gate"
+            class:gate-page=move || opened.with(Option::is_some)
+            node_ref=gate
+            role="dialog"
+            aria-modal="true"
+            aria-label=move || label_text(
+                shared,
+                if opened.with(Option::is_some) { "profile.settings" } else { "profiles.who" },
+            )
+        >
+            <header class="door-top">
+                <span class="logo"><img src="/lockup.svg" alt=move || brand_name(shared)/></span>
+            </header>
+            {move || match opened.get() {
+                Some(id) => view! { <ProfileSettings id=id leave=leave/> }.into_any(),
+                None => faces().into_any(),
+            }}
         </div>
     }
 }

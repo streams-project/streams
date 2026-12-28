@@ -570,12 +570,13 @@ fn Card(tile: Tile, #[prop(default = None)] rank: Option<u32>) -> impl IntoView 
                     }.into_any(),
                     None => view! { <span class="card-name">{name.clone()}</span> }.into_any(),
                 }}
-                {percent.map(|percent| view! {
-                    <span class="progress" aria-hidden="true">
-                        <span style=format!("width:{percent}%")></span>
-                    </span>
-                })}
             </button>
+            // How far through it is stands under the picture, where no round corner cuts it.
+            {percent.map(|percent| view! {
+                <span class="progress" aria-hidden="true">
+                    <span style=format!("width:{percent}%")></span>
+                </span>
+            })}
             // Decorative overlays sit beside `<button>` rather than inside it: the rank numeral
             // and the "New" badge are already visual decorations (and rank is already in `says`),
             // and WCAG 2.5.3 / Axe visible-text extraction includes `aria-hidden` descendants.

@@ -10,6 +10,7 @@ mod icons;
 mod notifications;
 mod ops;
 mod privacy;
+mod profile;
 mod report;
 mod search;
 mod settings;
