@@ -335,12 +335,11 @@ async fn s213_with_no_data_set_titles_say_they_are_off() {
         .await;
     assert_eq!(answer.status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(answer.code(), "unsupported");
-    assert!(
-        answer.body["notice"]["text"]
-            .as_str()
-            .unwrap()
-            .contains("titles")
-    );
+    // The label names what is off, for the client's own words. The sentence is drawn as it is by a
+    // client with none, so it never tells a viewer about a server.
+    assert_eq!(answer.body["notice"]["label"], "notice.off.titles");
+    let text = answer.body["notice"]["text"].as_str().unwrap();
+    assert!(!text.is_empty() && !text.contains("server"), "{text}");
 }
 
 #[tokio::test]
