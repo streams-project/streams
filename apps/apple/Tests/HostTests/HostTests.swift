@@ -261,6 +261,12 @@ final class HostTests: XCTestCase {
         seen.take(hello)
         XCTAssertEqual(seen.brand, hello.brand.name)
         XCTAssertTrue(seen.accountsRequired)
+        // What a page of signing in says about codes and passwords is the server's answer.
+        var strict = hello
+        strict.limits = Limits.with { $0.codeDigits = 6; $0.passwordMin = 11 }
+        seen.take(strict)
+        XCTAssertEqual(seen.limits.codeDigits, 6)
+        XCTAssertEqual(seen.limits.passwordMin, 11)
     }
 
     @MainActor

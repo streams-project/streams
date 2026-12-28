@@ -242,6 +242,10 @@ final class PictureRead: @unchecked Sendable {
 public final class Seen {
     public var route: RouteTarget? = nil
     public var device: DeviceSignInView? = nil
+    /// Where the last account action stands: working, done or refused.
+    public var account: AccountStepView? = nil
+    /// What the hello says of codes and passwords, so a screen says the numbers this service uses.
+    public var limits = Limits()
     public var profiles: [Profile] = []
     public var play: PlayView? = nil
     public var screen: Screen? = nil
@@ -284,6 +288,7 @@ extension Seen {
     /// to that is that accounts are required: a visitor is let in only by a server that says so.
     public func take(_ hello: Hello) {
         if hello.hasBrand { brand = hello.brand.name }
+        if hello.hasLimits { limits = hello.limits }
         accountsRequired = hello.features.hasAccountsRequired ? hello.features.accountsRequired : true
     }
 
@@ -295,6 +300,7 @@ extension Seen {
     public func take(_ view: View) -> String? {
         if view.hasRoute { route = view.route }
         if view.hasDeviceSignIn { device = view.deviceSignIn }
+        if view.hasAccount { account = view.account }
         if view.hasProfiles { profiles = view.profiles.profiles }
         if view.hasPlay { play = view.play }
         if view.hasHello { take(view.hello) }

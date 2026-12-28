@@ -771,6 +771,148 @@ final class MacTests: XCTestCase {
         XCTAssertFalse(shell.shown.asked.contains("fixture://hero"), "a title already being watched is offered")
     }
 
+    /// A visitor at the sign-in pages, with the numbers this service gives.
+    @MainActor
+    private func visitor(_ language: String = "en", at target: Target = .signIn) throws -> MacFakeShell {
+        let shell = MacFakeShell()
+        shell.seen.brand = "Streams"
+        shell.seen.accountsRequired = true
+        shell.seen.words = try Self.loadStrings(language)
+        shell.seen.language = language
+        shell.seen.rtl = language == "ar"
+        shell.seen.limits = Limits.with { $0.codeDigits = 4; $0.codeValidS = 900; $0.passwordMin = 8 }
+        shell.seen.route = RouteTarget(target: target)
+        return shell
+    }
+
+    @MainActor
+    private func signIn(_ shell: MacFakeShell, _ page: MacSignInPage, email: String = "ada@example.com") -> some SwiftUI.View {
+        MacSignInView(shell: shell, seen: shell.seen, email: .constant(email), opens: page)
+            .environment(\.layoutDirection, shell.seen.rtl ? .rightToLeft : .leftToRight)
+            .preferredColorScheme(.dark)
+    }
+
+    /// Stands a page in a window of its own while `check` runs, then takes it away.
+    @MainActor
+    private func standing<V: SwiftUI.View>(_ view: V, _ check: (NSView) async throws -> Void) async throws {
+        let hosting = NSHostingView(rootView: view.frame(width: 1280, height: 800))
+        hosting.frame = NSRect(x: 0, y: 0, width: 1280, height: 800)
+        let window = NSWindow(contentRect: hosting.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = hosting
+        window.orderBack(nil)
+        try await Task.sleep(nanoseconds: 200_000_000)
+        try await check(hosting)
+        window.contentView = nil
+        window.orderOut(nil)
+        try await Task.sleep(nanoseconds: 100_000_000)
+    }
+
+    /// What each line to type in tells the system it is for, which is what AutoFill reads.
+    @MainActor
+    private func kinds(_ view: NSView) -> [NSTextContentType] {
+        ((view as? NSTextField)?.contentType.map { [$0] } ?? []) + view.subviews.flatMap(kinds)
+    }
+
+    @MainActor
+    private func step(_ step: AccountStep, _ state: AccountStepState, resendIn: UInt32? = nil) -> AccountStepView {
+        .with {
+            $0.step = step
+            $0.state = state
+            if let resendIn { $0.resendIn = resendIn }
+        }
+    }
+
+    @MainActor
+    func testEverySignInPageIsDrawn() async throws {
+        let pages: [(MacSignInPage, String)] = [
+            (.password, "password"), (.code, "code"), (.phone, "phone"),
+            (.signUp, "sign-up"), (.recover, "recover"), (.newPassword, "new-password"),
+        ]
+        for (language, size) in [("en", CGSize(width: 1440, height: 900)), ("en", CGSize(width: 820, height: 560)),
+                                 ("ar", CGSize(width: 1440, height: 900)), ("de", CGSize(width: 1440, height: 900))] {
+            for (page, name) in pages {
+                let shell = try visitor(language)
+                shell.seen.device = .with {
+                    $0.state = .waiting
+                    $0.userCode = "KTRWHMXB"
+                    $0.verificationUriComplete = "https://streams.example/activate?code=KTRWHMXB"
+                }
+                try await renderPNG(signIn(shell, page), size: size, name: "sign-in-\(name)-\(language)-\(Int(size.width))")
+            }
+        }
+        let shell = try visitor()
+        shell.seen.account = step(.signIn, .failed)
+        shell.seen.notice = shell.seen.say("error.sign_in")
+        let view = signIn(shell, .password)
+        Task { @MainActor in
+            try await Task.sleep(nanoseconds: 150_000_000)
+            shell.seen.notices += 1
+        }
+        try await renderPNG(view, size: CGSize(width: 1440, height: 900), name: "sign-in-refused-en-1440")
+    }
+
+    @MainActor
+    func testOnlyThePhonePageAsksForAPhoneCodeAndLeavingItStops() async throws {
+        for page in [MacSignInPage.password, .code, .signUp, .recover, .newPassword] {
+            let shell = try visitor()
+            try await standing(signIn(shell, page)) { _ in }
+            XCTAssertEqual(shell.actions, [], "\(page) asked the core for something before a press")
+        }
+        let shell = try visitor()
+        try await standing(signIn(shell, .phone)) { _ in
+            XCTAssertEqual(shell.actions, [.deviceSignIn(ActionDeviceSignIn(deviceName: "Mac"))])
+        }
+        XCTAssertEqual(shell.actions.last, .deviceSignInStop(ActionDeviceSignInStop()))
+        XCTAssertEqual(shell.actions.count, 2)
+    }
+
+    @MainActor
+    func testAPageMovesOnOnlyWhenTheCoreSaysACodeIsOnItsWay() async throws {
+        for (opens, asks, lands) in [
+            (MacSignInPage.password, AccountStep.sendCode, [NSTextContentType.oneTimeCode]),
+            (.recover, .startRecovery, [.oneTimeCode, .newPassword]),
+        ] {
+            let shell = try visitor()
+            try await standing(signIn(shell, opens)) { page in
+                let before = kinds(page)
+                XCTAssertFalse(before.contains(.oneTimeCode))
+                for state in [AccountStepState.sending, .failed] {
+                    shell.seen.account = step(asks, state)
+                    try await Task.sleep(nanoseconds: 150_000_000)
+                    XCTAssertEqual(kinds(page), before, "\(asks) \(state) turned the page")
+                }
+                shell.seen.account = step(asks, .done, resendIn: 30)
+                try await Task.sleep(nanoseconds: 250_000_000)
+                XCTAssertEqual(kinds(page), lands)
+            }
+        }
+    }
+
+    @MainActor
+    func testEveryLineSaysWhatItIsForSoAutoFillCanHelp() async throws {
+        for (page, wanted) in [
+            (MacSignInPage.password, [NSTextContentType.username, .password]),
+            (.code, [.oneTimeCode]),
+            (.signUp, [.username, .name, .newPassword]),
+            (.recover, [.username]),
+            (.newPassword, [.oneTimeCode, .newPassword]),
+        ] {
+            try await standing(signIn(try visitor(), page)) { XCTAssertEqual(kinds($0), wanted, "\(page)") }
+        }
+    }
+
+    @MainActor
+    func testACodeIsReadInHalvesAndNoPageOfSigningInSaysServer() throws {
+        XCTAssertEqual(inHalves("KTRWHMXB"), "KTRW\u{00A0}HMXB")
+        XCTAssertEqual(inHalves("KTRW-HMXB"), "KTRW\u{00A0}HMXB")
+        XCTAssertEqual(inHalves("1234"), "1234")
+        XCTAssertEqual(inHalves(""), "")
+        let words = try Self.loadStrings("en")
+        for (key, word) in words where ["door.", "signin.", "signup.", "recover.", "profiles."].contains(where: key.hasPrefix) {
+            XCTAssertFalse(word.lowercased().contains("server"), "\(key): \(word)")
+        }
+    }
+
     @MainActor
     func testTheDoorHangsOnlyPicturesThatArrive() async throws {
         func title(_ key: String, _ urls: [(ImageRole, String)]) throws -> TitleDetail {
@@ -799,7 +941,7 @@ final class MacTests: XCTestCase {
             shell.seen.rtl = language == "ar"
             shell.seen.route = RouteTarget(target: .start)
             shell.replies["/v1/public/trending"] = wire(PublicTitles.with { $0.titles = titles })
-            try await renderPNG(MacAppView(shell: shell), size: CGSize(width: 1280, height: 720), name: "mac-door-wall-\(language)-1280x720")
+            try await renderPNG(MacAppView(shell: shell), size: CGSize(width: 1440, height: 900), name: "mac-door-wall-\(language)-1440x900")
             XCTAssertTrue(shell.shown.asked.contains("fixture://card5"))
         }
     }

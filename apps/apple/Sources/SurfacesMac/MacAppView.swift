@@ -9,6 +9,8 @@ public struct MacAppView: SwiftUI.View {
     @State private var toastVisible = false
     /// True when the door's Get Started opened the sign-in page, which then starts on joining.
     @State private var joining = false
+    /// The address typed at the door, which the page it leads to starts with.
+    @State private var email = ""
     private let fillsScreen: Bool
 
     public init(shell: Shell, fillsScreen: Bool = false) {
@@ -26,7 +28,7 @@ public struct MacAppView: SwiftUI.View {
             Back.ignoresSafeArea()
             routeView(seen)
 
-            if let notice = seen.macNotice, !notice.isEmpty, toastVisible {
+            if let notice = seen.macNotice, !notice.isEmpty, toastVisible, !macSaysItself(seen.route) {
                 HStack(spacing: 10) {
                     Image(systemName: "info.circle.fill")
                         .foregroundStyle(Accent)
@@ -60,12 +62,12 @@ public struct MacAppView: SwiftUI.View {
     private func routeView(_ seen: Seen) -> some SwiftUI.View {
         switch seen.route?.target {
         case .start:
-            MacDoorView(shell: shell, seen: seen) { join in
+            MacDoorView(shell: shell, seen: seen, email: $email) { join in
                 joining = join
                 shell.go(Address.sign_in)
             }
         case .signIn:
-            MacSignInView(shell: shell, seen: seen, joining: joining)
+            MacSignInView(shell: shell, seen: seen, email: $email, opens: joining ? .signUp : .password)
         case .activate:
             MacActivateView(shell: shell, seen: seen)
         case .profiles:
@@ -133,6 +135,11 @@ public struct MacAppView: SwiftUI.View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
+}
+
+/// True for the pages that say what went wrong beside the line it is about, so it is not said twice.
+func macSaysItself(_ route: RouteTarget?) -> Bool {
+    route?.target == .signIn || route?.target == .activate
 }
 
 /// True for the pages of rows, whose first picture runs up under the chrome.

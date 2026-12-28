@@ -36,6 +36,12 @@ extension Action {
     public static func signIn(_ arm: SignIn) -> Action { .with { $0.signIn = arm } }
     public static func sendCode(_ arm: SendCode) -> Action { .with { $0.sendCode = arm } }
     public static func signInCode(_ arm: SignInCode) -> Action { .with { $0.signInCode = arm } }
+    public static func signUp(_ arm: SignUp) -> Action { .with { $0.signUp = arm } }
+    public static func startRecovery(_ arm: StartRecovery) -> Action { .with { $0.startRecovery = arm } }
+    public static func finishRecovery(_ arm: FinishRecovery) -> Action { .with { $0.finishRecovery = arm } }
+    public static func confirm(_ arm: Confirm) -> Action { .with { $0.confirm = arm } }
+    public static func approveDevice(_ arm: ApproveDevice) -> Action { .with { $0.approveDevice = arm } }
+    public static func denyDevice(_ arm: DenyDevice) -> Action { .with { $0.denyDevice = arm } }
     public static func deviceSignIn(_ arm: DeviceSignIn) -> Action { .with { $0.deviceSignIn = arm } }
     public static func deviceSignInStop(_ arm: DeviceSignInStop) -> Action { .with { $0.deviceSignInStop = arm } }
     public static func signOut(_ arm: SignOut) -> Action { .with { $0.signOut = arm } }
@@ -63,6 +69,23 @@ public func ActionSendCode(email: String) -> Action.SendCode {
 public func ActionSignInCode(email: String, code: String) -> Action.SignInCode {
     .with { $0.email = email; $0.code = code }
 }
+
+public func ActionSignUp(email: String, password: String, name: String) -> Action.SignUp {
+    .with { $0.email = email; $0.password = password; $0.name = name }
+}
+
+public func ActionStartRecovery(email: String) -> Action.StartRecovery {
+    .with { $0.email = email }
+}
+
+public func ActionFinishRecovery(email: String, code: String, newPassword: String) -> Action.FinishRecovery {
+    .with { $0.email = email; $0.code = code; $0.newPassword = newPassword }
+}
+
+public func ActionConfirm(password: String) -> Action.Confirm { .with { $0.password = password } }
+public func ActionConfirm(code: String) -> Action.Confirm { .with { $0.code = code } }
+public func ActionApproveDevice(userCode: String) -> Action.ApproveDevice { .with { $0.userCode = userCode } }
+public func ActionDenyDevice(userCode: String) -> Action.DenyDevice { .with { $0.userCode = userCode } }
 
 public func ActionDeviceSignIn(deviceName: String) -> Action.DeviceSignIn { .with { $0.deviceName = deviceName } }
 public func ActionDeviceSignInStop() -> Action.DeviceSignInStop { .init() }

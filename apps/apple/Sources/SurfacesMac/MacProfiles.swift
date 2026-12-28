@@ -11,7 +11,6 @@ func macCanAddProfile(count: Int, hello: Hello?) -> Bool {
 }
 
 struct MacProfilesView: SwiftUI.View {
-    @Environment(\.macWindowButtons) private var windowButtons
     let shell: Shell
     let seen: Seen
 
@@ -27,47 +26,25 @@ struct MacProfilesView: SwiftUI.View {
             let compact = geo.size.width < 940
             let showAddTile = macCanAddProfile(count: seen.profiles.count, hello: hello)
             let columnCount = max(1, min(seen.profiles.count + (showAddTile ? 1 : 0), 5))
-            let gap: CGFloat = compact ? 8 : 14
+            let gap: CGFloat = 8
             let available = geo.size.width - 2 * macPageMargin(for: geo.size.width) - CGFloat(columnCount - 1) * gap
-            let avatarSize = min(compact ? 112 : 132, floor(available / CGFloat(columnCount)) - 24)
+            let avatarSize = min(compact ? 120 : 152, floor(available / CGFloat(columnCount)) - 24)
             let margin = macPageMargin(for: geo.size.width)
-            let leadingPad: CGFloat = seen.rtl ? margin : max(margin, windowButtons)
 
             ZStack {
-                Color.black.ignoresSafeArea()
-
-                // Ambient brand accent glow from the top (`note 132`)
-                RadialGradient(
-                    colors: [Accent.opacity(0.20), Accent.opacity(0.055), Color.clear],
-                    center: .top,
-                    startRadius: 12,
-                    endRadius: max(geo.size.width, geo.size.height) * 0.65
-                )
-                .ignoresSafeArea()
-                .accessibilityHidden(true)
+                Wash()
 
                 VStack(spacing: 0) {
-                    // Subtle top-left brand lockup with traffic-light clearance
-                    HStack(spacing: 10) {
-                        Mark(24)
-                        if !seen.brand.isEmpty {
-                            Text(seen.brand)
-                                .brand(17, 800)
-                                .foregroundStyle(.white)
-                        }
-                        Spacer()
-                    }
-                    .padding(.leading, leadingPad)
-                    .padding(.trailing, seen.rtl ? max(margin, windowButtons) : margin)
-                    .frame(height: macChromeHeight)
+                    MacEntranceBar(brand: seen.brand, rtl: seen.rtl, back: nil) { EmptyView() }
 
                     Spacer()
 
-                    VStack(spacing: compact ? 20 : 26) {
+                    VStack(spacing: compact ? 26 : 34) {
                         Text(managing
                              ? macFallbackWord(seen, "profiles.manage", "Manage Profiles")
-                             : macFallbackWord(seen, "profiles.choose", "Who's watching?"))
-                            .brand(compact ? 26 : 32, 700)
+                             : macFallbackWord(seen, "profiles.who", "Who's watching?"))
+                            .brand(compact ? 36 : 48, 800)
+                            .tracking(compact ? -1.2 : -1.7)
                             .foregroundStyle(.white)
                             .accessibilityAddTraits(.isHeader)
 
@@ -87,21 +64,20 @@ struct MacProfilesView: SwiftUI.View {
                         Button {
                             withAnimation(.easeInOut(duration: 0.18)) { managing.toggle() }
                         } label: {
-                            HStack(spacing: 7) {
-                                if !managing { Icon("icon_pencil", 15, tint: .white) }
+                            HStack(spacing: 9) {
+                                if !managing { Icon("icon_pencil", 16, tint: .white) }
                                 Text(managing
                                      ? macFallbackWord(seen, "common.done", "Done")
                                      : macFallbackWord(seen, "profiles.manage", "Manage Profiles"))
-                                    .brand(14, 600)
+                                    .brand(15, 600)
                             }
-                            .foregroundStyle(managing ? Back : .white.opacity(hoveredId == "__manage" ? 1.0 : 0.78))
-                            .padding(.horizontal, 26)
-                            .frame(height: 40)
+                            .foregroundStyle(managing ? Back : .white)
+                            .padding(.horizontal, 24)
+                            .frame(height: 46)
                             .background(
-                                managing ? Color.white : Color.white.opacity(hoveredId == "__manage" ? 0.12 : 0.04),
+                                managing ? Color.white : Color.white.opacity(hoveredId == "__manage" ? 0.20 : 0.14),
                                 in: MacRounded(Corner.button)
                             )
-                            .macGlass(Corner.button, lit: hoveredId == "__manage")
                         }
                         .buttonStyle(.plain)
                         .onHover { hoveredId = $0 ? "__manage" : (hoveredId == "__manage" ? nil : hoveredId) }
@@ -163,23 +139,21 @@ struct MacProfilesView: SwiftUI.View {
                             .stroke(isHovered ? Color.white : Color.clear, lineWidth: 2.5)
                             .padding(isHovered ? -2.5 : 0)
                     )
-                    .shadow(color: .black.opacity(isHovered ? 0.55 : 0.30), radius: isHovered ? 16 : 8, y: isHovered ? 8 : 4)
 
                     if profile.kids {
                         Text(macFallbackWord(seen, "profile.badge.kids", "KIDS"))
-                            .brand(10, 800)
+                            .brand(12, 700)
                             .foregroundStyle(.white)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
-                            .background(Color.black.opacity(0.64), in: RoundedRectangle(cornerRadius: Corner.chip, style: .continuous))
-                            .shadow(color: .black.opacity(0.32), radius: 4, y: 2)
+                            .padding(.horizontal, 9)
+                            .frame(height: 22)
+                            .background(Color.black.opacity(0.62), in: MacRounded(Corner.chipEnd))
                             .padding(8)
                     }
                 }
 
                 HStack(spacing: 5) {
                     Text(profile.name)
-                        .brand(16, isHovered ? 600 : 500)
+                        .brand(18, 500)
                         .foregroundStyle(isHovered ? .white : .white.opacity(0.74))
                         .lineLimit(1)
                     if profile.hasPin_p {
@@ -220,7 +194,7 @@ struct MacProfilesView: SwiftUI.View {
                     .overlay(Icon("icon_plus", 36, tint: .white.opacity(isHovered ? 1.0 : 0.8)))
 
                 Text(macFallbackWord(seen, "profile.add", "Add Profile"))
-                    .brand(16, isHovered ? 600 : 500)
+                    .brand(18, 500)
                     .foregroundStyle(isHovered ? .white : .white.opacity(0.74))
                     .lineLimit(1)
             }
