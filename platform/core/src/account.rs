@@ -136,11 +136,18 @@ pub(crate) fn typed_email(typed: &str) -> Option<String> {
     (plain && !name.is_empty() && !host.is_empty()).then(|| email.to_string())
 }
 
-/// A code as the server keeps it. A screen may group it, and people type it with spaces, hyphens
-/// and small letters.
+/// A code as the server keeps it. A screen may group it, and people type it with spaces, hyphens,
+/// small letters, and the digits of an Arabic or Persian keyboard.
 pub(crate) fn typed_code(typed: &str) -> String {
     typed
         .chars()
+        .map(|typed| {
+            [0x0660, 0x06F0]
+                .into_iter()
+                .filter_map(|zero| u32::from(typed).checked_sub(zero))
+                .find_map(|value| char::from_digit(value, 10))
+                .unwrap_or(typed)
+        })
         .filter(char::is_ascii_alphanumeric)
         .collect::<String>()
         .to_ascii_uppercase()
