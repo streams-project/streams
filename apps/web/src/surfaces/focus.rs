@@ -15,6 +15,7 @@ fn focusable_elements(root: &web_sys::Element) -> Vec<web_sys::HtmlElement> {
     for idx in 0..list.length() {
         if let Some(node) = list.item(idx)
             && let Ok(el) = node.dyn_into::<web_sys::HtmlElement>()
+            && matches!(el.closest("[inert]"), Ok(None))
         {
             found.push(el);
         }

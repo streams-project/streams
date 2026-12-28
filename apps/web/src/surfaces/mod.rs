@@ -26,7 +26,7 @@ use leptos::prelude::*;
 
 use crate::host;
 use crate::ports::address as port_address;
-use crate::state::Shared;
+use crate::state::{Shared, says_trouble_itself};
 
 /// Listen to the window for as long as the surface that asks is on the page.
 ///
@@ -149,6 +149,15 @@ fn Message(label: &'static str) -> impl IntoView {
     }
 }
 
+/// The words of the notice that is up.
+fn notice_words(shared: Shared) -> Option<String> {
+    let notice = shared.notice.get()?;
+    if !notice.text.is_empty() {
+        return Some(notice.text);
+    }
+    maybe_text(shared, &notice.label).or_else(|| maybe_text(shared, FAILED))
+}
+
 /// What the core wants said, over whatever page is up.
 ///
 /// `role="status"` with `aria-live="polite"` so a reader is told without being interrupted: the
@@ -158,13 +167,15 @@ fn Message(label: &'static str) -> impl IntoView {
 fn NoticeBar() -> impl IntoView {
     let shared = expect_context::<Shared>();
     move || {
-        let notice = shared.notice.get()?;
-        let text = if notice.text.is_empty() {
-            let named = maybe_text(shared, &notice.label);
-            named.or_else(|| maybe_text(shared, FAILED))?
-        } else {
-            notice.text
-        };
+        let said_there = shared.route.with(|route| {
+            route
+                .as_ref()
+                .is_some_and(|route| says_trouble_itself(route.target))
+        });
+        if said_there {
+            return None;
+        }
+        let text = notice_words(shared)?;
         Some(view! {
             <div class="notice" role="status" aria-live="polite">
                 <span>{text}</span>
@@ -192,6 +203,8 @@ fn Waiting() -> impl IntoView {
 pub fn App() -> impl IntoView {
     let shared = Shared::new();
     provide_context(shared);
+    provide_context(door::Way::new());
+    door::read_faces(shared);
     Effect::new(move |_| host::start(shared));
     let is_ops = Memo::new(move |_| shared.path.with(|path| port_address::is_ops_path(path)));
     let route = Memo::new(move |_| {
