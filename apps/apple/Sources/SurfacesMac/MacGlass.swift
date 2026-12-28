@@ -160,8 +160,7 @@ struct MacBleed: SwiftUI.View {
     }
 }
 
-/// A round control over a picture, light on dark. One that is on is white in its line and its fill,
-/// never the brand's colour: next to a picture only the picture has colour.
+/// A round control over a picture: a see through grey, and white once it is chosen.
 struct MacDisc: ViewModifier {
     let on: Bool
     let hovered: Bool
@@ -169,9 +168,8 @@ struct MacDisc: ViewModifier {
     func body(content: Content) -> some SwiftUI.View {
         let shape = MacRounded(Corner.button)
         content
-            .frame(width: 42, height: 42)
-            .background(Color.white.opacity(on ? 0.36 : hovered ? 0.14 : 0), in: shape)
-            .macGlass(Corner.button, lit: on || hovered)
+            .frame(width: macChromeControl, height: macChromeControl)
+            .background(on ? Color(white: hovered ? 0.84 : 1) : MacOverPicture.opacity(hovered ? 0.6 : 0.4), in: shape)
             .contentShape(shape)
     }
 }

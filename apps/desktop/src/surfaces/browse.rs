@@ -7,15 +7,15 @@
 //! The web app and the Mac app draw this page part for part the same: `apps/web/style.css` and
 //! `MacBrowse.swift` carry the same measures, and the tests of [`super::sizes`] hold them together.
 
-use contract::EpisodeRef;
 use contract::address;
-use contract::command::Command;
-use contract::core_msg::{Action, Target};
-use contract::screen::{ImageRole, NavItem, ScreenName, Section, SectionKind, Tile, TitleDetail};
+use contract::core_msg::Action;
+use contract::screen::{ImageRole, NavItem, ScreenName, Section, SectionKind, Tile};
 
 use super::letters::{lines_of, wide_of};
 use super::scene::{Corner, Field, Glyph, Ink, Mark, Part, Rect, Scene, ScrimDir, Ticket, Touch};
-use super::{Ask, LocalMove, Surface, downloads, gate, help, here, notifications, settings, sizes};
+use super::{
+    Ask, LocalMove, Surface, downloads, gate, help, here, notifications, settings, sizes, title,
+};
 
 /// The rows a page draws. A kind this build does not know is drawn as a plain row, which is what
 /// `SectionKind::drawn_as` is for.
@@ -91,7 +91,7 @@ pub(super) fn beside_glyph(words: &str, size: f64, beside: f64, wide: f64) -> f6
 fn active_sheet(surface: &Surface) -> bool {
     surface.downloads_open
         || matches!(
-            surface.route.as_ref().and_then(|r| r.screen),
+            surface.page_behind().and_then(|r| r.screen),
             Some(
                 ScreenName::Settings
                     | ScreenName::Notifications
@@ -300,7 +300,7 @@ fn bar(surface: &Surface, scene: &mut Scene) {
         past: false,
     });
 
-    let screen_now = surface.route.as_ref().and_then(|r| r.screen);
+    let screen_now = surface.page_behind().and_then(|r| r.screen);
     let signed_in = surface.signed_in();
     let adult_member = surface.active_profile_is_adult();
     // Settings has a list of its own down the side, and Help its own search. Two sets of places to
@@ -408,7 +408,7 @@ fn bar(surface: &Surface, scene: &mut Scene) {
 
     // The places to go: one capsule in the middle of the window, or as near it as the two ends leave.
     let beside = if wide <= 1140.0 { 10.0 } else { 16.0 };
-    let on_it = |item: &NavItem| !surface.downloads_open && here(surface.route.as_ref(), item);
+    let on_it = |item: &NavItem| !surface.downloads_open && here(surface.page_behind(), item);
     let weight_of = |item: &NavItem| if on_it(item) { 600 } else { 500 };
     let from = margin + logo_wide + 12.0;
     let room = (right_cursor - from).max(0.0);
@@ -1075,7 +1075,7 @@ pub(super) fn page_high(surface: &Surface, window: super::Window) -> f64 {
     if surface.downloads_open {
         return downloads::page_high(surface, window);
     }
-    match surface.route.as_ref().and_then(|r| r.screen) {
+    match surface.page_behind().and_then(|r| r.screen) {
         Some(ScreenName::Settings) => return settings::page_high(surface, window),
         Some(ScreenName::Notifications) => return notifications::page_high(surface, window),
         Some(ScreenName::Help) => return help::page_high(surface, window),
@@ -1129,691 +1129,22 @@ fn search_bar(surface: &Surface, scene: &mut Scene, y: f64) -> f64 {
     used + sizes::HERO_GAP
 }
 
-/// The room above and below the title page: 33 px over a 902 px window in the reference.
-const PAGE_EDGE: f64 = 32.0;
-
-/// How far the title page can be scrolled in this window: all of it that does not fit.
-pub(super) fn title_travel(surface: &Surface, window: super::Window) -> f64 {
-    let Some(detail) = &surface.detail else {
-        return 0.0;
-    };
-    // The same layout that draws it, so the two cannot disagree about how tall it is.
-    let mut scratch = Scene::new(surface.face(), window);
-    title_page(surface, &mut scratch, detail)
-}
-
-/// The title page over the rows. It is laid out whole, as tall as what it holds, and scrolled by
-/// moving all of it, which is what the reference does: the window is what cuts it off.
-fn title_modal(surface: &Surface, scene: &mut Scene, detail: &TitleDetail) {
-    let wide = scene.window.wide;
-    let high = scene.window.high;
-    // Trap clicks, Tab focus, and VoiceOver strictly inside the modal.
-    scene.trap_modal();
-    // Cinema dimmed scrim behind modal (`07-desktop-detail-modal.md`).
-    scene.add(
-        Part::plate(
-            Rect::new(0.0, 0.0, wide, high),
-            Ink::Background,
-            Corner::Square,
-        )
-        .opacity(0.76)
-        .touched(Touch::Does(Ask::Go(address::HOME.to_owned())))
-        .saying(surface.text("say.close")),
-    );
-    let from = scene.parts.len();
-    let travel = title_page(surface, scene, detail);
-    let down = surface.detail_down.clamp(0.0, travel);
-    for part in &mut scene.parts[from..] {
-        part.rect.y -= down;
+/// What is open: a title, or a page. The page a title is opened from stays until the title is here.
+pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
+    match &surface.detail {
+        Some(detail) if surface.title_page_open() => title::draw(surface, scene, detail),
+        _ => page(surface, scene),
     }
-
-    // The close button stays on screen however far the page is scrolled, over everything on it.
-    let card = scene.parts[from].rect;
-    let close = Rect::new(card.right() - 52.0, (card.y + 16.0).max(16.0), 36.0, 36.0);
-    scene.add(
-        Part::plate(close, Ink::Background, Corner::Button)
-            .opacity(0.82)
-            .border(Ink::Text, 0.16, 1.0)
-            .touched(Touch::Does(Ask::Go(address::HOME.to_owned())))
-            .saying(surface.text("say.close")),
-    );
-    scene.add(Part::glyph(
-        Rect::new(close.x + 10.0, close.y + 10.0, 16.0, 16.0),
-        Ink::Text,
-        Glyph::Close,
-    ));
-}
-
-/// Lay the title page out from its top, its card first, and say how far it can be scrolled.
-fn title_page(surface: &Surface, scene: &mut Scene, detail: &TitleDetail) -> f64 {
-    let wide = scene.window.wide;
-    let high = scene.window.high;
-    let modal_w = sizes::content(wide).min(850.0);
-    let modal_x = ((wide - modal_w) / 2.0).max(sizes::margin(wide));
-    let has_seasons = !detail.seasons.is_empty();
-    // The reference's own picture is 16:9 (measured 488 x 275 in `desktop_detail_modal.jpg`, on a
-    // card that starts 33 px down a 902 px window). A short window keeps the facts under it in view.
-    let art_high = (modal_w * 9.0 / 16.0).min((high * 0.62).max(200.0));
-    let info_pad = if wide < 600.0 { 20.0 } else { 36.0 };
-    let from = scene.parts.len();
-    // Its height is what the rest of this function comes to, and is written in at the end.
-    let mut card = Rect::new(modal_x, PAGE_EDGE, modal_w, art_high);
-    // A press on the page itself stays on it. Without this it falls through to the scrim behind,
-    // which closes the page under a viewer who clicked its synopsis.
-    scene.add(
-        Part::plate(card, Ink::Surface, Corner::Panel)
-            .border(Ink::Text, 0.08, 1.0)
-            .touched(Touch::Does(Ask::Local(LocalMove::Noop))),
-    );
-
-    let header_rect = Rect::new(card.x, card.y, card.wide, art_high);
-    scene.add(Part::plate(header_rect, Ink::Raised, Corner::Panel));
-    if let Some(wide_art) = detail.images.iter().find(|i| {
-        matches!(
-            i.role,
-            ImageRole::Backdrop | ImageRole::Still | ImageRole::Art
-        )
-    }) {
-        scene.add(
-            Part::picture(header_rect, Corner::Panel, wide_art.url.clone())
-                .saying(detail.name.clone()),
-        );
-    } else if let Some(poster) = detail.images.iter().find(|i| i.role == ImageRole::Poster) {
-        let pw = (art_high * (2.0 / 3.0)).min(card.wide);
-        let poster_rect = Rect::new(
-            card.x + (card.wide - pw) / 2.0,
-            card.y + 8.0,
-            pw,
-            (art_high - 16.0).max(0.0),
-        );
-        scene.add(
-            Part::picture(poster_rect, Corner::Card, poster.url.clone())
-                .saying(detail.name.clone()),
-        );
-    } else {
-        scene.add(Part::scrim(
-            header_rect,
-            Ink::Accent,
-            Corner::Panel,
-            ScrimDir::TopToBottom,
-            0.26,
-            0.04,
-        ));
-    }
-    // The picture runs into the card under it. The scrim goes 1 px past the picture, so the last
-    // row of it is covered however the edge falls on the screen's own pixels.
-    let fade = header_rect.high * 0.62;
-    scene.add(Part::scrim(
-        Rect::new(
-            header_rect.x,
-            header_rect.bottom() - fade,
-            header_rect.wide,
-            fade + 1.0,
-        ),
-        Ink::Surface,
-        Corner::Square,
-        ScrimDir::BottomToTop,
-        1.0,
-        0.0,
-    ));
-
-    // Title + primary controls overlaid cleanly at bottom of modal artwork.
-    let roomy = art_high >= 320.0;
-    let controls_y = header_rect.bottom() - if roomy { 78.0 } else { 54.0 };
-    let (title_size, title_high) = if roomy { (40.0, 50.0) } else { (28.0, 38.0) };
-    let title_y = (controls_y - title_high - if roomy { 14.0 } else { 6.0 }).max(card.y + 14.0);
-    scene.add(
-        Part::words(
-            Rect::new(
-                card.x + info_pad,
-                title_y,
-                (card.wide - 2.0 * info_pad).max(80.0),
-                title_high,
-            ),
-            Ink::Text,
-            detail.name.clone(),
-            title_size,
-            700,
-        )
-        .displayed(),
-    );
-
-    let resuming = detail.resume.as_ref().is_some_and(|r| r.position_s > 0);
-    let episode = detail.resume.as_ref().and_then(|r| r.episode.clone());
-    let play_word = surface.text(if resuming {
-        "title.resume"
-    } else {
-        "common.play"
-    });
-    let play_w = ((play_word.chars().count() as f64) * 9.6 + 64.0).clamp(124.0, 188.0);
-    let play_rect = Rect::new(card.x + info_pad, controls_y, play_w, 42.0);
-    scene.add(
-        Part::plate(play_rect, Ink::Text, Corner::Button)
-            .touched(Touch::Does(Ask::Act(Action::Play {
-                title: detail.title,
-                episode: episode.clone(),
-            })))
-            .saying(play_word.clone()),
-    );
-    let from_edge = beside_glyph(&play_word, 15.5, 25.0, play_w);
-    scene.add(Part::glyph(
-        Rect::new(play_rect.x + from_edge, play_rect.y + 12.0, 18.0, 18.0),
-        Ink::Background,
-        Glyph::Play,
-    ));
-    scene.add(Part::words(
-        Rect::new(
-            play_rect.x + from_edge + 25.0,
-            play_rect.y + 10.0,
-            play_w - from_edge - 31.0,
-            22.0,
-        ),
-        Ink::Background,
-        play_word,
-        15.5,
-        600,
-    ));
-
-    // Circular My List toggle button (`07-desktop-detail-modal.md`: aligned with 42px Play button).
-    let list_label = surface.text(if detail.in_list {
-        "list.added"
-    } else {
-        "list.add"
-    });
-    let list_rect = Rect::new(play_rect.right() + 10.0, controls_y, 42.0, 42.0);
-    scene.add(
-        Part::plate(list_rect, Ink::Raised, Corner::Button)
-            .opacity(0.85)
-            .border(Ink::Text, 0.45, 1.5)
-            .touched(Touch::Does(Ask::Act(Action::Command {
-                command: Command::List {
-                    title: detail.title,
-                    in_list: !detail.in_list,
-                },
-            })))
-            .saying(list_label),
-    );
-    scene.add(Part::glyph(
-        Rect::new(list_rect.x + 12.0, list_rect.y + 12.0, 18.0, 18.0),
-        Ink::Text,
-        if detail.in_list {
-            Glyph::Check
-        } else {
-            Glyph::Plus
-        },
-    ));
-
-    // A verified download of this title for the active profile plays from here: one more round
-    // control in the line, so the white Resume stays the only button with words.
-    if let Some(scope) = surface.active_download_scope()
-        && surface.is_downloaded(detail.title, episode.as_ref())
-    {
-        let dl_rect = Rect::new(list_rect.right() + 10.0, controls_y, 42.0, 42.0);
-        scene.add(
-            Part::plate(dl_rect, Ink::Raised, Corner::Button)
-                .opacity(0.85)
-                .border(Ink::Text, 0.45, 1.5)
-                .touched(Touch::Does(Ask::PlayDownload {
-                    scope,
-                    title: detail.title,
-                    episode,
-                }))
-                .saying(surface.text("player.open_download")),
-        );
-        scene.add(Part::glyph(
-            Rect::new(dl_rect.x + 12.0, dl_rect.y + 12.0, 18.0, 18.0),
-            Ink::Text,
-            Glyph::Download,
-        ));
-    }
-
-    // Two-column info area (`07-desktop-detail-modal.md`).
-    let info_y = header_rect.bottom() + 6.0;
-    let info_w = (card.wide - 2.0 * info_pad).max(80.0);
-    let two_col = info_w >= 520.0 && !detail.genres.is_empty();
-    let left_w = if two_col { info_w * 0.66 } else { info_w };
-    let mut ly = info_y;
-
-    // Metadata line: year, runtime or seasons, and the age mark as a ticket right after them.
-    let mut meta_parts = Vec::new();
-    if let Some(year) = detail.year {
-        meta_parts.push(surface.in_digits(&year.to_string()));
-    }
-    if let Some(min) = detail.runtime_min {
-        meta_parts.push(length(surface, min));
-    } else if !detail.seasons.is_empty() {
-        let count = surface.in_digits(&detail.seasons.len().to_string());
-        let season_text = surface
-            .filled(
-                if detail.seasons.len() == 1 {
-                    "title.season.one"
-                } else {
-                    "title.season.many"
-                },
-                "n",
-                &count,
-            )
-            .unwrap_or(count);
-        meta_parts.push(season_text);
-    }
-    if !meta_parts.is_empty() || detail.age.is_some() {
-        scene.add(
-            Part::words(
-                Rect::new(card.x + info_pad, ly, left_w, 26.0),
-                Ink::Muted,
-                meta_parts.join("  ·  "),
-                15.0,
-                500,
-            )
-            .then_ticket(detail.age.as_ref().map(|mark| Ticket::new(mark, 14.0))),
-        );
-        ly += 38.0;
-    }
-
-    if let Some(overview) = detail.overview.as_deref().filter(|s| !s.is_empty()) {
-        let (size, line) = (15.0, 23.0);
-        let synopsis_h = lines(overview, size, left_w, 6.0) * line;
-        scene.add(
-            Part::words(
-                Rect::new(card.x + info_pad, ly, left_w, synopsis_h),
-                Ink::Text,
-                overview,
-                size,
-                400,
-            )
-            .leading(line),
-        );
-        ly += synopsis_h;
-    }
-
-    if two_col {
-        let rx = card.x + info_pad + left_w + 26.0;
-        let rw = (card.right() - info_pad - rx).max(80.0);
-        let mut ry = info_y + 3.0;
-        if let Some(label) = surface.words_or("title.genres", "Genres:") {
-            scene.add(Part::words(
-                Rect::new(rx, ry, rw, 20.0),
-                Ink::Muted,
-                label,
-                13.0,
-                500,
-            ));
-            ry += 23.0;
-        }
-        let genres = detail.genres.join("  ·  ");
-        let genres_h = lines(&genres, 14.0, rw, 3.0) * 21.0;
-        scene.add(
-            Part::words(
-                Rect::new(rx, ry, rw, genres_h),
-                Ink::Text,
-                genres,
-                14.0,
-                500,
-            )
-            .opacity(0.92)
-            .leading(21.0),
-        );
-        ry += genres_h;
-        ly = ly.max(ry);
-    }
-    ly += 24.0;
-    let mut menu_bottom: f64 = 0.0;
-
-    // Series Episodes & More section: borderless Netflix-style rows with 1px horizontal dividers
-    // and a single crisp Season dropdown trigger aligned right.
-    if has_seasons {
-        scene.add(
-            Part::plate(
-                Rect::new(card.x + info_pad, ly, info_w, 1.0),
-                Ink::Text,
-                Corner::Square,
-            )
-            .opacity(0.10),
-        );
-        ly += 18.0;
-
-        let active_season_num = surface
-            .detail_season_num
-            .filter(|n| detail.seasons.iter().any(|s| s.number == *n))
-            .or_else(|| detail.seasons.first().map(|s| s.number))
-            .unwrap_or(1);
-
-        let ep_heading = surface.text("title.episodes_more");
-        scene.add(
-            Part::words(
-                Rect::new(
-                    card.x + info_pad,
-                    ly + 4.0,
-                    (info_w * 0.55).max(120.0),
-                    26.0,
-                ),
-                Ink::Text,
-                ep_heading,
-                21.0,
-                600,
-            )
-            .displayed(),
-        );
-
-        // Single crisp Season dropdown trigger aligned right (`Season 1 ▾`).
-        let active_season_label = surface
-            .filled(
-                "title.season.number",
-                "n",
-                &surface.in_digits(&active_season_num.to_string()),
-            )
-            .unwrap_or_else(|| active_season_num.to_string());
-        let has_multi_seasons = detail.seasons.len() > 1;
-        let dd_w = ((active_season_label.chars().count() as f64) * 8.4
-            + if has_multi_seasons { 52.0 } else { 32.0 })
-        .clamp(108.0, 176.0);
-        let dd_rect = Rect::new(card.right() - info_pad - dd_w, ly, dd_w, 34.0);
-        let mut dd_plate = Part::plate(dd_rect, Ink::Raised, Corner::Field)
-            .opacity(if surface.detail_season_menu_open {
-                0.95
-            } else {
-                0.72
-            })
-            .border(
-                Ink::Text,
-                if surface.detail_season_menu_open {
-                    0.38
-                } else {
-                    0.22
-                },
-                1.0,
-            );
-        if has_multi_seasons {
-            dd_plate = dd_plate
-                .touched(Touch::Does(Ask::Local(LocalMove::ToggleSeasonMenu)))
-                .saying(active_season_label.clone());
-        }
-        scene.add(dd_plate);
-        scene.add(Part::words(
-            Rect::new(
-                dd_rect.x + 14.0,
-                dd_rect.y,
-                (dd_rect.wide - if has_multi_seasons { 38.0 } else { 28.0 }).max(40.0),
-                dd_rect.high,
-            ),
-            Ink::Text,
-            active_season_label,
-            13.5,
-            600,
-        ));
-        if has_multi_seasons {
-            scene.add(Part::glyph(
-                Rect::new(dd_rect.right() - 24.0, dd_rect.y + 11.0, 12.0, 12.0),
-                Ink::Text,
-                Glyph::ChevronDown,
-            ));
-        }
-
-        ly += 44.0;
-
-        let row_h = 84.0;
-        if let Some(season) = surface
-            .detail_season
-            .as_ref()
-            .filter(|s| s.number == active_season_num)
-        {
-            for (idx, ep) in season.episodes.iter().enumerate() {
-                if idx > 0 {
-                    scene.add(
-                        Part::plate(
-                            Rect::new(card.x + info_pad, ly, info_w, 1.0),
-                            Ink::Text,
-                            Corner::Square,
-                        )
-                        .opacity(0.09),
-                    );
-                }
-                let row_rect = Rect::new(card.x + info_pad, ly + 1.0, info_w, row_h - 1.0);
-                let ep_ref = EpisodeRef {
-                    season: season.number,
-                    episode: ep.number,
-                };
-                let is_current = detail.resume.as_ref().and_then(|r| r.episode.as_ref())
-                    == Some(&ep_ref)
-                    || (detail.resume.is_none() && idx == 0);
-                scene.add(
-                    Part::plate(row_rect, Ink::Raised, Corner::CompactCard)
-                        .opacity(if is_current { 0.42 } else { 0.01 })
-                        .touched(Touch::Does(Ask::Act(Action::Play {
-                            title: detail.title,
-                            episode: Some(ep_ref),
-                        })))
-                        .saying(ep.name.clone()),
-                );
-
-                // Episode index numeral on left.
-                let num_w = 28.0;
-                scene.add(
-                    Part::words(
-                        Rect::new(row_rect.x + 8.0, row_rect.y, num_w, row_rect.high),
-                        Ink::Muted,
-                        surface.in_digits(&ep.number.to_string()),
-                        15.0,
-                        600,
-                    )
-                    .middle(),
-                );
-
-                // 16:9 decoded episode thumbnail with subtle border, play disc, and thin 2px flush edge progress.
-                let thumb_w = if wide < 560.0 { 92.0 } else { 120.0 };
-                let thumb_h = 68.0;
-                let thumb = Rect::new(
-                    row_rect.x + 12.0 + num_w,
-                    row_rect.y + (row_rect.high - thumb_h) / 2.0,
-                    thumb_w,
-                    thumb_h,
-                );
-                scene.add(Part::plate(thumb, Ink::Raised, Corner::CompactCard).border(
-                    Ink::Text,
-                    0.06,
-                    1.0,
-                ));
-                if let Some(url) = [
-                    ImageRole::Still,
-                    ImageRole::Backdrop,
-                    ImageRole::Art,
-                    ImageRole::Poster,
-                ]
-                .iter()
-                .find_map(|role| {
-                    ep.images
-                        .iter()
-                        .find(|img| img.role == *role)
-                        .map(|img| img.url.clone())
-                }) {
-                    scene.add(Part::picture(thumb, Corner::CompactCard, url).border(
-                        Ink::Text,
-                        0.08,
-                        1.0,
-                    ));
-                }
-                let play_c = Rect::new(
-                    thumb.x + (thumb.wide - 26.0) / 2.0,
-                    thumb.y + (thumb.high - 26.0) / 2.0,
-                    26.0,
-                    26.0,
-                );
-                scene.add(
-                    Part::plate(play_c, Ink::Background, Corner::Button)
-                        .opacity(0.64)
-                        .border(Ink::Text, 0.60, 1.0),
-                );
-                scene.add(Part::glyph(
-                    Rect::new(play_c.x + 8.0, play_c.y + 7.0, 12.0, 12.0),
-                    Ink::Text,
-                    Glyph::Play,
-                ));
-                if let Some(pct) = ep.percent.filter(|&p| p > 0) {
-                    let frac = f64::from(pct.min(100)) / 100.0;
-                    let pb = Rect::new(thumb.x, thumb.bottom() - 2.0, thumb.wide, 2.0);
-                    scene.add(Part::plate(pb, Ink::Text, Corner::Square).opacity(0.28));
-                    scene.add(Part::plate(
-                        Rect::new(pb.x, pb.y, (pb.wide * frac).max(2.0), pb.high),
-                        Ink::Accent,
-                        Corner::Square,
-                    ));
-                }
-
-                // Episode title, duration, and synopsis.
-                let tx = thumb.right() + 16.0;
-                let dur_w = if ep.runtime_min.is_some() { 64.0 } else { 0.0 };
-                let title_w = (row_rect.right() - 12.0 - dur_w - tx).max(60.0);
-                scene.add(Part::words(
-                    Rect::new(tx, row_rect.y + 12.0, title_w, 22.0),
-                    Ink::Text,
-                    ep.name.clone(),
-                    14.5,
-                    600,
-                ));
-                if let Some(min) = ep.runtime_min {
-                    let dur_text = length(surface, min);
-                    scene.add(
-                        Part::words(
-                            Rect::new(
-                                row_rect.right() - 12.0 - dur_w,
-                                row_rect.y + 12.0,
-                                dur_w,
-                                22.0,
-                            ),
-                            Ink::Muted,
-                            dur_text,
-                            13.0,
-                            500,
-                        )
-                        .ending(),
-                    );
-                }
-                if let Some(desc) = ep.overview.as_deref().filter(|s| !s.is_empty()) {
-                    scene.add(
-                        Part::words(
-                            Rect::new(
-                                tx,
-                                row_rect.y + 36.0,
-                                (row_rect.right() - 14.0 - tx).max(60.0),
-                                38.0,
-                            ),
-                            Ink::Muted,
-                            desc.to_owned(),
-                            13.0,
-                            400,
-                        )
-                        .leading(18.0),
-                    );
-                }
-
-                ly += row_h;
-            }
-        } else {
-            for idx in 0..3 {
-                if idx > 0 {
-                    scene.add(
-                        Part::plate(
-                            Rect::new(card.x + info_pad, ly, info_w, 1.0),
-                            Ink::Text,
-                            Corner::Square,
-                        )
-                        .opacity(0.08),
-                    );
-                }
-                scene.add(
-                    Part::plate(
-                        Rect::new(card.x + info_pad, ly + 8.0, info_w, row_h - 16.0),
-                        Ink::Raised,
-                        Corner::CompactCard,
-                    )
-                    .opacity(0.24),
-                );
-                ly += row_h;
-            }
-        }
-
-        // Floating Season dropdown menu when toggled open: every season, because the page scrolls.
-        if has_multi_seasons && surface.detail_season_menu_open {
-            let item_h = 36.0;
-            let pad = 6.0;
-            let menu_w = 186.0_f64.max(dd_rect.wide);
-            let menu_h = pad * 2.0 + (detail.seasons.len() as f64) * item_h;
-            let menu = Rect::new(
-                dd_rect.right() - menu_w,
-                dd_rect.bottom() + 6.0,
-                menu_w,
-                menu_h,
-            );
-            scene.add(
-                Part::plate(menu, Ink::Surface, Corner::Card)
-                    .opacity(0.98)
-                    .border(Ink::Text, 0.18, 1.0),
-            );
-            menu_bottom = menu.bottom();
-            let mut my = menu.y + pad;
-            for summary in &detail.seasons {
-                let label = surface
-                    .filled(
-                        "title.season.number",
-                        "n",
-                        &surface.in_digits(&summary.number.to_string()),
-                    )
-                    .unwrap_or_else(|| summary.number.to_string());
-                let selected = summary.number == active_season_num;
-                let r = Rect::new(menu.x + 6.0, my, menu.wide - 12.0, item_h);
-                scene.add(
-                    Part::plate(r, Ink::Raised, Corner::Field)
-                        .opacity(if selected { 0.80 } else { 0.01 })
-                        .touched(Touch::Does(Ask::Local(LocalMove::SelectSeason(
-                            summary.number,
-                        ))))
-                        .saying(label.clone()),
-                );
-                scene.add(Part::words(
-                    Rect::new(r.x + 12.0, r.y, (r.wide - 38.0).max(40.0), r.high),
-                    Ink::Text,
-                    label,
-                    13.5,
-                    if selected { 600 } else { 400 },
-                ));
-                if selected {
-                    scene.add(Part::glyph(
-                        Rect::new(r.right() - 24.0, r.y + (r.high - 14.0) / 2.0, 14.0, 14.0),
-                        Ink::Accent,
-                        Glyph::Check,
-                    ));
-                }
-                my += item_h;
-            }
-        }
-        ly += 20.0;
-    }
-
-    if !has_seasons {
-        // The words are the last thing on the card, and keep the room under them they have beside.
-        ly += info_pad - 24.0;
-    }
-    card.high = ly - card.y;
-    if !has_seasons {
-        // A film's page is short. It sits in the middle of a window with room to spare.
-        let drop = ((high - card.high) / 2.0 - card.y).max(0.0);
-        for part in &mut scene.parts[from..] {
-            part.rect.y += drop;
-        }
-        card.y += drop;
-    }
-    scene.parts[from].rect = card;
-    (card.bottom().max(menu_bottom) + PAGE_EDGE - high).max(0.0)
 }
 
 /// The page, every section of it.
-pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
+fn page(surface: &Surface, scene: &mut Scene) {
     if surface.downloads_open {
         downloads::draw(surface, scene);
         bar(surface, scene);
         return;
     }
-    let screen_name = surface.route.as_ref().and_then(|r| r.screen);
+    let screen_name = surface.page_behind().and_then(|r| r.screen);
     if screen_name == Some(ScreenName::Settings) {
         settings::draw(surface, scene);
         if !surface.step_up_open {
@@ -1847,16 +1178,6 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
     }
     if surface.screen.is_none() && screen_name != Some(ScreenName::Search) {
         waiting(surface, scene);
-    }
-    if surface
-        .route
-        .as_ref()
-        .is_some_and(|r| r.target == Target::Title)
-        && let Some(detail) = &surface.detail
-    {
-        bar(surface, scene);
-        title_modal(surface, scene, detail);
-        return;
     }
     bar(surface, scene);
 }
@@ -2645,7 +1966,7 @@ mod tests {
         answered(&mut surface, "surface.season:tv:101:1", season(1, 20));
         let last = |surface: &Surface| {
             let scene = surface.draw(window);
-            let part = scene.parts.iter().find(|part| part.says == "Part 1-20");
+            let part = (scene.parts.iter()).find(|part| part.text() == Some("Part 1-20"));
             part.expect("the last episode is laid out").rect
         };
         assert!(last(&surface).y > window.high);
@@ -2677,7 +1998,7 @@ mod tests {
         surface.key("End");
         answered(&mut surface, "surface.season:tv:101:2", season(2, 1));
         surface.wheel(window, 0.0);
-        let travel = super::title_travel(&surface, window);
+        let travel = crate::surfaces::title::travel(&surface, window);
         assert!(
             surface.detail_down <= travel + 0.01,
             "scrolled past the end"

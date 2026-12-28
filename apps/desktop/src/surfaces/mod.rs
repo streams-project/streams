@@ -34,6 +34,7 @@ mod profile;
 pub mod scene;
 mod settings;
 pub mod sizes;
+mod title;
 mod watch;
 
 use std::cell::Cell;
@@ -159,6 +160,8 @@ pub enum LocalMove {
     LockNext,
     AddProfile,
     ToggleNewKids,
+    /// Shut the title and go back to what it was opened from.
+    CloseTitle,
     CloseProfile,
     SaveProfile,
     AskDeleteProfile,
@@ -362,6 +365,13 @@ pub struct Surface {
     down: f64,
     /// How far the title page over it is scrolled, in pixels.
     detail_down: f64,
+    /// The page a title was opened from, which stays drawn until the title has come.
+    under: Option<RouteTarget>,
+    /// The way back out of the titles opened one from another: each address, and how far it was
+    /// scrolled.
+    trail: Vec<(String, f64)>,
+    /// How far the page being gone back to was scrolled when it was left.
+    returning: Option<f64>,
     /// How many pages each row has been moved along, by its section id.
     paged: BTreeMap<String, u32>,
 }
@@ -467,6 +477,9 @@ impl Surface {
             new_kids: false,
             down: 0.0,
             detail_down: 0.0,
+            under: None,
+            trail: Vec::new(),
+            returning: None,
             paged: BTreeMap::new(),
         }
     }
@@ -648,15 +661,43 @@ impl Surface {
         self.facts_round = self.facts_round.wrapping_add(1);
     }
 
+    fn on_a_title(&self) -> bool {
+        self.route
+            .as_ref()
+            .is_some_and(|route| route.target == Target::Title)
+    }
+
+    /// The page of rows on the screen, which is the one a title was opened from while it is coming.
+    fn page_behind(&self) -> Option<&RouteTarget> {
+        if self.on_a_title() {
+            self.under.as_ref()
+        } else {
+            self.route.as_ref()
+        }
+    }
+
+    /// The address of what is open now, and how far down it is.
+    fn place(&self) -> (String, f64) {
+        let Some(route) = self.route.as_ref() else {
+            return (contract::address::HOME.to_owned(), 0.0);
+        };
+        match (route.target, route.title) {
+            (Target::Title, Some(title)) => (title::address(title), self.detail_down),
+            (Target::KidsHome, _) => (contract::address::KIDS.to_owned(), self.down),
+            _ => {
+                let screen = route.screen.unwrap_or(ScreenName::Home);
+                let at = contract::address::of_screen(screen, route.genre.as_deref());
+                (at, self.down)
+            }
+        }
+    }
+
     /// The title page is up over the rows, and takes the wheel and the paging keys from them.
     fn title_page_open(&self) -> bool {
         self.face() == Face::Browse
             && !self.downloads_open
             && self.detail.is_some()
-            && self
-                .route
-                .as_ref()
-                .is_some_and(|route| route.target == Target::Title)
+            && self.on_a_title()
     }
 
     /// True while the offline Downloads library view is open.
@@ -714,7 +755,7 @@ impl Surface {
                 .as_ref()
                 .is_some_and(|r| r.target == Target::Title)
             {
-                return vec![Ask::Go(contract::address::HOME.to_owned())];
+                return self.does(Ask::Local(LocalMove::CloseTitle));
             }
         }
         if self.title_page_open() {
@@ -1472,8 +1513,20 @@ impl Surface {
             self.profile_menu_open = false;
             self.detail_season_menu_open = false;
             self.downloads_open = false;
-            self.down = 0.0;
-            self.detail_down = 0.0;
+            let was_title = self.on_a_title();
+            let back_to = self.returning.take();
+            if route.target == Target::Title {
+                // The page it was opened from stays behind it, where it was.
+                if !was_title {
+                    self.under.clone_from(&self.route);
+                }
+                self.detail_down = back_to.unwrap_or(0.0);
+            } else {
+                self.down = back_to.unwrap_or(0.0);
+                self.detail_down = 0.0;
+                self.under = None;
+                self.trail.clear();
+            }
             self.route = Some(route.clone());
             self.notice = None;
             self.focus = None;
@@ -1621,6 +1674,19 @@ impl Surface {
         }
     }
 
+    /// What a viewer says about the open title shows at once, before the server has heard it.
+    fn keep_what_was_said(&mut self, command: &Command) {
+        let Some(detail) = self.detail.as_mut() else {
+            return;
+        };
+        match command {
+            Command::List { title, in_list } if *title == detail.title => detail.in_list = *in_list,
+            Command::Rate { title, rating } if *title == detail.title => detail.rating = *rating,
+            Command::Remind { title, on } if *title == detail.title => detail.reminder_set = *on,
+            _ => {}
+        }
+    }
+
     /// What an ask from a part really does. Most are handed to the shell as they are; the ones
     /// that only move this surface are taken here, so a shell never sees them.
     fn does(&mut self, ask: Ask) -> Vec<Ask> {
@@ -1638,6 +1704,25 @@ impl Surface {
                 Vec::new()
             }
             Ask::Local(LocalMove::Noop) => Vec::new(),
+            Ask::Go(address) => {
+                if address.starts_with(contract::address::TITLE) {
+                    let here = self.place();
+                    self.trail.push(here);
+                }
+                vec![Ask::Go(address)]
+            }
+            Ask::Local(LocalMove::CloseTitle) => {
+                let (address, down) = self
+                    .trail
+                    .pop()
+                    .unwrap_or_else(|| (contract::address::HOME.to_owned(), 0.0));
+                self.returning = Some(down);
+                vec![Ask::Go(address)]
+            }
+            Ask::Act(Action::Command { command }) => {
+                self.keep_what_was_said(&command);
+                vec![Ask::Act(Action::Command { command })]
+            }
             Ask::Local(LocalMove::ToggleProfileMenu) => {
                 self.profile_menu_open = !self.profile_menu_open;
                 Vec::new()
@@ -2491,7 +2576,7 @@ impl Surface {
             return;
         }
         if self.title_page_open() {
-            let travel = browse::title_travel(self, window);
+            let travel = title::travel(self, window);
             // From where the page really is: a shorter season can have pulled it up since.
             self.detail_down = (self.detail_down.min(travel) + by).clamp(0.0, travel);
             return;

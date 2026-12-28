@@ -1,7 +1,8 @@
 //! One title: its facts, seasons, and what is like it.
 //!
-//! A panel over the page it was opened from, which is what the reference's web page draws and what
-//! this surface's own address grammar says (`contract::address::DETAILS_QUERY`). The phone draws
+//! In a wide window it is a page of its own, the one the Mac and the desktop window draw. In a narrow
+//! one it is a panel over the page it was opened from. The style sheet tells the two apart
+//! (`.panel`), and the words and the controls are the same. The phone draws
 //! the same facts as a page of its own
 //! (`apps/android/surfaces/phone/src/main/kotlin/streams/phone/title/Title.kt`), and what is taken
 //! from it here is the facts and their words, not its layout.
@@ -325,11 +326,11 @@ fn RatingButtons(title: TitleKey, initial: Option<Rating>) -> impl IntoView {
                         aria-pressed=move || if active() { "true" } else { "false" }
                         on:click=move |_| set_rating(rating)
                     >
-                        {match rating {
-                            Rating::Down => icons::icon(icons::THUMB_DOWN).into_any(),
-                            Rating::Love => icons::two_thumbs().into_any(),
-                            _ => icons::icon(icons::THUMB_UP).into_any(),
-                        }}
+                        {icons::wide(match rating {
+                            Rating::Down => icons::THUMB_DOWN,
+                            Rating::Love => icons::LOVE,
+                            _ => icons::THUMB_UP,
+                        })}
                     </button>
                 }
             })
@@ -368,6 +369,10 @@ fn DetailsPanel(
         &[ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster],
     );
     let img_failed = RwSignal::new(false);
+    // The title's own lettering where the catalogue has it. A wide window shows it for the name.
+    let lettering = image_with_role(&detail.images, &[ImageRole::Logo]).map(|(url, _)| url);
+    let letters = lettering.clone();
+    let lettering_failed = RwSignal::new(false);
     let title = detail.title;
     let rating = detail.rating;
     let seasons: Vec<u32> = detail.seasons.iter().map(|season| season.number).collect();
@@ -420,6 +425,7 @@ fn DetailsPanel(
                     on:click=move |_| close()
                 >
                     <span aria-hidden="true">"×"</span>
+                    {icons::turning(icons::BACK)}
                 </button>
                 <div class="panel-art">
                     {move || picture.clone().filter(|_| !img_failed.get()).map(|(url, role)| view! {
@@ -433,7 +439,12 @@ fn DetailsPanel(
                         />
                     })}
                     <div class="panel-title">
-                        <h1>{detail.name.clone()}</h1>
+                        <h1 class:lettered=move || lettering.is_some() && !lettering_failed.get()>
+                            <span>{detail.name.clone()}</span>
+                            {letters.map(|url| view! {
+                                <img src=url alt="" decoding="async" on:error=move |_| lettering_failed.set(true)/>
+                            })}
+                        </h1>
                         <div class="row-of-buttons">
                             {match coming.clone() {
                                 Some(day) => view! {
@@ -483,8 +494,8 @@ fn DetailsPanel(
                     <div class="panel-facts">
                         <div class="panel-about">
                             <p class="tags">
-                                {age.map(|mark| view! { <AgeTicket mark=mark/> })}
                                 <span>{line}</span>
+                                {age.map(|mark| view! { <AgeTicket mark=mark/> })}
                             </p>
                             // A synopsis can be in another language than the page, and reads its own way round.
                             {about.map(|words| view! { <p><bdi>{words}</bdi></p> })}

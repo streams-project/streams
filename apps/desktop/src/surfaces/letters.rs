@@ -92,6 +92,8 @@ fn letter(c: char, weight: u16) -> f64 {
     let place = usize::from((weight.clamp(400, 800) - 400) / 100);
     match WIDE.binary_search_by_key(&u32::from(c), |(code, _)| *code) {
         Ok(at) => f64::from(WIDE[at].1[place]) / EM,
+        // The marks that say which way a stretch reads take no room.
+        Err(_) if matches!(c, '\u{200B}'..='\u{200F}' | '\u{2060}'..='\u{2069}') => 0.0,
         Err(_) if c >= '\u{2E80}' => 1.0,
         Err(_) => 0.55,
     }

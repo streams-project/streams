@@ -97,7 +97,11 @@ struct FrameDTO: Decodable {
     let parts: [PartDTO]
     let savePng: String?
     let quitAfterSave: Bool?
+    let arrives: String?
 }
+
+/// How long a page that has just been opened takes to fade in.
+let arrivalSeconds = 0.117
 
 /// A day of the calendar the way this language writes one, or nothing where the day is not one.
 func dayWords(_ day: String, lang: String) -> String? {
@@ -1385,9 +1389,18 @@ DispatchQueue.global(qos: .userInitiated).async {
             if !frame.title.isEmpty {
                 win.title = frame.title
             }
+            let opened = frame.arrives != nil && frame.arrives != canvas.frameDTO?.arrives
             canvas.frameDTO = frame
+            if opened && frame.savePng == nil { canvas.alphaValue = 0 }
             canvas.needsDisplay = true
             canvas.displayIfNeeded()
+            if opened && frame.savePng == nil {
+                NSAnimationContext.runAnimationGroup { how in
+                    how.duration = arrivalSeconds
+                    how.timingFunction = CAMediaTimingFunction(name: .linear)
+                    canvas.animator().alphaValue = 1
+                }
+            }
             if let pngPath = frame.savePng {
                 if let rep = canvas.bitmapImageRepForCachingDisplay(in: canvas.bounds) {
                     canvas.cacheDisplay(in: canvas.bounds, to: rep)
@@ -1668,6 +1681,9 @@ fn glyph_name(kind: Glyph) -> &'static str {
         Glyph::Eye => "eye",
         Glyph::EyeOff => "eye_off",
         Glyph::Alert => "alert",
+        Glyph::ThumbDown => "thumb_down",
+        Glyph::ThumbUp => "thumb_up",
+        Glyph::Love => "love",
         Glyph::Subtitles => "subtitles",
     }
 }
@@ -2332,6 +2348,7 @@ fn scene_to_painter_json(
         "pointer": scene.pointer.map(|(x, y)| [x, y]),
         "pixels": scene.pixels,
         "parts": parts,
+        "arrives": scene.arrives,
         "savePng": save_png.map(|p| p.to_string_lossy().to_string()),
         "quitAfterSave": quit_after_save,
     })
@@ -2341,8 +2358,8 @@ fn scene_to_painter_json(
 #[cfg(target_os = "macos")]
 fn ensure_macos_painter(cache_dir: &Path) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(cache_dir)?;
-    let src_path = cache_dir.join("desktop_macos_painter_v12.swift");
-    let bin_path = cache_dir.join("desktop_macos_painter_v12");
+    let src_path = cache_dir.join("desktop_macos_painter_v13.swift");
+    let bin_path = cache_dir.join("desktop_macos_painter_v13");
     let font_path = cache_dir.join("inter.ttf");
     if std::fs::metadata(&font_path).map_or(0, |file| file.len()) != BRAND_FONT.len() as u64 {
         std::fs::write(&font_path, BRAND_FONT)?;

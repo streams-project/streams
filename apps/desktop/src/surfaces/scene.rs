@@ -208,6 +208,10 @@ pub enum Glyph {
     /// What is shown can be hidden again.
     EyeOff,
     Alert,
+    ThumbDown,
+    ThumbUp,
+    /// Two thumbs up.
+    Love,
 }
 
 /// The drawings the phone, the television and the Mac use, one file each.
@@ -246,6 +250,9 @@ impl Glyph {
             Self::Leave => drawn!("icon_leave"),
             Self::Edit => drawn!("icon_pencil"),
             Self::Person => drawn!("icon_person"),
+            Self::ThumbDown => drawn!("icon_thumb_down"),
+            Self::ThumbUp => drawn!("icon_thumb_up"),
+            Self::Love => drawn!("icon_love"),
             _ => return None,
         })
     }
@@ -757,6 +764,8 @@ pub struct Scene {
     pub pixels: f64,
     /// The language the words are in, for a painter that writes a day.
     pub lang: String,
+    /// A page that fades in when it is opened, by its address. The painter fades once per address.
+    pub arrives: Option<String>,
     pub parts: Vec<Part>,
 }
 
@@ -770,6 +779,7 @@ impl Scene {
             pointer: None,
             pixels: 1.0,
             lang: String::from("en"),
+            arrives: None,
             parts: Vec::new(),
         }
     }

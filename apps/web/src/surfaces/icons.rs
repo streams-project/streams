@@ -34,8 +34,10 @@ pub const GEAR: &str = "M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l
 pub const HELP: &str = "M12 22C6.477 22 2 17.523 2 12S6.477 2 12 2s10 4.477 10 10s-4.477 10-10 10m0-2a8 8 0 1 0 0-16a8 8 0 0 0 0 16m-1-5h2v2h-2zm2-1.645V14h-2v-1.5a1 1 0 0 1 1-1a1.5 1.5 0 1 0-1.471-1.794l-1.962-.393A3.501 3.501 0 1 1 13 13.355";
 pub const FLAG: &str =
     "M5 21V4h9.2l.4 2H20v10h-6.2l-.4-2H7v7H5Zm2-9h8.05l.4 2H18V8h-5.05l-.4-2H7v6Z";
-pub const THUMB_UP: &str = "M9 21h9c.83 0 1.54-.5 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-2c0-1.1-.9-2-2-2h-6.31l.95-4.57.03-.32c0-.41-.17-.79-.44-1.06L14.17 1 7.58 7.59C7.22 7.95 7 8.45 7 9v10c0 1.1.9 2 2 2ZM9 9l4.34-4.34L12 10h9v2l-3 7H9V9ZM1 9h4v12H1V9Z";
-pub const THUMB_DOWN: &str = "M15 3H6c-.83 0-1.54.5-1.84 1.22l-3.02 7.05c-.09.23-.14.47-.14.73v2c0 1.1.9 2 2 2h6.31l-.95 4.57-.03.32c0 .41.17.79.44 1.06L9.83 23l6.59-6.59c.36-.36.58-.86.58-1.41V5c0-1.1-.9-2-2-2Zm0 12-4.34 4.34L12 14H3v-2l3-7h9v10Zm4-12h4v12h-4V3Z";
+/// The three ratings are drawn on 32 squares: see [`wide`].
+pub const THUMB_UP: &str = "M26 12h-6V6a3.003 3.003 0 0 0-3-3h-2.133a2.01 2.01 0 0 0-1.98 1.717l-.845 5.917L8.465 16H2v14h21a7.01 7.01 0 0 0 7-7v-7a4.005 4.005 0 0 0-4-4M8 28H4V18h4Zm20-5a5.006 5.006 0 0 1-5 5H10V17.303l3.958-5.937l.91-6.366H17a1 1 0 0 1 1 1v8h8a2.003 2.003 0 0 1 2 2Z";
+pub const THUMB_DOWN: &str = "M30 16V9a7.01 7.01 0 0 0-7-7H2v14h6.465l3.577 5.366l.846 5.917A2.01 2.01 0 0 0 14.868 29H17a3.003 3.003 0 0 0 3-3v-6h6a4.005 4.005 0 0 0 4-4M8 14H4V4h4Zm20 2a2.003 2.003 0 0 1-2 2h-8v8a1 1 0 0 1-1 1h-2.133l-.91-6.366L10 14.697V4h13a5.006 5.006 0 0 1 5 5Z";
+pub const LOVE: &str = "M20.764 14H15l-.002-4.432C14.998 7.468 13.765 6 12 6h-1C9.473 6 9.246 7.527 9.125 8.348c-.023.15-.683 4.805-.683 4.805L6.399 17H2v13h16.333A6.675 6.675 0 0 0 25 23.333V18.23A4.234 4.234 0 0 0 20.764 14M4 28v-9h2l-.002 9zm19-4.668A4.673 4.673 0 0 1 18.333 28H8v-9.751l2.374-4.47s.798-5.603.843-5.78H12c.97 0 .998 1.409.998 1.57l.002 6.43h7.764c1.234 0 2.236.996 2.236 2.23zm8-10.103v5.104a6.67 6.67 0 0 1-2.998 5.56l-1.004-1.739A4.66 4.66 0 0 0 29 18.333V13.23A2.23 2.23 0 0 0 26.764 11H19l-.002-6.43C18.998 4.409 18.97 3 18 3h-.783c-.018.069-.148.949-.3 2.001h-2.028l.235-1.652C15.246 2.528 15.473 1 17 1h1c1.765 0 2.998 1.467 2.998 3.568L21 9h5.764A4.234 4.234 0 0 1 31 13.23";
 pub const EYE: &str = "M12 6a9.77 9.77 0 0 1 8.82 5.5 9.77 9.77 0 0 1-17.64 0A9.77 9.77 0 0 1 12 6Zm0-2C7 4 2.73 7.11 1 11.5 2.73 15.89 7 19 12 19s9.27-3.11 11-7.5C21.27 7.11 17 4 12 4Zm0 5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5Zm0-2a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9Z";
 pub const EYE_OFF: &str = "M12 6a9.77 9.77 0 0 1 8.82 5.5 9.65 9.65 0 0 1-2.41 3.12l1.41 1.41A11.8 11.8 0 0 0 23 11.5C21.27 7.11 17 4 12 4c-1.27 0-2.49.2-3.64.57l1.65 1.65A9.6 9.6 0 0 1 12 6Zm-1.07 1.14L13 9.21c.57.25 1.03.71 1.28 1.28l2.07 2.07c.08-.34.14-.7.14-1.07A4.5 4.5 0 0 0 10.93 7.14ZM2.01 3.87l2.68 2.68A11.74 11.74 0 0 0 1 11.5C2.73 15.89 7 19 12 19c1.52 0 2.98-.29 4.32-.82l3.42 3.42 1.41-1.41L3.42 2.45 2.01 3.87Zm7.5 7.5 2.61 2.61a2.5 2.5 0 0 1-2.61-2.61Zm-3.4-3.4 1.75 1.75a4.5 4.5 0 0 0 5.91 5.91l.98.98c-.88.24-1.8.38-2.75.38a9.77 9.77 0 0 1-8.82-5.5 9.9 9.9 0 0 1 2.93-3.52Z";
 pub const ALERT: &str = "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm1 15h-2v-2h2v2Zm0-4h-2V7h2v6Z";
@@ -60,25 +62,11 @@ pub fn turning(shape: &'static str) -> impl IntoView {
     }
 }
 
-/// Two thumbs up, the front one cut out of the one behind it so the two never run together on a
-/// see through control.
-pub fn two_thumbs() -> impl IntoView {
+/// A mark drawn on 32 squares and not 24.
+pub fn wide(shape: &'static str) -> impl IntoView {
     view! {
-        <svg class="icon icon-wide" viewBox="0 0 32 26" aria-hidden="true" focusable="false">
-            <mask id="thumb-behind" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="26">
-                <rect width="32" height="26" fill="#fff"/>
-                <path
-                    transform="translate(8 2)"
-                    fill="#000"
-                    stroke="#000"
-                    stroke-width="3"
-                    d="M1 9h6l7-8 2 2-1 5h8v5l-4 8H1Z"
-                />
-            </mask>
-            <g mask="url(#thumb-behind)">
-                <path fill="currentColor" fill-rule="evenodd" d=THUMB_UP/>
-            </g>
-            <path transform="translate(8 2)" fill="currentColor" fill-rule="evenodd" d=THUMB_UP/>
+        <svg class="icon" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+            <path fill="currentColor" d=shape/>
         </svg>
     }
 }
@@ -103,6 +91,9 @@ mod tests {
             ("person", super::PERSON),
             ("question", super::HELP),
             ("gear", super::GEAR),
+            ("thumb_up", super::THUMB_UP),
+            ("thumb_down", super::THUMB_DOWN),
+            ("love", super::LOVE),
         ] {
             let file = source(&format!(
                 "apps/apple/Sources/SurfacesShared/Resources/Icons.xcassets/icon_{name}.imageset/icon_{name}.svg"
