@@ -393,6 +393,13 @@ func drawGlyph(_ kind: String, in rect: NSRect, color: NSColor, rtl: Bool) {
         path.line(to: p(0.68, 0.84))
         path.line(to: p(0.72, 0.28))
         path.stroke()
+    case "globe":
+        let path = NSBezierPath(ovalIn: NSRect(x: 0.10 * s, y: 0.10 * s, width: 0.80 * s, height: 0.80 * s))
+        path.appendOval(in: NSRect(x: 0.32 * s, y: 0.10 * s, width: 0.36 * s, height: 0.80 * s))
+        path.move(to: p(0.10, 0.50))
+        path.line(to: p(0.90, 0.50))
+        path.lineWidth = strokeW
+        path.stroke()
     case "person":
         let head = NSBezierPath()
         head.lineWidth = strokeW
@@ -1183,6 +1190,7 @@ impl Palette {
             .role()
             .and_then(|role| self.radii.get(role).copied())
             .unwrap_or_default()
+            * corner.share()
     }
 
     fn resolve_picture_url(&self, raw: &str) -> String {
@@ -1340,6 +1348,7 @@ fn glyph_name(kind: Glyph) -> &'static str {
         Glyph::Refresh => "refresh",
         Glyph::ChevronDown => "chevron_down",
         Glyph::Edit => "edit",
+        Glyph::Globe => "globe",
         Glyph::Person => "person",
         Glyph::Device => "device",
         Glyph::Phone => "phone",

@@ -329,8 +329,9 @@ fn bar(surface: &Surface, scene: &mut Scene) {
 
     if signed_in {
         // Profile Avatar + Caret chip (`62 x 36`) opening the clean Profile menu dropdown.
-        let chip_w = 56.0;
-        let chip_h = 36.0;
+        // 4 between the picture and the trigger round it, whose corner is round to match.
+        let chip_w = 64.0;
+        let chip_h = 40.0;
         let chip_x = right_cursor - chip_w;
         let chip_rect = Rect::new(chip_x, (sizes::BAR_HIGH - chip_h) / 2.0, chip_w, chip_h);
         let active_profile = surface
@@ -348,7 +349,7 @@ fn bar(surface: &Surface, scene: &mut Scene) {
             .map(|(idx, prof)| gate::wears(idx, prof))
             .unwrap_or_else(|| gate::default_avatar_uri(0, !adult_member));
         scene.add(
-            Part::plate(chip_rect, Ink::Raised, Corner::Field)
+            Part::plate(chip_rect, Ink::Raised, Corner::Chip)
                 .opacity(if surface.profile_menu_open {
                     0.72
                 } else {
@@ -357,13 +358,11 @@ fn bar(surface: &Surface, scene: &mut Scene) {
                 .touched(Touch::Does(Ask::Local(LocalMove::ToggleProfileMenu)))
                 .saying(surface.text("menu.settings")),
         );
-        let av_rect = Rect::new(chip_rect.x + 2.0, chip_rect.y + 2.0, 32.0, 32.0);
-        scene.add(Part::plate(av_rect, Ink::Accent, Corner::CompactCard));
-        scene.add(
-            Part::picture(av_rect, Corner::CompactCard, avatar_url).border(Ink::Text, 0.18, 1.0),
-        );
+        let av_rect = Rect::new(chip_rect.x + 4.0, chip_rect.y + 4.0, 32.0, 32.0);
+        scene.add(Part::plate(av_rect, Ink::Accent, Corner::Face));
+        scene.add(Part::picture(av_rect, Corner::Face, avatar_url).border(Ink::Text, 0.18, 1.0));
         scene.add(Part::glyph(
-            Rect::new(av_rect.right() + 6.0, chip_rect.y + 11.0, 14.0, 14.0),
+            Rect::new(av_rect.right() + 6.0, chip_rect.y + 13.0, 14.0, 14.0),
             Ink::Text,
             Glyph::ChevronDown,
         ));

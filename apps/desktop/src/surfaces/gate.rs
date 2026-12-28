@@ -18,7 +18,7 @@ use super::scene::{Corner, Field, Glyph, Ink, Part, Rect, Scene, Touch};
 use super::{Ask, LocalMove, Surface, cards, door, sizes};
 
 /// The letter that stands in for a picture of a person: the first of their name.
-fn letter(name: &str) -> String {
+pub(super) fn letter(name: &str) -> String {
     name.chars().next().map(String::from).unwrap_or_default()
 }
 
@@ -135,7 +135,7 @@ pub(super) fn wears(place: usize, profile: &Profile) -> String {
 }
 
 /// One profile: the face, the name under it, a lock where it has a PIN, and the child's mark. While
-/// the profiles are being managed a press opens the profile's name instead of the profile.
+/// the profiles are being managed a press opens the profile's own settings instead of the profile.
 fn person(surface: &Surface, scene: &mut Scene, place: usize, profile: &Profile, rect: Rect) {
     let managing = surface.managing;
     let says = if managing {
@@ -383,93 +383,32 @@ fn pair(
     );
 }
 
-/// The card that changes one profile: its name, and the end of it.
-fn editor(surface: &Surface, scene: &mut Scene, profile: &Profile) {
-    let wide = scene.window.wide;
-    let inset = if wide < 600.0 { 20.0 } else { 32.0 };
-    let (_, head_high) = sizes::row_title(wide);
-    let (_, line_high) = sizes::body_type(wide);
-    let pill = sizes::pill(wide);
-    let gap = 16.0;
-    let ends = surface.can_delete(profile);
-    let high = if surface.deleting {
-        head_high + line_high + pill + 2.0 * gap + 2.0 * inset
-    } else {
-        head_high
-            + line_high
-            + 2.0 * pill
-            + 2.0 * gap
-            + if ends { gap + 28.0 } else { 0.0 }
-            + 2.0 * inset
-    };
-    let card = middle_card(scene, high);
-    let mut at = Rect::new(
-        card.x + inset,
-        card.y + inset,
-        (card.wide - 2.0 * inset).max(0.0),
-        0.0,
-    );
-    if surface.deleting {
-        at.y += cards::heading(scene, at, &surface.text("profile.delete.ask")) + gap;
-        at.y += cards::line(scene, at, Ink::Muted, &profile.name) + gap;
-        let yes = Ask::Local(LocalMove::DeleteProfile);
-        pair(
-            surface,
-            scene,
-            at,
-            (Ink::Join, Ink::JoinText),
-            yes,
-            LocalMove::KeepProfile,
-        );
-        return;
-    }
-    at.y += cards::heading(scene, at, &surface.text("profile.edit")) + gap;
-    at.y += cards::field(surface, scene, at, Field::ProfileName, "profile.name") + gap;
-    let yes = Ask::Local(LocalMove::SaveProfile);
-    pair(
-        surface,
-        scene,
-        at,
-        (Ink::Text, Ink::Background),
-        yes,
-        LocalMove::CloseProfile,
-    );
-    at.y += pill + gap;
-    if ends {
-        let words = surface.text("profile.delete");
-        let link = Rect::new(at.x, at.y, at.wide, 40.0);
-        scene.add(
-            Part::plate(link, Ink::Join, Corner::Button)
-                .opacity(0.01)
-                .touched(Touch::Does(Ask::Local(LocalMove::AskDeleteProfile)))
-                .saying(words.clone()),
-        );
-        scene.add(Part::words(link, Ink::Join, words, 15.0, 600).middle());
-    }
-}
-
 /// The card that asks for a PIN, over the faces.
 fn pin(surface: &Surface, scene: &mut Scene, profile: &str) {
     let wide = scene.window.wide;
-    let (_, line_high) = sizes::body_type(wide);
-    let (_, head_high) = sizes::row_title(wide);
-    let high = head_high
-        + line_high
-        + (line_high + sizes::pill(wide))
-        + sizes::pill(wide)
-        + 3.0 * sizes::GUTTER
-        + 2.0 * sizes::hero_inset(wide);
-    let card = cards::card(scene, high);
-    let inset = sizes::hero_inset(wide);
-    let mut at = Rect::new(
-        card.x + inset,
-        card.y + inset,
-        (card.wide - 2.0 * inset).max(0.0),
-        0.0,
+    let inset = if wide < 600.0 { 20.0 } else { 32.0 };
+    let gap = 24.0;
+    let words = surface.text("profile.pin.enter");
+    let inside = sizes::content(wide).min(480.0) - 2.0 * inset;
+    let words_high = 28.0 * door::lines(&words, 20.0, inside);
+    let high = words_high + door::BOX_HIGH + sizes::pill(wide) + 2.0 * gap + 2.0 * inset;
+    let card = middle_card(scene, high);
+    let mut at = Rect::new(card.x + inset, card.y + inset, inside, words_high);
+    scene.add(
+        Part::words(at, Ink::Text, words, 20.0, 600)
+            .middle()
+            .leading(28.0),
     );
-    at.y += cards::heading(scene, at, &surface.text("say.pin")) + sizes::GUTTER;
-    at.y += cards::line(scene, at, Ink::Muted, &surface.text("profile.pin.enter")) + sizes::GUTTER;
-    at.y += cards::field(surface, scene, at, Field::Pin, "say.pin") + sizes::GUTTER;
+    at.y += words_high + gap;
+    door::digit_boxes(
+        surface,
+        scene,
+        Rect::new(at.x, at.y, at.wide, door::BOX_HIGH),
+        Field::Pin,
+        surface.pin_digits(),
+        "say.pin",
+    );
+    at.y += door::BOX_HIGH + gap;
     cards::button(
         scene,
         at,
@@ -500,6 +439,11 @@ fn veil(surface: &Surface, scene: &mut Scene, away: LocalMove) {
 }
 
 pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
+    // One profile's page stands in the place of the faces and not over them.
+    if surface.opened_profile().is_some() {
+        super::profile::draw(surface, scene);
+        return;
+    }
     let wide = scene.window.wide;
     door::wash(scene);
     door::bar(surface, scene, None);
@@ -584,9 +528,6 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
     if let Some(profile) = &surface.locked {
         veil(surface, scene, LocalMove::CancelPin);
         pin(surface, scene, profile);
-    } else if let Some(profile) = surface.edited_profile() {
-        veil(surface, scene, LocalMove::CloseProfile);
-        editor(surface, scene, profile);
     } else if surface.adding {
         veil(surface, scene, LocalMove::CloseProfile);
         adder(surface, scene);
@@ -715,7 +656,7 @@ mod tests {
                 "the PIN is drawn where anyone can read it"
             );
         }
-        assert!(scene.says("\u{2022}\u{2022}\u{2022}\u{2022}"));
+        assert!(scene.says("\u{2022}"));
         let asks = surface.press(window, &book["common.done"]);
         assert_eq!(
             asks,
@@ -808,8 +749,6 @@ mod tests {
             "profile.add.kids.no",
             "profile.add.kids.yes",
             "profile.badge.kids",
-            "profile.delete",
-            "profile.delete.ask",
             "profile.edit",
             "profile.name",
             "profile.pin.enter",
@@ -859,56 +798,128 @@ mod tests {
         surface.apply(&turn)
     }
 
-    /// The button under the faces really changes a profile: its name goes to the server, and the
-    /// list the server then has is the one that is drawn.
+    fn pencil(surface: &mut Surface, window: Window, name: &str) -> Vec<Ask> {
+        surface.press(window, &format!("{}: {name}", english()["profile.edit"]))
+    }
+
+    fn sent(asks: &[Ask]) -> (HttpMethod, String) {
+        let [Ask::Request { method, path, .. }] = asks else {
+            panic!("one request: {asks:?}");
+        };
+        (*method, path.clone())
+    }
+
+    /// The pencils only choose. A press opens that profile's own page in the place of the faces,
+    /// asks the server to change nothing, and the way back ends at the pencils.
     #[test]
-    fn a_profile_is_renamed_from_the_picker() {
+    fn a_pencil_opens_that_profile_s_own_page_and_changes_nothing() {
+        let book = english();
+        for (wide, high) in WINDOWS {
+            let window = Window::new(wide, high);
+            let mut surface = signed_in(None);
+            surface.press(window, &book["profiles.manage"]);
+            let asks = pencil(&mut surface, window, "Leo");
+            assert!(
+                asks.iter().all(|ask| matches!(ask, Ask::Read { .. })),
+                "a pencil did more than read: {asks:?}"
+            );
+            let scene = surface.draw(window);
+            assert!(scene.says(&book["profile.settings"]) && scene.says("Leo"));
+            assert!(!scene.says("Ada") && !scene.says(&book["profiles.manage"]));
+            assert!(!scene.says(&book["profile.name"]), "a name can be typed");
+            surface.press(window, &book["common.back"]);
+            let scene = surface.draw(window);
+            assert!(scene.says(&book["profiles.manage"]) && scene.says("Ada"));
+            assert!(!scene.says(&book["profiles.who"]), "at {wide}");
+        }
+    }
+
+    /// The name is changed on a page of its own, sent alone, and shown from the server's answer.
+    #[test]
+    fn a_profile_is_renamed_on_its_own_page() {
         let book = english();
         let window = Window::new(1280.0, 800.0);
         let mut surface = signed_in(None);
         surface.press(window, &book["profiles.manage"]);
-        let edit = format!("{}: Leo", book["profile.edit"]);
-        assert!(
-            surface.press(window, &edit).is_empty(),
-            "managing entered a profile"
-        );
-        assert!(surface.draw(window).says("Leo"));
+        pencil(&mut surface, window, "Leo");
+        assert!(surface.press(window, "Leo").is_empty());
+        surface.press(window, &book["profile.name"]);
         surface.write(Field::ProfileName, "nora");
         let asks = surface.key("Enter");
-        let [
-            Ask::Request {
-                method, path, body, ..
-            },
-        ] = asks.as_slice()
-        else {
-            panic!("one request renames a profile: {asks:?}");
-        };
         assert_eq!(
-            (*method, path.as_str()),
-            (HttpMethod::Patch, "/v1/profiles/p-Leo")
+            sent(&asks),
+            (HttpMethod::Patch, "/v1/profiles/p-Leo".to_owned())
         );
-        let sent: ProfileUpdate = WIRE
+        let [Ask::Request { id, body, .. }] = asks.as_slice() else {
+            unreachable!()
+        };
+        let update: ProfileUpdate = WIRE
             .read(&body.as_ref().expect("a body").0)
             .expect("an update");
-        assert_eq!(sent.name.as_deref(), Some("Leonora"));
-        assert_eq!(sent.kids, None, "only the name was changed");
-
-        let asks = answer(&mut surface, "surface.profile.save", 200, Vec::new());
-        assert!(
-            asks.iter()
-                .any(|a| matches!(a, Ask::Read { path, .. } if path == "/v1/profiles"))
-        );
-        let list = ProfileList {
-            profiles: vec![a_profile("Leonora", false, false)],
-        };
+        assert_eq!(update.name.as_deref(), Some("Leonora"));
+        assert!(update.kids.is_none() && update.avatar.is_none() && update.language.is_none());
+        assert!(surface.key("Enter").is_empty(), "sent twice");
+        let mut kept = a_profile("Leonora", false, false);
+        kept.id = "p-Leo".to_owned();
         answer(
             &mut surface,
-            "surface.profiles",
+            id,
             200,
-            WIRE.write(&list).expect("list").0,
+            WIRE.write(&kept).expect("a profile").0,
         );
         let scene = surface.draw(window);
-        assert!(scene.says("Leonora") && !scene.says(&book["profile.name"]));
+        assert!(scene.says("Leonora") && scene.says(&book["profile.settings"]));
+    }
+
+    /// A refused password never sends a PIN, two PINs that differ start again, and no secret is
+    /// drawn or left behind.
+    #[test]
+    fn a_lock_wants_the_password_and_the_same_pin_twice() {
+        let book = english();
+        let window = Window::new(1280.0, 800.0);
+        let mut surface = signed_in(None);
+        surface.press(window, &book["profiles.manage"]);
+        pencil(&mut surface, window, "Leo");
+        surface.press(window, &book["profile.lock"]);
+        surface.write(Field::StepUpPassword, "secret words");
+        assert!(!surface.draw(window).says("secret words"));
+        let asks = surface.key("Enter");
+        assert_eq!(sent(&asks).1, "/v1/auth/confirm");
+        let Ask::Request { id, .. } = &asks[0] else {
+            unreachable!()
+        };
+        assert!(answer(&mut surface, id, 403, Vec::new()).is_empty());
+        assert!(surface.draw(window).says(&book["error.sign_in"]));
+        surface.write(Field::StepUpPassword, "secret words");
+        surface.key("Enter");
+        answer(&mut surface, id, 200, Vec::new());
+        surface.write(Field::Pin, "24689");
+        assert!(!surface.draw(window).says("2"), "a digit is drawn");
+        assert!(surface.key("Enter").is_empty());
+        surface.write(Field::Pin, "1111");
+        assert!(
+            surface.key("Enter").is_empty(),
+            "PINs that differ were sent"
+        );
+        assert!(surface.draw(window).says(&book["profile.lock.mismatch"]));
+        surface.write(Field::Pin, "2468");
+        surface.key("Enter");
+        surface.write(Field::Pin, "2468");
+        let asks = surface.key("Enter");
+        assert_eq!(
+            sent(&asks),
+            (HttpMethod::Put, "/v1/profiles/p-Leo/pin".to_owned())
+        );
+        let Ask::Request { id, .. } = &asks[0] else {
+            unreachable!()
+        };
+        answer(&mut surface, id, 200, Vec::new());
+        assert!(surface.draw(window).says(&book["profile.lock.remove"]));
+
+        surface.press(window, &book["profile.lock.remove"]);
+        surface.write(Field::StepUpPassword, "secret words");
+        surface.key("Escape");
+        assert_eq!(surface.text_in(Field::StepUpPassword), "");
     }
 
     /// Deleting asks first, and is not offered for the account's first profile or the one watching.
@@ -918,28 +929,27 @@ mod tests {
         let window = Window::new(1280.0, 800.0);
         let mut surface = signed_in(None);
         surface.press(window, &book["profiles.manage"]);
-        surface.press(window, &format!("{}: Ada", book["profile.edit"]));
+        pencil(&mut surface, window, "Ada");
         assert!(!surface.draw(window).says(&book["profile.delete"]));
         surface.key("Escape");
-        surface.press(window, &format!("{}: Leo", book["profile.edit"]));
+        pencil(&mut surface, window, "Leo");
         assert!(surface.press(window, &book["profile.delete"]).is_empty());
         assert!(surface.draw(window).says(&book["profile.delete.ask"]));
         assert!(
             surface.key("Enter").is_empty(),
             "Enter alone deleted a profile"
         );
-        let asks = surface.press(window, &book["common.done"]);
-        assert!(
-            matches!(
-                asks.as_slice(),
-                [Ask::Request { method: HttpMethod::Delete, path, .. }] if path == "/v1/profiles/p-Leo"
-            ),
-            "{asks:?}"
+        let asks = surface.press(window, &book["profile.delete"]);
+        assert_eq!(
+            sent(&asks),
+            (HttpMethod::Delete, "/v1/profiles/p-Leo".to_owned())
         );
+        answer(&mut surface, "surface.profile.delete", 200, Vec::new());
+        assert!(surface.draw(window).says(&book["profiles.manage"]));
 
         let mut watching = signed_in(Some("p-Leo"));
         watching.press(window, &book["profiles.manage"]);
-        watching.press(window, &format!("{}: Leo", book["profile.edit"]));
+        pencil(&mut watching, window, "Leo");
         assert!(!watching.draw(window).says(&book["profile.delete"]));
     }
 
@@ -950,12 +960,13 @@ mod tests {
         let window = Window::new(1280.0, 800.0);
         let mut surface = signed_in(None);
         surface.press(window, &book["profiles.manage"]);
-        surface.press(window, &format!("{}: Leo", book["profile.edit"]));
-        surface.key("Escape");
-        assert!(!surface.draw(window).says(&book["profile.name"]));
-        assert!(!surface.draw(window).says(&book["profiles.who"]));
-        surface.key("Escape");
-        assert!(surface.draw(window).says(&book["profiles.who"]));
+        pencil(&mut surface, window, "Leo");
+        surface.press(window, "Leo");
+        assert!(surface.draw(window).says(&book["profile.name"]));
+        for next in ["profile.settings", "profiles.manage", "profiles.who"] {
+            surface.key("Escape");
+            assert!(surface.draw(window).says(&book[next]), "{next}");
+        }
 
         assert!(
             !signed_in(Some("p-Bo"))

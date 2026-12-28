@@ -29,6 +29,7 @@ mod downloads;
 mod gate;
 mod help;
 mod notifications;
+mod profile;
 pub mod scene;
 mod settings;
 pub mod sizes;
@@ -41,7 +42,6 @@ use std::time::{Duration, Instant};
 use contract::Body;
 use contract::account::{
     CodeSend, Confirm, DeviceList, DeviceSession, Profile, ProfileCreate, ProfileList,
-    ProfileUpdate,
 };
 use contract::command::{Command, SettingKey};
 use contract::core_msg::{
@@ -100,7 +100,6 @@ const DEVICES_REMOVE_OTHERS_ID: &str = "surface.devices.remove.others";
 const ACCOUNT_DELETE_ID: &str = "surface.account.delete";
 const PROFILES_ID: &str = "surface.profiles";
 const PROFILE_ADD_ID: &str = "surface.profile.add";
-const PROFILE_SAVE_ID: &str = "surface.profile.save";
 const PROFILE_DELETE_ID: &str = "surface.profile.delete";
 const STEPUP_CONFIRM_ID: &str = "surface.stepup.confirm";
 const STEPUP_CODE_ID: &str = "surface.stepup.code";
@@ -148,7 +147,15 @@ pub enum LocalMove {
     CancelPin,
     /// Turn choosing a profile into changing one, and back.
     ManageProfiles,
+    /// Open one profile's own settings, from its pencil.
     EditProfile(String),
+    /// Turn to another page of them.
+    ProfilePage(profile::Page),
+    ProfileUp,
+    WearPicture(String),
+    SpeakProfile(String),
+    /// The one button of each page of a profile's lock.
+    LockNext,
     AddProfile,
     ToggleNewKids,
     CloseProfile,
@@ -345,11 +352,9 @@ pub struct Surface {
     locked: Option<String>,
     /// The profiles are being changed rather than chosen.
     managing: bool,
-    /// The profile whose card is open, by its id.
-    editing: Option<String>,
-    /// That card is asking whether to delete it.
-    deleting: bool,
-    /// The card is for a profile the account does not have yet, and whether it is a child's.
+    /// The profile whose own settings are open, in the place of the faces.
+    opened: Option<profile::Open>,
+    /// The card over the faces is for a profile the account does not have yet, and whether it is a child's.
     adding: bool,
     new_kids: bool,
     /// How far the page of rows is scrolled, in pixels.
@@ -456,8 +461,7 @@ impl Surface {
             last_window: Cell::new(Window::new(1280.0, 800.0)),
             locked: None,
             managing: false,
-            editing: None,
-            deleting: false,
+            opened: None,
             adding: false,
             new_kids: false,
             down: 0.0,
@@ -793,12 +797,10 @@ impl Surface {
                 self.forget_secrets();
                 Vec::new()
             }
-            (Face::Gate, "Escape") if self.deleting => {
-                self.does(Ask::Local(LocalMove::KeepProfile))
+            (Face::Gate, "Escape") if self.opened.is_some() => {
+                self.does(Ask::Local(LocalMove::ProfileUp))
             }
-            (Face::Gate, "Escape") if self.editing.is_some() || self.adding => {
-                self.does(Ask::Local(LocalMove::CloseProfile))
-            }
+            (Face::Gate, "Escape") if self.adding => self.does(Ask::Local(LocalMove::CloseProfile)),
             (Face::Gate, "Escape") if self.managing => {
                 self.does(Ask::Local(LocalMove::ManageProfiles))
             }
@@ -837,7 +839,7 @@ impl Surface {
         };
         let (part_idx, touch) = &interactive[next_pos];
         self.focus = Some(*part_idx);
-        if self.title_page_open() {
+        if self.title_page_open() || (self.face() == Face::Gate && self.opened.is_some()) {
             // The part the focus lands on is brought into the window. The scrim behind the page
             // is as tall as the window and is always in it.
             let rect = scene.parts[*part_idx].rect;
@@ -932,7 +934,9 @@ impl Surface {
             }
         }
         for reply in &turn.replies {
-            if reply.request == WORDS
+            if let Some(asks) = self.profile_answered(reply) {
+                out_asks.extend(asks);
+            } else if reply.request == WORDS
                 && (200..300).contains(&reply.status)
                 && let Some(strings) = WIRE.read::<Strings>(&reply.body)
             {
@@ -1216,10 +1220,7 @@ impl Surface {
                 } else if reply.status != 401 {
                     self.notice = Some(refusal_notice(reply.status, &reply.body, FAILED));
                 }
-            } else if matches!(
-                reply.request.as_str(),
-                PROFILE_ADD_ID | PROFILE_SAVE_ID | PROFILE_DELETE_ID
-            ) {
+            } else if matches!(reply.request.as_str(), PROFILE_ADD_ID | PROFILE_DELETE_ID) {
                 if (200..300).contains(&reply.status) {
                     self.close_profile();
                     out_asks.push(Ask::Read {
@@ -1682,16 +1683,23 @@ impl Surface {
                 Vec::new()
             }
             Ask::Local(LocalMove::EditProfile(id)) => {
-                if let Some(profile) = self.profiles.iter().find(|p| p.id == id) {
-                    self.typed.insert(Field::ProfileName, profile.name.clone());
-                    self.caret = Some(Field::ProfileName);
-                    self.editing = Some(id);
-                    self.deleting = false;
-                    self.focus = None;
-                    self.notice = None;
-                }
+                self.close_profile();
+                self.open_profile(id)
+            }
+            Ask::Local(LocalMove::ProfilePage(page)) => {
+                self.turn_profile(page);
                 Vec::new()
             }
+            Ask::Local(LocalMove::ProfileUp) => {
+                self.profile_up();
+                Vec::new()
+            }
+            Ask::Local(LocalMove::WearPicture(picture)) => {
+                self.wear_picture(picture);
+                Vec::new()
+            }
+            Ask::Local(LocalMove::SpeakProfile(code)) => self.speak_profile(code),
+            Ask::Local(LocalMove::LockNext) => self.lock_next(),
             Ask::Local(LocalMove::AddProfile) => {
                 self.close_profile();
                 self.adding = true;
@@ -1707,6 +1715,7 @@ impl Surface {
                 self.close_profile();
                 Vec::new()
             }
+            Ask::Local(LocalMove::SaveProfile) if self.opened.is_some() => self.save_profile(),
             Ask::Local(LocalMove::SaveProfile) => {
                 let name = self.text_in(Field::ProfileName).trim().to_owned();
                 if name.is_empty() {
@@ -1718,53 +1727,37 @@ impl Surface {
                     });
                     return Vec::new();
                 }
-                if self.adding {
-                    return vec![Ask::Request {
-                        id: PROFILE_ADD_ID.to_owned(),
-                        method: HttpMethod::Post,
-                        path: "/v1/profiles".to_owned(),
-                        body: WIRE.write(&ProfileCreate {
-                            name,
-                            kids: self.new_kids,
-                        }),
-                    }];
-                }
-                let Some(profile) = self.edited_profile() else {
-                    return Vec::new();
-                };
-                if name == profile.name {
-                    self.close_profile();
-                    return Vec::new();
-                }
                 vec![Ask::Request {
-                    id: PROFILE_SAVE_ID.to_owned(),
-                    method: HttpMethod::Patch,
-                    path: format!("/v1/profiles/{}", url_encode(&profile.id)),
-                    body: WIRE.write(&ProfileUpdate {
-                        name: Some(name),
-                        kids: None,
-                        avatar: None,
-                        language: None,
+                    id: PROFILE_ADD_ID.to_owned(),
+                    method: HttpMethod::Post,
+                    path: "/v1/profiles".to_owned(),
+                    body: WIRE.write(&ProfileCreate {
+                        name,
+                        kids: self.new_kids,
                     }),
                 }]
             }
             Ask::Local(LocalMove::AskDeleteProfile) => {
-                self.deleting = self
-                    .edited_profile()
-                    .is_some_and(|profile| self.can_delete(profile));
-                self.caret = None;
+                let may = self
+                    .opened_profile()
+                    .is_some_and(|(_, _, profile)| self.can_delete(profile));
+                if let Some(open) = &mut self.opened {
+                    open.asking = may;
+                }
                 self.focus = None;
                 Vec::new()
             }
             Ask::Local(LocalMove::KeepProfile) => {
-                self.deleting = false;
+                if let Some(open) = &mut self.opened {
+                    open.asking = false;
+                }
                 self.focus = None;
                 Vec::new()
             }
             Ask::Local(LocalMove::DeleteProfile) => {
-                let Some(profile) = self
-                    .edited_profile()
-                    .filter(|profile| self.deleting && self.can_delete(profile))
+                let Some((_, _, profile)) = self
+                    .opened_profile()
+                    .filter(|(open, _, profile)| open.asking && self.can_delete(profile))
                 else {
                     return Vec::new();
                 };
@@ -2118,12 +2111,6 @@ impl Surface {
                 .is_some_and(|id| self.profiles.iter().any(|p| p.id == id && p.kids))
     }
 
-    /// The profile whose card is open, for as long as the account still has it.
-    fn edited_profile(&self) -> Option<&Profile> {
-        let id = self.editing.as_deref()?;
-        self.profiles.iter().find(|profile| profile.id == id)
-    }
-
     /// The first profile of an account stays, and so does the one that is watching.
     fn can_delete(&self, profile: &Profile) -> bool {
         let watching = self.session.as_ref().and_then(|s| s.profile.as_deref());
@@ -2131,8 +2118,7 @@ impl Surface {
     }
 
     fn close_profile(&mut self) {
-        self.editing = None;
-        self.deleting = false;
+        self.opened = None;
         self.adding = false;
         self.new_kids = false;
         self.focus = None;
@@ -2140,6 +2126,8 @@ impl Surface {
             self.caret = None;
         }
         self.typed.remove(&Field::ProfileName);
+        self.forget_secrets();
+        self.down = 0.0;
     }
 
     fn leave_managing(&mut self) {
@@ -2162,9 +2150,14 @@ impl Surface {
         let Some(field) = self.caret else {
             return;
         };
-        // The code of an e-mail has a box for each digit and none for anything else.
-        if field == Field::Code && self.face() == Face::SignIn {
-            let full = self.text_in(field).chars().count() >= self.code_digits() as usize;
+        // A code and a PIN have a box for each digit and none for anything else.
+        let boxes = match field {
+            Field::Code if self.face() == Face::SignIn => Some(self.code_digits() as usize),
+            Field::Pin => Some(self.pin_digits()),
+            _ => None,
+        };
+        if let Some(boxes) = boxes {
+            let full = self.text_in(field).chars().count() >= boxes;
             if full || !mark.is_numeric() {
                 return;
             }
@@ -2188,9 +2181,15 @@ impl Surface {
         let ask = match self.face() {
             Face::Door => Some(Ask::Local(LocalMove::OpenSignIn(SignInMode::Join))),
             Face::SignIn => Some(Ask::Local(LocalMove::SignInSubmit)),
-            Face::Gate if self.deleting => None,
-            Face::Gate if self.editing.is_some() || self.adding => {
-                Some(Ask::Local(LocalMove::SaveProfile))
+            Face::Gate if self.adding => Some(Ask::Local(LocalMove::SaveProfile)),
+            Face::Gate if self.opened.is_some() => {
+                self.opened.as_ref().and_then(|open| match open.page {
+                    profile::Page::Edit => Some(Ask::Local(LocalMove::SaveProfile)),
+                    profile::Page::Password | profile::Page::Pin | profile::Page::PinAgain => {
+                        Some(Ask::Local(LocalMove::LockNext))
+                    }
+                    _ => None,
+                })
             }
             Face::Gate => self.locked.clone().map(|profile| {
                 Ask::Act(Action::EnterProfile {
@@ -2387,6 +2386,7 @@ impl Surface {
         match self.face() {
             Face::SignIn => self.sign_in_mode != SignInMode::Phone,
             Face::Activate => true,
+            Face::Gate => self.opened.is_some(),
             _ => false,
         }
     }
@@ -2477,6 +2477,11 @@ impl Surface {
     pub fn wheel(&mut self, window: Window, by: f64) {
         if self.face() == Face::SignIn {
             let travel = door::sign_in_travel(self, window);
+            self.down = (self.down.min(travel) + by).clamp(0.0, travel);
+            return;
+        }
+        if self.face() == Face::Gate && self.opened.is_some() {
+            let travel = profile::travel(self, window);
             self.down = (self.down.min(travel) + by).clamp(0.0, travel);
             return;
         }

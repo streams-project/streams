@@ -17,7 +17,8 @@ use super::{Ask, LocalMove, SignInMode, Surface, sizes};
 
 /// How wide the column every page of signing in stands in is.
 const COLUMN: f64 = 440.0;
-const FIELD_HIGH: f64 = 64.0;
+pub(super) const FIELD_HIGH: f64 = 64.0;
+pub(super) const BOX_HIGH: f64 = 84.0;
 const PILL_HIGH: f64 = 56.0;
 /// Where the column starts on a window tall enough to give it room above.
 const COLUMN_TOP: f64 = 148.0;
@@ -114,7 +115,7 @@ pub(super) fn bar(surface: &Surface, scene: &mut Scene, back: Option<Ask>) {
 }
 
 /// How many lines these words take. A box is made for this many, so it runs a little wide.
-fn lines(text: &str, size: f64, wide: f64) -> f64 {
+pub(super) fn lines(text: &str, size: f64, wide: f64) -> f64 {
     (about_wide(text, size) * 0.95 / wide.max(1.0))
         .ceil()
         .clamp(1.0, 5.0)
@@ -189,44 +190,16 @@ impl Column<'_> {
         entry(self.surface, self.scene, at, which, label);
     }
 
-    /// A box for each digit, across the whole column. Their order is a number's on every page.
     fn boxes(&mut self) {
-        let surface = self.surface;
-        let digits = surface.code_digits().max(1) as usize;
-        let gap = 12.0;
-        let at = self.take(84.0);
-        let wide = (at.wide - gap * (digits as f64 - 1.0)) / digits as f64;
-        let typed: Vec<char> = surface.text_in(Field::Code).chars().collect();
-        let on = surface.caret == Some(Field::Code);
-        for place in 0..digits {
-            let column = if surface.rtl {
-                digits - 1 - place
-            } else {
-                place
-            };
-            let cell = Rect::new(at.x + column as f64 * (wide + gap), at.y, wide, at.high);
-            let here = on && place == typed.len().min(digits - 1);
-            self.scene.add(frame(cell, here));
-            if let Some(digit) = typed.get(place) {
-                self.scene
-                    .add(Part::words(cell, Ink::Text, digit.to_string(), 32.0, 600).middle());
-            } else if here {
-                let stroke = Rect::new(
-                    cell.x + cell.wide / 2.0 - 1.0,
-                    cell.y + (cell.high - 30.0) / 2.0,
-                    2.0,
-                    30.0,
-                );
-                self.scene
-                    .add(Part::plate(stroke, Ink::Text, Corner::Square));
-            }
-        }
-        // One field under all of them, so a reader meets a code and not four letters.
-        self.scene.add(
-            Part::plate(at, Ink::Text, Corner::Field)
-                .opacity(0.0)
-                .touched(Touch::Field(Field::Code))
-                .saying(surface.text("signin.code")),
+        let at = self.take(BOX_HIGH);
+        let digits = self.surface.code_digits().max(1) as usize;
+        digit_boxes(
+            self.surface,
+            self.scene,
+            at,
+            Field::Code,
+            digits,
+            "signin.code",
         );
     }
 
@@ -378,14 +351,62 @@ fn frame(rect: Rect, on: bool) -> Part {
         .border(Ink::Text, alpha, wide)
 }
 
+/// A box for each digit, across the whole of `at`. Their order is a number's on every page. A PIN
+/// shows that a digit is there and not which.
+pub(super) fn digit_boxes(
+    surface: &Surface,
+    scene: &mut Scene,
+    at: Rect,
+    which: Field,
+    digits: usize,
+    label: &str,
+) {
+    let gap = 12.0;
+    let wide = (at.wide - gap * (digits as f64 - 1.0)) / digits as f64;
+    let typed: Vec<char> = surface.text_in(which).chars().collect();
+    let on = surface.caret == Some(which);
+    for place in 0..digits {
+        let column = if surface.rtl {
+            digits - 1 - place
+        } else {
+            place
+        };
+        let cell = Rect::new(at.x + column as f64 * (wide + gap), at.y, wide, at.high);
+        let here = on && place == typed.len().min(digits - 1);
+        scene.add(frame(cell, here));
+        if let Some(digit) = typed.get(place) {
+            let shown = if which.secret() { '\u{2022}' } else { *digit };
+            scene.add(Part::words(cell, Ink::Text, shown.to_string(), 32.0, 600).middle());
+        } else if here {
+            let stroke = Rect::new(
+                cell.x + cell.wide / 2.0 - 1.0,
+                cell.y + (cell.high - 30.0) / 2.0,
+                2.0,
+                30.0,
+            );
+            scene.add(Part::plate(stroke, Ink::Text, Corner::Square));
+        }
+    }
+    // One field under all of them, so a reader meets a code and not four letters.
+    scene.add(
+        Part::plate(at, Ink::Text, Corner::Field)
+            .opacity(0.0)
+            .touched(Touch::Field(which))
+            .saying(surface.text(label)),
+    );
+}
+
 /// One line to type in. Its name stands in it, and moves up out of the way of what is typed.
-fn entry(surface: &Surface, scene: &mut Scene, at: Rect, which: Field, label: &str) {
+pub(super) fn entry(surface: &Surface, scene: &mut Scene, at: Rect, which: Field, label: &str) {
     let name = surface.text(label);
     let on = surface.caret == Some(which);
     let typed = surface.text_in(which);
     let raised = on || !typed.is_empty();
     // The eye is offered where a password is, and never over a PIN.
-    let eye = matches!(which, Field::Password | Field::NewPassword);
+    let eye = matches!(
+        which,
+        Field::Password | Field::NewPassword | Field::StepUpPassword
+    );
     let inside = at.wide - 32.0 - if eye { 36.0 } else { 0.0 };
     scene.add(
         frame(at, on)

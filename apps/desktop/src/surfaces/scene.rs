@@ -92,6 +92,8 @@ pub enum Corner {
     Chip,
     Field,
     Panel,
+    /// A small picture of a person: half as round as a field, so a square of 32 stays a square.
+    Face,
 }
 
 impl Corner {
@@ -105,8 +107,17 @@ impl Corner {
             Self::CompactCard => Some("card_radius_compact"),
             Self::ChipEnd => Some("chip_end_radius"),
             Self::Chip => Some("chip_radius"),
-            Self::Field => Some("field_radius"),
+            Self::Field | Self::Face => Some("field_radius"),
             Self::Panel => Some("panel_radius"),
+        }
+    }
+
+    /// How much of its role's radius this corner takes.
+    #[must_use]
+    pub const fn share(self) -> f64 {
+        match self {
+            Self::Face => 0.5,
+            _ => 1.0,
         }
     }
 }
@@ -181,6 +192,7 @@ pub enum Glyph {
     Subtitles,
     ChevronDown,
     Edit,
+    Globe,
     Person,
     Device,
     Phone,
