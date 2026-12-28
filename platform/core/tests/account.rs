@@ -338,7 +338,10 @@ fn a_code_is_sent_as_the_server_keeps_it_and_a_wrong_one_is_named_as_a_code() {
     );
     let path = "/v1/auth/code/verify";
     assert_eq!(sent_body::<CodeSignIn>(&out, path).code, "1234");
-    for typed in ["\u{0661}\u{0662}\u{0663}\u{0664}", "\u{06F1}\u{06F2} \u{06F3}\u{06F4}"] {
+    for typed in [
+        "\u{0661}\u{0662}\u{0663}\u{0664}",
+        "\u{06F1}\u{06F2} \u{06F3}\u{06F4}",
+    ] {
         let out = action(
             &mut core,
             15,
