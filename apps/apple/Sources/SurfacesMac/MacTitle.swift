@@ -457,7 +457,7 @@ struct MacTitleView: SwiftUI.View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
                 Rectangle().fill(Color.white.opacity(0.3))
-                Rectangle().fill(Join).frame(width: geo.size.width * min(1, max(0, share)))
+                Rectangle().fill(Accent).frame(width: geo.size.width * min(1, max(0, share)))
             }
         }
         .frame(height: 3)

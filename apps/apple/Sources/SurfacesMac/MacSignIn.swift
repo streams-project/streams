@@ -344,10 +344,10 @@ struct MacTrouble: SwiftUI.View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: "exclamationmark.circle.fill")
                 .font(.system(size: 14))
+                .foregroundStyle(Join)
                 .accessibilityHidden(true)
-            Text(words).brand(15, 500).fixedSize(horizontal: false, vertical: true)
+            Text(words).brand(15, 500).foregroundStyle(.white).fixedSize(horizontal: false, vertical: true)
         }
-        .foregroundStyle(Color(red: 1, green: 0.48, blue: 0.44))
         .padding(.top, 14)
     }
 }

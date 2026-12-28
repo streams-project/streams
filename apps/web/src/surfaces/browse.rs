@@ -1905,9 +1905,7 @@ mod tests {
         );
         assert_eq!(drawn, tall);
         assert!(
-            css.contains(
-                ".hero .glass { background: rgb(128 128 128 / 40%); backdrop-filter: none;"
-            ),
+            css.contains(".hero .glass { background: var(--over-picture); backdrop-filter: none;"),
             "the second button is the reference's flat grey"
         );
         assert!(

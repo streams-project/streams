@@ -1273,7 +1273,7 @@ mod tests {
         ))
         .expect("PublicTitles.basic.json reads");
         let mut title = read.titles.remove(0);
-        let mut still = title.images.iter().next().cloned().expect("a picture");
+        let mut still = title.images.first().cloned().expect("a picture");
         still.role = contract::screen::ImageRole::Backdrop;
         let mut wears = |names: &[&str]| {
             title.images = names

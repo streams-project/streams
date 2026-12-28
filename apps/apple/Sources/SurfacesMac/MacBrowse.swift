@@ -737,7 +737,7 @@ struct MacBrowseView: SwiftUI.View {
                     let wide = box.width * 0.68
                     Capsule().fill(Color.white.opacity(0.24))
                         .overlay(alignment: .leading) {
-                            Capsule().fill(Join).frame(width: wide * min(1, CGFloat(tile.percent) / 100))
+                            Capsule().fill(Accent).frame(width: wide * min(1, CGFloat(tile.percent) / 100))
                         }
                         .frame(width: wide, height: 3)
                 }

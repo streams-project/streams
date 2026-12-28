@@ -859,7 +859,7 @@ fn tile_at(surface: &Surface, scene: &mut Scene, rect: Rect, tile: &Tile, kind: 
             scene.add(
                 Part::plate(
                     Rect::new(bar.x, bar.y, (bar.wide * percent).max(bar_h), bar.high),
-                    Ink::Join,
+                    Ink::Accent,
                     Corner::ChipEnd,
                 )
                 .saying(
@@ -1617,7 +1617,7 @@ fn title_page(surface: &Surface, scene: &mut Scene, detail: &TitleDetail) -> f64
                     scene.add(Part::plate(pb, Ink::Text, Corner::Square).opacity(0.28));
                     scene.add(Part::plate(
                         Rect::new(pb.x, pb.y, (pb.wide * frac).max(2.0), pb.high),
-                        Ink::Join,
+                        Ink::Accent,
                         Corner::Square,
                     ));
                 }
