@@ -1,5 +1,70 @@
 {
   "$defs": {
+    "AccountStep": {
+      "description": "Which account action `View.account` speaks of. Each word is an `Action` of the same name.",
+      "enum": [
+        "sign_in",
+        "send_code",
+        "sign_in_code",
+        "sign_up",
+        "start_recovery",
+        "finish_recovery",
+        "confirm",
+        "approve_device",
+        "deny_device"
+      ],
+      "type": "string"
+    },
+    "AccountStepState": {
+      "description": "Where that action stands.",
+      "oneOf": [
+        {
+          "enum": [
+            "sending",
+            "done"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "idle",
+          "description": "Nothing is running, and what the last one said no longer applies.",
+          "type": "string"
+        },
+        {
+          "const": "failed",
+          "description": "It did not go through. The reason arrives beside it as the notice of a `View` effect.",
+          "type": "string"
+        }
+      ]
+    },
+    "AccountStepView": {
+      "description": "Where the last account action stands, so a screen can show that it is working and move on\nwhen it is done.",
+      "properties": {
+        "expires_in": {
+          "description": "Seconds the code that was sent lives, or the proof that was given holds.",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "resend_in": {
+          "description": "Seconds until another code may be asked for, counted from when it reached this view.",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state": {
+          "$ref": "#/$defs/AccountStepState"
+        },
+        "step": {
+          "$ref": "#/$defs/AccountStep"
+        }
+      },
+      "required": [
+        "step",
+        "state"
+      ],
+      "type": "object"
+    },
     "BrandValues": {
       "description": "Name and contact, filled into text at render time.",
       "properties": {
@@ -776,6 +841,9 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Changed screen state. A part that is absent did not change.",
   "properties": {
+    "account": {
+      "$ref": "#/$defs/AccountStepView"
+    },
     "device_sign_in": {
       "$ref": "#/$defs/DeviceSignInView"
     },

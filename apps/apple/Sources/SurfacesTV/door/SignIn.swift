@@ -6,10 +6,13 @@ import UIKit
 private enum Way { case phone, remote }
 private enum Ask { case email, password }
 
-private let wash = LinearGradient(
-    stops: [.init(color: Accent.opacity(0.45), location: 0), .init(color: .black, location: 0.6)],
-    startPoint: .top, endPoint: .bottom
-)
+/// Where the two steps of the phone way stand, and the line they start on.
+private let firstStep: CGFloat = 326
+private let secondStep: CGFloat = 1057
+private let stepsTop: CGFloat = 448
+/// The code to scan, as big as reading it across a room asks for.
+private let codeHigh: CGFloat = 400
+private let codeTop: CGFloat = 568
 
 private struct Pills: View {
     let seen: Seen
@@ -21,9 +24,9 @@ private struct Pills: View {
             ForEach([(Way.phone, "signin.phone"), (Way.remote, "signin.remote")], id: \.1) { each, key in
                 let here = each == way
                 Text(seen.say(key))
-                    .brand(26, 500)
+                    .brand(30, 600)
                     .foregroundStyle(here && on ? Back : .white)
-                    .frame(width: 240.ref, height: 54.ref)
+                    .frame(width: 270.ref, height: 64.ref)
                     .background(here && on ? Color.white : here ? Color.white.opacity(0.3) : .clear, in: Capsule())
                     // Each pill draws its own word. Three plates mean two things here: white is
                     // where the remote is, dim is the way already chosen, and once the remote has
@@ -32,10 +35,10 @@ private struct Pills: View {
                     .accessibilityValue(here && !on ? seen.say("say.chosen") : "")
             }
         }
-        .padding(4.ref)
-        .background(Color.white.opacity(0.16), in: Capsule())
+        .padding(6.ref)
+        .background(Color.white.opacity(0.12), in: Capsule())
         .frame(maxWidth: .infinity)
-        .padding(.top, 118.ref)
+        .padding(.top, 250.ref)
     }
 }
 
@@ -45,15 +48,15 @@ private struct Step: View {
 
     var body: some View {
         Text(String(number))
-            .brand(28, 700)
+            .brand(26, 700)
             .foregroundStyle(.white)
             .frame(width: 52.ref, height: 52.ref)
-            .background(Color.white.opacity(0.2), in: Circle())
+            .background(Color.white.opacity(0.16), in: Circle())
             // A numeral in a circle beside the words of the step it counts. Decoration: the order is
             // the order a reader meets the two steps in, so a bare "1" and "2" add a stop each and
             // say nothing the reading order has not already said.
             .decoration()
-            .offset(x: left.ref, y: 214.ref)
+            .offset(x: (left - 76).ref, y: stepsTop.ref)
     }
 }
 
@@ -65,32 +68,36 @@ private struct UsePhone: View {
         let device = seen.device
         let code = device?.userCode
         ZStack(alignment: .topLeading) {
-            Step(number: 1, left: 170)
-            // The address never breaks across lines: a word joiner between its letters keeps it whole.
-            let address = (device?.verificationUri ?? "").map(String.init).joined(separator: "\u{2060}")
-            Text(seen.say("signin.step1").fill("address", address))
+            Step(number: 1, left: firstStep)
+            Text(seen.say("signin.step1"))
                 .brand(32).lines(32, 42).foregroundStyle(.white)
-                .frame(width: 680.ref, alignment: .leading)
-                .offset(x: 240.ref, y: 214.ref)
+                .frame(width: 580.ref, alignment: .leading)
+                .offset(x: firstStep.ref, y: (stepsTop + 5).ref)
             if let link = device?.verificationUriComplete {
-                // The square is the same address the step above it writes out in words, drawn for a
-                // camera. Decoration: a reader cannot read a QR code, and the address it holds has
-                // already been said.
-                QrCode(text: link).frame(width: 440.ref, height: 440.ref)
+                // Drawn for a camera, and a reader cannot read it. Decoration: the code beside it
+                // is what a person listening needs, and it is said.
+                QrCode(text: link, air: 38.ref, corner: 24.ref).frame(width: codeHigh.ref, height: codeHigh.ref)
                     .decoration()
-                    .offset(x: 240.ref, y: 410.ref)
+                    .offset(x: firstStep.ref, y: codeTop.ref)
             }
-            Step(number: 2, left: 1030)
+            Step(number: 2, left: secondStep)
             Text(seen.say("signin.step2"))
                 .brand(32).lines(32, 42).foregroundStyle(.white)
-                .frame(width: 680.ref, alignment: .leading)
-                .offset(x: 1100.ref, y: 214.ref)
-            Text(device?.state == .off ? seen.say("signin.off") : code ?? seen.say("signin.getting"))
-                .brand(code != nil ? 88 : 36, 800)
-                .tracking(code != nil ? 6 : 0)
-                .foregroundStyle(.white)
-                .frame(width: 760.ref, alignment: .leading)
-                .offset(x: 1100.ref, y: 410.ref)
+                .frame(width: 700.ref, alignment: .leading)
+                .offset(x: secondStep.ref, y: (stepsTop + 5).ref)
+            VStack(alignment: .leading, spacing: 28.ref) {
+                Text(device?.state == .off ? seen.say("signin.off") : code.map(inHalves) ?? seen.say("signin.getting"))
+                    .brand(code != nil ? 112 : 36, 800)
+                    .tracking(code != nil ? 6 : 0)
+                    .foregroundStyle(.white)
+                    .lineLimit(code != nil ? 1 : 2)
+                    .minimumScaleFactor(0.7)
+                if code != nil {
+                    Text(seen.say("signin.phone.tv")).brand(28).foregroundStyle(Muted)
+                }
+            }
+            .frame(width: 780.ref, height: codeHigh.ref, alignment: .leading)
+            .offset(x: secondStep.ref, y: codeTop.ref)
         }
     }
 }
@@ -118,12 +125,13 @@ private struct Field: View {
             .foregroundStyle(value.isEmpty ? Muted : .white)
             .lineLimit(1)
             .padding(.horizontal, 26.ref)
-            .frame(width: 800.ref, height: 76.ref, alignment: .leading)
-            .overlay(shape.stroke(Color.white.opacity(0.5), lineWidth: 2.ref))
+            .frame(width: 800.ref, height: 88.ref, alignment: .leading)
+            .background(Back.opacity(0.62), in: shape)
+            .overlay(shape.stroke(Color.white, lineWidth: 3.ref))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(label)
             .accessibilityValue(shown)
-            .offset(x: 960.ref, y: 280.ref)
+            .offset(x: 960.ref, y: 448.ref)
     }
 }
 
@@ -186,31 +194,40 @@ public struct SignIn: View {
             : keys.hereIs(back, next, seen.words)
 
         return ZStack(alignment: .topLeading) {
-            wash
-            Mark(64).offset(x: 1796.ref, y: 40.ref)
+            Wash()
+            BrandLockup(high: 48).offset(x: pageEdge.ref, y: 64.ref)
             Text(seen.say("signin.choose"))
-                .brand(44, 700)
+                .brand(56, 700)
                 .foregroundStyle(.white)
                 .accessibilityAddTraits(.isHeader)
                 .frame(maxWidth: .infinity)
-                .padding(.top, 48.ref)
+                .padding(.top, 150.ref)
             Pills(seen: seen, way: way, on: onPills)
             if way == .phone {
                 UsePhone(seen: seen)
             } else {
                 Keyboard(state: keys, cancel: back, done: next, words: seen.words)
-                    .offset(x: 160.ref, y: 250.ref)
+                    .offset(x: 160.ref, y: 418.ref)
                 Field(label: seen.say(ask == .email ? "signin.email" : "signin.password"), value: keys.text, hidden: ask == .password)
-                if let notice = seen.notice {
-                    Text(notice).brand(28).foregroundStyle(Muted)
-                        .frame(width: 800.ref, alignment: .leading)
-                        .offset(x: 960.ref, y: 380.ref)
+                VStack(alignment: .leading, spacing: 20.ref) {
+                    if let notice = seen.notice { Text(notice).brand(28).foregroundStyle(.white) }
+                    // A new password is not something to type with a remote.
+                    Text(seen.say("recover.on_phone")).brand(28).foregroundStyle(Muted)
                 }
+                .frame(width: 800.ref, alignment: .leading)
+                .offset(x: 960.ref, y: 564.ref)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .remote(says: hereIs) { press($0) }
-        .onAppear { shell.act(.deviceSignIn(ActionDeviceSignIn(deviceName: UIDevice.current.model))) }
+        // A code is asked for by the page that shows it, and dropped when that page goes.
+        .onChange(of: way, initial: true) { _, now in
+            if now == .phone {
+                shell.act(.deviceSignIn(ActionDeviceSignIn(deviceName: UIDevice.current.model)))
+            } else {
+                shell.act(.deviceSignInStop(ActionDeviceSignInStop()))
+            }
+        }
         .onDisappear { shell.act(.deviceSignInStop(ActionDeviceSignInStop())) }
     }
 }

@@ -9,7 +9,7 @@
 use contract::address;
 use contract::core_msg::Action;
 
-use super::door;
+use super::cards;
 use super::scene::{Corner, Field, Glyph, Ink, Part, Rect, Scene, Touch};
 use super::{Ask, LocalMove, Surface, sizes};
 
@@ -60,9 +60,13 @@ pub(super) fn page_high(surface: &Surface, window: super::Window) -> f64 {
 /// A row of the grouped card, and the least room its words keep from the card's edge.
 const ROW: f64 = 60.0;
 const TALL_ROW: f64 = 76.0;
+const ROOMY_ROW: f64 = 88.0;
 const PAD: f64 = 22.0;
 /// How far a row's words stand in from a glyph's own edge.
 const GLYPH_ROOM: f64 = 38.0;
+/// The picture of a roomy row, and how far its words stand in.
+const FACE: f64 = 40.0;
+const FACE_ROOM: f64 = 56.0;
 
 /// One place in the list down the side. The open one stands on a quiet plate, in full white.
 fn rail_row(scene: &mut Scene, rect: Rect, glyph: Glyph, label: &str, active: bool, ask: Ask) {
@@ -126,6 +130,10 @@ pub(super) struct Row {
     label: String,
     under: Option<String>,
     glyph: Option<Glyph>,
+    /// Who the row is about: their letter, and the picture over it.
+    face: Option<(String, String)>,
+    /// A row of its page's own few, with more air and larger words.
+    roomy: bool,
     ink: Ink,
     end: End,
     says: Option<String>,
@@ -138,6 +146,8 @@ impl Row {
             label,
             under: None,
             glyph: None,
+            face: None,
+            roomy: false,
             ink: Ink::Text,
             end,
             says: None,
@@ -150,13 +160,29 @@ impl Row {
         self
     }
 
-    fn glyph(mut self, glyph: Glyph) -> Self {
+    pub(super) fn glyph(mut self, glyph: Glyph) -> Self {
         self.glyph = Some(glyph);
         self
     }
 
+    pub(super) fn face(mut self, letter: String, picture: String) -> Self {
+        self.face = Some((letter, picture));
+        self
+    }
+
+    pub(super) fn roomy(mut self) -> Self {
+        self.roomy = true;
+        self
+    }
+
     fn high(&self) -> f64 {
-        if self.under.is_some() { TALL_ROW } else { ROW }
+        if self.roomy {
+            ROOMY_ROW
+        } else if self.under.is_some() {
+            TALL_ROW
+        } else {
+            ROW
+        }
     }
 }
 
@@ -178,13 +204,19 @@ pub(super) fn group(scene: &mut Scene, x: f64, wide: f64, y: &mut f64, rows: Vec
         return;
     }
     let high: f64 = rows.iter().map(Row::high).sum();
-    door::list(scene, Rect::new(x, *y, wide, high));
+    cards::list(scene, Rect::new(x, *y, wide, high));
     for (place, row) in rows.into_iter().enumerate() {
         let at = Rect::new(x, *y, wide, row.high());
         *y += at.high;
-        let text_x = at.x + PAD + if row.glyph.is_some() { GLYPH_ROOM } else { 0.0 };
+        let room = match (row.roomy, row.glyph) {
+            (true, _) => FACE_ROOM,
+            (false, Some(_)) => GLYPH_ROOM,
+            (false, None) => 0.0,
+        };
+        let text_x = at.x + PAD + room;
         if place > 0 {
-            door::hairline(scene, text_x, at.y, at.right() - PAD - text_x);
+            let from = if row.roomy { at.x + PAD } else { text_x };
+            cards::hairline(scene, from, at.y, at.right() - PAD - from);
         }
         if let Some(ask) = row.ask {
             let says = row.says.unwrap_or_else(|| row.label.clone());
@@ -201,10 +233,21 @@ pub(super) fn group(scene: &mut Scene, x: f64, wide: f64, y: &mut f64, rows: Vec
         }
         if let Some(glyph) = row.glyph {
             scene.add(Part::glyph(
-                Rect::new(at.x + PAD - 2.0, at.y + (at.high - 22.0) / 2.0, 22.0, 22.0),
+                Rect::new(
+                    at.x + PAD - if row.roomy { -9.0 } else { 2.0 },
+                    at.y + (at.high - 22.0) / 2.0,
+                    22.0,
+                    22.0,
+                ),
                 Ink::Text,
                 glyph,
             ));
+        }
+        if let Some((letter, picture)) = row.face {
+            let face = Rect::new(at.x + PAD, at.y + (at.high - FACE) / 2.0, FACE, FACE);
+            scene.add(Part::plate(face, Ink::Accent, Corner::Face));
+            scene.add(Part::words(face, Ink::AccentText, letter, 18.0, 600).middle());
+            scene.add(Part::picture(face, Corner::Face, picture));
         }
         let right = at.right() - PAD;
         let taken = match row.end {
@@ -279,16 +322,18 @@ pub(super) fn group(scene: &mut Scene, x: f64, wide: f64, y: &mut f64, rows: Vec
             }
         };
         let words_w = (right - taken - text_x).max(40.0);
+        let size = if row.roomy { 18.0 } else { 16.5 };
         if let Some(under) = row.under {
+            let top = at.y + (at.high - 48.0) / 2.0;
             scene.add(Part::words(
-                Rect::new(text_x, at.y + 14.0, words_w, 24.0),
+                Rect::new(text_x, top, words_w, 24.0),
                 row.ink,
                 row.label,
-                16.5,
+                size,
                 500,
             ));
             scene.add(Part::words(
-                Rect::new(text_x, at.y + 39.0, words_w, 20.0),
+                Rect::new(text_x, top + 25.0, words_w, 20.0),
                 Ink::Muted,
                 under,
                 14.0,
@@ -299,7 +344,7 @@ pub(super) fn group(scene: &mut Scene, x: f64, wide: f64, y: &mut f64, rows: Vec
                 Rect::new(text_x, at.y, words_w, at.high),
                 row.ink,
                 row.label,
-                16.5,
+                size,
                 500,
             ));
         }
@@ -402,7 +447,7 @@ fn step_up_modal(surface: &Surface, scene: &mut Scene) {
     };
     let card_h =
         head_high + err_h + (line_high + pill) + pill * 2.0 + sizes::GUTTER * 5.0 + inset * 2.0;
-    let card = door::card(scene, card_h);
+    let card = cards::card(scene, card_h);
     scene.add(Part::plate(card, Ink::Surface, Corner::Panel).border(Ink::Text, 0.12, 1.0));
     let mut at = Rect::new(
         card.x + inset,
@@ -410,22 +455,22 @@ fn step_up_modal(surface: &Surface, scene: &mut Scene) {
         (card.wide - 2.0 * inset).max(0.0),
         0.0,
     );
-    at.y += door::heading(scene, at, &surface.text("settings.confirm_identity")) + sizes::GUTTER;
+    at.y += cards::heading(scene, at, &surface.text("settings.confirm_identity")) + sizes::GUTTER;
     if surface.step_up_error {
         let key = if surface.step_up_use_code {
             "error.code"
         } else {
             "error.sign_in"
         };
-        at.y += door::line(scene, at, Ink::Join, &surface.text(key)) + sizes::GUTTER;
+        at.y += cards::line(scene, at, Ink::Join, &surface.text(key)) + sizes::GUTTER;
     }
     if surface.step_up_use_code {
-        at.y += door::field(surface, scene, at, Field::StepUpCode, "signin.code") + sizes::GUTTER;
+        at.y += cards::field(surface, scene, at, Field::StepUpCode, "signin.code") + sizes::GUTTER;
     } else {
-        at.y += door::field(surface, scene, at, Field::StepUpPassword, "signin.password")
+        at.y += cards::field(surface, scene, at, Field::StepUpPassword, "signin.password")
             + sizes::GUTTER;
     }
-    at.y += door::button(
+    at.y += cards::button(
         scene,
         at,
         Ink::Accent,
@@ -440,7 +485,7 @@ fn step_up_modal(surface: &Surface, scene: &mut Scene) {
     } else {
         surface.text("signin.code.send")
     };
-    door::button(
+    cards::button(
         scene,
         Rect::new(at.x, at.y, half, pill),
         Ink::Raised,
@@ -448,7 +493,7 @@ fn step_up_modal(surface: &Surface, scene: &mut Scene) {
         &alt_label,
         Ask::Local(LocalMove::StepUpToggleCode),
     );
-    door::button(
+    cards::button(
         scene,
         Rect::new(at.x + half + sizes::GUTTER, at.y, half, pill),
         Ink::Raised,
@@ -518,7 +563,7 @@ fn body(surface: &Surface, scene: &mut Scene) -> f64 {
         y += step;
     }
     y += 8.0;
-    door::hairline(scene, left + 16.0, y, rail - 32.0);
+    cards::hairline(scene, left + 16.0, y, rail - 32.0);
     y += 12.0;
     if surface.signed_in() {
         rail_row(

@@ -80,7 +80,6 @@ import streams.shared.Muted
 import streams.shared.Plate
 import streams.shared.R
 import streams.shared.Raised
-import streams.shared.fill
 import streams.shared.says
 import streams.shared.saysItsWords
 
@@ -706,7 +705,7 @@ fun Code(shell: Shell, seen: Seen) {
             }
             else -> {
                 Text(
-                    words["signin.step1"].orEmpty().fill("address", device.verificationUri.orEmpty()),
+                    words["signin.step1"].orEmpty(),
                     color = Muted,
                     fontSize = 24.sp,
                 )

@@ -236,7 +236,9 @@ public final class Host: Shell, @unchecked Sendable {
 
     public func go(_ address: String) {
         queue.async {
-            self.trail.append(self.here)
+            // The page already open is not somewhere to go back to: signing out leaves the address
+            // where it was, and signing in opens it again.
+            if self.here != address { self.trail.append(self.here) }
             self.here = address
             self.sendEvents([Events.address(address)])
         }

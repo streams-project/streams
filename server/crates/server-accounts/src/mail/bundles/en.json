@@ -37,5 +37,8 @@
 "email-device-button": "Review your devices",
 "email-taken-subject": "Someone tried to sign up with your address",
 "email-taken-title": "Your address is already in use",
-"email-taken-body": "Someone tried to create a { $brand } account with this address. It already has one, so nothing changed. If it was you, sign in instead, or reset your password if you have forgotten it."
+"email-taken-body": "Someone tried to create a { $brand } account with this address. It already has one, so nothing changed. If it was you, sign in instead, or reset your password if you have forgotten it.",
+"email-tried-subject": "Someone entered wrong codes for your account",
+"email-tried-title": "Your code was stopped",
+"email-tried-body": "Someone typed several wrong codes for your { $brand } account, so that code no longer works. Nobody was signed in. If it was you, ask for a new code. If it was not, never share a code with anyone."
 }

@@ -115,7 +115,7 @@ pub struct MemoryAuth {
 }
 
 /// The code `MemoryAuth` accepts.
-pub const MEMORY_CODE: &str = "12345678";
+pub const MEMORY_CODE: &str = "1234";
 
 impl MemoryAuth {
     fn guard(&self) -> Result<std::sync::MutexGuard<'_, Vec<(Identity, String)>>, AuthError> {

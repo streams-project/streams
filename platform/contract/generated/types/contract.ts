@@ -44,6 +44,22 @@ export interface AccountExport {
   profiles: Profile[];
 }
 
+/** Which account action `View.account` speaks of. Each word is an `Action` of the same name. */
+export type AccountStep = "sign_in" | "send_code" | "sign_in_code" | "sign_up" | "start_recovery" | "finish_recovery" | "confirm" | "approve_device" | "deny_device" | (string & {});
+
+/** Where that action stands. */
+export type AccountStepState = "sending" | "done" | "idle" | "failed" | (string & {});
+
+/** Where the last account action stands, so a screen can show that it is working and move on when it is done. */
+export interface AccountStepView {
+  /** Seconds the code that was sent lives, or the proof that was given holds. */
+  expires_in?: number;
+  /** Seconds until another code may be asked for, counted from when it reached this view. */
+  resend_in?: number;
+  state: AccountStepState;
+  step: AccountStep;
+}
+
 export interface AccountUpdate {
   first_name?: string;
   last_name?: string;
@@ -61,9 +77,44 @@ export type Action =
       email: string;
     }
   | {
+      /** The code as it was typed. The core drops spaces and hyphens, here and in every other action that carries one. */
       action: "sign_in_code";
       code: string;
       email: string;
+    }
+  | {
+      /** Make an account and sign in to it. `name` is the whole name in one field. */
+      action: "sign_up";
+      email: string;
+      name: string;
+      password: string;
+    }
+  | {
+      /** Ask for a code that sets a new password. */
+      action: "start_recovery";
+      email: string;
+    }
+  | {
+      /** Set the new password with that code, and sign in with it. */
+      action: "finish_recovery";
+      code: string;
+      email: string;
+      new_password: string;
+    }
+  | {
+      /** Prove it is the account holder, with either one, before a change that asks for it. */
+      action: "confirm";
+      code?: string;
+      password?: string;
+    }
+  | {
+      /** Let the device that shows this code sign in to this account. */
+      action: "approve_device";
+      user_code: string;
+    }
+  | {
+      action: "deny_device";
+      user_code: string;
     }
   | {
       /** Start device sign in. The core asks for a code, polls and renews it, and the screen draws `View.device_sign_in`. While a code is live this changes nothing. */
@@ -1756,6 +1807,7 @@ export interface VersionRange {
 
 /** Changed screen state. A part that is absent did not change. */
 export interface View {
+  account?: AccountStepView;
   device_sign_in?: DeviceSignInView;
   gate?: GateView;
   /** The last hello read, so a screen takes limits and features from one place. */

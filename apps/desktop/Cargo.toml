@@ -21,6 +21,7 @@ contract.workspace = true
 core-rules = { path = "../../platform/core", package = "core" }
 game-host = { path = "../../platform/games/host" }
 offline = { path = "../../platform/offline", features = ["chunk-integrity"] }
+qrcodegen = "1.8"
 rand.workspace = true
 # The workspace client and the workspace runtime, as `launcher`, `finder/service`, `net-guard` and
 # `tests/wired` take them. Each carries more than this host uses - reqwest's `json`, tokio's

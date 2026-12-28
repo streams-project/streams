@@ -92,6 +92,8 @@ pub enum Corner {
     Chip,
     Field,
     Panel,
+    /// A small picture of a person: half as round as a field, so a square of 32 stays a square.
+    Face,
 }
 
 impl Corner {
@@ -105,8 +107,17 @@ impl Corner {
             Self::CompactCard => Some("card_radius_compact"),
             Self::ChipEnd => Some("chip_end_radius"),
             Self::Chip => Some("chip_radius"),
-            Self::Field => Some("field_radius"),
+            Self::Field | Self::Face => Some("field_radius"),
             Self::Panel => Some("panel_radius"),
+        }
+    }
+
+    /// How much of its role's radius this corner takes.
+    #[must_use]
+    pub const fn share(self) -> f64 {
+        match self {
+            Self::Face => 0.5,
+            _ => 1.0,
         }
     }
 }
@@ -151,6 +162,8 @@ pub enum ScrimDir {
     /// Out from the middle of the top edge, as a light above the page falls: half the part's
     /// width across and all of its height down.
     Glow,
+    /// Out from the middle of the part to its four edges.
+    Middle,
 }
 
 /// Vector icon glyph drawn cleanly by the native painter and SVG exporter.
@@ -179,8 +192,15 @@ pub enum Glyph {
     Subtitles,
     ChevronDown,
     Edit,
+    Globe,
     Person,
     Device,
+    Phone,
+    /// What was typed can be shown.
+    Eye,
+    /// What is shown can be hidden again.
+    EyeOff,
+    Alert,
 }
 
 /// A title's age mark, drawn as a cinema ticket: one solid colour with a half round notch cut out
@@ -296,12 +316,16 @@ pub enum Mark {
         /// A ticket straight after the words. The painter places it, because only the painter has
         /// a font and knows where the words end. The words are cut short before the ticket is.
         ticket: Option<Ticket>,
+        /// The stretch of the words that stands out: heavier, and in the text ink.
+        loud: Option<String>,
     },
     /// An age mark on its own, in the middle of its box.
     Ticket(Ticket),
     /// A picture from this address, filling the part and clipped to its corner. The plate under it
     /// is a part of its own, so a picture that has not arrived leaves the plate showing.
     Picture { url: String },
+    /// A square of cells for a camera to read, each dark one in this part's ink, row by row.
+    Code { across: usize, dark: Vec<bool> },
     /// Where typing goes: straight after these words, at this size, which a painter measures.
     Caret { after: String, size: f64 },
     /// The brand's lockup, at the size of this part. Which file that is comes from `brand.json`'s
@@ -363,6 +387,8 @@ pub struct Part {
     pub alpha: f64,
     /// Optional stroke outline `(ink, alpha, width_px)` drawn around the part's rounded rect.
     pub border: Option<(Ink, f64, f64)>,
+    /// How far this part leans, in degrees clockwise about its own middle.
+    pub turn: f64,
 }
 
 impl Part {
@@ -378,6 +404,7 @@ impl Part {
             focused: false,
             alpha: 1.0,
             border: None,
+            turn: 0.0,
         }
     }
 
@@ -404,6 +431,7 @@ impl Part {
             focused: false,
             alpha: 1.0,
             border: None,
+            turn: 0.0,
         }
     }
 
@@ -419,6 +447,7 @@ impl Part {
             focused: false,
             alpha: 1.0,
             border: None,
+            turn: 0.0,
         }
     }
 
@@ -437,12 +466,14 @@ impl Part {
                 leading: None,
                 day: None,
                 ticket: None,
+                loud: None,
             },
             touch: None,
             says: String::new(),
             focused: false,
             alpha: 1.0,
             border: None,
+            turn: 0.0,
         }
     }
 
@@ -499,6 +530,23 @@ impl Part {
         self
     }
 
+    /// The same words, with this stretch of them standing out.
+    #[must_use]
+    pub fn loud(mut self, stretch: impl Into<String>) -> Self {
+        if let Mark::Words { loud, .. } = &mut self.mark {
+            *loud = Some(stretch.into());
+        }
+        self
+    }
+
+    /// A square for a camera to read.
+    #[must_use]
+    pub fn code(rect: Rect, ink: Ink, across: usize, dark: Vec<bool>) -> Self {
+        let mut part = Self::plate(rect, ink, Corner::Square);
+        part.mark = Mark::Code { across, dark };
+        part
+    }
+
     /// The age mark this part draws, alone or after its words.
     #[must_use]
     pub fn age(&self) -> Option<&Ticket> {
@@ -521,6 +569,7 @@ impl Part {
             focused: false,
             alpha: 1.0,
             border: None,
+            turn: 0.0,
         }
     }
 
@@ -533,6 +582,12 @@ impl Part {
     #[must_use]
     pub fn border(mut self, ink: Ink, alpha: f64, width: f64) -> Self {
         self.border = Some((ink, alpha.clamp(0.0, 1.0), width.max(0.5)));
+        self
+    }
+
+    #[must_use]
+    pub fn leaning(mut self, degrees: f64) -> Self {
+        self.turn = degrees;
         self
     }
 
@@ -612,6 +667,18 @@ impl Scene {
         }
     }
 
+    /// Whether a painter draws the focus ring round this part. A field in use already wears a
+    /// solid line, on itself or on the box of it that is being typed in, and gets no second one.
+    #[must_use]
+    pub fn ringed(&self, part: &Part) -> bool {
+        let lined = |other: &Part| {
+            other.border.is_some_and(|(_, alpha, _)| alpha >= 1.0)
+                && part.rect.holds(other.rect.x, other.rect.y)
+        };
+        part.focused
+            && !(matches!(part.touch, Some(Touch::Field(_))) && self.parts.iter().any(lined))
+    }
+
     /// Every word this scene draws, in the order it draws them.
     #[must_use]
     pub fn words(&self) -> Vec<&str> {
@@ -639,12 +706,14 @@ impl Scene {
             .and_then(|part| part.touch.as_ref())
     }
 
-    /// Every part that is at least partly inside the window. A screen that lays a part outside it
-    /// has drawn it nowhere, which is what the tests of each screen use this to refuse.
+    /// Every part that is at least partly outside the window. A screen that lays a part outside it
+    /// has drawn it nowhere, which is what the tests of each screen use this to refuse. A picture
+    /// of the leaning wall and a light are hung past the edges on purpose.
     #[must_use]
     pub fn outside(&self) -> Vec<&Part> {
         self.parts
             .iter()
+            .filter(|part| part.turn == 0.0 && !matches!(part.mark, Mark::Scrim { .. }))
             .filter(|part| {
                 part.rect.x < 0.0
                     || part.rect.y < 0.0
@@ -716,6 +785,7 @@ mod tests {
             "scene.rs",
             "mod.rs",
             "sizes.rs",
+            "cards.rs",
             "door.rs",
             "gate.rs",
             "browse.rs",

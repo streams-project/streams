@@ -746,6 +746,88 @@ struct AccountExport {
     }
 };
 
+/// Which account action `View.account` speaks of. Each word is an `Action` of the same name.
+struct AccountStep {
+    std::string value;
+
+    static constexpr std::string_view sign_in = "sign_in";
+    static constexpr std::string_view send_code = "send_code";
+    static constexpr std::string_view sign_in_code = "sign_in_code";
+    static constexpr std::string_view sign_up = "sign_up";
+    static constexpr std::string_view start_recovery = "start_recovery";
+    static constexpr std::string_view finish_recovery = "finish_recovery";
+    static constexpr std::string_view confirm = "confirm";
+    static constexpr std::string_view approve_device = "approve_device";
+    static constexpr std::string_view deny_device = "deny_device";
+
+    static AccountStep read(const Json::Value& document) {
+        return AccountStep{Json::as_text(document)};
+    }
+
+    void write(std::string& out) const {
+        Json::text(out, this->value);
+    }
+};
+
+/// Where that action stands.
+struct AccountStepState {
+    std::string value;
+
+    static constexpr std::string_view sending = "sending";
+    static constexpr std::string_view done = "done";
+    static constexpr std::string_view idle = "idle";
+    static constexpr std::string_view failed = "failed";
+
+    static AccountStepState read(const Json::Value& document) {
+        return AccountStepState{Json::as_text(document)};
+    }
+
+    void write(std::string& out) const {
+        Json::text(out, this->value);
+    }
+};
+
+/// Where the last account action stands, so a screen can show that it is working and move on when it is done.
+struct AccountStepView {
+    /// Seconds the code that was sent lives, or the proof that was given holds.
+    std::optional<std::int64_t> expires_in;
+    /// Seconds until another code may be asked for, counted from when it reached this view.
+    std::optional<std::int64_t> resend_in;
+    AccountStepState state;
+    AccountStep step;
+
+    static AccountStepView read(const Json::Value& document) {
+        const Json::Value& fields = Json::object(document);
+        const Json::Value* raw0 = Json::at(fields, "expires_in");
+        const Json::Value* raw1 = Json::at(fields, "resend_in");
+        const Json::Value* raw2 = Json::need(fields, "state", "AccountStepView");
+        const Json::Value* raw3 = Json::need(fields, "step", "AccountStepView");
+        return AccountStepView{
+                raw0 == nullptr ? std::optional<std::int64_t>() : std::optional<std::int64_t>(Json::as_long(*raw0)),
+                raw1 == nullptr ? std::optional<std::int64_t>() : std::optional<std::int64_t>(Json::as_long(*raw1)),
+                AccountStepState::read(*raw2),
+                AccountStep::read(*raw3)};
+    }
+
+    void write(std::string& out) const {
+        out += '{';
+        int count = 0;
+        if (this->expires_in.has_value()) {
+            count = Json::key(out, count, "expires_in");
+            out += std::to_string((*this->expires_in));
+        }
+        if (this->resend_in.has_value()) {
+            count = Json::key(out, count, "resend_in");
+            out += std::to_string((*this->resend_in));
+        }
+        count = Json::key(out, count, "state");
+        this->state.write(out);
+        count = Json::key(out, count, "step");
+        this->step.write(out);
+        out += '}';
+    }
+};
+
 struct AccountUpdate {
     std::optional<std::string> first_name;
     std::optional<std::string> last_name;
@@ -1279,6 +1361,7 @@ struct ActionSendCode {
     }
 };
 
+/// The code as it was typed. The core drops spaces and hyphens, here and in every other action that carries one.
 struct ActionSignInCode {
     std::string code;
     std::string email;
@@ -1301,6 +1384,160 @@ struct ActionSignInCode {
         Json::text(out, this->code);
         count = Json::key(out, count, "email");
         Json::text(out, this->email);
+    }
+};
+
+/// Make an account and sign in to it. `name` is the whole name in one field.
+struct ActionSignUp {
+    std::string email;
+    std::string name;
+    std::string password;
+
+    /// The word this variant carries in `action`.
+    std::string_view word() const {
+        return "sign_up";
+    }
+
+    static ActionSignUp read_fields(const Json::Value& fields) {
+        const Json::Value* raw0 = Json::need(fields, "email", "Action");
+        const Json::Value* raw1 = Json::need(fields, "name", "Action");
+        const Json::Value* raw2 = Json::need(fields, "password", "Action");
+        return ActionSignUp{
+                Json::as_text(*raw0),
+                Json::as_text(*raw1),
+                Json::as_text(*raw2)};
+    }
+
+    void write_fields(std::string& out, int& count) const {
+        count = Json::key(out, count, "email");
+        Json::text(out, this->email);
+        count = Json::key(out, count, "name");
+        Json::text(out, this->name);
+        count = Json::key(out, count, "password");
+        Json::text(out, this->password);
+    }
+};
+
+/// Ask for a code that sets a new password.
+struct ActionStartRecovery {
+    std::string email;
+
+    /// The word this variant carries in `action`.
+    std::string_view word() const {
+        return "start_recovery";
+    }
+
+    static ActionStartRecovery read_fields(const Json::Value& fields) {
+        const Json::Value* raw0 = Json::need(fields, "email", "Action");
+        return ActionStartRecovery{
+                Json::as_text(*raw0)};
+    }
+
+    void write_fields(std::string& out, int& count) const {
+        count = Json::key(out, count, "email");
+        Json::text(out, this->email);
+    }
+};
+
+/// Set the new password with that code, and sign in with it.
+struct ActionFinishRecovery {
+    std::string code;
+    std::string email;
+    std::string new_password;
+
+    /// The word this variant carries in `action`.
+    std::string_view word() const {
+        return "finish_recovery";
+    }
+
+    static ActionFinishRecovery read_fields(const Json::Value& fields) {
+        const Json::Value* raw0 = Json::need(fields, "code", "Action");
+        const Json::Value* raw1 = Json::need(fields, "email", "Action");
+        const Json::Value* raw2 = Json::need(fields, "new_password", "Action");
+        return ActionFinishRecovery{
+                Json::as_text(*raw0),
+                Json::as_text(*raw1),
+                Json::as_text(*raw2)};
+    }
+
+    void write_fields(std::string& out, int& count) const {
+        count = Json::key(out, count, "code");
+        Json::text(out, this->code);
+        count = Json::key(out, count, "email");
+        Json::text(out, this->email);
+        count = Json::key(out, count, "new_password");
+        Json::text(out, this->new_password);
+    }
+};
+
+/// Prove it is the account holder, with either one, before a change that asks for it.
+struct ActionConfirm {
+    std::optional<std::string> code;
+    std::optional<std::string> password;
+
+    /// The word this variant carries in `action`.
+    std::string_view word() const {
+        return "confirm";
+    }
+
+    static ActionConfirm read_fields(const Json::Value& fields) {
+        const Json::Value* raw0 = Json::at(fields, "code");
+        const Json::Value* raw1 = Json::at(fields, "password");
+        return ActionConfirm{
+                raw0 == nullptr ? std::optional<std::string>() : std::optional<std::string>(Json::as_text(*raw0)),
+                raw1 == nullptr ? std::optional<std::string>() : std::optional<std::string>(Json::as_text(*raw1))};
+    }
+
+    void write_fields(std::string& out, int& count) const {
+        if (this->code.has_value()) {
+            count = Json::key(out, count, "code");
+            Json::text(out, (*this->code));
+        }
+        if (this->password.has_value()) {
+            count = Json::key(out, count, "password");
+            Json::text(out, (*this->password));
+        }
+    }
+};
+
+/// Let the device that shows this code sign in to this account.
+struct ActionApproveDevice {
+    std::string user_code;
+
+    /// The word this variant carries in `action`.
+    std::string_view word() const {
+        return "approve_device";
+    }
+
+    static ActionApproveDevice read_fields(const Json::Value& fields) {
+        const Json::Value* raw0 = Json::need(fields, "user_code", "Action");
+        return ActionApproveDevice{
+                Json::as_text(*raw0)};
+    }
+
+    void write_fields(std::string& out, int& count) const {
+        count = Json::key(out, count, "user_code");
+        Json::text(out, this->user_code);
+    }
+};
+
+struct ActionDenyDevice {
+    std::string user_code;
+
+    /// The word this variant carries in `action`.
+    std::string_view word() const {
+        return "deny_device";
+    }
+
+    static ActionDenyDevice read_fields(const Json::Value& fields) {
+        const Json::Value* raw0 = Json::need(fields, "user_code", "Action");
+        return ActionDenyDevice{
+                Json::as_text(*raw0)};
+    }
+
+    void write_fields(std::string& out, int& count) const {
+        count = Json::key(out, count, "user_code");
+        Json::text(out, this->user_code);
     }
 };
 
@@ -1618,7 +1855,7 @@ struct ActionUnknown {
     }
 };
 
-using ActionBody = std::variant<ActionSignIn, ActionSendCode, ActionSignInCode, ActionDeviceSignIn, ActionDeviceSignInStop, ActionSignOut, ActionEnterProfile, ActionPlay, ActionPause, ActionUnpause, ActionSeek, ActionSelectAudio, ActionSelectText, ActionNextSubtitleFile, ActionSetRate, ActionStop, ActionCommand, ActionRequest, ActionUnknown>;
+using ActionBody = std::variant<ActionSignIn, ActionSendCode, ActionSignInCode, ActionSignUp, ActionStartRecovery, ActionFinishRecovery, ActionConfirm, ActionApproveDevice, ActionDenyDevice, ActionDeviceSignIn, ActionDeviceSignInStop, ActionSignOut, ActionEnterProfile, ActionPlay, ActionPause, ActionUnpause, ActionSeek, ActionSelectAudio, ActionSelectText, ActionNextSubtitleFile, ActionSetRate, ActionStop, ActionCommand, ActionRequest, ActionUnknown>;
 
 /// What a screen asks for.
 struct Action {
@@ -1650,6 +1887,24 @@ private:
         }
         if (word == "sign_in_code") {
             return ActionSignInCode::read_fields(fields);
+        }
+        if (word == "sign_up") {
+            return ActionSignUp::read_fields(fields);
+        }
+        if (word == "start_recovery") {
+            return ActionStartRecovery::read_fields(fields);
+        }
+        if (word == "finish_recovery") {
+            return ActionFinishRecovery::read_fields(fields);
+        }
+        if (word == "confirm") {
+            return ActionConfirm::read_fields(fields);
+        }
+        if (word == "approve_device") {
+            return ActionApproveDevice::read_fields(fields);
+        }
+        if (word == "deny_device") {
+            return ActionDenyDevice::read_fields(fields);
         }
         if (word == "device_sign_in") {
             return ActionDeviceSignIn::read_fields(fields);
@@ -6095,6 +6350,7 @@ struct SessionView {
 
 /// Changed screen state. A part that is absent did not change.
 struct View {
+    std::optional<AccountStepView> account;
     std::optional<DeviceSignInView> device_sign_in;
     std::optional<GateView> gate;
     /// The last hello read, so a screen takes limits and features from one place.
@@ -6107,26 +6363,32 @@ struct View {
 
     static View read(const Json::Value& document) {
         const Json::Value& fields = Json::object(document);
-        const Json::Value* raw0 = Json::at(fields, "device_sign_in");
-        const Json::Value* raw1 = Json::at(fields, "gate");
-        const Json::Value* raw2 = Json::at(fields, "hello");
-        const Json::Value* raw3 = Json::at(fields, "play");
-        const Json::Value* raw4 = Json::at(fields, "profiles");
-        const Json::Value* raw5 = Json::at(fields, "route");
-        const Json::Value* raw6 = Json::at(fields, "session");
+        const Json::Value* raw0 = Json::at(fields, "account");
+        const Json::Value* raw1 = Json::at(fields, "device_sign_in");
+        const Json::Value* raw2 = Json::at(fields, "gate");
+        const Json::Value* raw3 = Json::at(fields, "hello");
+        const Json::Value* raw4 = Json::at(fields, "play");
+        const Json::Value* raw5 = Json::at(fields, "profiles");
+        const Json::Value* raw6 = Json::at(fields, "route");
+        const Json::Value* raw7 = Json::at(fields, "session");
         return View{
-                raw0 == nullptr ? std::optional<DeviceSignInView>() : std::optional<DeviceSignInView>(DeviceSignInView::read(*raw0)),
-                raw1 == nullptr ? std::optional<GateView>() : std::optional<GateView>(GateView::read(*raw1)),
-                raw2 == nullptr ? std::optional<Hello>() : std::optional<Hello>(Hello::read(*raw2)),
-                raw3 == nullptr ? std::optional<PlayView>() : std::optional<PlayView>(PlayView::read(*raw3)),
-                raw4 == nullptr ? std::optional<ProfileList>() : std::optional<ProfileList>(ProfileList::read(*raw4)),
-                raw5 == nullptr ? std::optional<RouteTarget>() : std::optional<RouteTarget>(RouteTarget::read(*raw5)),
-                raw6 == nullptr ? std::optional<SessionView>() : std::optional<SessionView>(SessionView::read(*raw6))};
+                raw0 == nullptr ? std::optional<AccountStepView>() : std::optional<AccountStepView>(AccountStepView::read(*raw0)),
+                raw1 == nullptr ? std::optional<DeviceSignInView>() : std::optional<DeviceSignInView>(DeviceSignInView::read(*raw1)),
+                raw2 == nullptr ? std::optional<GateView>() : std::optional<GateView>(GateView::read(*raw2)),
+                raw3 == nullptr ? std::optional<Hello>() : std::optional<Hello>(Hello::read(*raw3)),
+                raw4 == nullptr ? std::optional<PlayView>() : std::optional<PlayView>(PlayView::read(*raw4)),
+                raw5 == nullptr ? std::optional<ProfileList>() : std::optional<ProfileList>(ProfileList::read(*raw5)),
+                raw6 == nullptr ? std::optional<RouteTarget>() : std::optional<RouteTarget>(RouteTarget::read(*raw6)),
+                raw7 == nullptr ? std::optional<SessionView>() : std::optional<SessionView>(SessionView::read(*raw7))};
     }
 
     void write(std::string& out) const {
         out += '{';
         int count = 0;
+        if (this->account.has_value()) {
+            count = Json::key(out, count, "account");
+            (*this->account).write(out);
+        }
         if (this->device_sign_in.has_value()) {
             count = Json::key(out, count, "device_sign_in");
             (*this->device_sign_in).write(out);

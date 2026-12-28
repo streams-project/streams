@@ -27,7 +27,7 @@
     "card_radius_compact": 12,
     "chip_radius": 12,
     "chip_end_radius": 999,
-    "field_radius": 12,
+    "field_radius": 16,
     "panel_radius": 24
   },
   "spacing": {

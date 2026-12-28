@@ -546,6 +546,64 @@ async fn s58_a_code_signs_in() {
     assert!(!signed_in(answer).access_token.is_empty());
 }
 
+/// Four digits are safe because of this: a network that keeps getting codes wrong waits longer
+/// each time, whichever account and whichever screen it types them at.
+#[tokio::test]
+async fn wrong_codes_slow_the_network_that_typed_them_and_nobody_else() {
+    let server = harness_with_auth(&[("CLIENT_ADDRESS_HEADER", "x-real-ip")]);
+    for email in ["ada@example.test", "grace@example.test"] {
+        new_account(&server, email).await;
+    }
+    let verify = async |email: &str, code: &str, from: &str| {
+        post("/v1/auth/code/verify")
+            .json(json!({ "email": email, "code": code }))
+            .header("x-real-ip", from)
+            .on(&server.state)
+            .await
+    };
+    let recover = async |email: &str, from: &str| {
+        post("/v1/auth/recovery/finish")
+            .json(json!({ "email": email, "code": "0000", "new_password": "new-long-password" }))
+            .header("x-real-ip", from)
+            .on(&server.state)
+            .await
+    };
+    let stranger = "203.0.113.9";
+    // The two screens a code is typed at, and two accounts, all count against one network.
+    for email in ["ada@example.test", "grace@example.test"] {
+        assert_eq!(
+            verify(email, "0000", stranger).await.status,
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(recover(email, stranger).await.status, StatusCode::FORBIDDEN);
+    }
+    assert_eq!(
+        verify("ada@example.test", "0000", stranger).await.status,
+        StatusCode::FORBIDDEN
+    );
+    // Now even the right code has to wait from there.
+    let slowed = verify("ada@example.test", MEMORY_CODE, stranger).await;
+    assert_eq!(slowed.status, StatusCode::TOO_MANY_REQUESTS);
+    assert!(slowed.headers.contains_key("retry-after"));
+    // The person whose account it is still gets in from their own home.
+    signed_in(verify("ada@example.test", MEMORY_CODE, "198.51.100.7").await);
+    // The next wait is longer than the minute the ordinary meters count by, so it is this one.
+    server.clock.advance_ms(60_000);
+    assert_eq!(
+        verify("ada@example.test", "0000", stranger).await.status,
+        StatusCode::FORBIDDEN
+    );
+    server.clock.advance_ms(61_000);
+    assert_eq!(
+        verify("ada@example.test", MEMORY_CODE, stranger)
+            .await
+            .status,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    server.clock.advance_ms(60_000);
+    signed_in(verify("ada@example.test", MEMORY_CODE, stranger).await);
+}
+
 #[tokio::test]
 async fn tmt7_password_tries_hit_429_on_the_account_and_the_address() {
     let server = harness_with_auth(&[]);

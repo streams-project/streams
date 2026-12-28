@@ -129,6 +129,9 @@ mod tests {
             "email-taken-subject",
             "email-taken-title",
             "email-taken-body",
+            "email-tried-subject",
+            "email-tried-title",
+            "email-tried-body",
         ] {
             assert_ne!(text("en", key, &[]), key, "missing English message {key}");
         }

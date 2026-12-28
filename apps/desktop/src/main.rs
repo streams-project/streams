@@ -55,6 +55,10 @@ struct PartDTO: Decodable {
     let leading: Double?
     let day: String?
     let ticket: TicketDTO?
+    let loud: String?
+    let turn: Double?
+    let across: Int?
+    let dark: String?
     let interactive: Bool
     let focused: Bool
     let focusColor: String
@@ -389,6 +393,13 @@ func drawGlyph(_ kind: String, in rect: NSRect, color: NSColor, rtl: Bool) {
         path.line(to: p(0.68, 0.84))
         path.line(to: p(0.72, 0.28))
         path.stroke()
+    case "globe":
+        let path = NSBezierPath(ovalIn: NSRect(x: 0.10 * s, y: 0.10 * s, width: 0.80 * s, height: 0.80 * s))
+        path.appendOval(in: NSRect(x: 0.32 * s, y: 0.10 * s, width: 0.36 * s, height: 0.80 * s))
+        path.move(to: p(0.10, 0.50))
+        path.line(to: p(0.90, 0.50))
+        path.lineWidth = strokeW
+        path.stroke()
     case "person":
         let head = NSBezierPath()
         head.lineWidth = strokeW
@@ -410,6 +421,44 @@ func drawGlyph(_ kind: String, in rect: NSRect, color: NSColor, rtl: Bool) {
         stand.move(to: p(0.34, 0.85))
         stand.line(to: p(0.66, 0.85))
         stand.stroke()
+    case "phone":
+        let path = NSBezierPath(roundedRect: NSRect(x: 0.24 * s, y: 0.06 * s, width: 0.52 * s, height: 0.88 * s), xRadius: 0.11 * s, yRadius: 0.11 * s)
+        path.lineWidth = strokeW
+        path.stroke()
+        let bar = NSBezierPath()
+        bar.lineWidth = strokeW * 0.85
+        bar.lineCapStyle = .round
+        bar.move(to: p(0.43, 0.79))
+        bar.line(to: p(0.57, 0.79))
+        bar.stroke()
+    case "eye", "eye_off":
+        let lids = NSBezierPath()
+        lids.lineWidth = strokeW
+        lids.lineJoinStyle = .round
+        lids.lineCapStyle = .round
+        lids.move(to: p(0.06, 0.50))
+        lids.curve(to: p(0.94, 0.50), controlPoint1: p(0.26, 0.10), controlPoint2: p(0.74, 0.10))
+        lids.curve(to: p(0.06, 0.50), controlPoint1: p(0.74, 0.90), controlPoint2: p(0.26, 0.90))
+        lids.close()
+        lids.stroke()
+        let pupil = NSBezierPath(ovalIn: NSRect(x: 0.365 * s, y: 0.365 * s, width: 0.27 * s, height: 0.27 * s))
+        pupil.lineWidth = strokeW
+        pupil.stroke()
+        if kind == "eye_off" {
+            let slash = NSBezierPath()
+            slash.lineWidth = strokeW
+            slash.lineCapStyle = .round
+            slash.move(to: p(0.16, 0.12))
+            slash.line(to: p(0.84, 0.88))
+            slash.stroke()
+        }
+    case "alert":
+        let disc = NSBezierPath(ovalIn: NSRect(x: 0.04 * s, y: 0.04 * s, width: 0.92 * s, height: 0.92 * s))
+        // The mark is left out of the disc, so the page shows through it.
+        disc.append(NSBezierPath(roundedRect: NSRect(x: 0.44 * s, y: 0.24 * s, width: 0.12 * s, height: 0.32 * s), xRadius: 0.05 * s, yRadius: 0.05 * s))
+        disc.append(NSBezierPath(ovalIn: NSRect(x: 0.43 * s, y: 0.64 * s, width: 0.14 * s, height: 0.14 * s)))
+        disc.windingRule = .evenOdd
+        disc.fill()
     case "edit":
         let path = NSBezierPath()
         path.lineWidth = strokeW
@@ -508,7 +557,7 @@ func drawTicket(_ t: TicketDTO, x: CGFloat, midY: CGFloat, alpha: CGFloat) {
     ctx.restoreGraphicsState()
 }
 
-func drawText(_ str: String, in rect: NSRect, size: CGFloat, weight: Int, color: NSColor, align: String, rtl: Bool, leading: CGFloat? = nil) {
+func drawText(_ str: String, in rect: NSRect, size: CGFloat, weight: Int, color: NSColor, align: String, rtl: Bool, leading: CGFloat? = nil, loud: String? = nil, loudColor: NSColor = .white, underline: Bool = false) {
     let para = NSMutableParagraphStyle()
     para.baseWritingDirection = rtl ? .rightToLeft : .leftToRight
     if align == "middle" {
@@ -524,28 +573,33 @@ func drawText(_ str: String, in rect: NSRect, size: CGFloat, weight: Int, color:
         .foregroundColor: color,
         .paragraphStyle: para
     ]
-    let attr = NSAttributedString(string: str, attributes: attrs)
+    func written() -> NSAttributedString {
+        let out = NSMutableAttributedString(string: str, attributes: attrs)
+        var whole = NSRange(location: 0, length: out.length)
+        if let stretch = loud, !stretch.isEmpty {
+            let at = (str as NSString).range(of: stretch, options: .backwards)
+            if at.location != NSNotFound {
+                out.addAttributes([.font: NSFont.systemFont(ofSize: max(size, 10.0), weight: .semibold), .foregroundColor: loudColor], range: at)
+                whole = at
+            }
+        }
+        if underline { out.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: whole) }
+        return out
+    }
+    let attr = written()
     let measured = attr.size()
-    let needsWrap = align != "middle" && rect.height >= size * 2.2 && (str.contains("\n") || measured.width > rect.width + 2.0)
+    let needsWrap = (align != "middle" || leading != nil) && rect.height >= size * 2.2 && (str.contains("\n") || measured.width > rect.width + 2.0)
     if needsWrap {
         para.lineBreakMode = .byWordWrapping
         if let lead = leading {
             para.minimumLineHeight = lead
             para.maximumLineHeight = lead
         }
-        let wrapped = NSAttributedString(string: str, attributes: [
-            .font: font,
-            .foregroundColor: color,
-            .paragraphStyle: para
-        ])
+        let wrapped = written()
         wrapped.draw(with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
     } else {
         para.lineBreakMode = .byTruncatingTail
-        let single = NSAttributedString(string: str, attributes: [
-            .font: font,
-            .foregroundColor: color,
-            .paragraphStyle: para
-        ])
+        let single = written()
         // One line in a box made for more starts at the top, where the first of two would.
         let slot = leading.map { rect.height >= $0 * 1.5 ? $0 : rect.height } ?? rect.height
         let dy = max(0.0, (slot - measured.height) * 0.5)
@@ -709,6 +763,28 @@ func capRadius(_ r: Double, in rect: NSRect) -> CGFloat {
     return max(0.0, min(CGFloat(r), maxR))
 }
 
+var fittedCache: [String: CGImage] = [:]
+
+/// This picture filling a box this size, kept at twice the size: a wall of large pictures is drawn
+/// again with every key pressed over it.
+func fitted(_ img: NSImage, _ url: String, _ size: NSSize) -> CGImage? {
+    let wide = Int(size.width * 2), high = Int(size.height * 2)
+    let key = "\(url)|\(wide)|\(high)"
+    if let kept = fittedCache[key] { return kept }
+    guard let whole = img.cgImage(forProposedRect: nil, context: nil, hints: nil),
+          let space = CGColorSpace(name: CGColorSpace.sRGB),
+          let ctx = CGContext(data: nil, width: wide, height: high, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    else { return nil }
+    ctx.interpolationQuality = .high
+    let scale = max(CGFloat(wide) / CGFloat(whole.width), CGFloat(high) / CGFloat(whole.height))
+    let w = CGFloat(whole.width) * scale, h = CGFloat(whole.height) * scale
+    ctx.draw(whole, in: CGRect(x: (CGFloat(wide) - w) / 2, y: (CGFloat(high) - h) / 2, width: w, height: h))
+    guard let made = ctx.makeImage() else { return nil }
+    if fittedCache.count >= maxCachedImages { fittedCache.removeAll() }
+    fittedCache[key] = made
+    return made
+}
+
 func strokeBorder(_ part: PartDTO, rect: NSRect, radius: CGFloat) {
     guard let bc = part.borderColor, let bw = part.borderWidth, bw > 0 else { return }
     let ba = CGFloat(part.borderAlpha ?? 1.0)
@@ -753,7 +829,18 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
         let rect = NSRect(x: part.x, y: part.y, width: max(0, part.w), height: max(0, part.h))
         // A long season is laid out whole and scrolled. What is off the window is not drawn, and
         // its picture is not fetched until it comes on.
-        if !rect.intersects(seen) { continue }
+        let turn = CGFloat(part.turn ?? 0)
+        let reach = turn == 0 ? 0 : (hypot(rect.width, rect.height) - min(rect.width, rect.height)) * 0.5
+        if !rect.insetBy(dx: -reach, dy: -reach).intersects(seen) { continue }
+        if turn != 0 {
+            ctx.saveGraphicsState()
+            var lean = AffineTransform()
+            lean.translate(x: rect.midX, y: rect.midY)
+            lean.rotate(byDegrees: turn)
+            lean.translate(x: -rect.midX, y: -rect.midY)
+            (lean as NSAffineTransform).concat()
+        }
+        defer { if turn != 0 { ctx.restoreGraphicsState() } }
         let radius = capRadius(part.r, in: rect)
         let alpha = CGFloat(part.alpha ?? 1.0)
         let color = nsColor(part.color, alpha: alpha)
@@ -778,10 +865,11 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
             if let grad = NSGradient(colors: inks, atLocations: stops, colorSpace: .sRGB) {
                 ctx.saveGraphicsState()
                 NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).addClip()
-                if part.scrimDir == "glow" {
+                if part.scrimDir == "glow" || part.scrimDir == "middle" {
+                    let above = part.scrimDir == "glow"
                     var xf = AffineTransform()
-                    xf.translate(x: rect.midX, y: rect.minY)
-                    xf.scale(x: rect.width * 0.5, y: rect.height)
+                    xf.translate(x: rect.midX, y: above ? rect.minY : rect.midY)
+                    xf.scale(x: rect.width * 0.5, y: rect.height * (above ? 1.0 : 0.5))
                     (xf as NSAffineTransform).concat()
                     grad.draw(fromCenter: .zero, radius: 0, toCenter: .zero, radius: 1, options: [])
                     ctx.restoreGraphicsState()
@@ -806,6 +894,13 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
                 ctx.saveGraphicsState()
                 let clip = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
                 clip.addClip()
+                if turn != 0, let fit = fitted(img, urlStr, rect.size) {
+                    ctx.cgContext.translateBy(x: rect.minX, y: rect.maxY)
+                    ctx.cgContext.scaleBy(x: 1, y: -1)
+                    ctx.cgContext.draw(fit, in: CGRect(origin: .zero, size: rect.size))
+                    ctx.restoreGraphicsState()
+                    break
+                }
                 let iw = img.size.width
                 let ih = img.size.height
                 let scale = max(rect.width / iw, rect.height / ih)
@@ -843,7 +938,18 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
                 drawTicket(t, x: tx, midY: rect.midY, alpha: 1.0)
             }
             if let str = part.day.flatMap({ dayWords($0, lang: frame.lang) }) ?? part.text, !str.isEmpty {
-                drawText(str, in: box, size: size, weight: weight, color: color, align: part.align ?? "start", rtl: frame.rtl, leading: part.leading.map { CGFloat($0) })
+                drawText(str, in: box, size: size, weight: weight, color: color, align: part.align ?? "start", rtl: frame.rtl, leading: part.leading.map { CGFloat($0) }, loud: part.loud, loudColor: nsColor(part.focusColor, alpha: alpha), underline: index == hovered)
+            }
+        case "code":
+            if let across = part.across, across > 0, let dark = part.dark {
+                let cell = rect.width / CGFloat(across)
+                ctx.saveGraphicsState()
+                ctx.shouldAntialias = false
+                color.setFill()
+                for (place, mark) in dark.utf8.enumerated() where mark == 49 {
+                    NSRect(x: rect.minX + CGFloat(place % across) * cell, y: rect.minY + CGFloat(place / across) * cell, width: cell, height: cell).fill()
+                }
+                ctx.restoreGraphicsState()
             }
         case "ticket":
             if let t = part.ticket {
@@ -1084,6 +1190,7 @@ impl Palette {
             .role()
             .and_then(|role| self.radii.get(role).copied())
             .unwrap_or_default()
+            * corner.share()
     }
 
     fn resolve_picture_url(&self, raw: &str) -> String {
@@ -1241,8 +1348,13 @@ fn glyph_name(kind: Glyph) -> &'static str {
         Glyph::Refresh => "refresh",
         Glyph::ChevronDown => "chevron_down",
         Glyph::Edit => "edit",
+        Glyph::Globe => "globe",
         Glyph::Person => "person",
         Glyph::Device => "device",
+        Glyph::Phone => "phone",
+        Glyph::Eye => "eye",
+        Glyph::EyeOff => "eye_off",
+        Glyph::Alert => "alert",
         Glyph::Subtitles => "subtitles",
     }
 }
@@ -1254,6 +1366,7 @@ fn scrim_dir_name(dir: ScrimDir) -> &'static str {
         ScrimDir::LeftToRight => "l2r",
         ScrimDir::RightToLeft => "r2l",
         ScrimDir::Glow => "glow",
+        ScrimDir::Middle => "middle",
     }
 }
 
@@ -1355,6 +1468,17 @@ fn scene_to_svg(scene: &Scene, palette: &Palette) -> String {
             .min(part.rect.wide.min(part.rect.high) * 0.5);
         let fill = palette.color(part.ink);
         let alpha = part.alpha;
+        if part.turn != 0.0 {
+            let _ = std::fmt::Write::write_fmt(
+                &mut out,
+                format_args!(
+                    r#"<g transform="rotate({:.1} {:.1} {:.1})">"#,
+                    part.turn,
+                    part.rect.x + part.rect.wide / 2.0,
+                    part.rect.y + part.rect.high / 2.0
+                ),
+            );
+        }
         match &part.mark {
             Mark::Plate => {
                 if part.alpha > 0.001 {
@@ -1394,7 +1518,7 @@ fn scene_to_svg(scene: &Scene, palette: &Palette) -> String {
                     ScrimDir::BottomToTop => ("0%", "100%", "0%", "0%"),
                     ScrimDir::LeftToRight => ("0%", "0%", "100%", "0%"),
                     ScrimDir::RightToLeft => ("100%", "0%", "0%", "0%"),
-                    ScrimDir::Glow => ("", "", "", ""),
+                    ScrimDir::Glow | ScrimDir::Middle => ("", "", "", ""),
                 };
                 // The same ease the native painter draws, so neither end of a scrim is an edge.
                 let stops: String = (0..=8_u32)
@@ -1408,9 +1532,14 @@ fn scene_to_svg(scene: &Scene, palette: &Palette) -> String {
                         )
                     })
                     .collect();
-                let gradient = if *dir == ScrimDir::Glow {
+                let gradient = if matches!(dir, ScrimDir::Glow | ScrimDir::Middle) {
+                    let from = if *dir == ScrimDir::Glow {
+                        "translate(0.5 0) scale(0.5 1)"
+                    } else {
+                        "translate(0.5 0.5) scale(0.5 0.5)"
+                    };
                     format!(
-                        r#"<radialGradient id="{grad_id}" cx="0" cy="0" r="1" gradientTransform="translate(0.5 0) scale(0.5 1)">{stops}</radialGradient>"#
+                        r#"<radialGradient id="{grad_id}" cx="0" cy="0" r="1" gradientTransform="{from}">{stops}</radialGradient>"#
                     )
                 } else {
                     format!(
@@ -1467,6 +1596,7 @@ fn scene_to_svg(scene: &Scene, palette: &Palette) -> String {
                 letters,
                 align,
                 ticket,
+                loud,
                 ..
             } => {
                 let family = match letters.role() {
@@ -1481,7 +1611,16 @@ fn scene_to_svg(scene: &Scene, palette: &Palette) -> String {
                     (Align::End, true) => (part.rect.x, "end"),
                 };
                 let y = part.rect.y + part.rect.high * 0.68;
-                let escaped = escape_xml(text);
+                let escaped = match loud.as_ref().and_then(|stretch| text.rsplit_once(stretch)) {
+                    Some((before, after)) => format!(
+                        r#"{}<tspan fill="{}" font-weight="600">{}</tspan>{}"#,
+                        escape_xml(before),
+                        palette.color(Ink::Text),
+                        escape_xml(loud.as_deref().unwrap_or_default()),
+                        escape_xml(after)
+                    ),
+                    None => escape_xml(text),
+                };
                 let _ = std::fmt::Write::write_fmt(
                     &mut out,
                     format_args!(
@@ -1504,6 +1643,26 @@ fn scene_to_svg(scene: &Scene, palette: &Palette) -> String {
             Mark::Ticket(ticket) => {
                 let x = part.rect.x + (part.rect.wide - ticket.about_wide()) / 2.0;
                 out.push_str(&ticket_svg(ticket, x, part.rect.y + part.rect.high / 2.0));
+            }
+            Mark::Code { across, dark } => {
+                let cell = part.rect.wide / (*across).max(1) as f64;
+                let mut path = String::new();
+                for place in (0..dark.len()).filter(|place| dark[*place]) {
+                    let _ = std::fmt::Write::write_fmt(
+                        &mut path,
+                        format_args!(
+                            "M{:.2} {:.2}h{cell:.2}v{cell:.2}h-{cell:.2}z",
+                            part.rect.x + (place % across) as f64 * cell,
+                            part.rect.y + (place / across) as f64 * cell
+                        ),
+                    );
+                }
+                let _ = std::fmt::Write::write_fmt(
+                    &mut out,
+                    format_args!(
+                        r#"<path d="{path}" fill="{fill}" shape-rendering="crispEdges"/>"#
+                    ),
+                );
             }
             Mark::Caret { after, size } => {
                 let along = after.chars().count() as f64 * size * 0.52;
@@ -1569,7 +1728,10 @@ fn scene_to_svg(scene: &Scene, palette: &Palette) -> String {
                 }
             }
         }
-        if part.focused {
+        if part.turn != 0.0 {
+            out.push_str("</g>");
+        }
+        if scene.ringed(part) {
             let _ = std::fmt::Write::write_fmt(
                 &mut out,
                 format_args!(
@@ -1621,7 +1783,7 @@ fn scene_to_painter_json(
                     "says": part.says,
                     "field": matches!(&part.touch, Some(desktop::surfaces::scene::Touch::Field(_))),
                     "interactive": interactive,
-                    "focused": part.focused,
+                    "focused": scene.ringed(part),
                     "focusColor": focus_color,
                 }),
                 Mark::Scrim {
@@ -1656,7 +1818,7 @@ fn scene_to_painter_json(
                     "says": part.says,
                     "field": matches!(&part.touch, Some(desktop::surfaces::scene::Touch::Field(_))),
                     "interactive": interactive,
-                    "focused": part.focused,
+                    "focused": scene.ringed(part),
                     "focusColor": focus_color,
                 }),
                 Mark::Picture { url } => serde_json::json!({
@@ -1671,10 +1833,11 @@ fn scene_to_painter_json(
                     "borderAlpha": b_alpha,
                     "borderWidth": b_width,
                     "url": palette.resolve_picture_url(url),
+                    "turn": part.turn,
                     "says": part.says,
                     "field": matches!(&part.touch, Some(desktop::surfaces::scene::Touch::Field(_))),
                     "interactive": interactive,
-                    "focused": part.focused,
+                    "focused": scene.ringed(part),
                     "focusColor": focus_color,
                 }),
                 Mark::Words {
@@ -1685,6 +1848,7 @@ fn scene_to_painter_json(
                     leading,
                     day,
                     ticket,
+                    loud,
                     ..
                 } => serde_json::json!({
                     "kind": "words",
@@ -1701,6 +1865,7 @@ fn scene_to_painter_json(
                     "weight": weight,
                     "leading": leading,
                     "day": day,
+                    "loud": loud,
                     "ticket": ticket.as_ref().map(ticket_json),
                     "align": match align {
                         Align::Start => "start",
@@ -1709,7 +1874,7 @@ fn scene_to_painter_json(
                     },
                     "field": matches!(&part.touch, Some(desktop::surfaces::scene::Touch::Field(_))),
                     "interactive": interactive,
-                    "focused": part.focused,
+                    "focused": scene.ringed(part),
                     "focusColor": focus_color,
                 }),
                 Mark::Ticket(ticket) => serde_json::json!({
@@ -1722,6 +1887,22 @@ fn scene_to_painter_json(
                     "color": color,
                     "alpha": part.alpha,
                     "ticket": ticket_json(ticket),
+                    "says": part.says,
+                    "interactive": false,
+                    "focused": false,
+                    "focusColor": focus_color,
+                }),
+                Mark::Code { across, dark } => serde_json::json!({
+                    "kind": "code",
+                    "x": part.rect.x,
+                    "y": part.rect.y,
+                    "w": part.rect.wide,
+                    "h": part.rect.high,
+                    "r": 0.0,
+                    "color": color,
+                    "alpha": part.alpha,
+                    "across": across,
+                    "dark": dark.iter().map(|on| if *on { '1' } else { '0' }).collect::<String>(),
                     "says": part.says,
                     "interactive": false,
                     "focused": false,
@@ -1752,7 +1933,7 @@ fn scene_to_painter_json(
                     "says": part.says,
                     "field": matches!(&part.touch, Some(desktop::surfaces::scene::Touch::Field(_))),
                     "interactive": interactive,
-                    "focused": part.focused,
+                    "focused": scene.ringed(part),
                     "focusColor": focus_color,
                 }),
             }
@@ -2239,6 +2420,13 @@ where
         }
 
         let wait_for = next_wake.map(|deadline| deadline.saturating_duration_since(Instant::now()));
+        // A countdown on screen moves on with nothing else happening.
+        let redraw = surface.redraw_in();
+        dirty |= redraw.is_some();
+        let wait_for = match (wait_for, redraw) {
+            (Some(wake), Some(tick)) => Some(wake.min(tick)),
+            (wake, tick) => wake.or(tick),
+        };
         if let Some(turn) = host.wait_or_idle(wait_for) {
             next_wake = wake_deadline(turn.wake_in);
             let had_update = turn_has_surface_update(&turn);

@@ -37,5 +37,8 @@
 "email-device-button": "Revisar seus dispositivos",
 "email-taken-subject": "Alguém tentou criar uma conta com o seu endereço",
 "email-taken-title": "O seu endereço já está em uso",
-"email-taken-body": "Alguém tentou criar uma conta { $brand } com este endereço. Já existe uma conta, então nada mudou. Se foi você, entre na sua conta, ou redefina a senha caso tenha esquecido."
+"email-taken-body": "Alguém tentou criar uma conta { $brand } com este endereço. Já existe uma conta, então nada mudou. Se foi você, entre na sua conta, ou redefina a senha caso tenha esquecido.",
+"email-tried-subject": "Alguém inseriu códigos errados para a sua conta",
+"email-tried-title": "Seu código foi cancelado",
+"email-tried-body": "Alguém inseriu vários códigos errados para a sua conta { $brand }, então esse código não funciona mais. Ninguém entrou na conta. Se foi você, peça um novo código. Se não foi, nunca compartilhe seus códigos com ninguém."
 }

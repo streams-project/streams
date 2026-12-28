@@ -199,7 +199,7 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
                     profile: active,
                     server: seen.server,
                     size: avatarSize,
-                    cornerRadius: min(Corner.button, avatarSize / 2)
+                    cornerRadius: Corner.field / 2
                 )
                 Image(systemName: "chevron.down")
                     .font(.system(size: 9, weight: .bold))
@@ -210,7 +210,7 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
             .padding(.leading, (macChromeControl - avatarSize) / 2)
             .padding(.trailing, 11)
             .frame(height: macChromeControl)
-            .macGlass(Corner.button, lit: hoveredNav == "nav.profiles" || showProfileMenu)
+            .macGlass(Corner.field / 2 + (macChromeControl - avatarSize) / 2, lit: hoveredNav == "nav.profiles" || showProfileMenu)
         }
         .buttonStyle(.plain)
         .fixedSize()
@@ -344,29 +344,29 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
     ) -> some SwiftUI.View {
         let isHovered = hoveredNav == id
         return Button(action: action) {
-            ZStack(alignment: .topTrailing) {
-                Group {
-                    if let systemIcon {
-                        Image(systemName: systemIcon)
-                            .font(.system(size: 16, weight: .medium))
-                            .foregroundStyle(.white)
-                    } else {
-                        Icon(icon, 18, tint: .white)
-                    }
-                }
-                .frame(width: macChromeControl, height: macChromeControl)
-                .macGlass(Corner.button, lit: active || isHovered)
-
-                if badge > 0 {
-                    Text(number(badge > 9 ? "9+" : badge))
-                        .brand(9, 800)
+            Group {
+                if let systemIcon {
+                    Image(systemName: systemIcon)
+                        .font(.system(size: 16, weight: .medium))
                         .foregroundStyle(.white)
-                        .padding(.horizontal, 4)
-                        .frame(minWidth: 15, minHeight: 15)
-                        .background(Accent, in: MacRounded(Corner.chipEnd))
-                        .offset(x: 2, y: 1)
+                } else {
+                    Icon(icon, 18, tint: .white)
                 }
             }
+            .frame(width: macChromeControl, height: macChromeControl)
+            // Part of what the glass holds: the system draws its glass over anything beside it.
+            .overlay(alignment: .topTrailing) {
+                if badge > 0 {
+                    Text(number(badge > 9 ? "9+" : badge))
+                        .brand(10, 800)
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 4)
+                        .frame(minWidth: 17, minHeight: 17)
+                        .background(Accent, in: MacRounded(Corner.chipEnd))
+                        .offset(x: 2, y: -1)
+                }
+            }
+            .macGlass(Corner.button, lit: active || isHovered)
         }
         .buttonStyle(.plain)
         .onHover { hovering in
@@ -535,56 +535,77 @@ struct MacBrowseView: SwiftUI.View {
         }
     }
 
+    /// The facts of a title in one line, told apart by dots that stay behind the words.
+    private func factsLine(_ facts: [String]) -> Text {
+        facts.dropFirst().reduce(Text(facts.first ?? "").foregroundColor(.white)) { line, fact in
+            line + Text("  •  ").foregroundColor(.white.opacity(0.4)) + Text(fact).foregroundColor(.white)
+        }
+    }
+
+    private var factDot: some SwiftUI.View {
+        Text("•").brand(16, 500).foregroundStyle(.white.opacity(0.4)).accessibilityHidden(true)
+    }
+
     private func heroCard(_ tile: Tile, size: CGSize, compact: Bool) -> some SwiftUI.View {
         let inset = (size.width * 0.026).rounded()
         let detail = heroDetail.flatMap { $0.title == tile.title ? $0 : nil }
         let facts = macHeroFacts(tile, detail, seen)
-        let actionHeight: CGFloat = compact ? 36 : 40
-        let actionInset: CGFloat = compact ? 16 : 20
+        let actionHeight: CGFloat = compact ? 42 : 48
+        let actionInset: CGFloat = compact ? 20 : 28
+        // The story is there where the card is tall enough to leave the picture its room.
+        let storyLines = compact || size.height < 400 ? 0 : size.height < 520 ? 2 : 3
 
         return ZStack(alignment: .bottomLeading) {
             Plate
             if let url = wide(tile.images) {
                 Art(shell.pictures, url, box: size)
             }
-            LinearGradient(colors: [.black.opacity(0.68), .clear], startPoint: .leading, endPoint: .trailing)
+            // A gradient's ends are the window's, so the shade is put under the words in either direction.
+            LinearGradient(colors: [.black.opacity(0.68), .clear],
+                           startPoint: seen.rtl ? .trailing : .leading, endPoint: seen.rtl ? .leading : .trailing)
             LinearGradient(colors: [.clear, .black.opacity(0.52)], startPoint: .center, endPoint: .bottom)
 
-            VStack(alignment: .leading, spacing: compact ? 12 : 16) {
+            VStack(alignment: .leading, spacing: 0) {
                 TitleWordmark(
                     shell.pictures,
                     logoURL: logo(tile.images),
                     title: tile.name,
-                    box: CGSize(width: compact ? 260 : 400, height: compact ? 76 : 116),
-                    fontSize: compact ? 34 : 52
+                    box: CGSize(width: compact ? 260 : 460, height: compact ? 76 : 134),
+                    fontSize: compact ? 34 : 56
                 )
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 HStack(spacing: 8) {
                     if !facts.isEmpty {
-                        Text(facts.joined(separator: "  ·  "))
-                            .brand(14, 500)
-                            .foregroundStyle(.white.opacity(0.95))
+                        factsLine(facts)
+                            .brand(compact ? 14 : 16, 500)
                             .lineLimit(1)
                     }
                     if let detail, detail.hasAge, !detail.age.label.isEmpty {
-                        if !facts.isEmpty {
-                            Text("·").foregroundStyle(.white.opacity(0.7))
-                        }
+                        if !facts.isEmpty { factDot }
                         AgeTicket(detail.age, size: MacBrowseLayout.heroTicketSize(for: BrandFont.scale))
                             .fixedSize()
                     }
                 }
-                .padding(.bottom, compact ? 4 : 10)
+                .padding(.top, 16)
 
-                HStack(spacing: 12) {
+                if storyLines > 0, let story = detail?.overview, !story.isEmpty {
+                    Text(story)
+                        .brand(18, 400).lineSpacing(5)
+                        .foregroundStyle(.white)
+                        .lineLimit(storyLines)
+                        .frame(maxWidth: 580, alignment: .leading)
+                        .padding(.top, 12)
+                }
+
+                HStack(spacing: 14) {
                     Button {
                         shell.go(macIsSeries(tile.title) ? macTitleAddress(tile.title) : macWatchAddress(tile.title))
                     } label: {
                         HStack(spacing: 8) {
-                            Icon("icon_play", 18, tint: Back)
+                            Icon("icon_play", compact ? 20 : 21, tint: Back)
                             Text(macFallbackWord(seen, "common.play", "Play"))
-                                .brand(15, 700)
+                                .brand(compact ? 16 : 17, 700)
                                 .foregroundStyle(Back)
                                 .lineLimit(1)
                         }
@@ -600,18 +621,18 @@ struct MacBrowseView: SwiftUI.View {
                         shell.go(macTitleAddress(tile.title))
                     } label: {
                         Text(macFallbackWord(seen, "common.more_info", "More Info"))
-                            .brand(15, 600)
+                            .brand(compact ? 16 : 17, 600)
                             .foregroundStyle(.white)
                             .lineLimit(1)
                             .padding(.horizontal, actionInset)
                             .frame(height: actionHeight)
-                            .background(.white.opacity(0.13), in: MacRounded(Corner.button))
-                            .macGlass(Corner.button, lit: true)
+                            .background(Color(white: 0.5).opacity(0.4), in: MacRounded(Corner.button))
                     }
                     .buttonStyle(.plain)
                     .saysItsWords()
                     .accessibilityIdentifier("hero.more_info")
                 }
+                .padding(.top, compact ? 18 : 28)
             }
             .frame(maxWidth: compact ? 560 : 760, alignment: .leading)
             .padding(inset)
@@ -636,7 +657,8 @@ struct MacBrowseView: SwiftUI.View {
 
             ZStack(alignment: .trailing) {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: layout.gap) {
+                    // By their tops: a tile with a bar under it is taller than one without.
+                    HStack(alignment: .top, spacing: layout.gap) {
                         ForEach(Array(tiles.enumerated()), id: \.element.title.rawValue) { index, tile in
                             tileCard(tile, sectionKind: section.kind, rankFallback: index + 1, box: layout.tile)
                         }
@@ -700,19 +722,6 @@ struct MacBrowseView: SwiftUI.View {
                         Spacer(minLength: 0)
                     }
                 }
-                if tile.hasPercent, tile.percent > 0 {
-                    let pct = tile.percent
-                    VStack {
-                        Spacer()
-                        GeometryReader { geo in
-                            ZStack(alignment: .leading) {
-                                Rectangle().fill(Color.white.opacity(0.24))
-                                Rectangle().fill(Join).frame(width: geo.size.width * min(1, max(0, CGFloat(pct) / 100.0)))
-                            }
-                        }
-                        .frame(height: 3)
-                    }
-                }
             }
             .frame(width: box.width, height: box.height)
             .clipShape(cardShape)
@@ -721,6 +730,18 @@ struct MacBrowseView: SwiftUI.View {
                     .stroke(isHovered ? Color.white : Color.clear, lineWidth: 2)
                     .padding(isHovered ? -2 : 0)
             )
+            // How far through it is stands under the picture, where no round corner cuts it.
+            .padding(.bottom, tile.hasPercent && tile.percent > 0 ? 11 : 0)
+            .overlay(alignment: .bottom) {
+                if tile.hasPercent, tile.percent > 0 {
+                    let wide = box.width * 0.68
+                    Capsule().fill(Color.white.opacity(0.24))
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(Accent).frame(width: wide * min(1, CGFloat(tile.percent) / 100))
+                        }
+                        .frame(width: wide, height: 3)
+                }
+            }
             .scaleEffect(isHovered ? 1.03 : 1.0)
             .animation(.easeOut(duration: 0.14), value: isHovered)
         }

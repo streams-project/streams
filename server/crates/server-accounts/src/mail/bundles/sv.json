@@ -37,5 +37,8 @@
 "email-device-button": "Granska dina enheter",
 "email-taken-subject": "Någon försökte skapa ett konto med din adress",
 "email-taken-title": "Din adress används redan",
-"email-taken-body": "Någon försökte skapa ett { $brand }-konto med den här adressen. Det finns redan ett konto, så ingenting har ändrats. Var det du? Logga in, eller återställ lösenordet om du har glömt det."
+"email-taken-body": "Någon försökte skapa ett { $brand }-konto med den här adressen. Det finns redan ett konto, så ingenting har ändrats. Var det du? Logga in, eller återställ lösenordet om du har glömt det.",
+"email-tried-subject": "Någon har angett fel koder för ditt konto",
+"email-tried-title": "Din kod har stoppats",
+"email-tried-body": "Någon angav flera felaktiga koder för ditt { $brand }-konto, så den koden fungerar inte längre. Ingen har loggat in. Om det var du kan du be om en ny kod. Om det inte var du ska du aldrig dela dina koder med någon."
 }

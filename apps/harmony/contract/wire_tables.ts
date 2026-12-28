@@ -118,6 +118,36 @@ export const MESSAGES: Record<string, FieldSpec[]> = {
       "contract.v1.DeviceSession"
     ]
   ],
+  "contract.v1.AccountStepView": [
+    [
+      1,
+      "step",
+      "enum",
+      20,
+      "contract.v1.AccountStep"
+    ],
+    [
+      2,
+      "state",
+      "enum",
+      20,
+      "contract.v1.AccountStepState"
+    ],
+    [
+      3,
+      "resend_in",
+      "uint",
+      68,
+      ""
+    ],
+    [
+      4,
+      "expires_in",
+      "uint",
+      68,
+      ""
+    ]
+  ],
   "contract.v1.AccountUpdate": [
     [
       1,
@@ -260,6 +290,57 @@ export const MESSAGES: Record<string, FieldSpec[]> = {
       "message",
       8,
       "contract.v1.Action.SetRate"
+    ],
+    [
+      19,
+      "sign_up",
+      "message",
+      8,
+      "contract.v1.Action.SignUp"
+    ],
+    [
+      20,
+      "start_recovery",
+      "message",
+      8,
+      "contract.v1.Action.StartRecovery"
+    ],
+    [
+      21,
+      "finish_recovery",
+      "message",
+      8,
+      "contract.v1.Action.FinishRecovery"
+    ],
+    [
+      22,
+      "confirm",
+      "message",
+      8,
+      "contract.v1.Action.Confirm"
+    ],
+    [
+      23,
+      "approve_device",
+      "message",
+      8,
+      "contract.v1.Action.ApproveDevice"
+    ],
+    [
+      24,
+      "deny_device",
+      "message",
+      8,
+      "contract.v1.Action.DenyDevice"
+    ]
+  ],
+  "contract.v1.Action.ApproveDevice": [
+    [
+      1,
+      "user_code",
+      "string",
+      20,
+      ""
     ]
   ],
   "contract.v1.Action.CommandAction": [
@@ -269,6 +350,31 @@ export const MESSAGES: Record<string, FieldSpec[]> = {
       "message",
       16,
       "contract.v1.Command"
+    ]
+  ],
+  "contract.v1.Action.Confirm": [
+    [
+      1,
+      "password",
+      "string",
+      4,
+      ""
+    ],
+    [
+      2,
+      "code",
+      "string",
+      4,
+      ""
+    ]
+  ],
+  "contract.v1.Action.DenyDevice": [
+    [
+      1,
+      "user_code",
+      "string",
+      20,
+      ""
     ]
   ],
   "contract.v1.Action.DeviceSignIn": [
@@ -294,6 +400,29 @@ export const MESSAGES: Record<string, FieldSpec[]> = {
       "pin",
       "string",
       4,
+      ""
+    ]
+  ],
+  "contract.v1.Action.FinishRecovery": [
+    [
+      1,
+      "email",
+      "string",
+      20,
+      ""
+    ],
+    [
+      2,
+      "code",
+      "string",
+      20,
+      ""
+    ],
+    [
+      3,
+      "new_password",
+      "string",
+      20,
       ""
     ]
   ],
@@ -420,6 +549,38 @@ export const MESSAGES: Record<string, FieldSpec[]> = {
       1,
       "everywhere",
       "bool",
+      20,
+      ""
+    ]
+  ],
+  "contract.v1.Action.SignUp": [
+    [
+      1,
+      "email",
+      "string",
+      20,
+      ""
+    ],
+    [
+      2,
+      "password",
+      "string",
+      20,
+      ""
+    ],
+    [
+      3,
+      "name",
+      "string",
+      20,
+      ""
+    ]
+  ],
+  "contract.v1.Action.StartRecovery": [
+    [
+      1,
+      "email",
+      "string",
       20,
       ""
     ]
@@ -5398,6 +5559,13 @@ export const MESSAGES: Record<string, FieldSpec[]> = {
       "message",
       68,
       "contract.v1.Hello"
+    ],
+    [
+      8,
+      "account",
+      "message",
+      68,
+      "contract.v1.AccountStepView"
     ]
   ],
   "google.protobuf.DescriptorProto": [
@@ -6356,6 +6524,25 @@ export const ENUMS: Record<string, Record<string, string | null>> = {
   "contract.constraints.v1.ValueRule": {
     "0": null,
     "1": null
+  },
+  "contract.v1.AccountStep": {
+    "0": null,
+    "1": "sign_in",
+    "2": "send_code",
+    "3": "sign_in_code",
+    "4": "sign_up",
+    "5": "start_recovery",
+    "6": "finish_recovery",
+    "7": "confirm",
+    "8": "approve_device",
+    "9": "deny_device"
+  },
+  "contract.v1.AccountStepState": {
+    "0": null,
+    "1": "idle",
+    "2": "sending",
+    "3": "done",
+    "4": "failed"
   },
   "contract.v1.AgeTone": {
     "0": null,

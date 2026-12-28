@@ -14,6 +14,8 @@ pub enum Kind {
     Device,
     /// Someone tried to use an address that already has an account. Only the holder is written to.
     Taken,
+    /// Wrong codes were typed until the code ended. Only the holder of the address is written to.
+    Tried,
 }
 
 impl Kind {
@@ -28,6 +30,7 @@ impl Kind {
             Kind::Reauth => "reauth",
             Kind::Device => "device",
             Kind::Taken => "taken",
+            Kind::Tried => "tried",
         }
     }
 }
@@ -236,7 +239,7 @@ mod tests {
             profile: None,
             link: Some("https://site.host.example/auth/confirm?token_hash=abc&type=signup".into()),
             code: None,
-            minutes: 10,
+            minutes: 15,
             new_email: None,
             device: None,
         }
@@ -263,10 +266,10 @@ mod tests {
     #[test]
     fn a_code_email_shows_the_code_and_when_it_expires() {
         let mut q = request(Kind::Code, "en");
-        q.code = Some("482913".into());
+        q.code = Some("4829".into());
         let r = render(&BRAND, &q);
-        assert!(r.html.contains("482913") && r.text.contains("482913"));
-        assert!(r.text.contains("10 minutes"));
+        assert!(r.html.contains("4829") && r.text.contains("4829"));
+        assert!(r.text.contains("15 minutes"));
     }
 
     #[test]

@@ -87,7 +87,16 @@ impl Merged {
                 })+
             };
         }
-        newest!(session, device_sign_in, route, gate, play, profiles, hello);
+        newest!(
+            session,
+            device_sign_in,
+            route,
+            gate,
+            play,
+            profiles,
+            hello,
+            account
+        );
     }
 }
 

@@ -6,6 +6,8 @@ import SwiftUI
 
 /// The floating navigation capsule sits between two seven-point margins.
 let macChromeHeight: CGFloat = 64
+/// The line the bar's own controls are centred on, and so the window's buttons beside them.
+public let macChromeMiddle = macChromeHeight / 2
 let macChromeRoom = macChromeHeight + 18
 let macChromeControl: CGFloat = 44
 

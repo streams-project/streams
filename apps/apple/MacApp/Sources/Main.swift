@@ -63,6 +63,10 @@ private final class CinemaWindowProbe: NSView {
                      NSWindow.didResizeNotification] {
             center.addObserver(self, selector: #selector(changed(_:)), name: name, object: window)
         }
+        for button in Self.buttons(of: window) {
+            button.postsFrameChangedNotifications = true
+            center.addObserver(self, selector: #selector(buttonMoved), name: NSView.frameDidChangeNotification, object: button)
+        }
         reconcileAfterLayout()
     }
 
@@ -85,12 +89,31 @@ private final class CinemaWindowProbe: NSView {
         }
     }
 
+    private static func buttons(of window: NSWindow) -> [NSButton] {
+        [.closeButton, .miniaturizeButton, .zoomButton].compactMap(window.standardWindowButton)
+    }
+
+    /// The system centres its three buttons in its own title bar, which is shorter than the bar this
+    /// app floats, and puts them back there whenever it lays the title bar out again.
+    @objc private func buttonMoved() { centreButtons() }
+
+    private func centreButtons() {
+        guard let window, !entering, !window.styleMask.contains(.fullScreen) else { return }
+        for button in Self.buttons(of: window) {
+            guard let bar = button.superview else { continue }
+            let y = (bar.isFlipped ? macChromeMiddle : bar.bounds.height - macChromeMiddle) - button.frame.height / 2
+            // The same place again moves nothing, which is where the notifications end.
+            if abs(button.frame.origin.y - y) > 0.25 { button.setFrameOrigin(NSPoint(x: button.frame.origin.x, y: y)) }
+        }
+    }
+
     private func reconcileAfterLayout() {
         DispatchQueue.main.async { [weak self] in
             guard let self, let window = self.window, !self.entering,
                   !window.styleMask.contains(.fullScreen) else { return }
             MacAppDelegate.giveToolbar(window)
             self.onChange(false)
+            self.centreButtons()
         }
     }
 }
@@ -218,6 +241,12 @@ private struct MacAppCommands: Commands {
     }
 
     @MainActor
+    private var helpWord: String {
+        let word = seen.words["help.title"] ?? ""
+        return word.isEmpty ? "Get Help" : word
+    }
+
+    @MainActor
     private var isSignedIn: Bool {
         seen.active != nil || !seen.profiles.isEmpty
     }
@@ -228,6 +257,9 @@ private struct MacAppCommands: Commands {
     }
 
     var body: some Commands {
+        CommandGroup(replacing: .help) {
+            Button(helpWord) { host.go(Address.help) }
+        }
         CommandMenu("Navigate") {
             Button("Home") { host.go(Address.home) }
                 .keyboardShortcut("1", modifiers: .command)

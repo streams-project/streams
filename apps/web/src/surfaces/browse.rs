@@ -17,8 +17,8 @@ use super::door::Logo;
 use super::search::SearchBox;
 use super::words::{fill, filled, number};
 use super::{
-    empty, focus, icons, image_with_role, label_text, maybe_text, notifications, on_window,
-    safe_image_url, title, title_address, watch_address,
+    empty, focus, icons, image_with_role, label_text, maybe_text, notifications, on_window, title,
+    title_address, watch_address,
 };
 use crate::host;
 use crate::state::Shared;
@@ -307,16 +307,12 @@ impl MenuItem {
 }
 
 /// The picture of the profile in use, or a plain figure while there is none.
-fn face(profile: Option<Profile>) -> AnyView {
-    let Some(profile) = profile else {
+fn face(shared: Shared, held: Option<(usize, Profile)>) -> AnyView {
+    let Some((place, profile)) = held else {
         return view! { <span class="top-avatar" aria-hidden="true">{icons::icon(icons::PERSON)}</span> }
             .into_any();
     };
-    let avatar = profile
-        .avatar
-        .as_deref()
-        .and_then(safe_image_url)
-        .map(str::to_owned);
+    let avatar = super::door::wears(shared, place, &profile);
     let letter = profile.name.chars().next().unwrap_or('?').to_string();
     let failed = RwSignal::new(false);
     view! {
@@ -354,7 +350,7 @@ fn AccountMenu(signed_in: Memo<bool>) -> impl IntoView {
             .with(|s| s.as_ref().and_then(|session| session.profile.clone()))?;
         shared
             .profiles
-            .with(|list| list.iter().find(|p| p.id == id).cloned())
+            .with(|list| list.iter().cloned().enumerate().find(|(_, p)| p.id == id))
     });
     // A press anywhere else shuts it. The picture is inside `whole`, so its own press is left to
     // its own handler rather than shutting the menu and opening it again.
@@ -418,7 +414,7 @@ fn AccountMenu(signed_in: Memo<bool>) -> impl IntoView {
                 aria-expanded=move || if open.get() { "true" } else { "false" }
                 on:click=move |_| open.update(|open| *open = !*open)
             >
-                {move || face(active_profile.get())}
+                {move || face(shared, active_profile.get())}
                 {icons::icon(icons::CARET)}
             </button>
             {move || open.get().then(|| view! {
@@ -574,12 +570,13 @@ fn Card(tile: Tile, #[prop(default = None)] rank: Option<u32>) -> impl IntoView 
                     }.into_any(),
                     None => view! { <span class="card-name">{name.clone()}</span> }.into_any(),
                 }}
-                {percent.map(|percent| view! {
-                    <span class="progress" aria-hidden="true">
-                        <span style=format!("width:{percent}%")></span>
-                    </span>
-                })}
             </button>
+            // How far through it is stands under the picture, where no round corner cuts it.
+            {percent.map(|percent| view! {
+                <span class="progress" aria-hidden="true">
+                    <span style=format!("width:{percent}%")></span>
+                </span>
+            })}
             // Decorative overlays sit beside `<button>` rather than inside it: the rank numeral
             // and the "New" badge are already visual decorations (and rank is already in `says`),
             // and WCAG 2.5.3 / Axe visible-text extraction includes `aria-hidden` descendants.
@@ -1877,8 +1874,8 @@ mod tests {
         );
         assert!(
             css.contains(
-                ".hero .row-of-buttons button { flex: 1 1 0; padding: calc(var(--unit) * 2.5) \
-                 calc(var(--unit) * 4); border-radius: var(--radius-button); white-space: nowrap; }"
+                ".hero .row-of-buttons button { flex: 1 1 0; min-height: 44px; padding: 0 \
+                 calc(var(--unit) * 4); border-radius: var(--radius-button);"
             ),
             "mobile hero buttons must be equal-width and directly honor var(--radius-button)"
         );
@@ -1893,6 +1890,24 @@ mod tests {
             "the side by side controls' gap",
         );
         assert_eq!(row * unit, beside);
+        let tall = one_number(
+            &["a button row ", " px tall at"],
+            &reference,
+            "how tall the billboard's buttons are",
+        );
+        let drawn = one_number(
+            &[
+                ".hero .row-of-buttons button { flex: 0 0 auto; min-height: ",
+                "px;",
+            ],
+            &css,
+            "how tall this page draws them",
+        );
+        assert_eq!(drawn, tall);
+        assert!(
+            css.contains(".hero .glass { background: var(--over-picture); backdrop-filter: none;"),
+            "the second button is the reference's flat grey"
+        );
         assert!(
             css.contains(
                 "border-radius: var(--radius-panel); border: 1px solid rgb(255 255 255 / 16%);"

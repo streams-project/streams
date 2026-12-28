@@ -7,8 +7,8 @@ use contract::account::DevicePoll;
 use contract::client::{CoreMode, DeviceClass, Form, InputKind};
 use contract::command::{FeedbackEvent, Outcome, SettingKey};
 use contract::core_msg::{
-    BodyTarget, DeviceSignInState, EndReason, HttpClass, HttpMethod, LogLevel, NoAnswerReason,
-    PlayState, SecretOp, SessionState, StoreOp, Target, TimerOp,
+    AccountStep, AccountStepState, BodyTarget, DeviceSignInState, EndReason, HttpClass, HttpMethod,
+    LogLevel, NoAnswerReason, PlayState, SecretOp, SessionState, StoreOp, Target, TimerOp,
 };
 use contract::driver::{ErrorClass, KeySystem};
 use contract::error::{ErrorCode, Notice};
@@ -301,6 +301,33 @@ open_enum!(
     Denied,
     Expired,
     Off
+);
+open_enum!(
+    account_step_in,
+    opt_account_step_in,
+    account_step_out,
+    AccountStep,
+    AccountStep,
+    SignIn,
+    SendCode,
+    SignInCode,
+    SignUp,
+    StartRecovery,
+    FinishRecovery,
+    Confirm,
+    ApproveDevice,
+    DenyDevice
+);
+open_enum!(
+    account_step_state_in,
+    opt_account_step_state_in,
+    account_step_state_out,
+    AccountStepState,
+    AccountStepState,
+    Idle,
+    Sending,
+    Done,
+    Failed
 );
 open_enum!(
     end_reason_in,

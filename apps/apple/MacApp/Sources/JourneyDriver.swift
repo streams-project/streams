@@ -47,7 +47,7 @@ enum MacJourneyDriver {
         }
     }
 
-    private static func value(for flag: String, in args: [String]) -> String? {
+    static func value(for flag: String, in args: [String]) -> String? {
         guard let idx = args.firstIndex(of: flag), idx + 1 < args.count else { return nil }
         return args[idx + 1]
     }
@@ -91,6 +91,12 @@ enum MacJourneyDriver {
         NSApp.activate(ignoringOtherApps: true)
         resize(window, width: 1280, height: 720)
         log("Window ready at 1280x720 (mode=\(mode), server=\(host.seen.server))")
+
+        if mode == "signin" {
+            await signInJourney(host: host, window: window, outDir: outDir, log: log, check: { checks[$0] = $1 }, fail: fail)
+            finish(outDir: outDir, logs: logs, checks: checks, failures: failures, host: host, player: player)
+            return
+        }
 
         if mode == "account" {
             // 1. Verify accounts-on lands on Door (.start)
@@ -517,7 +523,7 @@ enum MacJourneyDriver {
         finish(outDir: outDir, logs: logs, checks: checks, failures: failures, host: host, player: player)
     }
 
-    private static func finish(
+    static func finish(
         outDir: URL,
         logs: [String],
         checks: [String: Any],
@@ -557,7 +563,7 @@ enum MacJourneyDriver {
         return nil
     }
 
-    private static func waitUntil(timeout: TimeInterval, predicate: () -> Bool) async -> Bool {
+    static func waitUntil(timeout: TimeInterval, predicate: () -> Bool) async -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
             if predicate() { return true }
@@ -566,17 +572,17 @@ enum MacJourneyDriver {
         return predicate()
     }
 
-    private static func settle(_ seconds: Double) async {
+    static func settle(_ seconds: Double) async {
         try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
     }
 
-    private static func resize(_ window: NSWindow, width: CGFloat, height: CGFloat) {
+    static func resize(_ window: NSWindow, width: CGFloat, height: CGFloat) {
         window.setContentSize(NSSize(width: width, height: height))
         window.layoutIfNeeded()
         window.displayIfNeeded()
     }
 
-    private static func sendKey(window: NSWindow, chars: String, keyCode: UInt16, modifiers: NSEvent.ModifierFlags) {
+    static func sendKey(window: NSWindow, chars: String, keyCode: UInt16, modifiers: NSEvent.ModifierFlags) {
         window.makeKeyAndOrderFront(nil)
         if let down = NSEvent.keyEvent(
             with: .keyDown,
@@ -609,7 +615,7 @@ enum MacJourneyDriver {
     }
 
     /// A mouse press and release at a point, sent the way the window server sends one.
-    private static func click(_ window: NSWindow, x: CGFloat, fromTop: CGFloat) {
+    static func click(_ window: NSWindow, x: CGFloat, fromTop: CGFloat) {
         let spot = NSPoint(x: x, y: window.frame.height - fromTop)
         for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             if let event = NSEvent.mouseEvent(
@@ -671,7 +677,7 @@ enum MacJourneyDriver {
         return false
     }
 
-    private static func capture(_ window: NSWindow, to url: URL, log: (String) -> Void) {
+    static func capture(_ window: NSWindow, to url: URL, log: (String) -> Void) {
         guard let view = window.contentView else { return }
         view.layoutSubtreeIfNeeded()
         view.displayIfNeeded()

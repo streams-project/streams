@@ -23,11 +23,13 @@
 //! adapter and no address of its own.
 
 mod browse;
+mod cards;
 mod door;
 mod downloads;
 mod gate;
 mod help;
 mod notifications;
+mod profile;
 pub mod scene;
 mod settings;
 pub mod sizes;
@@ -35,15 +37,16 @@ mod watch;
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::{Duration, Instant};
 
 use contract::Body;
 use contract::account::{
-    CodeSend, Confirm, DeviceDecision, DeviceList, DeviceSession, Profile, ProfileList,
-    ProfileUpdate, RecoveryFinish, RecoveryStart, SignUp,
+    CodeSend, Confirm, DeviceList, DeviceSession, Profile, ProfileCreate, ProfileList,
 };
 use contract::command::{Command, SettingKey};
 use contract::core_msg::{
-    Action, HttpMethod, PlayView, RouteTarget, SessionState, SessionView, Target, View,
+    AccountStep, AccountStepState, AccountStepView, Action, DeviceSignInView, HttpMethod, PlayView,
+    RouteTarget, SessionState, SessionView, Target, View,
 };
 use contract::driver::{DriverEvent, Track};
 use contract::error::{ErrorBody, ErrorCode, Notice};
@@ -53,7 +56,7 @@ use contract::notification::{NoticeItem, NotificationCount, NotificationRead, No
 use contract::play::{
     Cue, DownloadGrant, DownloadGrantRequest, SubtitleBody, TimeWindow, WindowKind,
 };
-use contract::screen::{Nav, NavItem, Screen, ScreenName, Season, TitleDetail};
+use contract::screen::{Nav, NavItem, PublicTitles, Screen, ScreenName, Season, TitleDetail};
 use contract::{EpisodeRef, TitleKey};
 
 use crate::host::{Turn, WIRE};
@@ -80,11 +83,7 @@ const DETAIL_PREFIX: &str = "surface.detail:";
 const SEASON_PREFIX: &str = "surface.season:";
 const FACTS_PREFIX: &str = "surface.facts:";
 const SEARCH_ID: &str = "surface.search";
-const SIGNUP_ID: &str = "surface.signup";
-const RECOVERY_START_ID: &str = "surface.recovery.start";
-const RECOVERY_FINISH_ID: &str = "surface.recovery.finish";
-const DEVICE_APPROVE_ID: &str = "surface.device.approve";
-const DEVICE_DENY_ID: &str = "surface.device.deny";
+const DOOR_WALL_ID: &str = "surface.door.wall";
 const DOWNLOAD_GRANT_PREFIX: &str = "surface.download.grant:";
 const NOTIFICATIONS_PREFIX: &str = "surface.notifications:";
 const NOTIFICATIONS_MORE_PREFIX: &str = "surface.notifications.more:";
@@ -100,7 +99,7 @@ const DEVICES_REMOVE_ONE_PREFIX: &str = "surface.devices.remove.one:";
 const DEVICES_REMOVE_OTHERS_ID: &str = "surface.devices.remove.others";
 const ACCOUNT_DELETE_ID: &str = "surface.account.delete";
 const PROFILES_ID: &str = "surface.profiles";
-const PROFILE_SAVE_ID: &str = "surface.profile.save";
+const PROFILE_ADD_ID: &str = "surface.profile.add";
 const PROFILE_DELETE_ID: &str = "surface.profile.delete";
 const STEPUP_CONFIRM_ID: &str = "surface.stepup.confirm";
 const STEPUP_CODE_ID: &str = "surface.stepup.code";
@@ -111,23 +110,33 @@ const FOCUS_CLEAR: f64 = 64.0;
 /// The label a trouble falls back to when the one a refusal named has no words on this server.
 const FAILED: &str = "problem-failed";
 
-/// Sub-mode within `Face::SignIn` so viewers can sign in with password, request/verify an email
-/// sign-in code, recover a forgotten password, or create an account.
+/// The pages of `Face::SignIn`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SignInMode {
     #[default]
     Password,
     EmailCode,
+    Phone,
+    Join,
     RecoveryEmail,
     RecoveryFinish,
-    Join,
 }
 
 /// Internal state transition handled directly inside `Surface::does` without leaving the surface.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LocalMove {
     Noop,
+    /// Open the pages of signing in on this one, from the door.
+    OpenSignIn(SignInMode),
+    /// Turn to another of those pages.
     SignInMode(SignInMode),
+    SignInSubmit,
+    SignInBack,
+    /// Ask for a code, or for another one.
+    SendAgain(AccountStep),
+    ShowPassword,
+    /// Let the device that shows this code in, or do not.
+    AnswerDevice(bool),
     Speak(String),
     ToggleAutoplayNext,
     ToggleAutoplayPreviews,
@@ -138,7 +147,17 @@ pub enum LocalMove {
     CancelPin,
     /// Turn choosing a profile into changing one, and back.
     ManageProfiles,
+    /// Open one profile's own settings, from its pencil.
     EditProfile(String),
+    /// Turn to another page of them.
+    ProfilePage(profile::Page),
+    ProfileUp,
+    WearPicture(String),
+    SpeakProfile(String),
+    /// The one button of each page of a profile's lock.
+    LockNext,
+    AddProfile,
+    ToggleNewKids,
     CloseProfile,
     SaveProfile,
     AskDeleteProfile,
@@ -273,8 +292,20 @@ pub struct Surface {
     sidecar_cues: Vec<Cue>,
     failed_subtitles: BTreeSet<String>,
     sign_in_mode: SignInMode,
-    pending_auth: Option<(String, String)>,
-    device_done: Option<&'static str>,
+    /// The page the door opened, so Back from there is back to the door.
+    sign_in_opened: SignInMode,
+    /// Where the core says the last account action stands.
+    account: Option<AccountStepView>,
+    /// The code a phone approves, while the core keeps one.
+    device: Option<DeviceSignInView>,
+    /// The core was asked for that code and has not been told to stop.
+    phone_asked: bool,
+    /// When another code may be asked for.
+    resend_at: Option<Instant>,
+    password_shown: bool,
+    /// The pictures behind the door, in the order they hang.
+    wall: Vec<String>,
+    wall_asked: bool,
     autoplay_next: bool,
     autoplay_previews: bool,
     profile_menu_open: bool,
@@ -321,10 +352,11 @@ pub struct Surface {
     locked: Option<String>,
     /// The profiles are being changed rather than chosen.
     managing: bool,
-    /// The profile whose card is open, by its id.
-    editing: Option<String>,
-    /// That card is asking whether to delete it.
-    deleting: bool,
+    /// The profile whose own settings are open, in the place of the faces.
+    opened: Option<profile::Open>,
+    /// The card over the faces is for a profile the account does not have yet, and whether it is a child's.
+    adding: bool,
+    new_kids: bool,
     /// How far the page of rows is scrolled, in pixels.
     down: f64,
     /// How far the title page over it is scrolled, in pixels.
@@ -382,8 +414,14 @@ impl Surface {
             sidecar_cues: Vec::new(),
             failed_subtitles: BTreeSet::new(),
             sign_in_mode: SignInMode::Password,
-            pending_auth: None,
-            device_done: None,
+            sign_in_opened: SignInMode::Password,
+            account: None,
+            device: None,
+            phone_asked: false,
+            resend_at: None,
+            password_shown: false,
+            wall: Vec::new(),
+            wall_asked: false,
             autoplay_next: true,
             autoplay_previews: true,
             profile_menu_open: false,
@@ -423,8 +461,9 @@ impl Surface {
             last_window: Cell::new(Window::new(1280.0, 800.0)),
             locked: None,
             managing: false,
-            editing: None,
-            deleting: false,
+            opened: None,
+            adding: false,
+            new_kids: false,
             down: 0.0,
             detail_down: 0.0,
             paged: BTreeMap::new(),
@@ -749,19 +788,19 @@ impl Surface {
                     vec![Ask::Act(Action::Seek { to_ms })]
                 }
             }
+            (Face::Door, "Enter") if self.caret.is_some() => self.submit(),
             (Face::SignIn | Face::Gate | Face::Browse | Face::Activate, "Enter") => self.submit(),
+            (Face::SignIn, "Escape") => self.does(Ask::Local(LocalMove::SignInBack)),
             (Face::Gate, "Escape") if self.locked.is_some() => {
                 self.locked = None;
                 self.caret = None;
                 self.forget_secrets();
                 Vec::new()
             }
-            (Face::Gate, "Escape") if self.deleting => {
-                self.does(Ask::Local(LocalMove::KeepProfile))
+            (Face::Gate, "Escape") if self.opened.is_some() => {
+                self.does(Ask::Local(LocalMove::ProfileUp))
             }
-            (Face::Gate, "Escape") if self.editing.is_some() => {
-                self.does(Ask::Local(LocalMove::CloseProfile))
-            }
+            (Face::Gate, "Escape") if self.adding => self.does(Ask::Local(LocalMove::CloseProfile)),
             (Face::Gate, "Escape") if self.managing => {
                 self.does(Ask::Local(LocalMove::ManageProfiles))
             }
@@ -782,10 +821,17 @@ impl Surface {
             self.focus = None;
             return;
         }
-        let next_pos = match self
-            .focus
-            .and_then(|cur| interactive.iter().position(|(idx, _)| *idx == cur))
-        {
+        // From the line being typed in, when nothing was walked to yet.
+        let typing = self.caret.map(Touch::Field);
+        let from = interactive
+            .iter()
+            .position(|(idx, _)| Some(*idx) == self.focus)
+            .or_else(|| {
+                interactive
+                    .iter()
+                    .position(|(_, touch)| Some(touch) == typing.as_ref())
+            });
+        let next_pos = match from {
             None if forward => 0,
             None => interactive.len() - 1,
             Some(pos) if forward => (pos + 1) % interactive.len(),
@@ -793,7 +839,7 @@ impl Surface {
         };
         let (part_idx, touch) = &interactive[next_pos];
         self.focus = Some(*part_idx);
-        if self.title_page_open() {
+        if self.title_page_open() || (self.face() == Face::Gate && self.opened.is_some()) {
             // The part the focus lands on is brought into the window. The scrim behind the page
             // is as tall as the window and is always in it.
             let rect = scene.parts[*part_idx].rect;
@@ -807,11 +853,20 @@ impl Surface {
             };
             self.wheel(window, by);
         }
-        if let Touch::Field(field) = touch {
-            self.caret = Some(*field);
-        } else {
-            self.caret = None;
-        }
+        self.caret = match touch {
+            Touch::Field(field) => Some(*field),
+            Touch::Does(_) => None,
+        };
+        // A line being typed in is drawn with more parts than one that is not, so the part is
+        // found again where it now stands.
+        self.focus = self
+            .draw(scene.window)
+            .parts
+            .iter()
+            .enumerate()
+            .filter(|(_, part)| part.reachable())
+            .nth(next_pos)
+            .map(|(idx, _)| idx);
     }
 
     /// The player's last reported position in milliseconds.
@@ -879,7 +934,9 @@ impl Surface {
             }
         }
         for reply in &turn.replies {
-            if reply.request == WORDS
+            if let Some(asks) = self.profile_answered(reply) {
+                out_asks.extend(asks);
+            } else if reply.request == WORDS
                 && (200..300).contains(&reply.status)
                 && let Some(strings) = WIRE.read::<Strings>(&reply.body)
             {
@@ -973,41 +1030,11 @@ impl Surface {
                 {
                     self.screen = Some(screen);
                 }
-            } else if reply.request == SIGNUP_ID {
-                if (200..300).contains(&reply.status) {
-                    if let Some((email, password)) = self.pending_auth.take() {
-                        self.sign_in_mode = SignInMode::Password;
-                        out_asks.push(Ask::Act(Action::SignIn { email, password }));
-                    }
-                } else {
-                    self.pending_auth = None;
-                    self.notice = Some(refusal_notice(reply.status, &reply.body, "error.sign_up"));
-                }
-            } else if reply.request == RECOVERY_START_ID {
-                if (200..300).contains(&reply.status) {
-                    self.sign_in_mode = SignInMode::RecoveryFinish;
-                } else {
-                    self.notice = Some(refusal_notice(reply.status, &reply.body, FAILED));
-                }
-            } else if reply.request == RECOVERY_FINISH_ID {
-                if (200..300).contains(&reply.status) {
-                    if let Some((email, password)) = self.pending_auth.take() {
-                        self.sign_in_mode = SignInMode::Password;
-                        out_asks.push(Ask::Act(Action::SignIn { email, password }));
-                    }
-                } else {
-                    self.pending_auth = None;
-                    self.notice = Some(refusal_notice(reply.status, &reply.body, FAILED));
-                }
-            } else if reply.request == DEVICE_APPROVE_ID || reply.request == DEVICE_DENY_ID {
-                if (200..300).contains(&reply.status) {
-                    self.device_done = Some(if reply.request == DEVICE_APPROVE_ID {
-                        "common.done"
-                    } else {
-                        "common.cancel"
-                    });
-                } else if reply.status != 401 {
-                    self.notice = Some(refusal_notice(reply.status, &reply.body, "error.code"));
+            } else if reply.request == DOOR_WALL_ID {
+                if (200..300).contains(&reply.status)
+                    && let Some(found) = WIRE.read::<PublicTitles>(&reply.body)
+                {
+                    self.wall = door::wall_pictures(&found.titles);
                 }
             } else if reply.request.starts_with(DOWNLOAD_GRANT_PREFIX) {
                 let matches_pending = self
@@ -1193,7 +1220,7 @@ impl Surface {
                 } else if reply.status != 401 {
                     self.notice = Some(refusal_notice(reply.status, &reply.body, FAILED));
                 }
-            } else if reply.request == PROFILE_SAVE_ID || reply.request == PROFILE_DELETE_ID {
+            } else if matches!(reply.request.as_str(), PROFILE_ADD_ID | PROFILE_DELETE_ID) {
                 if (200..300).contains(&reply.status) {
                     self.close_profile();
                     out_asks.push(Ask::Read {
@@ -1236,6 +1263,14 @@ impl Surface {
         if let Some(notice) = turn.notices.last() {
             self.notice = Some(notice.clone());
         }
+        if self.face() == Face::Door && !self.wall_asked {
+            self.wall_asked = true;
+            out_asks.push(Ask::Read {
+                id: DOOR_WALL_ID.to_owned(),
+                path: "/v1/public/trending".to_owned(),
+            });
+        }
+        out_asks.extend(self.stop_phone());
 
         // Keep profile-scoped offline downloads, settings, & notifications strictly isolated.
         let scope_now = self.active_download_scope();
@@ -1390,16 +1425,21 @@ impl Surface {
                 != Some((&session.state, &session.profile))
             {
                 self.forget_secrets();
-                self.pending_auth = None;
             }
             self.session = Some(session.clone());
         }
         if let Some(route) = &view.route {
+            self.typed.remove(&Field::Code);
             if let Some(code) = &route.code {
-                self.typed.insert(Field::Code, normalize_code(code));
+                self.typed.insert(Field::Code, door::in_halves(code));
             }
-            if route.target != Target::Activate {
-                self.device_done = None;
+            if route.target == Target::Activate {
+                self.caret = Some(Field::Code);
+            }
+            if route.target != Target::SignIn {
+                self.sign_in_mode = SignInMode::Password;
+                self.sign_in_opened = SignInMode::Password;
+                self.password_shown = false;
             }
             if route.screen == Some(ScreenName::Search) {
                 self.caret = Some(Field::Search);
@@ -1428,7 +1468,6 @@ impl Surface {
             }
             self.forget_secrets();
             self.leave_managing();
-            self.pending_auth = None;
             self.profile_menu_open = false;
             self.detail_season_menu_open = false;
             self.downloads_open = false;
@@ -1437,6 +1476,16 @@ impl Surface {
             self.route = Some(route.clone());
             self.notice = None;
             self.focus = None;
+            if route.target == Target::SignIn {
+                self.caret = self.first_empty();
+            }
+        }
+        if let Some(device) = &view.device_sign_in {
+            self.device = Some(device.clone());
+        }
+        if let Some(account) = &view.account {
+            self.account = Some(account.clone());
+            self.follow_account(account);
         }
         if let Some(gate) = &view.gate {
             self.gate = gate.ask;
@@ -1505,12 +1554,13 @@ impl Surface {
             Face::Upgrade => self.message_card("problem.upgrade", "common.back", &mut scene),
             Face::Waiting => browse::waiting(self, &mut scene),
         }
-        if let Some(notice) = &self.notice {
+        if let Some(notice) = self.notice.as_ref().filter(|_| !self.says_trouble_itself()) {
             self.notice_bar(notice, &mut scene);
         }
         if self.rtl {
             for part in &mut scene.parts {
-                if part.rect.wide < window.wide {
+                // The wall leans one way on a page of either direction, as a picture does.
+                if part.rect.wide < window.wide && part.turn == 0.0 {
                     part.rect.x = (window.wide - part.rect.x - part.rect.wide).max(0.0);
                 }
                 if let Mark::Scrim { dir, .. } = &mut part.mark {
@@ -1536,15 +1586,15 @@ impl Surface {
         let (_, head_high) = sizes::row_title(wide);
         let pill = sizes::pill(wide);
         let inset = sizes::hero_inset(wide);
-        let card = door::card(scene, head_high + pill + sizes::GUTTER + 2.0 * inset);
+        let card = cards::card(scene, head_high + pill + sizes::GUTTER + 2.0 * inset);
         let mut at = Rect::new(
             card.x + inset,
             card.y + inset,
             (card.wide - 2.0 * inset).max(0.0),
             0.0,
         );
-        at.y += door::heading(scene, at, &self.text(heading_key)) + sizes::GUTTER;
-        door::button(
+        at.y += cards::heading(scene, at, &self.text(heading_key)) + sizes::GUTTER;
+        cards::button(
             scene,
             at,
             Ink::Accent,
@@ -1562,6 +1612,7 @@ impl Surface {
         match touch {
             Touch::Field(field) => {
                 self.caret = Some(field);
+                self.focus = None;
                 Vec::new()
             }
             Touch::Does(ask) => self.does(ask),
@@ -1632,24 +1683,40 @@ impl Surface {
                 Vec::new()
             }
             Ask::Local(LocalMove::EditProfile(id)) => {
-                if let Some(profile) = self.profiles.iter().find(|p| p.id == id) {
-                    self.typed.insert(Field::ProfileName, profile.name.clone());
-                    self.caret = Some(Field::ProfileName);
-                    self.editing = Some(id);
-                    self.deleting = false;
-                    self.focus = None;
-                    self.notice = None;
-                }
+                self.close_profile();
+                self.open_profile(id)
+            }
+            Ask::Local(LocalMove::ProfilePage(page)) => {
+                self.turn_profile(page);
+                Vec::new()
+            }
+            Ask::Local(LocalMove::ProfileUp) => {
+                self.profile_up();
+                Vec::new()
+            }
+            Ask::Local(LocalMove::WearPicture(picture)) => {
+                self.wear_picture(picture);
+                Vec::new()
+            }
+            Ask::Local(LocalMove::SpeakProfile(code)) => self.speak_profile(code),
+            Ask::Local(LocalMove::LockNext) => self.lock_next(),
+            Ask::Local(LocalMove::AddProfile) => {
+                self.close_profile();
+                self.adding = true;
+                self.caret = Some(Field::ProfileName);
+                self.notice = None;
+                Vec::new()
+            }
+            Ask::Local(LocalMove::ToggleNewKids) => {
+                self.new_kids = !self.new_kids;
                 Vec::new()
             }
             Ask::Local(LocalMove::CloseProfile) => {
                 self.close_profile();
                 Vec::new()
             }
+            Ask::Local(LocalMove::SaveProfile) if self.opened.is_some() => self.save_profile(),
             Ask::Local(LocalMove::SaveProfile) => {
-                let Some(profile) = self.edited_profile() else {
-                    return Vec::new();
-                };
                 let name = self.text_in(Field::ProfileName).trim().to_owned();
                 if name.is_empty() {
                     self.notice = Some(Notice {
@@ -1660,39 +1727,37 @@ impl Surface {
                     });
                     return Vec::new();
                 }
-                if name == profile.name {
-                    self.close_profile();
-                    return Vec::new();
-                }
                 vec![Ask::Request {
-                    id: PROFILE_SAVE_ID.to_owned(),
-                    method: HttpMethod::Patch,
-                    path: format!("/v1/profiles/{}", url_encode(&profile.id)),
-                    body: WIRE.write(&ProfileUpdate {
-                        name: Some(name),
-                        kids: None,
-                        avatar: None,
-                        language: None,
+                    id: PROFILE_ADD_ID.to_owned(),
+                    method: HttpMethod::Post,
+                    path: "/v1/profiles".to_owned(),
+                    body: WIRE.write(&ProfileCreate {
+                        name,
+                        kids: self.new_kids,
                     }),
                 }]
             }
             Ask::Local(LocalMove::AskDeleteProfile) => {
-                self.deleting = self
-                    .edited_profile()
-                    .is_some_and(|profile| self.can_delete(profile));
-                self.caret = None;
+                let may = self
+                    .opened_profile()
+                    .is_some_and(|(_, _, profile)| self.can_delete(profile));
+                if let Some(open) = &mut self.opened {
+                    open.asking = may;
+                }
                 self.focus = None;
                 Vec::new()
             }
             Ask::Local(LocalMove::KeepProfile) => {
-                self.deleting = false;
+                if let Some(open) = &mut self.opened {
+                    open.asking = false;
+                }
                 self.focus = None;
                 Vec::new()
             }
             Ask::Local(LocalMove::DeleteProfile) => {
-                let Some(profile) = self
-                    .edited_profile()
-                    .filter(|profile| self.deleting && self.can_delete(profile))
+                let Some((_, _, profile)) = self
+                    .opened_profile()
+                    .filter(|(open, _, profile)| open.asking && self.can_delete(profile))
                 else {
                     return Vec::new();
                 };
@@ -1703,27 +1768,53 @@ impl Surface {
                     body: None,
                 }]
             }
-            Ask::Local(LocalMove::SignInMode(mode)) => {
-                self.forget_secrets();
+            Ask::Local(LocalMove::OpenSignIn(mode)) => {
+                self.sign_in_opened = mode;
                 self.sign_in_mode = mode;
-                self.notice = None;
                 self.focus = None;
-                if mode == SignInMode::EmailCode {
-                    let email = self.text_in(Field::Email).trim().to_owned();
-                    if email.is_empty() {
-                        self.sign_in_mode = SignInMode::Password;
-                        self.notice = Some(Notice {
-                            label: "error.email".to_owned(),
-                            text: String::new(),
-                            action_label: None,
-                            action_address: None,
-                        });
-                        return Vec::new();
-                    }
-                    self.caret = Some(Field::Code);
-                    return vec![Ask::Act(Action::SendCode { email })];
+                vec![Ask::Go(contract::address::SIGN_IN.to_owned())]
+            }
+            Ask::Local(LocalMove::SignInMode(mode)) => self.turn_to(mode),
+            Ask::Local(LocalMove::SignInBack) => match self.sign_in_mode {
+                mode if mode == self.sign_in_opened || mode == SignInMode::Password => {
+                    vec![Ask::Go(contract::address::START.to_owned())]
                 }
+                SignInMode::RecoveryFinish => self.turn_to(SignInMode::RecoveryEmail),
+                _ => self.turn_to(SignInMode::Password),
+            },
+            Ask::Local(LocalMove::ShowPassword) => {
+                self.password_shown = !self.password_shown;
                 Vec::new()
+            }
+            Ask::Local(LocalMove::SignInSubmit) => {
+                if let Some(empty) = self.first_empty() {
+                    self.caret = Some(empty);
+                    self.focus = None;
+                    return Vec::new();
+                }
+                let action = self.sign_in_action();
+                self.act_on_account(action)
+            }
+            Ask::Local(LocalMove::SendAgain(step)) => {
+                let email = self.text_in(Field::Email).to_owned();
+                if email.trim().is_empty() {
+                    self.caret = Some(Field::Email);
+                    self.focus = None;
+                    return Vec::new();
+                }
+                self.act_on_account(Some(if step == AccountStep::StartRecovery {
+                    Action::StartRecovery { email }
+                } else {
+                    Action::SendCode { email }
+                }))
+            }
+            Ask::Local(LocalMove::AnswerDevice(yes)) => {
+                let user_code = self.text_in(Field::Code).to_owned();
+                self.act_on_account(Some(if yes {
+                    Action::ApproveDevice { user_code }
+                } else {
+                    Action::DenyDevice { user_code }
+                }))
             }
             Ask::Local(LocalMove::Speak(code)) => {
                 self.lang.clone_from(&code);
@@ -1993,32 +2084,6 @@ impl Surface {
                     body: WIRE.write(&payload),
                 }]
             }
-            Ask::Request {
-                ref id,
-                method: HttpMethod::Post,
-                ..
-            } if id == SIGNUP_ID => {
-                self.pending_auth = Some((
-                    self.text_in(Field::Email).to_owned(),
-                    self.text_in(Field::Password).to_owned(),
-                ));
-                self.forget_secrets();
-                self.caret = None;
-                vec![ask]
-            }
-            Ask::Request {
-                ref id,
-                method: HttpMethod::Post,
-                ..
-            } if id == RECOVERY_FINISH_ID => {
-                self.pending_auth = Some((
-                    self.text_in(Field::Email).to_owned(),
-                    self.text_in(Field::NewPassword).to_owned(),
-                ));
-                self.forget_secrets();
-                self.caret = None;
-                vec![ask]
-            }
             Ask::Act(Action::SelectText { .. } | Action::SelectAudio { .. }) => {
                 self.failed_subtitles.clear();
                 self.tracks_panel_open = false;
@@ -2046,12 +2111,6 @@ impl Surface {
                 .is_some_and(|id| self.profiles.iter().any(|p| p.id == id && p.kids))
     }
 
-    /// The profile whose card is open, for as long as the account still has it.
-    fn edited_profile(&self) -> Option<&Profile> {
-        let id = self.editing.as_deref()?;
-        self.profiles.iter().find(|profile| profile.id == id)
-    }
-
     /// The first profile of an account stays, and so does the one that is watching.
     fn can_delete(&self, profile: &Profile) -> bool {
         let watching = self.session.as_ref().and_then(|s| s.profile.as_deref());
@@ -2059,13 +2118,16 @@ impl Surface {
     }
 
     fn close_profile(&mut self) {
-        self.editing = None;
-        self.deleting = false;
+        self.opened = None;
+        self.adding = false;
+        self.new_kids = false;
         self.focus = None;
         if self.caret == Some(Field::ProfileName) {
             self.caret = None;
         }
         self.typed.remove(&Field::ProfileName);
+        self.forget_secrets();
+        self.down = 0.0;
     }
 
     fn leave_managing(&mut self) {
@@ -2085,9 +2147,22 @@ impl Surface {
         if mark.is_control() {
             return;
         }
-        if let Some(field) = self.caret {
-            self.typed.entry(field).or_default().push(mark);
+        let Some(field) = self.caret else {
+            return;
+        };
+        // A code and a PIN have a box for each digit and none for anything else.
+        let boxes = match field {
+            Field::Code if self.face() == Face::SignIn => Some(self.code_digits() as usize),
+            Field::Pin => Some(self.pin_digits()),
+            _ => None,
+        };
+        if let Some(boxes) = boxes {
+            let full = self.text_in(field).chars().count() >= boxes;
+            if full || !mark.is_numeric() {
+                return;
+            }
         }
+        self.typed.entry(field).or_default().push(mark);
     }
 
     /// Backspace.
@@ -2104,16 +2179,25 @@ impl Surface {
             return self.does(Ask::Local(LocalMove::StepUpSubmit));
         }
         let ask = match self.face() {
-            Face::SignIn => Some(self.sign_in_submit_ask()),
-            Face::Gate if self.deleting => None,
-            Face::Gate if self.editing.is_some() => Some(Ask::Local(LocalMove::SaveProfile)),
+            Face::Door => Some(Ask::Local(LocalMove::OpenSignIn(SignInMode::Join))),
+            Face::SignIn => Some(Ask::Local(LocalMove::SignInSubmit)),
+            Face::Gate if self.adding => Some(Ask::Local(LocalMove::SaveProfile)),
+            Face::Gate if self.opened.is_some() => {
+                self.opened.as_ref().and_then(|open| match open.page {
+                    profile::Page::Edit => Some(Ask::Local(LocalMove::SaveProfile)),
+                    profile::Page::Password | profile::Page::Pin | profile::Page::PinAgain => {
+                        Some(Ask::Local(LocalMove::LockNext))
+                    }
+                    _ => None,
+                })
+            }
             Face::Gate => self.locked.clone().map(|profile| {
                 Ask::Act(Action::EnterProfile {
                     profile,
                     pin: Some(self.text_in(Field::Pin).to_owned()),
                 })
             }),
-            Face::Activate => Some(self.device_decision_ask(true)),
+            Face::Activate => Some(Ask::Local(LocalMove::AnswerDevice(true))),
             Face::Browse
                 if self
                     .route
@@ -2188,68 +2272,158 @@ impl Surface {
         }
     }
 
-    pub(super) fn sign_in_submit_ask(&self) -> Ask {
-        let email = self.text_in(Field::Email).trim().to_owned();
-        match self.sign_in_mode {
-            SignInMode::Password => Ask::Act(Action::SignIn {
-                email: self.text_in(Field::Email).to_owned(),
-                password: self.text_in(Field::Password).to_owned(),
-            }),
-            SignInMode::EmailCode => Ask::Act(Action::SignInCode {
-                email,
-                code: normalize_code(self.text_in(Field::Code)),
-            }),
-            SignInMode::RecoveryEmail => Ask::Request {
-                id: RECOVERY_START_ID.to_owned(),
-                method: HttpMethod::Post,
-                path: "/v1/auth/recovery/start".to_owned(),
-                body: WIRE.write(&RecoveryStart { email }),
-            },
-            SignInMode::RecoveryFinish => Ask::Request {
-                id: RECOVERY_FINISH_ID.to_owned(),
-                method: HttpMethod::Post,
-                path: "/v1/auth/recovery/finish".to_owned(),
-                body: WIRE.write(&RecoveryFinish {
-                    email,
-                    code: normalize_code(self.text_in(Field::Code)),
-                    new_password: self.text_in(Field::NewPassword).to_owned(),
-                }),
-            },
-            SignInMode::Join => {
-                let (first_name, last_name) = split_full_name(self.text_in(Field::Name));
-                Ask::Request {
-                    id: SIGNUP_ID.to_owned(),
-                    method: HttpMethod::Post,
-                    path: "/v1/auth/signup".to_owned(),
-                    body: WIRE.write(&SignUp {
-                        email,
-                        password: self.text_in(Field::Password).to_owned(),
-                        first_name,
-                        last_name,
-                    }),
-                }
+    /// Turn to another page of signing in. What was typed for the last one goes, and the address
+    /// stays.
+    fn turn_to(&mut self, mode: SignInMode) -> Vec<Ask> {
+        self.forget_secrets();
+        self.typed.remove(&Field::Code);
+        self.sign_in_mode = mode;
+        self.password_shown = false;
+        self.notice = None;
+        self.focus = None;
+        self.down = 0.0;
+        self.caret = self.first_empty();
+        if mode == SignInMode::Phone {
+            self.phone_asked = true;
+            let device_name = match std::env::consts::OS {
+                "macos" => "Mac",
+                "windows" => "Windows",
+                _ => "Linux",
+            };
+            return vec![Ask::Act(Action::DeviceSignIn {
+                device_name: device_name.to_owned(),
+            })];
+        }
+        self.stop_phone().into_iter().collect()
+    }
+
+    /// The core keeps a code only while the page that shows it is up, however it is left.
+    fn stop_phone(&mut self) -> Option<Ask> {
+        let shows = self.face() == Face::SignIn && self.sign_in_mode == SignInMode::Phone;
+        if !self.phone_asked || shows {
+            return None;
+        }
+        self.phone_asked = false;
+        self.device = None;
+        Some(Ask::Act(Action::DeviceSignInStop))
+    }
+
+    fn act_on_account(&mut self, action: Option<Action>) -> Vec<Ask> {
+        let Some(action) = action.filter(|_| !self.sending()) else {
+            return Vec::new();
+        };
+        self.notice = None;
+        self.focus = None;
+        self.caret = None;
+        self.password_shown = false;
+        self.forget_secrets();
+        vec![Ask::Act(action)]
+    }
+
+    /// Moves on when the core says a code is on its way, and goes back to the line to try again
+    /// when it says no.
+    fn follow_account(&mut self, now: &AccountStepView) {
+        match self.face() {
+            Face::SignIn => {}
+            Face::Activate if now.state == AccountStepState::Failed => {
+                self.caret = Some(Field::Code);
+                return;
             }
+            _ => return,
+        }
+        match (now.state, now.step) {
+            (
+                AccountStepState::Done,
+                step @ (AccountStep::SendCode | AccountStep::StartRecovery),
+            ) => {
+                self.sign_in_mode = if step == AccountStep::SendCode {
+                    SignInMode::EmailCode
+                } else {
+                    SignInMode::RecoveryFinish
+                };
+                self.typed.remove(&Field::Code);
+                self.notice = None;
+                self.down = 0.0;
+                self.resend_at = now
+                    .resend_in
+                    .map(|s| Instant::now() + Duration::from_secs(u64::from(s)));
+                self.caret = self.first_empty();
+            }
+            (AccountStepState::Failed, step) => {
+                if matches!(step, AccountStep::SignInCode | AccountStep::FinishRecovery) {
+                    self.typed.remove(&Field::Code);
+                }
+                self.caret = self.first_empty();
+            }
+            _ => {}
         }
     }
 
-    pub(super) fn device_decision_ask(&self, approve: bool) -> Ask {
-        let user_code = normalize_code(self.text_in(Field::Code));
-        Ask::Request {
-            id: (if approve {
-                DEVICE_APPROVE_ID
-            } else {
-                DEVICE_DENY_ID
-            })
-            .to_owned(),
-            method: HttpMethod::Post,
-            path: (if approve {
-                "/v1/auth/device/approve"
-            } else {
-                "/v1/auth/device/deny"
-            })
-            .to_owned(),
-            body: WIRE.write(&DeviceDecision { user_code }),
+    /// Whole seconds until another code may be asked for.
+    pub(super) fn resend_left(&self) -> u64 {
+        self.resend_at
+            .map(|at| at.saturating_duration_since(Instant::now()))
+            .map_or(0, |left| left.as_millis().div_ceil(1000) as u64)
+    }
+
+    /// How long until what is drawn changes with nothing happening: a countdown on screen.
+    #[must_use]
+    pub fn redraw_in(&self) -> Option<Duration> {
+        let counts = self.face() == Face::SignIn
+            && matches!(
+                self.sign_in_mode,
+                SignInMode::EmailCode | SignInMode::RecoveryFinish
+            );
+        let left = self
+            .resend_at
+            .filter(|_| counts)?
+            .saturating_duration_since(Instant::now());
+        (!left.is_zero()).then(|| Duration::from_millis(u64::from(left.subsec_millis()).max(1) + 5))
+    }
+
+    /// The pages of signing in say what went wrong beside the lines it is about.
+    fn says_trouble_itself(&self) -> bool {
+        match self.face() {
+            Face::SignIn => self.sign_in_mode != SignInMode::Phone,
+            Face::Activate => true,
+            Face::Gate => self.opened.is_some(),
+            _ => false,
         }
+    }
+
+    pub(super) fn trouble(&self) -> Option<String> {
+        self.notice
+            .as_ref()
+            .map(|notice| self.said(notice))
+            .filter(|said| !said.is_empty())
+    }
+
+    pub(super) fn code_digits(&self) -> u32 {
+        self.hello
+            .as_ref()
+            .map_or(4, |hello| hello.limits.code_digits)
+    }
+
+    pub(super) fn code_minutes(&self) -> u32 {
+        self.hello
+            .as_ref()
+            .map_or(15, |hello| hello.limits.code_valid_s / 60)
+    }
+
+    pub(super) fn password_min(&self) -> u32 {
+        self.hello
+            .as_ref()
+            .map_or(8, |hello| hello.limits.password_min)
+    }
+
+    /// Whether the account has room for one more profile.
+    pub(super) fn may_add_profile(&self) -> bool {
+        self.may_manage_profiles()
+            && self.profiles.len()
+                < self
+                    .hello
+                    .as_ref()
+                    .map_or(5, |hello| hello.limits.profiles_max as usize)
     }
 
     pub(super) fn search_submit_ask(&self) -> Ask {
@@ -2301,6 +2475,16 @@ impl Surface {
 
     /// A wheel or a two finger drag on a page of rows, or on the title page over it.
     pub fn wheel(&mut self, window: Window, by: f64) {
+        if self.face() == Face::SignIn {
+            let travel = door::sign_in_travel(self, window);
+            self.down = (self.down.min(travel) + by).clamp(0.0, travel);
+            return;
+        }
+        if self.face() == Face::Gate && self.opened.is_some() {
+            let travel = profile::travel(self, window);
+            self.down = (self.down.min(travel) + by).clamp(0.0, travel);
+            return;
+        }
         if self.face() != Face::Browse {
             return;
         }
@@ -2365,14 +2549,18 @@ impl Surface {
     }
 
     /// What the core wants said, over whatever screen is up.
-    fn notice_bar(&self, notice: &Notice, scene: &mut Scene) {
-        let said = if notice.text.is_empty() {
+    fn said(&self, notice: &Notice) -> String {
+        if notice.text.is_empty() {
             self.maybe_text(&notice.label)
                 .or_else(|| self.maybe_text(FAILED))
                 .unwrap_or_default()
         } else {
             notice.text.clone()
-        };
+        }
+    }
+
+    fn notice_bar(&self, notice: &Notice, scene: &mut Scene) {
+        let said = self.said(notice);
         if said.is_empty() {
             return;
         }
@@ -2408,15 +2596,6 @@ pub(super) fn normalize_code(raw: &str) -> String {
         .filter(char::is_ascii_alphanumeric)
         .collect::<String>()
         .to_ascii_uppercase()
-}
-
-fn split_full_name(typed: &str) -> (String, String) {
-    let tidy: Vec<&str> = typed.split_whitespace().collect();
-    match tidy.split_last() {
-        Some((last, [])) => ((*last).to_owned(), String::new()),
-        Some((last, first)) => (first.join(" "), (*last).to_owned()),
-        None => (String::new(), String::new()),
-    }
 }
 
 fn url_encode(raw: &str) -> String {
@@ -2943,6 +3122,7 @@ mod tests {
         route(&mut surface, Target::SignIn);
         let window = Window::new(1280.0, 800.0);
 
+        surface.caret = None;
         surface.key("Tab");
         let focused_first = surface.draw(window);
         assert_eq!(

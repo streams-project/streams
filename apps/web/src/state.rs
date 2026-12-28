@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use contract::account::Profile;
-use contract::core_msg::{PlayView, RouteTarget, SessionView};
+use contract::core_msg::{AccountStepView, PlayView, RouteTarget, SessionView, Target};
 use contract::driver::Track;
 use contract::error::Notice;
 use contract::hello::Hello;
@@ -15,6 +15,11 @@ use leptos::prelude::*;
 pub struct Clock {
     pub time_ms: u64,
     pub duration_ms: u64,
+}
+
+/// The pages that say what went wrong themselves, beside the lines it is about.
+pub const fn says_trouble_itself(page: Target) -> bool {
+    matches!(page, Target::SignIn | Target::Activate)
 }
 
 /// Every lasting thing the core or the server told this page.
@@ -30,6 +35,10 @@ pub struct Shared {
     pub screen: RwSignal<Option<Screen>>,
     pub detail: RwSignal<Option<TitleDetail>>,
     pub notice: RwSignal<Option<Notice>>,
+    /// Where the last thing asked about the account stands.
+    pub account: RwSignal<Option<AccountStepView>>,
+    /// The brand's own profile pictures, for a profile that has none of its own.
+    pub faces: RwSignal<Vec<String>>,
     pub clock: RwSignal<Clock>,
     pub audio: RwSignal<Vec<Track>>,
     pub text: RwSignal<Vec<Track>>,
@@ -61,6 +70,8 @@ impl Shared {
             screen: RwSignal::new(None),
             detail: RwSignal::new(None),
             notice: RwSignal::new(None),
+            account: RwSignal::new(None),
+            faces: RwSignal::new(Vec::new()),
             clock: RwSignal::new(Clock::default()),
             audio: RwSignal::new(Vec::new()),
             text: RwSignal::new(Vec::new()),

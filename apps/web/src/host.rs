@@ -500,7 +500,16 @@ fn show(view: View, shared: Shared) {
             shared.audio.set(Vec::new());
             shared.text.set(Vec::new());
         }
+        // A page that says its own trouble takes it along when it goes.
+        if prev_route.is_some_and(|prev| {
+            prev.target != route.target && crate::state::says_trouble_itself(prev.target)
+        }) {
+            shared.notice.set(None);
+        }
         shared.route.set(Some(route));
+    }
+    if let Some(account) = view.account {
+        shared.account.set(Some(account));
     }
     if let Some(gate) = view.gate {
         shared.gate.set(gate.ask);

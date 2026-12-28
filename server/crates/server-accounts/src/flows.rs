@@ -177,7 +177,9 @@ impl Door {
         from: Origin<'_>,
     ) -> Result<SignedIn, DoorError> {
         self.meter_sign_in(email, from.address)?;
-        let identity = self.auth()?.check_code(email.trim(), code).await?;
+        let identity = self
+            .slow_wrong_codes(from.address, self.auth()?.check_code(email.trim(), code))
+            .await?;
         self.sign_in(identity, from.device, StepUpMethod::Code)
             .await
     }
@@ -269,7 +271,8 @@ impl Door {
                 StepUpMethod::Password
             }
             (None, Some(code)) => {
-                self.auth()?.check_code(&identity.email, code).await?;
+                self.slow_wrong_codes(address, self.auth()?.check_code(&identity.email, code))
+                    .await?;
                 StepUpMethod::Code
             }
             (None, None) => return Err(DoorError::BadValue("proof")),
@@ -308,7 +311,9 @@ impl Door {
         }
         // The code is taken first, so a stranger who knows an address cannot end its sessions by
         // guessing, and the password is written after them, so the two cannot come apart.
-        let who = self.auth()?.take_recovery(email.trim(), code).await?;
+        let who = self
+            .slow_wrong_codes(address, self.auth()?.take_recovery(email.trim(), code))
+            .await?;
         self.credential_changed(who.account, None, password).await?;
         Ok(who.account)
     }

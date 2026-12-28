@@ -5,7 +5,7 @@ use std::sync::Arc;
 use server_domain::clock::Clock;
 use server_domain::error::DoorError;
 use server_domain::limits::AccountLimits;
-use server_domain::meter::{Meter, MeterKey};
+use server_domain::meter::{Meter, MeterKey, Slowdown, network_of};
 use server_domain::pin::{PinCheck, PinOutcome, pin_shape_ok};
 use server_domain::profile::{
     AccountId, NewAccount, Profile, ProfileId, ProfileKind, ProfileLimitsRow, ProfilePatch,
@@ -15,7 +15,7 @@ use server_domain::session::{Consent, DeviceSession, IssuedTokens, RefreshOutcom
 use server_domain::store::{AccountStore, DeviceCard};
 use server_domain::token::{TokenHash, hash_token};
 
-use crate::auth::AuthService;
+use crate::auth::{AuthError, AuthService};
 use crate::hybrid_token::HybridClaims;
 use crate::pin::{hash_pin_async, shared_bcrypt_limiter};
 use crate::token::{new_profile_id, new_session_id, new_token};
@@ -153,6 +153,7 @@ pub struct Door {
     sign_ins: Arc<Meter>,
     device_tries: Arc<Meter>,
     letters: Arc<Meter>,
+    wrong_codes: Arc<Slowdown>,
     auth: Option<Arc<dyn AuthService>>,
 }
 
@@ -197,6 +198,7 @@ impl Door {
             sign_ins: Arc::new(Meter::new(SIGN_INS_PER_MINUTE)),
             device_tries: Arc::new(Meter::new(DEVICE_TRIES_PER_MINUTE)),
             letters: Arc::new(Meter::new(LETTERS_PER_MINUTE)),
+            wrong_codes: Arc::new(Slowdown::default()),
             auth: None,
         }
     }
@@ -235,6 +237,31 @@ impl Door {
                 .map_err(|retry_after_s| DoorError::RateLimited { retry_after_s })?;
         }
         Ok(())
+    }
+
+    /// Check an e-mailed code, slowing the network that keeps getting codes wrong. Every place a
+    /// code can be typed goes through here, because four digits are only safe with it. The code's
+    /// own five tries do not cover this: asking for another code starts those again.
+    ///
+    /// The count is by network and not by account, so a stranger cannot shut a person out of
+    /// their own account by typing wrong codes for it (owner decision 68).
+    ///
+    /// # Errors
+    /// `RateLimited` while this network is waiting, or the check's own refusal.
+    pub(crate) async fn slow_wrong_codes<T>(
+        &self,
+        address: &str,
+        check: impl Future<Output = Result<T, AuthError>>,
+    ) -> Result<T, DoorError> {
+        let key = MeterKey::Address(network_of(address));
+        self.wrong_codes
+            .start(key.clone(), self.now())
+            .map_err(|retry_after_s| DoorError::RateLimited { retry_after_s })?;
+        let checked = check.await;
+        if !matches!(checked, Err(AuthError::Refused)) {
+            self.wrong_codes.give_back(&key);
+        }
+        Ok(checked?)
     }
 
     /// Count a letter to one address.

@@ -3,106 +3,87 @@ import Ports
 import SurfacesShared
 import SwiftUI
 
-/// The way in for someone who is not signed in: today's titles behind one headline and one button.
-///
-/// Every way on is here once. Signing in is at the top, joining is the button, help is the quiet
-/// line under it.
+/// The way in for someone who is not signed in: today's titles behind one headline and one line to
+/// start on. Signing in is at the top.
 struct MacDoorView: SwiftUI.View {
-    @Environment(\.macWindowButtons) private var windowButtons
     let shell: Shell
     let seen: Seen
+    /// What is typed here is still there on the page it leads to.
+    @Binding var email: String
     /// Opens the sign-in page: true to join, false to sign in.
     let enter: (_ joining: Bool) -> Void
 
-    @State private var hoveredCta: String?
+    @FocusState private var focus: MacEntry?
+    @State private var hovered: String?
+
     var body: some SwiftUI.View {
         GeometryReader { geo in
-            let margin = macPageMargin(for: geo.size.width)
-            let leadingPad: CGFloat = seen.rtl ? margin : max(margin, windowButtons)
-            let trailingPad: CGFloat = seen.rtl ? max(margin, windowButtons) : margin
             let compact = geo.size.width < 920
 
-            ZStack {
+            ZStack(alignment: .top) {
                 MacEntranceWall(shell: shell)
 
                 VStack(spacing: 0) {
+                    Text(macFallbackWord(seen, "door.watch", "Join to Watch"))
+                        .brand(compact ? 56 : 76, 800)
+                        .tracking(compact ? -1.6 : -2.6)
+                        .foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.6)
+                        .accessibilityAddTraits(.isHeader)
+
+                    Text(macFallbackWord(seen, "door.lead", ""))
+                        .brand(18, 500)
+                        .foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
+                        .padding(.top, 14)
+
                     HStack(spacing: 10) {
-                        Mark(28)
-                        if !seen.brand.isEmpty {
-                            Text(seen.brand)
-                                .brand(20, 800)
-                                .foregroundStyle(.white)
-                        }
-                        Spacer()
-                        Button { enter(false) } label: {
-                            Text(macFallbackWord(seen, "door.sign_in", "Sign In"))
-                                .brand(14, 700)
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 20)
-                                .frame(height: 36)
-                                .macGlass(Corner.button, lit: hoveredCta == "top_signin")
+                        MacEntryField(
+                            label: macFallbackWord(seen, "signin.email", "Email address"),
+                            text: $email, entry: .email, focus: $focus, kind: .username
+                        ) { enter(true) }
+                            .frame(maxWidth: 380)
+
+                        Button { enter(true) } label: {
+                            HStack(spacing: 12) {
+                                Text(macFallbackWord(seen, "door.join", "Get Started")).brand(21, 700)
+                                Image(systemName: "chevron.forward")
+                                    .font(.system(size: 16, weight: .bold))
+                                    .accessibilityHidden(true)
+                            }
+                            .foregroundStyle(.white)
+                            .fixedSize()
+                            .padding(.horizontal, 30)
+                            .frame(minWidth: 208, minHeight: MacEntrance.fieldHeight)
+                            .background(Accent, in: MacRounded(Corner.button))
+                            .brightness(hovered == "join" ? 0.06 : 0)
                         }
                         .buttonStyle(.plain)
-                        .onHover { hoveredCta = $0 ? "top_signin" : (hoveredCta == "top_signin" ? nil : hoveredCta) }
+                        .onHover { hovered = $0 ? "join" : nil }
                         .saysItsWords()
-                        .accessibilityIdentifier("door.sign_in")
+                        .accessibilityIdentifier("door.join")
                     }
-                    .padding(.leading, leadingPad)
-                    .padding(.trailing, trailingPad)
-                    .frame(height: macChromeHeight)
+                    .padding(.top, 24)
+                }
+                .padding(.horizontal, macPageMargin(for: geo.size.width))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                    Spacer()
-
-                    VStack(spacing: compact ? 26 : 34) {
-                        Text(macFallbackWord(seen, "door.watch", "Join to Watch"))
-                            .brand(compact ? 52 : 76, 800)
-                            .tracking(compact ? -1.2 : -2.2)
+                MacEntranceBar(brand: seen.brand, rtl: seen.rtl, back: nil) {
+                    Button { enter(false) } label: {
+                        Text(macFallbackWord(seen, "door.sign_in", "Sign In"))
+                            .brand(15, 600)
                             .foregroundStyle(.white)
-                            .multilineTextAlignment(.center)
-                            .lineLimit(2)
-                            .minimumScaleFactor(0.6)
-                            .shadow(color: .black.opacity(0.55), radius: 22, y: 4)
-                            .accessibilityAddTraits(.isHeader)
-
-                        VStack(spacing: 16) {
-                            Button { enter(true) } label: {
-                                Text(macFallbackWord(seen, "door.join", "Get Started"))
-                                    .brand(18, 700)
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 44)
-                                    .frame(minWidth: 220, minHeight: 56)
-                                    .background(
-                                        Accent,
-                                        in: MacRounded(Corner.button)
-                                    )
-                                    .brightness(hoveredCta == "primary" ? 0.08 : 0)
-                                    .shadow(color: Accent.opacity(hoveredCta == "primary" ? 0.55 : 0.35), radius: 22, y: 6)
-                            }
-                            .buttonStyle(.plain)
-                            .keyboardShortcut(.defaultAction)
-                            .onHover { hoveredCta = $0 ? "primary" : (hoveredCta == "primary" ? nil : hoveredCta) }
-                            .saysItsWords()
-                            .accessibilityIdentifier("door.join")
-
-                            Button { shell.go(Address.help) } label: {
-                                Text(macFallbackWord(seen, "door.help", "Get Help"))
-                                    .brand(14, 500)
-                                    .underline(hoveredCta == "help")
-                                    .foregroundStyle(.white.opacity(hoveredCta == "help" ? 1.0 : 0.78))
-                                    .padding(.horizontal, 12)
-                                    .frame(height: 32)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .onHover { hoveredCta = $0 ? "help" : (hoveredCta == "help" ? nil : hoveredCta) }
-                            .saysItsWords()
-                            .accessibilityIdentifier("door.help")
-                        }
+                            .padding(.horizontal, 18)
+                            .frame(height: 36)
+                            .background(Accent, in: MacRounded(Corner.button))
+                            .brightness(hovered == "sign_in" ? 0.06 : 0)
                     }
-                    .padding(.horizontal, margin)
-
-                    Spacer()
-                    Spacer().frame(height: 44)
+                    .buttonStyle(.plain)
+                    .onHover { hovered = $0 ? "sign_in" : nil }
+                    .saysItsWords()
+                    .accessibilityIdentifier("door.sign_in")
                 }
             }
         }
@@ -159,24 +140,25 @@ func macDoorPictures(_ titles: [TitleDetail], limit: Int = 24) -> [String] {
     return Array(found.prefix(limit))
 }
 
-/// What stands behind the door: a leaning wall of pictures under a light that keeps the middle dark
-/// enough to read on, or, with no pictures, that light alone. It never draws a frame with nothing in it.
+/// What stands behind the door: a leaning wall of pictures under a shade that keeps the middle dark
+/// enough to read on, or, with no pictures, the light every page of signing in has. It never draws a frame with nothing in it.
 struct MacDoorBackdrop: SwiftUI.View {
-    /// One picture's box, in points.
-    static let cell = CGSize(width: 304, height: 171)
+    /// The largest box a picture has on the wall, in points.
+    static let cell = CGSize(width: 377, height: 212)
+    /// How wide the boxes of a row are, in turn. No two rows next to each other begin alike.
+    private static let widths: [CGFloat] = [377, 300, 377, 170, 377, 330, 250]
     /// Fewer than this repeat too plainly to be a wall.
     static let fewest = 5
-    private static let gap: CGFloat = 14
+    private static let gap: CGFloat = 12
 
     let wall: [SwiftUI.Image]
     let size: CGSize
 
     var body: some SwiftUI.View {
         ZStack {
-            Back
-            if wall.isEmpty {
-                stageLight
-            } else {
+            Wash()
+            if !wall.isEmpty {
+                Back
                 pictures
                     .transition(.opacity)
                 shade
@@ -189,698 +171,137 @@ struct MacDoorBackdrop: SwiftUI.View {
     }
 
     private var pictures: some SwiftUI.View {
-        // Leaning by 8 degrees uncovers the corners, so the wall is hung past every edge.
-        let columns = Int((size.width * 1.3 / (Self.cell.width + Self.gap)).rounded(.up)) + 1
-        let rows = Int((size.height * 1.6 / (Self.cell.height + Self.gap)).rounded(.up)) + 1
-        return HStack(spacing: Self.gap) {
-            ForEach(0..<columns, id: \.self) { column in
-                VStack(spacing: Self.gap) {
-                    ForEach(0..<rows, id: \.self) { row in
-                        wall[(column * rows + row) % wall.count]
-                            .resizable()
-                            .scaledToFill()
-                            .frame(width: Self.cell.width, height: Self.cell.height)
-                            .clipShape(RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
-                    }
+        // Leaning uncovers the corners, so the wall is hung well past every edge.
+        let rows = Int((size.height * 1.5 / (Self.cell.height + Self.gap)).rounded(.up)) + 2
+        let columns = Int((size.width * 1.6 / 300).rounded(.up)) + 1
+        return VStack(alignment: .leading, spacing: Self.gap) {
+            ForEach(0..<rows, id: \.self) { row in
+                HStack(spacing: Self.gap) {
+                    ForEach(0..<columns, id: \.self) { column in hung(row, column) }
                 }
-                .offset(y: column.isMultiple(of: 2) ? -Self.cell.height / 4 : Self.cell.height / 4)
+                .offset(x: row.isMultiple(of: 2) ? 0 : -210)
             }
         }
-        .rotationEffect(.degrees(-8))
+        .fixedSize()
+        .rotationEffect(.degrees(8))
+        .rotation3DEffect(.degrees(16), axis: (x: 1, y: 0, z: 0), perspective: 0.5)
+        .scaleEffect(1.08)
         .frame(width: size.width, height: size.height)
+        // The wall leans one way on a page of either direction, as a picture does.
+        .environment(\.layoutDirection, .leftToRight)
+    }
+
+    private func hung(_ row: Int, _ column: Int) -> some SwiftUI.View {
+        // A step that shares no factor with how many pictures there are, so a row uses all of them
+        // before one comes round again.
+        let step = [5, 3, 2].first { wall.count % $0 != 0 } ?? 1
+        let picture = wall[(column * step + row * 3) % wall.count]
+        let width = Self.widths[(column + row * 2) % Self.widths.count]
+        return picture
+            .resizable()
+            .scaledToFill()
+            .frame(width: width, height: Self.cell.height)
+            .clipShape(RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
     }
 
     private var shade: some SwiftUI.View {
         ZStack {
-            Color.black.opacity(0.24)
             LinearGradient(
                 stops: [
-                    .init(color: Back.opacity(0.88), location: 0.0),
-                    .init(color: Back.opacity(0.10), location: 0.30),
-                    .init(color: Back.opacity(0.10), location: 0.62),
-                    .init(color: Back.opacity(0.94), location: 1.0),
+                    .init(color: Back.opacity(0.88), location: 0),
+                    .init(color: Back.opacity(0.20), location: 0.26),
+                    .init(color: Back.opacity(0.20), location: 0.62),
+                    .init(color: Back.opacity(0.96), location: 1),
                 ],
                 startPoint: .top,
                 endPoint: .bottom
             )
             EllipticalGradient(
                 stops: [
-                    .init(color: Color.black.opacity(0.74), location: 0.0),
-                    .init(color: Color.black.opacity(0.50), location: 0.45),
-                    .init(color: Color.clear, location: 1.0),
+                    .init(color: Back.opacity(0.82), location: 0),
+                    .init(color: Back.opacity(0.52), location: 0.70),
+                    .init(color: Back.opacity(0.40), location: 1),
                 ],
                 center: .center,
                 startRadiusFraction: 0,
-                endRadiusFraction: 0.52
-            )
-        }
-    }
-
-    /// A dark hall with the screen's light low in it, in the brand's own two colours.
-    private var stageLight: some SwiftUI.View {
-        ZStack {
-            LinearGradient(
-                stops: [
-                    .init(color: Back, location: 0.0),
-                    .init(color: Plate, location: 0.55),
-                    .init(color: Back, location: 1.0),
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            EllipticalGradient(
-                stops: [
-                    .init(color: Accent.opacity(0.24), location: 0.0),
-                    .init(color: Accent.opacity(0.08), location: 0.45),
-                    .init(color: Color.clear, location: 1.0),
-                ],
-                center: UnitPoint(x: 0.5, y: 1.06),
-                startRadiusFraction: 0,
-                endRadiusFraction: 0.78
-            )
-            EllipticalGradient(
-                colors: [Color.white.opacity(0.08), Color.clear],
-                center: UnitPoint(x: 0.14, y: 1.02),
-                startRadiusFraction: 0,
-                endRadiusFraction: 0.42
-            )
-            EllipticalGradient(
-                colors: [Color.white.opacity(0.08), Color.clear],
-                center: UnitPoint(x: 0.88, y: -0.04),
-                startRadiusFraction: 0,
-                endRadiusFraction: 0.46
+                endRadiusFraction: 0.45
             )
         }
     }
 }
 
-struct MacSignInView: SwiftUI.View {
-    private enum Mode {
-        case password
-        case code
-        case signUp
-        case recover
-    }
-
-    let shell: Shell
-    let seen: Seen
-
-    @Environment(\.macWindowButtons) private var windowButtons
-    @State private var mode: Mode
-    @State private var email = ""
-    @State private var password = ""
-    @State private var firstName = ""
-    @State private var lastName = ""
-    @State private var code = ""
-    @State private var newPassword = ""
-    @State private var codeSent = false
-    @State private var recoverySent = false
-    @State private var submitting = false
-    @State private var statusMessage: String?
-    @State private var errorMessage: String?
-    @State private var noticeBaseline = 0
-    /// Where the door opened this page, so Back from there is back to the door.
-    private let opened: Mode
-
-    init(shell: Shell, seen: Seen, joining: Bool = false) {
-        self.shell = shell
-        self.seen = seen
-        opened = joining ? .signUp : .password
-        _mode = State(initialValue: joining ? .signUp : .password)
-    }
-
-    var body: some SwiftUI.View {
-        ZStack {
-            MacEntranceWall(shell: shell)
-                .overlay(Color.black.opacity(0.25))
-                .ignoresSafeArea()
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    Text(heading)
-                        .brand(28, 800)
-                        .foregroundStyle(.white)
-                        .accessibilityAddTraits(.isHeader)
-
-                    VStack(alignment: .leading, spacing: 7) {
-                        Text(macFallbackWord(seen, "signin.email", "Email address"))
-                            .brand(12, 600)
-                            .foregroundStyle(Muted)
-                        TextField("", text: $email)
-                            .textFieldStyle(.plain)
-                            .padding(.horizontal, 14)
-                            .frame(height: 44)
-                            .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field, style: .continuous))
-                            .macRim(Corner.field)
-                            .foregroundStyle(.white)
-                            .accessibilityLabel(macFallbackWord(seen, "signin.email", "Email address"))
-                    }
-
-                    switch mode {
-                    case .password:
-                        passwordFields
-                    case .code:
-                        codeFields
-                    case .signUp:
-                        signUpFields
-                    case .recover:
-                        recoverFields
-                    }
-
-                    if let statusMessage, !statusMessage.isEmpty {
-                        Text(statusMessage)
-                            .brand(13, 500)
-                            .foregroundStyle(.white.opacity(0.92))
-                    }
-
-                    if let err = activeError, !err.isEmpty {
-                        Text(err)
-                            .brand(13, 500)
-                            .foregroundStyle(Join)
-                    }
-
-                    primaryActionButton
-
-                    modeLinks
-                }
-                .padding(32)
-                .frame(maxWidth: 440)
-                .background(Color.black.opacity(0.52), in: MacRounded(Corner.panel))
-                .macGlass(Corner.panel)
-                .shadow(color: .black.opacity(0.55), radius: 28, y: 14)
-                .frame(maxWidth: .infinity)
-                .padding(.top, 76)
-                .padding(.bottom, 40)
-            }
-            .scrollContentBackground(.hidden)
-            .safeAreaInset(edge: .top, spacing: 0) {
-                HStack(spacing: 12) {
-                    Button {
-                        if mode == .password || mode == opened {
-                            shell.back()
-                        } else {
-                            switchMode(.password)
-                        }
-                    } label: {
-                        Icon("icon_back", 17, tint: .white)
-                            .frame(width: 40, height: 40)
-                            .macGlass(Corner.button)
-                    }
-                    .buttonStyle(.plain)
-                    .keyboardShortcut(.escape, modifiers: [])
-                    .says(macFallbackWord(seen, "common.back", "Back"))
-                    Mark(26)
-                    Text(seen.brand).brand(18, 800).foregroundStyle(.white)
-                    Spacer()
-                }
-                .padding(.leading, seen.rtl ? 28 : windowButtons)
-                .frame(height: macChromeHeight)
-            }
-        }
-        .onAppear {
-            noticeBaseline = seen.notices
-        }
-    }
-
-    private var heading: String {
-        switch mode {
-        case .password, .code:
-            return macFallbackWord(seen, "door.sign_in", "Sign In")
-        case .signUp:
-            return macFallbackWord(seen, "door.join", "Get Started")
-        case .recover:
-            return macFallbackWord(seen, "signin.reset_password", "Reset password")
-        }
-    }
-
-    private var activeError: String? {
-        if let errorMessage, !errorMessage.isEmpty { return errorMessage }
-        if seen.notices > noticeBaseline, let notice = seen.macNotice, !notice.isEmpty {
-            return notice
-        }
-        return nil
-    }
-
-    private var trimmedEmail: String {
-        email.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private var passwordFields: some SwiftUI.View {
-        VStack(alignment: .leading, spacing: 7) {
-            Text(macFallbackWord(seen, "signin.password", "Password"))
-                .brand(12, 600)
-                .foregroundStyle(Muted)
-            SecureField("", text: $password)
-                .textFieldStyle(.plain)
-                .padding(.horizontal, 14)
-                .frame(height: 44)
-                .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field, style: .continuous))
-                .macRim(Corner.field)
-                .foregroundStyle(.white)
-                .accessibilityLabel(macFallbackWord(seen, "signin.password", "Password"))
-                .onSubmit(submitPassword)
-        }
-    }
-
-    private var codeFields: some SwiftUI.View {
-        Group {
-            if codeSent {
-                VStack(alignment: .leading, spacing: 7) {
-                    Text(macFallbackWord(seen, "signin.code", "Verification code"))
-                        .brand(12, 600)
-                        .foregroundStyle(Muted)
-                    TextField("", text: $code)
-                        .textFieldStyle(.plain)
-                        .padding(.horizontal, 14)
-                        .frame(height: 44)
-                        .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field, style: .continuous))
-                        .macRim(Corner.field)
-                        .foregroundStyle(.white)
-                        .accessibilityLabel(macFallbackWord(seen, "signin.code", "Verification code"))
-                        .onSubmit(submitCodeVerify)
-                }
-            }
-        }
-    }
-
-    private var signUpFields: some SwiftUI.View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 7) {
-                Text(macFallbackWord(seen, "profile.name", "Name"))
-                    .brand(12, 600)
-                    .foregroundStyle(Muted)
-                TextField("", text: $firstName)
-                    .textFieldStyle(.plain)
-                    .padding(.horizontal, 14)
-                    .frame(height: 44)
-                    .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field, style: .continuous))
-                    .macRim(Corner.field)
-                    .foregroundStyle(.white)
-                    .accessibilityLabel(macFallbackWord(seen, "profile.name", "Name"))
-            }
-
-            VStack(alignment: .leading, spacing: 7) {
-                Text(macFallbackWord(seen, "signin.password", "Password"))
-                    .brand(12, 600)
-                    .foregroundStyle(Muted)
-                SecureField("", text: $password)
-                    .textFieldStyle(.plain)
-                    .padding(.horizontal, 14)
-                    .frame(height: 44)
-                    .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field, style: .continuous))
-                    .macRim(Corner.field)
-                    .foregroundStyle(.white)
-                    .accessibilityLabel(macFallbackWord(seen, "signin.password", "Password"))
-                    .onSubmit { Task { await submitSignUp() } }
-            }
-        }
-    }
-
-    private var recoverFields: some SwiftUI.View {
-        Group {
-            if recoverySent {
-                VStack(alignment: .leading, spacing: 14) {
-                    VStack(alignment: .leading, spacing: 7) {
-                        Text(macFallbackWord(seen, "signin.code", "Verification code"))
-                            .brand(12, 600)
-                            .foregroundStyle(Muted)
-                        TextField("", text: $code)
-                            .textFieldStyle(.plain)
-                            .padding(.horizontal, 14)
-                            .frame(height: 44)
-                            .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field, style: .continuous))
-                            .macRim(Corner.field)
-                            .foregroundStyle(.white)
-                            .accessibilityLabel(macFallbackWord(seen, "signin.code", "Verification code"))
-                    }
-                    VStack(alignment: .leading, spacing: 7) {
-                        Text(macFallbackWord(seen, "signin.new_password", "New password"))
-                            .brand(12, 600)
-                            .foregroundStyle(Muted)
-                        SecureField("", text: $newPassword)
-                            .textFieldStyle(.plain)
-                            .padding(.horizontal, 14)
-                            .frame(height: 44)
-                            .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field, style: .continuous))
-                            .macRim(Corner.field)
-                            .foregroundStyle(.white)
-                            .accessibilityLabel(macFallbackWord(seen, "signin.new_password", "New password"))
-                            .onSubmit { Task { await submitRecoveryFinish() } }
-                    }
-                }
-            }
-        }
-    }
-
-    private var primaryActionButton: some SwiftUI.View {
-        let label: String
-        let disabled: Bool
-        switch mode {
-        case .password:
-            label = macFallbackWord(seen, "door.sign_in", "Sign In")
-            disabled = submitting || trimmedEmail.isEmpty || password.isEmpty
-        case .code:
-            label = codeSent
-                ? macFallbackWord(seen, "door.sign_in", "Sign In")
-                : macFallbackWord(seen, "signin.code.send", "Email me a sign-in code")
-            disabled = submitting || trimmedEmail.isEmpty || (codeSent && code.trimmingCharacters(in: .whitespaces).isEmpty)
-        case .signUp:
-            label = macFallbackWord(seen, "door.join", "Get Started")
-            disabled = submitting || trimmedEmail.isEmpty || firstName.trimmingCharacters(in: .whitespaces).isEmpty || password.isEmpty
-        case .recover:
-            label = recoverySent
-                ? macFallbackWord(seen, "signin.reset_password", "Reset password")
-                : macFallbackWord(seen, "common.next", "Next")
-            disabled = submitting || trimmedEmail.isEmpty || (recoverySent && (code.trimmingCharacters(in: .whitespaces).isEmpty || newPassword.isEmpty))
-        }
-
-        return Button {
-            switch mode {
-            case .password:
-                submitPassword()
-            case .code:
-                if codeSent { submitCodeVerify() } else { submitCodeSend() }
-            case .signUp:
-                Task { await submitSignUp() }
-            case .recover:
-                if recoverySent {
-                    Task { await submitRecoveryFinish() }
-                } else {
-                    Task { await submitRecoveryStart() }
-                }
-            }
-        } label: {
-            Group {
-                if submitting {
-                    ProgressView().tint(.white).scaleEffect(0.8)
-                } else {
-                    Text(label)
-                        .brand(15, 700)
-                        .foregroundStyle(.white)
-                }
-            }
-            .frame(maxWidth: .infinity, minHeight: 46)
-            .background(
-                disabled ? Accent.opacity(0.45) : Accent,
-                in: MacRounded(Corner.button)
-            )
-        }
-        .buttonStyle(.plain)
-        .disabled(disabled)
-        .saysItsWords()
-    }
-
-    private var modeLinks: some SwiftUI.View {
-        VStack(alignment: .leading, spacing: 10) {
-            Divider().overlay(Color.white.opacity(0.08))
-            HStack(spacing: 16) {
-                if mode != .code {
-                    Button { switchMode(.code) } label: {
-                        Text(macFallbackWord(seen, "signin.code.send", "Email me a sign-in code"))
-                            .brand(13, 600)
-                            .foregroundStyle(.white.opacity(0.84))
-                    }
-                    .buttonStyle(.plain)
-                    .saysItsWords()
-                }
-                Spacer(minLength: 8)
-                if mode != .signUp {
-                    Button { switchMode(.signUp) } label: {
-                        Text(macFallbackWord(seen, "door.join", "Get Started"))
-                            .brand(13, 600)
-                            .foregroundStyle(.white)
-                    }
-                    .buttonStyle(.plain)
-                    .saysItsWords()
-                } else {
-                    Button { switchMode(.password) } label: {
-                        Text(macFallbackWord(seen, "door.sign_in", "Sign In"))
-                            .brand(13, 600)
-                            .foregroundStyle(.white)
-                    }
-                    .buttonStyle(.plain)
-                    .saysItsWords()
-                }
-            }
-            if mode != .recover {
-                Button { switchMode(.recover) } label: {
-                    Text(macFallbackWord(seen, "signin.forgot", "Forgot password?"))
-                        .brand(13, 500)
-                        .foregroundStyle(Muted)
-                }
-                .buttonStyle(.plain)
-                .saysItsWords()
-            }
-        }
-    }
-
-    private func switchMode(_ next: Mode) {
-        mode = next
-        errorMessage = nil
-        statusMessage = nil
-        codeSent = false
-        recoverySent = false
-        noticeBaseline = seen.notices
-    }
-
-    private func submitPassword() {
-        guard !trimmedEmail.isEmpty, !password.isEmpty else { return }
-        errorMessage = nil
-        statusMessage = nil
-        noticeBaseline = seen.notices
-        submitting = true
-        shell.act(.signIn(ActionSignIn(email: trimmedEmail, password: password)))
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 800_000_000)
-            submitting = false
-        }
-    }
-
-    private func submitCodeSend() {
-        guard !trimmedEmail.isEmpty else { return }
-        errorMessage = nil
-        statusMessage = nil
-        noticeBaseline = seen.notices
-        submitting = true
-        shell.act(.sendCode(ActionSendCode(email: trimmedEmail)))
-        codeSent = true
-        submitting = false
-    }
-
-    private func submitCodeVerify() {
-        let trimmedCode = code.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedEmail.isEmpty, !trimmedCode.isEmpty else { return }
-        errorMessage = nil
-        statusMessage = nil
-        noticeBaseline = seen.notices
-        submitting = true
-        shell.act(.signInCode(ActionSignInCode(email: trimmedEmail, code: trimmedCode)))
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 800_000_000)
-            submitting = false
-        }
-    }
-
-    private func submitSignUp() async {
-        let trimmedName = firstName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedEmail.isEmpty, !trimmedName.isEmpty, !password.isEmpty else { return }
-        errorMessage = nil
-        statusMessage = nil
-        submitting = true
-        let body = (try? SignUp.with {
-            $0.email = trimmedEmail
-            $0.password = password
-            $0.firstName = trimmedName
-            $0.lastName = lastName.trimmingCharacters(in: .whitespacesAndNewlines)
-        }.serializedData()) ?? Data()
-        let (status, reply) = await shell.sendStatus("POST", "/v1/auth/signup", body)
-        submitting = false
-        if (200...299).contains(status) {
-            mode = .password
-            statusMessage = macFallbackWord(
-                seen,
-                "signin.join_done",
-                "Sign in with the password you chose. If that address already has an account, we have emailed it."
-            )
-        } else if let err = try? ErrorBody(serializedBytes: reply), !err.label.isEmpty {
-            errorMessage = macFallbackWord(seen, err.label, "That did not work. If you already joined, sign in instead.")
-        } else {
-            errorMessage = macFallbackWord(seen, "error.sign_up", "That did not work. If you already joined, sign in instead.")
-        }
-    }
-
-    private func submitRecoveryStart() async {
-        guard !trimmedEmail.isEmpty else { return }
-        errorMessage = nil
-        statusMessage = nil
-        submitting = true
-        let body = (try? RecoveryStart.with { $0.email = trimmedEmail }.serializedData()) ?? Data()
-        let (status, reply) = await shell.sendStatus("POST", "/v1/auth/recovery/start", body)
-        submitting = false
-        if (200...299).contains(status) {
-            recoverySent = true
-        } else if let err = try? ErrorBody(serializedBytes: reply), !err.label.isEmpty {
-            errorMessage = macFallbackWord(seen, err.label, "That email address does not look right.")
-        } else {
-            errorMessage = macFallbackWord(seen, "error.email", "That email address does not look right.")
-        }
-    }
-
-    private func submitRecoveryFinish() async {
-        let trimmedCode = code.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedEmail.isEmpty, !trimmedCode.isEmpty, !newPassword.isEmpty else { return }
-        errorMessage = nil
-        statusMessage = nil
-        submitting = true
-        let body = (try? RecoveryFinish.with {
-            $0.email = trimmedEmail
-            $0.code = trimmedCode
-            $0.newPassword = newPassword
-        }.serializedData()) ?? Data()
-        let (status, reply) = await shell.sendStatus("POST", "/v1/auth/recovery/finish", body)
-        submitting = false
-        if (200...299).contains(status) {
-            password = newPassword
-            newPassword = ""
-            code = ""
-            recoverySent = false
-            mode = .password
-            statusMessage = macFallbackWord(seen, "common.done", "Done")
-        } else if let err = try? ErrorBody(serializedBytes: reply), !err.label.isEmpty {
-            errorMessage = macFallbackWord(seen, err.label, "That code is not right, or it has expired.")
-        } else {
-            errorMessage = macFallbackWord(seen, "error.code", "That code is not right, or it has expired.")
-        }
-    }
-}
-
+/// Answering a device that shows a code: this account may sign it in, or it may not.
 struct MacActivateView: SwiftUI.View {
     let shell: Shell
     let seen: Seen
 
     @State private var code = ""
-    @State private var sending = false
-    @State private var done = false
-    @State private var errorMessage: String?
+    @State private var heard = 0
+    @FocusState private var focus: MacEntry?
+
+    private func stands(_ step: AccountStep, _ state: AccountStepState) -> Bool {
+        seen.account?.step == step && seen.account?.state == state
+    }
 
     var body: some SwiftUI.View {
-        ZStack {
-            LinearGradient(
-                colors: [Color(red: 0x0C / 255.0, green: 0x13 / 255.0, blue: 0x26 / 255.0), Back],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea()
-
-            VStack(alignment: .leading, spacing: 18) {
-                HStack {
-                    Button { shell.back() } label: {
-                        HStack(spacing: 6) {
-                            Icon("icon_back", 16, tint: Muted)
-                            Text(macFallbackWord(seen, "common.back", "Back"))
-                                .brand(13, 600)
-                                .foregroundStyle(Muted)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .saysItsWords()
-                    Spacer()
-                    Mark(26)
-                }
-
+        let sending = seen.account?.state == .sending
+        let done = stands(.approveDevice, .done) || stands(.denyDevice, .done)
+        ZStack(alignment: .top) {
+            Wash()
+            VStack(alignment: .leading, spacing: 0) {
                 Text(macFallbackWord(seen, "settings.pair_tv", "Sign in on TV"))
-                    .brand(24, 800)
+                    .brand(34, 700)
+                    .tracking(-0.85)
                     .foregroundStyle(.white)
                     .accessibilityAddTraits(.isHeader)
-
                 if done {
                     Text(macFallbackWord(seen, "common.done", "Done"))
-                        .brand(15, 600)
-                        .foregroundStyle(.white)
-                    Button { shell.back() } label: {
-                        Text(macFallbackWord(seen, "common.back", "Back"))
-                            .brand(14, 700)
-                            .foregroundStyle(Back)
-                            .frame(maxWidth: .infinity, minHeight: 42)
-                            .background(Color.white, in: MacRounded(Corner.button))
-                    }
-                    .buttonStyle(.plain)
-                    .saysItsWords()
+                        .brand(16)
+                        .foregroundStyle(Muted)
+                        .padding(.top, 8)
+                    MacPill(word: macFallbackWord(seen, "common.back", "Back")) { shell.back() }
+                        .padding(.top, 26)
                 } else {
                     Text(macFallbackWord(seen, "signin.step2", "Confirm this code on your phone or tablet"))
-                        .brand(14, 500)
+                        .brand(16)
                         .foregroundStyle(Muted)
-
-                    TextField("", text: $code)
-                        .textFieldStyle(.plain)
-                        .padding(.horizontal, 14)
-                        .frame(height: 44)
-                        .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field, style: .continuous))
-                        .foregroundStyle(.white)
-                        .accessibilityLabel(macFallbackWord(seen, "signin.code", "Verification code"))
-                        .onSubmit { Task { await decide("/v1/auth/device/approve") } }
-
-                    if let errorMessage, !errorMessage.isEmpty {
-                        Text(errorMessage)
-                            .brand(13, 500)
-                            .foregroundStyle(Join)
+                        .padding(.top, 8)
+                    MacEntryField(
+                        label: macFallbackWord(seen, "signin.code", "Verification code"),
+                        text: $code, entry: .code, focus: $focus
+                    ) { answer(.approveDevice(ActionApproveDevice(userCode: code))) }
+                        .padding(.top, 26)
+                    if seen.account?.state == .failed, seen.notices > heard, let trouble = seen.macNotice {
+                        MacTrouble(words: trouble)
                     }
-
-                    HStack(spacing: 12) {
-                        Button { Task { await decide("/v1/auth/device/approve") } } label: {
-                            Group {
-                                if sending {
-                                    ProgressView().tint(Back).scaleEffect(0.8)
-                                } else {
-                                    Text(macFallbackWord(seen, "common.done", "Done"))
-                                        .brand(14, 700)
-                                        .foregroundStyle(Back)
-                                }
-                            }
-                            .frame(maxWidth: .infinity, minHeight: 42)
-                            .background(Color.white, in: MacRounded(Corner.button))
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(sending || code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-
-                        Button { Task { await decide("/v1/auth/device/deny") } } label: {
-                            Text(macFallbackWord(seen, "common.cancel", "Cancel"))
-                                .brand(14, 600)
-                                .foregroundStyle(.white)
-                                .frame(maxWidth: .infinity, minHeight: 42)
-                                .background(Raised, in: MacRounded(Corner.button))
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(sending || code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    MacPill(word: macFallbackWord(seen, "common.done", "Done"),
+                            busy: stands(.approveDevice, .sending), waiting: sending) {
+                        answer(.approveDevice(ActionApproveDevice(userCode: code)))
                     }
+                    .padding(.top, 20)
+                    MacPill(word: macFallbackWord(seen, "common.cancel", "Cancel"), quiet: true,
+                            busy: stands(.denyDevice, .sending), waiting: sending) {
+                        answer(.denyDevice(ActionDenyDevice(userCode: code)))
+                    }
+                    .padding(.top, 12)
                 }
             }
-            .padding(32)
-            .frame(maxWidth: 420)
-            .background(Plate, in: RoundedRectangle(cornerRadius: Corner.panel, style: .continuous))
-            .macRim(Corner.panel)
+            .frame(width: MacEntrance.column)
+            .padding(.top, 148)
+            MacEntranceBar(brand: seen.brand, rtl: seen.rtl,
+                           back: (macFallbackWord(seen, "common.back", "Back"), { shell.back() })) { EmptyView() }
         }
         .onAppear {
-            if code.isEmpty, let initial = seen.route.flatMap({ $0.hasCode ? $0.code : nil }) {
-                code = initial
+            heard = seen.notices
+            focus = .code
+            if code.isEmpty, let carried = seen.route.flatMap({ $0.hasCode ? $0.code : nil }) {
+                code = inHalves(carried)
             }
         }
     }
 
-    private func decide(_ path: String) async {
-        let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        guard !trimmed.isEmpty else { return }
-        sending = true
-        errorMessage = nil
-        let body = (try? DeviceDecision.with { $0.userCode = trimmed }.serializedData()) ?? Data()
-        let (status, reply) = await shell.sendStatus("POST", path, body)
-        sending = false
-        if (200...299).contains(status) {
-            done = true
-        } else if let err = try? ErrorBody(serializedBytes: reply), !err.label.isEmpty {
-            errorMessage = macFallbackWord(seen, err.label, "That code is not right, or it has expired.")
-        } else {
-            errorMessage = macFallbackWord(seen, "error.code", "That code is not right, or it has expired.")
-        }
+    private func answer(_ action: Action) {
+        heard = seen.notices
+        shell.act(action)
     }
 }

@@ -122,7 +122,10 @@ private final class MacFakeShell: Shell {
 
     var went: [String] = []
     var actions: [Action] = []
-    var askedPaths: [String] = []
+    /// A page asks for several things at once, each from a thread of its own.
+    private let asking = NSLock()
+    private var everyPath: [String] = []
+    var askedPaths: [String] { asking.withLock { everyPath } }
     var replies: [String: Data] = [:]
     /// Paths whose answers wait until `release`, as a slow link's do.
     var slow: Set<String> = []
@@ -137,7 +140,7 @@ private final class MacFakeShell: Shell {
     func back() { went.append("back") }
     func act(_ action: Action) { actions.append(action) }
     func ask(_ path: String, reply: @escaping (Int, Data) -> Void) {
-        askedPaths.append(path)
+        asking.withLock { everyPath.append(path) }
         if slow.contains(path) {
             held[path] = reply
         } else if let data = replies[path] {
@@ -146,7 +149,11 @@ private final class MacFakeShell: Shell {
             reply(404, Data())
         }
     }
-    func send(_ method: String, _ path: String, _ body: Data, reply: @escaping (Int, Data) -> Void) { reply(200, Data()) }
+    var sent: [String] = []
+    func send(_ method: String, _ path: String, _ body: Data, reply: @escaping (Int, Data) -> Void) {
+        sent.append("\(method) \(path)")
+        reply(200, Data())
+    }
     func keep(_ profile: Profile) {}
     func keepAll(_ profiles: [Profile]) {}
     func speak(_ language: String?) {}
@@ -247,7 +254,7 @@ final class MacTests: XCTestCase {
         let rowTiles = [
             Tile(images: img("card1"), name: "Harbor Lights", percent: 65, title: try! TitleKey("movie:102")),
             Tile(images: img("card2"), name: "North Coast", percent: 15, title: try! TitleKey("tv:201")),
-            Tile(images: img("card3"), name: "Salt & Signal", title: try! TitleKey("tv:202")),
+            Tile(images: img("card3"), name: "Salt & Signal", percent: 82, title: try! TitleKey("tv:202")),
             Tile(images: img("card4"), name: "Winter Ferry", title: try! TitleKey("movie:103")),
             Tile(images: img("card5"), name: "Beacon Nine", title: try! TitleKey("movie:104")),
         ]
@@ -265,6 +272,8 @@ final class MacTests: XCTestCase {
         seen.route = RouteTarget(screen: .home, target: .home)
         try await renderPNG(MacAppView(shell: shell), size: CGSize(width: 1280, height: 720), name: "mac-home-16x9-1280x720")
         try await renderPNG(MacAppView(shell: shell), size: CGSize(width: 1440, height: 900), name: "mac-home-16x10-1440x900")
+        // Tall enough for the bars under Continue Watching, which the window above ends short of.
+        try await renderPNG(MacAppView(shell: shell), size: CGSize(width: 1440, height: 1240), name: "mac-home-tall-1440x1240")
         try await renderPNG(MacAppView(shell: shell), size: CGSize(width: 820, height: 560), name: "mac-home-compact-820x560")
 
         // 2. Title Detail with real artwork, fixed My List wording, episodes, 16:9 More Like This
@@ -771,6 +780,207 @@ final class MacTests: XCTestCase {
         XCTAssertFalse(shell.shown.asked.contains("fixture://hero"), "a title already being watched is offered")
     }
 
+    /// A visitor at the sign-in pages, with the numbers this service gives.
+    @MainActor
+    private func visitor(_ language: String = "en", at target: Target = .signIn) throws -> MacFakeShell {
+        let shell = MacFakeShell()
+        shell.seen.brand = "Cinema"
+        shell.seen.accountsRequired = true
+        shell.seen.words = try Self.loadStrings(language)
+        shell.seen.language = language
+        shell.seen.rtl = language == "ar"
+        shell.seen.limits = Limits.with { $0.codeDigits = 4; $0.codeValidS = 900; $0.passwordMin = 8 }
+        shell.seen.route = RouteTarget(target: target)
+        return shell
+    }
+
+    @MainActor
+    private func signIn(_ shell: MacFakeShell, _ page: MacSignInPage, email: String = "ada@example.com") -> some SwiftUI.View {
+        MacSignInView(shell: shell, seen: shell.seen, email: .constant(email), opens: page)
+            .environment(\.layoutDirection, shell.seen.rtl ? .rightToLeft : .leftToRight)
+            .preferredColorScheme(.dark)
+    }
+
+    /// Stands a page in a window of its own while `check` runs, then takes it away.
+    @MainActor
+    private func standing<V: SwiftUI.View>(_ view: V, _ check: (NSView) async throws -> Void) async throws {
+        let hosting = NSHostingView(rootView: view.frame(width: 1280, height: 800))
+        hosting.frame = NSRect(x: 0, y: 0, width: 1280, height: 800)
+        let window = NSWindow(contentRect: hosting.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = hosting
+        window.orderBack(nil)
+        try await Task.sleep(nanoseconds: 200_000_000)
+        try await check(hosting)
+        window.contentView = nil
+        window.orderOut(nil)
+        try await Task.sleep(nanoseconds: 100_000_000)
+    }
+
+    /// What each line to type in tells the system it is for, which is what AutoFill reads.
+    @MainActor
+    private func kinds(_ view: NSView) -> [NSTextContentType] {
+        ((view as? NSTextField)?.contentType.map { [$0] } ?? []) + view.subviews.flatMap(kinds)
+    }
+
+    @MainActor
+    private func step(_ step: AccountStep, _ state: AccountStepState, resendIn: UInt32? = nil) -> AccountStepView {
+        .with {
+            $0.step = step
+            $0.state = state
+            if let resendIn { $0.resendIn = resendIn }
+        }
+    }
+
+    /// The arrow climbs one page at a time, and only the first page leaves the profile.
+    func testTheArrowOfAProfileGoesUpOnePageAtATime() {
+        XCTAssertNil(MacProfilePage.all.up)
+        XCTAssertEqual(MacProfilePage.icon.up, .edit)
+        for page in [MacProfilePage.edit, .language, .password, .pin, .pinAgain] {
+            XCTAssertEqual(page.up, .all, "\(page)")
+        }
+    }
+
+    func testAProfileSaveSendsWhatWasChangedAndNothingElse() throws {
+        var ada = Profile(hasPin: false, id: "p1", kids: false, main: true, name: "Ada")
+        ada.avatar = "/avatars/orange.webp"
+        XCTAssertNil(macProfileChange(ada, name: " Ada ", avatar: ada.avatar))
+        XCTAssertNil(macProfileChange(ada, name: "Ada", avatar: ""))
+        let named = try XCTUnwrap(macProfileChange(ada, name: " Grace ", avatar: ada.avatar))
+        XCTAssertEqual(named.name, "Grace")
+        XCTAssertFalse(named.hasAvatar || named.hasKids || named.hasLanguage)
+        let dressed = try XCTUnwrap(macProfileChange(ada, name: "Ada", avatar: "/avatars/sky.webp"))
+        XCTAssertEqual(dressed.avatar, "/avatars/sky.webp")
+        XCTAssertFalse(dressed.hasName)
+    }
+
+    /// A pencil opens that profile's own page, which reads what it draws and changes nothing.
+    @MainActor
+    func testAProfileHasAPageOfItsOwn() async throws {
+        let pages: [(MacProfilePage, String)] = [
+            (.all, "all"), (.edit, "edit"), (.icon, "icon"), (.language, "language"), (.password, "password"), (.pin, "pin"),
+        ]
+        for (language, size) in [("en", CGSize(width: 1440, height: 900)), ("ar", CGSize(width: 1440, height: 900)),
+                                 ("de", CGSize(width: 820, height: 640))] {
+            for (page, name) in pages where language == "en" || page == .all {
+                let shell = try visitor(language)
+                var leo = Profile(hasPin: false, id: "p2", kids: false, main: false, name: "Leo")
+                leo.avatar = "/avatars/violet.webp"
+                leo.language = "de"
+                shell.seen.profiles = [Profile(hasPin: false, id: "p1", kids: false, main: true, name: "Ada"), leo]
+                shell.replies["/v1/profiles/p2/limits"] = try ProfileLimits.with { $0.ageRating = "18" }.serializedData()
+                shell.replies["/v1/languages"] = try LanguageList.with { list in
+                    list.languages = [("en", "English"), ("de", "Deutsch"), ("ar", "العربية")].map { code, name in
+                        Language.with { $0.code = code; $0.name = name }
+                    }
+                }.serializedData()
+                shell.replies["/v1/profiles/p2/avatars"] = try AvatarSets.with { all in
+                    all.sets = [AvatarSet.with { set in
+                        set.name = "Fuzzy"
+                        set.pictures = ["orange", "sky", "violet", "lime"].map { look in
+                            AvatarPicture.with { $0.name = look; $0.path = "/avatars/\(look).webp" }
+                        }
+                    }]
+                }.serializedData()
+                let view = MacProfileSettings(shell: shell, seen: shell.seen, person: leo, leave: {}, page: page)
+                    .environment(\.layoutDirection, shell.seen.rtl ? .rightToLeft : .leftToRight)
+                try await renderPNG(view, size: size, name: "profile-\(name)-\(language)-\(Int(size.width))")
+                XCTAssertEqual(Set(shell.askedPaths), ["/v1/profiles/p2/avatars", "/v1/profiles/p2/limits", "/v1/languages"])
+                XCTAssertEqual(shell.sent, [], "opening \(name) changed something")
+            }
+        }
+    }
+
+    @MainActor
+    func testEverySignInPageIsDrawn() async throws {
+        let pages: [(MacSignInPage, String)] = [
+            (.password, "password"), (.code, "code"), (.phone, "phone"),
+            (.signUp, "sign-up"), (.recover, "recover"), (.newPassword, "new-password"),
+        ]
+        for (language, size) in [("en", CGSize(width: 1440, height: 900)), ("en", CGSize(width: 820, height: 560)),
+                                 ("ar", CGSize(width: 1440, height: 900)), ("de", CGSize(width: 1440, height: 900))] {
+            for (page, name) in pages {
+                let shell = try visitor(language)
+                shell.seen.device = .with {
+                    $0.state = .waiting
+                    $0.userCode = "KTRWHMXB"
+                    $0.verificationUriComplete = "https://streams.example/activate?code=KTRWHMXB"
+                }
+                try await renderPNG(signIn(shell, page), size: size, name: "sign-in-\(name)-\(language)-\(Int(size.width))")
+            }
+        }
+        let shell = try visitor()
+        shell.seen.account = step(.signIn, .failed)
+        shell.seen.notice = shell.seen.say("error.sign_in")
+        let view = signIn(shell, .password)
+        Task { @MainActor in
+            try await Task.sleep(nanoseconds: 150_000_000)
+            shell.seen.notices += 1
+        }
+        try await renderPNG(view, size: CGSize(width: 1440, height: 900), name: "sign-in-refused-en-1440")
+    }
+
+    @MainActor
+    func testOnlyThePhonePageAsksForAPhoneCodeAndLeavingItStops() async throws {
+        for page in [MacSignInPage.password, .code, .signUp, .recover, .newPassword] {
+            let shell = try visitor()
+            try await standing(signIn(shell, page)) { _ in }
+            XCTAssertEqual(shell.actions, [], "\(page) asked the core for something before a press")
+        }
+        let shell = try visitor()
+        try await standing(signIn(shell, .phone)) { _ in
+            XCTAssertEqual(shell.actions, [.deviceSignIn(ActionDeviceSignIn(deviceName: "Mac"))])
+        }
+        XCTAssertEqual(shell.actions.last, .deviceSignInStop(ActionDeviceSignInStop()))
+        XCTAssertEqual(shell.actions.count, 2)
+    }
+
+    @MainActor
+    func testAPageMovesOnOnlyWhenTheCoreSaysACodeIsOnItsWay() async throws {
+        for (opens, asks, lands) in [
+            (MacSignInPage.password, AccountStep.sendCode, [NSTextContentType.oneTimeCode]),
+            (.recover, .startRecovery, [.oneTimeCode, .newPassword]),
+        ] {
+            let shell = try visitor()
+            try await standing(signIn(shell, opens)) { page in
+                let before = kinds(page)
+                XCTAssertFalse(before.contains(.oneTimeCode))
+                for state in [AccountStepState.sending, .failed] {
+                    shell.seen.account = step(asks, state)
+                    try await Task.sleep(nanoseconds: 150_000_000)
+                    XCTAssertEqual(kinds(page), before, "\(asks) \(state) turned the page")
+                }
+                shell.seen.account = step(asks, .done, resendIn: 30)
+                try await Task.sleep(nanoseconds: 250_000_000)
+                XCTAssertEqual(kinds(page), lands)
+            }
+        }
+    }
+
+    @MainActor
+    func testEveryLineSaysWhatItIsForSoAutoFillCanHelp() async throws {
+        for (page, wanted) in [
+            (MacSignInPage.password, [NSTextContentType.username, .password]),
+            (.code, [.oneTimeCode]),
+            (.signUp, [.username, .name, .newPassword]),
+            (.recover, [.username]),
+            (.newPassword, [.oneTimeCode, .newPassword]),
+        ] {
+            try await standing(signIn(try visitor(), page)) { XCTAssertEqual(kinds($0), wanted, "\(page)") }
+        }
+    }
+
+    @MainActor
+    func testACodeIsReadInHalvesAndNoPageOfSigningInSaysServer() throws {
+        XCTAssertEqual(inHalves("KTRWHMXB"), "KTRW\u{00A0}HMXB")
+        XCTAssertEqual(inHalves("KTRW-HMXB"), "KTRW\u{00A0}HMXB")
+        XCTAssertEqual(inHalves("1234"), "1234")
+        XCTAssertEqual(inHalves(""), "")
+        let words = try Self.loadStrings("en")
+        for (key, word) in words where ["door.", "signin.", "signup.", "recover.", "profiles."].contains(where: key.hasPrefix) {
+            XCTAssertFalse(word.lowercased().contains("server"), "\(key): \(word)")
+        }
+    }
+
     @MainActor
     func testTheDoorHangsOnlyPicturesThatArrive() async throws {
         func title(_ key: String, _ urls: [(ImageRole, String)]) throws -> TitleDetail {
@@ -799,7 +1009,7 @@ final class MacTests: XCTestCase {
             shell.seen.rtl = language == "ar"
             shell.seen.route = RouteTarget(target: .start)
             shell.replies["/v1/public/trending"] = wire(PublicTitles.with { $0.titles = titles })
-            try await renderPNG(MacAppView(shell: shell), size: CGSize(width: 1280, height: 720), name: "mac-door-wall-\(language)-1280x720")
+            try await renderPNG(MacAppView(shell: shell), size: CGSize(width: 1440, height: 900), name: "mac-door-wall-\(language)-1440x900")
             XCTAssertTrue(shell.shown.asked.contains("fixture://card5"))
         }
     }

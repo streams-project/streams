@@ -4,9 +4,9 @@ use contract::account::ProfileList;
 use contract::client::CapabilityCard;
 use contract::command::Command;
 use contract::core_msg::{
-    Action, CoreConfig, CoreConfigTag, CoreIn, CoreInTag, CoreOut, CoreOutTag, DeviceSignInView,
-    Effect, EffectBody, Event, EventBody, GateView, HostedStep, LayerConfig, PlayView, RouteTarget,
-    ScreenBody, SessionView, View,
+    AccountStepView, Action, CoreConfig, CoreConfigTag, CoreIn, CoreInTag, CoreOut, CoreOutTag,
+    DeviceSignInView, Effect, EffectBody, Event, EventBody, GateView, HostedStep, LayerConfig,
+    PlayView, RouteTarget, ScreenBody, SessionView, View,
 };
 use contract::driver::{DriverCommand, DriverEvent};
 use contract::error::Notice;
@@ -17,6 +17,7 @@ use contract::{Body, EpisodeRef, TitleKey};
 
 use crate::contract as p;
 use crate::convert::common::{
+    account_step_in, account_step_out, account_step_state_in, account_step_state_out,
     body_target_in, body_target_out, core_mode_in, core_mode_out, device_class_in,
     device_class_out, device_sign_in_state_in, device_sign_in_state_out, end_reason_out, form_in,
     form_out, http_class_in, http_class_out, http_method_in, http_method_out, log_level_in,
@@ -130,6 +131,37 @@ impl ProtoWire for Action {
             Self::SetRate { percent } => pa::Action::SetRate(pa::SetRate {
                 percent: Some(*percent),
             }),
+            Self::SignUp {
+                email,
+                password,
+                name,
+            } => pa::Action::SignUp(pa::SignUp {
+                email: Some(email.clone()),
+                password: Some(password.clone()),
+                name: Some(name.clone()),
+            }),
+            Self::StartRecovery { email } => pa::Action::StartRecovery(pa::StartRecovery {
+                email: Some(email.clone()),
+            }),
+            Self::FinishRecovery {
+                email,
+                code,
+                new_password,
+            } => pa::Action::FinishRecovery(pa::FinishRecovery {
+                email: Some(email.clone()),
+                code: Some(code.clone()),
+                new_password: Some(new_password.clone()),
+            }),
+            Self::Confirm { password, code } => pa::Action::Confirm(pa::Confirm {
+                password: password.clone(),
+                code: code.clone(),
+            }),
+            Self::ApproveDevice { user_code } => pa::Action::ApproveDevice(pa::ApproveDevice {
+                user_code: Some(user_code.clone()),
+            }),
+            Self::DenyDevice { user_code } => pa::Action::DenyDevice(pa::DenyDevice {
+                user_code: Some(user_code.clone()),
+            }),
             Self::Stop => pa::Action::Stop(pa::Stop {}),
             Self::Command { command } => pa::Action::Command(pa::CommandAction {
                 command: Some(command.to_proto()?),
@@ -191,6 +223,29 @@ impl ProtoWire for Action {
             pa::Action::NextSubtitleFile(_) => Self::NextSubtitleFile,
             pa::Action::SetRate(m) => Self::SetRate {
                 percent: req(m.percent, "Action.SetRate.percent")?,
+            },
+            pa::Action::SignUp(m) => Self::SignUp {
+                email: req(m.email, "Action.SignUp.email")?,
+                password: req(m.password, "Action.SignUp.password")?,
+                name: req(m.name, "Action.SignUp.name")?,
+            },
+            pa::Action::StartRecovery(m) => Self::StartRecovery {
+                email: req(m.email, "Action.StartRecovery.email")?,
+            },
+            pa::Action::FinishRecovery(m) => Self::FinishRecovery {
+                email: req(m.email, "Action.FinishRecovery.email")?,
+                code: req(m.code, "Action.FinishRecovery.code")?,
+                new_password: req(m.new_password, "Action.FinishRecovery.new_password")?,
+            },
+            pa::Action::Confirm(m) => Self::Confirm {
+                password: m.password,
+                code: m.code,
+            },
+            pa::Action::ApproveDevice(m) => Self::ApproveDevice {
+                user_code: req(m.user_code, "Action.ApproveDevice.user_code")?,
+            },
+            pa::Action::DenyDevice(m) => Self::DenyDevice {
+                user_code: req(m.user_code, "Action.DenyDevice.user_code")?,
             },
             pa::Action::Stop(_) => Self::Stop,
             pa::Action::Command(m) => Self::Command {
@@ -553,6 +608,29 @@ impl ProtoWire for DeviceSignInView {
     }
 }
 
+impl ProtoWire for AccountStepView {
+    type Proto = p::AccountStepView;
+
+    fn to_proto(&self) -> Result<Self::Proto, ConvertError> {
+        Ok(p::AccountStepView {
+            step: Some(account_step_out(self.step)?),
+            state: Some(account_step_state_out(self.state)?),
+            resend_in: self.resend_in,
+            expires_in: self.expires_in,
+        })
+    }
+
+    fn from_proto(wire: Self::Proto) -> Result<Self, ConvertError> {
+        v::account_step_view(&wire)?;
+        Ok(Self {
+            step: account_step_in(req(wire.step, "AccountStepView.step")?)?,
+            state: account_step_state_in(req(wire.state, "AccountStepView.state")?)?,
+            resend_in: wire.resend_in,
+            expires_in: wire.expires_in,
+        })
+    }
+}
+
 impl ProtoWire for GateView {
     type Proto = p::GateView;
 
@@ -626,6 +704,7 @@ impl ProtoWire for View {
             play: map_opt_ref(self.play.as_ref(), PlayView::to_proto)?,
             profiles: map_opt_ref(self.profiles.as_ref(), ProfileList::to_proto)?,
             hello: map_opt_ref(self.hello.as_ref(), Hello::to_proto)?,
+            account: map_opt_ref(self.account.as_ref(), AccountStepView::to_proto)?,
         })
     }
 
@@ -639,6 +718,7 @@ impl ProtoWire for View {
             play: map_opt(wire.play, PlayView::from_proto)?,
             profiles: map_opt(wire.profiles, ProfileList::from_proto)?,
             hello: map_opt(wire.hello, Hello::from_proto)?,
+            account: map_opt(wire.account, AccountStepView::from_proto)?,
         })
     }
 }

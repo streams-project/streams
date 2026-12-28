@@ -281,6 +281,33 @@ enum DeviceSignInState {
   DEVICE_SIGN_IN_STATE_OFF = 5;
 }
 
+// Which account action `View.account` speaks of. Each word is an `Action` of the same
+// name.
+enum AccountStep {
+  ACCOUNT_STEP_UNSPECIFIED = 0;
+  ACCOUNT_STEP_SIGN_IN = 1;
+  ACCOUNT_STEP_SEND_CODE = 2;
+  ACCOUNT_STEP_SIGN_IN_CODE = 3;
+  ACCOUNT_STEP_SIGN_UP = 4;
+  ACCOUNT_STEP_START_RECOVERY = 5;
+  ACCOUNT_STEP_FINISH_RECOVERY = 6;
+  ACCOUNT_STEP_CONFIRM = 7;
+  ACCOUNT_STEP_APPROVE_DEVICE = 8;
+  ACCOUNT_STEP_DENY_DEVICE = 9;
+}
+
+// Where that action stands.
+enum AccountStepState {
+  ACCOUNT_STEP_STATE_UNSPECIFIED = 0;
+  // Nothing is running, and what the last one said no longer applies.
+  ACCOUNT_STEP_STATE_IDLE = 1;
+  ACCOUNT_STEP_STATE_SENDING = 2;
+  ACCOUNT_STEP_STATE_DONE = 3;
+  // It did not go through. The reason arrives beside it as the notice of a `View`
+  // effect.
+  ACCOUNT_STEP_STATE_FAILED = 4;
+}
+
 // Why a session ended.
 enum EndReason {
   END_REASON_UNSPECIFIED = 0;

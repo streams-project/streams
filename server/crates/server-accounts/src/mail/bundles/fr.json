@@ -37,5 +37,8 @@
 "email-device-button": "Vos appareils",
 "email-taken-subject": "Quelqu'un a tenté de s'inscrire avec votre adresse",
 "email-taken-title": "Votre adresse est déjà utilisée",
-"email-taken-body": "Quelqu'un a tenté de créer un compte { $brand } avec cette adresse. Un compte existe déjà, donc rien n'a changé. Si c'était vous, identifiez-vous, ou réinitialisez votre mot de passe si vous l'avez oublié."
+"email-taken-body": "Quelqu'un a tenté de créer un compte { $brand } avec cette adresse. Un compte existe déjà, donc rien n'a changé. Si c'était vous, identifiez-vous, ou réinitialisez votre mot de passe si vous l'avez oublié.",
+"email-tried-subject": "Quelqu’un a saisi des codes incorrects pour votre compte",
+"email-tried-title": "Votre code a été désactivé",
+"email-tried-body": "Quelqu’un a saisi plusieurs codes incorrects pour votre compte { $brand }, ce code ne fonctionne donc plus. Personne ne s’est connecté. Si c’était vous, demandez un nouveau code. Sinon, ne partagez jamais vos codes."
 }

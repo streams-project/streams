@@ -178,7 +178,7 @@ struct MacSearchView: SwiftUI.View {
     }
 
     /// The same read the phone's search makes: the core loads no page for this route, and the last
-    /// page still in hand may be My Streams, or another profile's.
+    /// page still in hand may be the viewer's own list, or another profile's.
     private func readOffered() async {
         guard offered.isEmpty else { return }
         offering = true

@@ -11,7 +11,7 @@ use contract::screen::ImageRole;
 
 use super::scene::{Corner, Glyph, Ink, Part, Rect, Scene, ScrimDir, Ticket, Touch};
 use super::{Ask, LocalMove, Surface, sizes};
-use super::{browse, door};
+use super::{browse, cards};
 
 /// A verified, unexpired offline download entry presented by the surface.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -142,7 +142,7 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
 
     if surface.saved_downloads.is_empty() {
         let card = Rect::new(col_x, y, col_wide, 244.0);
-        door::list(scene, card);
+        cards::list(scene, card);
         let icon_box = Rect::new(card.x + (card.wide - 56.0) / 2.0, card.y + 44.0, 56.0, 56.0);
         scene.add(Part::plate(icon_box, Ink::Raised, Corner::Button));
         scene.add(Part::glyph(
@@ -184,7 +184,7 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
 
     let high = row_high(wide);
     let count = surface.saved_downloads.len() as f64;
-    door::list(scene, Rect::new(col_x, y, col_wide, count * high));
+    cards::list(scene, Rect::new(col_x, y, col_wide, count * high));
     for (place, item) in surface.saved_downloads.iter().enumerate() {
         saved(
             surface,
@@ -221,7 +221,7 @@ fn saved(surface: &Surface, scene: &mut Scene, row: Rect, item: &DownloadItem, r
     let art = Rect::new(row.x + pad, row.y + (row.high - art_h) / 2.0, art_w, art_h);
     let text_x = art.right() + 20.0;
     if ruled {
-        door::hairline(scene, text_x, row.y, row.right() - pad - text_x);
+        cards::hairline(scene, text_x, row.y, row.right() - pad - text_x);
     }
     scene.add(
         Part::plate(art, Ink::Raised, Corner::CompactCard)

@@ -94,6 +94,46 @@ data class AccountExport(
     @SerialName("profiles") val profiles: List<Profile>,
 )
 
+/** Which account action `View.account` speaks of. Each word is an `Action` of the same name. */
+@Serializable
+@JvmInline
+value class AccountStep(val value: String) {
+    companion object {
+        val SIGN_IN = AccountStep("sign_in")
+        val SEND_CODE = AccountStep("send_code")
+        val SIGN_IN_CODE = AccountStep("sign_in_code")
+        val SIGN_UP = AccountStep("sign_up")
+        val START_RECOVERY = AccountStep("start_recovery")
+        val FINISH_RECOVERY = AccountStep("finish_recovery")
+        val CONFIRM = AccountStep("confirm")
+        val APPROVE_DEVICE = AccountStep("approve_device")
+        val DENY_DEVICE = AccountStep("deny_device")
+    }
+}
+
+/** Where that action stands. */
+@Serializable
+@JvmInline
+value class AccountStepState(val value: String) {
+    companion object {
+        val SENDING = AccountStepState("sending")
+        val DONE = AccountStepState("done")
+        val IDLE = AccountStepState("idle")
+        val FAILED = AccountStepState("failed")
+    }
+}
+
+/** Where the last account action stands, so a screen can show that it is working and move on when it is done. */
+@Serializable
+data class AccountStepView(
+    /** Seconds the code that was sent lives, or the proof that was given holds. */
+    @SerialName("expires_in") val expiresIn: Long? = null,
+    /** Seconds until another code may be asked for, counted from when it reached this view. */
+    @SerialName("resend_in") val resendIn: Long? = null,
+    @SerialName("state") val state: AccountStepState,
+    @SerialName("step") val step: AccountStep,
+)
+
 @Serializable
 data class AccountUpdate(
     @SerialName("first_name") val firstName: String? = null,
@@ -118,11 +158,58 @@ data class ActionSendCode(
     @SerialName("email") val email: String,
 ) : Action
 
+/** The code as it was typed. The core drops spaces and hyphens, here and in every other action that carries one. */
 @Serializable
 @SerialName("sign_in_code")
 data class ActionSignInCode(
     @SerialName("code") val code: String,
     @SerialName("email") val email: String,
+) : Action
+
+/** Make an account and sign in to it. `name` is the whole name in one field. */
+@Serializable
+@SerialName("sign_up")
+data class ActionSignUp(
+    @SerialName("email") val email: String,
+    @SerialName("name") val name: String,
+    @SerialName("password") val password: String,
+) : Action
+
+/** Ask for a code that sets a new password. */
+@Serializable
+@SerialName("start_recovery")
+data class ActionStartRecovery(
+    @SerialName("email") val email: String,
+) : Action
+
+/** Set the new password with that code, and sign in with it. */
+@Serializable
+@SerialName("finish_recovery")
+data class ActionFinishRecovery(
+    @SerialName("code") val code: String,
+    @SerialName("email") val email: String,
+    @SerialName("new_password") val newPassword: String,
+) : Action
+
+/** Prove it is the account holder, with either one, before a change that asks for it. */
+@Serializable
+@SerialName("confirm")
+data class ActionConfirm(
+    @SerialName("code") val code: String? = null,
+    @SerialName("password") val password: String? = null,
+) : Action
+
+/** Let the device that shows this code sign in to this account. */
+@Serializable
+@SerialName("approve_device")
+data class ActionApproveDevice(
+    @SerialName("user_code") val userCode: String,
+) : Action
+
+@Serializable
+@SerialName("deny_device")
+data class ActionDenyDevice(
+    @SerialName("user_code") val userCode: String,
 ) : Action
 
 /** Start device sign in. The core asks for a code, polls and renews it, and the screen draws `View.device_sign_in`. While a code is live this changes nothing. */
@@ -2600,6 +2687,7 @@ data class VersionRange(
 /** Changed screen state. A part that is absent did not change. */
 @Serializable
 data class View(
+    @SerialName("account") val account: AccountStepView? = null,
     @SerialName("device_sign_in") val deviceSignIn: DeviceSignInView? = null,
     @SerialName("gate") val gate: GateView? = null,
     /** The last hello read, so a screen takes limits and features from one place. */
