@@ -76,7 +76,7 @@ pub(super) fn hero_title(screen: &contract::screen::Screen) -> Option<contract::
 /// How many lines these words take in a box this wide, up to `most`. An estimate, because only a
 /// painter has a font, and it runs wide: a line too many is a little air, and a line too few is a
 /// sentence cut off.
-fn lines(text: &str, size: f64, wide: f64, most: f64) -> f64 {
+pub(super) fn lines(text: &str, size: f64, wide: f64, most: f64) -> f64 {
     let across = (wide / (size * 0.5)).max(1.0);
     let count = text.chars().count() as f64;
     (count / across).ceil().clamp(1.0, most)
@@ -97,13 +97,14 @@ pub(super) fn length(surface: &Surface, minutes: u32) -> String {
 }
 
 /// About how wide these words are. For placing a glyph beside them only: a painter has the font.
-fn about_wide(words: &str, size: f64) -> f64 {
+pub(super) fn about_wide(words: &str, size: f64) -> f64 {
     let ems: f64 = words
         .chars()
         .map(|c| match c {
             'i' | 'j' | 'l' | 'I' | ' ' | '.' | ',' | '\'' => 0.27,
             'f' | 'r' | 't' => 0.38,
             'm' | 'w' | 'M' | 'W' => 0.88,
+            c if c >= '\u{2E80}' => 1.0,
             c if c.is_uppercase() => 0.67,
             _ => 0.57,
         })
@@ -309,6 +310,7 @@ fn bar(surface: &Surface, scene: &mut Scene) {
         focused: false,
         alpha: 1.0,
         border: None,
+        turn: 0.0,
     });
 
     let screen_now = surface.route.as_ref().and_then(|r| r.screen);
@@ -343,13 +345,7 @@ fn bar(surface: &Surface, scene: &mut Scene) {
                     .find(|(_, p)| p.id == id)
             });
         let avatar_url = active_profile
-            .map(|(idx, prof)| {
-                prof.avatar
-                    .as_deref()
-                    .filter(|s| !s.trim().is_empty())
-                    .map(str::to_owned)
-                    .unwrap_or_else(|| gate::default_avatar_uri(idx, prof.kids))
-            })
+            .map(|(idx, prof)| gate::wears(idx, prof))
             .unwrap_or_else(|| gate::default_avatar_uri(0, !adult_member));
         scene.add(
             Part::plate(chip_rect, Ink::Raised, Corner::Field)
@@ -547,18 +543,19 @@ fn hero(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) -> f64 
     );
 
     let inset = sizes::hero_inset(wide);
-    let pill = sizes::pill(wide);
+    let stacked = wide < 600.0;
+    // The billboard's own buttons: 48 tall with 28 at each end, and 42 on a narrow window.
+    let pill = if stacked { 42.0 } else { 48.0 };
     let inside = (rect.wide - 2.0 * inset).max(0.0);
     let more_words = surface.text("common.more_info");
     let play_words = surface.text("common.play");
-    let stacked = wide < 600.0;
     let buttons_high = if stacked && !more_words.is_empty() {
         pill * 2.0 + sizes::GUTTER
     } else {
         pill
     };
-    let title_size = if stacked { 24.0 } else { 42.0 };
-    let title_high = if stacked { 30.0 } else { 52.0 };
+    let title_size = if stacked { 24.0 } else { 56.0 };
+    let title_high = if stacked { 30.0 } else { 66.0 };
 
     // The facts line: the tile's own words, the year, and the age mark as a ticket at its end. A
     // tile carries neither a year nor a mark, so those two arrive with the title's facts.
@@ -581,13 +578,15 @@ fn hero(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) -> f64 
     let facts_high = if said.is_empty() && ticket.is_none() {
         0.0
     } else {
-        32.0
+        40.0
     };
 
-    // The synopsis: two lines at most, and none on a card too short to carry it.
-    let (story_size, story_line) = (17.0, 25.0);
-    let story_wide = inside.min((rect.wide * 0.5).max(420.0));
-    let room = rect.high - 2.0 * inset - buttons_high - 20.0 - facts_high - title_high;
+    // The synopsis: three lines at most, fewer on a shorter card, and none on one too short.
+    let (story_size, story_line) = (18.0, 27.0);
+    let story_wide = inside.min(580.0);
+    let most = if rect.high < 520.0 { 2.0 } else { 3.0 };
+    let above_buttons = if stacked { 20.0 } else { 28.0 };
+    let room = rect.high - 2.0 * inset - buttons_high - above_buttons - facts_high - title_high;
     let story = facts
         .and_then(|detail| detail.overview.as_deref())
         .map(str::trim)
@@ -595,15 +594,20 @@ fn hero(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) -> f64 
         .map(|words| {
             (
                 words,
-                lines(words, story_size, story_wide, 2.0) * story_line,
+                lines(words, story_size, story_wide, most) * story_line,
             )
         })
         .filter(|(_, high)| high + 12.0 <= room);
     let story_high = story.map_or(0.0, |(_, high)| high + 12.0);
 
-    let text_top =
-        (rect.bottom() - inset - buttons_high - 20.0 - story_high - facts_high - title_high)
-            .max(rect.y + sizes::GUTTER);
+    let text_top = (rect.bottom()
+        - inset
+        - buttons_high
+        - above_buttons
+        - story_high
+        - facts_high
+        - title_high)
+        .max(rect.y + sizes::GUTTER);
 
     scene.add(
         Part::words(
@@ -624,16 +628,16 @@ fn hero(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) -> f64 
             Part::words(
                 Rect::new(
                     rect.x + inset,
-                    text_top + title_high + 4.0,
+                    text_top + title_high + 10.0,
                     inside.min(620.0),
                     24.0,
                 ),
                 Ink::Text,
                 line,
-                14.5,
+                16.0,
                 500,
             )
-            .opacity(0.88)
+            .opacity(0.92)
             .then_ticket(ticket),
         );
     }
@@ -661,7 +665,7 @@ fn hero(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) -> f64 
         tile.title.kind().word(),
         tile.title.id()
     );
-    let row_y = text_top + title_high + facts_high + story_high + 20.0;
+    let row_y = text_top + title_high + facts_high + story_high + above_buttons;
     let play_ask = Ask::Act(Action::Play {
         title: tile.title,
         episode: tile.episode.clone(),
@@ -680,71 +684,53 @@ fn hero(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) -> f64 
             let more = Rect::new(rect.x + inset, row_y + pill + sizes::GUTTER, btn_w, pill);
             scene.add(
                 Part::plate(more, Ink::Muted, Corner::Button)
-                    .opacity(0.36)
-                    .border(Ink::Text, 0.14, 1.0)
+                    .opacity(0.32)
                     .touched(Touch::Does(Ask::Go(details_addr)))
                     .saying(more_words.clone()),
             );
             scene.add(Part::words(more, Ink::Text, more_words, 16.0, 600).middle());
         }
     } else {
-        // Compact Netflix billboard buttons (`01-desktop-home.md`: white Play ~128px, glass More Info ~160px).
-        let play_w = ((play_words.chars().count() as f64) * 10.0 + 64.0).clamp(116.0, 172.0);
+        // A white Play with its mark, and a flat grey More Info with words alone, as the
+        // reference has them (`01-desktop-home.md`).
+        let (ends, icon, beside, size) = (28.0, 21.0, 8.0, 17.0);
+        let play_w = about_wide(&play_words, size) * 1.04 + icon + beside + 2.0 * ends;
         let play = Rect::new(rect.x + inset, row_y, play_w, pill);
         scene.add(
             Part::plate(play, Ink::Text, Corner::Button)
                 .touched(Touch::Does(play_ask))
                 .saying(play_words.clone()),
         );
-        let from = beside_glyph(&play_words, 17.0, 25.0, play_w);
         scene.add(Part::glyph(
-            Rect::new(play.x + from, play.y + (pill - 18.0) / 2.0, 18.0, 18.0),
+            Rect::new(
+                play.x + ends - 2.0,
+                play.y + (pill - icon) / 2.0,
+                icon,
+                icon,
+            ),
             Ink::Background,
             Glyph::Play,
         ));
+        let from = ends + icon + beside - 2.0;
         scene.add(Part::words(
-            Rect::new(
-                play.x + from + 25.0,
-                play.y + (pill - 22.0) / 2.0,
-                play_w - from - 31.0,
-                22.0,
-            ),
+            Rect::new(play.x + from, play.y, play_w - from - 8.0, pill),
             Ink::Background,
             play_words,
-            17.0,
+            size,
             600,
         ));
 
         if !more_words.is_empty() {
-            let more_w = ((more_words.chars().count() as f64) * 9.5 + 66.0).clamp(144.0, 210.0);
-            let more_x = play.right() + 12.0;
-            if more_x + more_w <= rect.right() {
-                let more = Rect::new(more_x, row_y, more_w, pill);
+            let more_w = about_wide(&more_words, size) * 1.04 + 2.0 * ends;
+            let more = Rect::new(play.right() + 14.0, row_y, more_w, pill);
+            if more.right() <= rect.right() {
                 scene.add(
                     Part::plate(more, Ink::Muted, Corner::Button)
-                        .opacity(0.38)
-                        .border(Ink::Text, 0.14, 1.0)
+                        .opacity(0.32)
                         .touched(Touch::Does(Ask::Go(details_addr)))
                         .saying(more_words.clone()),
                 );
-                let from = beside_glyph(&more_words, 17.0, 25.0, more_w);
-                scene.add(Part::glyph(
-                    Rect::new(more.x + from, more.y + (pill - 18.0) / 2.0, 18.0, 18.0),
-                    Ink::Text,
-                    Glyph::Info,
-                ));
-                scene.add(Part::words(
-                    Rect::new(
-                        more.x + from + 25.0,
-                        more.y + (pill - 22.0) / 2.0,
-                        more_w - from - 29.0,
-                        22.0,
-                    ),
-                    Ink::Text,
-                    more_words,
-                    17.0,
-                    600,
-                ));
+                scene.add(Part::words(more, Ink::Text, more_words, size, 600).middle());
             }
         }
     }
@@ -1035,7 +1021,7 @@ fn notice_card(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) 
             inside.min(sizes::READING),
             pill,
         );
-        super::door::button(
+        super::cards::button(
             scene,
             button_rect,
             Ink::Accent,
@@ -1089,14 +1075,14 @@ fn search_bar(surface: &Surface, scene: &mut Scene, y: f64) -> f64 {
     let btn_wide = (content * 0.22).clamp(84.0, 160.0);
     let field_wide = (content - btn_wide - sizes::GUTTER).max(80.0);
     let field_rect = Rect::new(margin, y + sizes::GUTTER, field_wide, 0.0);
-    let used = super::door::field(surface, scene, field_rect, Field::Search, "nav.search");
+    let used = super::cards::field(surface, scene, field_rect, Field::Search, "nav.search");
     let btn_rect = Rect::new(
         margin + field_wide + sizes::GUTTER,
         y + sizes::GUTTER + line_high,
         btn_wide,
         pill,
     );
-    super::door::button(
+    super::cards::button(
         scene,
         btn_rect,
         Ink::Accent,

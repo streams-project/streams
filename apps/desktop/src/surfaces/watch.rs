@@ -13,7 +13,7 @@ use contract::play::{Cue, TimeWindow, WindowKind};
 use contract::screen::ImageRole;
 use contract::{EpisodeRef, TitleKey};
 
-use super::door;
+use super::cards;
 use super::downloads::DownloadStatus;
 use super::scene::{Corner, Glyph, Ink, Part, Rect, Scene, ScrimDir, Touch};
 use super::{Ask, LocalMove, Surface, readable_language, sizes};
@@ -257,19 +257,19 @@ fn still_asking(surface: &Surface, scene: &mut Scene, play: &PlayView) {
     let pill = sizes::pill(wide);
     let inset = sizes::hero_inset(wide);
     let high = head_high + 2.0 * pill + 2.0 * sizes::GUTTER + 2.0 * inset;
-    let card = door::card(scene, high);
+    let card = cards::card(scene, high);
     let mut at = Rect::new(
         card.x + inset,
         card.y + inset,
         (card.wide - 2.0 * inset).max(0.0),
         0.0,
     );
-    at.y += door::heading(scene, at, &surface.text("player.still")) + sizes::GUTTER;
+    at.y += cards::heading(scene, at, &surface.text("player.still")) + sizes::GUTTER;
     let yes_ask = match &play.next_episode {
         Some(episode) => Ask::Go(watch_address(play.title, episode)),
         None => Ask::Act(Action::Unpause),
     };
-    at.y += door::button(
+    at.y += cards::button(
         scene,
         at,
         Ink::Accent,
@@ -277,7 +277,7 @@ fn still_asking(surface: &Surface, scene: &mut Scene, play: &PlayView) {
         &surface.text("player.still.yes"),
         yes_ask,
     ) + sizes::GUTTER;
-    door::button(
+    cards::button(
         scene,
         at,
         Ink::Surface,
@@ -595,7 +595,7 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         let (_, line_high) = sizes::body_type(wide);
         let inset = sizes::hero_inset(wide);
         let btn_h = sizes::pill(wide);
-        let card = door::card(scene, line_high + btn_h + sizes::GUTTER + 2.0 * inset);
+        let card = cards::card(scene, line_high + btn_h + sizes::GUTTER + 2.0 * inset);
         let said = surface
             .notice
             .as_ref()
@@ -609,9 +609,9 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
             (card.wide - 2.0 * inset).max(0.0),
             line_high,
         );
-        door::line(scene, line_rect, Ink::Text, &said);
+        cards::line(scene, line_rect, Ink::Text, &said);
         if let Some(play) = &surface.play {
-            door::button(
+            cards::button(
                 scene,
                 Rect::new(
                     card.x + inset,

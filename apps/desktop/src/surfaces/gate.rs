@@ -13,9 +13,9 @@
 use contract::account::Profile;
 use contract::core_msg::Action;
 
-use super::door;
-use super::scene::{Corner, Field, Glyph, Ink, Mark, Part, Rect, Scene, ScrimDir, Touch};
-use super::{Ask, LocalMove, Surface, sizes};
+use super::browse::about_wide;
+use super::scene::{Corner, Field, Glyph, Ink, Part, Rect, Scene, Touch};
+use super::{Ask, LocalMove, Surface, cards, door, sizes};
 
 /// The letter that stands in for a picture of a person: the first of their name.
 fn letter(name: &str) -> String {
@@ -58,19 +58,31 @@ struct Stand {
 }
 
 const NAME_HIGH: f64 = 26.0;
-const NAME_GAP: f64 = 14.0;
+const NAME_GAP: f64 = 12.0;
+const MANAGE_HIGH: f64 = 46.0;
 
 /// One gathered line where it fits, and the page's grid where it does not.
 fn stand(window: super::Window, count: usize, manage: bool) -> Stand {
     let (wide, high) = (window.wide, window.high);
     let many = count.max(1) as f64;
-    let small = wide < 600.0;
-    let gap = if small { 18.0 } else { 36.0 };
+    let compact = wide < 940.0;
+    let gap = if wide < 600.0 { 18.0 } else { 32.0 };
     let room = (sizes::content(wide) - (many - 1.0) * gap) / many;
-    let side = (wide * 0.125).clamp(112.0, 184.0).min(room);
-    let (heading_size, heading_high) = if small { (28.0, 36.0) } else { (44.0, 54.0) };
-    let under = if small { 28.0 } else { 44.0 };
-    let button_room = if manage { 48.0 + 44.0 } else { 0.0 };
+    let side = if compact { 120.0_f64 } else { 152.0 }.min(room);
+    let (heading_size, heading_high) = if wide < 600.0 {
+        (28.0, 36.0)
+    } else if compact {
+        (36.0, 46.0)
+    } else {
+        (48.0, 58.0)
+    };
+    let under = if compact { 38.0 } else { 46.0 };
+    let button_gap = if compact { 38.0 } else { 46.0 };
+    let button_room = if manage {
+        button_gap + MANAGE_HIGH
+    } else {
+        0.0
+    };
     let block = heading_high + under + side + NAME_GAP + NAME_HIGH + button_room;
     if side >= 88.0 && block + 2.0 * sizes::BAR_HIGH <= high {
         let top = (high - block) / 2.0;
@@ -83,7 +95,7 @@ fn stand(window: super::Window, count: usize, manage: bool) -> Stand {
             faces: (0..count)
                 .map(|place| Rect::new(from + place as f64 * (side + gap), faces_y, side, side))
                 .collect(),
-            button: faces_y + side + NAME_GAP + NAME_HIGH + 48.0,
+            button: faces_y + side + NAME_GAP + NAME_HIGH + button_gap,
         };
     }
     let across = sizes::across(wide);
@@ -112,12 +124,13 @@ fn stand(window: super::Window, count: usize, manage: bool) -> Stand {
     }
 }
 
-/// The picture a profile wears.
-fn wears(place: usize, profile: &Profile) -> String {
+/// The picture a profile wears. A profile nobody has chosen one for names a word and not an
+/// address, and wears one of the brand's own.
+pub(super) fn wears(place: usize, profile: &Profile) -> String {
     profile
         .avatar
         .as_deref()
-        .filter(|address| !address.trim().is_empty())
+        .filter(|address| address.contains('/'))
         .map_or_else(|| default_avatar_uri(place, profile.kids), str::to_owned)
 }
 
@@ -148,7 +161,7 @@ fn person(surface: &Surface, scene: &mut Scene, place: usize, profile: &Profile,
         (Ink::Accent, Ink::AccentText)
     };
     scene.add(
-        Part::plate(rect, ink, Corner::Card)
+        Part::plate(rect, ink, Corner::Field)
             .touched(Touch::Does(ask))
             .saying(says),
     );
@@ -164,9 +177,9 @@ fn person(surface: &Surface, scene: &mut Scene, place: usize, profile: &Profile,
         .middle()
         .displayed(),
     );
-    scene.add(Part::picture(rect, Corner::Card, wears(place, profile)));
+    scene.add(Part::picture(rect, Corner::Field, wears(place, profile)));
     if managing {
-        scene.add(Part::plate(rect, Ink::Background, Corner::Card).opacity(0.56));
+        scene.add(Part::plate(rect, Ink::Background, Corner::Field).opacity(0.56));
         let side = 44.0;
         let disc = Rect::new(
             rect.x + (rect.wide - side) / 2.0,
@@ -219,6 +232,157 @@ fn person(surface: &Surface, scene: &mut Scene, place: usize, profile: &Profile,
     }
 }
 
+/// The place for one more profile.
+fn add_tile(surface: &Surface, scene: &mut Scene, rect: Rect) {
+    let words = surface.text("profile.add");
+    scene.add(
+        Part::plate(rect, Ink::Text, Corner::Field)
+            .opacity(0.07)
+            .touched(Touch::Does(Ask::Local(LocalMove::AddProfile)))
+            .saying(words.clone()),
+    );
+    let side = 40.0;
+    scene.add(
+        Part::glyph(
+            Rect::new(
+                rect.x + (rect.wide - side) / 2.0,
+                rect.y + (rect.high - side) / 2.0,
+                side,
+                side,
+            ),
+            Ink::Text,
+            Glyph::Plus,
+        )
+        .opacity(0.8),
+    );
+    scene.add(
+        Part::words(
+            Rect::new(
+                rect.x - 8.0,
+                rect.bottom() + NAME_GAP,
+                rect.wide + 16.0,
+                NAME_HIGH,
+            ),
+            Ink::Text,
+            words,
+            18.0,
+            500,
+        )
+        .middle()
+        .opacity(0.74),
+    );
+}
+
+/// The card that makes one more profile: its name, and whether it is a child's.
+fn adder(surface: &Surface, scene: &mut Scene) {
+    let wide = scene.window.wide;
+    let inset = if wide < 600.0 { 20.0 } else { 32.0 };
+    let (_, head_high) = sizes::row_title(wide);
+    let (_, line_high) = sizes::body_type(wide);
+    let pill = sizes::pill(wide);
+    let gap = 16.0;
+    let card = middle_card(
+        scene,
+        head_high + line_high + 3.0 * pill + 3.0 * gap + 2.0 * inset,
+    );
+    let mut at = Rect::new(
+        card.x + inset,
+        card.y + inset,
+        (card.wide - 2.0 * inset).max(0.0),
+        0.0,
+    );
+    at.y += cards::heading(scene, at, &surface.text("profile.add")) + gap;
+    at.y += cards::field(surface, scene, at, Field::ProfileName, "profile.name") + gap;
+    let words = surface.text("profile.add.kids");
+    let row = Rect::new(at.x, at.y, at.wide, pill);
+    let track = Rect::new(row.right() - 46.0, row.y + (pill - 26.0) / 2.0, 46.0, 26.0);
+    let answer = surface.text(if surface.new_kids {
+        "profile.add.kids.yes"
+    } else {
+        "profile.add.kids.no"
+    });
+    scene.add(
+        Part::plate(row, Ink::Text, Corner::Field)
+            .opacity(0.0)
+            .touched(Touch::Does(Ask::Local(LocalMove::ToggleNewKids)))
+            .saying(format!("{words} {answer}")),
+    );
+    scene.add(Part::words(
+        Rect::new(row.x, row.y, row.wide - 62.0, row.high),
+        Ink::Text,
+        words,
+        16.0,
+        500,
+    ));
+    scene.add(if surface.new_kids {
+        Part::plate(track, Ink::Accent, Corner::Button)
+    } else {
+        Part::plate(track, Ink::Text, Corner::Button).opacity(0.22)
+    });
+    let knob = if surface.new_kids {
+        track.right() - 23.0
+    } else {
+        track.x + 3.0
+    };
+    scene.add(Part::plate(
+        Rect::new(knob, track.y + 3.0, 20.0, 20.0),
+        Ink::Text,
+        Corner::Button,
+    ));
+    at.y += pill + gap;
+    pair(
+        surface,
+        scene,
+        at,
+        (Ink::Text, Ink::Background),
+        Ask::Local(LocalMove::SaveProfile),
+        LocalMove::CloseProfile,
+    );
+}
+
+/// A card this tall over the faces, in the middle of the window.
+fn middle_card(scene: &mut Scene, high: f64) -> Rect {
+    let wide = scene.window.wide;
+    let card_wide = sizes::content(wide).min(480.0);
+    let card = Rect::new(
+        (wide - card_wide) / 2.0,
+        ((scene.window.high - high) / 2.0).max(sizes::BAR_HIGH),
+        card_wide,
+        high,
+    );
+    scene.add(Part::plate(card, Ink::Surface, Corner::Panel).border(Ink::Text, 0.10, 1.0));
+    card
+}
+
+/// Yes and no, side by side across this column.
+fn pair(
+    surface: &Surface,
+    scene: &mut Scene,
+    at: Rect,
+    (ink, on): (Ink, Ink),
+    yes: Ask,
+    no: LocalMove,
+) {
+    let gap = 16.0;
+    let half = (at.wide - gap) / 2.0;
+    cards::button(
+        scene,
+        Rect::new(at.x, at.y, half, 0.0),
+        ink,
+        on,
+        &surface.text("common.done"),
+        yes,
+    );
+    cards::button(
+        scene,
+        Rect::new(at.x + half + gap, at.y, half, 0.0),
+        Ink::Raised,
+        Ink::Text,
+        &surface.text("common.cancel"),
+        Ask::Local(no),
+    );
+}
+
 /// The card that changes one profile: its name, and the end of it.
 fn editor(surface: &Surface, scene: &mut Scene, profile: &Profile) {
     let wide = scene.window.wide;
@@ -238,56 +402,35 @@ fn editor(surface: &Surface, scene: &mut Scene, profile: &Profile) {
             + if ends { gap + 28.0 } else { 0.0 }
             + 2.0 * inset
     };
-    let card_wide = sizes::content(wide).min(480.0);
-    let card = Rect::new(
-        (wide - card_wide) / 2.0,
-        ((scene.window.high - high) / 2.0).max(sizes::BAR_HIGH),
-        card_wide,
-        high,
-    );
-    scene.add(Part::plate(card, Ink::Surface, Corner::Panel).border(Ink::Text, 0.10, 1.0));
+    let card = middle_card(scene, high);
     let mut at = Rect::new(
         card.x + inset,
         card.y + inset,
         (card.wide - 2.0 * inset).max(0.0),
         0.0,
     );
-    let half = Rect::new(at.x, 0.0, (at.wide - gap) / 2.0, 0.0);
-    let pair = |scene: &mut Scene, y: f64, ink: Ink, on: Ink, yes: Ask, no: LocalMove| {
-        let left = Rect::new(half.x, y, half.wide, 0.0);
-        door::button(scene, left, ink, on, &surface.text("common.done"), yes);
-        let right = Rect::new(half.x + half.wide + gap, y, half.wide, 0.0);
-        door::button(
-            scene,
-            right,
-            Ink::Raised,
-            Ink::Text,
-            &surface.text("common.cancel"),
-            Ask::Local(no),
-        );
-    };
     if surface.deleting {
-        at.y += door::heading(scene, at, &surface.text("profile.delete.ask")) + gap;
-        at.y += door::line(scene, at, Ink::Muted, &profile.name) + gap;
+        at.y += cards::heading(scene, at, &surface.text("profile.delete.ask")) + gap;
+        at.y += cards::line(scene, at, Ink::Muted, &profile.name) + gap;
         let yes = Ask::Local(LocalMove::DeleteProfile);
         pair(
+            surface,
             scene,
-            at.y,
-            Ink::Join,
-            Ink::JoinText,
+            at,
+            (Ink::Join, Ink::JoinText),
             yes,
             LocalMove::KeepProfile,
         );
         return;
     }
-    at.y += door::heading(scene, at, &surface.text("profile.edit")) + gap;
-    at.y += door::field(surface, scene, at, Field::ProfileName, "profile.name") + gap;
+    at.y += cards::heading(scene, at, &surface.text("profile.edit")) + gap;
+    at.y += cards::field(surface, scene, at, Field::ProfileName, "profile.name") + gap;
     let yes = Ask::Local(LocalMove::SaveProfile);
     pair(
+        surface,
         scene,
-        at.y,
-        Ink::Text,
-        Ink::Background,
+        at,
+        (Ink::Text, Ink::Background),
         yes,
         LocalMove::CloseProfile,
     );
@@ -316,7 +459,7 @@ fn pin(surface: &Surface, scene: &mut Scene, profile: &str) {
         + sizes::pill(wide)
         + 3.0 * sizes::GUTTER
         + 2.0 * sizes::hero_inset(wide);
-    let card = door::card(scene, high);
+    let card = cards::card(scene, high);
     let inset = sizes::hero_inset(wide);
     let mut at = Rect::new(
         card.x + inset,
@@ -324,10 +467,10 @@ fn pin(surface: &Surface, scene: &mut Scene, profile: &str) {
         (card.wide - 2.0 * inset).max(0.0),
         0.0,
     );
-    at.y += door::heading(scene, at, &surface.text("say.pin")) + sizes::GUTTER;
-    at.y += door::line(scene, at, Ink::Muted, &surface.text("profile.pin.enter")) + sizes::GUTTER;
-    at.y += door::field(surface, scene, at, Field::Pin, "say.pin") + sizes::GUTTER;
-    door::button(
+    at.y += cards::heading(scene, at, &surface.text("say.pin")) + sizes::GUTTER;
+    at.y += cards::line(scene, at, Ink::Muted, &surface.text("profile.pin.enter")) + sizes::GUTTER;
+    at.y += cards::field(surface, scene, at, Field::Pin, "say.pin") + sizes::GUTTER;
+    cards::button(
         scene,
         at,
         Ink::Accent,
@@ -358,31 +501,16 @@ fn veil(surface: &Surface, scene: &mut Scene, away: LocalMove) {
 
 pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
     let wide = scene.window.wide;
-    let high = scene.window.high;
-    // The brand's own light from above the page, and gone by the time it reaches the faces.
-    scene.add(Part::scrim(
-        Rect::new(0.0, 0.0, wide, (high * 0.62).max(240.0)),
-        Ink::Accent,
-        Corner::Square,
-        ScrimDir::Glow,
-        0.22,
-        0.0,
-    ));
-    let mut lockup = Part::plate(
-        Rect::new(
-            sizes::margin(wide),
-            (sizes::BAR_HIGH - 24.0) / 2.0,
-            122.0,
-            24.0,
-        ),
-        Ink::Text,
-        Corner::Square,
-    );
-    lockup.mark = Mark::Lockup;
-    scene.add(lockup);
+    door::wash(scene);
+    door::bar(surface, scene, None);
 
     let manage = surface.may_manage_profiles();
-    let at = stand(scene.window, surface.profiles.len(), manage);
+    let add = surface.may_add_profile();
+    let at = stand(
+        scene.window,
+        surface.profiles.len() + usize::from(add),
+        manage,
+    );
     scene.add(
         Part::words(
             at.heading,
@@ -390,10 +518,10 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
             surface.text(if surface.managing {
                 "profiles.manage"
             } else {
-                "profiles.choose"
+                "profiles.who"
             }),
             at.heading_size,
-            700,
+            800,
         )
         .displayed()
         .middle(),
@@ -401,35 +529,57 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
     for (place, (profile, face)) in surface.profiles.iter().zip(&at.faces).enumerate() {
         person(surface, scene, place, profile, *face);
     }
+    if let Some(place) = at.faces.get(surface.profiles.len()).filter(|_| add) {
+        add_tile(surface, scene, *place);
+    }
     if manage {
         let words = surface.text(if surface.managing {
             "common.done"
         } else {
             "profiles.manage"
         });
-        let button_w = (words.chars().count() as f64 * 8.4 + 52.0).clamp(120.0, 280.0);
-        let button = Rect::new((wide - button_w) / 2.0, at.button, button_w, 44.0);
-        let mut plate = Part::plate(
-            button,
-            if surface.managing {
-                Ink::Text
-            } else {
-                Ink::Raised
-            },
-            Corner::Button,
-        )
-        .touched(Touch::Does(Ask::Local(LocalMove::ManageProfiles)))
-        .saying(words.clone());
-        if !surface.managing {
-            plate = plate.opacity(0.55).border(Ink::Text, 0.22, 1.0);
-        }
-        scene.add(plate);
-        let on = if surface.managing {
-            Ink::Background
+        // The pencil and the words after it take the middle of the pill together.
+        let pencil = if surface.managing { 0.0 } else { 25.0 };
+        let words_w = about_wide(&words, 15.0) * 1.02;
+        let button_w = (words_w + pencil + 48.0).min(sizes::content(wide));
+        let button = Rect::new((wide - button_w) / 2.0, at.button, button_w, MANAGE_HIGH);
+        let (plate, on) = if surface.managing {
+            (
+                Part::plate(button, Ink::Text, Corner::Button),
+                Ink::Background,
+            )
         } else {
-            Ink::Text
+            (
+                Part::plate(button, Ink::Text, Corner::Button).opacity(0.14),
+                Ink::Text,
+            )
         };
-        scene.add(Part::words(button, on, words, 15.0, 600).middle());
+        scene.add(
+            plate
+                .touched(Touch::Does(Ask::Local(LocalMove::ManageProfiles)))
+                .saying(words.clone()),
+        );
+        if surface.managing {
+            scene.add(Part::words(button, on, words, 15.0, 600).middle());
+        } else {
+            scene.add(Part::glyph(
+                Rect::new(button.x + 24.0, button.y + 15.0, 16.0, 16.0),
+                on,
+                Glyph::Edit,
+            ));
+            scene.add(Part::words(
+                Rect::new(
+                    button.x + 24.0 + pencil,
+                    button.y,
+                    button.wide - 36.0 - pencil,
+                    button.high,
+                ),
+                on,
+                words,
+                15.0,
+                600,
+            ));
+        }
     }
     if let Some(profile) = &surface.locked {
         veil(surface, scene, LocalMove::CancelPin);
@@ -437,6 +587,9 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
     } else if let Some(profile) = surface.edited_profile() {
         veil(surface, scene, LocalMove::CloseProfile);
         editor(surface, scene, profile);
+    } else if surface.adding {
+        veil(surface, scene, LocalMove::CloseProfile);
+        adder(surface, scene);
     }
 }
 
@@ -448,7 +601,7 @@ mod tests {
     use super::super::{Ask, Face, Surface, Window, sizes};
     use super::face_at;
     use crate::host::{Reply, Turn, WIRE};
-    use contract::account::{ProfileList, ProfileUpdate};
+    use contract::account::{ProfileCreate, ProfileList, ProfileUpdate};
     use contract::core_msg::{Action, GateView, HttpMethod, SessionState, SessionView, View};
 
     const WINDOWS: [(f64, f64); 4] = [
@@ -484,7 +637,7 @@ mod tests {
             let window = Window::new(wide, high);
             let mut surface = watching(people.clone());
             let scene = surface.draw(window);
-            assert!(scene.says(&book["profiles.choose"]), "at {wide}");
+            assert!(scene.says(&book["profiles.who"]), "at {wide}");
             for person in &people {
                 assert!(
                     scene.says(&person.name),
@@ -575,6 +728,59 @@ mod tests {
         assert_eq!(surface.text_in(Field::Pin), "");
     }
 
+    /// The server gives a new profile the word `default`, which is no picture's address.
+    #[test]
+    fn a_new_profile_wears_a_picture_of_the_brand_s_own() {
+        let mut profile = a_profile("Ada", false, false);
+        for word in [None, Some(""), Some("default")] {
+            profile.avatar = word.map(str::to_owned);
+            assert_eq!(super::wears(1, &profile), "avatar://default/1");
+        }
+        profile.avatar = Some("/avatars/fern.webp".to_owned());
+        assert_eq!(super::wears(1, &profile), "/avatars/fern.webp");
+    }
+
+    /// One more profile is made from the picker, for as long as the account has room.
+    #[test]
+    fn a_profile_is_added_from_the_picker_until_the_account_is_full() {
+        let book = english();
+        let window = Window::new(1440.0, 900.0);
+        let mut surface = signed_in(None);
+        surface.press(window, &book["profile.add"]);
+        surface.write(Field::ProfileName, "Grace");
+        surface.press(window, &book["profile.add.kids"]);
+        let asks = surface.key("Enter");
+        let [
+            Ask::Request {
+                method, path, body, ..
+            },
+        ] = asks.as_slice()
+        else {
+            panic!("one request makes a profile: {asks:?}");
+        };
+        assert_eq!((*method, path.as_str()), (HttpMethod::Post, "/v1/profiles"));
+        let sent: ProfileCreate = WIRE
+            .read(&body.as_ref().expect("a body").0)
+            .expect("a new profile");
+        assert_eq!((sent.name.as_str(), sent.kids), ("Grace", true));
+        answer(&mut surface, "surface.profile.add", 200, Vec::new());
+        assert!(!surface.draw(window).says(&book["profile.add.kids"]));
+
+        let full = ["Ada", "Grace", "Leo", "Nora", "Sam"];
+        answer(
+            &mut surface,
+            "surface.profiles",
+            200,
+            WIRE.write(&ProfileList {
+                profiles: full.map(|name| a_profile(name, false, false)).to_vec(),
+            })
+            .expect("list")
+            .0,
+        );
+        let scene = surface.draw(window);
+        assert!(scene.says("Sam") && !scene.says(&book["profile.add"]));
+    }
+
     /// A profile with no PIN is entered on the press, with no PIN at all rather than an empty one.
     #[test]
     fn a_profile_with_no_pin_is_entered_at_once() {
@@ -597,13 +803,17 @@ mod tests {
             "common.cancel",
             "common.done",
             "error.name",
+            "profile.add",
+            "profile.add.kids",
+            "profile.add.kids.no",
+            "profile.add.kids.yes",
             "profile.badge.kids",
             "profile.delete",
             "profile.delete.ask",
             "profile.edit",
             "profile.name",
             "profile.pin.enter",
-            "profiles.choose",
+            "profiles.who",
             "profiles.manage",
             "say.pin",
             "say.profile_locked",
@@ -743,9 +953,9 @@ mod tests {
         surface.press(window, &format!("{}: Leo", book["profile.edit"]));
         surface.key("Escape");
         assert!(!surface.draw(window).says(&book["profile.name"]));
-        assert!(!surface.draw(window).says(&book["profiles.choose"]));
+        assert!(!surface.draw(window).says(&book["profiles.who"]));
         surface.key("Escape");
-        assert!(surface.draw(window).says(&book["profiles.choose"]));
+        assert!(surface.draw(window).says(&book["profiles.who"]));
 
         assert!(
             !signed_in(Some("p-Bo"))

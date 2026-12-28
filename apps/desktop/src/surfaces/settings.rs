@@ -9,7 +9,7 @@
 use contract::address;
 use contract::core_msg::Action;
 
-use super::door;
+use super::cards;
 use super::scene::{Corner, Field, Glyph, Ink, Part, Rect, Scene, Touch};
 use super::{Ask, LocalMove, Surface, sizes};
 
@@ -178,13 +178,13 @@ pub(super) fn group(scene: &mut Scene, x: f64, wide: f64, y: &mut f64, rows: Vec
         return;
     }
     let high: f64 = rows.iter().map(Row::high).sum();
-    door::list(scene, Rect::new(x, *y, wide, high));
+    cards::list(scene, Rect::new(x, *y, wide, high));
     for (place, row) in rows.into_iter().enumerate() {
         let at = Rect::new(x, *y, wide, row.high());
         *y += at.high;
         let text_x = at.x + PAD + if row.glyph.is_some() { GLYPH_ROOM } else { 0.0 };
         if place > 0 {
-            door::hairline(scene, text_x, at.y, at.right() - PAD - text_x);
+            cards::hairline(scene, text_x, at.y, at.right() - PAD - text_x);
         }
         if let Some(ask) = row.ask {
             let says = row.says.unwrap_or_else(|| row.label.clone());
@@ -402,7 +402,7 @@ fn step_up_modal(surface: &Surface, scene: &mut Scene) {
     };
     let card_h =
         head_high + err_h + (line_high + pill) + pill * 2.0 + sizes::GUTTER * 5.0 + inset * 2.0;
-    let card = door::card(scene, card_h);
+    let card = cards::card(scene, card_h);
     scene.add(Part::plate(card, Ink::Surface, Corner::Panel).border(Ink::Text, 0.12, 1.0));
     let mut at = Rect::new(
         card.x + inset,
@@ -410,22 +410,22 @@ fn step_up_modal(surface: &Surface, scene: &mut Scene) {
         (card.wide - 2.0 * inset).max(0.0),
         0.0,
     );
-    at.y += door::heading(scene, at, &surface.text("settings.confirm_identity")) + sizes::GUTTER;
+    at.y += cards::heading(scene, at, &surface.text("settings.confirm_identity")) + sizes::GUTTER;
     if surface.step_up_error {
         let key = if surface.step_up_use_code {
             "error.code"
         } else {
             "error.sign_in"
         };
-        at.y += door::line(scene, at, Ink::Join, &surface.text(key)) + sizes::GUTTER;
+        at.y += cards::line(scene, at, Ink::Join, &surface.text(key)) + sizes::GUTTER;
     }
     if surface.step_up_use_code {
-        at.y += door::field(surface, scene, at, Field::StepUpCode, "signin.code") + sizes::GUTTER;
+        at.y += cards::field(surface, scene, at, Field::StepUpCode, "signin.code") + sizes::GUTTER;
     } else {
-        at.y += door::field(surface, scene, at, Field::StepUpPassword, "signin.password")
+        at.y += cards::field(surface, scene, at, Field::StepUpPassword, "signin.password")
             + sizes::GUTTER;
     }
-    at.y += door::button(
+    at.y += cards::button(
         scene,
         at,
         Ink::Accent,
@@ -440,7 +440,7 @@ fn step_up_modal(surface: &Surface, scene: &mut Scene) {
     } else {
         surface.text("signin.code.send")
     };
-    door::button(
+    cards::button(
         scene,
         Rect::new(at.x, at.y, half, pill),
         Ink::Raised,
@@ -448,7 +448,7 @@ fn step_up_modal(surface: &Surface, scene: &mut Scene) {
         &alt_label,
         Ask::Local(LocalMove::StepUpToggleCode),
     );
-    door::button(
+    cards::button(
         scene,
         Rect::new(at.x + half + sizes::GUTTER, at.y, half, pill),
         Ink::Raised,
@@ -518,7 +518,7 @@ fn body(surface: &Surface, scene: &mut Scene) -> f64 {
         y += step;
     }
     y += 8.0;
-    door::hairline(scene, left + 16.0, y, rail - 32.0);
+    cards::hairline(scene, left + 16.0, y, rail - 32.0);
     y += 12.0;
     if surface.signed_in() {
         rail_row(

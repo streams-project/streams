@@ -8,7 +8,7 @@ use contract::address;
 use contract::notification::NoticeKind;
 use contract::screen::ImageRole;
 
-use super::door;
+use super::cards;
 use super::scene::{Corner, Glyph, Ink, Part, Rect, Scene, ScrimDir, Touch};
 use super::{Ask, LocalMove, Surface, sizes};
 
@@ -107,7 +107,7 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
 
     if surface.notifications.is_empty() {
         let card = Rect::new(col_x, y, col_wide, 200.0);
-        door::list(scene, card);
+        cards::list(scene, card);
         let icon_box = Rect::new(card.x + (card.wide - 52.0) / 2.0, card.y + 44.0, 52.0, 52.0);
         scene.add(Part::plate(icon_box, Ink::Raised, Corner::Button));
         scene.add(Part::glyph(
@@ -140,7 +140,7 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
 
     let high = row_high(wide);
     let count = surface.notifications.len() as f64;
-    door::list(scene, Rect::new(col_x, y, col_wide, count * high));
+    cards::list(scene, Rect::new(col_x, y, col_wide, count * high));
     // The dot has a column of its own at the start of every row, so the pictures of the read and
     // the unread stand in one line.
     let (dot, dot_wide) = (8.0, 34.0);
@@ -152,7 +152,7 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         let text_x = art.right() + 20.0;
         let text_w = (row.right() - 20.0 - text_x).max(60.0);
         if place > 0 {
-            door::hairline(scene, text_x, row.y, text_w);
+            cards::hairline(scene, text_x, row.y, text_w);
         }
         scene.add(
             Part::plate(
