@@ -136,6 +136,33 @@ fn facts(shared: Shared, detail: &TitleDetail) -> Vec<String> {
     parts
 }
 
+/// The line under a billboard's name: its kind, one genre, its year and how much of it there is.
+/// Until its page has been read, only what the tile knows. `macHeroFacts` on the Mac and
+/// `hero_facts` in the desktop window say the same.
+pub(super) fn hero_facts(
+    shared: Shared,
+    tile: &Tile,
+    detail: Option<&TitleDetail>,
+) -> Vec<String> {
+    let kind = if tile.title.kind() == contract::TitleKind::Tv {
+        "title.kind.series"
+    } else {
+        "title.kind.film"
+    };
+    let genre = tile
+        .tags
+        .first()
+        .or_else(|| detail.and_then(|detail| detail.genres.first()))
+        .cloned();
+    let mut said = vec![label_text(shared, kind)];
+    said.extend(genre);
+    if let Some(detail) = detail {
+        said.extend(facts(shared, detail));
+    }
+    said.retain(|fact| !fact.is_empty());
+    said
+}
+
 #[component]
 fn Episodes(title: TitleKey, seasons: Vec<u32>) -> impl IntoView {
     let shared = expect_context::<Shared>();

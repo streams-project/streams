@@ -138,6 +138,8 @@ pub(super) fn field(
             alpha: 1.0,
             border: None,
             turn: 0.0,
+            keeps: 0.5,
+            past: false,
         });
     }
     line_high + high

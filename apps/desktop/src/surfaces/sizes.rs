@@ -28,6 +28,9 @@ pub const BAR_HIGH: f64 = 80.0;
 /// reference: at 599 the margin is 24 and two tiles fit; at 600 the margin is 36 and three do.
 const FIRST_STEP: f64 = 600.0;
 
+/// Where a page takes its wide shape: four tiles across, and a hero that is a wide card.
+pub const WIDE_STEP: f64 = 960.0;
+
 /// The gap between a row's title and its tiles, and the margin under a whole row. Both are the
 /// same at 1920 and at 390.
 pub const TITLE_GAP: f64 = 10.0;
@@ -82,14 +85,14 @@ pub fn margin(wide: f64) -> f64 {
 
 /// How many tiles are across at this width: 2, 3, 4, 5, 6 or 7.
 ///
-/// Measured 2 from 160 to 599, 3 at 768, 4 at 1024, 5 at 1280 and 1536, 6 at 1600 and 1800, 7 at
+/// Measured 2 from 160 to 599, 3 at 768, 4 at 1024 (its own sheet steps between them, at 960), 5 at 1280 and 1536, 6 at 1600 and 1800, 7 at
 /// 1920. The layout never falls to one across, down to 160. As with the margin, every step but the
-/// one at 600 sits at the lowest width at which the larger count was measured.
+/// ones at 600 and 960 sits at the lowest width at which the larger count was measured.
 #[must_use]
 pub fn across(wide: f64) -> f64 {
     if wide < FIRST_STEP {
         2.0
-    } else if wide < 1024.0 {
+    } else if wide < WIDE_STEP {
         3.0
     } else if wide < 1280.0 {
         4.0
@@ -131,46 +134,96 @@ pub fn pitch(wide: f64) -> f64 {
 /// Three bands, each a constant multiple of the hero's own width, all three reproduced from the
 /// reference's own numbers: 1.4925 from 160 to 599 (779.10/522 at 570), 1.2048 from 600 to 768
 /// (838.55/696 at 768), and 0.4587 from 1024 to 1920 (825.7/1800 at 1920, constant to four
-/// decimals at seven widths). The width where the middle band ends was not bracketed - the
-/// reference measured 768 and then 1024 - so it is placed at 1024, the lowest width at which the
-/// wide card was measured.
+/// decimals at seven widths). The middle band ends between the 768 and the 1024 it measured, where
+/// its own sheet steps.
 #[must_use]
 pub fn hero(wide: f64) -> (f64, f64) {
     let across = content(wide);
     let ratio = if wide < FIRST_STEP {
         1.4925
-    } else if wide < 1024.0 {
+    } else if wide < WIDE_STEP {
         1.2048
     } else {
-        0.4587
+        // The card of 1616 by 741 it was first measured as, which the web's sheet writes too.
+        741.0 / 1616.0
     };
     (across, across * ratio)
 }
 
-/// The gap between the top bar and the hero: 12 px at 1920, 4 px at 390, from the card's own
-/// `margin` at each width.
+/// The gap between the top bar and the hero, from the card's own `margin` at each width.
 #[must_use]
 pub fn hero_top(wide: f64) -> f64 {
-    if wide < FIRST_STEP { 4.0 } else { 12.0 }
+    if wide < FIRST_STEP {
+        4.0
+    } else if wide < 1280.0 {
+        6.0
+    } else if wide < 1920.0 {
+        8.0
+    } else {
+        12.0
+    }
 }
 
-/// How far inside the hero card its own content sits: 40 px at 1920, 16 px at 390.
+/// The gap between the hero and the first row's title.
+#[must_use]
+pub fn hero_foot(wide: f64) -> f64 {
+    if wide < FIRST_STEP || wide >= 1600.0 {
+        HERO_GAP
+    } else if wide < 1280.0 {
+        26.0
+    } else {
+        36.0
+    }
+}
+
+/// How much of the first row's artwork shows under the hero before the page is scrolled.
+pub const ROW_PEEK: f64 = 64.0;
+
+/// The least a wide hero is, however short the window.
+pub const HERO_LEAST: f64 = 360.0;
+
+/// The most a hero may be in this window: what leaves the first row its title and the top of its
+/// artwork.
+#[must_use]
+pub fn hero_most(window: Window) -> f64 {
+    let wide = window.wide;
+    let row = row_title(wide).1 + TITLE_GAP + SCROLLER_INSET + ROW_PEEK;
+    (window.high - BAR_HIGH - hero_top(wide) - hero_foot(wide) - row).max(HERO_LEAST)
+}
+
+/// A hero's story: its type size and its line, and the share of the hero its column is.
+#[must_use]
+pub fn story(wide: f64) -> (f64, f64) {
+    if wide < 1280.0 {
+        (18.0, 27.0)
+    } else if wide < 1920.0 {
+        (20.0, 28.0)
+    } else {
+        (24.0, 30.0)
+    }
+}
+pub const STORY_WIDE: f64 = 0.384;
+
+/// How far inside the hero card its own content sits: 40 px at 1920, 36 px at 1578, 16 px at 390.
 #[must_use]
 pub fn hero_inset(wide: f64) -> f64 {
-    if wide < FIRST_STEP { 16.0 } else { 40.0 }
+    if wide < FIRST_STEP {
+        16.0
+    } else if wide < 1600.0 {
+        36.0
+    } else {
+        40.0
+    }
 }
 
-/// A row title's type size and the height of its box.
-///
-/// Two bands, each a pair the reference measured together: 16 px / 500 in a 20.5 box at 390, and
-/// 24 px / 500 in a 30.5 box at 1920. **The reference also measured 18 px at exactly 600 and did
-/// not measure that box**, so this surface does not reproduce the 18: a window from 600 to 1919
-/// draws the 1920 pair. What would close it is one reading of the row title box between 600 and
-/// 1536, and until there is one, writing a third pair here would be a number nobody measured.
+/// A row title's type size and the height of its box: 16 in 20.5 at 390, 18 at 600 and 24 in 30.5
+/// from 1280.
 #[must_use]
 pub fn row_title(wide: f64) -> (f64, f64) {
     if wide < FIRST_STEP {
         (16.0, 20.5)
+    } else if wide < 1280.0 {
+        (18.0, 23.0)
     } else {
         (24.0, 30.5)
     }
@@ -234,8 +287,9 @@ pub fn card(wide: f64) -> f64 {
 pub const NAV_TYPE: f64 = 16.0;
 pub const NAV_GAP: f64 = 6.0;
 
-/// The logo in the top bar, 76 x 20 at every width measured, on the page margin.
-pub const LOGO: (f64, f64) = (76.0, 20.0);
+/// The brand's lockup in the top bar, at its own shape. The reference's is 76 x 20; ours is taller
+/// because it is a mark and a word.
+pub const LOGO: (f64, f64) = (125.48, 32.0);
 
 /// The gap between the logo and the first navigation label: 160 - 136 at 1920, where the logo ends
 /// at x 136 and the first label starts at x 160.
@@ -253,7 +307,8 @@ pub const RANKED_HIGH: f64 = 178.8 / 125.1;
 #[cfg(test)]
 mod tests {
     use super::{
-        BAR_HIGH, GUTTER, HERO_GAP, LOGO, NAV_FROM_LOGO, NAV_GAP, NAV_TYPE, PROGRESS, RANKED_HIGH,
+        BAR_HIGH, GUTTER, HERO_GAP, HERO_LEAST, ROW_PEEK, STORY_WIDE, WIDE_STEP, hero_foot,
+        hero_inset, hero_top, story, NAV_FROM_LOGO, NAV_GAP, NAV_TYPE, PROGRESS, RANKED_HIGH,
         READING, ROW_GAP, SCROLLER_INSET, TILE_HIGH, TITLE_GAP, across, body_type, card, content,
         hero, margin, page_step, pill, pitch, row_pitch, row_title, scrim, scroller, tile,
     };
@@ -530,6 +585,56 @@ mod tests {
         );
     }
 
+    /// The web app draws the same page: its style sheet states every one of these for a window of
+    /// each width, and this reads them out of it.
+    #[test]
+    fn the_web_s_sheet_draws_the_same_page() {
+        let css = flat(&source("apps/web/style.css"));
+        let edges = numbers(
+            &[
+                "@media (min-width: 600px) { :root { --edge: ",
+                "px; } } @media (min-width: 1280px) { :root { --edge: ",
+                "px; } } @media (min-width: 1600px) { :root { --edge: ",
+                "px; } }",
+            ],
+            &css,
+            "the page margins",
+        );
+        assert_eq!(edges, [600.0, 1280.0, 1600.0].map(margin));
+        let first = numbers(
+            &[
+                ":root { --hero-top: ",
+                "px; --hero-foot: ",
+                "px; --hero-in: ",
+                "px; --row-name: ",
+                "px; --hero-most: max(",
+                "px, 100svh - ",
+                "px - var(--hero-top) - var(--hero-foot) - var(--row-name) - ",
+                "px); }",
+            ],
+            &css,
+            "the wide page",
+        );
+        let peek = TITLE_GAP + SCROLLER_INSET + ROW_PEEK;
+        let at = |wide: f64| [hero_top(wide), hero_foot(wide), hero_inset(wide), row_title(wide).1];
+        assert_eq!(first[..4], at(WIDE_STEP));
+        assert_eq!(first[4..], [HERO_LEAST, BAR_HIGH, peek]);
+        for (wide, says) in [
+            (1280.0, ":root { --hero-top: 8px; --hero-foot: 36px; --row-name: 30.5px; } .hero-about { font-size: 20px; line-height: 28px; }"),
+            (1600.0, ":root { --hero-foot: 32px; --hero-in: 40px; }"),
+            (1920.0, ":root { --hero-top: 12px; } .hero-about { font-size: 24px; line-height: 30px; }"),
+        ] {
+            assert!(css.contains(&format!("@media (min-width: {wide}px) {{ {says}")), "{wide}");
+        }
+        assert_eq!(at(1280.0), [8.0, 36.0, 36.0, 30.5]);
+        assert_eq!(at(1600.0), [8.0, 32.0, 40.0, 30.5]);
+        assert_eq!(at(1920.0), [12.0, 32.0, 40.0, 30.5]);
+        assert_eq!([1280.0, 1920.0].map(story), [(20.0, 28.0), (24.0, 30.0)]);
+        assert_eq!(story(WIDE_STEP), (18.0, 27.0));
+        assert!(css.contains("width: calc((100% + 2 * var(--hero-in)) * 0.384);"));
+        assert_eq!(STORY_WIDE, 0.384);
+    }
+
     /// The numbers the screens before a film borrow from the one page the reference measured.
     /// Every one of them is read back out of the file here, so a door that drew a field 56 px tall
     /// because it looked right would fail on the spot.
@@ -594,14 +699,10 @@ mod tests {
         );
         assert_eq!(bar[0], NAV_TYPE);
         assert_eq!(bar[2], NAV_GAP);
-        let logo = numbers(&["logo ", " x ", " at x 60-136"], &text, "the logo at 1920");
-        assert_eq!((logo[0], logo[1]), LOGO);
         // The first label starts 24 px after the logo ends, which is the only place that gap is
         // written down: the logo ends at x 136 and the first label starts at the x above.
         assert_eq!(bar[1] - 136.0, NAV_FROM_LOGO);
-        // The logo sits in the middle of the bar, which is where y 30 to 50 in an 80 px bar puts
-        // it, and so do the label boxes at y 19.8 in a box 40.5 tall.
-        near((BAR_HIGH - LOGO.1) / 2.0, 30.0, 0.01, "the logo's own y");
+        // The label boxes sit in the middle of the bar, at y 19.8 in a box 40.5 tall.
         near((BAR_HIGH - 40.5) / 2.0, 19.8, 0.06, "a label box's own y");
     }
 

@@ -4,23 +4,16 @@
 //! `reference/netflix-on-the-web.md`. Nothing is measured here and nothing is rounded here: a tile
 //! is where the rule puts it at this window's width, at 160 px and at 1920.
 //!
-//! Two departures from the reference, both deliberate and both named here rather than found later:
-//!
-//! * **A press on a tile plays it.** The reference opens a title page over the rows. This family
-//!   has no title page yet, and a press that visibly did nothing would be worse than a press that
-//!   does the thing a viewer came for. The title page is what closes it.
-//! * **The bar gives each navigation label an equal share of the space.** The reference measured
-//!   seven labels in boxes of their own widths, 6 px apart, which needs the width of a line of
-//!   text in a font - and this surface has no font: a painter has one. The 6 px gap and the
-//!   16 px / 400 type are the reference's; the equal share is this file's, and it goes the day a
-//!   painter can be asked how wide a word is.
+//! The web app and the Mac app draw this page part for part the same: `apps/web/style.css` and
+//! `MacBrowse.swift` carry the same measures, and the tests of [`super::sizes`] hold them together.
 
 use contract::EpisodeRef;
 use contract::address;
 use contract::command::Command;
 use contract::core_msg::{Action, Target};
-use contract::screen::{ImageRole, ScreenName, Section, SectionKind, Tile, TitleDetail};
+use contract::screen::{ImageRole, NavItem, ScreenName, Section, SectionKind, Tile, TitleDetail};
 
+use super::letters::{lines_of, wide_of};
 use super::scene::{Corner, Field, Glyph, Ink, Mark, Part, Rect, Scene, ScrimDir, Ticket, Touch};
 use super::{Ask, LocalMove, Surface, downloads, gate, help, here, notifications, settings, sizes};
 
@@ -43,23 +36,14 @@ fn image(tile: &Tile, roles: &[ImageRole]) -> Option<String> {
     })
 }
 
-/// How much of the first row's artwork shows under the hero before the page is scrolled.
-const ROW_PEEK: f64 = 64.0;
-
-/// Effective hero card height for `window`: the reference's own ratio wherever it fits. A window
-/// too short for it gives up only what the first row needs to announce itself, its title and the
-/// top of its artwork, and an ultrawide one (`> 1920`) keeps the action buttons in the viewport.
+/// How tall the hero is in this window: the reference's own ratio wherever it fits. A window too
+/// short for it gives up only what the first row needs to announce itself.
 fn hero_high(window: super::Window) -> f64 {
-    let wide = window.wide;
-    let raw = sizes::hero(wide).1;
-    let under = window.high - sizes::BAR_HIGH - sizes::hero_top(wide) - sizes::HERO_GAP;
-    if wide > 1920.0 {
-        raw.min(under.max(320.0))
-    } else if (1024.0..1920.0).contains(&wide) {
-        let row = sizes::row_title(wide).1 + sizes::TITLE_GAP + sizes::SCROLLER_INSET + ROW_PEEK;
-        raw.min((under - row).max(360.0))
-    } else {
+    let raw = sizes::hero(window.wide).1;
+    if window.wide < sizes::WIDE_STEP {
         raw
+    } else {
+        raw.min(sizes::hero_most(window))
     }
 }
 
@@ -73,13 +57,10 @@ pub(super) fn hero_title(screen: &contract::screen::Screen) -> Option<contract::
         .map(|tile| tile.title)
 }
 
-/// How many lines these words take in a box this wide, up to `most`. An estimate, because only a
-/// painter has a font, and it runs wide: a line too many is a little air, and a line too few is a
-/// sentence cut off.
+/// How many lines these words take in a box this wide, up to `most`.
 pub(super) fn lines(text: &str, size: f64, wide: f64, most: f64) -> f64 {
-    let across = (wide / (size * 0.5)).max(1.0);
-    let count = text.chars().count() as f64;
-    (count / across).ceil().clamp(1.0, most)
+    let most = usize::try_from(most.max(1.0) as u64).unwrap_or(1);
+    lines_of(text, size, 400, wide, most) as f64
 }
 
 /// How long something runs, as `1h 52m`, or `47m` for less than an hour.
@@ -96,20 +77,9 @@ pub(super) fn length(surface: &Surface, minutes: u32) -> String {
         .replace("{m}", &surface.in_digits(&rest.to_string()))
 }
 
-/// About how wide these words are. For placing a glyph beside them only: a painter has the font.
+/// How wide these words are at the weight most of a page is written in.
 pub(super) fn about_wide(words: &str, size: f64) -> f64 {
-    let ems: f64 = words
-        .chars()
-        .map(|c| match c {
-            'i' | 'j' | 'l' | 'I' | ' ' | '.' | ',' | '\'' => 0.27,
-            'f' | 'r' | 't' => 0.38,
-            'm' | 'w' | 'M' | 'W' => 0.88,
-            c if c >= '\u{2E80}' => 1.0,
-            c if c.is_uppercase() => 0.67,
-            _ => 0.57,
-        })
-        .sum();
-    ems * size
+    wide_of(words, size, 500)
 }
 
 /// How far into a button this wide a glyph and the words after it start, so the two sit in its
@@ -139,24 +109,18 @@ fn bar_icon_button(
     says: String,
     ask: Ask,
 ) {
-    let mut plate = Part::plate(
-        rect,
-        if active { Ink::Text } else { Ink::Raised },
-        Corner::Button,
-    )
-    .opacity(if active { 0.20 } else { 0.01 })
-    .touched(Touch::Does(ask))
-    .saying(says);
-    if active {
-        plate = plate.border(Ink::Text, 0.24, 1.0);
-    }
-    scene.add(plate);
+    scene.add(
+        Part::plate(rect, Ink::Text, Corner::Button)
+            .opacity(if active { 0.20 } else { 0.0 })
+            .touched(Touch::Does(ask))
+            .saying(says),
+    );
     scene.add(Part::glyph(
         Rect::new(
-            rect.x + 10.0,
-            rect.y + 10.0,
-            rect.wide - 20.0,
-            rect.high - 20.0,
+            rect.x + (rect.wide - 24.0) / 2.0,
+            rect.y + (rect.high - 24.0) / 2.0,
+            24.0,
+            24.0,
         ),
         Ink::Text,
         glyph,
@@ -202,62 +166,58 @@ fn profile_dropdown(surface: &Surface, scene: &mut Scene, right_edge: f64) {
     ));
     if signed_in {
         items.push((
-            Glyph::Back,
+            Glyph::Leave,
             surface.text("menu.sign_out"),
             None,
             Ask::Act(Action::SignOut { everywhere: false }),
         ));
     }
 
-    let menu_w = 224.0_f64.min((wide - 32.0).max(160.0));
-    let row_h = 40.0;
-    let pad = 8.0;
-    let menu_h = pad * 2.0 + (items.len() as f64) * row_h + if signed_in { 10.0 } else { 0.0 };
+    // The web's own menu: 250 wide, lines of 48, and the last one apart from the rest.
+    let menu_w = 250.0_f64.min((wide - 32.0).max(160.0));
+    let (row_h, pad, apart) = (48.0, 5.0, 10.0);
+    let menu_h = pad * 2.0 + (items.len() as f64) * row_h + if signed_in { apart } else { 0.0 };
     let menu_x = (right_edge - menu_w).max(sizes::margin(wide));
-    let menu_y = sizes::BAR_HIGH - 6.0;
+    let menu_y = (sizes::BAR_HIGH + CHIP.1) / 2.0 + 8.0;
     let menu = Rect::new(menu_x, menu_y, menu_w, menu_h);
     scene.trap_modal();
 
-    scene.add(
-        Part::plate(menu, Ink::Surface, Corner::Card)
-            .opacity(0.97)
-            .border(Ink::Text, 0.14, 1.0),
-    );
+    scene.add(Part::plate(menu, Ink::Raised, Corner::Card));
     let mut y = menu.y + pad;
     let last_idx = items.len().saturating_sub(1);
     for (idx, (glyph, label, badge, ask)) in items.into_iter().enumerate() {
         if signed_in && idx == last_idx {
             scene.add(
                 Part::plate(
-                    Rect::new(menu.x + 12.0, y + 3.0, menu.wide - 24.0, 1.0),
+                    Rect::new(menu.x, y + apart / 2.0, menu.wide, 1.0),
                     Ink::Text,
                     Corner::Square,
                 )
-                .opacity(0.10),
+                .opacity(0.16),
             );
-            y += 10.0;
+            y += apart;
         }
-        let r = Rect::new(menu.x + 6.0, y, menu.wide - 12.0, row_h);
+        let r = Rect::new(menu.x + pad, y, menu.wide - pad * 2.0, row_h);
         scene.add(
-            Part::plate(r, Ink::Raised, Corner::Field)
-                .opacity(0.01)
+            Part::plate(r, Ink::Text, Corner::Field)
+                .opacity(0.0)
                 .touched(Touch::Does(ask))
                 .saying(label.clone()),
         );
         scene.add(Part::glyph(
-            Rect::new(r.x + 10.0, r.y + (r.high - 16.0) / 2.0, 16.0, 16.0),
+            Rect::new(r.x + 12.0, r.y + (r.high - 24.0) / 2.0, 24.0, 24.0),
             Ink::Muted,
             glyph,
         ));
         scene.add(Part::words(
-            Rect::new(r.x + 36.0, r.y, (r.wide - 70.0).max(40.0), r.high),
+            Rect::new(r.x + 48.0, r.y, (r.wide - 84.0).max(40.0), r.high),
             Ink::Text,
             label,
-            14.0,
-            500,
+            15.0,
+            400,
         ));
         if let Some(b) = badge {
-            let br = Rect::new(r.right() - 30.0, r.y + 10.0, 22.0, 20.0);
+            let br = Rect::new(r.right() - 34.0, r.y + 14.0, 22.0, 20.0);
             scene.add(Part::plate(br, Ink::Accent, Corner::Chip));
             scene.add(Part::words(br, Ink::AccentText, b, 11.0, 700).middle());
         }
@@ -265,42 +225,31 @@ fn profile_dropdown(surface: &Surface, scene: &mut Scene, right_edge: f64) {
     }
 }
 
+/// The viewer's picture and its caret, as one control.
+const CHIP: (f64, f64) = (68.0, 36.0);
+
 /// The top bar: lockup on the page margin, Netflix-proportioned navigation pills beside it,
 /// and a clean right cluster (`Search`, `Bell` for adult members, `Profile Avatar + Caret`
 /// dropdown holding Downloads, Switch Profiles, Settings, Help, and Sign Out).
 fn bar(surface: &Surface, scene: &mut Scene) {
     let wide = scene.window.wide;
     let margin = sizes::margin(wide);
-    let solid_bar = surface.down > 16.0 || active_sheet(surface);
+    let solid_bar = surface.down > 8.0 || active_sheet(surface);
+    let ground = Rect::new(0.0, 0.0, wide, sizes::BAR_HIGH);
     if solid_bar {
-        scene.add(
-            Part::plate(
-                Rect::new(0.0, 0.0, wide, sizes::BAR_HIGH),
-                Ink::Background,
-                Corner::Square,
-            )
-            .opacity(0.96),
-        );
-        scene.add(
-            Part::plate(
-                Rect::new(0.0, sizes::BAR_HIGH - 1.0, wide, 1.0),
-                Ink::Text,
-                Corner::Square,
-            )
-            .opacity(0.08),
-        );
+        scene.add(Part::plate(ground, Ink::Background, Corner::Square));
     } else {
         scene.add(Part::scrim(
-            Rect::new(0.0, 0.0, wide, sizes::BAR_HIGH),
+            ground,
             Ink::Background,
             Corner::Square,
             ScrimDir::TopToBottom,
-            0.88,
+            0.70,
             0.0,
         ));
     }
 
-    let (logo_wide, logo_high) = (122.0, 24.0);
+    let (logo_wide, logo_high) = sizes::LOGO;
     scene.add(Part {
         rect: Rect::new(
             margin,
@@ -317,6 +266,8 @@ fn bar(surface: &Surface, scene: &mut Scene) {
         alpha: 1.0,
         border: None,
         turn: 0.0,
+        keeps: 0.5,
+        past: false,
     });
 
     let screen_now = surface.route.as_ref().and_then(|r| r.screen);
@@ -331,13 +282,10 @@ fn bar(surface: &Surface, scene: &mut Scene) {
     let mut right_cursor = wide - margin;
     let icon_s = 40.0;
     let icon_y = (sizes::BAR_HIGH - icon_s) / 2.0;
-    let util_gap = 10.0;
+    let util_gap = 12.0;
 
     if signed_in || surface.hello.is_some() {
-        // Profile Avatar + Caret chip (`62 x 36`) opening the clean Profile menu dropdown.
-        // 4 between the picture and the trigger round it, whose corner is round to match.
-        let chip_w = 64.0;
-        let chip_h = 40.0;
+        let (chip_w, chip_h) = CHIP;
         let chip_x = right_cursor - chip_w;
         let chip_rect = Rect::new(chip_x, (sizes::BAR_HIGH - chip_h) / 2.0, chip_w, chip_h);
         let active_profile = surface
@@ -355,35 +303,27 @@ fn bar(surface: &Surface, scene: &mut Scene) {
             .map(|(idx, prof)| gate::wears(idx, prof))
             .unwrap_or_else(|| gate::default_avatar_uri(0, !adult_member));
         scene.add(
-            Part::plate(chip_rect, Ink::Raised, Corner::Chip)
-                .opacity(if surface.profile_menu_open {
-                    0.72
-                } else {
-                    0.01
-                })
+            Part::plate(chip_rect, Ink::Text, Corner::Face)
+                .opacity(if surface.profile_menu_open { 0.10 } else { 0.0 })
                 .touched(Touch::Does(Ask::Local(LocalMove::ToggleProfileMenu)))
                 .saying(surface.text("say.more_options")),
         );
-        let av_rect = Rect::new(chip_rect.x + 4.0, chip_rect.y + 4.0, 32.0, 32.0);
+        let av_rect = Rect::new(chip_rect.x + 2.0, chip_rect.y + 2.0, 32.0, 32.0);
         scene.add(Part::plate(av_rect, Ink::Accent, Corner::Face));
         if signed_in {
-            scene.add(Part::picture(av_rect, Corner::Face, avatar_url).border(
-                Ink::Text,
-                0.18,
-                1.0,
-            ));
+            scene.add(Part::picture(av_rect, Corner::Face, avatar_url));
         } else {
             // A visitor, where accounts are off: a plain figure, as on the web.
             scene.add(Part::glyph(
-                Rect::new(av_rect.x + 7.0, av_rect.y + 7.0, 18.0, 18.0),
+                Rect::new(av_rect.x + 5.0, av_rect.y + 5.0, 22.0, 22.0),
                 Ink::AccentText,
                 Glyph::Person,
             ));
         }
         scene.add(Part::glyph(
-            Rect::new(av_rect.right() + 6.0, chip_rect.y + 13.0, 14.0, 14.0),
+            Rect::new(av_rect.right() + 8.0, chip_rect.y + 10.0, 16.0, 16.0),
             Ink::Text,
-            Glyph::ChevronDown,
+            Glyph::Caret,
         ));
         right_cursor = chip_x - util_gap;
     }
@@ -430,7 +370,16 @@ fn bar(surface: &Surface, scene: &mut Scene) {
     }
 
     // Navigation items beside lockup (`00-design-tokens.md`: 16px, active pill white 20%, idle 70% white).
-    let (size, box_high) = (sizes::NAV_TYPE, 36.0);
+    let (size, box_high) = (sizes::NAV_TYPE, 40.0);
+    // Closer together on a window that has less room for them, as the web's are.
+    let beside = if wide <= 1140.0 { 10.0 } else { 16.0 };
+    let weight_of = |item: &NavItem| {
+        if !surface.downloads_open && here(surface.route.as_ref(), item) {
+            500
+        } else {
+            400
+        }
+    };
     let from = margin + logo_wide + sizes::NAV_FROM_LOGO;
     let room = (right_cursor - from).max(0.0);
     let items = surface.nav.len();
@@ -438,7 +387,7 @@ fn bar(surface: &Surface, scene: &mut Scene) {
         let desired: Vec<f64> = surface
             .nav
             .iter()
-            .map(|item| ((item.label.chars().count() as f64) * 9.0 + 34.0).clamp(72.0, 196.0))
+            .map(|item| wide_of(&item.label, size, weight_of(item)) + 2.0 * beside)
             .collect();
         let sum_desired: f64 =
             desired.iter().sum::<f64>() + (items.saturating_sub(1) as f64) * sizes::NAV_GAP;
@@ -453,17 +402,17 @@ fn bar(surface: &Surface, scene: &mut Scene) {
         for (item, pref_w) in surface.nav.iter().zip(desired) {
             let w = (pref_w * scale).max(0.0);
             let rect = Rect::new(x, (sizes::BAR_HIGH - box_high) / 2.0, w, box_high);
-            let active = !surface.downloads_open && here(surface.route.as_ref(), item);
+            let weight = weight_of(item);
+            let active = weight == 500;
             let ask = Ask::Go(address::of_screen(item.screen, item.genre.as_deref()));
             if active {
-                scene.add(Part::plate(rect, Ink::Text, Corner::Button).opacity(0.18));
+                scene.add(Part::plate(rect, Ink::Text, Corner::Button).opacity(0.20));
             }
-            let weight = if active { 500 } else { 400 };
             let mut label_part = Part::words(rect, Ink::Text, item.label.clone(), size, weight)
                 .middle()
                 .touched(Touch::Does(ask));
             if !active {
-                label_part = label_part.opacity(0.72);
+                label_part = label_part.opacity(0.70);
             }
             scene.add(label_part);
             x += w + sizes::NAV_GAP;
@@ -487,7 +436,7 @@ fn hero(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) -> f64 
     let art = section.tiles.first().and_then(|tile| {
         image(
             tile,
-            &[ImageRole::Backdrop, ImageRole::Still, ImageRole::Art],
+            &[ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster],
         )
     });
     if let Some(url) = &art {
@@ -504,10 +453,15 @@ fn hero(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) -> f64 
                 .opacity(0.0)
                 .border(Ink::Text, 0.06, 1.5),
         );
-        return sizes::hero_top(wide) + card_high + sizes::HERO_GAP;
+        return sizes::hero_top(wide) + card_high + sizes::hero_foot(wide);
     };
     if let Some(url) = art {
-        scene.add(Part::picture(rect, Corner::Panel, url).saying(tile.name.clone()));
+        // A fifth of the way down: faces are up there.
+        scene.add(
+            Part::picture(rect, Corner::Panel, url)
+                .keeping(0.2)
+                .saying(tile.name.clone()),
+        );
     } else {
         scene.add(Part::scrim(
             rect,
@@ -522,13 +476,13 @@ fn hero(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) -> f64 
     // Two reading scrims, over the words and no further, so the picture keeps its own light. The
     // painter eases them to nothing, so neither has an edge, and the card has no outline that
     // reads as one: at 4% it only keeps the corners of a picture as dark as the page behind it.
-    let (under, beside) = (rect.high * 0.72, rect.wide * 0.66);
+    let (under, beside) = (rect.high * 0.60, rect.wide * 0.66);
     scene.add(Part::scrim(
-        Rect::new(rect.x, rect.bottom() - under, rect.wide, under),
+        rect_foot(rect, under),
         Ink::Background,
         Corner::Panel,
         ScrimDir::BottomToTop,
-        0.58,
+        0.55,
         0.0,
     ));
     scene.add(Part::scrim(
@@ -536,7 +490,7 @@ fn hero(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) -> f64 
         Ink::Background,
         Corner::Panel,
         ScrimDir::LeftToRight,
-        0.70,
+        0.68,
         0.0,
     ));
     scene.add(
@@ -547,205 +501,252 @@ fn hero(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) -> f64 
 
     let inset = sizes::hero_inset(wide);
     let stacked = wide < 600.0;
-    // The billboard's own buttons: 48 tall with 28 at each end, and 42 on a narrow window.
-    let pill = if stacked { 42.0 } else { 48.0 };
     let inside = (rect.wide - 2.0 * inset).max(0.0);
-    let more_words = surface.text("common.more_info");
-    let play_words = surface.text("common.play");
-    let buttons_high = if stacked && !more_words.is_empty() {
-        pill * 2.0 + sizes::GUTTER
-    } else {
-        pill
-    };
-    let title_size = if stacked { 24.0 } else { 56.0 };
-    let title_high = if stacked { 30.0 } else { 66.0 };
+    let from = rect.x + inset;
+    // Laid out from the foot up, as a page that ends its words there does.
+    let mut foot = rect.bottom() - inset;
 
-    // The facts line: the tile's own words, the year, and the age mark as a ticket at its end. A
-    // tile carries neither a year nor a mark, so those two arrive with the title's facts.
+    foot -= hero_buttons(surface, scene, tile, Rect::new(from, foot, inside, 0.0), stacked);
+    foot -= if stacked { 20.0 } else { 32.0 };
+
     let facts = surface.facts_of(tile.title);
-    let age = facts.and_then(|detail| detail.age.as_ref());
-    let mut said: Vec<String> = tile
-        .tags
-        .iter()
-        .filter(|tag| age.is_none_or(|mark| mark.label != **tag))
-        .take(4)
-        .cloned()
-        .collect();
-    if let Some(year) = facts.and_then(|detail| detail.year) {
-        let year = surface.in_digits(&year.to_string());
-        if !said.contains(&year) {
-            said.push(year);
-        }
-    }
-    let ticket = age.map(|mark| Ticket::new(mark, 14.0));
-    let facts_high = if said.is_empty() && ticket.is_none() {
-        0.0
-    } else {
-        40.0
-    };
-
-    // The synopsis: three lines at most, fewer on a shorter card, and none on one too short.
-    let (story_size, story_line) = (18.0, 27.0);
-    let story_wide = inside.min(580.0);
-    let most = if rect.high < 520.0 { 2.0 } else { 3.0 };
-    let above_buttons = if stacked { 20.0 } else { 28.0 };
-    let room = rect.high - 2.0 * inset - buttons_high - above_buttons - facts_high - title_high;
     let story = facts
         .and_then(|detail| detail.overview.as_deref())
         .map(str::trim)
-        .filter(|words| !words.is_empty() && !stacked)
-        .map(|words| {
-            (
-                words,
-                lines(words, story_size, story_wide, most) * story_line,
-            )
-        })
-        .filter(|(_, high)| high + 12.0 <= room);
-    let story_high = story.map_or(0.0, |(_, high)| high + 12.0);
-
-    let text_top = (rect.bottom()
-        - inset
-        - buttons_high
-        - above_buttons
-        - story_high
-        - facts_high
-        - title_high)
-        .max(rect.y + sizes::GUTTER);
-
-    scene.add(
-        Part::words(
-            Rect::new(rect.x + inset, text_top, inside.min(720.0), title_high),
-            Ink::Text,
-            tile.name.clone(),
-            title_size,
-            700,
-        )
-        .displayed(),
-    );
-    if facts_high > 0.0 {
-        let mut line = said.join("  •  ");
-        if ticket.is_some() && !line.is_empty() {
-            line.push_str("  •");
-        }
+        .filter(|words| !words.is_empty() && !stacked);
+    if let Some(words) = story {
+        let (size, line) = sizes::story(wide);
+        let column = (rect.wide * sizes::STORY_WIDE).min(inside);
+        let high = lines(words, size, column, 3.0) * line;
+        foot -= high;
         scene.add(
             Part::words(
-                Rect::new(
-                    rect.x + inset,
-                    text_top + title_high + 10.0,
-                    inside.min(620.0),
-                    24.0,
-                ),
-                Ink::Text,
-                line,
-                16.0,
-                500,
-            )
-            .opacity(0.92)
-            .then_ticket(ticket),
-        );
-    }
-    if let Some((words, high)) = story {
-        scene.add(
-            Part::words(
-                Rect::new(
-                    rect.x + inset,
-                    text_top + title_high + facts_high + 6.0,
-                    story_wide,
-                    high,
-                ),
+                Rect::new(from, foot, column, high),
                 Ink::Text,
                 words,
-                story_size,
+                size,
                 400,
             )
-            .leading(story_line)
-            .opacity(0.94),
+            .leading(line),
+        );
+        foot -= 8.0;
+    }
+
+    foot -= HERO_FACTS_HIGH;
+    hero_facts(surface, scene, tile, Rect::new(from, foot, inside, HERO_FACTS_HIGH));
+    foot -= 16.0;
+
+    if let Some(url) = image(tile, &[ImageRole::Logo]) {
+        // The title's own lettering, up to a third of the card across.
+        let most = (0.22 * sizes::hero_most(scene.window)).min(143.0);
+        scene.add(Part::lettering(
+            Rect::new(from, foot - most, inside * 0.33, most),
+            url,
+            tile.name.clone(),
+        ));
+    } else {
+        let (size, high) = if stacked { (24.0, 30.0) } else { (56.0, 66.0) };
+        scene.add(
+            Part::words(
+                Rect::new(from, foot - high, inside, high),
+                Ink::Text,
+                tile.name.clone(),
+                size,
+                800,
+            )
+            .displayed(),
         );
     }
-    let details_addr = format!(
-        "{}{}-{}",
-        address::TITLE,
-        tile.title.kind().word(),
-        tile.title.id()
+    sizes::hero_top(wide) + card_high + sizes::hero_foot(wide)
+}
+
+/// The lowest part of this box, this tall.
+fn rect_foot(rect: Rect, high: f64) -> Rect {
+    Rect::new(rect.x, rect.bottom() - high, rect.wide, high)
+}
+
+/// The box the facts under a hero's name stand in.
+const HERO_FACTS_HIGH: f64 = 24.0;
+
+/// A hero's facts in one line, told apart by dots that stay behind the words: its kind, one genre,
+/// its year, how much of it there is, and its age mark. A tile knows only the first two, and the
+/// rest arrive with the title's page.
+fn hero_facts(surface: &Surface, scene: &mut Scene, tile: &Tile, at: Rect) {
+    const BESIDE: f64 = 8.0;
+    let (size, weight) = (16.0, 500);
+    let detail = surface.facts_of(tile.title);
+    let series = tile.title.kind() == contract::TitleKind::Tv;
+    let mut said = vec![surface.text(if series {
+        "title.kind.series"
+    } else {
+        "title.kind.film"
+    })];
+    said.extend(
+        tile.tags
+            .first()
+            .or_else(|| detail.and_then(|detail| detail.genres.first()))
+            .cloned(),
     );
-    let row_y = text_top + title_high + facts_high + story_high + above_buttons;
+    if let Some(detail) = detail {
+        said.extend(
+            detail
+                .year
+                .map(|year| surface.in_digits(&year.to_string())),
+        );
+        if !detail.seasons.is_empty() {
+            let many = detail.seasons.len();
+            let key = if many == 1 {
+                "title.season.one"
+            } else {
+                "title.season.many"
+            };
+            said.extend(surface.filled(key, "n", &surface.in_digits(&many.to_string())));
+        } else if let Some(minutes) = detail.runtime_min {
+            said.push(length(surface, minutes));
+        }
+    }
+    said.retain(|fact| !fact.is_empty());
+
+    let mut x = at.x;
+    let dot = |scene: &mut Scene, x: f64| {
+        let wide = wide_of("\u{2022}", size, weight);
+        scene.add(
+            Part::words(
+                Rect::new(x + BESIDE, at.y, wide + 2.0, at.high),
+                Ink::Text,
+                "\u{2022}",
+                size,
+                weight,
+            )
+            .opacity(0.40),
+        );
+        x + wide + 2.0 * BESIDE
+    };
+    for (place, fact) in said.iter().enumerate() {
+        let long = wide_of(fact, size, weight);
+        let from = if place == 0 { x } else { x + wide_of("\u{2022}", size, weight) + 2.0 * BESIDE };
+        if from + long > at.right() {
+            break;
+        }
+        if place > 0 {
+            x = dot(scene, x);
+        }
+        scene.add(Part::words(
+            Rect::new(x, at.y, long + 2.0, at.high),
+            Ink::Text,
+            fact.clone(),
+            size,
+            weight,
+        ));
+        x += long;
+    }
+    if let Some(mark) = detail.and_then(|detail| detail.age.as_ref()) {
+        let ticket = Ticket::new(mark, 14.0);
+        let long = (wide_of(&ticket.label, ticket.size * 1.01, 800)
+            + 2.0 * ticket.size * Ticket::BESIDE)
+            .max(ticket.size * Ticket::LEAST_WIDE);
+        if x + long + 24.0 <= at.right() {
+            if !said.is_empty() {
+                x = dot(scene, x);
+            }
+            scene.add(Part::ticket(Rect::new(x, at.y, long, at.high), ticket));
+        }
+    }
+}
+
+/// The hero's two buttons, standing on the foot of `at`: a white Play with its mark, and a flat
+/// grey More Info with words alone, as the reference has them. Returns how tall they are.
+fn hero_buttons(
+    surface: &Surface,
+    scene: &mut Scene,
+    tile: &Tile,
+    at: Rect,
+    stacked: bool,
+) -> f64 {
+    let more_words = surface.text("common.more_info");
+    let play_words = surface.text("common.play");
     let play_ask = Ask::Act(Action::Play {
         title: tile.title,
         episode: tile.episode.clone(),
     });
-
+    let more_ask = Ask::Go(title_address(tile));
     if stacked {
-        let btn_w = inside.min(sizes::READING);
-        let play = Rect::new(rect.x + inset, row_y, btn_w, pill);
+        let (pill, size) = (42.0, 16.0);
+        let wide = at.wide.min(sizes::READING);
+        let more = Rect::new(at.x, at.y - pill, wide, pill);
+        let play = Rect::new(at.x, more.y - sizes::GUTTER - pill, wide, pill);
         scene.add(
             Part::plate(play, Ink::Text, Corner::Button)
                 .touched(Touch::Does(play_ask))
                 .saying(play_words.clone()),
         );
-        scene.add(Part::words(play, Ink::Background, play_words, 16.0, 600).middle());
-        if !more_words.is_empty() {
-            let more = Rect::new(rect.x + inset, row_y + pill + sizes::GUTTER, btn_w, pill);
-            scene.add(
-                Part::plate(more, Ink::Muted, Corner::Button)
-                    .opacity(0.32)
-                    .touched(Touch::Does(Ask::Go(details_addr)))
-                    .saying(more_words.clone()),
-            );
-            scene.add(Part::words(more, Ink::Text, more_words, 16.0, 600).middle());
-        }
-    } else {
-        // A white Play with its mark, and a flat grey More Info with words alone, as the
-        // reference has them (`01-desktop-home.md`).
-        let (ends, icon, beside, size) = (28.0, 21.0, 8.0, 17.0);
-        let play_w = about_wide(&play_words, size) * 1.04 + icon + beside + 2.0 * ends;
-        let play = Rect::new(rect.x + inset, row_y, play_w, pill);
+        scene.add(Part::words(play, Ink::Background, play_words, size, 600).middle());
         scene.add(
-            Part::plate(play, Ink::Text, Corner::Button)
-                .touched(Touch::Does(play_ask))
-                .saying(play_words.clone()),
+            Part::plate(more, Ink::Quiet, Corner::Button)
+                .opacity(0.40)
+                .touched(Touch::Does(more_ask))
+                .saying(more_words.clone()),
         );
-        scene.add(Part::glyph(
-            Rect::new(
-                play.x + ends - 2.0,
-                play.y + (pill - icon) / 2.0,
-                icon,
-                icon,
-            ),
-            Ink::Background,
-            Glyph::Play,
-        ));
-        let from = ends + icon + beside - 2.0;
-        scene.add(Part::words(
-            Rect::new(play.x + from, play.y, play_w - from - 8.0, pill),
-            Ink::Background,
-            play_words,
-            size,
-            600,
-        ));
-
-        if !more_words.is_empty() {
-            let more_w = about_wide(&more_words, size) * 1.04 + 2.0 * ends;
-            let more = Rect::new(play.right() + 14.0, row_y, more_w, pill);
-            if more.right() <= rect.right() {
-                scene.add(
-                    Part::plate(more, Ink::Muted, Corner::Button)
-                        .opacity(0.32)
-                        .touched(Touch::Does(Ask::Go(details_addr)))
-                        .saying(more_words.clone()),
-                );
-                scene.add(Part::words(more, Ink::Text, more_words, size, 600).middle());
-            }
-        }
+        scene.add(Part::words(more, Ink::Text, more_words, size, 600).middle());
+        return pill * 2.0 + sizes::GUTTER;
     }
-    sizes::hero_top(wide) + card_high + sizes::HERO_GAP
+    // 28 at each end, less the 4 a mark has round it inside its own box.
+    let (pill, ends, icon, beside, size) = (48.0, 28.0, 24.0, 8.0, 17.0);
+    let y = at.y - pill;
+    let words_from = ends - 4.0 + icon + beside;
+    let long = wide_of(&play_words, size, 600);
+    let play = Rect::new(at.x, y, words_from + long + ends, pill);
+    scene.add(
+        Part::plate(play, Ink::Text, Corner::Button)
+            .touched(Touch::Does(play_ask))
+            .saying(play_words.clone()),
+    );
+    scene.add(Part::glyph(
+        Rect::new(play.x + ends - 4.0, y + (pill - icon) / 2.0, icon, icon),
+        Ink::Background,
+        Glyph::Play,
+    ));
+    scene.add(Part::words(
+        Rect::new(play.x + words_from, y, long + 4.0, pill),
+        Ink::Background,
+        play_words,
+        size,
+        600,
+    ));
+    let more = Rect::new(
+        play.right() + 12.0,
+        y,
+        wide_of(&more_words, size, 600) + 2.0 * ends,
+        pill,
+    );
+    if !more_words.is_empty() && more.right() <= at.right() {
+        scene.add(
+            Part::plate(more, Ink::Quiet, Corner::Button)
+                .opacity(0.40)
+                .touched(Touch::Does(more_ask))
+                .saying(more_words.clone()),
+        );
+        scene.add(Part::words(more, Ink::Text, more_words, size, 600).middle());
+    }
+    pill
 }
+
+/// The page of the title on this tile.
+fn title_address(tile: &Tile) -> String {
+    format!(
+        "{}{}-{}",
+        address::TITLE,
+        tile.title.kind().word(),
+        tile.title.id()
+    )
+}
+
+/// The pictures a tile may wear, best first.
+const TILE_ART: [ImageRole; 3] = [ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster];
 
 /// One tile of a row, with what it is marked with.
 fn tile_at(surface: &Surface, scene: &mut Scene, rect: Rect, tile: &Tile, kind: SectionKind) {
-    let ask = Ask::Act(Action::Play {
-        title: tile.title,
-        episode: tile.episode.clone(),
-    });
+    let ask = Ask::Go(title_address(tile));
     if kind == SectionKind::Ranked {
         // The rank in the left half and a portrait poster in the right, which is the one place a
         // portrait poster appears on a page of rows.
@@ -799,56 +800,29 @@ fn tile_at(surface: &Surface, scene: &mut Scene, rect: Rect, tile: &Tile, kind: 
         return;
     }
     scene.add(
-        Part::plate(rect, Ink::Surface, Corner::Card)
-            .border(Ink::Text, 0.05, 1.0)
+        Part::plate(rect, Ink::Raised, Corner::Card)
             .touched(Touch::Does(ask))
             .saying(tile.name.clone()),
     );
-    if let Some(url) = image(
-        tile,
-        &[
-            ImageRole::Still,
-            ImageRole::Backdrop,
-            ImageRole::Art,
-            ImageRole::Poster,
-        ],
-    ) {
-        scene.add(
-            Part::picture(rect, Corner::Card, url)
-                .border(Ink::Text, 0.06, 1.0)
-                .saying(tile.name.clone()),
-        );
+    if let Some(url) = image(tile, &TILE_ART) {
+        scene.add(Part::picture(rect, Corner::Card, url).saying(tile.name.clone()));
     } else {
-        // Cinema missing-art card: subtle gradient sheen + crisp bottom-left title.
-        scene.add(Part::scrim(
-            rect,
-            Ink::Accent,
-            Corner::Card,
-            ScrimDir::TopToBottom,
-            0.22,
-            0.03,
-        ));
-        scene.add(Part::scrim(
-            rect,
-            Ink::Background,
-            Corner::Card,
-            ScrimDir::BottomToTop,
-            0.78,
-            0.0,
-        ));
-        let pad = 12.0;
-        scene.add(Part::words(
-            Rect::new(
-                rect.x + pad,
-                rect.bottom() - 32.0,
-                (rect.wide - 2.0 * pad).max(0.0),
-                22.0,
-            ),
-            Ink::Text,
-            tile.name.clone(),
-            14.0,
-            600,
-        ));
+        // A title without a picture says its name in the middle of its tile.
+        let size = (scene.window.wide * 0.0135).clamp(12.0, 15.0);
+        let room = (rect.wide - 16.0).max(0.0);
+        let line = size * 1.25;
+        let high = lines_of(&tile.name, size, 600, room, 4) as f64 * line;
+        scene.add(
+            Part::words(
+                Rect::new(rect.x + 8.0, rect.y + (rect.high - high) / 2.0, room, high),
+                Ink::Text,
+                tile.name.clone(),
+                size,
+                600,
+            )
+            .leading(line)
+            .middle(),
+        );
     }
     // Netflix desktop Continue Watching progress bar: thin 3 px bar centered cleanly underneath
     // the card (~68% of card width, 8 px gap below the artwork) rather than floating over art.
@@ -881,6 +855,18 @@ fn tile_at(surface: &Surface, scene: &mut Scene, rect: Rect, tile: &Tile, kind: 
 }
 
 /// One row: its title, the page of tiles the viewer is on, and the controls that move it.
+/// The arrow in the strip that pages a row: 28 on a line of 56, as the reference's is.
+fn row_arrow(strip: Rect, arrow: &str) -> Part {
+    Part::words(
+        Rect::new(strip.x, strip.y + (strip.high - 56.0) / 2.0, strip.wide, 56.0),
+        Ink::Text,
+        arrow,
+        28.0,
+        400,
+    )
+    .middle()
+}
+
 fn row(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) -> f64 {
     let wide = scene.window.wide;
     let margin = sizes::margin(wide);
@@ -902,16 +888,33 @@ fn row(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) -> f64 {
     let across = sizes::across(wide);
     let count = usize::try_from(across.max(0.0) as u64).unwrap_or(0);
     let page = usize::try_from(*surface.paged.get(&section.id).unwrap_or(&0)).unwrap_or(0);
-    let from = page * count;
-    for (place, tile) in section.tiles.iter().skip(from).take(count).enumerate() {
-        let at = f64::from(u32::try_from(place).unwrap_or(u32::MAX));
-        let rect = Rect::new(
+    // The last page ends on the last tile, so it is full too.
+    let from = (page * count).min(section.tiles.len().saturating_sub(count));
+    let rect_of = |at: f64| {
+        Rect::new(
             margin + at * sizes::pitch(wide),
             top,
             sizes::tile(wide),
             sizes::tile(wide) * sizes::TILE_HIGH,
-        );
-        tile_at(surface, scene, rect, tile, kind);
+        )
+    };
+    // The next tile and the last one show in the margins, so a row says it goes on. They are only
+    // pictures there: the strip over them is what is pressed.
+    let beside = [
+        (from.checked_sub(1), rect_of(-1.0)),
+        (Some(from + count), rect_of(across)),
+    ];
+    for (place, rect) in beside {
+        if let Some(url) = place
+            .and_then(|place| section.tiles.get(place))
+            .and_then(|tile| image(tile, &TILE_ART))
+        {
+            scene.add(Part::picture(rect, Corner::Card, url).running_past());
+        }
+    }
+    for (place, tile) in section.tiles.iter().skip(from).take(count).enumerate() {
+        let at = f64::from(u32::try_from(place).unwrap_or(u32::MAX));
+        tile_at(surface, scene, rect_of(at), tile, kind);
     }
     // The controls that page the row, each in a translucent scrim as wide as the page margin.
     let scrim = sizes::scrim(wide);
@@ -920,45 +923,27 @@ fn row(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) -> f64 {
         let next_rect = Rect::new(wide - scrim, top - sizes::SCROLLER_INSET, scrim, scroller);
         scene.add(
             Part::plate(next_rect, Ink::Background, Corner::Square)
-                .opacity(0.62)
+                .opacity(0.50)
                 .touched(Touch::Does(Ask::Page {
                     section: section.id.clone(),
                     on: true,
                 }))
                 .saying(surface.text("common.next")),
         );
-        scene.add(Part::glyph(
-            Rect::new(
-                next_rect.x + (scrim - 20.0).max(0.0) / 2.0,
-                next_rect.y + (scroller - 20.0).max(0.0) / 2.0,
-                20.0_f64.min(scrim),
-                20.0,
-            ),
-            Ink::Text,
-            Glyph::ChevronRight,
-        ));
+        scene.add(row_arrow(next_rect, "\u{203A}"));
     }
-    if page > 0 {
+    if from > 0 {
         let prev_rect = Rect::new(0.0, top - sizes::SCROLLER_INSET, scrim, scroller);
         scene.add(
             Part::plate(prev_rect, Ink::Background, Corner::Square)
-                .opacity(0.62)
+                .opacity(0.50)
                 .touched(Touch::Does(Ask::Page {
                     section: section.id.clone(),
                     on: false,
                 }))
                 .saying(surface.text("common.back")),
         );
-        scene.add(Part::glyph(
-            Rect::new(
-                prev_rect.x + (scrim - 20.0).max(0.0) / 2.0,
-                prev_rect.y + (scroller - 20.0).max(0.0) / 2.0,
-                20.0_f64.min(scrim),
-                20.0,
-            ),
-            Ink::Text,
-            Glyph::ChevronLeft,
-        ));
+        scene.add(row_arrow(prev_rect, "\u{2039}"));
     }
     sizes::row_pitch(wide)
 }
@@ -1059,7 +1044,7 @@ pub(super) fn page_high(surface: &Surface, window: super::Window) -> f64 {
     }
     for section in drawn(surface) {
         if section.kind.drawn_as() == SectionKind::Hero {
-            high += sizes::hero_top(wide) + hero_high(window) + sizes::HERO_GAP;
+            high += sizes::hero_top(wide) + hero_high(window) + sizes::hero_foot(wide);
         } else if section.kind.drawn_as() == SectionKind::Notice {
             high += notice_pitch(wide);
         } else if ROWS.contains(&section.kind.drawn_as()) {
@@ -1841,7 +1826,7 @@ pub(super) fn waiting(_surface: &Surface, scene: &mut Scene) {
         Ink::Surface,
         Corner::Panel,
     ));
-    let mut y = top + card_high + sizes::HERO_GAP;
+    let mut y = top + card_high + sizes::hero_foot(wide);
     let (_, box_high) = sizes::row_title(wide);
     let across = usize::try_from(sizes::across(wide).max(0.0) as u64).unwrap_or(0);
     while y < scene.window.high {
@@ -2048,12 +2033,12 @@ mod tests {
         }
     }
 
-    /// The reference's own figures at 1920: the hero fills the content box and 0 rows are visible
-    /// before the page is scrolled.
+    /// The reference's own figures at 1920: the hero fills the content box at its measured height.
+    /// A window too short for that keeps the top of the first row in view instead.
     #[test]
-    fn at_1920_the_hero_is_taller_than_the_window_and_no_row_is_visible() {
+    fn at_1920_the_hero_is_its_measured_size_wherever_it_fits() {
         let surface = browsing();
-        let window = Window::new(1920.0, 899.0);
+        let window = Window::new(1920.0, 1080.0);
         let scene = surface.draw(window);
         let hero = scene
             .parts
@@ -2062,10 +2047,10 @@ mod tests {
             .expect("the hero card");
         assert!((hero.rect.high - 825.7).abs() < 1.0, "{:?}", hero.rect);
         assert!(hero.rect.x == 60.0, "the hero starts on the page margin");
-        assert!(
-            hero.rect.bottom() > window.high,
-            "the reference sees no row at 1920 before scrolling, and this window does"
-        );
+        let short = Window::new(1920.0, 899.0);
+        let row = sizes::BAR_HIGH + 12.0 + super::hero_high(short) + 32.0;
+        let art = row + 30.5 + sizes::TITLE_GAP + sizes::SCROLLER_INSET;
+        assert!((short.high - art - sizes::ROW_PEEK).abs() < 0.01);
     }
 
     /// A wheel moves the page under the bar, and never past the ends of it.
@@ -2149,9 +2134,9 @@ mod tests {
         );
     }
 
-    /// A press on a tile plays it, with the title the server named.
+    /// A press on a tile opens the page of the title the server named, as it does on the web and the Mac.
     #[test]
-    fn a_press_on_a_tile_plays_that_title() {
+    fn a_press_on_a_tile_opens_that_title() {
         let mut surface = browsing();
         let window = Window::new(1440.0, 900.0);
         let scene = surface.draw(window);
@@ -2164,10 +2149,7 @@ mod tests {
         let asks = surface.click(window, tile.x + 1.0, tile.y + 1.0);
         assert_eq!(
             asks,
-            vec![Ask::Act(Action::Play {
-                title: contract::TitleKey::parse("movie:11").expect("a title key"),
-                episode: None,
-            })]
+            vec![Ask::Go(format!("{}movie-11", contract::address::TITLE))]
         );
     }
 
@@ -2215,6 +2197,8 @@ mod tests {
             "say.more_options",
             "say.watched_percent",
             "title.episodes_more",
+            "title.kind.film",
+            "title.kind.series",
             "title.length.hours",
             "title.length.minutes",
             "title.resume",
@@ -2492,7 +2476,7 @@ mod tests {
         let high = super::hero_high(window);
         let ratio = sizes::hero(1280.0).0 / high;
         assert!((2.1..=2.25).contains(&ratio), "the hero is {ratio:.2} to 1");
-        let row = sizes::BAR_HIGH + sizes::hero_top(1280.0) + high + sizes::HERO_GAP;
+        let row = sizes::BAR_HIGH + sizes::hero_top(1280.0) + high + sizes::hero_foot(1280.0);
         let tiles = row + sizes::row_title(1280.0).1 + sizes::TITLE_GAP;
         assert!(tiles + 48.0 < window.high, "no tile of the first row shows");
     }

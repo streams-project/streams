@@ -61,6 +61,8 @@ pub enum Ink {
     AccentText,
     Join,
     JoinText,
+    /// The middle grey of a quiet button over a picture, seen through. The web's `--over-picture`.
+    Quiet,
 }
 
 impl Ink {
@@ -77,6 +79,7 @@ impl Ink {
             Self::AccentText => "accent_text",
             Self::Join => "join",
             Self::JoinText => "join_text",
+            Self::Quiet => "over_picture",
         }
     }
 }
@@ -191,6 +194,10 @@ pub enum Glyph {
     Refresh,
     Subtitles,
     ChevronDown,
+    /// The small solid arrow beside the viewer's picture.
+    Caret,
+    /// Out of the account.
+    Leave,
     Edit,
     Globe,
     Person,
@@ -201,6 +208,46 @@ pub enum Glyph {
     /// What is shown can be hidden again.
     EyeOff,
     Alert,
+}
+
+/// The drawings the phone, the television and the Mac use, one file each.
+macro_rules! drawn {
+    ($name:literal) => {
+        include_str!(concat!(
+            "../../../apple/Sources/SurfacesShared/Resources/Icons.xcassets/",
+            $name,
+            ".imageset/",
+            $name,
+            ".svg"
+        ))
+    };
+}
+
+impl Glyph {
+    /// The shared drawing of this mark, as an SVG file, or nothing for one a painter draws itself.
+    #[must_use]
+    pub const fn drawing(self) -> Option<&'static str> {
+        Some(match self {
+            Self::Play => drawn!("icon_play"),
+            Self::Pause => drawn!("icon_pause"),
+            Self::Info => drawn!("icon_info"),
+            Self::Search => drawn!("icon_search"),
+            Self::Bell => drawn!("icon_bell"),
+            Self::Download => drawn!("icon_download"),
+            Self::Check => drawn!("icon_check"),
+            Self::Help => drawn!("icon_question"),
+            Self::Back => drawn!("icon_back"),
+            Self::Plus => drawn!("icon_plus"),
+            Self::Back10 => drawn!("icon_back_10"),
+            Self::Forward10 => drawn!("icon_forward_10"),
+            Self::Subtitles => drawn!("icon_subtitles"),
+            Self::Caret => drawn!("icon_caret_down"),
+            Self::Leave => drawn!("icon_leave"),
+            Self::Edit => drawn!("icon_pencil"),
+            Self::Person => drawn!("icon_person"),
+            _ => return None,
+        })
+    }
 }
 
 /// A title's age mark, drawn as a cinema ticket: one solid colour with a half round notch cut out
@@ -331,6 +378,9 @@ pub enum Mark {
     Code { across: usize, dark: Vec<bool> },
     /// Where typing goes: straight after these words, at this size, which a painter measures.
     Caret { after: String, size: f64 },
+    /// A title's own lettering from this address, whole, at the leading foot of the part and never
+    /// larger than it is. Until it comes nothing is drawn; if it cannot, the title's name is.
+    Lettering { url: String, name: String },
     /// The brand's lockup, at the size of this part. Which file that is comes from `brand.json`'s
     /// own `assets`, so the mark names no file and no brand.
     Lockup,
@@ -392,6 +442,11 @@ pub struct Part {
     pub border: Option<(Ink, f64, f64)>,
     /// How far this part leans, in degrees clockwise about its own middle.
     pub turn: f64,
+    /// Which height of a picture stays in view where its part is flatter than it: 0 its top, 1 its
+    /// foot, and a half where nothing says.
+    pub keeps: f64,
+    /// True for a part that runs past the window's side on purpose: the tile after the last of a row.
+    pub past: bool,
 }
 
 impl Part {
@@ -408,6 +463,8 @@ impl Part {
             alpha: 1.0,
             border: None,
             turn: 0.0,
+            keeps: 0.5,
+            past: false,
         }
     }
 
@@ -435,6 +492,8 @@ impl Part {
             alpha: 1.0,
             border: None,
             turn: 0.0,
+            keeps: 0.5,
+            past: false,
         }
     }
 
@@ -459,6 +518,8 @@ impl Part {
             alpha: 1.0,
             border: None,
             turn: 0.0,
+            keeps: 0.5,
+            past: false,
         }
     }
 
@@ -485,6 +546,8 @@ impl Part {
             alpha: 1.0,
             border: None,
             turn: 0.0,
+            keeps: 0.5,
+            past: false,
         }
     }
 
@@ -581,7 +644,34 @@ impl Part {
             alpha: 1.0,
             border: None,
             turn: 0.0,
+            keeps: 0.5,
+            past: false,
         }
+    }
+
+    /// A title's own lettering.
+    #[must_use]
+    pub fn lettering(rect: Rect, url: impl Into<String>, name: impl Into<String>) -> Self {
+        let mut part = Self::plate(rect, Ink::Text, Corner::Square);
+        part.mark = Mark::Lettering {
+            url: url.into(),
+            name: name.into(),
+        };
+        part
+    }
+
+    /// Keep this height of the picture in view.
+    #[must_use]
+    pub fn keeping(mut self, height: f64) -> Self {
+        self.keeps = height;
+        self
+    }
+
+    /// This part may run past the window's side.
+    #[must_use]
+    pub fn running_past(mut self) -> Self {
+        self.past = true;
+        self
     }
 
     #[must_use]
@@ -648,6 +738,10 @@ pub struct Scene {
     pub face: super::Face,
     pub window: super::sizes::Window,
     pub rtl: bool,
+    /// Where the pointer stands in a saved picture, which has none of its own.
+    pub pointer: Option<(f64, f64)>,
+    /// How many pixels a saved picture has to one of the window.
+    pub pixels: f64,
     /// The language the words are in, for a painter that writes a day.
     pub lang: String,
     pub parts: Vec<Part>,
@@ -660,6 +754,8 @@ impl Scene {
             face,
             window,
             rtl: false,
+            pointer: None,
+            pixels: 1.0,
             lang: String::from("en"),
             parts: Vec::new(),
         }
@@ -725,7 +821,9 @@ impl Scene {
         self.parts
             .iter()
             .filter(|part| {
-                part.turn == 0.0 && !matches!(part.mark, Mark::Scrim { .. } | Mark::Glow { .. })
+                !part.past
+                    && part.turn == 0.0
+                    && !matches!(part.mark, Mark::Scrim { .. } | Mark::Glow { .. })
             })
             .filter(|part| {
                 part.rect.x < 0.0
@@ -802,6 +900,7 @@ mod tests {
             "door.rs",
             "gate.rs",
             "browse.rs",
+            "letters.rs",
             "watch.rs",
             "downloads.rs",
             "notifications.rs",

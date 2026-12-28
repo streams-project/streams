@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use contract::core_msg::{HttpMethod, NoAnswerReason};
+use reqwest::header::{ACCEPT_LANGUAGE, HeaderMap, HeaderValue};
 use reqwest::{Client, Method};
 use tokio::runtime::Handle;
 
@@ -20,10 +21,64 @@ impl HttpNetwork {
     /// The TLS backend of this machine could not be made ready.
     pub fn new(runtime: Handle) -> Result<Self, reqwest::Error> {
         Ok(Self {
-            client: Client::builder().build()?,
+            client: Client::builder().default_headers(spoken()).build()?,
             runtime,
         })
     }
+}
+
+/// The languages this machine is set to, as a browser says them. The server reads a region off
+/// them, and with it which country's age marks a viewer knows.
+fn spoken() -> HeaderMap {
+    let mut headers = HeaderMap::new();
+    if let Some(value) = accepted(&languages()).and_then(|line| HeaderValue::from_str(&line).ok()) {
+        headers.insert(ACCEPT_LANGUAGE, value);
+    }
+    headers
+}
+
+/// The machine's languages, best first.
+fn languages() -> Vec<String> {
+    #[cfg(target_os = "macos")]
+    if let Ok(said) = std::process::Command::new("/usr/bin/defaults")
+        .args(["read", "-g", "AppleLanguages"])
+        .output()
+    {
+        let said = String::from_utf8_lossy(&said.stdout);
+        let found: Vec<String> = said
+            .split(['(', ')', ',', '"', '\n'])
+            .map(str::trim)
+            .filter(|word| !word.is_empty())
+            .map(str::to_owned)
+            .collect();
+        if !found.is_empty() {
+            return found;
+        }
+    }
+    ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .into_iter()
+        .filter_map(|name| std::env::var(name).ok())
+        .map(|value| {
+            let place = value.split(['.', '@']).next().unwrap_or_default();
+            place.replace('_', "-")
+        })
+        .find(|value| !matches!(value.as_str(), "" | "C" | "POSIX"))
+        .into_iter()
+        .collect()
+}
+
+/// These languages as one header line, each a tenth less wanted than the one before it.
+fn accepted(languages: &[String]) -> Option<String> {
+    let line: Vec<String> = languages
+        .iter()
+        .take(6)
+        .enumerate()
+        .map(|(place, language)| match place {
+            0 => language.clone(),
+            place => format!("{language};q=0.{}", 10 - place),
+        })
+        .collect();
+    (!line.is_empty()).then(|| line.join(", "))
 }
 
 /// The method word reqwest wants. Anything this build does not know reads as a GET, which is the
@@ -105,4 +160,18 @@ impl Network for HttpNetwork {
     /// behind another dependency, so this says nothing rather than guessing, and a caller that
     /// learns of a change elsewhere can still hand the core an `EventBody::Network` event itself.
     fn watch(&self, _changed: Box<dyn Fn(bool) + Send + Sync + 'static>) {}
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_machine_s_languages_are_said_best_first() {
+        let line = |words: &[&str]| {
+            let words: Vec<String> = words.iter().map(|word| (*word).to_owned()).collect();
+            super::accepted(&words)
+        };
+        assert_eq!(line(&["en-GB"]).as_deref(), Some("en-GB"));
+        assert_eq!(line(&["en-GB", "ar"]).as_deref(), Some("en-GB, ar;q=0.9"));
+        assert_eq!(line(&[]), None);
+    }
 }

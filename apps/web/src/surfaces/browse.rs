@@ -651,6 +651,13 @@ fn Hero(section: Section) -> impl IntoView {
     let facts = RwSignal::new(None);
     Effect::new(move |_| title::read_detail(key, facts));
     let age = move || facts.with(|facts| facts.as_ref().and_then(|detail| detail.age.clone()));
+    // The title's own lettering where the catalogue has it, and its name in the brand's type where
+    // it does not or the picture does not come.
+    let lettering = image_with_role(&tile.images, &[ImageRole::Logo]).map(|(url, _)| url);
+    let lettering_failed = RwSignal::new(false);
+    let name = tile.name.clone();
+    let known = tile.clone();
+    let said = move || facts.with(|facts| title::hero_facts(shared, &known, facts.as_ref()));
     let about = move || facts.with(|facts| facts.as_ref().and_then(title::synopsis));
     let details = title_address(key);
     let play_hero = move |_| {
@@ -675,10 +682,22 @@ fn Hero(section: Section) -> impl IntoView {
                 />
             })}
             <div class="hero-text">
-                <h1>{tile.name.clone()}</h1>
+                <h1>
+                    {move || match lettering.clone().filter(|_| !lettering_failed.get()) {
+                        Some(url) => view! {
+                            <img
+                                class="hero-logo"
+                                src=url
+                                alt=name.clone()
+                                on:error=move |_| lettering_failed.set(true)
+                            />
+                        }.into_any(),
+                        None => name.clone().into_any(),
+                    }}
+                </h1>
                 <p class="tags">
+                    {move || said().into_iter().map(|fact| view! { <span>{fact}</span> }).collect_view()}
                     {move || age().map(|mark| view! { <AgeTicket mark=mark/> })}
-                    {tile.tags.join(" · ")}
                 </p>
                 {move || about().map(|words| view! { <p class="hero-about"><bdi>{words}</bdi></p> })}
                 <div class="row-of-buttons">

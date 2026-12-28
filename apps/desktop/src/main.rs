@@ -23,6 +23,10 @@ use desktop::{
 };
 
 const BRAND_JSON: &str = include_str!("../../../brand.json");
+/// The typeface every app of this family draws with.
+#[cfg(target_os = "macos")]
+const BRAND_FONT: &[u8] =
+    include_bytes!("../../apple/Sources/SurfacesShared/Resources/inter.ttf");
 
 #[cfg(target_os = "macos")]
 const MACOS_PAINTER_SWIFT: &str = r##"
@@ -45,6 +49,9 @@ struct PartDTO: Decodable {
     let fromAlpha: Double?
     let toAlpha: Double?
     let glyph: String?
+    let drawing: String?
+    let name: String?
+    let keeps: Double?
     let text: String?
     let url: String?
     let says: String?
@@ -85,6 +92,9 @@ struct FrameDTO: Decodable {
     let bgColor: String?
     let textColor: String?
     let markUrl: String?
+    let lockupUrl: String?
+    let pointer: [Double]?
+    let pixels: Double?
     let parts: [PartDTO]
     let savePng: String?
     let quitAfterSave: Bool?
@@ -113,6 +123,32 @@ func nsColor(_ hex: String, alpha: CGFloat = 1.0) -> NSColor {
     let g = CGFloat((val >> 8) & 0xFF) / 255.0
     let b = CGFloat(val & 0xFF) / 255.0
     return NSColor(srgbRed: r, green: g, blue: b, alpha: max(0.0, min(1.0, alpha)))
+}
+
+/// The brand's typeface, in the file beside this program: the one the phone, the television and the
+/// Mac draw with, and the web in its own packing.
+let brandFace: CTFontDescriptor? = {
+    let file = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent().appendingPathComponent("inter.ttf")
+    return (CTFontManagerCreateFontDescriptorsFromURL(file as CFURL) as? [CTFontDescriptor])?.first
+}()
+var brandFonts: [String: NSFont] = [:]
+
+/// The brand's typeface at this size and weight. `even` gives every digit one width.
+func brandFont(_ size: CGFloat, _ weight: Int, even: Bool = false) -> NSFont {
+    let size = max(size, 10.0)
+    let key = "\(size)|\(weight)|\(even)"
+    if let made = brandFonts[key] { return made }
+    guard let face = brandFace else {
+        return even ? .monospacedDigitSystemFont(ofSize: size, weight: fontWeight(weight)) : .systemFont(ofSize: size, weight: fontWeight(weight))
+    }
+    // 'wght', the font's one axis.
+    var set: [CFString: Any] = [kCTFontVariationAttribute: [0x7767_6874: weight]]
+    if even {
+        set[kCTFontFeatureSettingsAttribute] = [[kCTFontFeatureTypeIdentifierKey: kNumberSpacingType, kCTFontFeatureSelectorIdentifierKey: kMonospacedNumbersSelector]]
+    }
+    let made = CTFontCreateWithFontDescriptor(CTFontDescriptorCreateCopyWithAttributes(face, set as CFDictionary), size, nil) as NSFont
+    brandFonts[key] = made
+    return made
 }
 
 func fontWeight(_ w: Int) -> NSFont.Weight {
@@ -191,6 +227,30 @@ func loadImage(_ urlStr: String, synchronous: Bool, canvas: NSView?) -> NSImage?
         }
     }.resume()
     return nil
+}
+
+var drawings: [String: NSImage] = [:]
+
+/// One of the shared drawings, in this ink.
+func drawn(_ svg: String, _ ink: String) -> NSImage? {
+    let key = ink + svg
+    if let made = drawings[key] { return made }
+    guard let data = svg.replacingOccurrences(of: "currentColor", with: ink).data(using: .utf8), let made = NSImage(data: data) else { return nil }
+    if drawings.count >= maxCachedImages { drawings.removeAll() }
+    drawings[key] = made
+    return made
+}
+
+/// A picture whole in this box, the right way up on a canvas that counts down.
+func drawUpright(_ img: NSImage, in rect: NSRect, alpha: CGFloat = 1, mirrored: Bool = false) {
+    guard let ctx = NSGraphicsContext.current else { return }
+    ctx.saveGraphicsState()
+    var xf = AffineTransform()
+    xf.translate(x: mirrored ? rect.maxX : rect.minX, y: rect.maxY)
+    xf.scale(x: mirrored ? -1.0 : 1.0, y: -1.0)
+    (xf as NSAffineTransform).concat()
+    img.draw(in: NSRect(origin: .zero, size: rect.size), from: .zero, operation: .sourceOver, fraction: alpha)
+    ctx.restoreGraphicsState()
 }
 
 func drawGlyph(_ kind: String, in rect: NSRect, color: NSColor, rtl: Bool) {
@@ -505,18 +565,18 @@ func drawGlyph(_ kind: String, in rect: NSRect, color: NSColor, rtl: Bool) {
 
 func ticketLabel(_ t: TicketDTO) -> (NSAttributedString, NSFont) {
     let size = CGFloat(t.size)
-    let font = NSFont.monospacedDigitSystemFont(ofSize: size, weight: .heavy)
+    let font = brandFont(size, 800, even: true)
     // A label is a mark and not a sentence: `12+` keeps its sign on the right on every page.
     let para = NSMutableParagraphStyle()
     para.baseWritingDirection = .leftToRight
     let label = NSAttributedString(string: t.label, attributes: [
-        .font: font, .foregroundColor: nsColor(t.ink), .kern: size * 0.01, .paragraphStyle: para
+        .font: font, NSAttributedString.Key(kCTForegroundColorAttributeName as String): nsColor(t.ink).cgColor, .kern: size * 0.01, .paragraphStyle: para
     ])
     return (label, font)
 }
 
 func ticketWidth(_ t: TicketDTO) -> CGFloat {
-    ceil(max(CGFloat(t.leastWide), ticketLabel(t).0.size().width + 2.0 * CGFloat(t.beside)))
+    max(CGFloat(t.leastWide), ticketLabel(t).0.size().width + 2.0 * CGFloat(t.beside))
 }
 
 // The notches are cut out of the outline rather than painted over it, so the picture under the
@@ -526,7 +586,10 @@ func drawTicket(_ t: TicketDTO, x: CGFloat, midY: CGFloat, alpha: CGFloat) {
     let (label, font) = ticketLabel(t)
     let w = ticketWidth(t)
     let h = CGFloat(t.high)
-    let l = x, r = x + w, top = midY - h * 0.5, bottom = midY + h * 0.5
+    let px = pixelsToOne()
+    let box = onPixels(NSRect(x: x, y: midY - h * 0.5, width: w, height: h), px)
+    let midY = box.midY
+    let l = box.minX, r = box.maxX, top = box.minY, bottom = box.maxY
     let c = CGFloat(t.corner), n = CGFloat(t.notch)
     let path = NSBezierPath()
     path.move(to: NSPoint(x: l + c, y: top))
@@ -553,24 +616,23 @@ func drawTicket(_ t: TicketDTO, x: CGFloat, midY: CGFloat, alpha: CGFloat) {
     path.fill()
     // Capitals and digits sit in the middle by their own height, not by the line's.
     let size = label.size()
-    label.draw(at: NSPoint(x: l + (w - size.width) * 0.5, y: midY + font.capHeight * 0.5 - font.ascender))
+    let up = (font.ascender * px).rounded() / px, down = (-font.descender * px).rounded() / px
+    ctx.cgContext.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+    // One line of its own type size, as the web's is, with the letters in the middle of it.
+    ctx.cgContext.textPosition = CGPoint(x: l + (w - size.width) * 0.5, y: midY - (up + down) * 0.5 + up)
+    CTLineDraw(CTLineCreateWithAttributedString(label), ctx.cgContext)
     ctx.restoreGraphicsState()
 }
 
 func drawText(_ str: String, in rect: NSRect, size: CGFloat, weight: Int, color: NSColor, align: String, rtl: Bool, leading: CGFloat? = nil, loud: String? = nil, loudColor: NSColor = .white, underline: Bool = false) {
     let para = NSMutableParagraphStyle()
     para.baseWritingDirection = rtl ? .rightToLeft : .leftToRight
-    if align == "middle" {
-        para.alignment = .center
-    } else if align == "end" {
-        para.alignment = rtl ? .left : .right
-    } else {
-        para.alignment = rtl ? .right : .left
-    }
-    let font = NSFont.systemFont(ofSize: max(size, 10.0), weight: fontWeight(weight))
+    let font = brandFont(size, weight)
+    let ink = NSAttributedString.Key(kCTForegroundColorAttributeName as String)
     let attrs: [NSAttributedString.Key: Any] = [
         .font: font,
-        .foregroundColor: color,
+        ink: color.cgColor,
+        .writingDirection: [(rtl ? NSWritingDirection.rightToLeft : .leftToRight).rawValue | NSWritingDirectionFormatType.embedding.rawValue],
         .paragraphStyle: para
     ]
     func written() -> NSAttributedString {
@@ -579,33 +641,76 @@ func drawText(_ str: String, in rect: NSRect, size: CGFloat, weight: Int, color:
         if let stretch = loud, !stretch.isEmpty {
             let at = (str as NSString).range(of: stretch, options: .backwards)
             if at.location != NSNotFound {
-                out.addAttributes([.font: NSFont.systemFont(ofSize: max(size, 10.0), weight: .semibold), .foregroundColor: loudColor], range: at)
+                out.addAttributes([.font: brandFont(size, 600), ink: loudColor.cgColor], range: at)
                 whole = at
             }
         }
         if underline { out.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: whole) }
         return out
     }
-    let attr = written()
-    let measured = attr.size()
-    let needsWrap = (align != "middle" || leading != nil) && rect.height >= size * 2.2 && (str.contains("\n") || measured.width > rect.width + 2.0)
-    if needsWrap {
-        para.lineBreakMode = .byWordWrapping
-        if let lead = leading {
-            para.minimumLineHeight = lead
-            para.maximumLineHeight = lead
+    let whole = written()
+    let natural = whole.size().width
+    // The letters' own height in whole pixels of the screen, which is how a browser counts a line.
+    let px = pixelsToOne()
+    let up = (font.ascender * px).rounded() / px, down = (-font.descender * px).rounded() / px
+    let line = leading ?? (up + down)
+    let wraps = (align != "middle" || leading != nil) && rect.height >= size * 2.2 && (str.contains("\n") || natural > rect.width + 2.0)
+    // One line in a box made for more starts at the top, where the first of two would.
+    let slot = wraps ? line : (leading.map { rect.height >= $0 * 1.5 ? $0 : rect.height } ?? rect.height)
+    let ready = NSMutableAttributedString(attributedString: written())
+    var stretches = [NSRange(location: 0, length: ready.length)]
+    if wraps {
+        stretches = []
+        let most = max(1, Int(((rect.height + 1.0) / line).rounded(.down)))
+        let setter = CTTypesetterCreateWithAttributedString(ready)
+        var from = 0
+        while from < ready.length, stretches.count < most {
+            let long = stretches.count == most - 1 ? ready.length - from : max(1, CTTypesetterSuggestLineBreak(setter, from, Double(rect.width)))
+            stretches.append(NSRange(location: from, length: long))
+            from += long
         }
-        let wrapped = written()
-        wrapped.draw(with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
-    } else {
-        para.lineBreakMode = .byTruncatingTail
-        let single = written()
-        // One line in a box made for more starts at the top, where the first of two would.
-        let slot = leading.map { rect.height >= $0 * 1.5 ? $0 : rect.height } ?? rect.height
-        let dy = max(0.0, (slot - measured.height) * 0.5)
-        let drawRect = NSRect(x: rect.minX, y: rect.minY + dy, width: rect.width, height: measured.height + 1.0)
-        single.draw(with: drawRect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
     }
+    guard let canvas = NSGraphicsContext.current?.cgContext else { return }
+    var top = rect.minY
+    for stretch in stretches {
+        let part = NSMutableAttributedString(attributedString: ready.attributedSubstring(from: stretch))
+        while let last = part.string.unicodeScalars.last, CharacterSet.whitespacesAndNewlines.contains(last) {
+            part.deleteCharacters(in: NSRange(location: part.length - 1, length: 1))
+        }
+        let baseline = ((top * px).rounded() + ((slot - up - down) * 0.5 * px).rounded(.down)) / px + up
+        var words = CTLineCreateWithAttributedString(part)
+        var long = CGFloat(CTLineGetTypographicBounds(words, nil, nil, nil))
+        if long > rect.width + 1.0 {
+            let dots = CTLineCreateWithAttributedString(NSAttributedString(string: "\u{2026}", attributes: part.length > 0 ? part.attributes(at: part.length - 1, effectiveRange: nil) : attrs))
+            if let cut = CTLineCreateTruncatedLine(words, Double(rect.width), .end, dots) {
+                words = cut
+                long = CGFloat(CTLineGetTypographicBounds(cut, nil, nil, nil))
+            }
+        }
+        let room = rect.width - long
+        let ending = (align == "end") != rtl
+        let x = align == "middle" ? rect.minX + room * 0.5 : ending ? rect.minX + room : rect.minX
+        canvas.saveGState()
+        // The canvas counts down and letters are drawn counting up.
+        canvas.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+        canvas.textPosition = CGPoint(x: x, y: baseline)
+        CTLineDraw(words, canvas)
+        canvas.restoreGState()
+        top += line
+    }
+}
+
+/// How many pixels of the screen one of the window's is.
+func pixelsToOne() -> CGFloat {
+    let across = NSGraphicsContext.current.map { abs($0.cgContext.convertToDeviceSpace(CGSize(width: 1, height: 1)).width) } ?? 1
+    return across > 0.5 ? across : 1
+}
+
+/// This box with its edges on whole pixels of the screen, as a browser puts them.
+func onPixels(_ rect: NSRect, _ px: CGFloat) -> NSRect {
+    let l = (rect.minX * px).rounded() / px, t = (rect.minY * px).rounded() / px
+    let r = (rect.maxX * px).rounded() / px, b = (rect.maxY * px).rounded() / px
+    return NSRect(x: l, y: t, width: r - l, height: b - t)
 }
 
 final class PartAccessibilityElement: NSAccessibilityElement {
@@ -657,7 +762,9 @@ final class FlippedCanvas: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard let frame = frameDTO else { return }
         // A saved picture is of the screen and not of where the pointer happened to be.
-        hovered = frame.savePng == nil ? partUnder(pointer) : nil
+        // Where a picture is meant to show it, the frame says where the pointer is.
+        let shown = frame.pointer.flatMap { $0.count == 2 ? NSPoint(x: $0[0], y: $0[1]) : nil }
+        hovered = partUnder(frame.savePng == nil ? pointer : shown)
         renderScene(frame, synchronousImages: synchronousImages || frame.savePng != nil, canvas: self, hovered: hovered)
     }
 
@@ -885,29 +992,57 @@ func coversWindow(_ part: PartDTO, _ frame: FrameDTO?) -> Bool {
     return part.w >= frame.wide - 1 && part.h >= frame.high - 1
 }
 
-/// What the pointer is on: a card gets the frame focus gets, and anything smaller a wash.
+/// True for a card of a picture, which grows under the pointer.
+func isCard(_ part: PartDTO) -> Bool {
+    part.kind == "plate" && part.h >= 80 && (part.alpha ?? 1.0) > 0.05 && part.r < part.h * 0.5
+}
+
+/// How much of a card's own size it grows by, and the ring round it: the web's `.tile` and `.card`.
+let cardGrows: CGFloat = 1.03
+
+func drawRing(_ rect: NSRect, radius: CGFloat, ink: String) {
+    // 2 wide and 2 clear of the card.
+    let fr = rect.insetBy(dx: -3, dy: -3)
+    let ring = NSBezierPath(roundedRect: fr, xRadius: radius + 3, yRadius: radius + 3)
+    ring.lineWidth = 2
+    nsColor(ink).setStroke()
+    ring.stroke()
+}
+
+/// What the pointer is on: a card gets a ring, a white control goes grey, a see-through one is seen
+/// through less, and one with nothing behind it gets a wash.
 func drawHover(_ part: PartDTO, rect: NSRect, radius: CGFloat) {
-    let ink = part.focusColor
-    if rect.height >= 80, radius < rect.height * 0.5, (part.alpha ?? 1.0) > 0.05 {
-        let fr = rect.insetBy(dx: -2.5, dy: -2.5)
-        let ring = NSBezierPath(roundedRect: fr, xRadius: radius + 2.5, yRadius: radius + 2.5)
-        ring.lineWidth = 2.5
-        nsColor(ink).setStroke()
-        ring.stroke()
+    if isCard(part) {
+        drawRing(rect, radius: radius, ink: part.focusColor)
         return
     }
-    let wash = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
-    let light = part.color.lowercased() == ink.lowercased() && (part.alpha ?? 1.0) > 0.5
-    (light ? NSColor.black.withAlphaComponent(0.16) : nsColor(ink, alpha: 0.08)).setFill()
-    wash.fill()
+    let alpha = part.alpha ?? 1.0
+    let shape = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
+    if part.color.lowercased() == part.focusColor.lowercased(), alpha > 0.5 {
+        NSColor.black.withAlphaComponent(0.16).setFill()
+    } else if alpha > 0.3, alpha < 0.5 {
+        // From 40 to 60 in a hundred.
+        nsColor(part.color, alpha: 1.0 / 3.0).setFill()
+    } else {
+        nsColor(part.focusColor, alpha: 0.10).setFill()
+    }
+    shape.fill()
 }
 
 func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, hovered: Int? = nil) {
     guard let ctx = NSGraphicsContext.current else { return }
     ctx.imageInterpolation = .high
+    // The letters as they are drawn, without the weight the system adds to light text.
+    ctx.cgContext.setShouldSmoothFonts(false)
     let seen = NSRect(x: 0, y: 0, width: frame.wide, height: frame.high)
+    let px = pixelsToOne()
+    let card: (index: Int, rect: NSRect)? = hovered.flatMap { at in
+        let part = frame.parts[at]
+        return isCard(part) && !coversWindow(part, frame) ? (at, NSRect(x: part.x, y: part.y, width: part.w, height: part.h)) : nil
+    }
     for (index, part) in frame.parts.enumerated() {
-        let rect = NSRect(x: part.x, y: part.y, width: max(0, part.w), height: max(0, part.h))
+        var rect = NSRect(x: part.x, y: part.y, width: max(0, part.w), height: max(0, part.h))
+        if part.turn ?? 0 == 0, ["plate", "picture", "scrim", "glyph", "lockup"].contains(part.kind) { rect = onPixels(rect, px) }
         // A long season is laid out whole and scrolled. What is off the window is not drawn, and
         // its picture is not fetched until it comes on.
         let turn = CGFloat(part.turn ?? 0)
@@ -922,6 +1057,17 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
             (lean as NSAffineTransform).concat()
         }
         defer { if turn != 0 { ctx.restoreGraphicsState() } }
+        // A card under the pointer grows with everything drawn on it.
+        let grown = card.map { index >= $0.index && $0.rect.insetBy(dx: -1, dy: -1).contains(rect) } ?? false
+        if grown, let card = card {
+            ctx.saveGraphicsState()
+            var grow = AffineTransform()
+            grow.translate(x: card.rect.midX, y: card.rect.midY)
+            grow.scale(cardGrows)
+            grow.translate(x: -card.rect.midX, y: -card.rect.midY)
+            (grow as NSAffineTransform).concat()
+        }
+        defer { if grown { ctx.restoreGraphicsState() } }
         let radius = capRadius(part.r, in: rect)
         let alpha = CGFloat(part.alpha ?? 1.0)
         let color = nsColor(part.color, alpha: alpha)
@@ -940,7 +1086,7 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
             let fromA = CGFloat(part.fromAlpha ?? 0.85) * alpha
             let toA = CGFloat(part.toAlpha ?? 0.0) * alpha
             // Eased at both ends: a straight ramp stops dead, and the eye reads the stop as an edge.
-            let steps = 12
+            let steps = 6
             let stops = (0...steps).map { CGFloat($0) / CGFloat(steps) }
             let inks = stops.map { t in nsColor(part.color, alpha: toA + (fromA - toA) * (0.5 + 0.5 * cos(.pi * t))) }
             if let grad = NSGradient(colors: inks, atLocations: stops, colorSpace: .sRGB) {
@@ -974,7 +1120,11 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
                 NSGradient(colors: inks, atLocations: artGlowStops.map { $0.at }, colorSpace: .sRGB)?.draw(in: rect, angle: 90.0)
             }
         case "glyph":
-            if let g = part.glyph {
+            if let svg = part.drawing, let img = drawn(svg, part.color) {
+                let s = min(rect.width, rect.height)
+                let turned = frame.rtl && (part.glyph == "back" || part.glyph == "leave")
+                drawUpright(img, in: NSRect(x: rect.midX - s * 0.5, y: rect.midY - s * 0.5, width: s, height: s), alpha: alpha, mirrored: turned)
+            } else if let g = part.glyph {
                 drawGlyph(g, in: rect, color: color, rtl: frame.rtl)
             }
         case "picture":
@@ -995,7 +1145,7 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
                 let dw = iw * scale
                 let dh = ih * scale
                 let dx = rect.minX + (rect.width - dw) * 0.5
-                let dy = rect.minY + (rect.height - dh) * 0.5
+                let dy = rect.minY + (rect.height - dh) * CGFloat(part.keeps ?? 0.5)
                 var xf = AffineTransform()
                 xf.translate(x: dx, y: dy + dh)
                 xf.scale(x: 1.0, y: -1.0)
@@ -1016,7 +1166,7 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
             var box = rect
             if let t = part.ticket {
                 let str = part.text ?? ""
-                let font = NSFont.systemFont(ofSize: max(size, 10.0), weight: fontWeight(weight))
+                let font = brandFont(size, weight)
                 let gap: CGFloat = str.isEmpty ? 0.0 : 9.0
                 let tw = ticketWidth(t)
                 let natural = ceil(NSAttributedString(string: str, attributes: [.font: font]).size().width) + (str.isEmpty ? 0.0 : 1.0)
@@ -1046,12 +1196,30 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
         case "caret":
             color.setFill()
             // `drawText` measures the same font, so the caret stands where the words end.
-            let font = NSFont.systemFont(ofSize: max(CGFloat(part.size ?? 16.0), 10.0), weight: .regular)
+            let font = brandFont(CGFloat(part.size ?? 16.0), 400)
             let typed = NSAttributedString(string: part.text ?? "", attributes: [.font: font]).size().width
             let along = min(typed + (typed > 0 ? 1.0 : 0.0), max(0, rect.width - 2.0))
             let cx = frame.rtl ? rect.maxX - along - 2.0 : rect.minX + along
             NSBezierPath(rect: NSRect(x: cx, y: rect.minY, width: 2.0, height: rect.height)).fill()
+        case "lettering":
+            guard let url = part.url else { break }
+            if let img = loadImage(url, synchronous: synchronousImages, canvas: canvas), img.size.width > 0, img.size.height > 0 {
+                // By its pixels, as a browser counts a picture that says nothing else.
+                let rep = img.representations.first
+                let own = NSSize(width: CGFloat(rep?.pixelsWide ?? Int(img.size.width)), height: CGFloat(rep?.pixelsHigh ?? Int(img.size.height)))
+                let by = min(1, rect.width / own.width, rect.height / own.height)
+                let w = own.width * by, h = own.height * by
+                drawUpright(img, in: NSRect(x: frame.rtl ? rect.maxX - w : rect.minX, y: rect.maxY - h, width: w, height: h), alpha: alpha)
+            } else if imageFailed[url] != nil, let name = part.name {
+                drawText(name, in: NSRect(x: 0, y: rect.maxY - 66, width: frame.wide, height: 66).intersection(NSRect(x: frame.rtl ? 0 : rect.minX, y: rect.minY, width: frame.rtl ? rect.maxX : frame.wide - rect.minX, height: rect.height)), size: 56, weight: 800, color: color, align: "start", rtl: frame.rtl)
+            }
         case "lockup":
+            if let url = frame.lockupUrl, let img = loadImage(url, synchronous: synchronousImages, canvas: canvas), img.size.width > 0, img.size.height > 0 {
+                let by = min(rect.width / img.size.width, rect.height / img.size.height)
+                let w = img.size.width * by, h = img.size.height * by
+                drawUpright(img, in: NSRect(x: frame.rtl ? rect.maxX - w : rect.minX, y: rect.midY - h * 0.5, width: w, height: h), alpha: alpha)
+                break
+            }
             let sz = min(max(rect.height * 0.78, 17.0), 34.0)
             let wordColor = frame.textColor.map { nsColor($0, alpha: alpha) } ?? color
             if let mUrl = frame.markUrl, let img = loadImage(mUrl, synchronous: synchronousImages, canvas: canvas), img.size.width > 0, img.size.height > 0 {
@@ -1095,8 +1263,8 @@ func savePNG(_ frame: FrameDTO, to outPath: String) throws {
     let h = max(1, Int(frame.high.rounded()))
     guard let rep = NSBitmapImageRep(
         bitmapDataPlanes: nil,
-        pixelsWide: w,
-        pixelsHigh: h,
+        pixelsWide: Int((frame.wide * (frame.pixels ?? 1)).rounded()),
+        pixelsHigh: Int((frame.high * (frame.pixels ?? 1)).rounded()),
         bitsPerSample: 8,
         samplesPerPixel: 4,
         hasAlpha: true,
@@ -1107,6 +1275,7 @@ func savePNG(_ frame: FrameDTO, to outPath: String) throws {
     ) else {
         throw NSError(domain: "DesktopPainter", code: 1)
     }
+    rep.size = NSSize(width: w, height: h)
     let canvas = FlippedCanvas(frame: NSRect(x: 0, y: 0, width: CGFloat(w), height: CGFloat(h)))
     canvas.synchronousImages = true
     canvas.frameDTO = frame
@@ -1201,6 +1370,7 @@ struct Palette {
     font_display: String,
     assets_dir: Option<PathBuf>,
     mark_url: Option<String>,
+    lockup_url: Option<String>,
     default_avatars: Vec<String>,
     server: String,
 }
@@ -1244,12 +1414,16 @@ impl Palette {
             .unwrap_or("Inter")
             .to_owned();
         let assets_dir = find_brand_assets_dir(assets_rel);
-        let mark_url = assets_dir.as_deref().and_then(|dir| {
-            let p = dir.join("mark.svg").canonicalize().ok()?;
+        let file_url = |name: &str| -> Option<String> {
+            let p = assets_dir.as_deref()?.join(name).canonicalize().ok()?;
             p.is_file()
                 .then(|| reqwest::Url::from_file_path(p).ok().map(Into::into))
                 .flatten()
-        });
+        };
+        let mark_url = file_url("mark.svg");
+        let lockup_url = file_url("lockup-on-dark.svg");
+        // Not the brand's: the grey the web's `--over-picture` is, for a button over a picture.
+        colors.insert(Ink::Quiet.role().to_owned(), "#808080".to_owned());
         let default_avatars = assets_dir
             .as_deref()
             .map(load_avatar_urls)
@@ -1262,6 +1436,7 @@ impl Palette {
             font_display,
             assets_dir,
             mark_url,
+            lockup_url,
             default_avatars,
             server: server.trim().trim_end_matches('/').to_owned(),
         }
@@ -1435,6 +1610,8 @@ fn glyph_name(kind: Glyph) -> &'static str {
         Glyph::LiveDot => "live_dot",
         Glyph::Refresh => "refresh",
         Glyph::ChevronDown => "chevron_down",
+        Glyph::Caret => "caret",
+        Glyph::Leave => "leave",
         Glyph::Edit => "edit",
         Glyph::Globe => "globe",
         Glyph::Person => "person",
@@ -1657,6 +1834,17 @@ fn scene_to_svg(scene: &Scene, palette: &Palette) -> String {
             }
             // Its colour is read off the picture, which this exporter never opens.
             Mark::Glow { .. } => {}
+            Mark::Lettering { name, .. } => {
+                let _ = std::fmt::Write::write_fmt(
+                    &mut out,
+                    format_args!(
+                        r#"<text x="{:.1}" y="{:.1}" fill="{fill}" font-size="56" font-weight="800">{}</text>"#,
+                        part.rect.x,
+                        part.rect.bottom() - 14.0,
+                        escape_xml(name)
+                    ),
+                );
+            }
             Mark::Picture { url } => {
                 let resolved = palette.resolve_picture_url(url);
                 if !resolved.is_empty() {
@@ -1905,6 +2093,7 @@ fn scene_to_painter_json(
                     "color": color,
                     "alpha": part.alpha,
                     "glyph": glyph_name(*kind),
+                    "drawing": kind.drawing(),
                     "says": part.says,
                     "field": matches!(&part.touch, Some(desktop::surfaces::scene::Touch::Field(_))),
                     "interactive": interactive,
@@ -1937,6 +2126,7 @@ fn scene_to_painter_json(
                     "borderWidth": b_width,
                     "url": palette.resolve_picture_url(url),
                     "turn": part.turn,
+                    "keeps": part.keeps,
                     "says": part.says,
                     "field": matches!(&part.touch, Some(desktop::surfaces::scene::Touch::Field(_))),
                     "interactive": interactive,
@@ -2025,6 +2215,20 @@ fn scene_to_painter_json(
                     "focused": false,
                     "focusColor": focus_color,
                 }),
+                Mark::Lettering { url, name } => serde_json::json!({
+                    "kind": "lettering",
+                    "x": part.rect.x,
+                    "y": part.rect.y,
+                    "w": part.rect.wide,
+                    "h": part.rect.high,
+                    "r": 0.0,
+                    "color": color,
+                    "url": palette.resolve_picture_url(url),
+                    "name": name,
+                    "interactive": false,
+                    "focused": false,
+                    "focusColor": focus_color,
+                }),
                 Mark::Lockup => serde_json::json!({
                     "kind": "lockup",
                     "x": part.rect.x,
@@ -2051,6 +2255,9 @@ fn scene_to_painter_json(
         "bgColor": palette.color(Ink::Background),
         "textColor": palette.color(Ink::Text),
         "markUrl": palette.mark_url,
+        "lockupUrl": palette.lockup_url,
+        "pointer": scene.pointer.map(|(x, y)| [x, y]),
+        "pixels": scene.pixels,
         "parts": parts,
         "savePng": save_png.map(|p| p.to_string_lossy().to_string()),
         "quitAfterSave": quit_after_save,
@@ -2061,8 +2268,12 @@ fn scene_to_painter_json(
 #[cfg(target_os = "macos")]
 fn ensure_macos_painter(cache_dir: &Path) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(cache_dir)?;
-    let src_path = cache_dir.join("desktop_macos_painter_v9.swift");
-    let bin_path = cache_dir.join("desktop_macos_painter_v9");
+    let src_path = cache_dir.join("desktop_macos_painter_v10.swift");
+    let bin_path = cache_dir.join("desktop_macos_painter_v10");
+    let font_path = cache_dir.join("inter.ttf");
+    if std::fs::metadata(&font_path).map_or(0, |file| file.len()) != BRAND_FONT.len() as u64 {
+        std::fs::write(&font_path, BRAND_FONT)?;
+    }
     let needs_build = !bin_path.is_file()
         || std::fs::read_to_string(&src_path).ok().as_deref() != Some(MACOS_PAINTER_SWIFT);
     if needs_build {
@@ -2860,6 +3071,8 @@ fn main() {
     );
 
     if interactive {
+        let mut pointer = None;
+        let mut pixels = 1.0;
         let stdin = std::io::stdin();
         for line in stdin.lock().lines().map_while(Result::ok) {
             let trimmed = line.trim();
@@ -2906,6 +3119,16 @@ fn main() {
                 if let Ok(delta) = dy.parse::<f64>() {
                     surface.wheel(window, delta);
                 }
+            } else if let Some(at) = trimmed.strip_prefix("point ") {
+                // Where the pointer stands in the pictures taken from here on; `point off` for none.
+                let nums: Vec<f64> = at
+                    .split_whitespace()
+                    .filter_map(|s| s.parse().ok())
+                    .collect();
+                pointer = (nums.len() == 2).then(|| (nums[0], nums[1]));
+            } else if let Some(many) = trimmed.strip_prefix("pixels ") {
+                // How many pixels a saved picture has to one of the window: 2 on a sharp screen.
+                pixels = many.parse().unwrap_or(1.0_f64).clamp(1.0, 3.0);
             } else if let Some(dims) = trimmed.strip_prefix("size ") {
                 let nums: Vec<f64> = dims
                     .split_whitespace()
@@ -2965,7 +3188,9 @@ fn main() {
                 let _ = write_svg(Path::new(target), &scene, &palette);
                 println!("wrote={target}");
             } else if let Some(target) = trimmed.strip_prefix("png ") {
-                let scene = surface.draw(window);
+                let mut scene = surface.draw(window);
+                scene.pointer = pointer;
+                scene.pixels = pixels;
                 match write_png(Path::new(target), &scene, &palette, &painter_dir) {
                     Ok(()) => println!("wrote_png={target}"),
                     Err(err) => eprintln!("error: failed to write png: {err}"),

@@ -25,17 +25,14 @@
   --cue-bg: transparent;
 }
 
-/* The page edge by width class: 12, 24 and 40 at 600 and 840, which are the three margins and the
-   two breakpoints of apps/android/surfaces/phone/src/main/kotlin/streams/phone/app/Sizes.kt:18-19
-   and :26-30. Note 215's preservation table names them as a thing that must not be lost, and
-   src/surfaces/sizes.rs holds these three lines to that file, number for number. What was here
-   until 2026-11-12 was the brand's 48 px gutter with a 16 px case under 720, and neither of those
-   is a measurement of anything. The three blocks sit together, in this order, because that is the
-   shape the test reads. They are written flat rather than nested inside one :root, because the
-   shape that test reads is these three blocks and nesting would rewrite it. */
+/* The page edge by width. 12 is the phone's own (apps/android/surfaces/phone/src/main/kotlin/streams/
+   phone/app/Sizes.kt). From 600 up it is the web reference's 36, 48 and 60 at the widths it measured
+   them, and the Mac and the desktop window draw the same three. src/surfaces/sizes.rs holds these
+   four lines to both. They sit together, in this order, because that is the shape the test reads. */
 :root { --edge: 12px; }
-@media (min-width: 600px) { :root { --edge: 24px; } }
-@media (min-width: 840px) { :root { --edge: 40px; } }
+@media (min-width: 600px) { :root { --edge: 36px; } }
+@media (min-width: 1280px) { :root { --edge: 48px; } }
+@media (min-width: 1600px) { :root { --edge: 60px; } }
 
 /* How many tiles fill a row, by width. The tile is what is left over - the row, less the gutters
    between the tiles, over this count - so a row of them fills the row to the margin exactly and
@@ -45,9 +42,8 @@
    6 from 1600 to 1800 and 7 at 1920. These six steps give that count at every one of the
    twenty-eight. Three of them (1280, 1600, 1920) are the queries that reference names in the page
    it measured, and 600 is the step it bracketed to 1 px, which is also where the margin above
-   changes class. 840 is the one step nothing has bracketed - 3 across is measured at 768 and 4 at
-   1024, so it may sit anywhere in between - and it sits on the other boundary this page already
-   has rather than on a number nothing measured.
+   steps. 960 lies between the 3 measured at 768 and the 4 at 1024, and is where the reference's
+   own sheet steps.
    What was here until 2026-11-13 was a fixed 6 with a 190 px floor under the tile, and the floor
    is what broke the rule: at 570, 768 and 1024 it held the tile wider than the row could divide
    and the row ended on 2.80, 3.68 and 4.81 tiles, telling a reader the row scrolls by cutting a
@@ -56,7 +52,7 @@
    together, in this order, because that is the shape that test reads. */
 :root { --tile-across: 2; }
 @media (min-width: 600px) { :root { --tile-across: 3; } }
-@media (min-width: 840px) { :root { --tile-across: 4; } }
+@media (min-width: 960px) { :root { --tile-across: 4; } }
 @media (min-width: 1280px) { :root { --tile-across: 5; } }
 @media (min-width: 1600px) { :root { --tile-across: 6; } }
 @media (min-width: 1920px) { :root { --tile-across: 7; } }
@@ -97,7 +93,7 @@ button { cursor: pointer; border: 0; background: none; }
 }
 .glass, .join { background: var(--glass); color: var(--text); backdrop-filter: blur(12px); }
 .solid { background: var(--text); color: var(--background);
-  &:hover, &:focus-visible { background: var(--muted); }
+  &:hover, &:focus-visible { background: color-mix(in srgb, var(--text) 84%, black); }
 }
 .glass {
   &:hover, &:focus-visible { background: var(--text); color: var(--background); }
@@ -316,15 +312,15 @@ button { cursor: pointer; border: 0; background: none; }
   & .row-of-buttons > * { flex: 1; }
 }
 
-.top { position: fixed; z-index: 20; top: 0; inset-inline: 0; display: flex; align-items: center; gap: calc(var(--unit) * 6); padding: calc(var(--unit) * 3) var(--edge); background: linear-gradient(rgb(0 0 0 / 70%), transparent); transition: background-color 200ms linear;
+.top { position: fixed; z-index: 20; top: 0; inset-inline: 0; display: flex; align-items: center; gap: calc(var(--unit) * 6); min-height: 80px; padding: 0 var(--edge); background: linear-gradient(rgb(from var(--background) r g b / 70%), rgb(from var(--background) r g b / 65.3%) 16.67%, rgb(from var(--background) r g b / 52.5%) 33.33%, rgb(from var(--background) r g b / 35%) 50%, rgb(from var(--background) r g b / 17.5%) 66.67%, rgb(from var(--background) r g b / 4.7%) 83.33%, transparent); transition: background-color 200ms linear;
   &.solid-top { background: var(--background); }
-  & nav { display: flex; gap: var(--unit); min-width: 0; margin: calc(var(--unit) * -1); padding: var(--unit); overflow-x: auto; scrollbar-width: none; }
+  & nav { display: flex; gap: calc(var(--unit) * 1.5); min-width: 0; margin: calc(var(--unit) * -1); padding: var(--unit); overflow-x: auto; scrollbar-width: none; }
 }
-.top-end { margin-inline-start: auto; display: flex; align-items: center; gap: calc(var(--unit) * 2); flex: none; }
+.top-end { margin-inline-start: auto; display: flex; align-items: center; gap: calc(var(--unit) * 3); flex: none; }
 /* A tab of the bar: 10 by 16 inside a round end, and the page in view filled with a fifth of white.
    The bar scrolls sideways when a language's words do not fit it, and a scroller cuts what stands
    outside it, so it carries room for the ring a keyboard draws round a tab. */
-.link { padding: calc(var(--unit) * 2.5) calc(var(--unit) * 4); border-radius: var(--radius-button); color: rgb(255 255 255 / 75%); white-space: nowrap; font-size: 16px; line-height: 20px; transition: background-color 120ms linear, color 120ms linear;
+.link { padding: calc(var(--unit) * 2.5) calc(var(--unit) * 4); border-radius: var(--radius-button); color: rgb(255 255 255 / 70%); white-space: nowrap; font-size: 16px; line-height: 20px; transition: background-color 120ms linear, color 120ms linear;
   &:hover, &:focus-visible { color: var(--text); }
   &.here { background: rgb(255 255 255 / 20%); color: var(--text); font-weight: 500; }
 }
@@ -341,7 +337,7 @@ button { cursor: pointer; border: 0; background: none; }
    What was here until 2026-11-13 was `aspect-ratio: auto; min-height: 76vh` under 720, from that
    file's since-corrected claim that the height below 1024 is set by the content. It is not: the
    correction in that file states both narrow ratios and the two readings each is reproduced from.
-   The step from the middle band to the wide one sits at 840 for the reason the count of tiles
+   The step from the middle band to the wide one sits at 960 for the reason the count of tiles
    across does: the reference measures 1.2048 at 768 and 0.4587 at 1024 and brackets nothing in
    between, so it sits on a boundary this page already has rather than on a number nothing
    measured. src/surfaces/browse.rs reads all three out of that file's own tables.
@@ -362,6 +358,14 @@ button { cursor: pointer; border: 0; background: none; }
   & .tags { font-size: 16px; font-weight: 500; }
 }
 .hero-text { position: relative; max-width: 620px; }
+/* A title's own lettering, where the catalogue has it. */
+.hero-logo { display: block; width: auto; max-width: min(80%, 320px); max-height: 96px; object-fit: contain; }
+/* The billboard's facts, told apart by dots that stay behind the words. */
+.hero .tags { display: flex; flex-wrap: wrap; align-items: center; color: var(--text);
+  & > * + *::before { content: "\2022"; margin-inline: 8px; color: rgb(from var(--text) r g b / 40%); }
+  & > .age { margin: 0; font-size: 14px; }
+  & > .age::before { align-self: center; }
+}
 
 /* The billboard's own colour behind the top of the page (src/surfaces/glow.rs), scrolling away with
    it. The stops are the reference's, read off its page on 2026-12-28 down the empty margin: whole
@@ -378,7 +382,7 @@ button { cursor: pointer; border: 0; background: none; }
     transparent);
 }
 @media (min-width: 600px) { .hero-glow { height: calc(72px + 66vw); } }
-@media (min-width: 840px) { .hero-glow { height: calc(72px + min(64svh, 36vw)); } }
+@media (min-width: 960px) { .hero-glow { height: calc(80px + var(--hero-top) + 0.8 * min((100vw - 2 * var(--edge)) * 741 / 1616, var(--hero-most))); } }
 .tags { color: var(--muted); margin-top: calc(var(--unit) * 3); }
 
 /* Mobile billboard controls sit side by side as equal-width brand buttons inside an inset
@@ -395,21 +399,12 @@ button { cursor: pointer; border: 0; background: none; }
   .hero .row-of-buttons { margin-top: calc(var(--unit) * 8); }
   .hero .row-of-buttons button { flex: 0 0 auto; min-height: 48px; padding: 0 calc(var(--unit) * 7); font-size: 17px; }
 }
-@media (min-width: 840px) { .hero { aspect-ratio: 1616 / 741; } }
-/* The words stand as far from the card's foot as from its side, as the reference's do. */
-@media (min-width: 840px) { .hero { padding-bottom: var(--edge); } }
-@media (min-width: 1921px) {
-  /* Keep the wide framing and leave room to see the first row at the fold. */
-  .hero { max-width: calc(80svh * 1616 / 741); margin-inline: auto; width: calc(100% - var(--edge) * 2); }
-}
-
+@media (min-width: 960px) { .hero { aspect-ratio: 1616 / 741; } }
 /* A row's name, by width class. The web reference read it at three widths: 16 px /
    500 in a 20.5 px box at 390, 18 px / 500 at 600, and 24 px / 500 in a 30.5 px box at 1920. The
    weight is one number at all three; the size is a step, and 600 is the step it bracketed to 1 px -
    16 at 599 and 18 at 600 - which is also where this page's margin changes class.
-   Nothing brackets where 18 becomes 24: the reference states 18 at 600 and 24 at 1920 and measures
-   no width between. So that step sits at 840, the other boundary this page already has, for the
-   same reason the count of tiles across steps there.
+   18 becomes 24 at 1280, where the reference's own sheet steps.
    The box is written out where the reference measured one and left to the browser at 18, where it
    measured none: 20.5 / 16 and 30.5 / 24 are not the same multiple, so there is no ratio to carry
    to a size nothing was measured at. A waiting row's bar is one em of whichever of the three the
@@ -418,7 +413,7 @@ button { cursor: pointer; border: 0; background: none; }
   & h2 { padding: 0 var(--edge); margin-bottom: calc(var(--unit) * 1.5); font-size: 16px; line-height: 20.5px; font-weight: 500; }
 }
 @media (min-width: 600px) { .row h2 { font-size: 18px; line-height: normal; } }
-@media (min-width: 840px) { .row h2 { font-size: 24px; line-height: 30.5px; } }
+@media (min-width: 1280px) { .row h2 { font-size: 24px; line-height: 30.5px; } }
 .strip { display: flex; gap: calc(var(--unit) * 2); align-items: flex-start; overflow-x: auto; padding: calc(var(--unit) * 2) var(--edge); scroll-padding: var(--edge); scroll-snap-type: x proximity; scrollbar-width: none;
   --tile-wide: calc((100% - var(--unit) * 2 * (var(--tile-across) - 1)) / var(--tile-across));
   & > .tile, & > .card, & > .going { flex: 0 0 var(--tile-wide); scroll-snap-align: start; }
@@ -443,13 +438,13 @@ button { cursor: pointer; border: 0; background: none; }
 .strip-back { inset-inline-start: 0; }
 .strip-on { inset-inline-end: 0; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--tile-least), 1fr)); gap: calc(var(--unit) * 2); padding: calc(var(--unit) * 2) var(--edge); }
-.tile { position: relative; aspect-ratio: 16 / 9; transition: transform 160ms ease-out;
+.tile { position: relative; aspect-ratio: 1 / 0.5614; transition: transform 160ms ease-out;
   & .card { display: block; width: 100%; height: 100%; transition: none; }
-  &:has(.card:hover), &:has(.card:focus-visible) { transform: scale(1.06); z-index: 2; }
+  &:has(.card:hover), &:has(.card:focus-visible) { transform: scale(1.03); z-index: 2; }
   & .card:hover, & .card:focus-visible { transform: none; z-index: auto; }
 }
 .card { position: relative; aspect-ratio: 16 / 9; padding: 0; overflow: hidden; border-radius: var(--radius-card); background: var(--raised) center / cover no-repeat; transition: transform 160ms ease-out;
-  &:hover, &:focus-visible { transform: scale(1.06); z-index: 2; outline: 2px solid var(--text); outline-offset: 2px; }
+  &:hover, &:focus-visible { transform: scale(1.03); z-index: 2; outline: 2px solid var(--text); outline-offset: 2px; }
 }
 .card-name { position: absolute; inset: 0; display: grid; place-items: center; padding: var(--unit) calc(var(--unit) * 2); font-size: clamp(12px, 1.35vw, 15px); font-weight: 600; line-height: 1.25; text-align: center; overflow-wrap: anywhere; }
 .tile:has(.rank) .card-name { padding-inline-start: 46px; text-align: start; justify-items: start; }
@@ -1034,11 +1029,11 @@ body:has(.watch) .notice { bottom: calc(var(--unit) * 28); }
   &:hover { background: rgb(255 255 255 / 10%); }
 }
 .top-me { position: relative; flex: none; }
-/* The picture is a rounded square of 32 in a trigger that is round to match it: 4 between the two,
-   so 8 inside 12. */
-.top-me-btn { display: inline-flex; align-items: center; gap: calc(var(--unit) * 0.5); min-height: 40px; padding: var(--unit); border-radius: var(--radius-chip); color: var(--text); transition: background-color 120ms linear;
+/* The reference's trigger, 68 by 36: a picture of 32 with 2 round it, and a caret of 16 with 8 on
+   each side of it. */
+.top-me-btn { display: inline-flex; align-items: center; gap: calc(var(--unit) * 2); height: 36px; padding: 2px 10px 2px 2px; padding-inline: 2px 10px; border-radius: calc(var(--radius-face) + 2px); color: var(--text); transition: background-color 120ms linear;
   &:hover, &[aria-expanded="true"] { background: rgb(from var(--text) r g b / 10%); }
-  & > .icon { width: 20px; height: 20px; transition: transform 160ms ease-out; }
+  & > .icon { width: 16px; height: 16px; transition: transform 160ms ease-out; }
   &[aria-expanded="true"] > .icon { transform: rotate(180deg); }
 }
 .top-avatar { position: relative; display: grid; place-items: center; width: 32px; height: 32px; flex: none; overflow: hidden; border-radius: var(--radius-face); background: var(--accent); color: var(--accent-text); font-size: 14px; font-weight: 700;
@@ -1076,17 +1071,44 @@ body:has(.watch) .notice { bottom: calc(var(--unit) * 28); }
 }
 
 /* The billboard stands under the bar and not behind it, as the reference's does. */
-.page:has(> .hero) { padding-top: calc(var(--unit) * 18); }
+.page:has(> .hero) { padding-top: calc(80px + var(--hero-top, 8px)); }
 /* What the billboard's title is about, in three lines, where there is room for them. */
 .hero-about { display: none; }
-@media (min-width: 840px) {
-  .hero-about { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; max-width: 580px; margin-top: calc(var(--unit) * 3); font-size: 18px; line-height: 27px; text-shadow: 0 1px 6px rgb(0 0 0 / 50%); }
+/* The billboard and the rows of a wide window, number for number what the Mac and the desktop
+   window draw: apps/desktop/src/surfaces/sizes.rs carries the same and reads this block. */
+@media (min-width: 960px) {
+  :root { --hero-top: 6px; --hero-foot: 26px; --hero-in: 36px; --row-name: 23px; --hero-most: max(360px, 100svh - 80px - var(--hero-top) - var(--hero-foot) - var(--row-name) - 78px); }
+  .hero { width: calc(100% - 2 * var(--edge)); max-height: var(--hero-most); margin-bottom: var(--hero-foot); padding: var(--hero-in);
+    &::before { background: linear-gradient(to top, rgb(from var(--background) r g b / 55%), rgb(from var(--background) r g b / 51.3%) 10%, rgb(from var(--background) r g b / 41.3%) 20%, rgb(from var(--background) r g b / 27.5%) 30%, rgb(from var(--background) r g b / 13.8%) 40%, rgb(from var(--background) r g b / 3.7%) 50%, transparent 60%), linear-gradient(to right, rgb(from var(--background) r g b / 68%), rgb(from var(--background) r g b / 63.4%) 11%, rgb(from var(--background) r g b / 51%) 22%, rgb(from var(--background) r g b / 34%) 33%, rgb(from var(--background) r g b / 17%) 44%, rgb(from var(--background) r g b / 4.6%) 55%, transparent 66%); }
+    &::after { content: ""; position: absolute; inset: 0; border: 1px solid rgb(from var(--text) r g b / 4%); border-radius: inherit; pointer-events: none; }
+    & h1 { font-size: 56px; line-height: 66px; }
+    & .tags { margin-top: 16px; font-size: 16px; line-height: 24px; }
+    & .row-of-buttons { margin-top: 32px; }
+  }
+  .hero-text { width: 100%; max-width: 100%; }
+  .hero-about { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; width: calc((100% + 2 * var(--hero-in)) * 0.384); margin-top: 8px; font-size: 18px; line-height: 27px; }
+  .hero-logo { max-width: 33%; max-height: min(143px, 0.22 * var(--hero-most)); }
+  .row { padding: 0 0 32px;
+    & h2 { line-height: var(--row-name); margin-bottom: 10px; }
+  }
+  /* Room for a tile under the pointer to grow and wear its ring, taken back outside. */
+  .strip { padding-block: 16px; margin-block: -12px; }
+  .strip-step { top: 12px; bottom: 12px; }
 }
-@media (min-width: 1600px) { .hero-about { font-size: 20px; line-height: 28px; } }
+[dir="rtl"] .hero::before { transform: scaleX(-1); }
+@media (min-width: 1280px) {
+  :root { --hero-top: 8px; --hero-foot: 36px; --row-name: 30.5px; }
+  .hero-about { font-size: 20px; line-height: 28px; }
+}
+@media (min-width: 1600px) { :root { --hero-foot: 32px; --hero-in: 40px; } }
+@media (min-width: 1920px) {
+  :root { --hero-top: 12px; }
+  .hero-about { font-size: 24px; line-height: 30px; }
+}
 @media (max-width: 1140px) { .link { padding-inline: calc(var(--unit) * 2.5); } }
 
 /* The tabs scroll sideways on a tablet, and fade out where they go under the marks. */
-@media (max-width: 960px) {
+@media (max-width: 959px) {
   .top {
     gap: calc(var(--unit) * 4);
     & nav {

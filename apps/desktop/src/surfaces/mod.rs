@@ -28,6 +28,7 @@ mod door;
 mod downloads;
 mod gate;
 mod help;
+mod letters;
 mod notifications;
 mod profile;
 pub mod scene;
@@ -1561,7 +1562,8 @@ impl Surface {
             for part in &mut scene.parts {
                 // The wall leans one way on a page of either direction, as a picture does.
                 if part.rect.wide < window.wide && part.turn == 0.0 {
-                    part.rect.x = (window.wide - part.rect.x - part.rect.wide).max(0.0);
+                    let across = window.wide - part.rect.x - part.rect.wide;
+                    part.rect.x = if part.past { across } else { across.max(0.0) };
                 }
                 if let Mark::Scrim { dir, .. } = &mut part.mark {
                     *dir = match *dir {
