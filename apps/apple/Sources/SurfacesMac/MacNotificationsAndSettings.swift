@@ -33,14 +33,14 @@ struct MacNotificationsView: SwiftUI.View {
                 ProgressView().tint(.white).frame(maxWidth: .infinity, minHeight: 160)
             } else if failed && items.isEmpty {
                 VStack(spacing: 12) {
-                    Text(macFallbackWord(seen, "error.no_server", "Unable to load notifications.")).brand(15, 500).foregroundStyle(Muted)
+                    Text(macFallbackWord(seen, "problem.offline.help", "Unable to load notifications.")).brand(15, 500).foregroundStyle(Muted)
                     Button { Task { await load() } } label: {
-                        Text(macFallbackWord(seen, "error.try_again", "Try again"))
+                        Text(macFallbackWord(seen, "problem.retry", "Try again"))
                             .brand(14, 700)
                             .foregroundStyle(Back)
                             .padding(.horizontal, 18)
                             .frame(height: 36)
-                            .background(Color.white, in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous))
+                            .background(Color.white, in: MacRounded(Corner.button))
                     }
                     .buttonStyle(.plain)
                 }
@@ -105,7 +105,7 @@ struct MacNotificationsView: SwiftUI.View {
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, 18)
                                     .frame(height: 36)
-                                    .background(Raised, in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous))
+                                    .background(Raised, in: MacRounded(Corner.button))
                             }
                             .buttonStyle(.plain)
                         }
@@ -240,17 +240,17 @@ struct MacSettingsView: SwiftUI.View {
                     }
 
                     card(macFallbackWord(seen, "settings.playback", "Playback")) {
-                        Toggle(macFallbackWord(seen, "settings.autoplay_next", "Autoplay next episode"), isOn: Binding(
+                        switchRow(macFallbackWord(seen, "settings.autoplay_next", "Autoplay next episode"), isOn: Binding(
                             get: { settings?.autoplayNext ?? true },
                             set: { v in save { $0.autoplayNext = v } }
                         ))
-                        .tint(Accent)
-                        Toggle(macFallbackWord(seen, "settings.autoplay_previews", "Autoplay previews"), isOn: Binding(
+                        MacHairline()
+                        switchRow(macFallbackWord(seen, "settings.autoplay_previews", "Autoplay previews"), isOn: Binding(
                             get: { settings?.autoplayPreviews ?? true },
                             set: { v in save { $0.autoplayPreviews = v } }
                         ))
-                        .tint(Accent)
                         if isSignedIn {
+                            MacHairline()
                             Button {
                                 shell.act(.command(ActionCommand(command: .clearHistory(CommandClearHistory()))))
                                 historyCleared = true
@@ -258,6 +258,7 @@ struct MacSettingsView: SwiftUI.View {
                                 Text(macFallbackWord(seen, historyCleared ? "settings.cleared" : "settings.clear_history", historyCleared ? "Viewing history cleared." : "Clear viewing history"))
                                     .brand(13, 600)
                                     .foregroundStyle(historyCleared ? Muted : Join)
+                                    .frame(minHeight: 26)
                             }
                             .buttonStyle(.plain)
                             .disabled(historyCleared)
@@ -286,7 +287,7 @@ struct MacSettingsView: SwiftUI.View {
                                 )
                         }
                         .frame(height: 64)
-                        .overlay(RoundedRectangle(cornerRadius: Corner.field, style: .continuous).stroke(Color.white.opacity(0.08), lineWidth: 1))
+                        .macRim(Corner.field)
 
                         HStack(spacing: 8) {
                             Text(macFallbackWord(seen, "settings.subtitle_size", "Text size")).brand(13, 600).foregroundStyle(Muted).frame(width: 110, alignment: .leading)
@@ -318,24 +319,11 @@ struct MacSettingsView: SwiftUI.View {
                         card(macFallbackWord(seen, "settings.devices", "Devices")) {
                             if let devices, !devices.isEmpty {
                                 ForEach(devices, id: \.id) { device in
-                                    HStack {
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(device.name).brand(14, 700).foregroundStyle(.white)
-                                            Text(device.current ? macFallbackWord(seen, "settings.device_current", "This device") : device.`class`.word)
-                                                .brand(12, 400)
-                                                .foregroundStyle(Muted)
-                                        }
-                                        Spacer()
-                                        if !device.current {
-                                            Button(macFallbackWord(seen, "settings.device_remove", "Sign Out")) {
-                                                Task { await removeDevice(device.id) }
-                                            }
-                                            .foregroundStyle(Join)
-                                        }
-                                    }
+                                    if device.id != devices.first?.id { MacHairline() }
+                                    deviceRow(device)
                                 }
                             } else {
-                                Text(macFallbackWord(seen, "help.contact.none", "No connected devices."))
+                                Text(macFallbackWord(seen, "error.not_found", "No connected devices."))
                                     .brand(14, 400)
                                     .foregroundStyle(Muted)
                             }
@@ -349,7 +337,6 @@ struct MacSettingsView: SwiftUI.View {
                                 }
                             }
                             HStack(spacing: 12) {
-                                Text(seen.server.isEmpty ? "Local" : seen.server).brand(13, 400).foregroundStyle(Muted)
                                 Spacer()
                                 Button { shell.go(Address.activate) } label: {
                                     Text(macFallbackWord(seen, "settings.pair_tv", "Sign in on TV"))
@@ -357,7 +344,7 @@ struct MacSettingsView: SwiftUI.View {
                                         .foregroundStyle(.white)
                                         .padding(.horizontal, 14)
                                         .frame(height: 34)
-                                        .background(Raised, in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous))
+                                        .background(Raised, in: MacRounded(Corner.button))
                                 }
                                 .buttonStyle(.plain)
 
@@ -367,7 +354,7 @@ struct MacSettingsView: SwiftUI.View {
                                         .foregroundStyle(.white)
                                         .padding(.horizontal, 14)
                                         .frame(height: 34)
-                                        .background(Raised, in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous))
+                                        .background(Raised, in: MacRounded(Corner.button))
                                 }
                                 .buttonStyle(.plain)
 
@@ -377,7 +364,7 @@ struct MacSettingsView: SwiftUI.View {
                                         .foregroundStyle(.white)
                                         .padding(.horizontal, 14)
                                         .frame(height: 34)
-                                        .background(Join, in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous))
+                                        .background(Join, in: MacRounded(Corner.button))
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -394,12 +381,6 @@ struct MacSettingsView: SwiftUI.View {
                                 .disabled(deletingAccount)
                                 Spacer()
                             }
-                        }
-                    } else {
-                        card(macFallbackWord(seen, "help.server", "Server")) {
-                            Text(seen.server.isEmpty ? "Local" : seen.server)
-                                .brand(13, 500)
-                                .foregroundStyle(.white)
                         }
                     }
                 }
@@ -465,7 +446,7 @@ struct MacSettingsView: SwiftUI.View {
                     }
                     .padding(.horizontal, 16)
                     .frame(height: 34)
-                    .background(Color.white, in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous))
+                    .background(Color.white, in: MacRounded(Corner.button))
                 }
                 .buttonStyle(.plain)
                 .disabled(stepUpBusy || stepUpPassword.isEmpty)
@@ -480,7 +461,7 @@ struct MacSettingsView: SwiftUI.View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 14)
                         .frame(height: 34)
-                        .background(Raised, in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous))
+                        .background(Raised, in: MacRounded(Corner.button))
                 }
                 .buttonStyle(.plain)
                 .disabled(stepUpBusy)
@@ -571,6 +552,48 @@ struct MacSettingsView: SwiftUI.View {
         }
     }
 
+    private func switchRow(_ label: String, isOn: Binding<Bool>) -> some SwiftUI.View {
+        Toggle(isOn: isOn) {
+            Text(label).brand(14, 500).foregroundStyle(.white)
+        }
+        .toggleStyle(MacSwitchStyle())
+    }
+
+    /// One signed-in device. The one in hand has a tick and names its system; `settings.device_current`
+    /// is not used here, because in every language it says "this television".
+    private func deviceRow(_ device: DeviceSession) -> some SwiftUI.View {
+        HStack(spacing: 14) {
+            Image(systemName: macDeviceSymbol(device.`class`))
+                .font(.system(size: 19, weight: .regular))
+                .foregroundStyle(.white.opacity(0.85))
+                .frame(width: 30)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(macDeviceName(device)).brand(14, 700).foregroundStyle(.white)
+                let line = macDeviceLine(device, language: seen.language)
+                if !line.isEmpty {
+                    Text(line).brand(12, 400).foregroundStyle(Muted)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityValue(device.current ? seen.say("say.chosen") : "")
+            Spacer()
+            if device.current {
+                Icon("icon_check", 17, tint: Accent)
+            } else {
+                Button { Task { await removeDevice(device.id) } } label: {
+                    Text(macFallbackWord(seen, "settings.device_remove", "Sign Out"))
+                        .brand(13, 600)
+                        .foregroundStyle(Join)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .saysItsWords()
+            }
+        }
+        .frame(minHeight: 40)
+    }
+
     private func chip(_ label: String, active: Bool, action: @escaping () -> Void) -> some SwiftUI.View {
         Button(action: action) {
             Text(label)
@@ -590,87 +613,87 @@ struct MacSettingsView: SwiftUI.View {
             VStack(alignment: .leading, spacing: 12) { content() }
                 .padding(18)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Plate, in: RoundedRectangle(cornerRadius: Corner.panel, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: Corner.panel, style: .continuous).stroke(Color.white.opacity(0.08), lineWidth: 1))
+                .background(Color(white: 0.105), in: MacRounded(Corner.panel))
+                .macRim(Corner.panel)
         }
     }
 }
 
-struct MacHelpView: SwiftUI.View {
-    let shell: Shell
-    let seen: Seen
-
-    @State private var checking = false
-    @State private var result: String?
-
-    var body: some SwiftUI.View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                Text(macFallbackWord(seen, "help.title", "Get Help"))
-                    .brand(24, 800)
-                    .foregroundStyle(.white)
-                    .accessibilityAddTraits(.isHeader)
-
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(macFallbackWord(seen, "help.server", "Server")).brand(13, 700).foregroundStyle(Muted)
-                    Text(seen.server.isEmpty ? "Local" : seen.server).brand(14, 500).foregroundStyle(.white)
-                    if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
-                        Text("\(macFallbackWord(seen, "help.app_version", "App Version")): \(version)")
-                            .brand(13, 400)
-                            .foregroundStyle(Muted)
-                    }
-                }
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Plate, in: RoundedRectangle(cornerRadius: Corner.panel))
-
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(macFallbackWord(seen, "help.network", "Network")).brand(15, 700).foregroundStyle(.white)
-                    Text(macFallbackWord(seen, "help.check.hint", "Tests the connection to this server."))
-                        .brand(13, 400)
-                        .foregroundStyle(Muted)
-                    Button(action: runCheck) {
-                        HStack(spacing: 8) {
-                            if checking { ProgressView().tint(Back).scaleEffect(0.8) }
-                            Text(macFallbackWord(seen, "help.check", "Check your network"))
-                                .brand(13, 700)
-                                .foregroundStyle(Back)
-                        }
-                        .padding(.horizontal, 16)
-                        .frame(height: 36)
-                        .background(Color.white, in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(checking)
-                    if let result {
-                        Text(result).brand(13, 500).foregroundStyle(Muted)
-                    }
-                }
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Plate, in: RoundedRectangle(cornerRadius: Corner.panel))
+/// A switch drawn for a dark page, in place of the system's tick box. A reader still meets a switch:
+/// what it is told is the system's own toggle.
+struct MacSwitchStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some SwiftUI.View {
+        Drawn(configuration: configuration)
+            .accessibilityRepresentation {
+                Toggle(isOn: configuration.$isOn) { configuration.label }
             }
-            .padding(28)
-            .frame(maxWidth: 720, alignment: .leading)
-        }
     }
 
-    private func runCheck() {
-        checking = true
-        result = nil
-        let started = Date()
-        Task {
-            let reply = await shell.read("/v1/ready")
-            let ms = max(1, Int(Date().timeIntervalSince(started) * 1000))
-            if reply != nil {
-                result = macFallbackWord(seen, "help.check.ok", "{brand} answered in {ms} ms.")
-                    .fill("brand", seen.brand)
-                    .fill("ms", ms)
-            } else {
-                result = macFallbackWord(seen, "help.check.fail", "{brand} did not answer.")
-                    .fill("brand", seen.brand)
+    private struct Drawn: SwiftUI.View {
+        let configuration: Configuration
+        @State private var hovered = false
+
+        var body: some SwiftUI.View {
+            let on = configuration.isOn
+            Button { configuration.isOn.toggle() } label: {
+                HStack(spacing: 16) {
+                    configuration.label
+                    Spacer(minLength: 0)
+                    // Leading and trailing, so the knob crosses the other way on a page that does.
+                    ZStack(alignment: on ? .trailing : .leading) {
+                        MacRounded(Corner.button)
+                            .fill(on ? Accent : Color.white.opacity(hovered ? 0.26 : 0.18))
+                        MacRounded(Corner.button)
+                            .fill(Color.white)
+                            .frame(width: 20, height: 20)
+                            .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
+                            .padding(3)
+                    }
+                    .frame(width: 46, height: 26)
+                    .animation(.easeOut(duration: 0.16), value: on)
+                }
+                .contentShape(Rectangle())
             }
-            checking = false
+            .buttonStyle(.plain)
+            .onHover { hovered = $0 }
         }
+    }
+}
+
+/// What a device is called. A sign-in with a password carries no name of the device's own, only the
+/// name of this family of apps, so the product's name stands in: it is the same word in every language.
+func macDeviceName(_ device: DeviceSession) -> String {
+    let name = device.name.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard name.isEmpty || name.lowercased() == "apple" else { return name }
+    if device.current { return "Mac" }
+    switch device.`class` {
+    case .phone: return "iPhone"
+    case .tablet: return "iPad"
+    case .tv: return "Apple TV"
+    default: return "Apple"
+    }
+}
+
+/// The line under a device: the system of the one in hand, and the day any other was last seen.
+func macDeviceLine(_ device: DeviceSession, language: String) -> String {
+    if device.current {
+        let os = ProcessInfo.processInfo.operatingSystemVersion
+        return "macOS " + number("\(os.majorVersion).\(os.minorVersion)")
+    }
+    guard device.lastSeenMs > 0 else { return "" }
+    let day = Date(timeIntervalSince1970: Double(device.lastSeenMs) / 1000)
+    let written = day.formatted(.dateTime.day().month(.wide).year().locale(Locale(identifier: language.isEmpty ? "en" : language)))
+    // In the digits the rest of the page uses.
+    return number(written)
+}
+
+private func macDeviceSymbol(_ kind: DeviceClass) -> String {
+    switch kind {
+    case .phone: "iphone"
+    case .tablet: "ipad"
+    case .tv, .box: "tv"
+    case .car: "car"
+    case .web: "globe"
+    default: "laptopcomputer"
     }
 }

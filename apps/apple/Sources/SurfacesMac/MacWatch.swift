@@ -75,6 +75,7 @@ func activeMacWatchOffer(play: PlayView?, positionMs: Int64) -> MacWatchOffer? {
 }
 
 struct MacWatchView: SwiftUI.View {
+    @Environment(\.macWindowButtons) private var windowButtons
     let shell: Shell
     let seen: Seen
 
@@ -93,6 +94,8 @@ struct MacWatchView: SwiftUI.View {
     @State private var hoveredTrackRow: String?
     @State private var subtitleStyle = SubtitleStyleConfig.standard
     @State private var lastHoverPoint: CGPoint?
+    @State private var startedItem: String?
+    @State private var showingTicket = false
     @State private var fetchedDetail: TitleDetail?
     @State private var flashKind: WatchFlashKind?
     @State private var flashToken = 0
@@ -104,6 +107,7 @@ struct MacWatchView: SwiftUI.View {
         let play = seen.play
         let state = play?.state
         let playing = state == .playing
+        let item = play.map { "\($0.title.rawValue)/\($0.episode.season)/\($0.episode.episode)" }
         let paused = state == .paused
         let buffering = state == .resolving || state == .starting || state == .stalled || state == .switching
         let failed = state == .failed
@@ -113,9 +117,10 @@ struct MacWatchView: SwiftUI.View {
                 if let d = seen.detail, d.title == play.title { return d }
                 if let d = fetchedDetail, d.title == play.title { return d }
             }
-            return seen.detail ?? fetchedDetail
+            return nil
         }()
         let titleName = activeDetail?.name ?? ""
+        let ageMark = activeDetail.flatMap { macAgeMark($0, playing: play) }
         let ratePercent = currentRatePercent(for: play)
         let activeSidecar = activeSidecarFileId(for: play)
         let activeSidecarLang = activeSidecarLanguage(for: play)?.lang
@@ -148,7 +153,7 @@ struct MacWatchView: SwiftUI.View {
                     style: subtitleStyle
                 )
 
-                // Netflix-benchmark action indicator discs (`note 126`/`127`)
+                // Action indicator discs (`note 126`/`127`)
                 if let flashKind {
                     actionFlashOverlay(kind: flashKind, width: geo.size.width)
                         .id(flashToken)
@@ -181,7 +186,7 @@ struct MacWatchView: SwiftUI.View {
                                         .foregroundStyle(Back)
                                         .padding(.horizontal, 20)
                                         .frame(height: 40)
-                                        .background(Color.white, in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous))
+                                        .background(Color.white, in: MacRounded(Corner.button))
                                 }
                                 .buttonStyle(.plain)
                                 .saysItsWords()
@@ -229,6 +234,17 @@ struct MacWatchView: SwiftUI.View {
                     }
                 }
             }
+            .overlay(alignment: .topLeading) {
+                if showingTicket, startedItem == item, let ageMark, !failed {
+                    AgeTicket(ageMark, size: 16)
+                        .shadow(color: .black.opacity(0.55), radius: 5)
+                        .padding(.leading, 30)
+                        .padding(.top, macChromeHeight + 16)
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                }
+            }
+            .animation(.easeInOut(duration: 0.4), value: showingTicket)
             .contentShape(Rectangle())
             .onTapGesture {
                 guard !failed && !stillAsking else { return }
@@ -243,7 +259,7 @@ struct MacWatchView: SwiftUI.View {
                     return
                 }
                 if showControls {
-                    // Netflix desktop rule (`note 127`): click on stage while controls visible toggles play/pause.
+                    // Desktop rule (`note 127`): click on stage while controls visible toggles play/pause.
                     togglePlayPause(currentlyPlaying: playing)
                 } else {
                     wake()
@@ -301,6 +317,16 @@ struct MacWatchView: SwiftUI.View {
             try? await Task.sleep(nanoseconds: UInt64(macEndedAutoBackSeconds * 1_000_000_000))
             guard !Task.isCancelled else { return }
             leave()
+        }
+        // Start once per episode, independent of control visibility, stalls and pause/resume.
+        .onChange(of: playing ? item : nil, initial: true) { _, current in
+            if let current { startedItem = current }
+        }
+        .task(id: startedItem) {
+            guard startedItem != nil else { return }
+            showingTicket = true
+            do { try await Task.sleep(for: .seconds(5)) } catch { return }
+            showingTicket = false
         }
         .task(id: play?.title.rawValue) {
             guard let key = play?.title else { return }
@@ -528,7 +554,7 @@ struct MacWatchView: SwiftUI.View {
         }
     }
 
-    /// Netflix idle pause screen (`01-pause-screen-85.353s.jpg`).
+    /// Idle pause screen (`01-pause-screen-85.353s.jpg`).
     private func pauseIdleOverlay(detail: TitleDetail?, play: PlayView?) -> some SwiftUI.View {
         ZStack {
             Color.black.opacity(0.52).ignoresSafeArea()
@@ -543,12 +569,14 @@ struct MacWatchView: SwiftUI.View {
                         .foregroundStyle(.white)
                         .lineLimit(2)
                 }
-                if let ep = play.flatMap({ $0.hasEpisode ? $0.episode : nil }) {
-                    Text("\(macFallbackWord(seen, "title.season.number", "Season {n}").fill("n", Int(ep.season)))  •  E\(number(Int(ep.episode)))")
-                        .brand(18, 600)
-                        .foregroundStyle(.white.opacity(0.88))
+                HStack(spacing: 14) {
+                    if let ep = play.flatMap({ $0.hasEpisode ? $0.episode : nil }) {
+                        Text("\(macFallbackWord(seen, "title.season.number", "Season {n}").fill("n", Int(ep.season)))  •  E\(number(Int(ep.episode)))")
+                            .brand(18, 600)
+                            .foregroundStyle(.white.opacity(0.88))
+                    }
                 }
-                if let overview = detail?.overview, !overview.isEmpty {
+                if let overview = detail?.macSynopsis, !overview.isEmpty {
                     Text(overview)
                         .brand(15, 400)
                         .foregroundStyle(.white.opacity(0.75))
@@ -579,7 +607,7 @@ struct MacWatchView: SwiftUI.View {
 
     private func failedOverlay(play: PlayView?) -> some SwiftUI.View {
         VStack(spacing: 16) {
-            Text(seen.notice ?? macFallbackWord(seen, "error.no_source", "This title cannot play right now."))
+            Text(seen.macNotice ?? macFallbackWord(seen, "error.no_source", "This title cannot play right now."))
                 .brand(18, 700)
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.center)
@@ -590,7 +618,7 @@ struct MacWatchView: SwiftUI.View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 20)
                         .frame(height: 40)
-                        .background(Raised, in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous))
+                        .background(Raised, in: MacRounded(Corner.button))
                 }
                 .buttonStyle(.plain)
                 .keyboardShortcut(.escape, modifiers: [])
@@ -602,15 +630,15 @@ struct MacWatchView: SwiftUI.View {
                         .foregroundStyle(Back)
                         .padding(.horizontal, 22)
                         .frame(height: 40)
-                        .background(Color.white, in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous))
+                        .background(Color.white, in: MacRounded(Corner.button))
                 }
                 .buttonStyle(.plain)
                 .saysItsWords()
             }
         }
         .padding(28)
-        .background(Plate.opacity(0.96), in: RoundedRectangle(cornerRadius: Corner.panel, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Corner.panel, style: .continuous).stroke(Color.white.opacity(0.10), lineWidth: 1))
+        .background(Color.black.opacity(0.60), in: MacRounded(Corner.panel))
+        .macGlass(Corner.panel)
     }
 
     private func stillAskingOverlay(play: PlayView?) -> some SwiftUI.View {
@@ -625,7 +653,7 @@ struct MacWatchView: SwiftUI.View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 20)
                         .frame(height: 40)
-                        .background(Raised, in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous))
+                        .background(Raised, in: MacRounded(Corner.button))
                 }
                 .buttonStyle(.plain)
                 .saysItsWords()
@@ -643,18 +671,18 @@ struct MacWatchView: SwiftUI.View {
                         .foregroundStyle(Back)
                         .padding(.horizontal, 22)
                         .frame(height: 40)
-                        .background(Color.white, in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous))
+                        .background(Color.white, in: MacRounded(Corner.button))
                 }
                 .buttonStyle(.plain)
                 .saysItsWords()
             }
         }
         .padding(28)
-        .background(Plate.opacity(0.96), in: RoundedRectangle(cornerRadius: Corner.panel, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Corner.panel, style: .continuous).stroke(Color.white.opacity(0.10), lineWidth: 1))
+        .background(Color.black.opacity(0.60), in: MacRounded(Corner.panel))
+        .macGlass(Corner.panel)
     }
 
-    // MARK: - Netflix-Benchmark Full-Bleed Cinema Chrome
+    // MARK: - Full-Bleed Cinema Chrome
 
     private func controlsOverlay(
         titleName: String,
@@ -666,17 +694,24 @@ struct MacWatchView: SwiftUI.View {
         compact: Bool
     ) -> some SwiftUI.View {
         VStack(spacing: 0) {
-            // Minimal borderless top bar (matching `02-pause-screen-dismissed`)
             HStack {
-                cinemaIconButton("icon_back", size: 24, id: "watch.back", label: macFallbackWord(seen, "player.back", "Back")) {
-                    leave()
+                Button { leave() } label: {
+                    Icon("icon_back", 17, tint: .white)
+                        .frame(width: 40, height: 40)
+                        .macGlass(Corner.button, lit: hoveredButton == "watch.back")
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .onHover { hoveredButton = $0 ? "watch.back" : nil }
+                .says(macFallbackWord(seen, "player.back", "Back"))
+                .accessibilityIdentifier("watch.back")
                 Spacer()
             }
-            .padding(.leading, 24)
-            .padding(.trailing, 24)
-            .padding(.top, 34)
-            .padding(.bottom, 18)
+            // On the line of the window's own buttons, which stay at the physical left in either direction.
+            .padding(.leading, windowButtons)
+            .padding(.trailing, 28)
+            .frame(height: macChromeHeight)
+            .padding(.bottom, 32)
             .background(
                 LinearGradient(
                     colors: [Color.black.opacity(0.72), Color.clear],
@@ -689,7 +724,7 @@ struct MacWatchView: SwiftUI.View {
 
             // Bottom cinema transport bar
             VStack(spacing: 10) {
-                // Sleek Netflix-proportioned scrubber (3pt -> 7pt on hover + floating time pill)
+                // Slim scrubber (3pt -> 7pt on hover + floating time pill)
                 cinemaScrubber(displayMs: displayMs)
 
                 // Single clean borderless transport row: left controls | centered title | right utility icons
@@ -753,7 +788,7 @@ struct MacWatchView: SwiftUI.View {
                         }
                     }
 
-                    // Centered title + episode (matching Netflix desktop player bottom bar)
+                    // Centered title + episode on the transport row
                     Spacer(minLength: 8)
                     if !titleName.isEmpty {
                         HStack(spacing: 8) {
@@ -907,7 +942,7 @@ struct MacWatchView: SwiftUI.View {
         .accessibilityIdentifier(id)
     }
 
-    /// Custom Netflix-style cinema timeline bar (3pt idle -> 7pt hover, 14pt thumb, floating time pill).
+    /// Cinema timeline bar (3pt idle -> 7pt hover, 14pt thumb, floating time pill).
     private func cinemaScrubber(displayMs: Int64) -> some SwiftUI.View {
         let total = max(seen.lengthMs, 1)
         let frac = min(1, max(0, CGFloat(displayMs) / CGFloat(total)))
@@ -930,7 +965,7 @@ struct MacWatchView: SwiftUI.View {
                             .monospacedDigit()
                             .padding(.horizontal, 10)
                             .frame(height: 26)
-                            .background(Raised.opacity(0.96), in: RoundedRectangle(cornerRadius: Corner.chipEnd, style: .continuous))
+                            .background(Raised.opacity(0.96), in: MacRounded(Corner.chipEnd))
                             .position(x: clampedX, y: -14)
                     }
 
@@ -941,12 +976,12 @@ struct MacWatchView: SwiftUI.View {
 
                     // Played fill (brand accent)
                     Capsule()
-                        .fill(Accent)
+                        .fill(Join)
                         .frame(width: max(0, width * frac), height: barHeight)
 
                     // Scrubber thumb
                     Circle()
-                        .fill(Accent)
+                        .fill(Join)
                         .frame(width: thumbSize, height: thumbSize)
                         .shadow(color: .black.opacity(0.45), radius: 3)
                         .offset(x: max(0, min(width - thumbSize, width * frac - thumbSize / 2)))
@@ -1045,8 +1080,8 @@ struct MacWatchView: SwiftUI.View {
         .padding(.horizontal, 22)
         .padding(.vertical, 18)
         .frame(width: 390)
-        .background(Plate.opacity(0.96), in: RoundedRectangle(cornerRadius: Corner.panel, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Corner.panel, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 1))
+        .background(Color.black.opacity(0.60), in: MacRounded(Corner.panel))
+        .macGlass(Corner.panel)
         .shadow(color: .black.opacity(0.65), radius: 22, y: 10)
     }
 
@@ -1084,7 +1119,7 @@ struct MacWatchView: SwiftUI.View {
                                 ForEach(sounds, id: \.id) { track in
                                     trackOptionRow(
                                         id: "audio.\(track.id)",
-                                        label: macTrackName(track, seen.language),
+                                        label: macTrackName(track, seen.language, fallback: macWordOrEnglish(seen, "player.original", english: "Original", elsewhere: seen.say("player.audio"))),
                                         selected: track.selected
                                     ) {
                                         shell.act(.selectAudio(ActionSelectAudio(track: track.id)))
@@ -1127,7 +1162,7 @@ struct MacWatchView: SwiftUI.View {
                                 let selected = activeSidecar == nil && track.selected
                                 trackOptionRow(
                                     id: "sub.\(track.id)",
-                                    label: macTrackName(track, seen.language),
+                                    label: macTrackName(track, seen.language, fallback: macFallbackWord(seen, "player.subtitles", "Subtitles")),
                                     selected: selected
                                 ) {
                                     shell.act(.selectText(ActionSelectText(track: track.id)))
@@ -1174,8 +1209,8 @@ struct MacWatchView: SwiftUI.View {
             }
         }
         .fixedSize(horizontal: true, vertical: true)
-        .background(Plate.opacity(0.96), in: RoundedRectangle(cornerRadius: Corner.panel, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Corner.panel, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 1))
+        .background(Color.black.opacity(0.60), in: MacRounded(Corner.panel))
+        .macGlass(Corner.panel)
         .shadow(color: .black.opacity(0.65), radius: 22, y: 10)
     }
 
@@ -1209,6 +1244,12 @@ struct MacWatchView: SwiftUI.View {
     }
 }
 
+/// The rating of what is playing, and never the rating of a title whose page was open before it.
+func macAgeMark(_ detail: TitleDetail, playing play: PlayView?) -> AgeMark? {
+    guard let play, play.hasTitle, detail.title == play.title, detail.hasAge, !detail.age.label.isEmpty else { return nil }
+    return detail.age
+}
+
 func macUniqueTracks(_ tracks: [Track]) -> [Track] {
     var order: [String] = []
     var groups: [String: [Track]] = [:]
@@ -1222,7 +1263,7 @@ func macUniqueTracks(_ tracks: [Track]) -> [Track] {
     }
 }
 
-func macTrackName(_ track: Track, _ language: String) -> String {
+func macTrackName(_ track: Track, _ language: String, fallback: String = "Original") -> String {
     let locale = language.isEmpty ? "en" : language
     if let lang = track.hasLang ? track.lang.lowercased() : nil,
        !lang.isEmpty, lang != "und", lang != "zxx",
@@ -1230,6 +1271,6 @@ func macTrackName(_ track: Track, _ language: String) -> String {
        !word.isEmpty {
         return word.prefix(1).uppercased() + word.dropFirst()
     }
-    if track.hasLabel, !track.label.isEmpty { return track.label }
-    return track.id
+    let label = track.label.trimmingCharacters(in: .whitespacesAndNewlines)
+    return label.isEmpty || ["unknown", "und", "zxx"].contains(label.lowercased()) ? fallback : label
 }

@@ -97,7 +97,8 @@ enum MacJourneyDriver {
             let onDoor = await waitUntil(timeout: 12.0) { host.seen.route?.target == .start }
             checks["accounts_on_lands_on_door"] = onDoor
             if !onDoor { fail("Expected .start door, got \(host.seen.route?.target.word ?? "nil")") }
-            await settle(0.6)
+            // The wall behind the door is hung once its pictures have arrived.
+            await settle(2.5)
             capture(window, to: outDir.appendingPathComponent("01-door-1280x720.png"), log: log)
 
             // 2. Navigate to Sign In via Accessibility press or menu/route
@@ -177,7 +178,8 @@ enum MacJourneyDriver {
             return
         }
 
-        await settle(2.5)
+        // The first page's pictures are decoded one after another and all arrive about 2.5 s in.
+        await settle(4.5)
         capture(window, to: outDir.appendingPathComponent("home-1280x720.png"), log: log)
 
         // Resize checks at 820x560 (minimum desktop breakpoint) and 1440x900
@@ -192,6 +194,30 @@ enum MacJourneyDriver {
         resize(window, width: 1280, height: 720)
         await settle(0.5)
 
+        // A real click on the capsule, through the window's own title bar.
+        click(window, x: 657, fromTop: 32)
+        checks["nav_click_reaches_films"] = await waitUntil(timeout: 4.0) { host.seen.route?.screen == .films }
+        await settle(1.8)
+        capture(window, to: outDir.appendingPathComponent("films-1280x720.png"), log: log)
+
+        for (address, name) in [(Address.series, "series"), (Address.mine, "mine"), (Address.notifications, "notifications"), (Address.help, "help")] {
+            host.go(address)
+            await settle(1.6)
+            capture(window, to: outDir.appendingPathComponent("\(name)-1280x720.png"), log: log)
+        }
+
+        // Search the live help catalogue, then follow the first article.
+        click(window, x: 540, fromTop: 217)
+        await settle(0.2)
+        if let editor = window.firstResponder as? NSTextView {
+            editor.insertText("subtitles", replacementRange: editor.selectedRange())
+            await settle(1.0)
+            capture(window, to: outDir.appendingPathComponent("help-search-1280x720.png"), log: log)
+            click(window, x: 395, fromTop: 304)
+            await settle(1.0)
+            capture(window, to: outDir.appendingPathComponent("help-article-1280x720.png"), log: log)
+        }
+
         // Keyboard shortcut Cmd+F -> Search
         sendKey(window: window, chars: "f", keyCode: 3, modifiers: [.command])
         let searchViaKey = await waitUntil(timeout: 3.0) { host.seen.route?.screen == .search }
@@ -203,8 +229,18 @@ enum MacJourneyDriver {
         let onSearch = await waitUntil(timeout: 4.0) { host.seen.route?.screen == .search }
         checks["search_via_cmd_f"] = searchViaKey
         checks["search_reached"] = onSearch
-        await settle(0.5)
+        await settle(2.0)
         capture(window, to: outDir.appendingPathComponent("search-1280x720.png"), log: log)
+        resize(window, width: 1440, height: 900)
+        await settle(1.0)
+        capture(window, to: outDir.appendingPathComponent("search-1440x900.png"), log: log)
+        resize(window, width: 1280, height: 720)
+        await settle(0.4)
+
+        resize(window, width: 820, height: 560)
+        await settle(0.5)
+        capture(window, to: outDir.appendingPathComponent("search-820x560.png"), log: log)
+        resize(window, width: 1280, height: 720)
 
         // Return Home via Cmd+1
         sendKey(window: window, chars: "1", keyCode: 18, modifiers: [.command])
@@ -262,6 +298,21 @@ enum MacJourneyDriver {
             if seriesLoaded {
                 await settle(1.5)
                 capture(window, to: outDir.appendingPathComponent("series-detail-1280x720.png"), log: log)
+                resize(window, width: 1440, height: 900)
+                await settle(1.0)
+                // One rating given, so the chosen look is in the picture too.
+                if let box = window.contentView?.bounds {
+                    let picture = min((box.width * 9 / 16).rounded(), max(360, (box.height * 0.74).rounded()))
+                    click(window, x: (box.width - 1080) / 2 + 252, fromTop: picture - 45)
+                }
+                await settle(0.8)
+                capture(window, to: outDir.appendingPathComponent("series-detail-1440x900.png"), log: log)
+                scroll(window, to: 560)
+                await settle(1.0)
+                capture(window, to: outDir.appendingPathComponent("series-episodes-1440x900.png"), log: log)
+                scroll(window, to: 0)
+                resize(window, width: 1280, height: 720)
+                await settle(0.4)
             } else {
                 fail("Series detail \(preferredSeries) did not load (seasons=\(host.seen.detail?.seasons.count ?? 0))")
             }
@@ -322,7 +373,7 @@ enum MacJourneyDriver {
 
             // Captions / Subtitles: open in-window Subtitles & Audio panel via real 'c' key
             sendKey(window: window, chars: "c", keyCode: 8, modifiers: [])
-            await settle(0.5)
+            await settle(3.6)
             capture(window, to: outDir.appendingPathComponent("watch-subtitles-panel-1280x720.png"), log: log)
             if let firstLang = host.seen.play?.subtitles.languages.first, let firstFile = firstLang.files.first {
                 host.act(.selectText(ActionSelectText(track: firstFile.id)))
@@ -351,6 +402,34 @@ enum MacJourneyDriver {
             capture(window, to: outDir.appendingPathComponent("watch-compact-820x560.png"), log: log)
             resize(window, width: 1280, height: 720)
             await settle(0.4)
+
+            // Full screen holds the picture and nothing else.
+            var clean = true
+            var back = true
+            for cycle in 1...4 {
+                window.toggleFullScreen(nil)
+                await settle(2.2)
+                let clear = window.styleMask.contains(.fullScreen) && window.toolbar == nil
+                clean = clean && clear
+                if !clear { fail("Full screen toolbar on cycle \(cycle)") }
+                if cycle == 1 {
+                    capture(window, to: outDir.appendingPathComponent("watch-full-screen.png"), log: log)
+                }
+                guard window.styleMask.contains(.fullScreen) else { back = false; break }
+                window.toggleFullScreen(nil)
+                let restored = await waitUntil(timeout: 6) { !window.styleMask.contains(.fullScreen) && window.toolbar != nil }
+                await settle(1.0)
+                let stable = restored && !window.styleMask.contains(.fullScreen) && window.toolbar?.isVisible == true
+                log("Exit \(cycle): restored=\(restored) visible=\(window.toolbar?.isVisible == true) windowed=\(!window.styleMask.contains(.fullScreen))")
+                checks["toolbar_exit_\(cycle)"] = stable
+                if !stable {
+                    back = false
+                    fail("The window did not keep its toolbar after full screen on cycle \(cycle)")
+                    break
+                }
+            }
+            checks["full_screen_has_no_toolbar"] = clean
+            checks["toolbar_back_after_full_screen"] = back
 
             // Exit Watch via real Escape key event
             sendKey(window: window, chars: "\u{1B}", keyCode: 53, modifiers: [])
@@ -383,6 +462,12 @@ enum MacJourneyDriver {
         checks["settings_reached"] = onSettings
         await settle(1.0)
         capture(window, to: outDir.appendingPathComponent("settings-1280x720.png"), log: log)
+        // Tall enough to hold the devices under the first two panels.
+        resize(window, width: 1280, height: 1200)
+        await settle(0.6)
+        capture(window, to: outDir.appendingPathComponent("settings-1280x1200.png"), log: log)
+        resize(window, width: 1280, height: 720)
+        await settle(0.4)
 
         // Verify live Arabic RTL localization & mirrored layout on Home
         host.speak("ar")
@@ -393,6 +478,16 @@ enum MacJourneyDriver {
             _ = await waitUntil(timeout: 5.0) { host.seen.route?.target == .home }
             await settle(0.8)
             capture(window, to: outDir.appendingPathComponent("home-rtl-ar-1280x720.png"), log: log)
+            if let preferredSeries, !preferredSeries.isEmpty {
+                host.go(preferredSeries)
+                _ = await waitUntil(timeout: 8.0) { host.seen.route?.target == .title && host.seen.detail != nil }
+                resize(window, width: 1280, height: 1000)
+                await settle(1.5)
+                capture(window, to: outDir.appendingPathComponent("series-detail-rtl-ar-1280x1000.png"), log: log)
+                resize(window, width: 1280, height: 720)
+                host.go(Address.home)
+                _ = await waitUntil(timeout: 5.0) { host.seen.route?.target == .home }
+            }
             host.speak("en")
             _ = await waitUntil(timeout: 4.0) { !host.seen.rtl }
         }
@@ -402,7 +497,7 @@ enum MacJourneyDriver {
             host.act(.signOut(ActionSignOut(everywhere: false)))
             let signedOutToDoor = await waitUntil(timeout: 8.0) { host.seen.route?.target == .start }
             checks["sign_out_returned_to_door"] = signedOutToDoor
-            await settle(0.6)
+            await settle(2.5)
             capture(window, to: outDir.appendingPathComponent("after-signout-door-1280x720.png"), log: log)
         }
 
@@ -511,6 +606,35 @@ enum MacJourneyDriver {
         ) {
             NSApp.sendEvent(up)
         }
+    }
+
+    /// A mouse press and release at a point, sent the way the window server sends one.
+    private static func click(_ window: NSWindow, x: CGFloat, fromTop: CGFloat) {
+        let spot = NSPoint(x: x, y: window.frame.height - fromTop)
+        for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            if let event = NSEvent.mouseEvent(
+                with: kind, location: spot, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+            ) {
+                // The field editor runs its own mouse tracking loop on press. Queue both
+                // events first so it can consume the release without a physical click.
+                NSApp.postEvent(event, atStart: false)
+            }
+        }
+    }
+
+    /// Moves the page itself, which is the tallest thing that scrolls.
+    private static func scroll(_ window: NSWindow, to y: CGFloat) {
+        var queue: [NSView] = window.contentView.map { [$0] } ?? []
+        var pages: [NSScrollView] = []
+        while !queue.isEmpty {
+            let view = queue.removeFirst()
+            if let page = view as? NSScrollView { pages.append(page) }
+            queue.append(contentsOf: view.subviews)
+        }
+        guard let page = pages.max(by: { ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0) }) else { return }
+        page.contentView.scroll(to: NSPoint(x: 0, y: y))
+        page.reflectScrolledClipView(page.contentView)
     }
 
     private static func pressButton(in window: NSWindow, matchingTitleOrId targets: [String]) -> Bool {

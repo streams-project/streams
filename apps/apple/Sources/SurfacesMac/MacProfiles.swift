@@ -5,7 +5,13 @@ import SwiftUI
 
 extension Profile: Identifiable {}
 
+func macCanAddProfile(count: Int, hello: Hello?) -> Bool {
+    let limits = hello.flatMap { $0.hasLimits ? $0.limits : nil }
+    return count < (limits.flatMap { $0.hasProfilesMax ? Int($0.profilesMax) : nil } ?? 5)
+}
+
 struct MacProfilesView: SwiftUI.View {
+    @Environment(\.macWindowButtons) private var windowButtons
     let shell: Shell
     let seen: Seen
 
@@ -14,21 +20,26 @@ struct MacProfilesView: SwiftUI.View {
     @State private var pinTarget: Profile?
     @State private var editingProfile: Profile?
     @State private var showAdd = false
+    @State private var hello: Hello?
 
     var body: some SwiftUI.View {
         GeometryReader { geo in
             let compact = geo.size.width < 940
-            let avatarSize: CGFloat = compact ? 118 : 144
+            let showAddTile = macCanAddProfile(count: seen.profiles.count, hello: hello)
+            let columnCount = max(1, min(seen.profiles.count + (showAddTile ? 1 : 0), 5))
+            let gap: CGFloat = compact ? 8 : 14
+            let available = geo.size.width - 2 * macPageMargin(for: geo.size.width) - CGFloat(columnCount - 1) * gap
+            let avatarSize = min(compact ? 112 : 132, floor(available / CGFloat(columnCount)) - 24)
             let margin = macPageMargin(for: geo.size.width)
-            let leadingPad: CGFloat = seen.rtl ? margin : max(margin, 82)
+            let leadingPad: CGFloat = seen.rtl ? margin : max(margin, windowButtons)
 
             ZStack {
-                Back.ignoresSafeArea()
+                Color.black.ignoresSafeArea()
 
                 // Ambient brand accent glow from the top (`note 132`)
                 RadialGradient(
-                    colors: [Accent.opacity(0.18), Color.clear],
-                    center: UnitPoint(x: 0.5, y: 0.08),
+                    colors: [Accent.opacity(0.20), Accent.opacity(0.055), Color.clear],
+                    center: .top,
                     startRadius: 12,
                     endRadius: max(geo.size.width, geo.size.height) * 0.65
                 )
@@ -47,24 +58,21 @@ struct MacProfilesView: SwiftUI.View {
                         Spacer()
                     }
                     .padding(.leading, leadingPad)
-                    .padding(.trailing, margin)
-                    .frame(height: 64)
+                    .padding(.trailing, seen.rtl ? max(margin, windowButtons) : margin)
+                    .frame(height: macChromeHeight)
 
                     Spacer()
 
-                    VStack(spacing: compact ? 28 : 38) {
+                    VStack(spacing: compact ? 20 : 26) {
                         Text(managing
                              ? macFallbackWord(seen, "profiles.manage", "Manage Profiles")
                              : macFallbackWord(seen, "profiles.choose", "Who's watching?"))
-                            .brand(compact ? 28 : 38, 700)
+                            .brand(compact ? 26 : 32, 700)
                             .foregroundStyle(.white)
                             .accessibilityAddTraits(.isHeader)
 
-                        let showAddTile = managing || seen.profiles.isEmpty
-                        let itemCount = seen.profiles.count + (showAddTile ? 1 : 0)
-                        let columnCount = max(1, min(itemCount, 5))
                         let tileWidth = avatarSize + 24
-                        let columns = Array(repeating: GridItem(.fixed(tileWidth), spacing: compact ? 14 : 20), count: columnCount)
+                        let columns = Array(repeating: GridItem(.fixed(tileWidth), spacing: gap), count: columnCount)
 
                         LazyVGrid(columns: columns, spacing: 20) {
                             ForEach(seen.profiles, id: \.id) { profile in
@@ -79,24 +87,21 @@ struct MacProfilesView: SwiftUI.View {
                         Button {
                             withAnimation(.easeInOut(duration: 0.18)) { managing.toggle() }
                         } label: {
-                            Text(managing
-                                 ? macFallbackWord(seen, "common.done", "Done")
-                                 : macFallbackWord(seen, "profiles.edit", "Manage Profiles"))
-                                .brand(14, 600)
-                                .foregroundStyle(managing ? Back : .white.opacity(hoveredId == "__manage" ? 1.0 : 0.78))
-                                .padding(.horizontal, 26)
-                                .frame(height: 40)
-                                .background(
-                                    managing ? Color.white : Color.white.opacity(hoveredId == "__manage" ? 0.12 : 0.04),
-                                    in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous)
-                                )
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: Corner.button, style: .continuous)
-                                        .stroke(
-                                            managing ? Color.clear : Color.white.opacity(hoveredId == "__manage" ? 0.55 : 0.28),
-                                            lineWidth: 1
-                                        )
-                                )
+                            HStack(spacing: 7) {
+                                if !managing { Icon("icon_pencil", 15, tint: .white) }
+                                Text(managing
+                                     ? macFallbackWord(seen, "common.done", "Done")
+                                     : macFallbackWord(seen, "profiles.manage", "Manage Profiles"))
+                                    .brand(14, 600)
+                            }
+                            .foregroundStyle(managing ? Back : .white.opacity(hoveredId == "__manage" ? 1.0 : 0.78))
+                            .padding(.horizontal, 26)
+                            .frame(height: 40)
+                            .background(
+                                managing ? Color.white : Color.white.opacity(hoveredId == "__manage" ? 0.12 : 0.04),
+                                in: MacRounded(Corner.button)
+                            )
+                            .macGlass(Corner.button, lit: hoveredId == "__manage")
                         }
                         .buttonStyle(.plain)
                         .onHover { hoveredId = $0 ? "__manage" : (hoveredId == "__manage" ? nil : hoveredId) }
@@ -108,6 +113,9 @@ struct MacProfilesView: SwiftUI.View {
                     Spacer().frame(height: 28)
                 }
             }
+        }
+        .task {
+            hello = await shell.read("/v1/hello").flatMap { try? Hello(serializedBytes: $0) }
         }
         .sheet(item: $pinTarget) { profile in
             MacPinSheet(shell: shell, seen: seen, profile: profile) { pinTarget = nil }
@@ -152,7 +160,7 @@ struct MacProfilesView: SwiftUI.View {
                     .frame(width: size, height: size)
                     .overlay(
                         RoundedRectangle(cornerRadius: focusRadius, style: .continuous)
-                            .stroke(isHovered ? Color.white : Color.white.opacity(0.10), lineWidth: isHovered ? 2.5 : 1)
+                            .stroke(isHovered ? Color.white : Color.clear, lineWidth: 2.5)
                             .padding(isHovered ? -2.5 : 0)
                     )
                     .shadow(color: .black.opacity(isHovered ? 0.55 : 0.30), radius: isHovered ? 16 : 8, y: isHovered ? 8 : 4)
@@ -163,11 +171,8 @@ struct MacProfilesView: SwiftUI.View {
                             .foregroundStyle(.white)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 3)
-                            .background(Join, in: RoundedRectangle(cornerRadius: Corner.chip, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: Corner.chip, style: .continuous)
-                                    .stroke(Color.white.opacity(0.65), lineWidth: 0.75)
-                            )
+                            .background(Color.black.opacity(0.64), in: RoundedRectangle(cornerRadius: Corner.chip, style: .continuous))
+                            .shadow(color: .black.opacity(0.32), radius: 4, y: 2)
                             .padding(8)
                     }
                 }
@@ -184,7 +189,7 @@ struct MacProfilesView: SwiftUI.View {
             }
             .padding(12)
             .background(
-                // Netflix desktop hover plate (`note 132`: white at 8.5%)
+                // Desktop hover plate (`note 132`: white at 8.5%)
                 isHovered ? Color.white.opacity(0.085) : Color.clear,
                 in: RoundedRectangle(cornerRadius: Corner.panel, style: .continuous)
             )
@@ -209,7 +214,7 @@ struct MacProfilesView: SwiftUI.View {
                     .frame(width: size, height: size)
                     .overlay(
                         RoundedRectangle(cornerRadius: focusRadius, style: .continuous)
-                            .stroke(isHovered ? Color.white : Color.white.opacity(0.14), lineWidth: isHovered ? 2 : 1)
+                            .stroke(isHovered ? Color.white : Color.clear, lineWidth: 2)
                             .padding(isHovered ? -2 : 0)
                     )
                     .overlay(Icon("icon_plus", 36, tint: .white.opacity(isHovered ? 1.0 : 0.8)))

@@ -14,11 +14,6 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
-        DispatchQueue.main.async {
-            for window in NSApp.windows {
-                Self.configureCinemaWindow(window)
-            }
-        }
         onLaunch?()
     }
 
@@ -30,31 +25,95 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
         onTerminate?()
     }
 
-    static func configureCinemaWindow(_ window: NSWindow) {
+    @MainActor static func configureCinemaWindow(_ window: NSWindow) {
         window.styleMask.insert(.fullSizeContentView)
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.isMovableByWindowBackground = true
         window.backgroundColor = NSColor(red: 0x0B / 255.0, green: 0x0B / 255.0, blue: 0x10 / 255.0, alpha: 1.0)
         window.hasShadow = true
+        if !window.styleMask.contains(.fullScreen) { giveToolbar(window) }
+    }
+
+    /// An empty toolbar gives the window the system's unified title bar, whose buttons stand on one
+    /// line with the controls the app floats beside them.
+    @MainActor static func giveToolbar(_ window: NSWindow) {
+        if window.toolbar == nil { window.toolbar = NSToolbar(identifier: "cinema") }
+        window.toolbar?.isVisible = true
+        window.toolbarStyle = .unified
+        window.titlebarSeparatorStyle = .none
+    }
+}
+
+/// Own the transition for this window alone. SwiftUI may update the view before AppKit
+/// changes styleMask, and AppKit may rebuild its title bar as the animation finishes.
+private final class CinemaWindowProbe: NSView {
+    var onChange: (Bool) -> Void = { _ in }
+    private var entering = false
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        let center = NotificationCenter.default
+        center.removeObserver(self)
+        guard let window else { return }
+        MacAppDelegate.configureCinemaWindow(window)
+        entering = window.styleMask.contains(.fullScreen)
+        for name in [NSWindow.willEnterFullScreenNotification, NSWindow.didEnterFullScreenNotification,
+                     NSWindow.willExitFullScreenNotification, NSWindow.didExitFullScreenNotification,
+                     NSWindow.didResizeNotification] {
+            center.addObserver(self, selector: #selector(changed(_:)), name: name, object: window)
+        }
+        reconcileAfterLayout()
+    }
+
+    @objc private func changed(_ note: Notification) {
+        guard let window else { return }
+        switch note.name {
+        case NSWindow.willEnterFullScreenNotification, NSWindow.didEnterFullScreenNotification:
+            entering = true
+            window.toolbar = nil
+            onChange(true)
+        case NSWindow.willExitFullScreenNotification, NSWindow.didExitFullScreenNotification:
+            entering = false
+            onChange(false)
+            MacAppDelegate.giveToolbar(window)
+            reconcileAfterLayout()
+        default:
+            if !entering && !window.styleMask.contains(.fullScreen) && window.toolbar == nil {
+                reconcileAfterLayout()
+            }
+        }
+    }
+
+    private func reconcileAfterLayout() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let window = self.window, !self.entering,
+                  !window.styleMask.contains(.fullScreen) else { return }
+            MacAppDelegate.giveToolbar(window)
+            self.onChange(false)
+        }
     }
 }
 
 private struct CinemaWindowAccessor: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        DispatchQueue.main.async {
-            if let window = view.window {
-                MacAppDelegate.configureCinemaWindow(window)
-            }
-        }
-        return view
+    @Binding var fullScreen: Bool
+
+    func makeNSView(context: Context) -> CinemaWindowProbe {
+        let probe = CinemaWindowProbe()
+        probe.onChange = { fullScreen = $0 }
+        return probe
     }
 
-    func updateNSView(_ nsView: NSView, context: Context) {
-        if let window = nsView.window {
-            MacAppDelegate.configureCinemaWindow(window)
-        }
+    func updateNSView(_ view: CinemaWindowProbe, context: Context) {}
+}
+
+private struct CinemaRoot: SwiftUI.View {
+    let host: CoreHost.Host
+    @State private var fullScreen = false
+
+    var body: some SwiftUI.View {
+        MacAppView(shell: host, fillsScreen: fullScreen)
+            .background(CinemaWindowAccessor(fullScreen: $fullScreen))
     }
 }
 
@@ -90,8 +149,7 @@ struct MacApp: App {
 
     var body: some Scene {
         WindowGroup {
-            MacAppView(shell: host)
-                .background(CinemaWindowAccessor())
+            CinemaRoot(host: host)
                 .ignoresSafeArea(.all, edges: .top)
                 .onAppear {
                     appDelegate.onTerminate = { [host] in

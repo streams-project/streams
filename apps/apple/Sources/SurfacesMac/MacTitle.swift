@@ -3,7 +3,10 @@ import Ports
 import SurfacesShared
 import SwiftUI
 
+/// A title's own page: its picture across the window, melting into the page, with everything there is
+/// to say and do in one column under it. It has no bar over the picture, only the way back.
 struct MacTitleView: SwiftUI.View {
+    @Environment(\.macWindowButtons) private var windowButtons
     let shell: Shell
     let seen: Seen
 
@@ -13,261 +16,143 @@ struct MacTitleView: SwiftUI.View {
     @State private var reminded = false
     @State private var rating: Rating?
     @State private var timedOut = false
-    @State private var hoveredEpisode: Int?
-    @State private var hoveredMore: String?
+    @State private var hovered: String?
 
-    @ViewBuilder
     var body: some SwiftUI.View {
-        if let detail = seen.detail,
-           seen.route?.hasTitle != true || detail.title == seen.route?.title {
-            detailBody(detail)
-        } else {
-            VStack(spacing: 16) {
-                if timedOut {
-                    Text(macFallbackWord(seen, "error.no_server", "Cannot reach your server."))
-                        .brand(16, 600)
-                        .foregroundStyle(Muted)
-                    HStack(spacing: 12) {
-                        Button { shell.back() } label: {
-                            Text(macFallbackWord(seen, "common.back", "Back"))
-                                .brand(14, 600)
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 18)
-                                .frame(height: 38)
-                                .background(Raised, in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous))
-                        }
-                        .buttonStyle(.plain)
-                        .saysItsWords()
-
-                        Button {
-                            timedOut = false
-                            if let route = seen.route, route.hasTitle {
-                                shell.swap(macTitleAddress(route.title))
-                            } else {
-                                shell.retry()
-                            }
-                        } label: {
-                            Text(macFallbackWord(seen, "problem.retry", "Try Again"))
-                                .brand(14, 700)
-                                .foregroundStyle(Back)
-                                .padding(.horizontal, 20)
-                                .frame(height: 38)
-                                .background(Color.white, in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous))
-                        }
-                        .buttonStyle(.plain)
-                        .saysItsWords()
-                    }
-                } else {
-                    ProgressView().tint(.white)
-                    Text(macFallbackWord(seen, "say.loading", "Loading…")).brand(14, 500).foregroundStyle(Muted)
-                }
+        ZStack(alignment: .top) {
+            Back.ignoresSafeArea()
+            if let detail = seen.detail, macShows(detail.title, seen) {
+                page(detail)
+            } else {
+                waiting
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .task(id: seen.route.flatMap { $0.hasTitle ? $0.title.rawValue : nil } ?? "") {
-                timedOut = false
-                try? await Task.sleep(nanoseconds: 8_000_000_000)
-                if seen.detail == nil || (seen.route?.hasTitle == true && seen.detail?.title != seen.route?.title) {
-                    timedOut = true
+            MacTopFade(strength: 0.42)
+            chrome
+        }
+    }
+
+    private var chrome: some SwiftUI.View {
+        // Beside the window's own buttons, which stay at the physical left on a page of either direction.
+        HStack {
+            Button { shell.back() } label: {
+                Icon("icon_back", 17, tint: .white)
+                    .frame(width: 40, height: 40)
+                    .macGlass(Corner.button, lit: hovered == "back")
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut(.escape, modifiers: [])
+            .onHover { hover("back", $0) }
+            .says(macFallbackWord(seen, "common.back", "Back"))
+            .accessibilityIdentifier("title.back")
+            Spacer()
+        }
+        .padding(.leading, seen.rtl ? 28 : windowButtons)
+        .padding(.trailing, 28)
+        .frame(height: macChromeHeight)
+        .overlay {
+            if seen.offline { MacOfflineLine(shell: shell, seen: seen) }
+        }
+    }
+
+    private func hover(_ id: String, _ on: Bool) {
+        hovered = on ? id : (hovered == id ? nil : hovered)
+    }
+
+    private var waiting: some SwiftUI.View {
+        VStack(spacing: 16) {
+            if timedOut {
+                Text(macFallbackWord(seen, "problem.offline.help", "Check your connection and try again."))
+                    .brand(16, 600)
+                    .foregroundStyle(Muted)
+                Button {
+                    timedOut = false
+                    if let route = seen.route, route.hasTitle {
+                        shell.swap(macTitleAddress(route.title))
+                    } else {
+                        shell.retry()
+                    }
+                } label: {
+                    Text(macFallbackWord(seen, "problem.retry", "Try Again"))
+                        .brand(14, 700)
+                        .foregroundStyle(Back)
+                        .padding(.horizontal, 20)
+                        .frame(height: 38)
+                        .background(Color.white, in: MacRounded(Corner.button))
                 }
+                .buttonStyle(.plain)
+                .saysItsWords()
+            } else {
+                ProgressView().tint(.white)
+                Text(macFallbackWord(seen, "say.loading", "Loading…")).brand(14, 500).foregroundStyle(Muted)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .task(id: seen.route.flatMap { $0.hasTitle ? $0.title.rawValue : nil } ?? "") {
+            timedOut = false
+            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            if seen.detail == nil || (seen.route?.hasTitle == true && seen.detail?.title != seen.route?.title) {
+                timedOut = true
             }
         }
     }
 
-    private func detailBody(_ detail: TitleDetail) -> some SwiftUI.View {
-        let isSeries = macIsSeries(detail.title)
-        let path = macTitlePath(detail.title)
-        return GeometryReader { geo in
-            let margin = macPageMargin(for: geo.size.width)
-            let wideLayout = geo.size.width >= 940
-            let contentWidth = min(1120, max(480, geo.size.width - margin * 2))
-            let heroHeight = min(max((contentWidth * 9.0 / 16.0 * 0.62).rounded(), wideLayout ? 340 : 250), 440)
-            let heroShape = RoundedRectangle(cornerRadius: Corner.panel, style: .continuous)
+    private func page(_ detail: TitleDetail) -> some SwiftUI.View {
+        GeometryReader { geo in
+            let column = min(1080, geo.size.width - macPageMargin(for: geo.size.width) * 2)
+            let compact = geo.size.width < 960
+            // The whole 16:9 picture where the window has the height for it, and never so much of it
+            // that the page under it is out of sight.
+            let high = min((geo.size.width * 9 / 16).rounded(), max(360, (geo.size.height * 0.74).rounded()))
 
-            ZStack(alignment: .top) {
-                // Subtle atmospheric backdrop bleed fading gently into cinema darkness
-                if let url = wide(detail.images) {
-                    Art(shell.pictures, url, box: CGSize(width: geo.size.width, height: 420))
-                        .frame(width: geo.size.width, height: 420)
-                        .opacity(0.18)
-                        .blur(radius: 26)
-                        .mask(
-                            LinearGradient(
-                                colors: [Color.white, Color.clear],
-                                startPoint: .top,
-                                endPoint: .bottom
+            ScrollView {
+                VStack(spacing: 0) {
+                    ZStack(alignment: .bottom) {
+                        MacBleed(pictures: shell.pictures, url: wide(detail.images), size: CGSize(width: geo.size.width, height: high), rtl: seen.rtl)
+
+                        VStack(alignment: .leading, spacing: compact ? 18 : 24) {
+                            TitleWordmark(
+                                shell.pictures,
+                                logoURL: logo(detail.images),
+                                title: detail.name,
+                                box: CGSize(width: compact ? 280 : 420, height: compact ? 88 : 132),
+                                fontSize: compact ? 38 : 56
                             )
-                        )
-                        .ignoresSafeArea()
-                        .accessibilityHidden(true)
-                }
-
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 28) {
-                        // Cinema hero banner with floating circular Back button
-                        ZStack(alignment: .bottomLeading) {
-                            ZStack {
-                                heroShape.fill(Plate)
-                                if let url = wide(detail.images) {
-                                    Art(shell.pictures, url, box: CGSize(width: contentWidth, height: heroHeight))
-                                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                }
-                                LinearGradient(
-                                    stops: [
-                                        .init(color: Color.black.opacity(0.86), location: 0.0),
-                                        .init(color: Color.black.opacity(0.36), location: 0.50),
-                                        .init(color: Color.clear, location: 1.0),
-                                    ],
-                                    startPoint: seen.rtl ? .trailing : .leading,
-                                    endPoint: seen.rtl ? .leading : .trailing
-                                )
-                                LinearGradient(
-                                    colors: [Color.clear, Color.black.opacity(0.76)],
-                                    startPoint: .center,
-                                    endPoint: .bottom
-                                )
-                            }
-                            .frame(height: heroHeight)
-                            .clipShape(heroShape)
-                            .overlay(heroShape.stroke(Color.white.opacity(0.08), lineWidth: 1))
-
-                            // Floating circular back control (matching desktop detail modal)
-                            VStack {
-                                HStack {
-                                    Button { shell.back() } label: {
-                                        Icon("icon_back", 16, tint: .white)
-                                            .frame(width: 36, height: 36)
-                                            .background(Color.black.opacity(0.62), in: Circle())
-                                            .overlay(Circle().stroke(Color.white.opacity(0.18), lineWidth: 1))
-                                    }
-                                    .buttonStyle(.plain)
-                                    .keyboardShortcut(.escape, modifiers: [])
-                                    .says(macFallbackWord(seen, "common.back", "Back"))
-                                    .accessibilityIdentifier("title.back")
-                                    Spacer()
-                                }
-                                .padding(18)
-                                Spacer()
-                            }
-
-                            VStack(alignment: .leading, spacing: 16) {
-                                TitleWordmark(
-                                    shell.pictures,
-                                    logoURL: logo(detail.images),
-                                    title: detail.name,
-                                    box: CGSize(width: wideLayout ? 360 : 260, height: wideLayout ? 108 : 76),
-                                    fontSize: wideLayout ? 38 : 30
-                                )
-
-                                HStack(spacing: 10) {
-                                    if !detail.hasAvailableFrom {
-                                        Button {
-                                            if isSeries, detail.hasResume, detail.resume.hasEpisode {
-                                                let resume = detail.resume.episode
-                                                shell.go("\(macWatchAddress(detail.title))/\(resume.season)/\(resume.episode)")
-                                            } else if isSeries {
-                                                let seasonNum = selectedSeason ?? detail.seasons.first.map { Int($0.number) } ?? 1
-                                                let epNum = episodes.first.map { Int($0.number) } ?? 1
-                                                shell.go("\(macWatchAddress(detail.title))/\(seasonNum)/\(epNum)")
-                                            } else {
-                                                shell.go(macWatchAddress(detail.title))
-                                            }
-                                        } label: {
-                                            HStack(spacing: 8) {
-                                                Icon("icon_play", 17, tint: Back)
-                                                Text(macFallbackWord(seen, detail.hasResume ? "title.resume" : "common.play", detail.hasResume ? "Resume" : "Play"))
-                                                    .brand(15, 700)
-                                                    .foregroundStyle(Back)
-                                            }
-                                            .padding(.horizontal, 24)
-                                            .frame(height: 44)
-                                            .background(Color.white, in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous))
-                                        }
-                                        .buttonStyle(.plain)
-                                        .saysItsWords()
-                                        .accessibilityIdentifier("title.play")
-                                    } else {
-                                        Button {
-                                            reminded.toggle()
-                                            shell.act(.command(ActionCommand(command: .remind(CommandRemind(on: reminded, title: detail.title)))))
-                                        } label: {
-                                            HStack(spacing: 6) {
-                                                Icon(reminded ? "icon_check" : "icon_bell", 16, tint: reminded ? Back : .white)
-                                                Text(macFallbackWord(seen, reminded ? "title.reminded" : "title.remind", reminded ? "Reminder Set" : "Remind Me"))
-                                                    .brand(14, 700)
-                                                    .foregroundStyle(reminded ? Back : .white)
-                                            }
-                                            .padding(.horizontal, 20)
-                                            .frame(height: 44)
-                                            .background(reminded ? Color.white : Accent, in: RoundedRectangle(cornerRadius: Corner.button, style: .continuous))
-                                        }
-                                        .buttonStyle(.plain)
-                                        .saysItsWords(on: reminded)
-                                    }
-
-                                    // Circular outlined desktop detail action controls (`07-desktop-detail-modal.md`)
-                                    Button {
-                                        inList.toggle()
-                                        shell.act(.command(ActionCommand(command: .list(CommandList(inList: inList, title: detail.title)))))
-                                    } label: {
-                                        Icon(inList ? "icon_check" : "icon_plus", 18, tint: .white)
-                                            .frame(width: 42, height: 42)
-                                            .background(Color(white: 0.16, opacity: 0.72), in: Circle())
-                                            .overlay(Circle().stroke(Color.white.opacity(inList ? 0.9 : 0.45), lineWidth: 1.5))
-                                    }
-                                    .buttonStyle(.plain)
-                                    .says(macFallbackWord(seen, inList ? "list.added" : "list.add", inList ? "In My List" : "My List"), state: inList ? macFallbackWord(seen, "settings.on", "On") : "")
-
-                                    reactionButton(detail.title, .down, "icon_thumb_down", "icon_thumb_down_filled", macFallbackWord(seen, "player.down", "Not for me"))
-                                    reactionButton(detail.title, .up, "icon_thumb_up", "icon_thumb_up_filled", macFallbackWord(seen, "player.up", "I like this"))
-                                    reactionButton(detail.title, .love, "icon_love", "icon_love_filled", macFallbackWord(seen, "player.love", "Love this!"))
-                                }
-                            }
-                            .padding(wideLayout ? 34 : 24)
-                            .frame(maxWidth: 640, alignment: .leading)
+                            .frame(maxWidth: 820, alignment: .leading)
+                            .accessibilityAddTraits(.isHeader)
+                            actions(detail)
                         }
+                        .frame(width: column, alignment: .leading)
+                        .padding(.bottom, 22)
+                    }
 
-                        // Two-column desktop metadata grid (`07-desktop-detail-modal.md`)
-                        Group {
-                            if wideLayout {
-                                HStack(alignment: .top, spacing: 36) {
-                                    metadataLeft(detail, isSeries: isSeries)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                    metadataRight(detail)
-                                        .frame(width: 260, alignment: .leading)
-                                }
-                            } else {
-                                VStack(alignment: .leading, spacing: 14) {
-                                    metadataLeft(detail, isSeries: isSeries)
-                                    metadataRight(detail)
-                                }
-                            }
+                    VStack(alignment: .leading, spacing: 44) {
+                        facts(detail, width: column)
+                        if macIsSeries(detail.title), !detail.seasons.isEmpty {
+                            episodesSection(detail, compact: compact)
                         }
-                        .padding(.horizontal, 4)
-
-                        // Episodes section matching founder's two-column modern rounded-rect reference
-                        if isSeries, !detail.seasons.isEmpty {
-                            episodesSection(detail: detail, path: path, wideLayout: wideLayout)
-                        }
-
-                        // More Like This
                         if !detail.moreLikeThis.isEmpty {
-                            moreLikeSection(detail.moreLikeThis)
+                            moreLikeSection(detail.moreLikeThis, width: column, columns: compact ? 3 : 4)
                         }
                     }
-                    .frame(maxWidth: contentWidth, alignment: .leading)
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, margin)
-                    .padding(.top, 10)
-                    .padding(.bottom, 44)
+                    .frame(width: column, alignment: .leading)
+                    .padding(.top, 6)
+                    .padding(.bottom, 56)
                 }
-                .scrollContentBackground(.hidden)
+                .frame(width: geo.size.width)
             }
+            .scrollContentBackground(.hidden)
+            // A scroll bar with a gutter would take its width from the picture.
+            .scrollIndicators(.never)
+            .macSoftEdge()
+            // Another title opened from this one starts at its own top.
+            .id(detail.title.rawValue)
             .task(id: detail.title.rawValue) {
                 inList = detail.inList
                 reminded = detail.reminderSet
                 rating = detail.hasRating ? detail.rating : nil
                 episodes = []
-                if isSeries, let first = detail.seasons.first.map({ Int($0.number) }) {
+                if macIsSeries(detail.title), let first = firstSeason(detail) {
                     selectedSeason = first
                     await loadSeason(detail, first)
                 }
@@ -275,329 +160,397 @@ struct MacTitleView: SwiftUI.View {
         }
     }
 
-    private func metadataLeft(_ detail: TitleDetail, isSeries: Bool) -> some SwiftUI.View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                if detail.hasYear {
-                    Text(number(Int(detail.year)))
-                        .brand(14, 500)
-                        .foregroundStyle(Color.white.opacity(0.75))
-                }
-                if isSeries && !detail.seasons.isEmpty {
-                    Text("•").brand(14, 500).foregroundStyle(.white.opacity(0.35))
-                    let seasonsWord = seen.words.counted("title.season", detail.seasons.count)
-                    let fallback = detail.seasons.count == 1 ? "1 Season" : "\(detail.seasons.count) Seasons"
-                    Text(seasonsWord.isEmpty ? fallback : seasonsWord)
-                        .brand(14, 500)
-                        .foregroundStyle(Color.white.opacity(0.75))
-                } else if detail.hasRuntimeMin {
-                    Text("•").brand(14, 500).foregroundStyle(.white.opacity(0.35))
-                    Text(formatLength(seen.words, Int(detail.runtimeMin)))
-                        .brand(14, 500)
-                        .foregroundStyle(Color.white.opacity(0.75))
-                }
-                if detail.hasAge, !detail.age.label.isEmpty {
-                    Text(detail.age.label)
-                        .brand(11, 700)
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(Color.white.opacity(0.14), in: RoundedRectangle(cornerRadius: Corner.chip, style: .continuous))
-                }
-            }
+    /// The season the viewer is in the middle of, or else the first.
+    private func firstSeason(_ detail: TitleDetail) -> Int? {
+        if let at = resumed(detail), detail.seasons.contains(where: { Int($0.number) == Int(at.season) }) {
+            return Int(at.season)
+        }
+        return detail.seasons.first.map { Int($0.number) }
+    }
 
-            if detail.hasOverview, !detail.overview.isEmpty {
-                Text(detail.overview)
-                    .brand(15, 400)
-                    .foregroundStyle(.white.opacity(0.90))
-                    .lineSpacing(4)
-                    .lineLimit(4)
-            }
+    private func resumed(_ detail: TitleDetail) -> EpisodeRef? {
+        detail.hasResume && detail.resume.hasEpisode ? detail.resume.episode : nil
+    }
+
+    private func play(_ detail: TitleDetail) {
+        guard macIsSeries(detail.title) else { return shell.go(macWatchAddress(detail.title)) }
+        if let at = resumed(detail) {
+            shell.go("\(macWatchAddress(detail.title))/\(at.season)/\(at.episode)")
+        } else {
+            let season = selectedSeason ?? firstSeason(detail) ?? 1
+            let episode = episodes.first.map { Int($0.number) } ?? 1
+            shell.go("\(macWatchAddress(detail.title))/\(season)/\(episode)")
         }
     }
 
-    private func metadataRight(_ detail: TitleDetail) -> some SwiftUI.View {
-        VStack(alignment: .leading, spacing: 8) {
-            if !detail.genres.isEmpty {
-                (Text(macFallbackWord(seen, "title.genres", "Genres") + ": ")
-                    .font(BrandFont.of(13, 500))
-                    .foregroundStyle(Muted)
-                + Text(detail.genres.joined(separator: ", "))
-                    .font(BrandFont.of(13, 500))
-                    .foregroundStyle(.white.opacity(0.9)))
-                .lineSpacing(3)
-            }
-            if detail.hasAge, !detail.age.label.isEmpty {
-                (Text(macFallbackWord(seen, "title.maturity", "Maturity") + ": ")
-                    .font(BrandFont.of(13, 500))
-                    .foregroundStyle(Muted)
-                + Text(detail.age.label)
-                    .font(BrandFont.of(13, 500))
-                    .foregroundStyle(.white.opacity(0.9)))
-                .lineSpacing(3)
-            }
-        }
-    }
-
-    private func episodesSection(detail: TitleDetail, path: String, wideLayout: Bool) -> some SwiftUI.View {
-        let seasons = detail.seasons
-        let activeSeason = selectedSeason ?? seasons.first.map { Int($0.number) } ?? 1
-
-        return VStack(alignment: .leading, spacing: 18) {
-            Divider().overlay(Color.white.opacity(0.08))
-
-            if wideLayout {
-                HStack(alignment: .top, spacing: 36) {
-                    // Left architectural season selector (`8pt` rounded rows matching reference)
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(macFallbackWord(seen, "title.episodes_more", "Episodes"))
-                            .brand(20, 700)
-                            .foregroundStyle(.white)
-                            .padding(.bottom, 8)
-                            .accessibilityAddTraits(.isHeader)
-
-                        ForEach(seasons, id: \.number) { s in
-                            let num = Int(s.number)
-                            let chosen = activeSeason == num
-                            Button {
-                                selectedSeason = num
-                                Task { await loadSeason(detail, num) }
-                            } label: {
-                                HStack {
-                                    Text(macFallbackWord(seen, "title.season.number", "Season {n}").fill("n", num))
-                                        .brand(14, chosen ? 600 : 500)
-                                        .foregroundStyle(chosen ? .white : .white.opacity(0.68))
-                                    Spacer()
-                                    if s.episodeCount > 0 {
-                                        Text(number(Int(s.episodeCount)))
-                                            .brand(12, 500)
-                                            .foregroundStyle(chosen ? .white.opacity(0.85) : Muted)
-                                    }
-                                }
-                                .padding(.horizontal, 14)
-                                .frame(height: 40)
-                                .background(
-                                    chosen ? Color.white.opacity(0.14) : Color.clear,
-                                    in: RoundedRectangle(cornerRadius: Corner.field, style: .continuous)
-                                )
-                            }
-                            .buttonStyle(.plain)
-                            .saysItsWords(on: chosen)
-                        }
+    private func actions(_ detail: TitleDetail) -> some SwiftUI.View {
+        HStack(spacing: 10) {
+            if !detail.hasAvailableFrom {
+                Button { play(detail) } label: {
+                    HStack(spacing: 9) {
+                        Icon("icon_play", 18, tint: Back)
+                        Text(macFallbackWord(seen, detail.hasResume ? "title.resume" : "common.play", detail.hasResume ? "Resume" : "Play"))
+                            .brand(16, 700)
+                            .foregroundStyle(Back)
                     }
-                    .frame(width: 224, alignment: .leading)
-
-                    // Right episode list with modern 10pt rounded thumbnails & concentric focus ring
-                    VStack(spacing: 14) {
-                        ForEach(episodes, id: \.number) { ep in
-                            episodeRow(ep, path: path, seasonNum: activeSeason, thumbSize: CGSize(width: 214, height: 120))
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
+                    .padding(.leading, 24)
+                    .padding(.trailing, 28)
+                    .frame(height: 46)
+                    .background(Color.white.opacity(hovered == "play" ? 0.84 : 1), in: MacRounded(Corner.button))
                 }
+                .buttonStyle(.plain)
+                .onHover { hover("play", $0) }
+                .saysItsWords()
+                .accessibilityIdentifier("title.play")
+                .padding(.trailing, 4)
             } else {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack {
-                        Text(macFallbackWord(seen, "title.episodes_more", "Episodes"))
-                            .brand(20, 700)
-                            .foregroundStyle(.white)
-                        Spacer()
-                        Picker("", selection: Binding(
-                            get: { activeSeason },
-                            set: { next in selectedSeason = next; Task { await loadSeason(detail, next) } }
-                        )) {
-                            ForEach(seasons, id: \.number) { s in
-                                Text(macFallbackWord(seen, "title.season.number", "Season {n}").fill("n", Int(s.number))).tag(Int(s.number))
-                            }
-                        }
-                        .frame(width: 160)
+                Button {
+                    reminded.toggle()
+                    shell.act(.command(ActionCommand(command: .remind(CommandRemind(on: reminded, title: detail.title)))))
+                } label: {
+                    HStack(spacing: 8) {
+                        Icon(reminded ? "icon_check" : "icon_bell", 17, tint: Back)
+                        Text(macFallbackWord(seen, reminded ? "title.reminded" : "title.remind", reminded ? "Reminder Set" : "Remind Me"))
+                            .brand(16, 700)
+                            .foregroundStyle(Back)
                     }
-
-                    ForEach(episodes, id: \.number) { ep in
-                        episodeRow(ep, path: path, seasonNum: activeSeason, thumbSize: CGSize(width: 164, height: 92))
-                    }
+                    .padding(.horizontal, 24)
+                    .frame(height: 46)
+                    .background(Color.white, in: MacRounded(Corner.button))
                 }
+                .buttonStyle(.plain)
+                .saysItsWords(on: reminded)
+                .padding(.trailing, 4)
             }
+
+            Button {
+                inList.toggle()
+                shell.act(.command(ActionCommand(command: .list(CommandList(inList: inList, title: detail.title)))))
+            } label: {
+                Icon(inList ? "icon_check" : "icon_plus", 18, tint: .white)
+                    .modifier(MacDisc(on: inList, hovered: hovered == "list"))
+            }
+            .buttonStyle(.plain)
+            .onHover { hover("list", $0) }
+            .says(macFallbackWord(seen, inList ? "list.added" : "list.add", inList ? "In My List" : "My List"), state: inList ? macFallbackWord(seen, "settings.on", "On") : "")
+
+            reactionButton(detail.title, .down, "icon_thumb_down", macFallbackWord(seen, "player.down", "Not for me"))
+            reactionButton(detail.title, .up, "icon_thumb_up", macFallbackWord(seen, "player.up", "I like this"))
+            reactionButton(detail.title, .love, "icon_love", macFallbackWord(seen, "player.love", "Love this!"))
         }
     }
 
-    private func episodeRow(_ ep: Episode, path: String, seasonNum: Int, thumbSize: CGSize) -> some SwiftUI.View {
-        let epNum = Int(ep.number)
-        let isHovered = hoveredEpisode == epNum
-        let thumbShape = RoundedRectangle(cornerRadius: Corner.card, style: .continuous)
-        let focusRadius = isHovered && Corner.card > 0 ? Corner.card + 2 : Corner.card
-
-        return Button {
-            shell.go("\(macWatchAddress(seen.detail?.title ?? TitleKey()))/\(seasonNum)/\(ep.number)")
-        } label: {
-            HStack(alignment: .top, spacing: 18) {
-                ZStack(alignment: .bottomLeading) {
-                    ZStack {
-                        thumbShape.fill(Raised)
-                        if let url = wide(ep.images) ?? tall(ep.images) {
-                            Art(shell.pictures, url, box: thumbSize)
-                                .frame(width: thumbSize.width, height: thumbSize.height)
-                        }
-                        LinearGradient(
-                            colors: [Color.clear, Color.black.opacity(0.62)],
-                            startPoint: .center,
-                            endPoint: .bottom
-                        )
-                        if isHovered {
-                            Circle()
-                                .fill(Color.black.opacity(0.55))
-                                .frame(width: 42, height: 42)
-                                .overlay(Circle().stroke(Color.white.opacity(0.85), lineWidth: 1.5))
-                                .overlay(Icon("icon_play", 16, tint: .white))
-                        }
-                    }
-                    .frame(width: thumbSize.width, height: thumbSize.height)
-                    .clipShape(thumbShape)
-
-                    VStack(alignment: .leading, spacing: 0) {
-                        let epWord = seen.say("title.episode")
-                        let epLabel = epWord.isEmpty
-                            ? "Episode \(number(epNum))"
-                            : epWord.fill("n", ep.number)
-                        Text(epLabel)
-                            .brand(12, 600)
-                            .foregroundStyle(.white.opacity(0.92))
-                            .padding(.horizontal, 10)
-                            .padding(.bottom, ep.hasPercent && ep.percent > 0 ? 7 : 8)
-
-                        if ep.hasPercent, ep.percent > 0 {
-                            let pct = ep.percent
-                            GeometryReader { geo in
-                                ZStack(alignment: .leading) {
-                                    Rectangle().fill(Color.white.opacity(0.26))
-                                    Rectangle().fill(Accent).frame(width: geo.size.width * min(1, max(0, CGFloat(pct) / 100.0)))
-                                }
-                            }
-                            .frame(height: 3)
-                        }
-                    }
-                }
-                .frame(width: thumbSize.width, height: thumbSize.height)
-                .clipShape(thumbShape)
-                .overlay(
-                    RoundedRectangle(cornerRadius: focusRadius, style: .continuous)
-                        .stroke(isHovered ? Color.white : Color.white.opacity(0.08), lineWidth: isHovered ? 2 : 1)
-                        .padding(isHovered ? -2 : 0)
-                )
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(ep.name)
-                        .brand(16, 700)
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-
-                    if ep.hasOverview, !ep.overview.isEmpty {
-                        Text(ep.overview)
-                            .brand(13.5, 400)
-                            .foregroundStyle(Muted)
-                            .lineSpacing(3)
-                            .lineLimit(3)
-                    }
-
-                    if ep.hasRuntimeMin {
-                        Text("(\(formatLength(seen.words, Int(ep.runtimeMin))))")
-                            .brand(12, 500)
-                            .foregroundStyle(Muted.opacity(0.85))
-                            .padding(.top, 2)
-                    }
-                }
-                .padding(.top, 4)
-
-                Spacer(minLength: 0)
-            }
-            .padding(10)
-            .background(
-                isHovered ? Color.white.opacity(0.06) : Color.clear,
-                in: RoundedRectangle(cornerRadius: Corner.panel, style: .continuous)
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering in
-            hoveredEpisode = hovering ? epNum : (hoveredEpisode == epNum ? nil : hoveredEpisode)
-        }
-        .saysItsWords()
-    }
-
-    private func moreLikeSection(_ more: [Tile]) -> some SwiftUI.View {
-        VStack(alignment: .leading, spacing: 14) {
-            Divider().overlay(Color.white.opacity(0.08))
-            Text(macFallbackWord(seen, "title.more_like", "More Like This"))
-                .brand(20, 700)
-                .foregroundStyle(.white)
-                .accessibilityAddTraits(.isHeader)
-
-            let cols = [GridItem(.adaptive(minimum: 200, maximum: 260), spacing: 14)]
-            LazyVGrid(columns: cols, spacing: 16) {
-                ForEach(more, id: \.title.rawValue) { tile in
-                    let isHovered = hoveredMore == tile.title.rawValue
-                    let shape = RoundedRectangle(cornerRadius: Corner.card, style: .continuous)
-                    let focusRadius = isHovered && Corner.card > 0 ? Corner.card + 2 : Corner.card
-                    Button {
-                        shell.go(macTitleAddress(tile.title))
-                    } label: {
-                        VStack(alignment: .leading, spacing: 7) {
-                            ZStack {
-                                shape.fill(Plate)
-                                Text(String(tile.name.prefix(2)).uppercased())
-                                    .brand(20, 800)
-                                    .foregroundStyle(Muted.opacity(0.45))
-                                if let url = wide(tile.images) ?? tall(tile.images) {
-                                    Art(shell.pictures, url, box: CGSize(width: 240, height: 135))
-                                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                }
-                            }
-                            .aspectRatio(16 / 9, contentMode: .fit)
-                            .clipShape(shape)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: focusRadius, style: .continuous)
-                                    .stroke(isHovered ? Color.white : Color.white.opacity(0.08), lineWidth: isHovered ? 2 : 1)
-                                    .padding(isHovered ? -2 : 0)
-                            )
-                            Text(tile.name)
-                                .brand(13, 600)
-                                .foregroundStyle(isHovered ? .white : .white.opacity(0.88))
-                                .lineLimit(1)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .onHover { hovering in
-                        hoveredMore = hovering ? tile.title.rawValue : (hoveredMore == tile.title.rawValue ? nil : hoveredMore)
-                    }
-                    .says(tile.name)
-                }
-            }
-        }
-    }
-
-    private func reactionButton(_ key: TitleKey, _ target: Rating, _ offIcon: String, _ onIcon: String, _ label: String) -> some SwiftUI.View {
+    private func reactionButton(_ key: TitleKey, _ target: Rating, _ icon: String, _ label: String) -> some SwiftUI.View {
         let active = rating == target
         return Button {
             let next: Rating? = active ? nil : target
             rating = next
             shell.act(.command(ActionCommand(command: .rate(CommandRate(rating: next, title: key)))))
         } label: {
-            Icon(active ? onIcon : offIcon, 18, tint: active ? Accent : .white)
-                .frame(width: 42, height: 42)
-                .background(Color(white: 0.16, opacity: 0.72), in: Circle())
-                .overlay(Circle().stroke(active ? Accent : Color.white.opacity(0.45), lineWidth: 1.5))
+            Icon(active ? icon + "_filled" : icon, 18, tint: .white)
+                .modifier(MacDisc(on: active, hovered: hovered == icon))
         }
         .buttonStyle(.plain)
+        .onHover { hover(icon, $0) }
         .says(label, state: active ? macFallbackWord(seen, "settings.on", "On") : "")
     }
 
+    /// What it is on the leading side, what it is like on the trailing one.
+    private func facts(_ detail: TitleDetail, width: CGFloat) -> some SwiftUI.View {
+        let gap: CGFloat = 40
+        let main = detail.genres.isEmpty ? width : ((width - gap) * 0.64).rounded()
+        return HStack(alignment: .top, spacing: gap) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 10) {
+                    ForEach(Array(factWords(detail).enumerated()), id: \.offset) { index, word in
+                        if index > 0 {
+                            Text("·").brand(16, 700).foregroundStyle(.white.opacity(0.45)).accessibilityHidden(true)
+                        }
+                        Text(word).brand(16, 500).foregroundStyle(.white.opacity(0.78))
+                    }
+                    if detail.hasAge, !detail.age.label.isEmpty {
+                        AgeTicket(detail.age, size: 14).padding(.leading, 2)
+                    }
+                }
+                .frame(minHeight: 26)
+
+                if detail.hasOverview, !detail.overview.isEmpty {
+                    Text(detail.macSynopsis)
+                        .brand(16, 400)
+                        .foregroundStyle(.white.opacity(0.94))
+                        .lineSpacing(6)
+                        .lineLimit(5)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(width: main, alignment: .leading)
+
+            if !detail.genres.isEmpty {
+                (Text(genresLabel).foregroundStyle(Muted) + Text(detail.genres.joined(separator: ", ")).foregroundStyle(.white.opacity(0.94)))
+                    .font(BrandFont.of(15, 500))
+                    .lineSpacing(6)
+                    .padding(.top, 3)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    private func factWords(_ detail: TitleDetail) -> [String] {
+        var words: [String] = []
+        if detail.hasYear { words.append(number(Int(detail.year))) }
+        if macIsSeries(detail.title) {
+            if !detail.seasons.isEmpty { words.append(seen.words.counted("title.season", detail.seasons.count)) }
+        } else if detail.hasRuntimeMin {
+            words.append(formatLength(seen.words, Int(detail.runtimeMin)))
+        }
+        return words.filter { !$0.isEmpty }
+    }
+
+    private var genresLabel: String {
+        let word = macWordOrEnglish(seen, "title.genres", english: "Genres", elsewhere: seen.say("nav.categories"))
+        return word.isEmpty ? "" : word + ": "
+    }
+
+    private func episodesSection(_ detail: TitleDetail, compact: Bool) -> some SwiftUI.View {
+        let season = selectedSeason ?? firstSeason(detail) ?? 1
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center) {
+                Text(macWordOrEnglish(seen, "title.episodes", english: "Episodes", elsewhere: seen.say("title.episodes_more")))
+                    .brand(24, 700)
+                    .foregroundStyle(.white)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                if detail.seasons.count > 1 {
+                    seasonMenu(detail, season: season)
+                } else {
+                    Text(seasonWord(season)).brand(16, 500).foregroundStyle(.white.opacity(0.78))
+                }
+            }
+
+            VStack(spacing: 0) {
+                ForEach(episodes, id: \.number) { episode in
+                    MacHairline()
+                    episodeRow(episode, of: detail, season: season, compact: compact)
+                }
+                MacHairline().opacity(episodes.isEmpty ? 0 : 1)
+            }
+        }
+    }
+
+    private func seasonWord(_ season: Int) -> String {
+        macFallbackWord(seen, "title.season.number", "Season {n}").fill("n", season)
+    }
+
+    private func seasonMenu(_ detail: TitleDetail, season: Int) -> some SwiftUI.View {
+        Menu {
+            Picker(macFallbackWord(seen, "say.season_pick", "Choose a season"), selection: Binding(
+                get: { season },
+                set: { next in
+                    guard next != season else { return }
+                    selectedSeason = next
+                    Task { await loadSeason(detail, next) }
+                }
+            )) {
+                ForEach(detail.seasons, id: \.number) { each in
+                    Text(seasonWord(Int(each.number))).tag(Int(each.number))
+                }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } label: {
+            HStack(spacing: 9) {
+                Text(seasonWord(season)).brand(15, 600).foregroundStyle(.white)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.85))
+            }
+            .padding(.leading, 18)
+            .padding(.trailing, 15)
+            .frame(height: 38)
+            .background(Color.white.opacity(hovered == "season" ? 0.18 : 0.10), in: MacRounded(Corner.button))
+            .overlay(MacRounded(Corner.button).strokeBorder(Color.white.opacity(0.24), lineWidth: 0.5))
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .onHover { hover("season", $0) }
+        .says(macFallbackWord(seen, "say.season_pick", "Choose a season"), state: seasonWord(season))
+        .accessibilityIdentifier("title.season")
+    }
+
+    private func episodeRow(_ episode: Episode, of detail: TitleDetail, season: Int, compact: Bool) -> some SwiftUI.View {
+        let id = "episode-\(episode.number)"
+        let lit = hovered == id
+        let box = compact ? CGSize(width: 144, height: 81) : CGSize(width: 176, height: 99)
+        let frame = RoundedRectangle(cornerRadius: Corner.field, style: .continuous)
+
+        return Button {
+            shell.go("\(macWatchAddress(detail.title))/\(season)/\(episode.number)")
+        } label: {
+            HStack(alignment: .center, spacing: 0) {
+                Text(number(Int(episode.number)))
+                    .brand(22, 500)
+                    .foregroundStyle(.white.opacity(0.72))
+                    .monospacedDigit()
+                    .frame(width: compact ? 44 : 58)
+
+                ZStack {
+                    Plate
+                    if let url = wide(episode.images) ?? tall(episode.images) {
+                        Art(shell.pictures, url, box: box)
+                    }
+                    Color.black.opacity(lit ? 0.28 : 0)
+                    Icon("icon_play", lit ? 15 : 12, tint: .white)
+                        .frame(width: lit ? 42 : 32, height: lit ? 42 : 32)
+                        .background(Color.black.opacity(lit ? 0.62 : 0.46), in: Circle())
+                        .overlay(Circle().strokeBorder(Color.white.opacity(lit ? 1 : 0.55), lineWidth: 1))
+                    if episode.hasPercent, episode.percent > 0 {
+                        VStack {
+                            Spacer()
+                            progress(CGFloat(episode.percent) / 100)
+                        }
+                    }
+                }
+                .frame(width: box.width, height: box.height)
+                .clipShape(frame)
+                .overlay(frame.strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
+
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack(alignment: .firstTextBaseline, spacing: 20) {
+                        Text(episode.name)
+                            .brand(16, 700)
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                        if episode.hasRuntimeMin {
+                            Text(formatLength(seen.words, Int(episode.runtimeMin)))
+                                .brand(14, 500)
+                                .foregroundStyle(.white.opacity(0.78))
+                                .fixedSize()
+                        }
+                    }
+                    if episode.hasOverview, !episode.overview.isEmpty {
+                        Text(episode.overview)
+                            .brand(14, 400)
+                            .foregroundStyle(.white.opacity(0.68))
+                            .lineSpacing(4)
+                            .lineLimit(2)
+                            .frame(maxWidth: 640, alignment: .leading)
+                    }
+                }
+                .padding(.leading, 20)
+                .padding(.trailing, 18)
+            }
+            .padding(.vertical, 18)
+            .background(Color.white.opacity(lit ? 0.07 : 0))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover(id, $0) }
+        .animation(.easeOut(duration: 0.14), value: lit)
+        .saysItsWords()
+    }
+
+    private func progress(_ share: CGFloat) -> some SwiftUI.View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Rectangle().fill(Color.white.opacity(0.3))
+                Rectangle().fill(Join).frame(width: geo.size.width * min(1, max(0, share)))
+            }
+        }
+        .frame(height: 3)
+    }
+
+    private func moreLikeSection(_ more: [Tile], width: CGFloat, columns: Int) -> some SwiftUI.View {
+        let gap: CGFloat = 18
+        let wide = ((width - gap * CGFloat(columns - 1)) / CGFloat(columns)).rounded(.down)
+        let box = CGSize(width: wide, height: (wide * 9 / 16).rounded())
+        return VStack(alignment: .leading, spacing: 18) {
+            Text(macFallbackWord(seen, "title.more_like", "More Like This"))
+                .brand(24, 700)
+                .foregroundStyle(.white)
+                .accessibilityAddTraits(.isHeader)
+            LazyVGrid(
+                columns: Array(repeating: GridItem(.fixed(wide), spacing: gap, alignment: .top), count: columns),
+                alignment: .leading,
+                spacing: gap
+            ) {
+                ForEach(more, id: \.title.rawValue) { tile in
+                    Button { shell.go(macTitleAddress(tile.title)) } label: {
+                        MacTitleCard(pictures: shell.pictures, tile: tile, box: box)
+                    }
+                    .buttonStyle(MacCardStyle())
+                    .says(tile.name)
+                }
+            }
+        }
+    }
+
+    /// Reads one season. Leaving a season or a title cancels nothing that is already on its way, so
+    /// the answer is kept only while both are still what the page shows: two series share a season 1,
+    /// and the number alone would let the last title's episodes land under this one.
     private func loadSeason(_ detail: TitleDetail, _ number: Int) async {
         episodes = []
         let path = macTitlePath(detail.title)
         if let text = await shell.read("/v1/titles/\(path)/seasons/\(number)"),
            let season = try? Season(serializedBytes: text),
-           selectedSeason == number {
+           selectedSeason == number,
+           seen.detail?.title == detail.title,
+           macShows(detail.title, seen) {
             episodes = season.episodes
         }
+    }
+}
+
+/// True while the page is on this title, or names no title at all.
+@MainActor
+func macShows(_ title: TitleKey, _ seen: Seen) -> Bool {
+    seen.route?.hasTitle != true || seen.route?.title == title
+}
+
+/// A box with one of the brand's corners. `brand.json` asks for a fully round end with a number
+/// larger than any button, and SwiftUI's continuous curve draws such a number with a point at each
+/// end and a stray tick on its outline, so an end that is fully round is drawn as a half circle.
+struct MacRounded: InsettableShape {
+    let corner: CGFloat
+    private var inset: CGFloat = 0
+
+    init(_ corner: CGFloat) { self.corner = corner }
+
+    func path(in rect: CGRect) -> Path {
+        let box = rect.insetBy(dx: inset, dy: inset)
+        guard box.width > 0, box.height > 0 else { return Path() }
+        let round = min(box.width, box.height) / 2
+        let radius = max(0, corner - inset)
+        return radius >= round
+            ? Path(roundedRect: box, cornerRadius: round, style: .circular)
+            : Path(roundedRect: box, cornerRadius: radius, style: .continuous)
+    }
+
+    func inset(by amount: CGFloat) -> MacRounded {
+        var next = self
+        next.inset += amount
+        return next
+    }
+}
+
+/// The one line that parts two things on a page.
+struct MacHairline: SwiftUI.View {
+    var body: some SwiftUI.View {
+        Rectangle()
+            .fill(Color.white.opacity(0.12))
+            .frame(height: 1)
+            .accessibilityHidden(true)
+    }
+}
+
+extension TitleDetail {
+    /// The bundled starter catalogue appends a test-environment note to its generated
+    /// description. Only recognize that complete template, never edit editorial copy.
+    var macSynopsis: String {
+        let starter = "An invented story about \(name)"
+        return overview == starter + " that only exists for tests of this server." ? starter + "." : overview
     }
 }
