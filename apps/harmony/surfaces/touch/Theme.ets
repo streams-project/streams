@@ -35,7 +35,7 @@ export const CORNER_BUTTON: number = 999;
 export const CORNER_CARD: number = 14;
 export const CORNER_CHIP: number = 12;
 export const CORNER_CHIP_END: number = 999;
-export const CORNER_FIELD: number = 12;
+export const CORNER_FIELD: number = 16;
 export const CORNER_PANEL: number = 24;
 
 /** The brand's radius, or half of this height, whichever is less. */
