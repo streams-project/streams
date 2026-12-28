@@ -9,6 +9,27 @@ func macPageMargin(for width: CGFloat) -> CGFloat {
     return 28
 }
 
+/// The hero and the first complete set of tiles share both edges. Any next tile
+/// starts inside the trailing margin, so the viewer can see the row scrolls.
+struct MacBrowseLayout {
+    let margin: CGFloat
+    let gap: CGFloat = 10
+    let tile: CGSize
+    let hero: CGSize
+
+    init(page: CGSize) {
+        margin = macPageMargin(for: page.width)
+        let width = max(0, page.width - 2 * margin)
+        let columns = min(6, max(1, floor((width + gap) / (180 + gap))))
+        let tileWidth = (width - gap * (columns - 1)) / columns
+        tile = CGSize(width: tileWidth, height: tileWidth * 9 / 16)
+
+        // Keep the first row's titles visible on shorter windows.
+        let available = page.height - macChromeRoom - 80 - tile.height
+        hero = CGSize(width: width, height: min(width * 0.46, max(300, available)))
+    }
+}
+
 /// The frame around every page but a title's and the player: no bar, only controls that float over the
 /// page on frosted glass. The brand is at the leading edge, the places to go are one capsule in the
 /// middle, and what belongs to the viewer is at the trailing edge.
@@ -371,7 +392,7 @@ struct MacBrowseView: SwiftUI.View {
     @State private var nextCursor: String?
     @State private var loadingMore = false
     @State private var pagedScreenKey: String = ""
-    /// The hero's own title page. A tile has no story, no year and no rating, so it is read once.
+    /// A tile lacks the year, duration and age mark. Fetch them once per featured title.
     @State private var heroDetail: TitleDetail?
 
     var body: some SwiftUI.View {
@@ -438,19 +459,17 @@ struct MacBrowseView: SwiftUI.View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 GeometryReader { geo in
-                    let margin = macPageMargin(for: geo.size.width)
-                    let tileBox = tileDimensions(for: geo.size.width, margin: margin)
+                    let layout = MacBrowseLayout(page: geo.size)
 
                     ScrollView {
                         VStack(alignment: .leading, spacing: 30) {
                             if let hero {
-                                heroCard(hero, page: geo.size, margin: margin, compact: geo.size.width < 960)
-                                    // The first row stands on the end of the picture's fade.
-                                    .padding(.bottom, -26)
+                                heroCard(hero, size: layout.hero, compact: geo.size.width < 960)
+                                    .padding(.horizontal, layout.margin)
                                     .task(id: hero.title.rawValue) { await readHero(hero.title) }
                             }
                             ForEach(Array(rows.enumerated()), id: \.element.id) { index, section in
-                                rowView(section, margin: margin, tileBox: tileBox, titleSize: geo.size.width >= 1280 ? 21 : 17)
+                                rowView(section, layout: layout, titleSize: geo.size.width >= 1280 ? 21 : 17)
                                     .onAppear {
                                         if index >= rows.count - 2 {
                                             Task { await loadMore() }
@@ -464,7 +483,7 @@ struct MacBrowseView: SwiftUI.View {
                                     .padding(.vertical, 12)
                             }
                         }
-                        .padding(.top, hero == nil ? macChromeRoom + 6 : 0)
+                        .padding(.top, macChromeRoom)
                         .padding(.bottom, 36)
                     }
                     .scrollContentBackground(.hidden)
@@ -481,17 +500,6 @@ struct MacBrowseView: SwiftUI.View {
             loadingMore = false
             nextCursor = (screenMatches && seen.screen?.hasCursor == true) ? seen.screen?.cursor : nil
         }
-    }
-
-    /// Computes proportional 16:9 tile dimensions matching `00-design-tokens.md` viewport columns.
-    private func tileDimensions(for viewportWidth: CGFloat, margin: CGFloat) -> CGSize {
-        let columns: CGFloat = viewportWidth >= 1400 ? 5 : (viewportWidth >= 1040 ? 4 : 3)
-        let gap: CGFloat = 10
-        let peekRoom: CGFloat = 24
-        let usable = max(320, viewportWidth - margin * 2 - peekRoom - gap * (columns - 1))
-        let w = (usable / columns).rounded()
-        let h = (w / 1.7777).rounded()
-        return CGSize(width: w, height: h)
     }
 
     private func readHero(_ title: TitleKey) async {
@@ -521,17 +529,20 @@ struct MacBrowseView: SwiftUI.View {
         }
     }
 
-    private func heroCard(_ tile: Tile, page: CGSize, margin: CGFloat, compact: Bool) -> some SwiftUI.View {
-        // The picture runs to the top edge and stops where the first row still shows under it.
-        let heroHeight = min((page.width * 9 / 16).rounded(), max(400, (page.height * 0.78).rounded()))
-        // Never the story or the rating of the title that stood here before.
+    private func heroCard(_ tile: Tile, size: CGSize, compact: Bool) -> some SwiftUI.View {
+        let inset = (size.width * 0.026).rounded()
         let detail = heroDetail.flatMap { $0.title == tile.title ? $0 : nil }
         let facts = macHeroFacts(tile, detail, seen)
-        let actionHeight: CGFloat = compact ? 40 : 44
-        let actionInset: CGFloat = compact ? 20 : 24
+        let actionHeight: CGFloat = compact ? 36 : 40
+        let actionInset: CGFloat = compact ? 16 : 20
 
         return ZStack(alignment: .bottomLeading) {
-            MacBleed(pictures: shell.pictures, url: wide(tile.images), size: CGSize(width: page.width, height: heroHeight), rtl: seen.rtl)
+            Plate
+            if let url = wide(tile.images) {
+                Art(shell.pictures, url, box: size)
+            }
+            LinearGradient(colors: [.black.opacity(0.68), .clear], startPoint: .leading, endPoint: .trailing)
+            LinearGradient(colors: [.clear, .black.opacity(0.52)], startPoint: .center, endPoint: .bottom)
 
             VStack(alignment: .leading, spacing: compact ? 12 : 16) {
                 TitleWordmark(
@@ -543,34 +554,21 @@ struct MacBrowseView: SwiftUI.View {
                 )
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(alignment: .center, spacing: 8) {
-                        ForEach(Array(facts.enumerated()), id: \.offset) { idx, fact in
-                            if idx > 0 {
-                                Text("•").brand(14, 500).foregroundStyle(.white.opacity(0.5))
-                            }
-                            Text(fact)
-                                .brand(14, 600)
-                                .foregroundStyle(.white.opacity(0.92))
-                                .lineLimit(1)
-                        }
-                        if let detail, detail.hasAge, !detail.age.label.isEmpty {
-                            AgeTicket(detail.age, size: 12)
-                                .fixedSize()
-                                .padding(.leading, facts.isEmpty ? 0 : 2)
-                        }
+                HStack(spacing: 8) {
+                    if !facts.isEmpty {
+                        Text(facts.joined(separator: "  ·  "))
+                            .brand(14, 500)
+                            .foregroundStyle(.white.opacity(0.95))
+                            .lineLimit(1)
                     }
-
-                    if let detail, detail.hasOverview, !detail.overview.isEmpty {
-                        Text(detail.macSynopsis)
-                            .brand(compact ? 14 : 16, 500)
-                            .foregroundStyle(.white.opacity(0.94))
-                            .lineSpacing(3)
-                            .lineLimit(2)
-                            .frame(maxWidth: compact ? 440 : 540, alignment: .leading)
-                            .shadow(color: .black.opacity(0.5), radius: 4, y: 1)
+                    if let detail, detail.hasAge, !detail.age.label.isEmpty {
+                        if !facts.isEmpty {
+                            Text("·").foregroundStyle(.white.opacity(0.7))
+                        }
+                        AgeTicket(detail.age, size: 10).fixedSize()
                     }
                 }
+                .padding(.bottom, compact ? 4 : 10)
 
                 HStack(spacing: 12) {
                     Button {
@@ -594,16 +592,14 @@ struct MacBrowseView: SwiftUI.View {
                     Button {
                         shell.go(macTitleAddress(tile.title))
                     } label: {
-                        HStack(spacing: 8) {
-                            Icon("icon_info", 18, tint: .white)
-                            Text(macFallbackWord(seen, "common.more_info", "More Info"))
-                                .brand(15, 600)
-                                .foregroundStyle(.white)
-                                .lineLimit(1)
-                        }
-                        .padding(.horizontal, actionInset)
-                        .frame(height: actionHeight)
-                        .macGlass(Corner.button)
+                        Text(macFallbackWord(seen, "common.more_info", "More Info"))
+                            .brand(15, 600)
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .padding(.horizontal, actionInset)
+                            .frame(height: actionHeight)
+                            .background(.white.opacity(0.13), in: MacRounded(Corner.button))
+                            .macGlass(Corner.button, lit: true)
                     }
                     .buttonStyle(.plain)
                     .saysItsWords()
@@ -611,12 +607,14 @@ struct MacBrowseView: SwiftUI.View {
                 }
             }
             .frame(maxWidth: compact ? 560 : 760, alignment: .leading)
-            .padding(.horizontal, margin)
-            .padding(.bottom, compact ? 44 : 60)
+            .padding(inset)
         }
+        .frame(width: size.width, height: size.height)
+        .clipShape(MacRounded(Corner.panel))
+        .macRim(Corner.panel)
     }
 
-    private func rowView(_ section: Contract.Section, margin: CGFloat, tileBox: CGSize, titleSize: CGFloat) -> some SwiftUI.View {
+    private func rowView(_ section: Contract.Section, layout: MacBrowseLayout, titleSize: CGFloat) -> some SwiftUI.View {
         let tiles = section.tiles
         return VStack(alignment: .leading, spacing: 12) {
             if section.hasTitle, !section.title.isEmpty {
@@ -625,18 +623,18 @@ struct MacBrowseView: SwiftUI.View {
                     .foregroundStyle(.white)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .padding(.horizontal, margin)
+                    .padding(.horizontal, layout.margin)
                     .accessibilityAddTraits(.isHeader)
             }
 
             ZStack(alignment: .trailing) {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
+                    HStack(spacing: layout.gap) {
                         ForEach(Array(tiles.enumerated()), id: \.element.title.rawValue) { index, tile in
-                            tileCard(tile, sectionKind: section.kind, rankFallback: index + 1, box: tileBox)
+                            tileCard(tile, sectionKind: section.kind, rankFallback: index + 1, box: layout.tile)
                         }
                     }
-                    .padding(.horizontal, margin)
+                    .padding(.horizontal, layout.margin)
                     .padding(.vertical, 6)
                 }
 

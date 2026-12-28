@@ -805,7 +805,22 @@ final class MacTests: XCTestCase {
     }
 
     @MainActor
-    func testTheHeroTellsItsOwnTitlesStory() async throws {
+    func testBrowseRowAlignsWithHeroAndLeavesRoomForNextTile() {
+        for (page, count) in [(CGSize(width: 1440, height: 900), 6.0),
+                              (CGSize(width: 1280, height: 720), 6.0),
+                              (CGSize(width: 820, height: 560), 4.0)] {
+            let layout = MacBrowseLayout(page: page)
+            let span = count * layout.tile.width + (count - 1) * layout.gap
+            XCTAssertEqual(span, layout.hero.width, accuracy: 0.01)
+            XCTAssertEqual(span + 2 * layout.margin, page.width, accuracy: 0.01)
+            XCTAssertGreaterThan(layout.margin, layout.gap)
+            XCTAssertEqual(layout.tile.width / layout.tile.height, 16.0 / 9, accuracy: 0.001)
+            XCTAssertLessThanOrEqual(macChromeRoom + layout.hero.height + 76 + layout.tile.height, page.height)
+        }
+    }
+
+    @MainActor
+    func testHeroShowsItsOwnTitlesMetadata() async throws {
         let shell = MacFakeShell()
         let seen = shell.seen
         seen.words = try Self.loadStrings("en")
@@ -828,7 +843,7 @@ final class MacTests: XCTestCase {
         seen.route = RouteTarget(screen: .home, target: .home)
         seen.screen = Screen(name: .home, sections: [Contract.Section(id: "h", kind: .hero, tiles: [tile], title: "")], ttlS: 60)
         shell.replies["/v1/titles/tv/7"] = wire(detail)
-        try await renderPNG(MacAppView(shell: shell), size: CGSize(width: 1440, height: 900), name: "mac-home-hero-synopsis-1440x900")
+        try await renderPNG(MacAppView(shell: shell), size: CGSize(width: 1440, height: 900), name: "mac-home-hero-metadata-1440x900")
         XCTAssertTrue(shell.askedPaths.contains("/v1/titles/tv/7"))
     }
 

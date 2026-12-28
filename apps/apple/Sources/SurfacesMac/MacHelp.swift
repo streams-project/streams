@@ -161,8 +161,7 @@ struct MacHelpView: SwiftUI.View {
                         } label: {
                             Text(group.title).font(BrandFont.of(15, 500))
                         }
-                        .tint(.white)
-                        .padding(.vertical, 4)
+                        .disclosureGroupStyle(HelpDisclosureStyle())
                     }
                 }
             }
@@ -257,6 +256,36 @@ struct MacHelpView: SwiftUI.View {
                     .fill("brand", seen.brand)
             }
             checking = false
+        }
+    }
+}
+
+private struct HelpDisclosureStyle: DisclosureGroupStyle {
+    func makeBody(configuration: Configuration) -> some SwiftUI.View {
+        Button {
+            configuration.isExpanded.toggle()
+        } label: {
+            HStack {
+                configuration.label
+                Spacer()
+                Image(systemName: configuration.isExpanded ? "chevron.down" : "chevron.forward")
+                    .font(.caption).foregroundStyle(Muted)
+                    .accessibilityHidden(true)
+            }
+            .padding(.vertical, 3)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityRepresentation {
+            DisclosureGroup(isExpanded: configuration.$isExpanded) {
+                EmptyView()
+            } label: {
+                configuration.label
+            }
+            .disclosureGroupStyle(.automatic)
+        }
+        if configuration.isExpanded {
+            configuration.content.padding(.leading, 14)
         }
     }
 }
