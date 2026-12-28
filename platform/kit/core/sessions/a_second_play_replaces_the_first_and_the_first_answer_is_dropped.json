@@ -61,7 +61,8 @@
     ],
     "sent": [
      "POST /v1/play",
-     "POST /v1/play"
+     "POST /v1/play",
+     "GET /v1/subtitles?title=movie:8"
     ],
     "view": {
      "play": {

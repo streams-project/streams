@@ -1144,7 +1144,7 @@
           "body": "Nothing is kept in case it is useful later. This is every store we have, with how long each lives:",
           "bullets": [
             "<b>Your account and its details:</b> while the account exists. Deleting your account removes them at once.",
-            "<b>Your profiles and what is in them:</b> the profile, its picture, its PIN, its age limit and blocked titles, My List, your ratings, the titles you hide, viewing progress, settings, reminders and the notifications you dismissed, all while the profile exists. Deleting the profile, or the account, removes them at once.",
+            "<b>Your profiles and what is in them:</b> the profile, its picture, its PIN, its age limit and blocked titles, My List, your ratings, the titles you hide, viewing progress and each time you watched something, settings, reminders and the notifications you dismissed, all while the profile exists. Deleting the profile, or the account, removes them at once.",
             "<b>The taste worked out from what you watch:</b> while the profile exists. Turning personalisation off deletes it for the profile you are using.",
             "<b>Which rows you were shown:</b> 180 days from each record, and only while personalisation is on for that session.",
             "<b>Playback reports:</b> 30 days from each report, and only while personalisation is on for that session. Deleting your account removes your profile from them at once; the reports themselves go as each one reaches 30 days.",
@@ -1171,6 +1171,7 @@
               "profile_limits",
               "title_state",
               "episode_progress",
+              "episode_watch_sessions",
               "hidden_titles",
               "profile_settings",
               "profile_reminders",
@@ -1274,7 +1275,7 @@
         }
       ],
       "title": "Privacy Policy",
-      "updated": "Last updated: November 2026"
+      "updated": "Last updated: December 2026"
     },
     "terms": {
       "sections": [

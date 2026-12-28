@@ -126,16 +126,20 @@ class EveryOperation(unittest.TestCase):
     def test_a_route_open_to_visitors_answers_a_call_with_no_token(self):
         """`security` lists alternatives, so an empty requirement object opens the route.
 
-        A fake that reads the length of that list instead of its contents refuses these seven.
+        A fake that reads the length of that list instead of its contents refuses these.
+        Seven pages and six playback routes, named in contract/tests/wire_rules.rs.
         """
         open_routes = [
-            (method, template)
+            (method, template, operation)
             for method, template, _, operation in self.server.routes
             if {} in operation["security"]
         ]
-        self.assertEqual(len(open_routes), 7, open_routes)
-        for method, template in open_routes:
-            status, _ = self.server.answer(method, fill(template), self.visitor())
+        self.assertEqual(len(open_routes), 13, [route[:2] for route in open_routes])
+        for method, template, operation in open_routes:
+            body = None
+            if "requestBody" in operation:
+                body = self.server.example(operation["requestBody"]["content"])
+            status, _ = self.server.answer(method, fill(template), self.visitor(), body)
             self.assertEqual(status, 200, template)
 
     def test_a_route_with_no_open_alternative_still_refuses_a_visitor(self):

@@ -1206,7 +1206,7 @@
           "body": "Niets wordt bewaard omdat het later eens nuttig kan zijn. Dit zijn alle opslagplaatsen en hun duur:",
           "bullets": [
             "<b>Je account en de gegevens daarvan:</b> zolang het account bestaat. Verwijderen haalt ze er meteen uit.",
-            "<b>Je profielen en wat erin zit:</b> het profiel, de afbeelding, de pincode, de leeftijdsgrens en de geblokkeerde titels, Mijn lijst, je beoordelingen, verborgen titels, voortgang, instellingen, herinneringen en weggeveegde meldingen, zolang het profiel bestaat. Het profiel of het account verwijderen haalt ze er meteen uit.",
+            "<b>Je profielen en wat erin zit:</b> het profiel, de afbeelding, de pincode, de leeftijdsgrens en de geblokkeerde titels, Mijn lijst, je beoordelingen, verborgen titels, voortgang en elke keer dat je iets keek, instellingen, herinneringen en weggeveegde meldingen, zolang het profiel bestaat. Het profiel of het account verwijderen haalt ze er meteen uit.",
             "<b>De smaak uit wat je kijkt:</b> zolang het profiel bestaat. Personalisatie uitzetten wist die voor het profiel dat je gebruikt.",
             "<b>Welke rijen je zag:</b> 180 dagen per regel, en alleen als personalisatie voor de sessie aanstaat.",
             "<b>Weergaverapporten:</b> 30 dagen per rapport, en alleen als personalisatie aanstaat. Bij het verwijderen van je account gaat je profiel er meteen uit; de rapporten zelf gaan zodra elk 30 dagen bereikt.",
@@ -1277,7 +1277,7 @@
         }
       ],
       "title": "Privacybeleid",
-      "updated": "Laatst gewijzigd: november 2026"
+      "updated": "Laatst gewijzigd: december 2026"
     },
     "terms": {
       "sections": [

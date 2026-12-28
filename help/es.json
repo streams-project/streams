@@ -1205,7 +1205,7 @@
           "body": "Nada se guarda por si sirve más adelante. Estos son todos los almacenes y su duración:",
           "bullets": [
             "<b>Tu cuenta y sus datos:</b> mientras la cuenta exista. Al borrarla se van de inmediato.",
-            "<b>Tus perfiles y lo que contienen:</b> el perfil, su imagen, su PIN, su límite de edad y sus títulos bloqueados, Mi lista, tus valoraciones, los títulos ocultos, el progreso, los ajustes, los recordatorios y los avisos descartados, mientras el perfil exista. Borrar el perfil, o la cuenta, los quita de inmediato.",
+            "<b>Tus perfiles y lo que contienen:</b> el perfil, su imagen, su PIN, su límite de edad y sus títulos bloqueados, Mi lista, tus valoraciones, los títulos ocultos, el progreso y cada vez que viste algo, los ajustes, los recordatorios y los avisos descartados, mientras el perfil exista. Borrar el perfil, o la cuenta, los quita de inmediato.",
             "<b>El gusto deducido de lo que ves:</b> mientras el perfil exista. Desactivar la personalización lo borra para el perfil que estés usando.",
             "<b>Qué filas has visto:</b> 180 días por registro, y solo si la personalización está activa en la sesión.",
             "<b>Informes de reproducción:</b> 30 días por informe, y solo si la personalización está activa. Al borrar tu cuenta, tu perfil sale de ellos de inmediato; los informes se van cuando cada uno llega a 30 días.",
@@ -1276,7 +1276,7 @@
         }
       ],
       "title": "Política de privacidad",
-      "updated": "Última actualización: noviembre de 2026"
+      "updated": "Última actualización: diciembre de 2026"
     },
     "terms": {
       "sections": [

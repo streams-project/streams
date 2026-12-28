@@ -1205,7 +1205,7 @@
           "body": "Nada é guardado por poder servir depois. Estes são todos os depósitos e sua duração:",
           "bullets": [
             "<b>Sua conta e seus dados:</b> enquanto a conta existir. Apagá-la os tira na hora.",
-            "<b>Seus perfis e o que há neles:</b> o perfil, sua imagem, seu PIN, seu limite de idade e seus títulos bloqueados, Minha lista, suas notas, os títulos escondidos, o progresso, os ajustes, os lembretes e os avisos descartados, enquanto o perfil existir. Apagar o perfil, ou a conta, os remove na hora.",
+            "<b>Seus perfis e o que há neles:</b> o perfil, sua imagem, seu PIN, seu limite de idade e seus títulos bloqueados, Minha lista, suas notas, os títulos escondidos, o progresso e cada vez que você assistiu a algo, os ajustes, os lembretes e os avisos descartados, enquanto o perfil existir. Apagar o perfil, ou a conta, os remove na hora.",
             "<b>O gosto deduzido do que você assiste:</b> enquanto o perfil existir. Desligar a personalização o apaga para o perfil que você está usando.",
             "<b>Quais fileiras você viu:</b> 180 dias por registro, e só se a personalização estiver ligada na sessão.",
             "<b>Relatórios de reprodução:</b> 30 dias por relatório, e só se a personalização estiver ligada. Ao apagar sua conta, seu perfil sai deles na hora; os relatórios vão embora quando cada um chega a 30 dias.",
@@ -1276,7 +1276,7 @@
         }
       ],
       "title": "Política de Privacidade",
-      "updated": "Última atualização: novembro de 2026"
+      "updated": "Última atualização: dezembro de 2026"
     },
     "terms": {
       "sections": [

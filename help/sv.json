@@ -1206,7 +1206,7 @@
           "body": "Inget sparas för att det kan bli användbart sedan. Det här är alla lager och deras tid:",
           "bullets": [
             "<b>Ditt konto och dess uppgifter:</b> så länge kontot finns. Tar du bort det försvinner de genast.",
-            "<b>Dina profiler och det som finns i dem:</b> profilen, bilden, PIN-koden, åldersgränsen och de spärrade titlarna, Min lista, dina betyg, gömda titlar, framsteg, inställningar, påminnelser och avvisade meddelanden, så länge profilen finns. Tar du bort profilen, eller kontot, försvinner de genast.",
+            "<b>Dina profiler och det som finns i dem:</b> profilen, bilden, PIN-koden, åldersgränsen och de spärrade titlarna, Min lista, dina betyg, gömda titlar, framsteg och varje gång du tittat på något, inställningar, påminnelser och avvisade meddelanden, så länge profilen finns. Tar du bort profilen, eller kontot, försvinner de genast.",
             "<b>Smaken som räknats ut av det du ser:</b> så länge profilen finns. Stänger du av anpassning raderas den för den profil du använder.",
             "<b>Vilka rader du sett:</b> 180 dagar per rad, och bara om anpassning är på för sessionen.",
             "<b>Uppspelningsrapporter:</b> 30 dagar per rapport, och bara om anpassning är på. Tar du bort kontot lämnar din profil dem genast; rapporterna själva försvinner när var och en nått 30 dagar.",
@@ -1277,7 +1277,7 @@
         }
       ],
       "title": "Integritetspolicy",
-      "updated": "Senast ändrad: november 2026"
+      "updated": "Senast ändrad: december 2026"
     },
     "terms": {
       "sections": [

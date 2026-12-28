@@ -18,7 +18,9 @@ use contract::core_msg::{
 };
 use contract::error::ErrorBody;
 use contract::hello::Hello;
-use contract::play::{Marks, MarksRequest, MoreAttempts, PlayAnswer, PlayEvents, PlayRequest};
+use contract::play::{
+    Marks, MarksRequest, MoreAttempts, PlayAnswer, PlayEvents, PlayRequest, SubtitleList,
+};
 use contract::screen::{Nav, Screen};
 use contract::version::{API_VERSION_HEADER, WIRE_VERSION, WireDate};
 use contract_proto::contract as p;
@@ -222,6 +224,7 @@ fn encode_response(type_name: &str, status: u32, value: &Value) -> Result<Body, 
         "PlayAnswer" => encode_as::<PlayAnswer>(value),
         "MoreAttempts" => encode_as::<MoreAttempts>(value),
         "Marks" => encode_as::<Marks>(value),
+        "SubtitleList" => encode_as::<SubtitleList>(value),
         "DeviceCode" => encode_as::<DeviceCode>(value),
         "DeviceTokenAnswer" => encode_as::<DeviceTokenAnswer>(value),
         "DeviceCardAnswer" => encode_as::<DeviceCardAnswer>(value),

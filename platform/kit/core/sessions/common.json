@@ -324,6 +324,55 @@
    },
    "method": "POST",
    "path": "/v1/play/pl1/events"
+  },
+  {
+   "body": {
+    "languages": []
+   },
+   "method": "GET",
+   "path": "/v1/subtitles?title=movie:7"
+  },
+  {
+   "body": {
+    "languages": []
+   },
+   "method": "GET",
+   "path": "/v1/subtitles?title=movie:8"
+  },
+  {
+   "body": {
+    "languages": []
+   },
+   "method": "GET",
+   "path": "/v1/subtitles?title=movie:9"
+  },
+  {
+   "body": {
+    "languages": []
+   },
+   "method": "GET",
+   "path": "/v1/subtitles?title=tv:9&episode=1:2"
+  },
+  {
+   "body": {
+    "languages": []
+   },
+   "method": "GET",
+   "path": "/v1/subtitles?title=tv:9&episode=1:10"
+  },
+  {
+   "body": {
+    "languages": []
+   },
+   "method": "GET",
+   "path": "/v1/subtitles?title=tv:9&episode=5:10"
+  },
+  {
+   "body": {
+    "languages": []
+   },
+   "method": "GET",
+   "path": "/v1/subtitles?title=tv:9&episode=2:1"
   }
  ]
 }

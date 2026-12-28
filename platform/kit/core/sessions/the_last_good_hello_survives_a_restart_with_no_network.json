@@ -9,7 +9,9 @@
    "at_ms": 0,
    "want": {
     "sent": [
-     "GET /v1/hello"
+     "GET /v1/hello",
+     "GET /v1/nav",
+     "GET /v1/screens/home"
     ]
    }
   },

@@ -1205,7 +1205,7 @@
           "body": "Rien n'est gardé au cas où cela servirait plus tard. Voici tous nos stockages et leur durée :",
           "bullets": [
             "<b>Votre compte et ses informations :</b> tant que le compte existe. Le supprimer les enlève aussitôt.",
-            "<b>Vos profils et ce qu'ils contiennent :</b> le profil, son image, son code PIN, sa limite d'âge et ses titres bloqués, Ma liste, vos notes, les titres masqués, la progression, les réglages, les rappels et les notifications écartées, tant que le profil existe. Supprimer le profil ou le compte les enlève aussitôt.",
+            "<b>Vos profils et ce qu'ils contiennent :</b> le profil, son image, son code PIN, sa limite d'âge et ses titres bloqués, Ma liste, vos notes, les titres masqués, la progression et chaque visionnage, les réglages, les rappels et les notifications écartées, tant que le profil existe. Supprimer le profil ou le compte les enlève aussitôt.",
             "<b>Le goût déduit de ce que vous regardez :</b> tant que le profil existe. Désactiver la personnalisation le supprime pour le profil que vous utilisez.",
             "<b>Quelles rangées vous avez vues :</b> 180 jours par trace, et seulement si la personnalisation est active pour la session.",
             "<b>Rapports de lecture :</b> 30 jours par rapport, et seulement si la personnalisation est active. Supprimer votre compte en retire aussitôt votre profil ; les rapports eux-mêmes partent dès que chacun atteint 30 jours.",
@@ -1276,7 +1276,7 @@
         }
       ],
       "title": "Politique de confidentialité",
-      "updated": "Dernière mise à jour : novembre 2026"
+      "updated": "Dernière mise à jour : décembre 2026"
     },
     "terms": {
       "sections": [

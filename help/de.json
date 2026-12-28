@@ -1200,7 +1200,7 @@
           "body": "Nichts liegt hier, weil es später nützlich sein könnte. Das sind alle Speicher und ihre Dauer:",
           "bullets": [
             "<b>Ihr Konto und seine Angaben:</b> solange das Konto besteht. Beim Löschen gehen sie sofort.",
-            "<b>Ihre Profile und was darin ist:</b> Profil, Bild, PIN, Altersgrenze und gesperrte Titel, Meine Liste, Bewertungen, ausgeblendete Titel, Fortschritt, Einstellungen, Erinnerungen und weggewischte Hinweise, solange das Profil besteht. Profil oder Konto löschen entfernt sie sofort.",
+            "<b>Ihre Profile und was darin ist:</b> Profil, Bild, PIN, Altersgrenze und gesperrte Titel, Meine Liste, Bewertungen, ausgeblendete Titel, Fortschritt und jedes einzelne Ansehen, Einstellungen, Erinnerungen und weggewischte Hinweise, solange das Profil besteht. Profil oder Konto löschen entfernt sie sofort.",
             "<b>Der abgeleitete Geschmack:</b> solange das Profil besteht. Personalisierung ausschalten löscht ihn für das Profil, das Sie benutzen.",
             "<b>Welche Reihen Sie gesehen haben:</b> 180 Tage je Eintrag, und nur solange Personalisierung für die Sitzung an ist.",
             "<b>Abspielberichte:</b> 30 Tage je Bericht, und nur bei eingeschalteter Personalisierung. Beim Löschen des Kontos verschwindet Ihr Profil sofort daraus; die Berichte selbst gehen, sobald jeder seine 30 Tage erreicht.",
@@ -1271,7 +1271,7 @@
         }
       ],
       "title": "Datenschutzerklärung",
-      "updated": "Zuletzt geändert: November 2026"
+      "updated": "Zuletzt geändert: Dezember 2026"
     },
     "terms": {
       "sections": [

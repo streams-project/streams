@@ -50,7 +50,8 @@
     "queued": 0,
     "sent": [
      "POST /v1/play",
-     "POST /v1/commands"
+     "POST /v1/commands",
+     "GET /v1/subtitles?title=movie:7"
     ]
    }
   }

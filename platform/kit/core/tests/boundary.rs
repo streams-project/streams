@@ -74,7 +74,14 @@ use serde_json::{Value, json};
 /// compressed module stays under `GZIP_CEILING` unchanged (194_266 measured).
 /// 2026-12-07: down from 713_128 to 490_268 (-222_860 bytes / -31.3%) after decision 82 D7
 /// removed serde_json and the JSON boundary from core, offline, and bridge-wasm (ABI 2).
-const SIZE_CEILING: u64 = 490_268;
+///
+/// 2026-12-28: from 490_268, for 36_515 bytes, the size of features already merged. The owner asked
+/// for the failing check to be fixed. Measured with `twiggy diff` at four commits: 487_922 at the
+/// ABI 2 merge; 504_303 with subtitle files, playback speed and visitor playback (most of it the
+/// subtitle list types and their readers); 526_783 with sign up, recovery, confirming and answering
+/// a device in the core (six new actions, about 361 bytes of prost merge loop each). Nothing large
+/// is waste. The one part to take out is `split_whitespace` with `join`, about 2_100 bytes.
+const SIZE_CEILING: u64 = 526_783;
 
 /// What a television actually downloads, which nothing measured until 2026-11-14.
 ///
@@ -93,7 +100,8 @@ const SIZE_CEILING: u64 = 490_268;
 /// 2026-12-01: from 193_005, for the DRM wire types written above `SIZE_CEILING`.
 /// 2026-12-07: down from 194_324 to 145_607 (-48_717 bytes / -25.1%) after decision 82 D7
 /// removed serde_json and the JSON boundary from core, offline, and bridge-wasm (ABI 2).
-const GZIP_CEILING: u64 = 145_607;
+/// 2026-12-28: from 145_607, for the features written above `SIZE_CEILING`.
+const GZIP_CEILING: u64 = 153_067;
 
 /// One run of one session: its name, its tape and the bytes the native run wrote.
 struct Run {

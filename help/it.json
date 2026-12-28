@@ -1205,7 +1205,7 @@
           "body": "Niente è conservato perché potrebbe servire poi. Questi sono tutti i depositi e la loro durata:",
           "bullets": [
             "<b>Il tuo account e i suoi dati:</b> finché l'account esiste. Cancellandolo spariscono subito.",
-            "<b>I tuoi profili e quello che contengono:</b> il profilo, la sua immagine, il PIN, il limite di età e i titoli bloccati, La mia lista, i voti, i titoli nascosti, l'avanzamento, le impostazioni, i promemoria e gli avvisi scartati, finché il profilo esiste. Cancellare il profilo, o l'account, li rimuove subito.",
+            "<b>I tuoi profili e quello che contengono:</b> il profilo, la sua immagine, il PIN, il limite di età e i titoli bloccati, La mia lista, i voti, i titoli nascosti, l'avanzamento e ogni visione, le impostazioni, i promemoria e gli avvisi scartati, finché il profilo esiste. Cancellare il profilo, o l'account, li rimuove subito.",
             "<b>Il gusto ricavato da quello che guardi:</b> finché il profilo esiste. Spegnere la personalizzazione lo cancella per il profilo che stai usando.",
             "<b>Quali file hai visto:</b> 180 giorni per ogni traccia, e solo se la personalizzazione è attiva per la sessione.",
             "<b>Resoconti di riproduzione:</b> 30 giorni per resoconto, e solo se la personalizzazione è attiva. Cancellando l'account il tuo profilo ne esce subito; i resoconti spariscono quando ognuno arriva a 30 giorni.",
@@ -1276,7 +1276,7 @@
         }
       ],
       "title": "Politica sulla Privacy",
-      "updated": "Ultimo aggiornamento: novembre 2026"
+      "updated": "Ultimo aggiornamento: dicembre 2026"
     },
     "terms": {
       "sections": [

@@ -32,11 +32,13 @@
    "net": "up",
    "want": {
     "bearers": [
+     "access-2",
      "access-2"
     ],
     "sent": [
      "POST /v1/auth/refresh",
-     "POST /v1/play"
+     "POST /v1/play",
+     "GET /v1/subtitles?title=movie:7"
     ]
    }
   }

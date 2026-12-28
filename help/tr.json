@@ -1206,7 +1206,7 @@
           "body": "Hiçbir şey sonradan işe yarar diye tutulmaz. Bütün depolar ve süreleri:",
           "bullets": [
             "<b>Hesabınız ve bilgileri:</b> hesap durdukça. Silmek onları hemen götürür.",
-            "<b>Profilleriniz ve içindekiler:</b> profil, resmi, PIN'i, yaş sınırı ve kapattığı yapımlar, Listem, puanlar, gizlenen yapımlar, ilerleme, ayarlar, hatırlatmalar ve kapattığınız bildirimler; profil durdukça. Profili ya da hesabı silmek onları hemen kaldırır.",
+            "<b>Profilleriniz ve içindekiler:</b> profil, resmi, PIN'i, yaş sınırı ve kapattığı yapımlar, Listem, puanlar, gizlenen yapımlar, ilerleme ve her izlemeniz, ayarlar, hatırlatmalar ve kapattığınız bildirimler; profil durdukça. Profili ya da hesabı silmek onları hemen kaldırır.",
             "<b>İzlediklerinizden çıkarılan beğeni profili:</b> profil durdukça. Kişiselleştirmeyi kapatmak, kullandığınız profilin beğeni profilini siler.",
             "<b>Hangi satırları gördüğünüz:</b> her kayıt için 180 gün, ve yalnızca o oturumda kişiselleştirme açıksa.",
             "<b>Oynatma raporları:</b> her rapor için 30 gün, ve yalnızca kişiselleştirme açıksa. Hesabınızı silmek profilinizi oradan hemen çıkarır; raporların kendisi her biri 30 güne ulaştıkça gider.",
@@ -1277,7 +1277,7 @@
         }
       ],
       "title": "Gizlilik Politikası",
-      "updated": "Son güncelleme: Kasım 2026"
+      "updated": "Son güncelleme: Aralık 2026"
     },
     "terms": {
       "sections": [

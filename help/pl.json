@@ -1206,7 +1206,7 @@
           "body": "Nic nie leży tu na wypadek, że się przyda. To wszystkie składy i ich czas:",
           "bullets": [
             "<b>Twoje konto i jego dane:</b> póki konto istnieje. Usunięcie zabiera je od razu.",
-            "<b>Twoje profile i to, co w nich jest:</b> profil, obrazek, PIN, granica wieku i zablokowane tytuły, Moja lista, oceny, ukryte tytuły, postęp, ustawienia, przypomnienia i odrzucone powiadomienia — póki profil istnieje. Usunięcie profilu albo konta zabiera je od razu.",
+            "<b>Twoje profile i to, co w nich jest:</b> profil, obrazek, PIN, granica wieku i zablokowane tytuły, Moja lista, oceny, ukryte tytuły, postęp i każde obejrzenie, ustawienia, przypomnienia i odrzucone powiadomienia — póki profil istnieje. Usunięcie profilu albo konta zabiera je od razu.",
             "<b>Gust wyliczony z tego, co oglądasz:</b> póki profil istnieje. Wyłączenie personalizacji usuwa go dla profilu, którego używasz.",
             "<b>Jakie rzędy widziałeś:</b> 180 dni od każdego wpisu i tylko gdy personalizacja jest włączona w sesji.",
             "<b>Raporty odtwarzania:</b> 30 dni od każdego raportu i tylko gdy personalizacja jest włączona. Po usunięciu konta Twój profil wychodzi z nich od razu; same raporty znikają, gdy każdy dojdzie do 30 dni.",
@@ -1277,7 +1277,7 @@
         }
       ],
       "title": "Polityka prywatności",
-      "updated": "Ostatnia zmiana: listopad 2026"
+      "updated": "Ostatnia zmiana: grudzień 2026"
     },
     "terms": {
       "sections": [
