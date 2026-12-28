@@ -737,14 +737,14 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
             if filled_w > 0.0 {
                 scene.add(Part::plate(
                     Rect::new(track.x, track.y, filled_w, track.high),
-                    Ink::Join,
+                    Ink::Accent,
                     Corner::Chip,
                 ));
             }
             let knob_x = (track.x + filled_w - 7.0).clamp(track.x, track.right() - 14.0);
             scene.add(Part::plate(
                 Rect::new(knob_x, track.y - 5.0, 14.0, 14.0),
-                Ink::Join,
+                Ink::Accent,
                 Corner::Button,
             ));
         }
@@ -1307,7 +1307,7 @@ mod tests {
     /// What has played is the red the rest of the app marks progress with, and it ends where the
     /// film is.
     #[test]
-    fn the_scrubber_marks_what_has_played_in_the_join_ink() {
+    fn the_scrubber_marks_what_has_played_in_the_accent_ink() {
         let mut surface = watching(sample_play());
         surface.clock(25_000, 100_000);
         let scene = surface.draw(Window::new(1280.0, 800.0));
@@ -1319,9 +1319,9 @@ mod tests {
                 .expect("a line")
                 .rect
         };
-        let (whole, played) = (line(Ink::Text), line(Ink::Join));
+        let (whole, played) = (line(Ink::Text), line(Ink::Accent));
         assert!((played.wide / whole.wide - 0.25).abs() < 0.001);
-        assert!(scene.parts.iter().any(|part| part.ink == Ink::Join
+        assert!(scene.parts.iter().any(|part| part.ink == Ink::Accent
             && part.rect.high == 14.0
             && (part.rect.x + 7.0 - played.right()).abs() < 0.001));
     }

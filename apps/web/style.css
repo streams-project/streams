@@ -574,7 +574,7 @@ button { cursor: pointer; border: 0; background: none; }
 .watch-cue { margin: 0 var(--edge) calc(var(--unit) * 2); display: flex; justify-content: center; text-align: center; }
 .watch-cue-text { max-width: min(100%, 48ch); padding: calc(var(--unit) * 1.5) calc(var(--unit) * 3); border-radius: var(--radius-field); line-height: 1.35; white-space: pre-line; overflow-wrap: anywhere; text-shadow: 0 1px 4px rgb(0 0 0 / 85%); }
 .watch-bottom { pointer-events: auto; background: linear-gradient(transparent, rgb(0 0 0 / 78%));
-  & input[type="range"] { width: 100%; accent-color: var(--join); }
+  & input[type="range"] { width: 100%; accent-color: var(--accent); }
 }
 .watch-row { display: flex; flex-wrap: wrap; align-items: center; gap: calc(var(--unit) * 3); color: var(--text);
   & select { max-width: 100%; background: var(--glass); border: 0; border-radius: var(--radius-field); padding: calc(var(--unit) * 1.5) calc(var(--unit) * 2.5); min-height: 36px; }
@@ -1033,7 +1033,6 @@ body:has(.watch) .notice { bottom: calc(var(--unit) * 28); }
 .top-mark { flex: none; display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border-radius: var(--radius-button); color: var(--text);
   &:hover { background: rgb(255 255 255 / 10%); }
 }
-.top-sign-in { padding: calc(var(--unit) * 1.5) calc(var(--unit) * 4); font-size: 14px; white-space: nowrap; }
 .top-me { position: relative; flex: none; }
 /* The picture is a rounded square of 32 in a trigger that is round to match it: 4 between the two,
    so 8 inside 12. */

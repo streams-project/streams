@@ -976,12 +976,12 @@ struct MacWatchView: SwiftUI.View {
 
                     // Played fill (brand accent)
                     Capsule()
-                        .fill(Join)
+                        .fill(Accent)
                         .frame(width: max(0, width * frac), height: barHeight)
 
                     // Scrubber thumb
                     Circle()
-                        .fill(Join)
+                        .fill(Accent)
                         .frame(width: thumbSize, height: thumbSize)
                         .shadow(color: .black.opacity(0.45), radius: 3)
                         .offset(x: max(0, min(width - thumbSize, width * frac - thumbSize / 2)))

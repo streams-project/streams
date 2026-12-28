@@ -168,39 +168,30 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
                         badge: seen.unreadNotifications
                     ) { shell.go(Address.notifications) }
                 }
-                if let active = seen.profiles.first(where: { $0.id == seen.active }) ?? seen.profiles.first {
-                    profileButton(active)
-                }
-            } else if here != "settings" && here != "help" {
-                topIconButton(
-                    icon: "icon_more",
-                    systemIcon: "gearshape",
-                    label: macFallbackWord(seen, "settings.title", "Settings"),
-                    id: "nav.settings",
-                    active: here == "settings"
-                ) { shell.go(Address.settings) }
-
-                topIconButton(
-                    icon: "icon_question",
-                    label: macFallbackWord(seen, "help.title", "Get Help"),
-                    id: "nav.help",
-                    active: here == "help"
-                ) { shell.go(Address.help) }
             }
+            // Everything about the viewer that is not a page is behind this one picture, for a
+            // visitor too: where accounts are off nobody signs in, and Settings is still theirs.
+            profileButton(seen.profiles.first(where: { $0.id == seen.active }) ?? seen.profiles.first)
         }
     }
 
-    private func profileButton(_ active: Profile) -> some SwiftUI.View {
+    private func profileButton(_ active: Profile?) -> some SwiftUI.View {
         let avatarSize: CGFloat = 32
         return Button { showProfileMenu.toggle() } label: {
             HStack(spacing: 7) {
-                ProfileAvatar(
-                    pictures: shell.pictures,
-                    profile: active,
-                    server: seen.server,
-                    size: avatarSize,
-                    cornerRadius: Corner.field / 2
-                )
+                if let active {
+                    ProfileAvatar(
+                        pictures: shell.pictures,
+                        profile: active,
+                        server: seen.server,
+                        size: avatarSize,
+                        cornerRadius: Corner.field / 2
+                    )
+                } else {
+                    Icon("icon_person", 18, tint: .white)
+                        .frame(width: avatarSize, height: avatarSize)
+                        .background(Accent, in: MacRounded(Corner.field / 2))
+                }
                 Image(systemName: "chevron.down")
                     .font(.system(size: 9, weight: .bold))
                     .foregroundStyle(.white.opacity(0.85))
@@ -220,16 +211,16 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
         .popover(isPresented: $showProfileMenu, arrowEdge: .bottom) {
             profileDropdown(active: active)
         }
-        .accessibilityLabel(active.name)
+        .accessibilityLabel(active?.name ?? macFallbackWord(seen, "say.more_options", "More options"))
         .accessibilityIdentifier("nav.profiles")
     }
 
-    private func profileDropdown(active: Profile) -> some SwiftUI.View {
+    private func profileDropdown(active: Profile?) -> some SwiftUI.View {
         VStack(alignment: .leading, spacing: 4) {
             ForEach(seen.profiles, id: \.id) { profile in
                 Button {
                     showProfileMenu = false
-                    if profile.id != active.id {
+                    if profile.id != active?.id {
                         if profile.hasPin_p {
                             shell.go(Address.profiles)
                         } else {
@@ -246,11 +237,11 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
                             cornerRadius: Corner.field * 0.5
                         )
                         Text(profile.name)
-                            .brand(13.5, profile.id == active.id ? 700 : 500)
+                            .brand(13.5, profile.id == active?.id ? 700 : 500)
                             .foregroundStyle(.white)
                             .lineLimit(1)
                         Spacer(minLength: 8)
-                        if profile.id == active.id {
+                        if profile.id == active?.id {
                             Icon("icon_check", 13, tint: Accent)
                         }
                     }
@@ -262,11 +253,13 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
                 .buttonStyle(.plain)
             }
 
-            Divider().overlay(Color.white.opacity(0.10)).padding(.vertical, 4)
+            if active != nil {
+                Divider().overlay(Color.white.opacity(0.10)).padding(.vertical, 4)
 
-            dropdownRow(macFallbackWord(seen, "profiles.choose", "Switch Profile")) {
-                showProfileMenu = false
-                shell.go(Address.profiles)
+                dropdownRow(macFallbackWord(seen, "profiles.choose", "Switch Profile")) {
+                    showProfileMenu = false
+                    shell.go(Address.profiles)
+                }
             }
             dropdownRow(macFallbackWord(seen, "settings.title", "Settings")) {
                 showProfileMenu = false
@@ -277,11 +270,13 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
                 shell.go(Address.help)
             }
 
-            Divider().overlay(Color.white.opacity(0.10)).padding(.vertical, 4)
+            if active != nil {
+                Divider().overlay(Color.white.opacity(0.10)).padding(.vertical, 4)
 
-            dropdownRow(macFallbackWord(seen, "settings.device_remove", "Sign Out"), tint: Join) {
-                showProfileMenu = false
-                shell.act(.signOut(ActionSignOut(everywhere: false)))
+                dropdownRow(macFallbackWord(seen, "settings.device_remove", "Sign Out"), tint: Join) {
+                    showProfileMenu = false
+                    shell.act(.signOut(ActionSignOut(everywhere: false)))
+                }
             }
         }
         .padding(10)
@@ -335,7 +330,6 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
 
     private func topIconButton(
         icon: String,
-        systemIcon: String? = nil,
         label: String,
         id: String,
         active: Bool,
@@ -344,16 +338,8 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
     ) -> some SwiftUI.View {
         let isHovered = hoveredNav == id
         return Button(action: action) {
-            Group {
-                if let systemIcon {
-                    Image(systemName: systemIcon)
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(.white)
-                } else {
-                    Icon(icon, 18, tint: .white)
-                }
-            }
-            .frame(width: macChromeControl, height: macChromeControl)
+            Icon(icon, 18, tint: .white)
+                .frame(width: macChromeControl, height: macChromeControl)
             // Part of what the glass holds: the system draws its glass over anything beside it.
             .overlay(alignment: .topTrailing) {
                 if badge > 0 {

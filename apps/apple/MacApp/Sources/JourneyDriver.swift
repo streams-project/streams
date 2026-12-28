@@ -92,6 +92,20 @@ enum MacJourneyDriver {
         resize(window, width: 1280, height: 720)
         log("Window ready at 1280x720 (mode=\(mode), server=\(host.seen.server))")
 
+        // One still of each place at one size, to lay over the other desktops' own.
+        if mode == "look" {
+            let size = (value(for: "--journey-size", in: CommandLine.arguments) ?? "1440x900").split(separator: "x").compactMap { Double($0) }
+            resize(window, width: size[0], height: size[1])
+            for place in (value(for: "--journey-look", in: CommandLine.arguments) ?? "home=/").split(separator: ",") {
+                let part = place.split(separator: "=", maxSplits: 1).map(String.init)
+                host.go(part[1])
+                await settle(3)
+                capture(window, to: outDir.appendingPathComponent("\(part[0]).png"), log: log)
+            }
+            finish(outDir: outDir, logs: logs, checks: checks, failures: failures, host: host, player: player)
+            return
+        }
+
         if mode == "signin" {
             await signInJourney(host: host, window: window, outDir: outDir, log: log, check: { checks[$0] = $1 }, fail: fail)
             finish(outDir: outDir, logs: logs, checks: checks, failures: failures, host: host, player: player)
@@ -459,9 +473,7 @@ enum MacJourneyDriver {
         sendKey(window: window, chars: ",", keyCode: 43, modifiers: [.command])
         let settingsViaKey = await waitUntil(timeout: 3.0) { host.seen.route?.screen == .settings }
         if !settingsViaKey {
-            if !pressButton(in: window, matchingTitleOrId: ["nav.settings", "Settings"]) {
-                host.go(Address.settings)
-            }
+            host.go(Address.settings)
         }
         let onSettings = await waitUntil(timeout: 6.0) { host.seen.route?.screen == .settings }
         checks["settings_via_cmd_comma"] = settingsViaKey

@@ -1058,7 +1058,7 @@ impl Surface {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::reading::{english, source};
     use super::super::scene::{Field, Ink, Mark, Scene};
     use super::super::tests::route;
@@ -1084,7 +1084,7 @@ mod tests {
     ];
     const LAPTOP: Window = Window::new(1440.0, 900.0);
 
-    fn hello(code_digits: u32) -> Hello {
+    pub(in crate::surfaces) fn hello(code_digits: u32) -> Hello {
         let mut parsed: Hello = serde_json::from_str(&source(
             "platform/contract/fixtures/2026-11-05/valid/Hello.basic.json",
         ))

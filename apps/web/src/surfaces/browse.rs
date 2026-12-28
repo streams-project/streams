@@ -502,15 +502,9 @@ fn Top() -> impl IntoView {
                 >
                     {icons::icon(icons::SEARCH)}
                 </button>
-                {move || if signed_in.get() {
-                    view! { <Bell/> }.into_any()
-                } else {
-                    view! {
-                        <button class="solid top-sign-in" on:click=move |_| host::go(address::SIGN_IN)>
-                            {move || label_text(shared, "door.sign_in")}
-                        </button>
-                    }.into_any()
-                }}
+                // Signing in is the Door's, which nobody passes signed out where accounts are asked
+                // for. Everything else about the viewer is in the menu.
+                {move || signed_in.get().then(|| view! { <Bell/> })}
                 <AccountMenu signed_in=signed_in/>
             </div>
         </header>

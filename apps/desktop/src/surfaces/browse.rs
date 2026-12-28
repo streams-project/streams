@@ -168,21 +168,25 @@ fn profile_dropdown(surface: &Surface, scene: &mut Scene, right_edge: f64) {
     let wide = scene.window.wide;
     let adult = surface.active_profile_is_adult();
     let mut items: Vec<(Glyph, String, Option<String>, Ask)> = Vec::new();
-    let dl_badge = (!surface.saved_downloads.is_empty())
-        .then(|| surface.in_digits(&surface.saved_downloads.len().to_string()));
-    items.push((
-        Glyph::Download,
-        surface.text("downloads.title"),
-        dl_badge,
-        Ask::Local(LocalMove::OpenDownloads),
-    ));
-    items.push((
-        Glyph::Person,
-        surface.text("menu.switch"),
-        None,
-        Ask::Go(address::PROFILES.to_owned()),
-    ));
-    if adult {
+    // A visitor has no profile to switch, nothing kept and nothing to sign out of.
+    let signed_in = surface.signed_in();
+    if signed_in {
+        let dl_badge = (!surface.saved_downloads.is_empty())
+            .then(|| surface.in_digits(&surface.saved_downloads.len().to_string()));
+        items.push((
+            Glyph::Download,
+            surface.text("downloads.title"),
+            dl_badge,
+            Ask::Local(LocalMove::OpenDownloads),
+        ));
+        items.push((
+            Glyph::Person,
+            surface.text("menu.switch"),
+            None,
+            Ask::Go(address::PROFILES.to_owned()),
+        ));
+    }
+    if adult || !signed_in {
         items.push((
             Glyph::Settings,
             surface.text("menu.settings"),
@@ -196,17 +200,19 @@ fn profile_dropdown(surface: &Surface, scene: &mut Scene, right_edge: f64) {
         None,
         Ask::Go(address::HELP.to_owned()),
     ));
-    items.push((
-        Glyph::Back,
-        surface.text("menu.sign_out"),
-        None,
-        Ask::Act(Action::SignOut { everywhere: false }),
-    ));
+    if signed_in {
+        items.push((
+            Glyph::Back,
+            surface.text("menu.sign_out"),
+            None,
+            Ask::Act(Action::SignOut { everywhere: false }),
+        ));
+    }
 
     let menu_w = 224.0_f64.min((wide - 32.0).max(160.0));
     let row_h = 40.0;
     let pad = 8.0;
-    let menu_h = pad * 2.0 + (items.len() as f64) * row_h + 10.0;
+    let menu_h = pad * 2.0 + (items.len() as f64) * row_h + if signed_in { 10.0 } else { 0.0 };
     let menu_x = (right_edge - menu_w).max(sizes::margin(wide));
     let menu_y = sizes::BAR_HIGH - 6.0;
     let menu = Rect::new(menu_x, menu_y, menu_w, menu_h);
@@ -220,7 +226,7 @@ fn profile_dropdown(surface: &Surface, scene: &mut Scene, right_edge: f64) {
     let mut y = menu.y + pad;
     let last_idx = items.len().saturating_sub(1);
     for (idx, (glyph, label, badge, ask)) in items.into_iter().enumerate() {
-        if idx == last_idx {
+        if signed_in && idx == last_idx {
             scene.add(
                 Part::plate(
                     Rect::new(menu.x + 12.0, y + 3.0, menu.wide - 24.0, 1.0),
@@ -327,7 +333,7 @@ fn bar(surface: &Surface, scene: &mut Scene) {
     let icon_y = (sizes::BAR_HIGH - icon_s) / 2.0;
     let util_gap = 10.0;
 
-    if signed_in {
+    if signed_in || surface.hello.is_some() {
         // Profile Avatar + Caret chip (`62 x 36`) opening the clean Profile menu dropdown.
         // 4 between the picture and the trigger round it, whose corner is round to match.
         let chip_w = 64.0;
@@ -356,46 +362,34 @@ fn bar(surface: &Surface, scene: &mut Scene) {
                     0.01
                 })
                 .touched(Touch::Does(Ask::Local(LocalMove::ToggleProfileMenu)))
-                .saying(surface.text("menu.settings")),
+                .saying(surface.text("say.more_options")),
         );
         let av_rect = Rect::new(chip_rect.x + 4.0, chip_rect.y + 4.0, 32.0, 32.0);
         scene.add(Part::plate(av_rect, Ink::Accent, Corner::Face));
-        scene.add(Part::picture(av_rect, Corner::Face, avatar_url).border(Ink::Text, 0.18, 1.0));
+        if signed_in {
+            scene.add(Part::picture(av_rect, Corner::Face, avatar_url).border(
+                Ink::Text,
+                0.18,
+                1.0,
+            ));
+        } else {
+            // A visitor, where accounts are off: a plain figure, as on the web.
+            scene.add(Part::glyph(
+                Rect::new(av_rect.x + 7.0, av_rect.y + 7.0, 18.0, 18.0),
+                Ink::AccentText,
+                Glyph::Person,
+            ));
+        }
         scene.add(Part::glyph(
             Rect::new(av_rect.right() + 6.0, chip_rect.y + 13.0, 14.0, 14.0),
             Ink::Text,
             Glyph::ChevronDown,
         ));
         right_cursor = chip_x - util_gap;
-    } else if surface.hello.is_some() {
-        let sign_in_label = surface.text("door.sign_in");
-        let btn_w = ((sign_in_label.chars().count() as f64) * 8.4 + 28.0).clamp(84.0, 132.0);
-        let btn_x = right_cursor - btn_w;
-        let btn_rect = Rect::new(btn_x, (sizes::BAR_HIGH - 36.0) / 2.0, btn_w, 36.0);
-        scene.add(
-            Part::plate(btn_rect, Ink::Accent, Corner::Button)
-                .touched(Touch::Does(Ask::Go(address::SIGN_IN.to_owned())))
-                .saying(sign_in_label.clone()),
-        );
-        scene.add(Part::words(btn_rect, Ink::AccentText, sign_in_label, 14.0, 600).middle());
-        right_cursor = btn_x - util_gap;
-
-        if wide >= 700.0 && !bare {
-            let sx = right_cursor - icon_s;
-            bar_icon_button(
-                scene,
-                Rect::new(sx, icon_y, icon_s, icon_s),
-                Glyph::Settings,
-                screen_now == Some(ScreenName::Settings),
-                surface.text("menu.settings"),
-                Ask::Go(address::SETTINGS.to_owned()),
-            );
-            right_cursor = sx - util_gap;
-        }
     }
 
     if bare {
-        if signed_in && surface.profile_menu_open {
+        if surface.profile_menu_open {
             profile_dropdown(surface, scene, wide - margin);
         }
         return;
@@ -476,7 +470,7 @@ fn bar(surface: &Surface, scene: &mut Scene) {
         }
     }
 
-    if signed_in && surface.profile_menu_open {
+    if surface.profile_menu_open {
         profile_dropdown(surface, scene, wide - margin);
     }
 }
@@ -2206,7 +2200,6 @@ mod tests {
             "common.more_info",
             "common.next",
             "common.play",
-            "door.sign_in",
             "downloads.title",
             "list.add",
             "list.added",
@@ -2219,6 +2212,7 @@ mod tests {
             "notifications.title",
             "player.open_download",
             "say.close",
+            "say.more_options",
             "say.watched_percent",
             "title.episodes_more",
             "title.length.hours",
@@ -2230,6 +2224,26 @@ mod tests {
         ] {
             assert!(book.contains_key(label), "strings/en.json has no {label}");
         }
+    }
+
+    /// Where accounts are off a visitor browses signed out. The bar offers neither a sign in nor a
+    /// gear of its own: Settings and Help are behind the picture, as they are for everybody else.
+    #[test]
+    fn a_visitor_s_bar_keeps_settings_in_the_menu_and_asks_nobody_to_sign_in() {
+        let mut surface = browsing();
+        surface.hello = Some(crate::surfaces::door::tests::hello(4));
+        assert!(!surface.signed_in());
+        let asks = |surface: &Surface, ask: &str| {
+            let scene = surface.draw(Window::new(1440.0, 900.0));
+            scene.parts.iter().any(
+                |part| matches!(&part.touch, Some(super::Touch::Does(Ask::Go(to))) if to == ask),
+            )
+        };
+        let (settings, sign_in) = (contract::address::SETTINGS, contract::address::SIGN_IN);
+        assert!(!asks(&surface, settings) && !asks(&surface, sign_in));
+        surface.profile_menu_open = true;
+        assert!(asks(&surface, settings) && asks(&surface, contract::address::HELP));
+        assert!(!asks(&surface, sign_in) && !asks(&surface, contract::address::PROFILES));
     }
 
     #[test]
