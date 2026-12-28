@@ -136,8 +136,8 @@ write(
 )
 
 # Layered tvOS icon: Back, Middle, Front
-bg_color = brand["colors"].get("background", "#0b0b10")
-surface_color = brand["colors"].get("surface", "#16161d")
+bg_color = brand["colors"].get("background", "#171717")
+surface_color = brand["colors"].get("surface", "#181818")
 accent_color = brand["colors"].get("accent", "#2f6bff")
 
 back_svg = f"""<svg width="400" height="240" viewBox="0 0 400 240" xmlns="http://www.w3.org/2000/svg">

@@ -11,14 +11,15 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import streams.shared.Back
 
 // The colour a main page takes from its billboard, and how both it and the pinned header answer the
 // page's scroll. Read off the owner's five frames of the reference on a phone (2026-12-27, 900 px
 // for 421.5 dp, the side gutters sampled at eight heights): the colour stays where it is on the
 // screen while the page moves over it, is a dark grey brown at the start edge and lighter at the
-// end edge, reaches black about 800 dp down, and dims to nothing by the time the billboard has
-// gone. The header is a black sheet over it: clear until the page has moved 52 dp, then evenly
-// darker, and black at 200 dp.
+// end edge, reaches the page's own colour about 800 dp down, and dims to nothing by the time the billboard has
+// gone. The header is a sheet of the page's colour over it: clear until the page has moved 52 dp,
+// then evenly more solid, and whole at 200 dp.
 
 /**
  * The light (relative luminance) the colour has at the page's two sides. The end side is the
@@ -101,10 +102,10 @@ internal fun Modifier.ambientWash(color: () -> Color, list: LazyListState): Modi
         Brush.verticalGradient(
             0f to Color.Transparent,
             0.20f to Color.Transparent,
-            0.45f to Color.Black.copy(alpha = 0.26f),
-            0.72f to Color.Black.copy(alpha = 0.60f),
-            1f to Color.Black,
+            0.45f to Back.copy(alpha = 0.26f),
+            0.72f to Back.copy(alpha = 0.60f),
+            1f to Back,
         ),
     )
-    if (gone > 0f) drawRect(Color.Black, alpha = gone)
+    if (gone > 0f) drawRect(Back, alpha = gone)
 }

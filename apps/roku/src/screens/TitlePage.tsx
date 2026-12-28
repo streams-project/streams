@@ -163,12 +163,12 @@ export function TitlePage(props: { shell: Shell }) {
             <rectangle
               width={SCREEN_WIDE}
               height={SCREEN_HIGH}
-              color="0x0b0b10cc"
+              color="0x171717cc"
               effect={
                 <effect
                   gradientStyle="linear"
                   gradientAngle={0}
-                  gradientColors={["0x0b0b10f2", "0x0b0b10b8", "0x0b0b1055"]}
+                  gradientColors={["0x171717f2", "0x171717b8", "0x17171755"]}
                 />
               }
             />

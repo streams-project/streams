@@ -324,6 +324,9 @@ pub enum Mark {
     /// A picture from this address, filling the part and clipped to its corner. The plate under it
     /// is a part of its own, so a picture that has not arrived leaves the plate showing.
     Picture { url: String },
+    /// The light the picture at this address throws on the page, strongest at the top of the part and
+    /// gone at its foot. A painter reads the colour off the picture, and draws nothing until it can.
+    Glow { url: String },
     /// A square of cells for a camera to read, each dark one in this part's ink, row by row.
     Code { across: usize, dark: Vec<bool> },
     /// Where typing goes: straight after these words, at this size, which a painter measures.
@@ -433,6 +436,14 @@ impl Part {
             border: None,
             turn: 0.0,
         }
+    }
+
+    /// The light of this picture, over the top of a page.
+    #[must_use]
+    pub fn glow(rect: Rect, url: impl Into<String>) -> Self {
+        let mut part = Self::plate(rect, Ink::Background, Corner::Square);
+        part.mark = Mark::Glow { url: url.into() };
+        part
     }
 
     #[must_use]
@@ -713,7 +724,9 @@ impl Scene {
     pub fn outside(&self) -> Vec<&Part> {
         self.parts
             .iter()
-            .filter(|part| part.turn == 0.0 && !matches!(part.mark, Mark::Scrim { .. }))
+            .filter(|part| {
+                part.turn == 0.0 && !matches!(part.mark, Mark::Scrim { .. } | Mark::Glow { .. })
+            })
             .filter(|part| {
                 part.rect.x < 0.0
                     || part.rect.y < 0.0

@@ -92,16 +92,16 @@ constexpr float dip(int ref) { return dp(ref); }
 namespace Ink {
 
 // The page behind everything. `brand.json` colors.background.
-constexpr std::uint32_t BACK = 0xFF0B0B10u;
+constexpr std::uint32_t BACK = 0xFF171717u;
 
 // A panel lifted off the page: the hero. colors.surface.
-constexpr std::uint32_t PLATE = 0xFF16161Du;
+constexpr std::uint32_t PLATE = 0xFF181818u;
 
 // A tile before its artwork arrives. colors.raised.
-constexpr std::uint32_t RAISED = 0xFF24242Eu;
+constexpr std::uint32_t RAISED = 0xFF262626u;
 
 // Words that are not the point: a fact, a dot between facts. colors.muted.
-constexpr std::uint32_t MUTED = 0xFFA6A6B3u;
+constexpr std::uint32_t MUTED = 0xFFA3A3A3u;
 
 // A profile's plate. colors.accent.
 constexpr std::uint32_t ACCENT = 0xFF2F6BFFu;

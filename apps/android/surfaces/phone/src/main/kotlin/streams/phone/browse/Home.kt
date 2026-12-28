@@ -97,9 +97,9 @@ private val ChipScreens = listOf("series", "films", "games", "new")
 /** The page's foot behind the floating bar: clear above it, black under it. */
 private val FootFade = Brush.verticalGradient(
     0f to Color.Transparent,
-    0.35f to Color.Black.copy(alpha = 0.35f),
-    0.75f to Color.Black.copy(alpha = 0.88f),
-    1f to Color.Black,
+    0.35f to Back.copy(alpha = 0.35f),
+    0.75f to Back.copy(alpha = 0.88f),
+    1f to Back,
 )
 
 /**
@@ -331,7 +331,7 @@ fun Home(shell: Shell, seen: Seen, openDownloads: (() -> Unit)? = null) {
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .drawBehind { drawRect(Color.Black, alpha = headerBlack(list, chipSlide, this)) }
+                    .drawBehind { drawRect(Back, alpha = headerBlack(list, chipSlide, this)) }
                     .statusBarsPadding()
                     // One stop of the page for a screen reader, and the first one.
                     //
@@ -374,9 +374,9 @@ fun Home(shell: Shell, seen: Seen, openDownloads: (() -> Unit)? = null) {
         }
     }
 
-    // Black, and not the brand's near black: the reference's page ends on it, and the header and the
-    // colour behind it both fade to it, so nothing shows where one stops.
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    // The brand's own page colour, as every other page wears. The header and the billboard's colour
+    // both fade to it, so nothing shows where one stops.
+    Box(Modifier.fillMaxSize().background(Back)) {
         if (rail) {
             Row(Modifier.fillMaxSize()) {
                 NavigationRailBar(barItems)

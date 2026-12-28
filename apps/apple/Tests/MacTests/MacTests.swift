@@ -197,7 +197,7 @@ final class MacTests: XCTestCase {
             defer: false
         )
         window.appearance = NSAppearance(named: .darkAqua)
-        window.backgroundColor = NSColor(red: 0x0B / 255.0, green: 0x0B / 255.0, blue: 0x10 / 255.0, alpha: 1.0)
+        window.backgroundColor = NSColor(red: 0x17 / 255.0, green: 0x17 / 255.0, blue: 0x17 / 255.0, alpha: 1.0)
         window.contentView = hosting
         // Native glass is composited by WindowServer, outside cacheDisplay's bitmap.
         window.orderBack(nil)
@@ -1012,6 +1012,21 @@ final class MacTests: XCTestCase {
             try await renderPNG(MacAppView(shell: shell), size: CGSize(width: 1440, height: 900), name: "mac-door-wall-\(language)-1440x900")
             XCTAssertTrue(shell.shown.asked.contains("fixture://card5"))
         }
+    }
+
+    /// The same examples `apps/web/src/surfaces/glow.rs` is held to; the desktop painter carries this rule word for word.
+    func testAPictureLightsThePageQuietly() throws {
+        for (colour, want) in [([0.6, 0.4, 0.2], [71, 57, 44]), ([0.1, 0.2, 0.8], [54, 58, 86]), ([0.5, 0.5, 0.5], [60, 60, 60]),
+                               ([0.05, 0.02, 0.01], [28, 23, 21]), ([0, 0, 0], [0, 0, 0])] {
+            let got = artGlowLit(colour)
+            XCTAssertEqual([got.red, got.green, got.blue], want, "\(colour)")
+        }
+        let blue: [UInt8] = [0, 0, 255, 255], grey: [UInt8] = [200, 200, 200, 255]
+        let mostlyGrey = try XCTUnwrap(artGlow(Array(repeatElement(blue, count: 3).joined()) + Array(repeatElement(grey, count: 9).joined())))
+        XCTAssertGreaterThan(mostlyGrey.blue, mostlyGrey.red, "the one colour in a grey picture is the one it lends")
+        let plain = try XCTUnwrap(artGlow(grey))
+        XCTAssertEqual(plain.red, plain.blue)
+        XCTAssertNil(artGlow([]))
     }
 
     @MainActor

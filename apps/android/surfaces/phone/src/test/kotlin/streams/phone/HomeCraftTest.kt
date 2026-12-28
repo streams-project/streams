@@ -18,6 +18,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsActions
@@ -58,6 +59,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import streams.ports.Seen
 import streams.ports.titleKey
+import streams.shared.Back
 import streams.shared.Brand
 import streams.shared.Speaking
 import streams.shared.installLoader
@@ -325,9 +327,9 @@ class HomeCraftTest {
         val past = drawn()
         // Between the header and the bar, in the 12 dp beside the rows, where only the page shows.
         for (y in listOf(150, 300, 450, 600)) {
-            assertEquals("black at $y dp", AndroidColor.BLACK, past.getPixel(past.width / 80, px(y)))
+            assertEquals("the page's own colour at $y dp", Back.toArgb(), past.getPixel(past.width / 80, px(y)))
         }
-        assertEquals("the header is black too", AndroidColor.BLACK, past.getPixel(past.width / 2, px(30)))
+        assertEquals("and the header's", Back.toArgb(), past.getPixel(past.width / 2, px(30)))
         past.recycle()
     }
 

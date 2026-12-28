@@ -490,6 +490,19 @@ fn hero(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) -> f64 
     let card_high = hero_high(scene.window);
     let top = y + sizes::hero_top(wide);
     let rect = Rect::new(margin, top, card_wide, card_high);
+    let art = section.tiles.first().and_then(|tile| {
+        image(
+            tile,
+            &[ImageRole::Backdrop, ImageRole::Still, ImageRole::Art],
+        )
+    });
+    if let Some(url) = &art {
+        // From the window's top edge, behind the bar, to a fifth above the card's foot. It is a
+        // part of the page, so it leaves with the card.
+        let from = y - sizes::BAR_HIGH;
+        let lit = Rect::new(0.0, from, wide, top + card_high * 0.8 - from);
+        scene.add(Part::glow(lit, url.clone()));
+    }
     scene.add(Part::plate(rect, Ink::Surface, Corner::Panel));
     let Some(tile) = section.tiles.first() else {
         scene.add(
@@ -499,10 +512,7 @@ fn hero(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) -> f64 
         );
         return sizes::hero_top(wide) + card_high + sizes::HERO_GAP;
     };
-    if let Some(url) = image(
-        tile,
-        &[ImageRole::Backdrop, ImageRole::Still, ImageRole::Art],
-    ) {
+    if let Some(url) = art {
         scene.add(Part::picture(rect, Corner::Panel, url).saying(tile.name.clone()));
     } else {
         scene.add(Part::scrim(
@@ -2426,6 +2436,38 @@ mod tests {
             }
             _ => None,
         })
+    }
+
+    /// The hero's light is behind everything, starts at the window's top edge, stops above the
+    /// card's foot, and is the hero's own picture.
+    #[test]
+    fn the_hero_lights_the_page_with_its_own_picture() {
+        for (wide, high) in WINDOWS {
+            let scene = browsing().draw(Window::new(wide, high));
+            let glows: Vec<_> = scene
+                .parts
+                .iter()
+                .enumerate()
+                .filter_map(|(at, part)| match &part.mark {
+                    Mark::Glow { url } => Some((at, part.rect, url.clone())),
+                    _ => None,
+                })
+                .collect();
+            let [(at, lit, url)] = glows.as_slice() else {
+                panic!("{} lights at {wide}", glows.len());
+            };
+            let card = scene
+                .parts
+                .iter()
+                .enumerate()
+                .find(
+                    |(_, part)| matches!(&part.mark, Mark::Picture { url: drawn } if drawn == url),
+                )
+                .expect("the hero's picture");
+            assert!(*at < card.0, "the light is over the picture at {wide}");
+            assert!((lit.x, lit.y, lit.wide) == (0.0, 0.0, wide), "{lit:?}");
+            assert!(lit.bottom() > card.1.rect.y && lit.bottom() < card.1.rect.bottom());
+        }
     }
 
     /// The hero keeps the reference's ratio at a laptop's size, and the row under it shows its

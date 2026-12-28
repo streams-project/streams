@@ -14,6 +14,7 @@ use wasm_bindgen::JsCast;
 
 use super::age::AgeTicket;
 use super::door::Logo;
+use super::glow::Glow;
 use super::search::SearchBox;
 use super::words::{fill, filled, number};
 use super::{
@@ -649,6 +650,7 @@ fn Hero(section: Section) -> impl IntoView {
         &tile.images,
         &[ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster],
     );
+    let seen = picture.clone().map(|(url, _)| url);
     let img_failed = RwSignal::new(false);
     let key = tile.title;
     // A tile carries neither age mark nor synopsis, so the billboard reads the title once for both.
@@ -665,6 +667,7 @@ fn Hero(section: Section) -> impl IntoView {
         }
     };
     view! {
+        <Glow url=seen/>
         <section class="hero">
             {move || picture.clone().filter(|_| !img_failed.get()).map(|(url, role)| view! {
                 <img
