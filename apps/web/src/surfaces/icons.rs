@@ -11,6 +11,8 @@ pub const ADD: &str = "M11 11V5h2v6h6v2h-6v6h-2v-6H5v-2z";
 pub const CROSS: &str = "M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z";
 pub const CHECK: &str = "m10 15.17l9.192-9.191l1.414 1.414L10 17.999l-6.364-6.364l1.414-1.414z";
 pub const CARET: &str = "m12 16l-6-6h12z";
+/// A stroke that points down: there is more of this under it.
+pub const DOWN: &str = "M12 16 5 9l1.4-1.4 5.6 5.6 5.6-5.6L19 9z";
 pub const SEARCH: &str = "m18.031 16.617l4.283 4.282l-1.415 1.415l-4.282-4.283A8.96 8.96 0 0 1 11 20c-4.968 0-9-4.032-9-9s4.032-9 9-9s9 4.032 9 9a8.96 8.96 0 0 1-1.969 5.617m-2.006-.742A6.98 6.98 0 0 0 18 11c0-3.867-3.133-7-7-7s-7 3.133-7 7s3.133 7 7 7a6.98 6.98 0 0 0 4.875-1.975z";
 pub const BELL: &str = "M20 17h2v2H2v-2h2v-7a8 8 0 1 1 16 0zm-2 0v-7a6 6 0 0 0-12 0v7zm-9 4h6v2H9z";
 /// Points to the start of a line, so it turns over where lines run the other way (`.icon-turns`).

@@ -15,6 +15,7 @@ use wasm_bindgen::JsCast;
 use super::age::AgeTicket;
 use super::door::Logo;
 use super::glow::Glow;
+use super::peek::{Peek, PeekCard};
 use super::search::{Offered, SearchBox};
 use super::words::{fill, filled, number};
 use super::{
@@ -536,6 +537,48 @@ fn tile_says(shared: Shared, tile: &Tile, rank: Option<u32>) -> String {
     tile.name.clone()
 }
 
+/// How strongly the line round a place in a Top 10 row stands out: `rank_ink` in the desktop window.
+const fn rank_ink(rank: u32) -> f64 {
+    match rank {
+        1 => 0.5,
+        2 => 0.45,
+        3 => 0.4,
+        4 => 0.35,
+        _ => 0.3,
+    }
+}
+
+/// Where that line begins to fade and where it is gone, from where the numeral starts. The pairs are
+/// hundredths of the poster's width from the tile's own start (`rank_fade` in the desktop window), and
+/// the start is the style sheet's `--at`.
+fn rank_fade(rank: u32, from_right: bool) -> (f64, f64) {
+    let (from, to) = if rank < 10 {
+        (64.0, 103.0)
+    } else {
+        (15.0, 125.0)
+    };
+    let at = match rank {
+        1 => 32.2,
+        ..10 => 9.25,
+        _ => -2.9,
+    };
+    if from_right {
+        (at - from, at - to)
+    } else {
+        (from - at, to - at)
+    }
+}
+
+/// Whether the page runs from the right. The words' language decides it, so it is read again with them.
+fn from_right(shared: Shared) -> bool {
+    shared.lang.track();
+    host::window()
+        .document()
+        .and_then(|page| page.document_element())
+        .and_then(|root| root.get_attribute("dir"))
+        .is_some_and(|dir| dir == "rtl")
+}
+
 #[component]
 pub(super) fn Card(
     tile: Tile,
@@ -543,6 +586,9 @@ pub(super) fn Card(
     /// The name stands in the foot of the picture: a grid of titles looked for by name.
     #[prop(default = false)]
     named: bool,
+    /// Takes it out of its row, on a title that is being watched.
+    #[prop(default = None)]
+    remove: Option<Callback<()>>,
 ) -> impl IntoView {
     let shared = expect_context::<Shared>();
     let picture = image_with_role(
@@ -560,9 +606,17 @@ pub(super) fn Card(
     });
     let new = tile.badges.iter().any(|badge| badge.kind == BadgeKind::New);
     let says = tile_says(shared, &tile, rank);
+    let peek = expect_context::<Peek>();
+    let me = peek.numbered();
     view! {
         <div class="tile" class:ranked=rank.is_some()>
-            <button class="card" on:click=move |_| host::go(&address) aria-label=says>
+            <button
+                class="card"
+                on:click=move |_| host::go(&address)
+                on:pointermove=move |event| peek.over(&event, me, &tile, rank.is_some(), remove)
+                on:pointerleave=move |_| peek.off(me)
+                aria-label=says
+            >
                 {move || match picture.clone().filter(|_| !img_failed.get()) {
                     Some((url, role)) => view! {
                         <picture>
@@ -597,8 +651,23 @@ pub(super) fn Card(
             // and WCAG 2.5.3 / Axe visible-text extraction includes `aria-hidden` descendants.
             {rank.map(|rank| view! {
                 <span class="rank" aria-hidden="true">{number(shared, rank)}</span>
-                <svg class="rank-place" aria-hidden="true" viewBox="0 0 100 142.926">
-                    <text class:first={rank == 1} class:two={rank > 9}>{number(shared, rank)}</text>
+                <svg
+                    class="rank-place"
+                    aria-hidden="true"
+                    viewBox="0 0 100 142.926"
+                    style=format!("opacity:{}", rank_ink(rank))
+                >
+                    {move || {
+                        let (from, to) = rank_fade(rank, from_right(shared));
+                        view! {
+                            <linearGradient
+                                id=format!("rank-{rank}") gradientUnits="userSpaceOnUse" x1=from.to_string() x2=to.to_string() y1="0" y2="0"
+                                // Written whole: the macro puts a group round each stop, and a gradient reads none inside one.
+                                inner_html="<stop offset='0'/><stop offset='1' stop-opacity='0'/>"
+                            ></linearGradient>
+                        }
+                    }}
+                    <text class:first={rank == 1} class:two={rank > 9} stroke=format!("url(#rank-{rank})")>{number(shared, rank)}</text>
                 </svg>
             })}
             {new.then(|| view! {
@@ -617,9 +686,9 @@ fn ContinueCard(tile: Tile) -> impl IntoView {
     let gone = RwSignal::new(false);
     let keyed = tile.title;
     let details = title_address(keyed);
-    let remove = move |_| {
-        menu.set(false);
-        gone.set(true);
+    let remove = move || {
+        let _ = menu.try_set(false);
+        let _ = gone.try_set(true);
         host::act(Action::Command {
             command: Command::Hide { title: keyed },
         });
@@ -627,7 +696,7 @@ fn ContinueCard(tile: Tile) -> impl IntoView {
     view! {
         {move || (!gone.get()).then(|| { let tile = tile.clone(); let details = details.clone(); view! {
             <div class="going">
-                <Card tile=tile/>
+                <Card tile=tile remove=Some(Callback::new(move |()| remove()))/>
                 <div class="going-row">
                     <button
                         class="plain"
@@ -647,7 +716,7 @@ fn ContinueCard(tile: Tile) -> impl IntoView {
                 </div>
                 {move || menu.get().then(|| view! {
                     <div class="going-menu" role="menu">
-                        <button class="plain" role="menuitem" on:click=remove>
+                        <button class="plain" role="menuitem" on:click=move |_| remove()>
                             {label_text(shared, "row.continue.remove")}
                         </button>
                     </div>
@@ -1133,6 +1202,8 @@ pub fn Browse() -> impl IntoView {
     let shared = expect_context::<Shared>();
     let depth = Depth::new();
     let page = Page::new();
+    let peek = Peek::new();
+    provide_context(peek);
     // One page and one set of depths per answer, both started again on the same stamp.
     let stamp = Memo::new(move |_| page_stamp(shared));
     Effect::new(move |_| {
@@ -1206,6 +1277,7 @@ pub fn Browse() -> impl IntoView {
             }}
             <super::ops::OpsEntry/>
         </main>
+        <PeekCard peek=peek/>
     }
 }
 
@@ -2145,7 +2217,7 @@ mod tests {
         let prod = code.split_once("#[cfg(test)]").expect("tests").0;
         let card = prod.split_once("fn Card(").expect("Card component").1;
         let button = card
-            .split_once("<button class=\"card\"")
+            .split_once("class=\"card\"")
             .expect("card button")
             .1
             .split_once("</button>")

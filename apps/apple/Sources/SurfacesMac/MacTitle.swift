@@ -217,14 +217,15 @@ struct MacTitleView: SwiftUI.View {
                     .padding(.trailing, 4)
             }
 
-            disc("list", inList ? "icon_check" : "icon_plus", macFallbackWord(seen, inList ? "list.added" : "list.add", "My List"), state: inList) {
+            MacMark(icon: inList ? "icon_check" : "icon_plus", says: macFallbackWord(seen, inList ? "list.added" : "list.add", "My List"), size: 44) {
                 inList.toggle()
                 shell.act(.command(ActionCommand(command: .list(CommandList(inList: inList, title: detail.title)))))
             }
-            reaction(detail.title, .down, "icon_thumb_down", macFallbackWord(seen, "player.down", "Not for me"))
-            reaction(detail.title, .up, "icon_thumb_up", macFallbackWord(seen, "player.up", "I like this"))
-            reaction(detail.title, .love, "icon_love", macFallbackWord(seen, "player.love", "Love this!"))
+            .accessibilityIdentifier("title.list")
+            MacThumb(shell: shell, seen: seen, title: detail.title, rating: $rating, size: 44)
         }
+        // What comes up over a disc is over the lettering too.
+        .zIndex(1)
     }
 
     /// The hero's own button.
@@ -244,26 +245,6 @@ struct MacTitleView: SwiftUI.View {
         .saysItsWords(on: on)
         .accessibilityIdentifier(id)
         .padding(.trailing, 4)
-    }
-
-    private func disc(_ id: String, _ icon: String, _ says: String, on: Bool = false, state: Bool, action: @escaping () -> Void) -> some SwiftUI.View {
-        Button(action: action) {
-            Icon(icon, 22, tint: on ? Back : .white).modifier(MacDisc(on: on, hovered: hovered == id))
-        }
-        .buttonStyle(.plain)
-        .onHover { hover(id, $0) }
-        .help(says)
-        .says(says, state: state ? macFallbackWord(seen, "settings.on", "On") : "")
-        .accessibilityIdentifier("title.\(id)")
-    }
-
-    private func reaction(_ key: TitleKey, _ target: Rating, _ icon: String, _ label: String) -> some SwiftUI.View {
-        let active = rating == target
-        return disc(icon, icon, label, on: active, state: active) {
-            let next: Rating? = active ? nil : target
-            rating = next
-            shell.act(.command(ActionCommand(command: .rate(CommandRate(rating: next, title: key)))))
-        }
     }
 
     /// What it is on the leading side, what kind of thing it is on the trailing one.

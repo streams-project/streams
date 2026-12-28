@@ -211,7 +211,7 @@ export function Gate(props: { shell: Shell; pictures?: Pictures | undefined }) {
           <effect
             gradientStyle="linear"
             gradientAngle={270}
-            gradientColors={["0x171717aa", "0x171717cc", "0x171717f5"]}
+            gradientColors={["0x141414aa", "0x141414cc", "0x141414f5"]}
           />
         }
       />

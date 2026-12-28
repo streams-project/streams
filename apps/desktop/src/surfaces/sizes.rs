@@ -337,11 +337,33 @@ pub const fn rank_place(rank: u32) -> (f64, f64, f64) {
     }
 }
 
-/// The line round it, all of it outside the digit, and how strongly it stands out from the ground.
-/// The digit is filled over it, so the strokes a digit is built of never show. What it goes round is as much darker than the ground as [`RANK_DARK`] says.
+/// How strongly the line round that numeral stands out from the ground. The first four places are
+/// louder than the rest. The reference's own five, read from its page on 2026-12-28.
+#[must_use]
+pub const fn rank_ink(rank: u32) -> f64 {
+    match rank {
+        1 => 0.50,
+        2 => 0.45,
+        3 => 0.40,
+        4 => 0.35,
+        _ => 0.30,
+    }
+}
+
+/// Where that line begins to fade and where it is gone, in posters' widths from the tile's own start:
+/// under the poster it is not there. Read with [`rank_ink`].
+#[must_use]
+pub const fn rank_fade(rank: u32) -> (f64, f64) {
+    if rank < 10 {
+        (0.64, 1.03)
+    } else {
+        (0.15, 1.25)
+    }
+}
+
+/// The line round it, all of it outside the digit. The digit is filled over it, so the strokes a digit is built of never show.
+/// Inside it is the page's own ground (the owner, 2026-12-28).
 pub const RANK_LINE: f64 = 0.037;
-pub const RANK_LINE_INK: f64 = 0.28;
-pub const RANK_DARK: f64 = 0.65;
 
 /// How tall the pictures of a row are. A Top 10 row's are posters, and it is that much taller.
 #[must_use]

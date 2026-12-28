@@ -129,6 +129,7 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
                 }
             }
             .background(Back)
+            .modifier(MacPeekLayer(shell: shell, seen: seen, window: geo.size))
         }
     }
 

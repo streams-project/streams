@@ -13,7 +13,7 @@ use crate::host::Reply;
 
 use super::browse::{TILE_ART, image, title_address};
 use super::letters::wide_of;
-use super::scene::{Corner, Field, Glyph, Ink, Mark, Part, Rect, Scene, ScrimDir, Touch};
+use super::scene::{Corner, Field, Glyph, Ink, Mark, Part, Rect, Scene, ScrimDir, Spot, Touch};
 use super::{
     Ask, LocalMove, SEARCH_NAMES_PREFIX, SEARCH_OFFERED_PREFIX, SEARCH_PREFIX, SETTLE, Surface,
     WIRE, sizes, url_encode,
@@ -438,6 +438,12 @@ fn grid(scene: &mut Scene, tiles: &[Tile], top: f64) -> f64 {
 }
 
 fn named_tile(scene: &mut Scene, rect: Rect, tile: &Tile) {
+    scene.spots.push(Spot {
+        part: scene.parts.len(),
+        rect,
+        tile: tile.clone(),
+        kind: SectionKind::Grid,
+    });
     scene.add(
         Part::plate(rect, Ink::Raised, Corner::Card)
             .touched(Touch::Does(Ask::Go(title_address(tile))))

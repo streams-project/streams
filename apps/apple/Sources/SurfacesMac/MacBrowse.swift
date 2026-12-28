@@ -359,12 +359,23 @@ struct MacRow: SwiftUI.View {
     /// The tile at the leading margin, which a drag moves as well as an arrow.
     @State private var first: String?
     @State private var hovered: String?
+    /// What was taken out of this row here, before the server has heard it.
+    @State private var gone: Set<String> = []
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some SwiftUI.View {
-        let tiles = section.tiles
+        let tiles = section.tiles.filter { !gone.contains($0.title.rawValue) }
         let at = first.flatMap { id in tiles.firstIndex { $0.title.rawValue == id } } ?? 0
         let last = max(0, tiles.count - layout.across)
+        if !tiles.isEmpty { row(tiles, at: at, last: last).onChange(of: section.tiles.count) { gone = [] } }
+    }
+
+    private func remove(_ tile: Tile) {
+        gone.insert(tile.title.rawValue)
+        shell.act(.command(ActionCommand(command: .hide(CommandHide(title: tile.title)))))
+    }
+
+    private func row(_ tiles: [Tile], at: Int, last: Int) -> some SwiftUI.View {
         VStack(alignment: .leading, spacing: 0) {
             if section.hasTitle, !section.title.isEmpty {
                 Text(section.title)
@@ -437,7 +448,8 @@ struct MacRow: SwiftUI.View {
                     if isNew { newMark.padding(.bottom, 8) }
                 }
                 .overlay {
-                    MacRounded(Corner.card + 4).strokeBorder(Color.white.opacity(lit ? 1 : 0), lineWidth: 2).padding(-4)
+                    macCardShape(Corner.card + 4, poster: ranked)
+                        .strokeBorder(Color.white.opacity(lit ? 1 : 0), lineWidth: 2).padding(-4)
                 }
                 // How far through it is stands under the picture, where no round corner cuts it.
                 .padding(.bottom, tile.hasPercent && tile.percent > 0 ? 11 : 0)
@@ -466,9 +478,7 @@ struct MacRow: SwiftUI.View {
                 }
             }
             if section.kind == .continue {
-                Button(role: .destructive) {
-                    shell.act(.command(ActionCommand(command: .hide(CommandHide(title: tile.title)))))
-                } label: {
+                Button(role: .destructive) { remove(tile) } label: {
                     Text(macFallbackWord(seen, "row.remove", "Remove from Row"))
                 }
             }
@@ -477,6 +487,7 @@ struct MacRow: SwiftUI.View {
             let id = tile.title.rawValue
             hovered = on ? id : (hovered == id ? nil : hovered)
         }
+        .modifier(MacPeeks(tile: tile, ranked: ranked, high: box.height, remove: section.kind == .continue ? { remove(tile) } : nil))
         .says(tile.name)
         // The numeral goes on under the poster.
         .background(alignment: .topLeading) {
@@ -510,6 +521,15 @@ private struct MacRankPlace: SwiftUI.View {
         case ..<10: (1.811, 1.372, 0.0925)
         default: (1.382, 1.217, -0.029)
         }
+        let ink: Double = switch rank {
+        case 1: 0.5
+        case 2: 0.45
+        case 3: 0.4
+        case 4: 0.35
+        default: 0.3
+        }
+        // Where the line begins to fade and where it is gone: under the poster it is not there.
+        let (from, to): (CGFloat, CGFloat) = rank < 10 ? (0.64, 1.03) : (0.15, 1.25)
         let room = half * 0.1
         Canvas { context, canvas in
             let digits = BrandFont.outline(number(rank), half * size, 800)
@@ -517,14 +537,24 @@ private struct MacRankPlace: SwiftUI.View {
             let left = direction == .rightToLeft ? canvas.width - at - digits.wide : at
             let path = Path(digits.path).applying(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: left, ty: room + half * foot))
             // Filled over its line, so the strokes a digit is built of never show.
-            context.stroke(path, with: .color(.white.opacity(0.28)), lineWidth: half * 0.074)
+            let along = [from, to].map { step in
+                let x = room + half * step
+                return CGPoint(x: direction == .rightToLeft ? canvas.width - x : x, y: 0)
+            }
+            let fade = Gradient(colors: [.white.opacity(ink), .white.opacity(0)])
+            context.stroke(path, with: .linearGradient(fade, startPoint: along[0], endPoint: along[1]), lineWidth: half * 0.074)
             context.fill(path, with: .color(Back))
-            context.fill(path, with: .color(.black.opacity(0.65)))
         }
         .frame(width: half * 1.7 + 2 * room, height: box.height + 2 * room)
         .offset(x: -half - room, y: -room)
         .allowsHitTesting(false)
     }
+}
+
+/// A tile's outline. A Top 10 poster is square where the numeral goes on under it.
+func macCardShape(_ corner: CGFloat, poster: Bool) -> UnevenRoundedRectangle {
+    let start = poster ? 0 : corner
+    return UnevenRoundedRectangle(topLeadingRadius: start, bottomLeadingRadius: start, bottomTrailingRadius: corner, topTrailingRadius: corner, style: .circular)
 }
 
 /// A title's picture in a wide tile, or its name in the middle of a plate where it has none.
@@ -550,7 +580,7 @@ struct MacTileFace: SwiftUI.View {
             }
         }
         .frame(width: box.width, height: box.height)
-        .clipShape(MacRounded(Corner.card))
+        .clipShape(macCardShape(Corner.card, poster: poster))
     }
 
     private var size: CGFloat { min(15, max(12, page * 0.0135)) }

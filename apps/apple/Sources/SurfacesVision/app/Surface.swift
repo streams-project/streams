@@ -3,12 +3,12 @@ import SwiftUI
 /// What this surface is drawn on, and how far forward each thing stands.
 ///
 /// Both of the other surfaces in this family paint a dark plate and then paint on it: `Back` is
-/// `#171717`, `Plate` is `#181818`, `Raised` is `#262626`, and every word on both is literal white
+/// `#141414`, `Plate` is `#181818`, `Raised` is `#262626`, and every word on both is literal white
 /// (`SurfacesShared/Theme.swift`). That is right for a television in a dim room and for a phone
 /// whose screen is the only light. It is wrong here, twice.
 ///
 /// It is wrong because there is nothing to paint on. A window here hangs in the viewer's own room
-/// and the system draws its material; the room shows through it. Filling that with `#171717` makes
+/// and the system draws its material; the room shows through it. Filling that with `#141414` makes
 /// an opaque black slab floating in a living room -- it throws away the one thing that makes a
 /// window in space readable, which is that the system continuously adjusts its material to the
 /// light actually falling on it. And it is wrong because white ink assumes a dark plate: on glass

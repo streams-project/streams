@@ -96,6 +96,9 @@ enum MacJourneyDriver {
         if mode == "look" {
             let size = (value(for: "--journey-size", in: CommandLine.arguments) ?? "1440x900").split(separator: "x").compactMap { Double($0) }
             resize(window, width: size[0], height: size[1])
+            // The one pointer here is `point`'s. The page also asks where the one on the screen is, so the
+            // window stands where that one hardly ever goes: all but a strip of it past the screen's side.
+            if let screen = window.screen { window.setFrameOrigin(NSPoint(x: screen.frame.maxX - 40, y: window.frame.minY)) }
             for place in (value(for: "--journey-look", in: CommandLine.arguments) ?? "home=/").split(separator: ",") {
                 // A place is `name=/address`, and may go on with `;scroll:Y`, `;click:X:Y`, `;point:X:Y` and `;type:words`.
                 let part = place.split(separator: "=", maxSplits: 1).map(String.init)

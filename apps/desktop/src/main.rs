@@ -16,7 +16,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use contract::core_msg::{Action, Event, EventBody};
 use contract::screen::AgeTone;
-use desktop::surfaces::scene::{Align, Corner, Glyph, Ink, Mark, Scene, ScrimDir, Ticket};
+use desktop::surfaces::scene::{Align, Corner, Glyph, Ink, Mark, Scene, ScrimDir, Ticket, Touch};
 use desktop::{
     Ask, DownloadItem, FileDownloads, Host, HostWaker, SavedDownload, Settings, Surface, Turn,
     Window, server_from_deployment,
@@ -32,7 +32,7 @@ const MACOS_PAINTER_SWIFT: &str = r##"
 import AppKit
 import Foundation
 
-struct PartDTO: Decodable {
+struct PartDTO: Decodable, Equatable {
     let kind: String
     let x: Double
     let y: Double
@@ -65,12 +65,34 @@ struct PartDTO: Decodable {
     let turn: Double?
     let across: Int?
     let dark: String?
+    let fade: [Double]?
+    let round: String?
+    let still: Bool?
     let interactive: Bool
     let focused: Bool
     let focusColor: String
 }
 
-struct TicketDTO: Decodable {
+/// A run of the frame's parts that comes up over the rest of it and goes again.
+struct OverDTO: Decodable {
+    let key: String
+    let first: Int
+    let count: Int
+    /// The point it grows about, and the share of its size it starts at.
+    let about: [Double]
+    let from: Double
+    /// Milliseconds in and out, of the growing and of the fading, and how each of them runs.
+    let moves: [Double]
+    let fades: [Double]
+    let moving: [Double]
+    let fadeIn: [Double]
+    let fadeOut: [Double]
+    let shadow: Bool
+
+    var range: Range<Int> { first..<(first + count) }
+}
+
+struct TicketDTO: Decodable, Equatable {
     let label: String
     let fill: String
     let ink: String
@@ -95,6 +117,9 @@ struct FrameDTO: Decodable {
     let pointer: [Double]?
     let pixels: Double?
     let parts: [PartDTO]
+    let overs: [OverDTO]?
+    /// How far into coming up a saved picture shows them, in milliseconds. Not said: all the way.
+    let moment: Double?
     let savePng: String?
     let quitAfterSave: Bool?
     let arrives: String?
@@ -156,7 +181,7 @@ func brandFont(_ size: CGFloat, _ weight: Int, even: Bool = false) -> NSFont {
 
 /// A numeral that starts at its box's start and is written on its foot. The line round it is one
 /// colour inside and out, so it is the ground's own with that much ink in it and not seen through.
-func drawNumeral(_ text: String, in box: NSRect, size: CGFloat, line: CGFloat, color: NSColor, ground: NSColor, rtl: Bool) {
+func drawNumeral(_ text: String, in box: NSRect, size: CGFloat, line: CGFloat, fade: [Double], color: NSColor, ground: NSColor, rtl: Bool) {
     guard let ctx = NSGraphicsContext.current?.cgContext else { return }
     let set = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: brandFont(size, 800)]))
     let left = rtl ? box.maxX - CGFloat(CTLineGetTypographicBounds(set, nil, nil, nil)) : box.minX
@@ -175,11 +200,18 @@ func drawNumeral(_ text: String, in box: NSRect, size: CGFloat, line: CGFloat, c
     }
     ctx.saveGState()
     ctx.addPath(digits)
-    ctx.setStrokeColor(mixed(ground, color, color.alphaComponent).cgColor)
+    ctx.saveGState()
     ctx.setLineWidth(line * 2)
-    ctx.strokePath()
+    ctx.replacePathWithStrokedPath()
+    ctx.clip()
+    let along = fade.map { rtl ? box.maxX - CGFloat($0) : box.minX + CGFloat($0) }
+    let inks = [mixed(ground, color, color.alphaComponent).cgColor, ground.cgColor] as CFArray
+    if along.count == 2, let run = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: inks, locations: [0, 1]) {
+        ctx.drawLinearGradient(run, start: CGPoint(x: along[0], y: 0), end: CGPoint(x: along[1], y: 0), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+    }
+    ctx.restoreGState()
     ctx.addPath(digits)
-    ctx.setFillColor(mixed(ground, .black, 0.65).cgColor)
+    ctx.setFillColor(ground.cgColor)
     ctx.fillPath()
     ctx.restoreGState()
 }
@@ -694,7 +726,7 @@ func drawText(_ str: String, in rect: NSRect, size: CGFloat, weight: Int, color:
     let px = pixelsToOne()
     let up = (font.ascender * px).rounded() / px, down = (-font.descender * px).rounded() / px
     let line = leading ?? (up + down)
-    let wraps = (align != "middle" || leading != nil) && rect.height >= size * 2.2 && (str.contains("\n") || natural > rect.width + 2.0)
+    let wraps = (align != "middle" || leading != nil) && rect.height >= min(size * 2.2, (leading ?? .infinity) * 2) && (str.contains("\n") || natural > rect.width + 2.0)
     // One line in a box made for more starts at the top, where the first of two would.
     let slot = wraps ? line : (leading.map { rect.height >= $0 * 1.5 ? $0 : rect.height } ?? rect.height)
     let ready = NSMutableAttributedString(attributedString: written())
@@ -782,7 +814,8 @@ final class FlippedCanvas: NSView {
     var frameDTO: FrameDTO?
     var synchronousImages = false
     private var pointer: NSPoint?
-    private var hovered: Int?
+    private(set) var hovered: Int?
+    private var overs: [OverView] = []
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
 
@@ -804,8 +837,61 @@ final class FlippedCanvas: NSView {
         // A saved picture is of the screen and not of where the pointer happened to be.
         // Where a picture is meant to show it, the frame says where the pointer is.
         let shown = frame.pointer.flatMap { $0.count == 2 ? NSPoint(x: $0[0], y: $0[1]) : nil }
-        hovered = partUnder(frame.savePng == nil ? pointer : shown)
-        renderScene(frame, synchronousImages: synchronousImages || frame.savePng != nil, canvas: self, hovered: hovered)
+        let saved = synchronousImages || frame.savePng != nil
+        hovered = partUnder(saved ? shown : pointer)
+        let above = frame.overs ?? []
+        renderScene(frame, synchronousImages: saved, canvas: self, hovered: hovered, upTo: above.first?.first, within: saved ? nil : dirtyRect)
+        guard saved, let ctx = NSGraphicsContext.current?.cgContext else { return }
+        for over in above {
+            let (scale, alpha) = overAt(over, frame.moment ?? .infinity, going: false, still: false)
+            ctx.saveGState()
+            ctx.translateBy(x: over.about[0], y: over.about[1])
+            ctx.scaleBy(x: scale, y: scale)
+            ctx.translateBy(x: -over.about[0], y: -over.about[1])
+            ctx.setAlpha(alpha)
+            ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+            renderScene(frame, synchronousImages: true, canvas: self, hovered: hovered, over: over)
+            ctx.endTransparencyLayer()
+            ctx.restoreGState()
+        }
+    }
+
+    /// The next frame. What was up over the last one and is not over this one goes by itself.
+    func show(_ frame: FrameDTO, opened: Bool) {
+        let last = frameDTO, was = hovered
+        frameDTO = frame
+        hovered = partUnder(pointer)
+        // What only came up over the page leaves the page as it is drawn.
+        if let last = last, frame.savePng == nil, !opened, last.wide == frame.wide, last.high == frame.high, last.rtl == frame.rtl,
+           last.parts.prefix(last.overs?.first?.first ?? last.parts.count) == frame.parts.prefix(frame.overs?.first?.first ?? frame.parts.count) {
+            pass(from: was, in: last)
+        } else {
+            needsDisplay = true
+        }
+        let above = frame.savePng == nil ? frame.overs ?? [] : []
+        overs.removeAll { view in
+            guard opened || view.superview == nil || frame.savePng != nil else { return false }
+            view.removeFromSuperview()
+            return true
+        }
+        for view in overs where !view.going {
+            if let over = above.first(where: { $0.key == view.over.key }) { view.show(frame, over) } else { view.leave() }
+        }
+        for over in above where !overs.contains(where: { !$0.going && $0.over.key == over.key }) {
+            let view = OverView(frame, over)
+            overs.append(view)
+            addSubview(view)
+        }
+    }
+
+    /// The pointer went from one part to another: the page is drawn again where those two are.
+    private func pass(from was: Int?, in last: FrameDTO?) {
+        for (at, frame) in [(was, last), (hovered, frameDTO)] {
+            guard let at = at, let part = frame?.parts[at] else { continue }
+            // It grows under the pointer by 3 in a hundred, with a ring outside that.
+            let more = 0.02 * max(part.w, part.h) + 8
+            setNeedsDisplay(NSRect(x: part.x, y: part.y, width: part.w, height: part.h).insetBy(dx: -more, dy: -more))
+        }
     }
 
     override func updateTrackingAreas() {
@@ -824,9 +910,13 @@ final class FlippedCanvas: NSView {
 
     private func point(_ at: NSPoint?) {
         pointer = at
+        emit(at.map { ["ev": "move", "x": $0.x, "y": $0.y] } ?? ["ev": "move"])
         let under = partUnder(at)
         if under != hovered {
-            needsDisplay = true
+            let was = hovered
+            hovered = under
+            pass(from: was, in: frameDTO)
+            for view in overs { view.needsDisplay = true }
             let parts = frameDTO?.parts ?? []
             let behind = under.map { coversWindow(parts[$0], frameDTO) } ?? true
             (behind ? NSCursor.arrow : NSCursor.pointingHand).set()
@@ -878,8 +968,95 @@ final class FlippedCanvas: NSView {
     }
 }
 
+/// One thing that has come up over the page, in a view of its own: the page under it is not drawn again
+/// while it moves. Going, it shows what it last showed.
+final class OverView: NSView {
+    private var shown: FrameDTO
+    private(set) var over: OverDTO
+    private(set) var going = false
+    /// When it was first drawn, coming or going. Nothing of either is lost to a page that is slow to draw.
+    private var began: CFTimeInterval?
+    private var timer: Timer?
+    override var isFlipped: Bool { true }
+
+    init(_ frame: FrameDTO, _ over: OverDTO) {
+        shown = frame
+        self.over = over
+        super.init(frame: .zero)
+        settle()
+        run()
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    /// A press goes to the page's own canvas, which has every part there is.
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func isAccessibilityElement() -> Bool { false }
+
+    /// As large as its parts and the shadow round them, and what it starts from.
+    private func settle() {
+        var box = NSRect.null
+        for part in shown.parts[over.range] { box = box.union(NSRect(x: part.x, y: part.y, width: part.w, height: part.h)) }
+        let small = NSRect(x: over.about[0] + (box.minX - over.about[0]) * over.from, y: over.about[1] + (box.minY - over.about[1]) * over.from,
+                           width: box.width * over.from, height: box.height * over.from)
+        frame = box.union(small).insetBy(dx: -40, dy: -40).integral
+        setBoundsOrigin(frame.origin)
+    }
+
+    func show(_ frame: FrameDTO, _ over: OverDTO) {
+        shown = frame
+        self.over = over
+        settle()
+        needsDisplay = true
+    }
+
+    func leave() {
+        going = true
+        run()
+    }
+
+    private func run() {
+        began = nil
+        timer?.invalidate()
+        let long = max(over.moves[going ? 1 : 0], over.fades[going ? 1 : 0]) / 1000
+        let ticks = Timer(timeInterval: 1.0 / 120.0, repeats: true) { [weak self] timer in
+            guard let self else { return timer.invalidate() }
+            self.needsDisplay = true
+            if let began = self.began, CACurrentMediaTime() - began > long {
+                timer.invalidate()
+                if self.going { self.removeFromSuperview() }
+            }
+        }
+        RunLoop.main.add(ticks, forMode: .common)
+        timer = ticks
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        let now = CACurrentMediaTime()
+        if began == nil { began = now }
+        let (scale, alpha) = overAt(over, (now - (began ?? now)) * 1000, going: going, still: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        guard alpha > 0 else { return }
+        ctx.saveGState()
+        ctx.translateBy(x: over.about[0], y: over.about[1])
+        ctx.scaleBy(x: scale, y: scale)
+        ctx.translateBy(x: -over.about[0], y: -over.about[1])
+        ctx.setAlpha(alpha)
+        ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+        renderScene(shown, synchronousImages: false, canvas: self, hovered: going ? nil : (superview as? FlippedCanvas)?.hovered, over: over)
+        ctx.endTransparencyLayer()
+        ctx.restoreGState()
+    }
+}
+
 final class WindowDelegate: NSObject, NSWindowDelegate {
     var lastSize = NSSize.zero
+
+    /// The window went behind another: what the pointer brought up goes.
+    func windowDidResignKey(_ notification: Notification) {
+        emit(["ev": "move"])
+    }
 
     func windowDidResize(_ notification: Notification) {
         guard let win = notification.object as? NSWindow else { return }
@@ -908,6 +1085,54 @@ func emit(_ obj: [String: Any]) {
 func capRadius(_ r: Double, in rect: NSRect) -> CGFloat {
     let maxR = min(rect.width, rect.height) * 0.5
     return max(0.0, min(CGFloat(r), maxR))
+}
+
+/// The outline of a part: round at every corner, at the upper two (`head`), or at the two a line of
+/// writing ends at (`end`). `clear` is how far outside the part it runs, and its round corners grow by as much.
+func outline(_ rect: NSRect, _ part: PartDTO, _ radius: CGFloat, rtl: Bool, clear: CGFloat = 0) -> NSBezierPath {
+    let box = rect.insetBy(dx: -clear, dy: -clear), r = max(0, radius + clear)
+    if part.round == nil { return NSBezierPath(roundedRect: box, xRadius: r, yRadius: r) }
+    let head = part.round == "head"
+    // Upper left, upper right, lower right, lower left, on a canvas that counts down.
+    let radii = head ? [r, r, 0, 0] : rtl ? [r, 0, 0, r] : [0, r, r, 0]
+    let corners = [NSPoint(x: box.minX, y: box.minY), NSPoint(x: box.maxX, y: box.minY), NSPoint(x: box.maxX, y: box.maxY), NSPoint(x: box.minX, y: box.maxY)]
+    let path = NSBezierPath()
+    path.move(to: NSPoint(x: box.midX, y: box.minY))
+    for (corner, next) in [(1, 2), (2, 3), (3, 0), (0, 1)] {
+        if radii[corner] > 0 {
+            path.appendArc(from: corners[corner], to: corners[next], radius: radii[corner])
+        } else {
+            path.line(to: corners[corner])
+        }
+    }
+    path.close()
+    return path
+}
+
+/// How far along something is that runs as a style sheet's `cubic-bezier` does, `t` of its time in.
+func eased(_ curve: [Double], _ t: Double) -> Double {
+    guard curve.count == 4, t > 0 else { return 0 }
+    guard t < 1 else { return 1 }
+    func at(_ a: Double, _ b: Double, _ s: Double) -> Double {
+        3 * a * s * (1 - s) * (1 - s) + 3 * b * s * s * (1 - s) + s * s * s
+    }
+    var low = 0.0, high = 1.0
+    for _ in 0..<40 {
+        let middle = (low + high) / 2
+        if at(curve[0], curve[2], middle) < t { low = middle } else { high = middle }
+    }
+    return at(curve[1], curve[3], (low + high) / 2)
+}
+
+/// How large an over is and how much of it is seen, this many milliseconds into coming or going.
+func overAt(_ over: OverDTO, _ ms: Double, going: Bool, still: Bool) -> (scale: CGFloat, alpha: CGFloat) {
+    let step = going ? 1 : 0
+    let moves = over.moves[step], fades = over.fades[step]
+    let moved = moves > 0 ? eased(over.moving, ms / moves) : 1
+    let faded = fades > 0 ? eased(going ? over.fadeOut : over.fadeIn, ms / fades) : 1
+    // For a viewer who asked their computer for less motion it only fades.
+    let grown = still ? 1 : going ? 1 + (over.from - 1) * moved : over.from + (1 - over.from) * moved
+    return (CGFloat(grown), CGFloat(going ? 1 - faded : faded))
 }
 
 var fittedCache: [String: CGImage] = [:]
@@ -1041,10 +1266,9 @@ func isCard(_ part: PartDTO) -> Bool {
 /// Not at all for a viewer who asked their computer for less motion, as on the web.
 var cardGrows: CGFloat { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 1 : 1.03 }
 
-func drawRing(_ rect: NSRect, radius: CGFloat, ink: String) {
+func drawRing(_ part: PartDTO, _ rect: NSRect, radius: CGFloat, ink: String, rtl: Bool) {
     // 2 wide and 2 clear of the card.
-    let fr = rect.insetBy(dx: -3, dy: -3)
-    let ring = NSBezierPath(roundedRect: fr, xRadius: radius + 3, yRadius: radius + 3)
+    let ring = outline(rect, part, radius, rtl: rtl, clear: 3)
     ring.lineWidth = 2
     nsColor(ink).setStroke()
     ring.stroke()
@@ -1052,9 +1276,9 @@ func drawRing(_ rect: NSRect, radius: CGFloat, ink: String) {
 
 /// What the pointer is on: a card gets a ring, a white control goes grey, a see-through one is seen
 /// through less, and one with nothing behind it gets a wash.
-func drawHover(_ part: PartDTO, rect: NSRect, radius: CGFloat) {
+func drawHover(_ part: PartDTO, rect: NSRect, radius: CGFloat, rtl: Bool) {
     if isCard(part) {
-        drawRing(rect, radius: radius, ink: part.focusColor)
+        drawRing(part, rect, radius: radius, ink: part.focusColor, rtl: rtl)
         return
     }
     let alpha = part.alpha ?? 1.0
@@ -1108,26 +1332,31 @@ func behindGlass(_ frame: FrameDTO, first: Int, synchronousImages: Bool, canvas:
     return (NSImage(cgImage: glass, size: strip.size), strip)
 }
 
-func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, hovered: Int? = nil, upTo: Int? = nil) {
+func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, hovered: Int? = nil, upTo: Int? = nil, over: OverDTO? = nil, within: NSRect? = nil) {
     guard let ctx = NSGraphicsContext.current else { return }
     ctx.imageInterpolation = .high
     // The letters as they are drawn, without the weight the system adds to light text.
     ctx.cgContext.setShouldSmoothFonts(false)
-    let seen = NSRect(x: 0, y: 0, width: frame.wide, height: frame.high)
+    let whole = NSRect(x: 0, y: 0, width: frame.wide, height: frame.high)
+    // What is drawn reaches past its own part by no more than this: a ring, a grown card, a line's own width.
+    let seen = within.map { $0.insetBy(dx: -24, dy: -24).intersection(whole) } ?? whole
     let px = pixelsToOne()
     let card: (index: Int, rect: NSRect)? = hovered.flatMap { at in
         let part = frame.parts[at]
-        return isCard(part) && !coversWindow(part, frame) ? (at, NSRect(x: part.x, y: part.y, width: part.w, height: part.h)) : nil
+        return isCard(part) && part.still != true && !coversWindow(part, frame) ? (at, NSRect(x: part.x, y: part.y, width: part.w, height: part.h)) : nil
     }
     var glass: (NSImage, NSRect)?
-    for (index, part) in frame.parts.prefix(upTo ?? frame.parts.count).enumerated() {
+    for index in over?.range ?? 0..<(upTo ?? frame.parts.count) {
+        let part = frame.parts[index]
         var rect = NSRect(x: part.x, y: part.y, width: max(0, part.w), height: max(0, part.h))
         if part.turn ?? 0 == 0, ["plate", "glass", "picture", "scrim", "glyph", "lockup"].contains(part.kind) { rect = onPixels(rect, px) }
         // A long season is laid out whole and scrolled. What is off the window is not drawn, and
         // its picture is not fetched until it comes on.
         let turn = CGFloat(part.turn ?? 0)
         let reach = turn == 0 ? 0 : (hypot(rect.width, rect.height) - min(rect.width, rect.height)) * 0.5
-        if !rect.insetBy(dx: -reach, dy: -reach).intersects(seen) { continue }
+        // Letters can go on past their own box.
+        let room = ["numeral", "lettering", "words"].contains(part.kind) ? whole : seen
+        if !rect.insetBy(dx: -reach, dy: -reach).intersects(room) { continue }
         if turn != 0 {
             ctx.saveGraphicsState()
             var lean = AffineTransform()
@@ -1163,13 +1392,19 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
             strokeBorder(part, rect: rect, radius: radius)
         case "plate":
             if alpha > 0.001 {
-                let path = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
+                let path = outline(rect, part, radius, rtl: frame.rtl)
+                ctx.saveGraphicsState()
+                if let over = over, over.shadow, index == over.first {
+                    // 8 under it and what a sheet calls 24 of blur, half black, which measures the same as 20 here. A shadow is counted in the screen's own pixels, upward.
+                    ctx.cgContext.setShadow(offset: CGSize(width: 0, height: -8 * px), blur: 20 * px, color: NSColor.black.withAlphaComponent(0.5).cgColor)
+                }
                 color.setFill()
                 path.fill()
+                ctx.restoreGraphicsState()
             }
             strokeBorder(part, rect: rect, radius: radius)
-            if index == hovered, !part.focused, !coversWindow(part, frame) {
-                drawHover(part, rect: rect, radius: radius)
+            if index == hovered, !part.focused, part.still != true, !coversWindow(part, frame) {
+                drawHover(part, rect: rect, radius: radius, rtl: frame.rtl)
             }
         case "scrim":
             let fromA = CGFloat(part.fromAlpha ?? 0.85) * alpha
@@ -1219,7 +1454,7 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
         case "picture":
             if let urlStr = part.url, let img = loadImage(urlStr, synchronous: synchronousImages, canvas: canvas), img.size.width > 0, img.size.height > 0 {
                 ctx.saveGraphicsState()
-                let clip = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
+                let clip = outline(rect, part, radius, rtl: frame.rtl)
                 clip.addClip()
                 if turn != 0, let fit = fitted(img, urlStr, rect.size) {
                     ctx.cgContext.translateBy(x: rect.minX, y: rect.maxY)
@@ -1265,7 +1500,7 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
                 drawTicket(t, x: tx, midY: rect.midY, alpha: 1.0)
             }
             if let str = part.day.flatMap({ dayWords($0, lang: frame.lang) }) ?? part.text, !str.isEmpty {
-                drawText(str, in: box, size: size, weight: weight, color: color, align: part.align ?? "start", rtl: frame.rtl, leading: part.leading.map { CGFloat($0) }, loud: part.loud, loudColor: nsColor(part.focusColor, alpha: alpha), underline: index == hovered)
+                drawText(str, in: box, size: size, weight: weight, color: color, align: part.align ?? "start", rtl: frame.rtl, leading: part.leading.map { CGFloat($0) }, loud: part.loud, loudColor: nsColor(part.focusColor, alpha: alpha), underline: index == hovered && part.still != true)
             }
         case "code":
             if let across = part.across, across > 0, let dark = part.dark {
@@ -1279,7 +1514,7 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
                 ctx.restoreGraphicsState()
             }
         case "numeral":
-            drawNumeral(part.text ?? "", in: rect, size: CGFloat(part.size ?? 0), line: CGFloat(part.borderWidth ?? 0), color: color, ground: nsColor(part.focusColor), rtl: frame.rtl)
+            drawNumeral(part.text ?? "", in: rect, size: CGFloat(part.size ?? 0), line: CGFloat(part.borderWidth ?? 0), fade: part.fade ?? [], color: color, ground: nsColor(part.focusColor), rtl: frame.rtl)
         case "ticket":
             if let t = part.ticket {
                 drawTicket(t, x: rect.midX - ticketWidth(t) * 0.5, midY: rect.midY, alpha: alpha)
@@ -1302,7 +1537,8 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
                 let w = own.width * by, h = own.height * by
                 drawUpright(img, in: NSRect(x: frame.rtl ? rect.maxX - w : rect.minX, y: rect.maxY - h, width: w, height: h), alpha: alpha)
             } else if imageFailed[url] != nil, let name = part.name {
-                drawText(name, in: NSRect(x: 0, y: rect.maxY - 66, width: frame.wide, height: 66).intersection(NSRect(x: frame.rtl ? 0 : rect.minX, y: rect.minY, width: frame.rtl ? rect.maxX : frame.wide - rect.minX, height: rect.height)), size: 56, weight: 800, color: color, align: "start", rtl: frame.rtl)
+                let high = CGFloat(part.leading ?? 66)
+                drawText(name, in: NSRect(x: 0, y: rect.maxY - high, width: frame.wide, height: high).intersection(NSRect(x: frame.rtl ? 0 : rect.minX, y: rect.minY, width: frame.rtl ? rect.maxX : frame.wide - rect.minX, height: rect.height)), size: CGFloat(part.size ?? 56), weight: part.weight ?? 800, color: color, align: "start", rtl: frame.rtl)
             }
         case "lockup":
             if let url = frame.lockupUrl, let img = loadImage(url, synchronous: synchronousImages, canvas: canvas), img.size.width > 0, img.size.height > 0 {
@@ -1429,9 +1665,8 @@ DispatchQueue.global(qos: .userInitiated).async {
                 win.title = frame.title
             }
             let opened = frame.arrives != nil && frame.arrives != canvas.frameDTO?.arrives
-            canvas.frameDTO = frame
+            canvas.show(frame, opened: opened)
             if opened && frame.savePng == nil { canvas.alphaValue = 0 }
-            canvas.needsDisplay = true
             canvas.displayIfNeeded()
             if opened && frame.savePng == nil {
                 NSAnimationContext.runAnimationGroup { how in
@@ -2035,7 +2270,9 @@ fn scene_to_svg(scene: &Scene, palette: &Palette) -> String {
                 let x = part.rect.x + (part.rect.wide - ticket.about_wide()) / 2.0;
                 out.push_str(&ticket_svg(ticket, x, part.rect.y + part.rect.high / 2.0));
             }
-            Mark::Numeral { text, size, line } => {
+            Mark::Numeral {
+                text, size, line, ..
+            } => {
                 let _ = std::fmt::Write::write_fmt(
                     &mut out,
                     format_args!(
@@ -2161,10 +2398,22 @@ fn scene_to_painter_json(
     quit_after_save: bool,
 ) -> String {
     let focus_color = palette.color(Ink::Text);
+    let above = scene.overs.first().map_or(usize::MAX, |over| over.first);
     let parts: Vec<serde_json::Value> = scene
         .parts
         .iter()
-        .map(|part| {
+        .enumerate()
+        .map(|(at, part)| {
+            let round = match part.corner {
+                Corner::PanelHead => Some("head"),
+                Corner::CardEnd => Some("end"),
+                _ => None,
+            };
+            // Over the page only a round control answers the pointer by itself.
+            let still = at >= above
+                && (part.corner != Corner::Button
+                    || part.touch
+                        == Some(Touch::Does(Ask::Local(desktop::surfaces::LocalMove::Noop))));
             let r = palette.radius_for(part.corner);
             let color = palette.color(part.ink);
             let interactive = part.reachable();
@@ -2189,6 +2438,8 @@ fn scene_to_painter_json(
                     "focusColor": focus_color,
                 }),
                 Mark::Plate => serde_json::json!({
+                    "round": round,
+                    "still": still,
                     "kind": "plate",
                     "x": part.rect.x,
                     "y": part.rect.y,
@@ -2256,6 +2507,7 @@ fn scene_to_painter_json(
                     "focusColor": focus_color,
                 }),
                 Mark::Picture { url } => serde_json::json!({
+                    "round": round,
                     "kind": "picture",
                     "x": part.rect.x,
                     "y": part.rect.y,
@@ -2312,7 +2564,13 @@ fn scene_to_painter_json(
                     "focused": scene.ringed(part),
                     "focusColor": focus_color,
                 }),
-                Mark::Numeral { text, size, line } => serde_json::json!({
+                Mark::Numeral {
+                    text,
+                    size,
+                    line,
+                    fade,
+                } => serde_json::json!({
+                    "fade": [fade.0, fade.1],
                     "kind": "numeral",
                     "x": part.rect.x,
                     "y": part.rect.y,
@@ -2374,8 +2632,11 @@ fn scene_to_painter_json(
                     "focused": false,
                     "focusColor": focus_color,
                 }),
-                Mark::Lettering { url, name } => serde_json::json!({
+                Mark::Lettering { url, name, else_as } => serde_json::json!({
                     "kind": "lettering",
+                    "size": else_as.0,
+                    "weight": else_as.1,
+                    "leading": else_as.2,
                     "x": part.rect.x,
                     "y": part.rect.y,
                     "w": part.rect.wide,
@@ -2417,6 +2678,20 @@ fn scene_to_painter_json(
         "lockupUrl": palette.lockup_url,
         "pointer": scene.pointer.map(|(x, y)| [x, y]),
         "pixels": scene.pixels,
+        "moment": scene.moment,
+        "overs": scene.overs.iter().map(|over| serde_json::json!({
+            "key": over.key,
+            "first": over.first,
+            "count": over.count,
+            "about": [over.about.0, over.about.1],
+            "from": over.from,
+            "moves": [over.moves.0, over.moves.1],
+            "fades": [over.fades.0, over.fades.1],
+            "moving": over.moving,
+            "fadeIn": over.curves.0,
+            "fadeOut": over.curves.1,
+            "shadow": over.shadow,
+        })).collect::<Vec<_>>(),
         "parts": parts,
         "arrives": scene.arrives,
         "savePng": save_png.map(|p| p.to_string_lossy().to_string()),
@@ -2428,8 +2703,8 @@ fn scene_to_painter_json(
 #[cfg(target_os = "macos")]
 fn ensure_macos_painter(cache_dir: &Path) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(cache_dir)?;
-    let src_path = cache_dir.join("desktop_macos_painter_v14.swift");
-    let bin_path = cache_dir.join("desktop_macos_painter_v14");
+    let src_path = cache_dir.join("desktop_macos_painter_v17.swift");
+    let bin_path = cache_dir.join("desktop_macos_painter_v17");
     let font_path = cache_dir.join("inter.ttf");
     if std::fs::metadata(&font_path).map_or(0, |file| file.len()) != BRAND_FONT.len() as u64 {
         std::fs::write(&font_path, BRAND_FONT)?;
@@ -2692,6 +2967,8 @@ enum WindowEvent {
         x: f64,
         y: f64,
     },
+    /// The pointer is here now, or out of the window.
+    Move(Option<(f64, f64)>),
     Wheel {
         dy: f64,
     },
@@ -2737,6 +3014,10 @@ fn parse_window_event(raw: &str) -> Option<WindowEvent> {
                 .and_then(serde_json::Value::as_f64)
                 .unwrap_or(0.0),
         }),
+        "move" => {
+            let at = |name: &str| ev.get(name).and_then(serde_json::Value::as_f64);
+            Some(WindowEvent::Move(at("x").zip(at("y"))))
+        }
         "wheel" => Some(WindowEvent::Wheel {
             dy: ev
                 .get("dy")
@@ -2804,6 +3085,8 @@ where
 
     loop {
         let mut closed = false;
+        // Of all the places the pointer went through since last time, where it is now.
+        let mut moved = None;
         while let Ok(ev) = ui_rx.try_recv() {
             match ev {
                 WindowEvent::Ready { wid, pid } => {
@@ -2817,6 +3100,7 @@ where
                     }
                     dirty = true;
                 }
+                WindowEvent::Move(at) => moved = Some(at),
                 WindowEvent::Wheel { dy } => {
                     surface.wheel(window, dy);
                     dirty = true;
@@ -2850,6 +3134,7 @@ where
                 WindowEvent::Resize { wide, high } => {
                     if (window.wide - wide).abs() >= 1.0 || (window.high - high).abs() >= 1.0 {
                         window = Window::new(wide, high);
+                        surface.point(window, None);
                         dirty = true;
                     }
                 }
@@ -2883,6 +3168,10 @@ where
         if closed {
             stop_host_playback(host);
             break;
+        }
+
+        if let Some(at) = moved {
+            dirty |= surface.point(window, at);
         }
 
         let due = surface.tick(Instant::now());
@@ -3242,6 +3531,7 @@ fn main() {
     if interactive {
         let mut pointer = None;
         let mut pixels = 1.0;
+        let mut moment = None;
         let stdin = std::io::stdin();
         for line in stdin.lock().lines().map_while(Result::ok) {
             let trimmed = line.trim();
@@ -3295,6 +3585,15 @@ fn main() {
                     .filter_map(|s| s.parse().ok())
                     .collect();
                 pointer = (nums.len() == 2).then(|| (nums[0], nums[1]));
+                // It rests there, long enough for whatever comes up by itself.
+                surface.point(window, pointer);
+                std::thread::sleep(Duration::from_millis(410));
+                let asks = surface.tick(Instant::now());
+                dispatch(&mut host, &mut surface, Some(&dl_sink), asks);
+                pump_network(&mut host, &mut surface, Some(&dl_sink), 450);
+            } else if let Some(ms) = trimmed.strip_prefix("moment ") {
+                // How far into coming up a saved picture shows what is over the page.
+                moment = ms.parse().ok();
             } else if let Some(many) = trimmed.strip_prefix("pixels ") {
                 // How many pixels a saved picture has to one of the window: 2 on a sharp screen.
                 pixels = many.parse().unwrap_or(1.0_f64).clamp(1.0, 3.0);
@@ -3360,6 +3659,7 @@ fn main() {
                 let mut scene = surface.draw(window);
                 scene.pointer = pointer;
                 scene.pixels = pixels;
+                scene.moment = moment;
                 match write_png(Path::new(target), &scene, &palette, &painter_dir) {
                     Ok(()) => println!("wrote_png={target}"),
                     Err(err) => eprintln!("error: failed to write png: {err}"),

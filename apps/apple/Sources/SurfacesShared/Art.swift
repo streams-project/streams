@@ -435,6 +435,8 @@ public struct TitleWordmark: SwiftUI.View {
     let fontSize: CGFloat
     /// The line the words stand on, where a page has measured one. It has no shadow: the page shades the picture.
     let line: CGFloat?
+    let weight: Int
+    let lines: Int
 
     @State private var shown: SwiftUI.Image?
     @State private var shownFor: String?
@@ -446,9 +448,13 @@ public struct TitleWordmark: SwiftUI.View {
         title: String,
         box: CGSize,
         fontSize: CGFloat,
-        line: CGFloat? = nil
+        line: CGFloat? = nil,
+        weight: Int = 800,
+        lines: Int = 2
     ) {
         self.line = line
+        self.weight = weight
+        self.lines = lines
         self.pictures = pictures
         self.logoURL = logoURL
         self.title = title
@@ -471,7 +477,7 @@ public struct TitleWordmark: SwiftUI.View {
                     .frame(maxWidth: box.width, maxHeight: box.height, alignment: .leading)
                     .accessibilityLabel(title)
             } else if let line {
-                Text(title).line(fontSize, 800, high: line).foregroundStyle(.white).lineLimit(2)
+                Text(title).line(fontSize, weight, high: line).foregroundStyle(.white).lineLimit(lines)
             } else {
                 Text(title)
                     .brand(fontSize, 800)

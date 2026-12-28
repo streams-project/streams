@@ -142,7 +142,7 @@ write(
 )
 
 # Layered tvOS icon: Back, Middle, Front
-bg_color = brand["colors"].get("background", "#171717")
+bg_color = brand["colors"].get("background", "#141414")
 surface_color = brand["colors"].get("surface", "#181818")
 accent_color = brand["colors"].get("accent", "#2f6bff")
 

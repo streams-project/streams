@@ -364,7 +364,7 @@ button { cursor: pointer; border: 0; background: none; }
 /* The billboard's facts, told apart by dots that stay behind the words. */
 .hero .tags { display: flex; flex-wrap: wrap; align-items: center; color: var(--text);
   & > * + *::before { content: "\2022"; margin-inline: 8px; color: rgb(from var(--text) r g b / 40%); }
-  & > .age { margin: 0; font-size: 14px; }
+  & > .age { margin: 0; font-size: 12px; }
   & > .age::before { align-self: center; }
 }
 
@@ -511,7 +511,9 @@ button { cursor: pointer; border: 0; background: none; }
   &.chosen { background: var(--text); color: var(--background); }
   & .icon { width: 22px; height: 22px; }
 }
-.rating-group { display: flex; gap: calc(var(--unit) * 2); }
+.rating-group, .rate-three { display: flex; gap: calc(var(--unit) * 2); }
+.rate-face, .tip { display: none; }
+.disc:disabled { opacity: 1; cursor: default; }
 /* The flag stands across from the row on a wide window, and beside the cross on a phone, where the
    row has no room for a sixth thing in any language. */
 .title-report { position: absolute; z-index: 2; bottom: calc(var(--unit) * 8); inset-inline-end: calc(var(--unit) * 8); }
@@ -657,15 +659,18 @@ button { cursor: pointer; border: 0; background: none; }
     &:has(.card:hover), &:has(.card:focus-visible) { transform: none; }
     & .rank { display: none; }
     & .card { position: absolute; z-index: 1; inset-block: 0; inset-inline-end: 0; width: 50%; transition: transform 160ms ease-out;
+      /* Square where the numeral goes on under it. */
+      border-start-start-radius: 0; border-end-start-radius: 0;
       &:hover, &:focus-visible { transform: scale(1.03); }
     }
     & .card-name { padding-inline-start: calc(var(--unit) * 2); }
   }
   .rank-place { display: block; position: absolute; inset-block: 0; inset-inline-start: 0; width: 50%; height: 100%; overflow: visible; pointer-events: none;
-    & > text { --at: 9.25px; transform: translate(var(--at), 137.2px); font-size: 181.1px; font-weight: 800; fill: color-mix(in srgb, var(--background) 35%, black); stroke: color-mix(in srgb, var(--background) 72%, var(--text)); stroke-width: 7.4px; paint-order: stroke; }
+    & > text { --at: 9.25px; transform: translate(var(--at), 137.2px); font-size: 181.1px; font-weight: 800; fill: var(--background); stroke-width: 7.4px; paint-order: stroke; }
     & > .first { --at: 32.2px; }
     & > .two { --at: -2.9px; transform: translate(var(--at), 121.7px); font-size: 138.2px; }
   }
+  .rank-place stop { stop-color: var(--text); }
   [dir="rtl"] .rank-place > text { transform: translate(calc(100px - var(--at)), 137.2px); }
   [dir="rtl"] .rank-place > .two { transform: translate(calc(100px - var(--at)), 121.7px); }
 }
@@ -1676,4 +1681,67 @@ body:has(.watch) .notice { bottom: calc(var(--unit) * 28); }
     & strong { font-size: 16px; line-height: 20px; }
   }
   .episode-runtime { font-size: 14px; line-height: 20px; }
+}
+
+/* The card over a tile, one disc for what a viewer thinks, and the words of a control that has only a
+   mark. The Mac (MacPeek.swift) and the desktop window (peek.rs) draw the same three number for number,
+   and a test in the second reads this block. The card is placed by src/surfaces/peek.rs. */
+@media (min-width: 960px) {
+  .peek { position: fixed; z-index: 25; border-radius: var(--radius-panel); background: var(--surface); box-shadow: 0 8px 24px rgb(0 0 0 / 50%); animation: peek-grows 300ms cubic-bezier(0.21, 0, 0.07, 1) backwards, peek-seen 50ms linear backwards;
+    &.leaving { pointer-events: none; animation: peek-shrinks 250ms cubic-bezier(0.21, 0, 0.07, 1) forwards, peek-gone 150ms linear forwards; }
+    & .solid { width: 72px; height: 40px; padding: 0; }
+    & .solid > .icon { width: 24px; height: 24px; margin: 0; }
+  }
+  .peek-art { position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; padding: 0; overflow: hidden; border-start-start-radius: var(--radius-panel); border-start-end-radius: var(--radius-panel); background: var(--raised);
+    & > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+    & > .card-img-poster { object-fit: contain; }
+  }
+  .peek-name { position: absolute; inset: 0; display: flex; align-items: flex-end; padding: 0 16px 14px; background: linear-gradient(to top, rgb(from var(--surface) r g b / 80%), rgb(from var(--surface) r g b / 74.6%) 8.33%, rgb(from var(--surface) r g b / 60%) 16.67%, rgb(from var(--surface) r g b / 40%) 25%, rgb(from var(--surface) r g b / 20%) 33.33%, rgb(from var(--surface) r g b / 5.4%) 41.67%, transparent 50%); font-size: 18px; font-weight: 700; line-height: 22px; text-align: start;
+    & > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    & > img { max-width: 50%; max-height: 56px; }
+  }
+  .peek-ten { position: absolute; top: 12px; inset-inline-start: 12px; display: grid; place-items: center; width: 32px; height: 34px; background: var(--join); color: var(--join-text); font-size: 11px; font-weight: 800; line-height: 12px; text-align: center; border-radius: var(--radius-face); }
+  .peek-does { display: flex; gap: 8px; padding: 20px 16px 0; }
+  .peek-more { margin-inline-start: auto; }
+  .peek-words { display: grid; align-content: start; gap: 16px; width: 100%; height: 106px; padding: 20px 16px 0; text-align: start; }
+  .peek-facts, .peek-kinds { display: flex; align-items: center; height: 24px; overflow: hidden; line-height: 24px; white-space: nowrap; }
+  .peek-facts { gap: 8px; color: var(--muted); font-size: 16px; font-weight: 400;
+    & > .age { margin: 0; font-size: 12px; }
+  }
+  .peek-kinds { color: var(--text); font-size: 14px; font-weight: 400;
+    & > span + span::before { content: "•"; margin-inline: 8px; color: rgb(from var(--text) r g b / 40%); }
+    & > .progress { position: static; flex: 1; height: 3px; border-radius: var(--radius-button); overflow: hidden; background: rgb(from var(--text) r g b / 24%);
+      & > span { display: block; border-radius: inherit; }
+    }
+  }
+  /* One disc, and the three over it. The band under the three keeps the way between the two open. */
+  .rating-group { position: relative; }
+  .rate-face { display: inline-grid; }
+  .rate-three { position: absolute; z-index: 3; bottom: calc(100% + 8px); left: 50%; display: flex; gap: 0; width: 130px; height: 48px; padding: 4px 5px; border-radius: var(--radius-button); background: color-mix(in srgb, var(--surface) 88%, var(--text)); box-shadow: 0 8px 24px rgb(0 0 0 / 50%); opacity: 0; visibility: hidden; transform: translateX(-50%); transition: opacity 90ms ease-in, visibility 0ms linear 90ms;
+    &::after { content: ""; position: absolute; inset: 100% 0 -8px; }
+    & > .disc { width: 40px; height: 40px; }
+    & > .disc:not(.chosen) { background: none;
+      &:hover { background: rgb(from var(--text) r g b / 10%); }
+    }
+  }
+  .rating-group.open > .rate-three { opacity: 1; visibility: visible; transition: opacity 100ms ease-out; }
+  .disc { position: relative; }
+  .tip { position: absolute; z-index: 4; bottom: calc(100% + 8px); left: 50%; display: block; height: 32px; padding: 0 12px; border-radius: var(--radius-face); background: color-mix(in srgb, var(--text) 88%, var(--background)); color: var(--background); font-size: 14px; font-weight: 500; line-height: 32px; white-space: nowrap; pointer-events: none; opacity: 0; visibility: hidden; transform: translateX(-50%); transition: opacity 200ms ease, visibility 0ms linear 200ms;
+    &::after { content: ""; position: absolute; top: 100%; left: 50%; border: 6px solid transparent; border-bottom: 0; border-top-color: color-mix(in srgb, var(--text) 88%, var(--background)); transform: translateX(-50%); }
+  }
+  .disc:hover > .tip, .disc:focus-visible > .tip { opacity: 1; visibility: visible; transition: opacity 200ms ease; }
+}
+@media (min-width: 960px) and (hover: hover) and (pointer: fine) {
+  /* The card says and does all of this. It stays for the keyboard, which has no card. */
+  .going:hover:not(:focus-within) .going-row { opacity: 0;
+    & .plain { pointer-events: none; }
+  }
+}
+@keyframes peek-grows { from { transform: scale(0.66667); } }
+@keyframes peek-shrinks { to { transform: scale(0.66667); } }
+@keyframes peek-seen { from { opacity: 0; } }
+@keyframes peek-gone { to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .peek { animation: peek-seen 50ms linear backwards; }
+  .peek.leaving { animation: peek-gone 150ms linear forwards; }
 }

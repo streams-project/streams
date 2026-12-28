@@ -8,7 +8,7 @@ import UIKit
 import AppKit
 #endif
 
-public let Back = Color(red: 0x17 / 255.0, green: 0x17 / 255.0, blue: 0x17 / 255.0)
+public let Back = Color(red: 0x14 / 255.0, green: 0x14 / 255.0, blue: 0x14 / 255.0)
 public let Plate = Color(red: 0x18 / 255.0, green: 0x18 / 255.0, blue: 0x18 / 255.0)
 public let Raised = Color(red: 0x26 / 255.0, green: 0x26 / 255.0, blue: 0x26 / 255.0)
 public let Muted = Color(red: 0xA3 / 255.0, green: 0xA3 / 255.0, blue: 0xA3 / 255.0)

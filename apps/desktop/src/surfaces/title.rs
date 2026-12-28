@@ -8,10 +8,11 @@
 use contract::command::Command;
 use contract::core_msg::Action;
 use contract::screen::{Image, ImageRole, Season, Tile, TitleDetail};
-use contract::{EpisodeRef, Rating, TitleKey};
+use contract::{EpisodeRef, TitleKey};
 
 use super::browse::length;
 use super::letters::{lines_of, wide_of};
+use super::peek::{self, GREY};
 use super::scene::{Corner, Glyph, Ink, Part, Rect, Scene, ScrimDir, Ticket, Touch};
 use super::{Ask, LocalMove, Surface, sizes};
 
@@ -32,8 +33,6 @@ const PLAY: f64 = 48.0;
 const DISC: f64 = 44.0;
 const BESIDE_PLAY: f64 = 12.0;
 const BETWEEN: f64 = 8.0;
-/// The middle grey a disc and the season's box are made of.
-const GREY: f64 = 0.40;
 /// The title's own lettering, or its name: the type, and its line.
 const LETTERING: (f64, f64) = (420.0, 132.0);
 const NAME: (f64, f64) = (56.0, 66.0);
@@ -86,12 +85,16 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene, detail: &TitleDetail) {
     for part in &mut scene.parts[from..] {
         part.rect.y -= down;
     }
+    if let Some(thumb) = &mut scene.thumb {
+        thumb.y -= down;
+    }
     // The way back stays where it is, whatever runs under it.
     let y = (sizes::BAR_HIGH - DISC) / 2.0;
     let says = surface.text("common.back");
     let ask = Ask::Local(LocalMove::CloseTitle);
     let x = sizes::margin(scene.window.wide);
-    disc(scene, x, y, Glyph::Back, false, says, ask);
+    disc(scene, x, y, Glyph::Back, says, ask);
+    peek::rating(surface, scene, detail);
 }
 
 /// The first picture of the first of these roles that has one, and whether it is a tall one.
@@ -200,37 +203,13 @@ fn head(surface: &Surface, scene: &mut Scene, detail: &TitleDetail, art: f64, in
     let mut x = main_button(surface, scene, detail, inside.x, controls) + BESIDE_PLAY;
     let controls = controls + (PLAY - DISC) / 2.0;
     let title = detail.title;
-    let say = |command: Command| Ask::Act(Action::Command { command });
-    let list = Command::List {
-        title,
-        in_list: !detail.in_list,
+    let mut next = || {
+        let rect = Rect::new(x, controls, DISC, DISC);
+        x += DISC + BETWEEN;
+        rect
     };
-    let (mark, word) = if detail.in_list {
-        (Glyph::Check, "list.added")
-    } else {
-        (Glyph::Plus, "list.add")
-    };
-    x = disc(
-        scene,
-        x,
-        controls,
-        mark,
-        false,
-        surface.text(word),
-        say(list),
-    );
-    for (rating, mark, word) in [
-        (Rating::Down, Glyph::ThumbDown, "player.down"),
-        (Rating::Up, Glyph::ThumbUp, "player.up"),
-        (Rating::Love, Glyph::Love, "player.love"),
-    ] {
-        let on = detail.rating == Some(rating);
-        let rate = Command::Rate {
-            title,
-            rating: (!on).then_some(rating),
-        };
-        x = disc(scene, x, controls, mark, on, surface.text(word), say(rate));
-    }
+    peek::list_disc(surface, scene, next(), title, Some(detail));
+    peek::thumb_disc(surface, scene, next(), Some(detail));
     // A saved copy of this title for the profile in use plays from here: one more disc in the line.
     let episode = detail.resume.as_ref().and_then(|r| r.episode.clone());
     if let Some(scope) = surface.active_download_scope()
@@ -242,7 +221,8 @@ fn head(surface: &Surface, scene: &mut Scene, detail: &TitleDetail, art: f64, in
             episode,
         };
         let says = surface.text("player.open_download");
-        disc(scene, x, controls, Glyph::Download, false, says, ask);
+        let rect = next();
+        disc(scene, rect.x, rect.y, Glyph::Download, says, ask);
     }
 }
 
@@ -314,31 +294,16 @@ fn main_button(surface: &Surface, scene: &mut Scene, detail: &TitleDetail, x: f6
     line.x + long - 4.0
 }
 
-/// One round control: see through grey, and white once it is chosen. Gives back where the next goes.
-fn disc(
-    scene: &mut Scene,
-    x: f64,
-    y: f64,
-    mark: Glyph,
-    chosen: bool,
-    says: String,
-    ask: Ask,
-) -> f64 {
-    let rect = Rect::new(x, y, DISC, DISC);
-    let (fill, ink, strength) = if chosen {
-        (Ink::Text, Ink::Background, 1.0)
-    } else {
-        (Ink::Quiet, Ink::Text, GREY)
-    };
-    scene.add(
-        Part::plate(rect, fill, Corner::Button)
-            .opacity(strength)
-            .touched(Touch::Does(ask))
-            .saying(says),
-    );
-    let mark_at = Rect::new(x + 11.0, y + 11.0, 22.0, 22.0);
-    scene.add(Part::glyph(mark_at, ink, mark));
-    x + DISC + BETWEEN
+/// One round control of this page: see through grey.
+fn disc(scene: &mut Scene, x: f64, y: f64, mark: Glyph, says: String, ask: Ask) {
+    peek::Disc {
+        rect: Rect::new(x, y, DISC, DISC),
+        mark,
+        chosen: false,
+        says,
+        ask: Some(ask),
+    }
+    .draw(scene, GREY);
 }
 
 /// What a title is, beside what kind of title it is. Gives back how tall the two are.
@@ -422,7 +387,7 @@ impl Surface {
     }
 
     /// How many seasons there are, in words.
-    fn seasons(&self, many: usize) -> Option<String> {
+    pub(super) fn seasons(&self, many: usize) -> Option<String> {
         let key = if many == 1 {
             "title.season.one"
         } else {

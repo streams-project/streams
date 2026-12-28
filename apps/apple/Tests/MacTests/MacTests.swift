@@ -197,7 +197,7 @@ final class MacTests: XCTestCase {
             defer: false
         )
         window.appearance = NSAppearance(named: .darkAqua)
-        window.backgroundColor = NSColor(red: 0x17 / 255.0, green: 0x17 / 255.0, blue: 0x17 / 255.0, alpha: 1.0)
+        window.backgroundColor = NSColor(red: 0x14 / 255.0, green: 0x14 / 255.0, blue: 0x14 / 255.0, alpha: 1.0)
         window.contentView = hosting
         // Native glass is composited by WindowServer, outside cacheDisplay's bitmap.
         window.orderBack(nil)

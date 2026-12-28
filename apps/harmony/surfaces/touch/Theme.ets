@@ -17,7 +17,7 @@
  * the same picture and needs no second colour format; the two gradients that need a per-stop alpha
  * use [argb], which is marked ASSUMED below.
  */
-export const BACK: string = '#171717';
+export const BACK: string = '#141414';
 export const PLATE: string = '#181818';
 export const RAISED: string = '#262626';
 export const INK: string = '#ffffff';

@@ -104,6 +104,26 @@ pub(super) fn wide_of(words: &str, size: f64, weight: u16) -> f64 {
     words.chars().map(|c| letter(c, weight)).sum::<f64>() * size
 }
 
+/// How wide a digit is in a mark whose digits are all as wide as each other, at 800, in ems.
+const EVEN: f64 = 0.6452;
+
+/// How wide an age mark's ticket is, from side to side.
+pub(super) fn wide_of_ticket(ticket: &super::scene::Ticket) -> f64 {
+    let label: f64 = ticket
+        .label
+        .chars()
+        .map(|c| {
+            0.01 + if c.is_ascii_digit() {
+                EVEN
+            } else {
+                letter(c, 800)
+            }
+        })
+        .sum();
+    let beside = super::scene::Ticket::BESIDE;
+    (label + 2.0 * beside).max(super::scene::Ticket::LEAST_WIDE) * ticket.size
+}
+
 /// How many lines these words take in a box this wide, up to `most`, broken where a painter breaks
 /// them: between words.
 pub(super) fn lines_of(words: &str, size: f64, weight: u16, wide: f64, most: usize) -> usize {

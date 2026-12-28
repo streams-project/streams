@@ -140,6 +140,7 @@ pub(super) fn field(
             turn: 0.0,
             keeps: 0.5,
             past: false,
+            tip: false,
         });
     }
     line_high + high

@@ -30,6 +30,7 @@ mod gate;
 mod help;
 mod letters;
 mod notifications;
+mod peek;
 mod profile;
 pub mod scene;
 mod search;
@@ -173,6 +174,8 @@ pub enum LocalMove {
     SearchFor(String),
     /// Bring this suggestion to the start of the line of them.
     NamesFrom(usize),
+    /// Bring up the three things a viewer can think of a title.
+    Rate,
     /// Shut the title and go back to what it was opened from.
     CloseTitle,
     CloseProfile,
@@ -390,6 +393,8 @@ pub struct Surface {
     returning: Option<f64>,
     /// How many pages each row has been moved along, by its section id.
     paged: BTreeMap<String, u32>,
+    /// What the pointer has brought up over the page.
+    peek: peek::Peek,
 }
 
 impl Default for Surface {
@@ -499,6 +504,7 @@ impl Surface {
             trail: Vec::new(),
             returning: None,
             paged: BTreeMap::new(),
+            peek: peek::Peek::default(),
         }
     }
 
@@ -646,6 +652,7 @@ impl Surface {
             wanted.extend(self.saved_downloads.iter().map(|item| item.title));
         } else if self.face() == Face::Browse {
             wanted.extend(self.screen.as_ref().and_then(browse::hero_title));
+            wanted.extend(self.peek.title());
         } else if self.face() == Face::Watch {
             wanted.extend(self.play.as_ref().map(|play| play.title));
         }
@@ -738,8 +745,16 @@ impl Surface {
 
     /// Handle a named keyboard key (`Tab`, `Shift+Tab`, `Escape`, `Enter`, ` `, `k`, `ArrowLeft`, `ArrowRight`).
     pub fn key(&mut self, key: &str) -> Vec<Ask> {
+        if key == "Escape" && self.peek_escape() {
+            return Vec::new();
+        }
+        if self.peek.title().is_some() {
+            // The card is the pointer's. The keyboard has the title's own page.
+            self.shut_peek();
+        }
         if key == "Tab" || key == "Shift+Tab" {
             self.step_focus(key == "Tab");
+            self.rating_left_behind();
             return Vec::new();
         }
         if key == "Escape" {
@@ -1069,6 +1084,10 @@ impl Surface {
                         self.detail_season_num = preferred;
                         self.detail_season = None;
                         self.loaded_season = None;
+                    }
+                    // The newest word on it, for a page that shows it by name.
+                    if let Some(held) = self.facts.get_mut(&detail.title) {
+                        held.clone_from(&detail);
                     }
                     self.detail = Some(detail);
                 }
@@ -1494,6 +1513,7 @@ impl Surface {
             self.session = Some(session.clone());
         }
         if let Some(route) = &view.route {
+            self.shut_peek();
             self.typed.remove(&Field::Code);
             if let Some(code) = &route.code {
                 self.typed.insert(Field::Code, door::in_halves(code));
@@ -1580,6 +1600,7 @@ impl Surface {
             self.follow_account(account);
         }
         if let Some(gate) = &view.gate {
+            self.shut_peek();
             self.gate = gate.ask;
             self.forget_secrets();
             if gate.ask {
@@ -1650,6 +1671,10 @@ impl Surface {
             self.notice_bar(notice, &mut scene);
         }
         if self.rtl {
+            // What grows does it about the same place, seen from the other side.
+            for over in &mut scene.overs {
+                over.about.0 = window.wide - over.about.0;
+            }
             for part in &mut scene.parts {
                 // The wall leans one way on a page of either direction, as a picture does.
                 if part.rect.wide < window.wide && part.turn == 0.0 {
@@ -1671,6 +1696,7 @@ impl Surface {
         {
             part.focused = true;
         }
+        peek::tip(self, &mut scene);
         scene
     }
 
@@ -1712,22 +1738,46 @@ impl Surface {
         }
     }
 
-    /// What a viewer says about the open title shows at once, before the server has heard it.
+    /// What a viewer says about a title shows at once wherever it is, before the server has heard it.
     fn keep_what_was_said(&mut self, command: &Command) {
-        let Some(detail) = self.detail.as_mut() else {
-            return;
-        };
-        match command {
-            Command::List { title, in_list } if *title == detail.title => detail.in_list = *in_list,
-            Command::Rate { title, rating } if *title == detail.title => detail.rating = *rating,
-            Command::Remind { title, on } if *title == detail.title => detail.reminder_set = *on,
-            _ => {}
+        if let Command::Hide { title: hidden } = command
+            && let Some(screen) = self.screen.as_mut()
+        {
+            for section in &mut screen.sections {
+                if section.kind == contract::screen::SectionKind::Continue {
+                    section.tiles.retain(|tile| tile.title != *hidden);
+                }
+            }
+        }
+        for detail in self.detail.iter_mut().chain(self.facts.values_mut()) {
+            match command {
+                Command::List { title, in_list } if *title == detail.title => {
+                    detail.in_list = *in_list;
+                }
+                Command::Rate { title, rating } if *title == detail.title => {
+                    detail.rating = *rating;
+                }
+                Command::Remind { title, on } if *title == detail.title => {
+                    detail.reminder_set = *on;
+                }
+                _ => {}
+            }
         }
     }
 
     /// What an ask from a part really does. Most are handed to the shell as they are; the ones
     /// that only move this surface are taken here, so a shell never sees them.
     fn does(&mut self, ask: Ask) -> Vec<Ask> {
+        let stays = matches!(
+            &ask,
+            Ask::Local(LocalMove::Noop | LocalMove::Rate)
+                | Ask::Act(Action::Command {
+                    command: Command::List { .. } | Command::Rate { .. } | Command::Remind { .. }
+                })
+        );
+        if !stays {
+            self.shut_peek();
+        }
         match ask {
             Ask::Act(Action::EnterProfile { profile, pin: None })
                 if self.profile_is_locked(&profile) =>
@@ -1761,6 +1811,10 @@ impl Surface {
                 self.typed.insert(Field::Search, words);
                 self.caret = Some(Field::Search);
                 self.search_now()
+            }
+            Ask::Local(LocalMove::Rate) => {
+                self.open_rating();
+                Vec::new()
             }
             Ask::Local(LocalMove::NamesFrom(first)) => {
                 self.search.names_from = first;
@@ -2522,15 +2576,21 @@ impl Surface {
             at.saturating_duration_since(now)
                 .max(Duration::from_millis(1))
         });
-        [self.countdown(), due].into_iter().flatten().min()
+        let peek = self.peek.due().map(|at| {
+            at.saturating_duration_since(now)
+                .max(Duration::from_millis(1))
+        });
+        [self.countdown(), due, peek].into_iter().flatten().min()
     }
 
-    /// What was waiting for this moment: the words in Search, once the typing has stopped.
+    /// What was waiting for this moment: the words in Search, once the typing has stopped, and what
+    /// comes up under a pointer that has rested.
     pub fn tick(&mut self, now: Instant) -> Vec<Ask> {
+        let mut asks = self.peek_tick(now);
         if self.search.due().is_some_and(|at| at <= now) {
-            return self.search_now();
+            asks.extend(self.search_now());
         }
-        Vec::new()
+        asks
     }
 
     /// How long until the count beside a code changes.
@@ -2633,6 +2693,7 @@ impl Surface {
 
     /// A wheel or a two finger drag on a page of rows, or on the title page over it.
     pub fn wheel(&mut self, window: Window, by: f64) {
+        self.shut_peek();
         if self.face() == Face::SignIn {
             let travel = door::sign_in_travel(self, window);
             self.down = (self.down.min(travel) + by).clamp(0.0, travel);

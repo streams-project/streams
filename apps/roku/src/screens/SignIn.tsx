@@ -294,7 +294,7 @@ export function SignIn(props: { shell: Shell; challenge?: PasswordChallenge }) {
           <effect
             gradientStyle="linear"
             gradientAngle={270}
-            gradientColors={["0x3a1c72aa", "0x171717ff", "0x171717ff"]}
+            gradientColors={["0x3a1c72aa", "0x141414ff", "0x141414ff"]}
           />
         }
       />

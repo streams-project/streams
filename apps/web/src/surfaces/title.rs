@@ -7,7 +7,6 @@
 //! (`apps/android/surfaces/phone/src/main/kotlin/streams/phone/title/Title.kt`), and what is taken
 //! from it here is the facts and their words, not its layout.
 
-use contract::Rating;
 use contract::TitleKey;
 use contract::command::Command;
 use contract::core_msg::{Action, HttpMethod, SessionState};
@@ -16,6 +15,7 @@ use leptos::html::Article;
 use leptos::prelude::*;
 
 use super::age::AgeTicket;
+use super::peek::{ListDisc, Rate};
 use super::report::{self, ReportSubject, Trouble};
 use super::words::{counted, filled, number};
 use super::{
@@ -34,7 +34,7 @@ fn close() {
 /// A film plays. A series plays where this profile left off, and a series never started plays the
 /// first episode of its first season, which needs the season read first: an episode has no id of
 /// its own, so there is nothing to open until the server names one.
-fn play_from(detail: &TitleDetail) -> Option<String> {
+pub(super) fn play_from(detail: &TitleDetail) -> Option<String> {
     let title = detail.title;
     if title.kind() != contract::TitleKind::Tv {
         return Some(watch_address(title, None));
@@ -135,6 +135,15 @@ fn facts(shared: Shared, detail: &TitleDetail) -> Vec<String> {
         parts.push(words);
     }
     parts
+}
+
+/// How much of a title there is: its seasons, or how long it runs.
+pub(super) fn length_of(shared: Shared, detail: &TitleDetail) -> Option<String> {
+    if detail.seasons.is_empty() {
+        return length_words(shared, detail.runtime_min?);
+    }
+    Some(counted(shared, "title.season", detail.seasons.len() as u32))
+        .filter(|words| !words.is_empty())
 }
 
 /// The line under a billboard's name: its kind, one genre, its year and how much of it there is.
@@ -286,59 +295,6 @@ fn like_this(tile: Tile) -> impl IntoView {
     }
 }
 
-/// The three ratings, as discs in the panel's one row of controls. Each is a mark with no words
-/// drawn, so its words are its label and the tip a pointer brings up.
-#[component]
-fn RatingButtons(title: TitleKey, initial: Option<Rating>) -> impl IntoView {
-    let shared = expect_context::<Shared>();
-    let chosen = RwSignal::new(initial);
-    let set_rating = move |target: Rating| {
-        let next = if chosen.get_untracked() == Some(target) {
-            None
-        } else {
-            Some(target)
-        };
-        chosen.set(next);
-        host::act(Action::Command {
-            command: Command::Rate {
-                title,
-                rating: next,
-            },
-        });
-    };
-    view! {
-        <div class="rating-group" role="group" aria-label=move || label_text(shared, "player.hint")>
-            {[
-                (Rating::Down, "player.down"),
-                (Rating::Up, "player.up"),
-                (Rating::Love, "player.love"),
-            ]
-            .into_iter()
-            .map(|(rating, label)| {
-                let active = move || chosen.get() == Some(rating);
-                view! {
-                    <button
-                        type="button"
-                        class="disc rating-btn"
-                        class:chosen=active
-                        aria-label=move || label_text(shared, label)
-                        title=move || label_text(shared, label)
-                        aria-pressed=move || if active() { "true" } else { "false" }
-                        on:click=move |_| set_rating(rating)
-                    >
-                        {icons::wide(match rating {
-                            Rating::Down => icons::THUMB_DOWN,
-                            Rating::Love => icons::LOVE,
-                            _ => icons::THUMB_UP,
-                        })}
-                    </button>
-                }
-            })
-            .collect_view()}
-        </div>
-    }
-}
-
 /// The details panel, over the page it was opened from.
 ///
 /// It is a dialog, and it says so: `role="dialog"` with `aria-modal`, named by the title's own
@@ -348,11 +304,13 @@ fn RatingButtons(title: TitleKey, initial: Option<Rating>) -> impl IntoView {
 fn DetailsPanel(
     detail: contract::screen::TitleDetail,
     report_open: RwSignal<bool>,
+    rating_open: RwSignal<bool>,
 ) -> impl IntoView {
     let shared = expect_context::<Shared>();
+    // What the viewer says here is written on this copy, which the list's disc and the thumb read.
+    let held = RwSignal::new(Some(detail.clone()));
     let panel = NodeRef::<Article>::new();
     focus::trap_modal(panel);
-    let listed = RwSignal::new(detail.in_list);
     let reminded = RwSignal::new(detail.reminder_set);
     let can_report = move || {
         report::WORDS
@@ -374,7 +332,6 @@ fn DetailsPanel(
     let letters = lettering.clone();
     let lettering_failed = RwSignal::new(false);
     let title = detail.title;
-    let rating = detail.rating;
     let seasons: Vec<u32> = detail.seasons.iter().map(|season| season.number).collect();
     let first_season = seasons.first().copied().unwrap_or(1);
     let play_at = play_from(&detail);
@@ -393,13 +350,6 @@ fn DetailsPanel(
     let play = move |_| match &play_at {
         Some(address) => host::go(address),
         None => play_first(title, first_season),
-    };
-    let toggle = move |_| {
-        let in_list = !listed.get();
-        listed.set(in_list);
-        host::act(Action::Command {
-            command: Command::List { title, in_list },
-        });
     };
     let remind = move |_| {
         let on = !reminded.get();
@@ -463,17 +413,8 @@ fn DetailsPanel(
                                     </button>
                                 }.into_any(),
                             }}
-                            <button
-                                class="disc"
-                                type="button"
-                                aria-label=move || label_text(shared, if listed.get() { "list.added" } else { "list.add" })
-                                title=move || label_text(shared, if listed.get() { "list.added" } else { "list.add" })
-                                aria-pressed=move || if listed.get() { "true" } else { "false" }
-                                on:click=toggle
-                            >
-                                {move || icons::icon(if listed.get() { icons::CHECK } else { icons::ADD })}
-                            </button>
-                            <RatingButtons title=title initial=rating/>
+                            <ListDisc title=title detail=held/>
+                            <Rate title=title detail=held open=rating_open/>
                         </div>
                     </div>
                     {move || can_report().then(|| view! {
@@ -540,10 +481,13 @@ fn DetailsPanel(
 pub fn Details() -> impl IntoView {
     let shared = expect_context::<Shared>();
     let report_open = RwSignal::new(false);
+    let rating_open = RwSignal::new(false);
     on_window(leptos::ev::keydown, move |event| {
         if event.key() == "Escape" && shared.detail.with(Option::is_some) {
             if report_open.get_untracked() {
                 report_open.set(false);
+            } else if rating_open.get_untracked() {
+                rating_open.set(false);
             } else {
                 close();
             }
@@ -551,10 +495,11 @@ pub fn Details() -> impl IntoView {
     });
     move || {
         report_open.set(false);
+        rating_open.set(false);
         shared
             .detail
             .get()
-            .map(|detail| view! { <DetailsPanel detail=detail report_open=report_open/> })
+            .map(|detail| view! { <DetailsPanel detail=detail report_open=report_open rating_open=rating_open/> })
     }
 }
 

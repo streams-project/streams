@@ -97,6 +97,10 @@ pub enum Corner {
     Panel,
     /// A small picture of a person: half as round as a field, so a square of 32 stays a square.
     Face,
+    /// A panel's, on the upper two corners alone: the picture at the head of a card.
+    PanelHead,
+    /// A card's, on the side a line of writing ends alone: a poster its number stands against.
+    CardEnd,
 }
 
 impl Corner {
@@ -106,12 +110,12 @@ impl Corner {
         match self {
             Self::Square => None,
             Self::Button => Some("button_radius"),
-            Self::Card => Some("card_radius"),
+            Self::Card | Self::CardEnd => Some("card_radius"),
             Self::CompactCard => Some("card_radius_compact"),
             Self::ChipEnd => Some("chip_end_radius"),
             Self::Chip => Some("chip_radius"),
             Self::Field | Self::Face => Some("field_radius"),
-            Self::Panel => Some("panel_radius"),
+            Self::Panel | Self::PanelHead => Some("panel_radius"),
         }
     }
 
@@ -254,6 +258,10 @@ impl Glyph {
             Self::ThumbUp => drawn!("icon_thumb_up"),
             Self::Love => drawn!("icon_love"),
             // The web's own cross (`icons.rs`, `CROSS`): the shared set has none.
+            // Its own way down (`DOWN`) too.
+            Self::ChevronDown => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M12 16 5 9l1.4-1.4 5.6 5.6 5.6-5.6L19 9z"/></svg>"#
+            }
             Self::Close => {
                 r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>"#
             }
@@ -381,8 +389,14 @@ pub enum Mark {
         loud: Option<String>,
     },
     /// A numeral that starts at its box's start and is written on its foot: a line of this part's ink
-    /// round a fill darker than the ground, by `sizes::RANK_DARK`.
-    Numeral { text: String, size: f64, line: f64 },
+    /// round the page's own ground.
+    /// It fades out between two places, from its box's start.
+    Numeral {
+        text: String,
+        size: f64,
+        line: f64,
+        fade: (f64, f64),
+    },
     /// An age mark on its own, in the middle of its box.
     Ticket(Ticket),
     /// A picture from this address, filling the part and clipped to its corner. The plate under it
@@ -397,7 +411,12 @@ pub enum Mark {
     Caret { after: String, size: f64 },
     /// A title's own lettering from this address, whole, at the leading foot of the part and never
     /// larger than it is. Until it comes nothing is drawn; if it cannot, the title's name is.
-    Lettering { url: String, name: String },
+    Lettering {
+        url: String,
+        name: String,
+        /// The type of that name: its size, its weight and its line.
+        else_as: (f64, u16, f64),
+    },
     /// The brand's lockup, at the size of this part. Which file that is comes from `brand.json`'s
     /// own `assets`, so the mark names no file and no brand.
     Lockup,
@@ -464,6 +483,8 @@ pub struct Part {
     pub keeps: f64,
     /// True for a part that runs past the window's side on purpose: the tile after the last of a row.
     pub past: bool,
+    /// True for a control with only a mark, whose words come up over it under the pointer.
+    pub tip: bool,
 }
 
 impl Part {
@@ -481,6 +502,7 @@ impl Part {
             border: None,
             turn: 0.0,
             keeps: 0.5,
+            tip: false,
             past: false,
         }
     }
@@ -520,6 +542,7 @@ impl Part {
             border: None,
             turn: 0.0,
             keeps: 0.5,
+            tip: false,
             past: false,
         }
     }
@@ -546,6 +569,7 @@ impl Part {
             border: None,
             turn: 0.0,
             keeps: 0.5,
+            tip: false,
             past: false,
         }
     }
@@ -574,6 +598,7 @@ impl Part {
             border: None,
             turn: 0.0,
             keeps: 0.5,
+            tip: false,
             past: false,
         }
     }
@@ -640,19 +665,26 @@ impl Part {
         self
     }
 
-    /// A square for a camera to read.
     /// A place in a list, as a numeral in outline.
     #[must_use]
-    pub fn numeral(rect: Rect, text: impl Into<String>, size: f64, line: f64) -> Self {
+    pub fn numeral(
+        rect: Rect,
+        text: impl Into<String>,
+        size: f64,
+        line: f64,
+        fade: (f64, f64),
+    ) -> Self {
         let mut part = Self::plate(rect, Ink::Text, Corner::Square);
         part.mark = Mark::Numeral {
             text: text.into(),
             size,
             line,
+            fade,
         };
         part
     }
 
+    /// A square for a camera to read.
     #[must_use]
     pub fn code(rect: Rect, ink: Ink, across: usize, dark: Vec<bool>) -> Self {
         let mut part = Self::plate(rect, ink, Corner::Square);
@@ -684,6 +716,7 @@ impl Part {
             border: None,
             turn: 0.0,
             keeps: 0.5,
+            tip: false,
             past: false,
         }
     }
@@ -695,8 +728,18 @@ impl Part {
         part.mark = Mark::Lettering {
             url: url.into(),
             name: name.into(),
+            else_as: (56.0, 800, 66.0),
         };
         part
+    }
+
+    /// The type a title's name is in where its lettering cannot be had.
+    #[must_use]
+    pub fn named_as(mut self, size: f64, weight: u16, line: f64) -> Self {
+        if let Mark::Lettering { else_as, .. } = &mut self.mark {
+            *else_as = (size, weight, line);
+        }
+        self
     }
 
     /// Keep this height of the picture in view.
@@ -771,6 +814,36 @@ impl Part {
     }
 }
 
+/// A title's tile on the page: the part that is pressed, and the whole of the tile's own box.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Spot {
+    pub part: usize,
+    pub rect: Rect,
+    pub tile: contract::screen::Tile,
+    pub kind: contract::screen::SectionKind,
+}
+
+/// A run of parts that comes up over the page and goes again. The painter moves it, and what it is on
+/// top of stays as it is.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Over {
+    /// The same one while this is the same.
+    pub key: String,
+    pub first: usize,
+    pub count: usize,
+    /// The point it grows about, and the share of its size it starts at.
+    pub about: (f64, f64),
+    pub from: f64,
+    /// Milliseconds in and out: of the growing, and of the fading.
+    pub moves: (u32, u32),
+    pub fades: (u32, u32),
+    /// How the two fades run and how the growing does, as a style sheet's `cubic-bezier`.
+    pub curves: ([f64; 4], [f64; 4]),
+    pub moving: [f64; 4],
+    /// The first of its parts throws a shadow.
+    pub shadow: bool,
+}
+
 /// A window's worth of parts, back to front, and what the viewer is on.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Scene {
@@ -781,11 +854,17 @@ pub struct Scene {
     pub pointer: Option<(f64, f64)>,
     /// How many pixels a saved picture has to one of the window.
     pub pixels: f64,
+    /// How far into coming up a saved picture shows what is over the page, in milliseconds.
+    pub moment: Option<f64>,
     /// The language the words are in, for a painter that writes a day.
     pub lang: String,
     /// A page that fades in when it is opened, by its address. The painter fades once per address.
     pub arrives: Option<String>,
     pub parts: Vec<Part>,
+    pub spots: Vec<Spot>,
+    pub overs: Vec<Over>,
+    /// The disc that asks what a viewer thinks, where it stands.
+    pub thumb: Option<Rect>,
 }
 
 impl Scene {
@@ -797,9 +876,13 @@ impl Scene {
             rtl: false,
             pointer: None,
             pixels: 1.0,
+            moment: None,
             lang: String::from("en"),
             arrives: None,
             parts: Vec::new(),
+            spots: Vec::new(),
+            overs: Vec::new(),
+            thumb: None,
         }
     }
 
@@ -844,15 +927,19 @@ impl Scene {
         })
     }
 
+    /// The front-most part at this place that answers the pointer.
+    #[must_use]
+    pub fn at(&self, x: f64, y: f64) -> Option<usize> {
+        self.parts
+            .iter()
+            .rposition(|part| part.touch.is_some() && part.rect.holds(x, y))
+    }
+
     /// What a press at this place asks for: the front-most part that answers, because the parts
     /// are held back to front and a painter draws them in that order.
     #[must_use]
     pub fn touch(&self, x: f64, y: f64) -> Option<&Touch> {
-        self.parts
-            .iter()
-            .rev()
-            .find(|part| part.touch.is_some() && part.rect.holds(x, y))
-            .and_then(|part| part.touch.as_ref())
+        self.parts[self.at(x, y)?].touch.as_ref()
     }
 
     /// Every part that is at least partly outside the window. A screen that lays a part outside it

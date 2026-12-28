@@ -11,8 +11,8 @@ use contract::address;
 use contract::core_msg::Action;
 use contract::screen::{BadgeKind, ImageRole, NavItem, ScreenName, Section, SectionKind, Tile};
 
-use super::letters::{lines_of, wide_of};
-use super::scene::{Corner, Glyph, Ink, Mark, Part, Rect, Scene, ScrimDir, Ticket, Touch};
+use super::letters::{lines_of, wide_of, wide_of_ticket};
+use super::scene::{Corner, Glyph, Ink, Mark, Part, Rect, Scene, ScrimDir, Spot, Ticket, Touch};
 use super::{
     Ask, LocalMove, Surface, downloads, gate, help, here, notifications, settings, sizes, title,
 };
@@ -323,6 +323,7 @@ fn bar(surface: &Surface, scene: &mut Scene) {
         turn: 0.0,
         keeps: 0.5,
         past: false,
+        tip: false,
     });
 
     let signed_in = surface.signed_in();
@@ -726,9 +727,7 @@ fn hero_facts(surface: &Surface, scene: &mut Scene, tile: &Tile, at: Rect) {
     }
     if let Some(mark) = detail.and_then(|detail| detail.age.as_ref()) {
         let ticket = Ticket::new(mark, 14.0);
-        let long = (wide_of(&ticket.label, ticket.size * 1.01, 800)
-            + 2.0 * ticket.size * Ticket::BESIDE)
-            .max(ticket.size * Ticket::LEAST_WIDE);
+        let long = wide_of_ticket(&ticket);
         if x + long + 24.0 <= at.right() {
             if !said.is_empty() {
                 x = dot(scene, x);
@@ -833,6 +832,7 @@ fn rank_place(surface: &Surface, scene: &mut Scene, poster: Rect, tile: &Tile) {
     };
     let (size, foot, start) = sizes::rank_place(rank);
     let half = poster.wide;
+    let (from, to) = sizes::rank_fade(rank);
     scene.add(
         Part::numeral(
             Rect::new(
@@ -844,8 +844,9 @@ fn rank_place(surface: &Surface, scene: &mut Scene, poster: Rect, tile: &Tile) {
             surface.in_digits(&rank.to_string()),
             half * size,
             half * sizes::RANK_LINE,
+            (half * (from - start), half * (to - start)),
         )
-        .opacity(sizes::RANK_LINE_INK)
+        .opacity(sizes::rank_ink(rank))
         .running_past(),
     );
 }
@@ -873,6 +874,14 @@ const NEW_MARK: (f64, f64, f64, f64) = (13.0, 22.0, 9.0, 8.0);
 
 /// One tile of a row, with what it is marked with.
 fn tile_at(surface: &Surface, scene: &mut Scene, rect: Rect, tile: &Tile, kind: SectionKind) {
+    let spot = |scene: &mut Scene| {
+        scene.spots.push(Spot {
+            part: scene.parts.len(),
+            rect,
+            tile: tile.clone(),
+            kind,
+        });
+    };
     let ask = Ask::Go(title_address(tile));
     if kind == SectionKind::Ranked {
         // The rank in the left half and a portrait poster in the right, which is the one place a
@@ -881,13 +890,14 @@ fn tile_at(surface: &Surface, scene: &mut Scene, rect: Rect, tile: &Tile, kind: 
         let poster = Rect::new(rect.x + half, rect.y, half, half * sizes::RANKED_HIGH);
         // Its end goes under the poster, so it is drawn first.
         rank_place(surface, scene, poster, tile);
+        spot(scene);
         scene.add(
-            Part::plate(poster, Ink::Raised, Corner::Card)
+            Part::plate(poster, Ink::Raised, Corner::CardEnd)
                 .touched(Touch::Does(ask.clone()))
                 .saying(tile.name.clone()),
         );
         if let Some(url) = image(tile, &POSTER_ART) {
-            scene.add(Part::picture(poster, Corner::Card, url).saying(tile.name.clone()));
+            scene.add(Part::picture(poster, Corner::CardEnd, url).saying(tile.name.clone()));
         } else {
             let pad = sizes::GUTTER;
             scene.add(
@@ -909,6 +919,7 @@ fn tile_at(surface: &Surface, scene: &mut Scene, rect: Rect, tile: &Tile, kind: 
         new_mark(surface, scene, poster, tile);
         return;
     }
+    spot(scene);
     scene.add(
         Part::plate(rect, Ink::Raised, Corner::Card)
             .touched(Touch::Does(ask))
@@ -1212,6 +1223,7 @@ fn page(surface: &Surface, scene: &mut Scene) {
     if screen_name == Some(ScreenName::Search) {
         super::search::draw(surface, scene);
         bar(surface, scene);
+        super::peek::draw(surface, scene);
         return;
     }
     let mut y = sizes::BAR_HIGH - surface.down;
@@ -1229,6 +1241,7 @@ fn page(surface: &Surface, scene: &mut Scene) {
         waiting(surface, scene);
     }
     bar(surface, scene);
+    super::peek::draw(surface, scene);
 }
 
 /// What a page draws while it is waiting: the shape of the page that is coming, in plates with
@@ -1281,6 +1294,7 @@ mod tests {
     use crate::surfaces::reading::{flat, source};
     use contract::core_msg::{Action, Target};
     use contract::screen::{Nav, Screen};
+    use std::time::{Duration, Instant};
 
     const WINDOWS: [(f64, f64); 5] = [
         (390.0, 844.0),
@@ -2089,7 +2103,27 @@ mod tests {
             hundred(sizes::RANK_LINE * 2.0)
         )));
         let painter = source("apps/desktop/src/main.rs");
-        assert!(painter.contains(&format!("mixed(ground, .black, {})", sizes::RANK_DARK)));
+        assert!(painter.contains("ctx.setFillColor(ground.cgColor)"));
+        assert!(css.contains("fill: var(--background); stroke-width:"));
+        // How loud each place is, and where its line is gone.
+        let web = flat(&source("apps/web/src/surfaces/browse.rs"));
+        for rank in 1..=5 {
+            let last = rank == 5;
+            let ink = sizes::rank_ink(rank);
+            let (theirs, ours) = if last {
+                (format!("_ => {ink}"), format!("default: {ink}"))
+            } else {
+                (format!("{rank} => {ink}"), format!("case {rank}: {ink}"))
+            };
+            assert!(web.contains(&theirs), "{theirs}");
+            assert!(mac.contains(&ours), "{ours}");
+        }
+        for rank in [9, 10] {
+            let (from, to) = sizes::rank_fade(rank);
+            let says = format!("({:.1}, {:.1})", from * 100.0, to * 100.0);
+            assert!(web.contains(&says), "{says}");
+            assert!(mac.contains(&format!("({from}, {to})")), "{from} {to}");
+        }
         assert!(css.contains("aspect-ratio: 250.2 / 178.8"));
         assert!((sizes::RANKED_HIGH / 2.0 - 178.8 / 250.2).abs() < 1e-9);
 
@@ -2098,5 +2132,82 @@ mod tests {
         let (over, under) = (0.737 * size, 0.01 * size);
         assert!((foot - over - sizes::RANK_LINE).abs() < 0.01);
         assert!((foot + under + sizes::RANK_LINE - sizes::RANKED_HIGH).abs() < 0.01);
+    }
+
+    /// The pointer rests on a tile and its card comes; what is said on it shows at once; it goes when
+    /// the pointer leaves it, on a wheel, on Escape and when the page changes.
+    #[test]
+    fn a_card_comes_up_under_a_pointer_that_rests_and_goes_when_it_leaves() {
+        let window = Window::new(1440.0, 900.0);
+        let mut surface = browsing();
+        let spot = surface.draw(window).spots[1].clone();
+        let middle = (
+            spot.rect.x + spot.rect.wide / 2.0,
+            spot.rect.y + spot.rect.high / 2.0,
+        );
+        let up = |surface: &Surface, key: &str| {
+            let scene = surface.draw(window);
+            scene.overs.iter().any(|over| over.key.starts_with(key))
+        };
+        let open = |surface: &mut Surface| {
+            surface.point(window, None);
+            surface.point(window, Some(middle));
+            assert!(!up(surface, "card"), "it waits for the pointer to rest");
+            surface.tick(Instant::now() + Duration::from_millis(390));
+            assert!(!up(surface, "card"));
+            surface.tick(Instant::now() + Duration::from_millis(401))
+        };
+        let asks = open(&mut surface);
+        assert!(up(&surface, "card"));
+        assert!(!asks.is_empty(), "the card asks for its title's facts");
+        // Over the card nothing changes, and a wheel, Escape or leaving takes it down.
+        surface.point(window, Some((middle.0 + 4.0, middle.1)));
+        assert!(up(&surface, "card"));
+        surface.wheel(window, 4.0);
+        assert!(!up(&surface, "card"));
+        surface.wheel(window, -4.0);
+        open(&mut surface);
+        surface.key("Escape");
+        assert!(!up(&surface, "card"));
+        open(&mut surface);
+        surface.point(window, Some((2.0, 898.0)));
+        assert!(!up(&surface, "card"));
+
+        // What a viewer thinks: three over the one disc, which then wears what was said.
+        let title = spot.tile.title;
+        let detail = format!(
+            r#"{{"title":"{title}","name":"New 1","images":[],"seasons":[],"in_list":false,"reminder_set":false,"genres":[],"more_like_this":[],"playable":true}}"#
+        );
+        let detail = serde_json::from_str::<contract::screen::TitleDetail>(&detail)
+            .expect("the facts of a title");
+        surface.facts.insert(title, detail);
+        open(&mut surface);
+        let disc = surface
+            .draw(window)
+            .thumb
+            .expect("the thumb is on the card");
+        let on_it = (disc.x + 20.0, disc.y + 20.0);
+        surface.point(window, Some(on_it));
+        surface.tick(Instant::now() + Duration::from_millis(301));
+        assert!(up(&surface, "rate"));
+        // The way between the disc and the three keeps them up.
+        surface.point(window, Some((on_it.0, disc.y - 4.0)));
+        assert!(up(&surface, "rate"));
+        let like = (on_it.0, disc.y - 30.0);
+        surface.point(window, Some(like));
+        assert!(up(&surface, "tip"), "a disc says what it does");
+        let asks = surface.click(window, like.0, like.1);
+        assert!(!asks.is_empty());
+        assert_eq!(surface.facts[&title].rating, Some(contract::Rating::Up));
+        assert!(up(&surface, "card") && up(&surface, "rate"));
+        surface.key("Escape");
+        assert!(up(&surface, "card") && !up(&surface, "rate"));
+        // A card is for a pointer in a wide window.
+        surface.shut_peek();
+        let narrow = Window::new(900.0, 900.0);
+        let spot = surface.draw(narrow).spots[0].clone();
+        surface.point(narrow, Some((spot.rect.x + 9.0, spot.rect.y + 9.0)));
+        surface.tick(Instant::now() + Duration::from_secs(1));
+        assert!(surface.draw(narrow).overs.is_empty());
     }
 }

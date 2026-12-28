@@ -290,6 +290,7 @@ struct MacSearchView: SwiftUI.View {
                     MacTitleCard(pictures: shell.pictures, tile: tile, box: layout.found.tile)
                 }
                 .buttonStyle(MacCardStyle())
+                .modifier(MacPeeks(tile: tile, high: layout.found.tile.height))
                 .says(tile.name)
             }
         }

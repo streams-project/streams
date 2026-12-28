@@ -22,11 +22,9 @@ const MEDIUM_UNDER: f64 = 840.0;
 ///
 /// Stated for the checks and not for the running page: the browser draws this from `style.css`'s
 /// `--edge`, and the tests below are what holds the two together.
-#[cfg(test)]
 pub const EDGES: [(f64, f64); 4] = [(0.0, 12.0), (600.0, 36.0), (1280.0, 48.0), (1600.0, 60.0)];
 
 /// The side margin of a page in a window this wide.
-#[cfg(test)]
 #[must_use]
 pub fn page_edge(wide: f64) -> f64 {
     EDGES
