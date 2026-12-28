@@ -139,11 +139,7 @@ fn facts(shared: Shared, detail: &TitleDetail) -> Vec<String> {
 /// The line under a billboard's name: its kind, one genre, its year and how much of it there is.
 /// Until its page has been read, only what the tile knows. `macHeroFacts` on the Mac and
 /// `hero_facts` in the desktop window say the same.
-pub(super) fn hero_facts(
-    shared: Shared,
-    tile: &Tile,
-    detail: Option<&TitleDetail>,
-) -> Vec<String> {
+pub(super) fn hero_facts(shared: Shared, tile: &Tile, detail: Option<&TitleDetail>) -> Vec<String> {
     let kind = if tile.title.kind() == contract::TitleKind::Tv {
         "title.kind.series"
     } else {

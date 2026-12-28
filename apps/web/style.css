@@ -1031,7 +1031,7 @@ body:has(.watch) .notice { bottom: calc(var(--unit) * 28); }
 .top-me { position: relative; flex: none; }
 /* The reference's trigger, 68 by 36: a picture of 32 with 2 round it, and a caret of 16 with 8 on
    each side of it. */
-.top-me-btn { display: inline-flex; align-items: center; gap: calc(var(--unit) * 2); height: 36px; padding: 2px 10px 2px 2px; padding-inline: 2px 10px; border-radius: calc(var(--radius-face) + 2px); color: var(--text); transition: background-color 120ms linear;
+.top-me-btn { display: inline-flex; align-items: center; gap: calc(var(--unit) * 2); height: 36px; padding: 2px 10px 2px 2px; padding-inline: 2px 10px; border-radius: var(--radius-face); color: var(--text); transition: background-color 120ms linear;
   &:hover, &[aria-expanded="true"] { background: rgb(from var(--text) r g b / 10%); }
   & > .icon { width: 16px; height: 16px; transition: transform 160ms ease-out; }
   &[aria-expanded="true"] > .icon { transform: rotate(180deg); }

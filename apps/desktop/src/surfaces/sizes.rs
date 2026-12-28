@@ -283,10 +283,6 @@ pub fn card(wide: f64) -> f64 {
     content(wide).min(READING + 2.0 * hero_inset(wide))
 }
 
-/// The seven navigation labels: 16 px / 400, with 6 px between their boxes, measured at 1920.
-pub const NAV_TYPE: f64 = 16.0;
-pub const NAV_GAP: f64 = 6.0;
-
 /// The brand's lockup in the top bar, at its own shape. The reference's is 76 x 20; ours is taller
 /// because it is a mark and a word.
 pub const LOGO: (f64, f64) = (125.48, 32.0);
@@ -307,10 +303,10 @@ pub const RANKED_HIGH: f64 = 178.8 / 125.1;
 #[cfg(test)]
 mod tests {
     use super::{
-        BAR_HIGH, GUTTER, HERO_GAP, HERO_LEAST, ROW_PEEK, STORY_WIDE, WIDE_STEP, hero_foot,
-        hero_inset, hero_top, story, NAV_FROM_LOGO, NAV_GAP, NAV_TYPE, PROGRESS, RANKED_HIGH,
-        READING, ROW_GAP, SCROLLER_INSET, TILE_HIGH, TITLE_GAP, across, body_type, card, content,
-        hero, margin, page_step, pill, pitch, row_pitch, row_title, scrim, scroller, tile,
+        BAR_HIGH, GUTTER, HERO_GAP, HERO_LEAST, NAV_FROM_LOGO, PROGRESS, RANKED_HIGH, READING,
+        ROW_GAP, ROW_PEEK, SCROLLER_INSET, STORY_WIDE, TILE_HIGH, TITLE_GAP, WIDE_STEP, across,
+        body_type, card, content, hero, hero_foot, hero_inset, hero_top, margin, page_step, pill,
+        pitch, row_pitch, row_title, scrim, scroller, story, tile,
     };
     use crate::surfaces::reading::{flat, numbers, source};
 
@@ -616,15 +612,31 @@ mod tests {
             "the wide page",
         );
         let peek = TITLE_GAP + SCROLLER_INSET + ROW_PEEK;
-        let at = |wide: f64| [hero_top(wide), hero_foot(wide), hero_inset(wide), row_title(wide).1];
+        let at = |wide: f64| {
+            [
+                hero_top(wide),
+                hero_foot(wide),
+                hero_inset(wide),
+                row_title(wide).1,
+            ]
+        };
         assert_eq!(first[..4], at(WIDE_STEP));
         assert_eq!(first[4..], [HERO_LEAST, BAR_HIGH, peek]);
         for (wide, says) in [
-            (1280.0, ":root { --hero-top: 8px; --hero-foot: 36px; --row-name: 30.5px; } .hero-about { font-size: 20px; line-height: 28px; }"),
+            (
+                1280.0,
+                ":root { --hero-top: 8px; --hero-foot: 36px; --row-name: 30.5px; } .hero-about { font-size: 20px; line-height: 28px; }",
+            ),
             (1600.0, ":root { --hero-foot: 32px; --hero-in: 40px; }"),
-            (1920.0, ":root { --hero-top: 12px; } .hero-about { font-size: 24px; line-height: 30px; }"),
+            (
+                1920.0,
+                ":root { --hero-top: 12px; } .hero-about { font-size: 24px; line-height: 30px; }",
+            ),
         ] {
-            assert!(css.contains(&format!("@media (min-width: {wide}px) {{ {says}")), "{wide}");
+            assert!(
+                css.contains(&format!("@media (min-width: {wide}px) {{ {says}")),
+                "{wide}"
+            );
         }
         assert_eq!(at(1280.0), [8.0, 36.0, 36.0, 30.5]);
         assert_eq!(at(1600.0), [8.0, 32.0, 40.0, 30.5]);
@@ -697,8 +709,6 @@ mod tests {
             &text,
             "the navigation labels at 1920",
         );
-        assert_eq!(bar[0], NAV_TYPE);
-        assert_eq!(bar[2], NAV_GAP);
         // The first label starts 24 px after the logo ends, which is the only place that gap is
         // written down: the logo ends at x 136 and the first label starts at the x above.
         assert_eq!(bar[1] - 136.0, NAV_FROM_LOGO);

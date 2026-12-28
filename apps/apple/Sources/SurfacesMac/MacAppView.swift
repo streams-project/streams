@@ -44,7 +44,7 @@ public struct MacAppView: SwiftUI.View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .frame(minWidth: 820, minHeight: 560)
+        .frame(minWidth: 960, minHeight: 560)
         .environment(\.layoutDirection, seen.rtl ? .rightToLeft : .leftToRight)
         .preferredColorScheme(.dark)
         .environment(\.macWindowButtons, fillsScreen ? macWindowButtonsHidden : macWindowButtonsShown)

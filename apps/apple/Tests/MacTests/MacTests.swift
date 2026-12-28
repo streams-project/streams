@@ -1048,18 +1048,60 @@ final class MacTests: XCTestCase {
     }
 
     @MainActor
-    func testBrowseRowAlignsWithHeroAndLeavesRoomForNextTile() {
-        for (page, count) in [(CGSize(width: 1440, height: 900), 6.0),
-                              (CGSize(width: 1280, height: 720), 6.0),
-                              (CGSize(width: 820, height: 560), 4.0)] {
+    func testBrowseIsLaidOutAsTheWebIs() throws {
+        for (page, count) in [(CGSize(width: 1920, height: 1080), 7.0), (CGSize(width: 1600, height: 900), 6.0),
+                              (CGSize(width: 1440, height: 900), 5.0), (CGSize(width: 1280, height: 720), 5.0),
+                              (CGSize(width: 960, height: 560), 4.0)] {
             let layout = MacBrowseLayout(page: page)
             let span = count * layout.tile.width + (count - 1) * layout.gap
             XCTAssertEqual(span, layout.hero.width, accuracy: 0.01)
             XCTAssertEqual(span + 2 * layout.margin, page.width, accuracy: 0.01)
+            XCTAssertEqual(layout.tile.height / layout.tile.width, 0.5614, accuracy: 0.0001)
+            // The next tile shows in the margin, and the first row is announced under the hero.
             XCTAssertGreaterThan(layout.margin, layout.gap)
-            XCTAssertEqual(layout.tile.width / layout.tile.height, 16.0 / 9, accuracy: 0.001)
-            XCTAssertLessThanOrEqual(macChromeRoom + layout.hero.height + 76 + layout.tile.height, page.height)
+            if layout.heroMost > 360 {
+                let row = macChromeHeight + layout.heroTop + layout.hero.height + layout.heroFoot
+                XCTAssertLessThanOrEqual(row + layout.rowName.high + 78, page.height + 0.01)
+            }
         }
+
+        // The numbers are the style sheet's own.
+        let css = try String(contentsOf: Self.repoRoot().appendingPathComponent("apps/web/style.css"), encoding: .utf8)
+        for (page, edge, across) in [(960.0, 36.0, 4), (1280.0, 48.0, 5), (1600.0, 60.0, 6), (1920.0, 60.0, 7)] {
+            let layout = MacBrowseLayout(page: CGSize(width: page, height: 1000))
+            XCTAssertEqual(layout.margin, edge)
+            XCTAssertEqual(layout.across, across)
+            XCTAssertTrue(css.contains("@media (min-width: \(Int(page))px) { :root { --tile-across: \(across); } }"))
+        }
+        for said in ["@media (min-width: 600px) { :root { --edge: 36px; } }", "@media (min-width: 1280px) { :root { --edge: 48px; } }",
+                     "@media (min-width: 1600px) { :root { --edge: 60px; } }", "aspect-ratio: 1616 / 741", "aspect-ratio: 1 / 0.5614",
+                     "--over-picture: rgb(128 128 128 / 40%)", "--over-picture-strong: rgb(128 128 128 / 60%)",
+                     "--hero-top: 6px; --hero-foot: 26px; --hero-in: 36px; --row-name: 23px",
+                     "--hero-top: 8px; --hero-foot: 36px; --row-name: 30.5px"] {
+            XCTAssertTrue(css.contains(said), said)
+        }
+    }
+
+    /// The capsule stands in the middle, gives way to what is beside it, and squeezes last.
+    func testTheCapsuleKeepsClearOfBothEnds() {
+        let words: [CGFloat] = [44, 46, 38, 106, 50, 86]
+        let roomy = MacCapsule(words: words, wide: 1440, from: 237, to: 1200)
+        XCTAssertEqual(roomy.left + (roomy.wides.reduce(0, +) + 20) / 2, 720, accuracy: 0.01)
+        XCTAssertEqual(roomy.wides, words.map { $0 + 32 })
+        let tight = MacCapsule(words: words, wide: 960, from: 237, to: 790)
+        XCTAssertEqual(tight.left, 237)
+        XCTAssertEqual(tight.wides, words.map { $0 + 20 })
+        let none = MacCapsule(words: words, wide: 960, from: 237, to: 600)
+        XCTAssertEqual(none.left, 237)
+        XCTAssertEqual(none.wides.reduce(0, +) + 20, 363, accuracy: 0.01)
+    }
+
+    @MainActor
+    func testTheMenuHoldsWhatTheWebsDoes() throws {
+        XCTAssertEqual(MacMenuItem.shown(signedIn: true).map(\.word), ["menu.switch", "menu.settings", "menu.help", "menu.sign_out"])
+        XCTAssertEqual(MacMenuItem.shown(signedIn: false).map(\.word), ["menu.settings", "menu.help"])
+        let words = try Self.loadStrings("en")
+        for item in MacMenuItem.allCases { XCTAssertNotNil(words[item.word]) }
     }
 
     @MainActor
@@ -1147,7 +1189,7 @@ final class MacTests: XCTestCase {
     func testAFullyRoundEndIsAHalfCircleAndASmallerCornerIsKept() {
         let box = CGRect(x: 0, y: 0, width: 200, height: 40)
         XCTAssertEqual(MacRounded(999).path(in: box), Path(roundedRect: box, cornerRadius: 20, style: .circular))
-        XCTAssertEqual(MacRounded(8).path(in: box), Path(roundedRect: box, cornerRadius: 8, style: .continuous))
+        XCTAssertEqual(MacRounded(8).path(in: box), Path(roundedRect: box, cornerRadius: 8, style: .circular), "the web's round")
         XCTAssertTrue(MacRounded(8).inset(by: 30).path(in: box).isEmpty)
     }
 

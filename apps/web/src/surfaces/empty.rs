@@ -44,16 +44,15 @@ const WAITING_ROWS: usize = 4;
 /// Every one of them is a width the web reference states a count at. The three
 /// above 1024 are the queries it names in the page it measured, and 600 is the step it bracketed
 /// to 1 px: 2 across at 599 and 3 at 600, which is also where this page's own margin changes
-/// class. 840 is the one step nothing has bracketed - the reference has 3 across at 768 and 4 at
-/// 1024, and anything in between satisfies both - so it sits on the other boundary this page
-/// already has, `sizes.rs`'s 840, rather than on a number nothing measured.
+/// class. 960 is the one step nothing has bracketed: the reference has 3 across at 768 and 4 at
+/// 1024, and anything in between satisfies both. It is where the desktop window and the Mac step too.
 ///
 /// Two across is the narrowest row and not a floor under one: the reference measured 2 across at
 /// nineteen widths from 160 to 599 and never falls to one tile.
 const ACROSS_STEPS: [(f64, usize); 6] = [
     (0.0, 2),
     (600.0, 3),
-    (840.0, 4),
+    (960.0, 4),
     (1280.0, 5),
     (1600.0, 6),
     (1920.0, 7),
@@ -129,7 +128,7 @@ pub fn WaitingRows() -> impl IntoView {
 #[cfg(test)]
 mod tests {
     use super::{ACROSS_STEPS, WAITING_ROWS, tiles_across};
-    use crate::surfaces::sizes::WidthClass;
+    use crate::surfaces::sizes::page_edge;
     use crate::surfaces::tests_support::{english, flat, numbers, one_number, section, source};
 
     const PHONE_EMPTY: &str =
@@ -158,7 +157,7 @@ mod tests {
 
     /// The row a strip lays its tiles in: the window less its two margins.
     fn row_wide(wide: f64) -> f64 {
-        wide - f64::from(WidthClass::of(wide).page_edge()) * 2.0
+        wide - page_edge(wide) * 2.0
     }
 
     /// A tile's width in a window this wide, in CSS pixels.
@@ -367,8 +366,7 @@ mod tests {
         assert_eq!(first, ACROSS_STEPS[1].0);
         // The last one is the step nothing has bracketed. The reference has 3 across at the widest
         // width it measured 3 at and 4 at the narrowest it measured 4 at, so the step may sit
-        // anywhere in between; it sits where this page's margin changes class rather than on a
-        // number nothing measured.
+        // anywhere in between; it sits where the billboard takes its wide shape.
         let counts = reference_counts(&reference);
         let widest_at_three = counts
             .iter()
@@ -384,14 +382,6 @@ mod tests {
             "a row steps to 4 across at {step}, outside the {widest_at_three} to \
              {narrowest_at_four} the reference leaves open"
         );
-        for (at, count) in [ACROSS_STEPS[1], ACROSS_STEPS[2]] {
-            assert_ne!(
-                WidthClass::of(at - 1.0),
-                WidthClass::of(at),
-                "{at}, where a row steps to {count} across, is not a boundary this page has"
-            );
-        }
-        // And the six rise, both in the width they start at and in what they count.
         for pair in ACROSS_STEPS.windows(2) {
             assert!(pair[0].0 < pair[1].0 && pair[0].1 < pair[1].1);
         }

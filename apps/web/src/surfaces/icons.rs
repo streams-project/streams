@@ -12,7 +12,8 @@ pub const CARET: &str = "m12 16l-6-6h12z";
 pub const SEARCH: &str = "m18.031 16.617l4.283 4.282l-1.415 1.415l-4.282-4.283A8.96 8.96 0 0 1 11 20c-4.968 0-9-4.032-9-9s4.032-9 9-9s9 4.032 9 9a8.96 8.96 0 0 1-1.969 5.617m-2.006-.742A6.98 6.98 0 0 0 18 11c0-3.867-3.133-7-7-7s-7 3.133-7 7s3.133 7 7 7a6.98 6.98 0 0 0 4.875-1.975z";
 pub const BELL: &str = "M20 17h2v2H2v-2h2v-7a8 8 0 1 1 16 0zm-2 0v-7a6 6 0 0 0-12 0v7zm-9 4h6v2H9z";
 /// Points to the start of a line, so it turns over where lines run the other way (`.icon-turns`).
-pub const BACK: &str = "M7.828 11H20v2H7.828l5.364 5.364l-1.414 1.414L4 12l7.778-7.778l1.414 1.414z";
+pub const BACK: &str =
+    "M7.828 11H20v2H7.828l5.364 5.364l-1.414 1.414L4 12l7.778-7.778l1.414 1.414z";
 /// Points to the end of a line, and turns over as `BACK` does.
 pub const ONWARD: &str = "M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6-6-6Z";
 pub const MAIL: &str = "M20 4H4a2 2 0 0 0-2 2v12c0 1.1.9 2 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2Zm0 14H4V8l8 5 8-5v10Zm-8-7L4 6h16l-8 5Z";
@@ -24,7 +25,8 @@ pub const NEXT: &str = "M6 18l8.5-6L6 6v12Zm2-8.14L11.03 12 8 14.14V9.86ZM16 6h2
 pub const PREVIEW: &str = "M10 16.5l6-4.5-6-4.5v9ZM12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16Z";
 pub const STAR: &str = "M22 9.24l-7.19-.62L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27 18.18 21l-1.63-7.03L22 9.24ZM12 15.4l-3.76 2.27 1-4.28-3.32-2.88 4.38-.38L12 6.1l1.71 4.04 4.38.38-3.32 2.88 1 4.28L12 15.4Z";
 pub const HISTORY: &str = "M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6a7 7 0 1 1 2.05 4.95l-1.42 1.42A9 9 0 1 0 13 3Zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12Z";
-pub const DOWNLOAD: &str = "M3 19h18v2H3zm10-5.828L19.071 7.1l1.414 1.414L12 17L3.515 8.515L4.929 7.1L11 13.173V2h2z";
+pub const DOWNLOAD: &str =
+    "M3 19h18v2H3zm10-5.828L19.071 7.1l1.414 1.414L12 17L3.515 8.515L4.929 7.1L11 13.173V2h2z";
 pub const TRANSFER: &str =
     "M6.99 11 3 15l3.99 4v-3H14v-2H6.99v-3ZM21 9l-3.99-4v3H10v2h7.01v3L21 9Z";
 pub const PERSON: &str = "M4 22a8 8 0 1 1 16 0h-2a6 6 0 0 0-12 0zm8-9c-3.315 0-6-2.685-6-6s2.685-6 6-6s6 2.685 6 6s-2.685 6-6 6m0-2c2.21 0 4-1.79 4-4s-1.79-4-4-4s-4 1.79-4 4s1.79 4 4 4";
@@ -78,5 +80,37 @@ pub fn two_thumbs() -> impl IntoView {
             </g>
             <path transform="translate(8 2)" fill="currentColor" fill-rule="evenodd" d=THUMB_UP/>
         </svg>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::surfaces::tests_support::source;
+
+    /// The marks every app shows are one set of drawings, `platform/icons/icons.json`.
+    #[test]
+    fn the_marks_are_the_shared_drawings() {
+        for (name, shape) in [
+            ("play", super::PLAY),
+            ("plus", super::ADD),
+            ("check", super::CHECK),
+            ("caret_down", super::CARET),
+            ("search", super::SEARCH),
+            ("bell", super::BELL),
+            ("back", super::BACK),
+            ("leave", super::LEAVE),
+            ("download", super::DOWNLOAD),
+            ("person", super::PERSON),
+            ("question", super::HELP),
+            ("gear", super::GEAR),
+        ] {
+            let file = source(&format!(
+                "apps/apple/Sources/SurfacesShared/Resources/Icons.xcassets/icon_{name}.imageset/icon_{name}.svg"
+            ));
+            assert!(
+                file.contains(&format!(" d=\"{shape}\"")),
+                "{name} is drawn apart"
+            );
+        }
     }
 }

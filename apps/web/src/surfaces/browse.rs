@@ -1188,7 +1188,6 @@ mod tests {
         AHEAD_VIEWPORTS, ROW_KINDS, controls, drawable, here, lines_of, near_end, nothing_found,
         page_step, stamp_of, tiles_ahead,
     };
-    use crate::surfaces::sizes::WidthClass;
     use crate::surfaces::tests_support::section as reference_section;
     use crate::surfaces::tests_support::{english, flat, numbers, one_number, source};
     use contract::core_msg::Target;
@@ -1750,7 +1749,7 @@ mod tests {
         );
         assert_eq!(bands[1].0, first);
         // The second is unbracketed: 1.2048 is measured at 768 and 0.4587 at 1024, so it may sit
-        // anywhere in between. It sits where this page's margin changes class.
+        // anywhere in between. It sits where a row takes its fourth tile.
         let heroes = reference_section(&reference, "### Hero");
         let widest_narrow = one_number(
             &[" x hero width** from 600 to ", " ("],
@@ -1771,9 +1770,9 @@ mod tests {
             "the billboard steps at {step}, outside the {widest_narrow} to {narrowest_wide} the \
              reference leaves open"
         );
-        assert_ne!(
-            WidthClass::of(step - 1.0),
-            WidthClass::of(step),
+        assert_eq!(
+            super::super::empty::tiles_across(step - 1.0) + 1,
+            super::super::empty::tiles_across(step),
             "{step} is not a boundary this page has"
         );
         // The three bands rise, and each is flatter than the one below it.
@@ -1856,7 +1855,7 @@ mod tests {
                 &css,
                 "the row's name from the second step",
             ),
-            vec![840.0, desk[3], desk[2]]
+            vec![1280.0, desk[3], desk[2]]
         );
         // One weight at all three widths, which is why it is written once.
         assert_eq!(phone[4], desk[4]);
@@ -2069,9 +2068,7 @@ mod tests {
     /// page margin: that file measures 16 inside a 24 px margin at 390 and 40 inside a 60 px one
     /// at 1920.
     ///
-    /// The wide half of it is held to `sizes.rs`'s own margin rather than to a second number here:
-    /// this page draws 40 there, which is the inset the reference measured at 1920, and it draws
-    /// it out of `--edge`.
+    /// The wide half is `--hero-in`, which is a number of its own: the page's margin there is 60.
     #[test]
     fn the_billboard_s_content_sits_the_reference_s_inset_inside_it() {
         let reference = source(WEB_REFERENCE);
@@ -2095,13 +2092,20 @@ mod tests {
             "the billboard's own inset",
         );
         assert_eq!(drawn * unit(), phone);
-        // Above the first step the inset is the page margin, and in the widest class that margin
-        // is the number the reference measured at 1920.
+        // From the first step the inset is the page margin, until the billboard takes its wide shape.
         assert!(
             flat(&css).contains(".hero { aspect-ratio: 1 / 1.2048; padding-inline: var(--edge); }"),
             "the billboard's inset stops being the page margin above the first step"
         );
-        assert_eq!(f64::from(WidthClass::Expanded.page_edge()), desk);
+        let widest = one_number(
+            &[
+                "@media (min-width: 1600px) { :root { --hero-foot: 32px; --hero-in: ",
+                "px; } }",
+            ],
+            &css,
+            "the billboard's inset on a wide window",
+        );
+        assert_eq!(widest, desk);
         assert!(phone < desk, "the inset grows with the window");
     }
 

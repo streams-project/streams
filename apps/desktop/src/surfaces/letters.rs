@@ -123,8 +123,7 @@ pub(super) fn lines_of(words: &str, size: f64, weight: u16, wide: f64, most: usi
 mod tests {
     use super::{EM, WIDE, letter, lines_of, wide_of};
 
-    const FONT: &[u8] =
-        include_bytes!("../../../apple/Sources/SurfacesShared/Resources/inter.ttf");
+    const FONT: &[u8] = include_bytes!("../../../apple/Sources/SurfacesShared/Resources/inter.ttf");
 
     fn number(at: usize, long: usize) -> usize {
         FONT[at..at + long]

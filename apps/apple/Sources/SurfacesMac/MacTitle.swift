@@ -526,7 +526,7 @@ struct MacRounded: InsettableShape {
         let radius = max(0, corner - inset)
         return radius >= round
             ? Path(roundedRect: box, cornerRadius: round, style: .circular)
-            : Path(roundedRect: box, cornerRadius: radius, style: .continuous)
+            : Path(roundedRect: box, cornerRadius: radius, style: .circular)
     }
 
     func inset(by amount: CGFloat) -> MacRounded {

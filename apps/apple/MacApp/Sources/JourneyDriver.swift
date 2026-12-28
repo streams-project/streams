@@ -97,9 +97,22 @@ enum MacJourneyDriver {
             let size = (value(for: "--journey-size", in: CommandLine.arguments) ?? "1440x900").split(separator: "x").compactMap { Double($0) }
             resize(window, width: size[0], height: size[1])
             for place in (value(for: "--journey-look", in: CommandLine.arguments) ?? "home=/").split(separator: ",") {
+                // A place is `name=/address`, and may go on with `;scroll:Y`, `;click:X:Y` and `;point:X:Y`.
                 let part = place.split(separator: "=", maxSplits: 1).map(String.init)
-                host.go(part[1])
+                let steps = part[1].split(separator: ";").map(String.init)
+                host.go(steps[0])
                 await settle(3)
+                scroll(window, to: 0)
+                point(window, x: 2, fromTop: size[1] - 2)
+                await settle(0.5)
+                for step in steps.dropFirst() {
+                    let word = step.split(separator: ":").map(String.init)
+                    let at = word.dropFirst().compactMap { Double($0) }
+                    if word[0] == "scroll" { scroll(window, to: at[0]) }
+                    if word[0] == "click" { click(window, x: at[0], fromTop: at[1]) }
+                    if word[0] == "point" { point(window, x: at[0], fromTop: at[1]) }
+                    await settle(1)
+                }
                 capture(window, to: outDir.appendingPathComponent("\(part[0]).png"), log: log)
             }
             finish(outDir: outDir, logs: logs, checks: checks, failures: failures, host: host, player: player)
@@ -638,6 +651,23 @@ enum MacJourneyDriver {
                 // events first so it can consume the release without a physical click.
                 NSApp.postEvent(event, atStart: false)
             }
+        }
+    }
+
+    /// Tells the page the pointer is here, without moving the one on the screen.
+    private static func point(_ window: NSWindow, x: CGFloat, fromTop: CGFloat) {
+        guard let event = NSEvent.mouseEvent(
+            with: .mouseMoved, location: NSPoint(x: x, y: window.frame.height - fromTop), modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            eventNumber: 0, clickCount: 0, pressure: 0
+        ) else { return }
+        var queue: [NSView] = window.contentView.map { [$0] } ?? []
+        while !queue.isEmpty {
+            let view = queue.removeFirst()
+            for area in view.trackingAreas where area.options.contains(.mouseMoved) {
+                (area.owner as? NSResponder)?.mouseMoved(with: event)
+            }
+            queue.append(contentsOf: view.subviews)
         }
     }
 

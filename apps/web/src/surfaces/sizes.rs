@@ -16,26 +16,25 @@
 const COMPACT_UNDER: f64 = 600.0;
 const MEDIUM_UNDER: f64 = 840.0;
 
-/// The side margin of a page by class: 12 on a phone, wider on tablets. `Sizes.kt:26-30`.
+/// The side margin of a page and the width each one starts at: the phone's 12 (`Sizes.kt:26`), which
+/// is the row's own measured gutter, and from the first step the margins `reference/netflix-on-the-web.md`
+/// states a row for. The desktop window and the Mac draw the same three.
 ///
-/// 12 is the row's own measured gutter (`browse/Rows.kt:89`) and 24 is twice it. **40 has no
-/// derivation and no citation anywhere in this repository** - `NumbersTest.kt:285-291` says so of
-/// the same number - so it is carried across unchanged rather than reasoned about, and the test
-/// below holds it to the phone's copy and to its place in an increasing sequence.
-///
-/// Stated for the checks and not for the running page, since 2026-11-13. The browser draws this
-/// margin from `style.css`'s `--edge` and nothing in this crate reads the number while the page
-/// runs: the placeholder row's count of tiles became a step of the window's width that afternoon,
-/// and it was the last caller. The three numbers stay here, unchanged, because this file is the
-/// web's third copy of `Sizes.kt:26-30` and the tests below are the whole of what holds the three
-/// families together; the day a surface needs the number again, the `cfg` goes and nothing else
-/// does.
+/// Stated for the checks and not for the running page: the browser draws this from `style.css`'s
+/// `--edge`, and the tests below are what holds the two together.
 #[cfg(test)]
-const EDGE_COMPACT: u32 = 12;
+pub const EDGES: [(f64, f64); 4] = [(0.0, 12.0), (600.0, 36.0), (1280.0, 48.0), (1600.0, 60.0)];
+
+/// The side margin of a page in a window this wide.
 #[cfg(test)]
-const EDGE_MEDIUM: u32 = 24;
-#[cfg(test)]
-const EDGE_EXPANDED: u32 = 40;
+#[must_use]
+pub fn page_edge(wide: f64) -> f64 {
+    EDGES
+        .into_iter()
+        .rev()
+        .find(|(from, _)| wide >= *from)
+        .map_or(EDGES[0].1, |(_, edge)| edge)
+}
 
 /// The class of a window, as the phone names them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,18 +54,6 @@ impl WidthClass {
             Self::Medium
         } else {
             Self::Expanded
-        }
-    }
-
-    /// The side margin of a page in this class. `Sizes.kt:26-30`, and the three constants above
-    /// for why it is stated for the checks rather than for the running page.
-    #[cfg(test)]
-    #[must_use]
-    pub const fn page_edge(self) -> u32 {
-        match self {
-            Self::Compact => EDGE_COMPACT,
-            Self::Medium => EDGE_MEDIUM,
-            Self::Expanded => EDGE_EXPANDED,
         }
     }
 
@@ -90,9 +77,7 @@ impl WidthClass {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        COMPACT_UNDER, EDGE_COMPACT, EDGE_EXPANDED, EDGE_MEDIUM, MEDIUM_UNDER, WidthClass,
-    };
+    use super::{COMPACT_UNDER, EDGES, MEDIUM_UNDER, WidthClass, page_edge};
     use crate::surfaces::tests_support::{numbers, source};
 
     const PHONE_SIZES: &str =
@@ -112,14 +97,14 @@ mod tests {
         assert_eq!(WidthClass::of(f64::INFINITY), WidthClass::Expanded);
     }
 
-    /// The two breakpoints and the three margins are the phone's, read out of the phone's own file.
+    /// The two breakpoints and the narrow margin are the phone's, read out of the phone's own file.
     ///
     /// The whole point of this test. `Sizes.kt:9` claims "These equal Sizes.swift" and
     /// `NumbersTest.kt:294` is the check of that claim; nothing tied the web to either, so the web
     /// drew a 48 pixel page edge from the brand's gutter and a 16 pixel one under 720, neither of
     /// which is any measurement of anything.
     #[test]
-    fn the_breakpoints_and_margins_are_the_phone_s() {
+    fn the_breakpoints_and_the_narrow_margin_are_the_phone_s() {
         let kotlin = source(PHONE_SIZES);
         assert!(
             kotlin.contains("These equal Sizes.swift"),
@@ -152,20 +137,13 @@ mod tests {
             page_edge_body,
             "the phone's page margins",
         );
-        assert_eq!(
-            margins,
-            vec![
-                f64::from(EDGE_COMPACT),
-                f64::from(EDGE_MEDIUM),
-                f64::from(EDGE_EXPANDED)
-            ]
-        );
+        assert_eq!(margins[0], page_edge(390.0));
     }
 
-    /// A phone's margin is the row's own measured gutter, a medium window's is twice it, and the
-    /// three grow with the window. `NumbersTest.kt:321-324` holds the phone to the same three.
+    /// A phone's margin is the row's own measured gutter, and every wider one is the margin the
+    /// reference measured at that width.
     #[test]
-    fn the_margins_grow_with_the_window_from_the_row_s_own_gutter() {
+    fn the_margins_are_the_ones_measured_and_grow_with_the_window() {
         let rows =
             source("apps/android/surfaces/phone/src/main/kotlin/streams/phone/browse/Rows.kt");
         let gutter = numbers(
@@ -173,56 +151,47 @@ mod tests {
             &rows,
             "the row's measured gaps",
         )[1];
-        assert_eq!(
-            f64::from(EDGE_COMPACT),
-            gutter.round(),
-            "a phone's margin is the measured {gutter} dp gutter rounded"
-        );
-        assert_eq!(EDGE_MEDIUM, 2 * EDGE_COMPACT);
-        // The three margins and the two breakpoints grow with the window. Held as a sorted list
-        // rather than as a chain of comparisons, because a comparison of two constants is a
-        // comparison the compiler answers and clippy refuses.
-        let margins = [EDGE_COMPACT, EDGE_MEDIUM, EDGE_EXPANDED];
-        let mut rising = margins.to_vec();
-        rising.sort_unstable();
-        rising.dedup();
-        assert_eq!(rising, margins.to_vec(), "the margins have to grow");
-        let breaks = [COMPACT_UNDER, MEDIUM_UNDER];
-        let mut order = breaks;
-        order.sort_unstable_by(f64::total_cmp);
-        assert_eq!(order, breaks, "and so do the breakpoints");
-        assert_ne!(COMPACT_UNDER, MEDIUM_UNDER);
+        assert_eq!(page_edge(390.0), gutter.round());
+        let reference = source("reference/netflix-on-the-web.md");
+        for wide in [
+            768.0, 1024.0, 1280.0, 1440.0, 1536.0, 1600.0, 1800.0, 1920.0,
+        ] {
+            let said = numbers(
+                &[&format!("| {wide} | "), " | "],
+                &reference,
+                "the margin at this width",
+            )[0];
+            assert_eq!(page_edge(wide), said, "at {wide}");
+        }
+        for pair in EDGES.windows(2) {
+            assert!(pair[0].0 < pair[1].0 && pair[0].1 < pair[1].1);
+        }
+        assert_eq!(EDGES[1].0, COMPACT_UNDER);
     }
 
-    /// The style sheet draws the margin this file states, for all three classes.
-    ///
-    /// The numbers are in two places - here, for what a surface computes, and the style sheet, for
-    /// what the browser draws - and a page whose Rust and whose CSS disagreed about its own margin
-    /// would put a placeholder row's tiles at a different gutter from the real row that replaces
-    /// them. So the style sheet is read as text and held to these three.
+    /// The style sheet draws the margins this file states.
     #[test]
-    fn the_style_sheet_draws_the_same_three_margins() {
+    fn the_style_sheet_draws_the_same_margins() {
         let css = source("apps/web/style.css");
-        assert_eq!(
-            numbers(
-                &[
-                    ":root { --edge: ",
-                    "px; } @media (min-width: ",
-                    "px) { :root { --edge: ",
-                    "px; } } @media (min-width: ",
-                    "px) { :root { --edge: ",
-                    "px; } }",
-                ],
-                &css,
-                "the page edge in the style sheet",
-            ),
-            vec![
-                f64::from(EDGE_COMPACT),
-                COMPACT_UNDER,
-                f64::from(EDGE_MEDIUM),
-                MEDIUM_UNDER,
-                f64::from(EDGE_EXPANDED),
-            ]
+        let step = "px; } } @media (min-width: ";
+        let drawn = numbers(
+            &[
+                ":root { --edge: ",
+                "px; } @media (min-width: ",
+                "px) { :root { --edge: ",
+                step,
+                "px) { :root { --edge: ",
+                step,
+                "px) { :root { --edge: ",
+                "px; } }",
+            ],
+            &css,
+            "the page edge in the style sheet",
         );
+        let mut wanted = vec![EDGES[0].1];
+        for (from, edge) in EDGES.into_iter().skip(1) {
+            wanted.extend([from, edge]);
+        }
+        assert_eq!(drawn, wanted);
     }
 }

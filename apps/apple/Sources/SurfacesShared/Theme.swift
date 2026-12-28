@@ -34,6 +34,21 @@ public enum BrandFont {
     /// beside Latin at one size). Set from the words as they arrive.
     nonisolated(unsafe) public static var scale: CGFloat = 1
 
+    /// How wide these words are, to the fraction. SwiftUI takes a line up to the next pixel, which adds
+    /// up along a bar of words.
+    public static func wide(_ words: String, _ size: CGFloat, _ weight: Int = 400) -> CGFloat {
+        _ = of(size, weight)
+        guard let font = made[Int(size * scale * 10) * 1000 + weight] else { return 0 }
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: words, attributes: [.font: font]))
+        return CTLineGetTypographicBounds(line, nil, nil, nil)
+    }
+
+    /// How high the system sets a line of this face with nothing added: what stands over the line and
+    /// what hangs under it (`hhea` in the file), each to a whole point.
+    static func natural(_ size: CGFloat) -> CGFloat {
+        (size * scale * 1984 / 2048).rounded() + (size * scale * 494 / 2048).rounded()
+    }
+
     /// Inter at a reference size and a weight from 400 to 800.
     public static func of(_ size: CGFloat, _ weight: Int = 400) -> Font {
         let size = size * scale
@@ -58,6 +73,13 @@ extension Text {
     /// Brand text at a reference size and weight.
     public func brand(_ size: CGFloat, _ weight: Int = 400) -> Text {
         font(BrandFont.of(size, weight))
+    }
+
+    /// Brand text whose every line is this high, the words in the middle of it, as a style sheet's
+    /// `line-height` sets them.
+    public func line(_ size: CGFloat, _ weight: Int = 400, high: CGFloat) -> some View {
+        let spare = high - BrandFont.natural(size)
+        return brand(size, weight).lineSpacing(max(0, spare)).padding(.vertical, spare / 2)
     }
 }
 

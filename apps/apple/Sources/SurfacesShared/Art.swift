@@ -91,6 +91,8 @@ public struct Art: SwiftUI.View {
     /// says the picture's own size and is read as a mistake by `PicturesTests`.
     public var box: CGSize
     public var fit: Bool
+    /// How far down the picture is held where its box is wider than it is: 0 keeps its top, 1 its foot.
+    public var hold: CGFloat = 0.5
     /// Runs once the picture is there, or once it is certain there will not be one. Both answers
     /// end a wait, and a screen that waits on a picture that is not coming never draws.
     public var loaded: (() -> Void)?
@@ -108,7 +110,8 @@ public struct Art: SwiftUI.View {
     /// a view knows which screen it is on and `UIScreen.main` does not.
     @Environment(\.displayScale) private var scale
 
-    public init(_ pictures: Ports.Pictures, _ url: String?, box: CGSize, fit: Bool = false, says: String = "") {
+    public init(_ pictures: Ports.Pictures, _ url: String?, box: CGSize, fit: Bool = false, hold: CGFloat = 0.5, says: String = "") {
+        self.hold = hold
         self.pictures = pictures
         self.url = url
         self.box = box
@@ -153,7 +156,7 @@ public struct Art: SwiftUI.View {
                         let drawSize = CGSize(width: natural.width * scale, height: natural.height * scale)
                         let origin = CGPoint(
                             x: (size.width - drawSize.width) / 2,
-                            y: (size.height - drawSize.height) / 2
+                            y: (size.height - drawSize.height) * hold
                         )
                         context.draw(resolved, in: CGRect(origin: origin, size: drawSize))
                     }
@@ -257,6 +260,33 @@ private func markImage() -> SwiftUI.Image {
     #endif
     return SwiftUI.Image("mark", bundle: .module)
 }
+
+/// The brand's mark and name in one drawing, at the height a bar gives it. Decoration, like the mark.
+/// The Mac's alone: it is read from its file.
+#if canImport(AppKit) && !canImport(UIKit)
+public struct Lockup: SwiftUI.View {
+    private static let drawing = Bundle.module.url(forResource: "lockup", withExtension: "svg").flatMap(NSImage.init(contentsOf:))
+    public let high: CGFloat
+
+    public init(_ high: CGFloat) { self.high = high }
+
+    /// How wide it stands at a height, for what has to keep clear of it.
+    public static func wide(_ high: CGFloat) -> CGFloat {
+        guard let size = drawing?.size, size.height > 0 else { return high }
+        return high * size.width / size.height
+    }
+
+    public var body: some SwiftUI.View {
+        if let drawing = Self.drawing, drawing.size.height > 0 {
+            SwiftUI.Image(nsImage: drawing).resizable()
+                .frame(width: Self.wide(high), height: high)
+                .accessibilityHidden(true)
+        } else {
+            Mark(high)
+        }
+    }
+}
+#endif
 
 /// The brand's mark, from brand.json at build time.
 ///
@@ -403,6 +433,8 @@ public struct TitleWordmark: SwiftUI.View {
     let title: String
     let box: CGSize
     let fontSize: CGFloat
+    /// The line the words stand on, where a page has measured one. It has no shadow: the page shades the picture.
+    let line: CGFloat?
 
     @State private var shown: SwiftUI.Image?
     @State private var shownFor: String?
@@ -413,8 +445,10 @@ public struct TitleWordmark: SwiftUI.View {
         logoURL: String?,
         title: String,
         box: CGSize,
-        fontSize: CGFloat
+        fontSize: CGFloat,
+        line: CGFloat? = nil
     ) {
+        self.line = line
         self.pictures = pictures
         self.logoURL = logoURL
         self.title = title
@@ -436,6 +470,8 @@ public struct TitleWordmark: SwiftUI.View {
                     .scaledToFit()
                     .frame(maxWidth: box.width, maxHeight: box.height, alignment: .leading)
                     .accessibilityLabel(title)
+            } else if let line {
+                Text(title).line(fontSize, 800, high: line).foregroundStyle(.white).lineLimit(2)
             } else {
                 Text(title)
                     .brand(fontSize, 800)

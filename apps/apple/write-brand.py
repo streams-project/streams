@@ -134,6 +134,12 @@ write(
     )
     + "\n",
 )
+# The mark and the name in one drawing, which the Mac's bar carries as the web's does. A plain file and
+# not a picture set: only the Mac reads it, straight from disk.
+write(
+    HERE / "Sources/SurfacesShared/Resources/BrandLockup/lockup.svg",
+    (ROOT / brand["assets"] / "lockup-on-dark.svg").read_text("utf-8"),
+)
 
 # Layered tvOS icon: Back, Middle, Front
 bg_color = brand["colors"].get("background", "#171717")

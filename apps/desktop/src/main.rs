@@ -25,8 +25,7 @@ use desktop::{
 const BRAND_JSON: &str = include_str!("../../../brand.json");
 /// The typeface every app of this family draws with.
 #[cfg(target_os = "macos")]
-const BRAND_FONT: &[u8] =
-    include_bytes!("../../apple/Sources/SurfacesShared/Resources/inter.ttf");
+const BRAND_FONT: &[u8] = include_bytes!("../../apple/Sources/SurfacesShared/Resources/inter.ttf");
 
 #[cfg(target_os = "macos")]
 const MACOS_PAINTER_SWIFT: &str = r##"
@@ -998,7 +997,8 @@ func isCard(_ part: PartDTO) -> Bool {
 }
 
 /// How much of a card's own size it grows by, and the ring round it: the web's `.tile` and `.card`.
-let cardGrows: CGFloat = 1.03
+/// Not at all for a viewer who asked their computer for less motion, as on the web.
+var cardGrows: CGFloat { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 1 : 1.03 }
 
 func drawRing(_ rect: NSRect, radius: CGFloat, ink: String) {
     // 2 wide and 2 clear of the card.
@@ -1029,7 +1029,45 @@ func drawHover(_ part: PartDTO, rect: NSRect, radius: CGFloat) {
     shape.fill()
 }
 
-func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, hovered: Int? = nil) {
+/// The glass of the Mac's own bar, as it is over a page: blurred, a little less of its colour, and near
+/// black. The three numbers were read off that glass over greys, a brown glow and pictures on 2026-12-28.
+let glassBlur: CGFloat = 14
+let glassContext = CIContext(options: [.workingColorSpace: NSNull(), .outputColorSpace: NSNull()])
+
+/// What is drawn before the first glass of the frame, as that glass shows it, down to the glass's foot.
+func behindGlass(_ frame: FrameDTO, first: Int, synchronousImages: Bool, canvas: NSView?) -> (NSImage, NSRect)? {
+    let foot = (frame.parts.filter { $0.kind == "glass" }.map { $0.y + $0.h }.max() ?? 0) + 3 * Double(glassBlur)
+    let px = pixelsToOne()
+    let strip = NSRect(x: 0, y: 0, width: frame.wide, height: min(frame.high, foot))
+    let wide = Int((strip.width * px).rounded()), high = Int((strip.height * px).rounded())
+    guard wide > 0, high > 0, let space = CGColorSpace(name: CGColorSpace.sRGB),
+          let page = CGContext(data: nil, width: wide, height: high, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                               bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+    page.translateBy(x: 0, y: CGFloat(high))
+    page.scaleBy(x: px, y: -px)
+    page.clip(to: strip)
+    let held = NSGraphicsContext.current
+    NSGraphicsContext.current = NSGraphicsContext(cgContext: page, flipped: true)
+    nsColor(frame.bgColor ?? "#000000").setFill()
+    strip.fill()
+    renderScene(frame, synchronousImages: synchronousImages, canvas: canvas, upTo: first)
+    NSGraphicsContext.current = held
+    guard let drawn = page.makeImage() else { return nil }
+    let own: CGFloat = 0.7, all: CGFloat = (0.15 - 0.7) / 3, lift: CGFloat = 6.6 / 255
+    let seen = CIImage(cgImage: drawn, options: [.colorSpace: NSNull()])
+    let made = seen.clampedToExtent()
+        .applyingFilter("CIGaussianBlur", parameters: ["inputRadius": glassBlur * px])
+        .applyingFilter("CIColorMatrix", parameters: [
+            "inputRVector": CIVector(x: own + all, y: all, z: all, w: 0),
+            "inputGVector": CIVector(x: all, y: own + all, z: all, w: 0),
+            "inputBVector": CIVector(x: all, y: all, z: own + all, w: 0),
+            "inputBiasVector": CIVector(x: lift, y: lift, z: lift, w: 0),
+        ])
+    guard let glass = glassContext.createCGImage(made, from: seen.extent, format: .RGBA8, colorSpace: space) else { return nil }
+    return (NSImage(cgImage: glass, size: strip.size), strip)
+}
+
+func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, hovered: Int? = nil, upTo: Int? = nil) {
     guard let ctx = NSGraphicsContext.current else { return }
     ctx.imageInterpolation = .high
     // The letters as they are drawn, without the weight the system adds to light text.
@@ -1040,9 +1078,10 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
         let part = frame.parts[at]
         return isCard(part) && !coversWindow(part, frame) ? (at, NSRect(x: part.x, y: part.y, width: part.w, height: part.h)) : nil
     }
-    for (index, part) in frame.parts.enumerated() {
+    var glass: (NSImage, NSRect)?
+    for (index, part) in frame.parts.prefix(upTo ?? frame.parts.count).enumerated() {
         var rect = NSRect(x: part.x, y: part.y, width: max(0, part.w), height: max(0, part.h))
-        if part.turn ?? 0 == 0, ["plate", "picture", "scrim", "glyph", "lockup"].contains(part.kind) { rect = onPixels(rect, px) }
+        if part.turn ?? 0 == 0, ["plate", "glass", "picture", "scrim", "glyph", "lockup"].contains(part.kind) { rect = onPixels(rect, px) }
         // A long season is laid out whole and scrolled. What is off the window is not drawn, and
         // its picture is not fetched until it comes on.
         let turn = CGFloat(part.turn ?? 0)
@@ -1072,6 +1111,15 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
         let alpha = CGFloat(part.alpha ?? 1.0)
         let color = nsColor(part.color, alpha: alpha)
         switch part.kind {
+        case "glass":
+            if glass == nil { glass = behindGlass(frame, first: index, synchronousImages: synchronousImages, canvas: canvas) }
+            if let (image, strip) = glass {
+                ctx.saveGraphicsState()
+                NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).addClip()
+                image.draw(in: strip, from: .zero, operation: .copy, fraction: 1, respectFlipped: true, hints: nil)
+                ctx.restoreGraphicsState()
+            }
+            strokeBorder(part, rect: rect, radius: radius)
         case "plate":
             if alpha > 0.001 {
                 let path = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
@@ -1745,6 +1793,16 @@ fn scene_to_svg(scene: &Scene, palette: &Palette) -> String {
             );
         }
         match &part.mark {
+            // A drawing has no picture of what is behind: the page's own colour, seen through.
+            Mark::Glass => {
+                let _ = std::fmt::Write::write_fmt(
+                    &mut out,
+                    format_args!(
+                        r#"<rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{:.1}" fill="{fill}" fill-opacity="0.72"/>"#,
+                        part.rect.x, part.rect.y, part.rect.wide, part.rect.high, r
+                    ),
+                );
+            }
             Mark::Plate => {
                 if part.alpha > 0.001 {
                     let _ = std::fmt::Write::write_fmt(
@@ -2046,6 +2104,21 @@ fn scene_to_painter_json(
                 None => (None, None, None),
             };
             match &part.mark {
+                Mark::Glass => serde_json::json!({
+                    "kind": "glass",
+                    "borderColor": b_color,
+                    "borderAlpha": b_alpha,
+                    "borderWidth": b_width,
+                    "x": part.rect.x,
+                    "y": part.rect.y,
+                    "w": part.rect.wide,
+                    "h": part.rect.high,
+                    "r": r,
+                    "color": color,
+                    "interactive": false,
+                    "focused": false,
+                    "focusColor": focus_color,
+                }),
                 Mark::Plate => serde_json::json!({
                     "kind": "plate",
                     "x": part.rect.x,
@@ -2268,8 +2341,8 @@ fn scene_to_painter_json(
 #[cfg(target_os = "macos")]
 fn ensure_macos_painter(cache_dir: &Path) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(cache_dir)?;
-    let src_path = cache_dir.join("desktop_macos_painter_v10.swift");
-    let bin_path = cache_dir.join("desktop_macos_painter_v10");
+    let src_path = cache_dir.join("desktop_macos_painter_v12.swift");
+    let bin_path = cache_dir.join("desktop_macos_painter_v12");
     let font_path = cache_dir.join("inter.ttf");
     if std::fs::metadata(&font_path).map_or(0, |file| file.len()) != BRAND_FONT.len() as u64 {
         std::fs::write(&font_path, BRAND_FONT)?;

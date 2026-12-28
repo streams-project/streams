@@ -109,18 +109,19 @@ fn bar_icon_button(
     says: String,
     ask: Ask,
 ) {
+    scene.add(Part::glass(rect, Corner::Button));
     scene.add(
         Part::plate(rect, Ink::Text, Corner::Button)
-            .opacity(if active { 0.20 } else { 0.0 })
+            .opacity(if active { 0.10 } else { 0.0 })
             .touched(Touch::Does(ask))
             .saying(says),
     );
     scene.add(Part::glyph(
         Rect::new(
-            rect.x + (rect.wide - 24.0) / 2.0,
-            rect.y + (rect.high - 24.0) / 2.0,
-            24.0,
-            24.0,
+            rect.x + (rect.wide - 18.0) / 2.0,
+            rect.y + (rect.high - 18.0) / 2.0,
+            18.0,
+            18.0,
         ),
         Ink::Text,
         glyph,
@@ -225,11 +226,23 @@ fn profile_dropdown(surface: &Surface, scene: &mut Scene, right_edge: f64) {
     }
 }
 
-/// The viewer's picture and its caret, as one control.
-const CHIP: (f64, f64) = (68.0, 36.0);
+/// The capsule in the bar: its height, the air at its two ends, and the words in it.
+const CAPSULE_HIGH: f64 = 50.0;
+const CAPSULE_BESIDE: f64 = 5.0;
+const NAV_HIGH: f64 = 38.0;
+const NAV_TYPE: f64 = 15.0;
+const NAV_GAP: f64 = 2.0;
 
-/// The top bar: lockup on the page margin, Netflix-proportioned navigation pills beside it,
-/// and a clean right cluster (`Search`, `Bell` for adult members, `Profile Avatar + Caret`
+/// The viewer's picture and its caret, as one control.
+const CHIP: (f64, f64) = (68.0, 44.0);
+
+/// How much of the page's own colour stands behind the bar once the page is under it, and how far
+/// down the bar that holds before it goes.
+const SHADE: f64 = 0.97;
+const SHADE_FIRM: f64 = 0.7;
+
+/// The top bar, which is the Mac's (`MacBar.swift`): the lockup on the page margin, the places to go in
+/// one glass capsule in the middle, and at the end a cluster of glass (`Search`, `Bell` for adult members, `Profile Avatar + Caret`
 /// dropdown holding Downloads, Switch Profiles, Settings, Help, and Sign Out).
 fn bar(surface: &Surface, scene: &mut Scene) {
     let wide = scene.window.wide;
@@ -237,7 +250,24 @@ fn bar(surface: &Surface, scene: &mut Scene) {
     let solid_bar = surface.down > 8.0 || active_sheet(surface);
     let ground = Rect::new(0.0, 0.0, wide, sizes::BAR_HIGH);
     if solid_bar {
-        scene.add(Part::plate(ground, Ink::Background, Corner::Square));
+        // The page goes on under the bar's glass. Behind the brand it is all but gone.
+        let firm = sizes::BAR_HIGH * SHADE_FIRM;
+        scene.add(
+            Part::plate(
+                Rect::new(0.0, 0.0, wide, firm),
+                Ink::Background,
+                Corner::Square,
+            )
+            .opacity(SHADE),
+        );
+        scene.add(Part::scrim(
+            Rect::new(0.0, firm, wide, sizes::BAR_HIGH * 1.4 - firm),
+            Ink::Background,
+            Corner::Square,
+            ScrimDir::TopToBottom,
+            SHADE,
+            0.0,
+        ));
     } else {
         scene.add(Part::scrim(
             ground,
@@ -280,9 +310,9 @@ fn bar(surface: &Surface, scene: &mut Scene) {
 
     // Clean Netflix desktop right cluster (`01-desktop-home.md`): Search, Bell (adult), Avatar+Caret.
     let mut right_cursor = wide - margin;
-    let icon_s = 40.0;
+    let icon_s = 44.0;
     let icon_y = (sizes::BAR_HIGH - icon_s) / 2.0;
-    let util_gap = 12.0;
+    let util_gap = 8.0;
 
     if signed_in || surface.hello.is_some() {
         let (chip_w, chip_h) = CHIP;
@@ -302,13 +332,15 @@ fn bar(surface: &Surface, scene: &mut Scene) {
         let avatar_url = active_profile
             .map(|(idx, prof)| gate::wears(idx, prof))
             .unwrap_or_else(|| gate::default_avatar_uri(0, !adult_member));
+        // As round as the picture in it and the 6 around that.
+        scene.add(Part::glass(chip_rect, Corner::Card));
         scene.add(
-            Part::plate(chip_rect, Ink::Text, Corner::Face)
+            Part::plate(chip_rect, Ink::Text, Corner::Card)
                 .opacity(if surface.profile_menu_open { 0.10 } else { 0.0 })
                 .touched(Touch::Does(Ask::Local(LocalMove::ToggleProfileMenu)))
                 .saying(surface.text("say.more_options")),
         );
-        let av_rect = Rect::new(chip_rect.x + 2.0, chip_rect.y + 2.0, 32.0, 32.0);
+        let av_rect = Rect::new(chip_rect.x + 6.0, chip_rect.y + 6.0, 32.0, 32.0);
         scene.add(Part::plate(av_rect, Ink::Accent, Corner::Face));
         if signed_in {
             scene.add(Part::picture(av_rect, Corner::Face, avatar_url));
@@ -321,7 +353,7 @@ fn bar(surface: &Surface, scene: &mut Scene) {
             ));
         }
         scene.add(Part::glyph(
-            Rect::new(av_rect.right() + 8.0, chip_rect.y + 10.0, 16.0, 16.0),
+            Rect::new(av_rect.right() + 6.0, chip_rect.y + 14.0, 16.0, 16.0),
             Ink::Text,
             Glyph::Caret,
         ));
@@ -348,7 +380,12 @@ fn bar(surface: &Surface, scene: &mut Scene) {
             Ask::Go(address::NOTIFICATIONS.to_owned()),
         );
         if let Some(badge) = notifications::badge_text(surface) {
-            let dot = Rect::new(bell_rect.x + 21.0, bell_rect.y + 3.0, 17.0, 17.0);
+            let dot = Rect::new(
+                bell_rect.right() + 2.0 - 17.0,
+                bell_rect.y - 1.0,
+                17.0,
+                17.0,
+            );
             scene.add(Part::plate(dot, Ink::Join, Corner::ChipEnd));
             scene.add(Part::words(dot, Ink::JoinText, badge, 10.0, 700).middle());
         }
@@ -366,56 +403,57 @@ fn bar(surface: &Surface, scene: &mut Scene) {
             surface.text("nav.search"),
             Ask::Go(address::SEARCH.to_owned()),
         );
-        right_cursor = search_x - 16.0;
+        right_cursor = search_x - 12.0;
     }
 
-    // Navigation items beside lockup (`00-design-tokens.md`: 16px, active pill white 20%, idle 70% white).
-    let (size, box_high) = (sizes::NAV_TYPE, 40.0);
-    // Closer together on a window that has less room for them, as the web's are.
+    // The places to go: one capsule in the middle of the window, or as near it as the two ends leave.
     let beside = if wide <= 1140.0 { 10.0 } else { 16.0 };
-    let weight_of = |item: &NavItem| {
-        if !surface.downloads_open && here(surface.route.as_ref(), item) {
-            500
-        } else {
-            400
-        }
-    };
-    let from = margin + logo_wide + sizes::NAV_FROM_LOGO;
+    let on_it = |item: &NavItem| !surface.downloads_open && here(surface.route.as_ref(), item);
+    let weight_of = |item: &NavItem| if on_it(item) { 600 } else { 500 };
+    let from = margin + logo_wide + 12.0;
     let room = (right_cursor - from).max(0.0);
-    let items = surface.nav.len();
-    if items > 0 && room > 0.0 {
-        let desired: Vec<f64> = surface
-            .nav
-            .iter()
-            .map(|item| wide_of(&item.label, size, weight_of(item)) + 2.0 * beside)
-            .collect();
-        let sum_desired: f64 =
-            desired.iter().sum::<f64>() + (items.saturating_sub(1) as f64) * sizes::NAV_GAP;
-        let scale = if sum_desired > room {
-            ((room - (items.saturating_sub(1) as f64) * sizes::NAV_GAP)
-                / desired.iter().sum::<f64>())
-            .max(0.0)
-        } else {
-            1.0
-        };
-        let mut x = from;
-        for (item, pref_w) in surface.nav.iter().zip(desired) {
-            let w = (pref_w * scale).max(0.0);
-            let rect = Rect::new(x, (sizes::BAR_HIGH - box_high) / 2.0, w, box_high);
-            let weight = weight_of(item);
-            let active = weight == 500;
+    let gaps = surface.nav.len().saturating_sub(1) as f64 * NAV_GAP;
+    let wides: Vec<f64> = surface
+        .nav
+        .iter()
+        .map(|item| wide_of(&item.label, NAV_TYPE, weight_of(item)) + 2.0 * beside)
+        .collect();
+    let edges = gaps + 2.0 * CAPSULE_BESIDE;
+    if !wides.is_empty() && room > edges {
+        let words: f64 = wides.iter().sum();
+        let squeeze = ((room - edges) / words).min(1.0);
+        let capsule_wide = words * squeeze + edges;
+        let left =
+            ((wide - capsule_wide) / 2.0).clamp(from, (right_cursor - capsule_wide).max(from));
+        let capsule = Rect::new(
+            left,
+            (sizes::BAR_HIGH - CAPSULE_HIGH) / 2.0,
+            capsule_wide,
+            CAPSULE_HIGH,
+        );
+        scene.add(Part::glass(capsule, Corner::Button));
+        let mut x = left + CAPSULE_BESIDE;
+        for (item, own) in surface.nav.iter().zip(wides) {
+            let w = own * squeeze;
+            let rect = Rect::new(x, (sizes::BAR_HIGH - NAV_HIGH) / 2.0, w, NAV_HIGH);
+            let on = on_it(item);
+            if on {
+                scene.add(Part::plate(rect, Ink::Text, Corner::Button).opacity(0.22));
+            }
             let ask = Ask::Go(address::of_screen(item.screen, item.genre.as_deref()));
-            if active {
-                scene.add(Part::plate(rect, Ink::Text, Corner::Button).opacity(0.20));
-            }
-            let mut label_part = Part::words(rect, Ink::Text, item.label.clone(), size, weight)
+            scene.add(
+                Part::words(
+                    rect,
+                    Ink::Text,
+                    item.label.clone(),
+                    NAV_TYPE,
+                    weight_of(item),
+                )
                 .middle()
-                .touched(Touch::Does(ask));
-            if !active {
-                label_part = label_part.opacity(0.70);
-            }
-            scene.add(label_part);
-            x += w + sizes::NAV_GAP;
+                .opacity(if on { 1.0 } else { 0.86 })
+                .touched(Touch::Does(ask)),
+            );
+            x += w + NAV_GAP;
         }
     }
 
@@ -506,7 +544,13 @@ fn hero(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) -> f64 
     // Laid out from the foot up, as a page that ends its words there does.
     let mut foot = rect.bottom() - inset;
 
-    foot -= hero_buttons(surface, scene, tile, Rect::new(from, foot, inside, 0.0), stacked);
+    foot -= hero_buttons(
+        surface,
+        scene,
+        tile,
+        Rect::new(from, foot, inside, 0.0),
+        stacked,
+    );
     foot -= if stacked { 20.0 } else { 32.0 };
 
     let facts = surface.facts_of(tile.title);
@@ -533,7 +577,12 @@ fn hero(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) -> f64 
     }
 
     foot -= HERO_FACTS_HIGH;
-    hero_facts(surface, scene, tile, Rect::new(from, foot, inside, HERO_FACTS_HIGH));
+    hero_facts(
+        surface,
+        scene,
+        tile,
+        Rect::new(from, foot, inside, HERO_FACTS_HIGH),
+    );
     foot -= 16.0;
 
     if let Some(url) = image(tile, &[ImageRole::Logo]) {
@@ -588,11 +637,7 @@ fn hero_facts(surface: &Surface, scene: &mut Scene, tile: &Tile, at: Rect) {
             .cloned(),
     );
     if let Some(detail) = detail {
-        said.extend(
-            detail
-                .year
-                .map(|year| surface.in_digits(&year.to_string())),
-        );
+        said.extend(detail.year.map(|year| surface.in_digits(&year.to_string())));
         if !detail.seasons.is_empty() {
             let many = detail.seasons.len();
             let key = if many == 1 {
@@ -624,7 +669,11 @@ fn hero_facts(surface: &Surface, scene: &mut Scene, tile: &Tile, at: Rect) {
     };
     for (place, fact) in said.iter().enumerate() {
         let long = wide_of(fact, size, weight);
-        let from = if place == 0 { x } else { x + wide_of("\u{2022}", size, weight) + 2.0 * BESIDE };
+        let from = if place == 0 {
+            x
+        } else {
+            x + wide_of("\u{2022}", size, weight) + 2.0 * BESIDE
+        };
         if from + long > at.right() {
             break;
         }
@@ -656,13 +705,7 @@ fn hero_facts(surface: &Surface, scene: &mut Scene, tile: &Tile, at: Rect) {
 
 /// The hero's two buttons, standing on the foot of `at`: a white Play with its mark, and a flat
 /// grey More Info with words alone, as the reference has them. Returns how tall they are.
-fn hero_buttons(
-    surface: &Surface,
-    scene: &mut Scene,
-    tile: &Tile,
-    at: Rect,
-    stacked: bool,
-) -> f64 {
+fn hero_buttons(surface: &Surface, scene: &mut Scene, tile: &Tile, at: Rect, stacked: bool) -> f64 {
     let more_words = surface.text("common.more_info");
     let play_words = surface.text("common.play");
     let play_ask = Ask::Act(Action::Play {
@@ -858,7 +901,12 @@ fn tile_at(surface: &Surface, scene: &mut Scene, rect: Rect, tile: &Tile, kind: 
 /// The arrow in the strip that pages a row: 28 on a line of 56, as the reference's is.
 fn row_arrow(strip: Rect, arrow: &str) -> Part {
     Part::words(
-        Rect::new(strip.x, strip.y + (strip.high - 56.0) / 2.0, strip.wide, 56.0),
+        Rect::new(
+            strip.x,
+            strip.y + (strip.high - 56.0) / 2.0,
+            strip.wide,
+            56.0,
+        ),
         Ink::Text,
         arrow,
         28.0,
@@ -2016,8 +2064,8 @@ mod tests {
                     })
                     .unwrap_or_else(|| panic!("no {words} at {wide}"))
             };
-            assert_eq!(weight("Home"), 500, "at {wide}");
-            assert_eq!(weight("Films"), 400, "at {wide}");
+            assert_eq!(weight("Home"), 600, "at {wide}");
+            assert_eq!(weight("Films"), 500, "at {wide}");
             assert!(
                 scene.says(&english()["common.play"]),
                 "the hero has no way to play at {wide}"
@@ -2059,7 +2107,7 @@ mod tests {
         let mut surface = browsing();
         let window = Window::new(1920.0, 899.0);
         let before = surface.draw(window);
-        surface.wheel(window, 600.0);
+        surface.wheel(window, 200.0);
         let after = surface.draw(window);
         let title_at = |scene: &super::super::scene::Scene| {
             scene
@@ -2071,22 +2119,58 @@ mod tests {
                 .y
         };
         assert!(
-            (title_at(&before) - title_at(&after) - 600.0).abs() < 0.01,
+            (title_at(&before) - title_at(&after) - 200.0).abs() < 0.01,
             "the page did not move by what the wheel said"
         );
-        let bar_before = before.parts.iter().rev().find(|p| p.rect.y == 0.0);
-        let bar_after = after.parts.iter().rev().find(|p| p.rect.y == 0.0);
-        assert_eq!(
-            bar_before.map(|part| part.rect),
-            bar_after.map(|part| part.rect),
-            "the bar moved with the page"
-        );
+        let bar = |scene: &super::super::scene::Scene| -> Vec<super::Rect> {
+            scene
+                .parts
+                .iter()
+                .filter(|part| matches!(part.mark, Mark::Glass | Mark::Lockup))
+                .map(|part| part.rect)
+                .collect()
+        };
+        assert!(bar(&before).len() > 2);
+        assert_eq!(bar(&before), bar(&after), "the bar moved with the page");
         // And it stops at the ends.
         surface.wheel(window, -10_000.0);
         assert!((title_at(&surface.draw(window)) - title_at(&before)).abs() < 0.01);
         surface.wheel(window, 1_000_000.0);
         let far = surface.draw(window);
         assert!(title_at(&far) > -super::page_high(&surface, window));
+    }
+
+    /// The bar is the Mac's: one capsule of glass in the middle of the window with every place to go
+    /// inside it, and a page that goes on underneath once it is scrolled.
+    #[test]
+    fn the_places_to_go_are_one_capsule_in_the_middle() {
+        for (wide, high) in WINDOWS.into_iter().filter(|(wide, _)| *wide >= 960.0) {
+            let scene = browsing().draw(Window::new(wide, high));
+            let capsule = scene
+                .parts
+                .iter()
+                .filter(|part| part.mark == Mark::Glass)
+                .map(|part| part.rect)
+                .max_by(|a, b| a.wide.total_cmp(&b.wide))
+                .expect("a capsule");
+            assert!(
+                (capsule.x + capsule.wide / 2.0 - wide / 2.0).abs() < 0.01,
+                "at {wide}"
+            );
+            assert!((capsule.y + capsule.high / 2.0 - sizes::BAR_HIGH / 2.0).abs() < 0.01);
+            for word in ["Home", "Films"] {
+                let at = scene
+                    .parts
+                    .iter()
+                    .find(|part| part.text() == Some(word))
+                    .expect("a place to go")
+                    .rect;
+                assert!(
+                    at.x > capsule.x && at.right() < capsule.right(),
+                    "{word} at {wide}"
+                );
+            }
+        }
     }
 
     /// A row pages by a full page of tiles, which is the content box and one gutter.

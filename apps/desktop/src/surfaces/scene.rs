@@ -235,6 +235,7 @@ impl Glyph {
             Self::Bell => drawn!("icon_bell"),
             Self::Download => drawn!("icon_download"),
             Self::Check => drawn!("icon_check"),
+            Self::Settings => drawn!("icon_gear"),
             Self::Help => drawn!("icon_question"),
             Self::Back => drawn!("icon_back"),
             Self::Plus => drawn!("icon_plus"),
@@ -340,6 +341,8 @@ fn tone_of_label(label: &str) -> AgeTone {
 pub enum Mark {
     /// A filled rectangle with this part's corner.
     Plate,
+    /// Frosted glass: whatever is drawn before it, blurred and darkened, in this part's corner.
+    Glass,
     /// A linear gradient of this part's ink clipped to this part's corner.
     Scrim {
         dir: ScrimDir,
@@ -465,6 +468,16 @@ impl Part {
             turn: 0.0,
             keeps: 0.5,
             past: false,
+        }
+    }
+
+    /// Frosted glass over whatever is already in the scene.
+    #[must_use]
+    pub fn glass(rect: Rect, corner: Corner) -> Self {
+        Self {
+            mark: Mark::Glass,
+            border: Some((Ink::Text, 0.15, 0.5)),
+            ..Self::plate(rect, Ink::Background, corner)
         }
     }
 
