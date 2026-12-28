@@ -199,7 +199,7 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
                     profile: active,
                     server: seen.server,
                     size: avatarSize,
-                    cornerRadius: min(Corner.button, avatarSize / 2)
+                    cornerRadius: Corner.field / 2
                 )
                 Image(systemName: "chevron.down")
                     .font(.system(size: 9, weight: .bold))
@@ -210,7 +210,7 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
             .padding(.leading, (macChromeControl - avatarSize) / 2)
             .padding(.trailing, 11)
             .frame(height: macChromeControl)
-            .macGlass(Corner.button, lit: hoveredNav == "nav.profiles" || showProfileMenu)
+            .macGlass(Corner.field / 2 + (macChromeControl - avatarSize) / 2, lit: hoveredNav == "nav.profiles" || showProfileMenu)
         }
         .buttonStyle(.plain)
         .fixedSize()
@@ -657,7 +657,8 @@ struct MacBrowseView: SwiftUI.View {
 
             ZStack(alignment: .trailing) {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: layout.gap) {
+                    // By their tops: a tile with a bar under it is taller than one without.
+                    HStack(alignment: .top, spacing: layout.gap) {
                         ForEach(Array(tiles.enumerated()), id: \.element.title.rawValue) { index, tile in
                             tileCard(tile, sectionKind: section.kind, rankFallback: index + 1, box: layout.tile)
                         }
@@ -721,19 +722,6 @@ struct MacBrowseView: SwiftUI.View {
                         Spacer(minLength: 0)
                     }
                 }
-                if tile.hasPercent, tile.percent > 0 {
-                    let pct = tile.percent
-                    VStack {
-                        Spacer()
-                        GeometryReader { geo in
-                            ZStack(alignment: .leading) {
-                                Rectangle().fill(Color.white.opacity(0.24))
-                                Rectangle().fill(Join).frame(width: geo.size.width * min(1, max(0, CGFloat(pct) / 100.0)))
-                            }
-                        }
-                        .frame(height: 3)
-                    }
-                }
             }
             .frame(width: box.width, height: box.height)
             .clipShape(cardShape)
@@ -742,6 +730,18 @@ struct MacBrowseView: SwiftUI.View {
                     .stroke(isHovered ? Color.white : Color.clear, lineWidth: 2)
                     .padding(isHovered ? -2 : 0)
             )
+            // How far through it is stands under the picture, where no round corner cuts it.
+            .padding(.bottom, tile.hasPercent && tile.percent > 0 ? 11 : 0)
+            .overlay(alignment: .bottom) {
+                if tile.hasPercent, tile.percent > 0 {
+                    let wide = box.width * 0.68
+                    Capsule().fill(Color.white.opacity(0.24))
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(Join).frame(width: wide * min(1, CGFloat(tile.percent) / 100))
+                        }
+                        .frame(width: wide, height: 3)
+                }
+            }
             .scaleEffect(isHovered ? 1.03 : 1.0)
             .animation(.easeOut(duration: 0.14), value: isHovered)
         }

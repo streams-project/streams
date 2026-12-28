@@ -137,17 +137,26 @@ struct MacCodeBoxes: View {
     let digits: Int
     @Binding var code: String
     @FocusState.Binding var focus: MacEntry?
+    /// A PIN shows that a digit is there and not which.
+    var secret = false
     let submit: () -> Void
 
     var body: some View {
         let typed = Array(code)
         ZStack {
-            TextField("", text: $code)
+            Group {
+                if secret {
+                    SecureField("", text: $code)
+                } else {
+                    TextField("", text: $code).textContentType(.oneTimeCode)
+                }
+            }
                 .textFieldStyle(.plain)
                 .font(.system(size: 30))
                 .foregroundStyle(.clear)
                 .tint(.clear)
-                .textContentType(.oneTimeCode)
+                // A secure field draws its own caret whatever its tint; the boxes draw the only one seen.
+                .opacity(0.01)
                 .focused($focus, equals: .code)
                 .onSubmit(submit)
                 .onChange(of: code) { _, next in
@@ -157,7 +166,7 @@ struct MacCodeBoxes: View {
                 .accessibilityLabel(label)
             HStack(spacing: 12) {
                 ForEach(0..<digits, id: \.self) { place in
-                    box(place < typed.count ? String(typed[place]) : nil,
+                    box(place < typed.count ? (secret ? "\u{2022}" : String(typed[place])) : nil,
                         on: focus == .code && place == min(typed.count, digits - 1))
                 }
             }

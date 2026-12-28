@@ -17,6 +17,11 @@ extension MacJourneyDriver {
         static let doorJoin = CGPoint(x: 914, y: 526)
         static let useCode = CGPoint(x: 720, y: 508)
         static let forgot = CGPoint(x: 720, y: 567)
+        static let manage = CGPoint(x: 720, y: 640)
+        static let face: CGFloat = 470
+        static let firstRow = CGPoint(x: 720, y: 220)
+        static let secondRow = CGPoint(x: 720, y: 308)
+        static let profileName = CGPoint(x: 700, y: 354)
         static let withPhone = CGPoint(x: 596, y: 649)
         static let phoneUsePassword = CGPoint(x: 720, y: 687)
     }
@@ -50,6 +55,40 @@ extension MacJourneyDriver {
             check(name, held)
             if !held { fail("\(name): route=\(seen.route?.target.word ?? "nil") step=\(String(describing: seen.account)) notice=\(seen.notice ?? "")") }
             await settle(0.6)
+        }
+        /// Everything is found by where it stands, as a hand would.
+        func profilePages(people: Int) async {
+            await press(Spot.manage)
+            shot("08c-manage")
+            let before = seen.profiles
+            await press(CGPoint(x: 720 - 184 * CGFloat(people + 1) / 2 + 184 * 2.5, y: Spot.face))
+            await settle(1.2)
+            shot("08d-profile-settings")
+            check("a pencil changes nothing", seen.profiles == before)
+            await press(Spot.firstRow)
+            shot("08e-edit-profile")
+            await press(Spot.profileName)
+            await type("n")
+            await enter()
+            await expect("a profile is renamed on its own page") { seen.profiles.contains { $0.name == "Leon" } }
+            await press(Spot.secondRow)
+            await settle(0.4)
+            await type(first)
+            shot("08h-lock-password")
+            await enter()
+            await settle(1.2)
+            await type("2468")
+            shot("08i-lock-pin")
+            await enter()
+            await settle(0.4)
+            await type("2468")
+            await enter()
+            await expect("a PIN is kept") { seen.profiles.contains { $0.name == "Leon" && $0.hasPin_p } }
+            shot("08d-profile-settings-locked")
+            sendKey(window: window, chars: "\u{1b}", keyCode: 53, modifiers: [])
+            await settle(0.5)
+            shot("08c-manage-back")
+            await press(Spot.manage)
         }
         /// The code of the letter just sent. Taken away first, so an older one is never typed.
         func code() async -> String {
@@ -100,6 +139,9 @@ extension MacJourneyDriver {
         check("four people live here", home.count == 4)
         await settle(1.5)
         shot("08-whos-watching")
+
+        // A pencil opens that profile's own page. Nothing is changed over the faces.
+        await profilePages(people: home.count)
 
         // A password that is wrong, said beside the line it is about.
         await signOut()
