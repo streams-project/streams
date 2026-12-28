@@ -775,7 +775,7 @@ final class MacTests: XCTestCase {
     @MainActor
     private func visitor(_ language: String = "en", at target: Target = .signIn) throws -> MacFakeShell {
         let shell = MacFakeShell()
-        shell.seen.brand = "Streams"
+        shell.seen.brand = "Cinema"
         shell.seen.accountsRequired = true
         shell.seen.words = try Self.loadStrings(language)
         shell.seen.language = language
