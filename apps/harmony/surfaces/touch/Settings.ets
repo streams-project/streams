@@ -516,222 +516,271 @@ export struct SettingsScreen {
 
   @Builder
   playbackCard() {
-    Column({ space: ROW_GAP }) {
+    Column({ space: NOTICE_DATE_GAP }) {
       Text(word(this.seen, 'settings.playback'))
-        .fontSize(NOTICE_DATE_TYPE)
+        .fontSize(ROW_NAME_TYPE)
         .fontWeight(FontWeight.Bold)
-        .fontColor(MUTED)
+        .fontColor(INK)
         .width('100%')
-      this.toggleRow(word(this.seen, 'settings.autoplay_next'), this.autoplayNext, (on: boolean) => {
-        this.autoplayNext = on;
-        this.sendSetting('autoplay_next', on ? 'true' : 'false');
-      })
-      this.toggleRow(word(this.seen, 'settings.autoplay_previews'), this.autoplayPreviews, (on: boolean) => {
-        this.autoplayPreviews = on;
-        this.sendSetting('autoplay_previews', on ? 'true' : 'false');
-      })
+      Column() {
+        this.toggleRow(word(this.seen, 'settings.autoplay_next'), this.autoplayNext, (on: boolean) => {
+          this.autoplayNext = on;
+          this.sendSetting('autoplay_next', on ? 'true' : 'false');
+        })
+        Stack().width('100%').height(HAIRLINE).backgroundColor(argb(INK, 0.08))
+        this.toggleRow(word(this.seen, 'settings.autoplay_previews'), this.autoplayPreviews, (on: boolean) => {
+          this.autoplayPreviews = on;
+          this.sendSetting('autoplay_previews', on ? 'true' : 'false');
+        })
+      }
+      .width('100%')
+      .backgroundColor(PLATE)
+      .border({ width: HAIRLINE, color: argb(INK, 0.08) })
+      .borderRadius(CORNER_CARD)
+      .clip(true)
     }
     .width('100%')
-    .padding(CARD_PAD)
-    .backgroundColor(PLATE)
-    .borderRadius(CORNER_CARD)
     .alignItems(HorizontalAlign.Start)
   }
 
   @Builder
   languagesCard() {
-    Column({ space: ROW_GAP }) {
+    Column({ space: NOTICE_DATE_GAP }) {
       Text(word(this.seen, 'settings.languages'))
-        .fontSize(NOTICE_DATE_TYPE)
+        .fontSize(ROW_NAME_TYPE)
         .fontWeight(FontWeight.Bold)
-        .fontColor(MUTED)
+        .fontColor(INK)
         .width('100%')
-      this.actionRow(
-        word(this.seen, 'settings.audio_language'),
-        this.languageLabel(this.audioLang, false),
-        false,
-        () => { this.langPicker = LANG_AUDIO; },
-      )
-      this.actionRow(
-        word(this.seen, 'settings.subtitle_language'),
-        this.languageLabel(this.subLang, true),
-        false,
-        () => { this.langPicker = LANG_SUBTITLE; },
-      )
+      Column() {
+        this.actionRow(
+          word(this.seen, 'settings.audio_language'),
+          this.languageLabel(this.audioLang, false),
+          false,
+          true,
+          () => { this.langPicker = LANG_AUDIO; },
+        )
+        Stack().width('100%').height(HAIRLINE).backgroundColor(argb(INK, 0.08))
+        this.actionRow(
+          word(this.seen, 'settings.subtitle_language'),
+          this.languageLabel(this.subLang, true),
+          false,
+          true,
+          () => { this.langPicker = LANG_SUBTITLE; },
+        )
+      }
+      .width('100%')
+      .backgroundColor(PLATE)
+      .border({ width: HAIRLINE, color: argb(INK, 0.08) })
+      .borderRadius(CORNER_CARD)
+      .clip(true)
     }
     .width('100%')
-    .padding(CARD_PAD)
-    .backgroundColor(PLATE)
-    .borderRadius(CORNER_CARD)
     .alignItems(HorizontalAlign.Start)
   }
 
   @Builder
   subtitlesCard() {
-    Column({ space: ROW_GAP }) {
+    Column({ space: NOTICE_DATE_GAP }) {
       Text(word(this.seen, 'settings.subtitles'))
-        .fontSize(NOTICE_DATE_TYPE)
+        .fontSize(ROW_NAME_TYPE)
         .fontWeight(FontWeight.Bold)
-        .fontColor(MUTED)
+        .fontColor(INK)
         .width('100%')
-      this.actionRow(
-        word(this.seen, 'settings.subtitle_size'),
-        this.subSize === '0'
-          ? word(this.seen, 'settings.size_small')
-          : (this.subSize === '2' ? word(this.seen, 'settings.size_large') : word(this.seen, 'settings.size_medium')),
-        false,
-        () => {
-          this.subSize = this.subSize === '0' ? '1' : (this.subSize === '1' ? '2' : '0');
-          this.sendSubtitleStyle();
-        },
-      )
-      this.actionRow(
-        word(this.seen, 'settings.subtitle_color'),
-        this.isYellow() ? word(this.seen, 'settings.color_yellow') : word(this.seen, 'settings.color_white'),
-        false,
-        () => {
-          this.subColor = this.isYellow() ? INK : SUBTITLE_YELLOW;
-          this.sendSubtitleStyle();
-        },
-      )
-      this.actionRow(
-        word(this.seen, 'settings.subtitle_background'),
-        this.hasBlackBg() ? word(this.seen, 'settings.bg_black') : word(this.seen, 'settings.bg_none'),
-        false,
-        () => {
-          this.subBg = this.hasBlackBg() ? 'none' : 'black';
-          this.sendSubtitleStyle();
-        },
-      )
-      Stack() {
-        Text(word(this.seen, 'settings.subtitle_preview'))
-          .fontSize(this.previewFontSize())
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.isYellow() ? SUBTITLE_YELLOW : INK)
-          .backgroundColor(this.hasBlackBg() ? BLACK : argb(BLACK, 0))
-          .borderRadius(CORNER_CHIP)
-          .padding({
-            start: LengthMetrics.vp(TITLE_AGE_PAD_SIDE),
-            end: LengthMetrics.vp(TITLE_AGE_PAD_SIDE),
-            top: LengthMetrics.vp(TITLE_AGE_PAD_TOP),
-            bottom: LengthMetrics.vp(TITLE_AGE_PAD_TOP),
-          })
+      Column() {
+        Stack() {
+          Text(word(this.seen, 'settings.subtitle_preview'))
+            .fontSize(this.previewFontSize())
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.isYellow() ? SUBTITLE_YELLOW : INK)
+            .backgroundColor(this.hasBlackBg() ? BLACK : argb(BLACK, 0))
+            .borderRadius(CORNER_CHIP)
+            .padding({
+              start: LengthMetrics.vp(TITLE_AGE_PAD_SIDE),
+              end: LengthMetrics.vp(TITLE_AGE_PAD_SIDE),
+              top: LengthMetrics.vp(TITLE_AGE_PAD_TOP),
+              bottom: LengthMetrics.vp(TITLE_AGE_PAD_TOP),
+            })
+        }
+        .width('100%')
+        .constraintSize({ minHeight: FACE_BOX })
+        .backgroundColor(BLACK)
+
+        Stack().width('100%').height(HAIRLINE).backgroundColor(argb(INK, 0.08))
+
+        this.actionRow(
+          word(this.seen, 'settings.subtitle_size'),
+          this.subSize === '0'
+            ? word(this.seen, 'settings.size_small')
+            : (this.subSize === '2' ? word(this.seen, 'settings.size_large') : word(this.seen, 'settings.size_medium')),
+          false,
+          true,
+          () => {
+            this.subSize = this.subSize === '0' ? '1' : (this.subSize === '1' ? '2' : '0');
+            this.sendSubtitleStyle();
+          },
+        )
+        Stack().width('100%').height(HAIRLINE).backgroundColor(argb(INK, 0.08))
+        this.actionRow(
+          word(this.seen, 'settings.subtitle_color'),
+          this.isYellow() ? word(this.seen, 'settings.color_yellow') : word(this.seen, 'settings.color_white'),
+          false,
+          true,
+          () => {
+            this.subColor = this.isYellow() ? INK : SUBTITLE_YELLOW;
+            this.sendSubtitleStyle();
+          },
+        )
+        Stack().width('100%').height(HAIRLINE).backgroundColor(argb(INK, 0.08))
+        this.actionRow(
+          word(this.seen, 'settings.subtitle_background'),
+          this.hasBlackBg() ? word(this.seen, 'settings.bg_black') : word(this.seen, 'settings.bg_none'),
+          false,
+          true,
+          () => {
+            this.subBg = this.hasBlackBg() ? 'none' : 'black';
+            this.sendSubtitleStyle();
+          },
+        )
       }
       .width('100%')
-      .constraintSize({ minHeight: FACE_BOX })
-      .backgroundColor(RAISED)
+      .backgroundColor(PLATE)
+      .border({ width: HAIRLINE, color: argb(INK, 0.08) })
       .borderRadius(CORNER_CARD)
+      .clip(true)
     }
     .width('100%')
-    .padding(CARD_PAD)
-    .backgroundColor(PLATE)
-    .borderRadius(CORNER_CARD)
     .alignItems(HorizontalAlign.Start)
   }
 
   @Builder
   historyCard() {
-    Column({ space: ROW_GAP }) {
+    Column({ space: NOTICE_DATE_GAP }) {
       Text(word(this.seen, 'settings.history'))
-        .fontSize(NOTICE_DATE_TYPE)
+        .fontSize(ROW_NAME_TYPE)
         .fontWeight(FontWeight.Bold)
-        .fontColor(MUTED)
+        .fontColor(INK)
         .width('100%')
-      this.actionRow(
-        word(this.seen, 'settings.clear_history'),
-        this.historyCleared ? word(this.seen, 'settings.cleared') : '',
-        false,
-        () => { this.confirm = CONFIRM_CLEAR_HISTORY; },
-      )
+      Column() {
+        this.actionRow(
+          word(this.seen, 'settings.clear_history'),
+          this.historyCleared ? word(this.seen, 'settings.cleared') : '',
+          false,
+          true,
+          () => { this.confirm = CONFIRM_CLEAR_HISTORY; },
+        )
+      }
+      .width('100%')
+      .backgroundColor(PLATE)
+      .border({ width: HAIRLINE, color: argb(INK, 0.08) })
+      .borderRadius(CORNER_CARD)
+      .clip(true)
     }
     .width('100%')
-    .padding(CARD_PAD)
-    .backgroundColor(PLATE)
-    .borderRadius(CORNER_CARD)
     .alignItems(HorizontalAlign.Start)
   }
 
   @Builder
   devicesCard() {
-    Column({ space: ROW_GAP }) {
+    Column({ space: NOTICE_DATE_GAP }) {
       Text(word(this.seen, 'settings.devices'))
-        .fontSize(NOTICE_DATE_TYPE)
+        .fontSize(ROW_NAME_TYPE)
         .fontWeight(FontWeight.Bold)
-        .fontColor(MUTED)
+        .fontColor(INK)
         .width('100%')
-      ForEach(this.devices, (dev: DeviceSession) => {
-        this.actionRow(
-          dev.name.length > 0 ? dev.name : dev.id,
-          dev.current ? word(this.seen, 'settings.device_current') : word(this.seen, 'settings.device_remove'),
-          !dev.current,
-          () => {
-            if (!dev.current) {
-              this.pendingDevice = dev;
-              this.confirm = CONFIRM_REMOVE_DEVICE;
+      Column() {
+        ForEach(this.devices, (dev: DeviceSession, idx: number) => {
+          Column() {
+            if (idx > 0) {
+              Stack().width('100%').height(HAIRLINE).backgroundColor(argb(INK, 0.08))
             }
-          },
-        )
-      }, (dev: DeviceSession) => dev.id)
-      if (this.hasOtherDevices()) {
-        this.actionRow(
-          word(this.seen, 'settings.devices_sign_out_others'),
-          '',
-          true,
-          () => { this.confirm = CONFIRM_SIGN_OUT_OTHERS; },
-        )
+            this.actionRow(
+              dev.name.length > 0 ? dev.name : dev.id,
+              dev.current ? word(this.seen, 'settings.device_current') : word(this.seen, 'settings.device_remove'),
+              !dev.current,
+              !dev.current,
+              () => {
+                if (!dev.current) {
+                  this.pendingDevice = dev;
+                  this.confirm = CONFIRM_REMOVE_DEVICE;
+                }
+              },
+            )
+          }
+          .width('100%')
+        }, (dev: DeviceSession) => dev.id)
+        if (this.hasOtherDevices()) {
+          Stack().width('100%').height(HAIRLINE).backgroundColor(argb(INK, 0.08))
+          this.actionRow(
+            word(this.seen, 'settings.devices_sign_out_others'),
+            '',
+            true,
+            false,
+            () => { this.confirm = CONFIRM_SIGN_OUT_OTHERS; },
+          )
+        }
       }
+      .width('100%')
+      .backgroundColor(PLATE)
+      .border({ width: HAIRLINE, color: argb(INK, 0.08) })
+      .borderRadius(CORNER_CARD)
+      .clip(true)
     }
     .width('100%')
-    .padding(CARD_PAD)
-    .backgroundColor(PLATE)
-    .borderRadius(CORNER_CARD)
     .alignItems(HorizontalAlign.Start)
   }
 
   @Builder
   accountCard() {
-    Column({ space: ROW_GAP }) {
+    Column({ space: NOTICE_DATE_GAP }) {
       Text(word(this.seen, 'settings.account'))
-        .fontSize(NOTICE_DATE_TYPE)
+        .fontSize(ROW_NAME_TYPE)
         .fontWeight(FontWeight.Bold)
-        .fontColor(MUTED)
+        .fontColor(INK)
         .width('100%')
-      if (canManageAccount(this.seen) && this.account !== null && this.account.email.length > 0) {
-        Text(word(this.seen, 'settings.account_email') + ': ' + this.account.email)
-          .fontSize(NOTICE_DATE_TYPE)
-          .fontColor(MUTED)
-          .width('100%')
-      }
-      if (canManageAccount(this.seen) && this.fullName().length > 0) {
-        Text(word(this.seen, 'settings.account_name') + ': ' + this.fullName())
-          .fontSize(NOTICE_DATE_TYPE)
-          .fontColor(MUTED)
-          .width('100%')
-      }
-      if (this.seen.server.length > 0) {
-        Text(word(this.seen, 'help.server') + ': ' + this.seen.server)
-          .fontSize(NOTICE_DATE_TYPE)
-          .fontColor(MUTED)
-          .width('100%')
-      }
-      this.actionRow(word(this.seen, 'menu.help'), '', false, () => this.shell.go(ADDRESS.HELP))
-      if (this.signedIn()) {
-        this.actionRow(word(this.seen, 'menu.sign_out'), '', true, () => { this.confirm = CONFIRM_SIGN_OUT; })
-        if (canManageAccount(this.seen)) {
-          this.actionRow(
-            word(this.seen, 'settings.sign_out_everywhere'),
-            '',
-            true,
-            () => { this.confirm = CONFIRM_SIGN_OUT_ALL; },
-          )
-          this.actionRow(
-            word(this.seen, 'settings.delete_account'),
-            '',
-            true,
-            () => { this.confirm = CONFIRM_DELETE_ACCOUNT; },
-          )
+      Column() {
+        if (canManageAccount(this.seen) && this.account !== null && this.account.email.length > 0) {
+          this.infoLine(word(this.seen, 'settings.account_email'), this.account.email)
+          Stack().width('100%').height(HAIRLINE).backgroundColor(argb(INK, 0.08))
         }
-      } else {
+        if (canManageAccount(this.seen) && this.fullName().length > 0) {
+          this.infoLine(word(this.seen, 'settings.account_name'), this.fullName())
+          Stack().width('100%').height(HAIRLINE).backgroundColor(argb(INK, 0.08))
+        }
+        if (this.seen.server.length > 0) {
+          this.infoLine(word(this.seen, 'help.server'), this.seen.server)
+          Stack().width('100%').height(HAIRLINE).backgroundColor(argb(INK, 0.08))
+        }
+        this.actionRow(word(this.seen, 'menu.help'), '', false, true, () => this.shell.go(ADDRESS.HELP))
+        if (this.signedIn()) {
+          Stack().width('100%').height(HAIRLINE).backgroundColor(argb(INK, 0.08))
+          this.actionRow(word(this.seen, 'menu.sign_out'), '', true, false, () => { this.confirm = CONFIRM_SIGN_OUT; })
+          if (canManageAccount(this.seen)) {
+            Stack().width('100%').height(HAIRLINE).backgroundColor(argb(INK, 0.08))
+            this.actionRow(
+              word(this.seen, 'settings.sign_out_everywhere'),
+              '',
+              true,
+              false,
+              () => { this.confirm = CONFIRM_SIGN_OUT_ALL; },
+            )
+            Stack().width('100%').height(HAIRLINE).backgroundColor(argb(INK, 0.08))
+            this.actionRow(
+              word(this.seen, 'settings.delete_account'),
+              '',
+              true,
+              false,
+              () => { this.confirm = CONFIRM_DELETE_ACCOUNT; },
+            )
+          }
+        }
+      }
+      .width('100%')
+      .backgroundColor(PLATE)
+      .border({ width: HAIRLINE, color: argb(INK, 0.08) })
+      .borderRadius(CORNER_CARD)
+      .clip(true)
+
+      if (!this.signedIn()) {
         Button(word(this.seen, 'door.sign_in'))
           .width('100%')
           .height(WIDE_BUTTON_HIGH)
@@ -742,10 +791,33 @@ export struct SettingsScreen {
       }
     }
     .width('100%')
-    .padding(CARD_PAD)
-    .backgroundColor(PLATE)
-    .borderRadius(CORNER_CARD)
     .alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder
+  infoLine(label: string, value: string) {
+    Row({ space: ROW_GAP }) {
+      Text(label)
+        .fontSize(NOTICE_NAME_TYPE)
+        .fontColor(MUTED)
+        .maxLines(1)
+      Blank()
+      Text(value)
+        .fontSize(NOTICE_DATE_TYPE)
+        .fontColor(INK)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .flexShrink(1)
+    }
+    .width('100%')
+    .constraintSize({ minHeight: WIDE_BUTTON_HIGH })
+    .padding({
+      start: LengthMetrics.vp(CARD_PAD),
+      end: LengthMetrics.vp(CARD_PAD),
+      top: LengthMetrics.vp(NOTICE_PAD_HIGH),
+      bottom: LengthMetrics.vp(NOTICE_PAD_HIGH),
+    })
+    .alignItems(VerticalAlign.Center)
   }
 
   @Builder
@@ -762,14 +834,17 @@ export struct SettingsScreen {
     }
     .width('100%')
     .constraintSize({ minHeight: WIDE_BUTTON_HIGH })
-    .padding({ start: LengthMetrics.vp(ROW_GAP), end: LengthMetrics.vp(ROW_GAP) })
-    .backgroundColor(RAISED)
-    .borderRadius(CORNER_CARD)
+    .padding({
+      start: LengthMetrics.vp(CARD_PAD),
+      end: LengthMetrics.vp(CARD_PAD),
+      top: LengthMetrics.vp(NOTICE_PAD_HIGH),
+      bottom: LengthMetrics.vp(NOTICE_PAD_HIGH),
+    })
     .alignItems(VerticalAlign.Center)
   }
 
   @Builder
-  actionRow(label: string, value: string, warn: boolean, run: () => void) {
+  actionRow(label: string, value: string, warn: boolean, chevron: boolean, run: () => void) {
     Row({ space: ROW_GAP }) {
       Text(label)
         .fontSize(NOTICE_NAME_TYPE)
@@ -785,17 +860,21 @@ export struct SettingsScreen {
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
       }
+      if (chevron) {
+        Text(this.seen.rtl ? '‹' : '›')
+          .fontSize(ROW_NAME_TYPE)
+          .fontColor(MUTED)
+          .accessibilityLevel(SKIP_ALL)
+      }
     }
     .width('100%')
     .constraintSize({ minHeight: WIDE_BUTTON_HIGH })
     .padding({
-      start: LengthMetrics.vp(ROW_GAP),
-      end: LengthMetrics.vp(ROW_GAP),
+      start: LengthMetrics.vp(CARD_PAD),
+      end: LengthMetrics.vp(CARD_PAD),
       top: LengthMetrics.vp(NOTICE_PAD_HIGH),
       bottom: LengthMetrics.vp(NOTICE_PAD_HIGH),
     })
-    .backgroundColor(RAISED)
-    .borderRadius(CORNER_CARD)
     .alignItems(VerticalAlign.Center)
     .onClick(run)
     .focusable(true)

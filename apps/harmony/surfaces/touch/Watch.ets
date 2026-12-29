@@ -916,7 +916,7 @@ export struct Watch {
           .accessibilityText(this.positionLabel())
       }
 
-      Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Start, alignItems: ItemAlign.Center }) {
+      Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceAround, alignItems: ItemAlign.Center }) {
         if (canSeek(this.seen)) {
           Row({ space: WATCH_ACTION_ICON_GAP }) {
             Text(formatRate(activeRatePercent(this.seen.play)))
@@ -1231,19 +1231,40 @@ export struct Watch {
 
         Stack().height(WATCH_ACTION_ICON_GAP)
 
-        ForEach(PLAYBACK_RATES, (percent: number) => {
-          this.trackOptionRow(
-            formatRate(percent),
-            activeRatePercent(this.seen.play) === percent,
-            () => {
-              if (canSeek(this.seen)) {
-                this.shell.act(setRateAction(percent));
+        List({ space: WATCH_ACTION_ICON_GAP }) {
+          ForEach(PLAYBACK_RATES, (percent: number) => {
+            ListItem() {
+              Row() {
+                Text(formatRate(percent))
+                  .fontSize(WATCH_OPTION_TYPE)
+                  .fontWeight(activeRatePercent(this.seen.play) === percent ? FontWeight.Bold : FontWeight.Medium)
+                  .fontColor(activeRatePercent(this.seen.play) === percent ? BLACK : INK)
+                  .maxLines(1)
               }
-              this.showSpeed = false;
-              this.wake();
-            },
-          )
-        }, (percent: number) => percent.toString())
+              .height(SEASON_CHIP_HIGH)
+              .padding({
+                start: LengthMetrics.vp(WATCH_PILL_PAD_SIDE),
+                end: LengthMetrics.vp(WATCH_PILL_PAD_SIDE),
+              })
+              .backgroundColor(activeRatePercent(this.seen.play) === percent ? INK : argb(INK, 0.14))
+              .borderRadius(round(CORNER_BUTTON, SEASON_CHIP_HIGH))
+              .alignItems(VerticalAlign.Center)
+              .onClick(() => {
+                if (canSeek(this.seen)) {
+                  this.shell.act(setRateAction(percent));
+                }
+                this.showSpeed = false;
+                this.wake();
+              })
+              .accessibilityGroup(true)
+              .accessibilityLevel(READ_ANYWAY)
+            }
+          }, (percent: number) => percent.toString())
+        }
+        .listDirection(Axis.Horizontal)
+        .scrollBar(BarState.Off)
+        .width('100%')
+        .height(SEASON_CHIP_HIGH)
       }
       .width('100%')
       .constraintSize({ maxWidth: WATCH_SHEET_WIDE, maxHeight: WATCH_SHEET_HIGH })
