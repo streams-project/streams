@@ -5,6 +5,9 @@ import android.graphics.Canvas
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.ViewRootForTest
@@ -287,7 +290,7 @@ class Dec29VisualSweepTest {
             detail = detail,
         )
         val shell = Showing(seen)
-        show { Title(shell, seen, tv = false) }
+        show { Title(shell, seen, tv = false, openDownloads = { }) }
         compose.runOnIdle {
             val season = Season.newBuilder()
                 .setNumber(1)
@@ -314,8 +317,52 @@ class Dec29VisualSweepTest {
             shell.answerWhere(200, season.toByteArray()) { it.endsWith("/seasons/1") }
         }
         settle()
+        compose.onNodeWithText(seen.words.getValue("title.resume")).assertExists()
+        assertEquals(0, compose.onAllNodesWithText("HD").fetchSemanticsNodes().size)
+        compose.onNodeWithText(seen.words.getValue("nav.search")).assertExists()
         assertEquals(emptyList<String>(), silentControls(compose.onRoot().fetchSemanticsNode()))
         save("title-series-phone-411x914.png")
+    }
+
+    @Test
+    fun `01b title loading skeleton and movie resume on phone`() {
+        val movieKey = requireNotNull(titleKey("movie:201"))
+        val loadingSeen = baseSeen().copy(
+            route = RouteTarget.newBuilder().setTarget(Target.TARGET_TITLE).setTitle(movieKey).build(),
+            detail = null,
+        )
+        val seenState = mutableStateOf(loadingSeen)
+        val shell = Showing(loadingSeen)
+        show { Title(shell, seenState.value, tv = false, openDownloads = { }) }
+        compose.onNodeWithContentDescription(loadingSeen.words.getValue("common.back")).assertExists()
+        assertEquals(emptyList<String>(), silentControls(compose.onRoot().fetchSemanticsNode()))
+        save("title-loading-phone-411x914.png")
+
+        val film = TitleDetail.newBuilder()
+            .setTitle(movieKey)
+            .setName("Night Ferry")
+            .setOverview("A harbour pilot picks up a stranded passenger on the final crossing before the storm seals the channel.")
+            .setYear(2025)
+            .setRuntimeMin(104)
+            .addAllGenres(listOf("Thriller", "Noir"))
+            .setAge(AgeMark.newBuilder().setLabel("12").setTone(AgeTone.AGE_TONE_ORANGE).build())
+            .addImages(Image.newBuilder().setRole(ImageRole.IMAGE_ROLE_BACKDROP).setUrl(backdrops.getValue("ferry")))
+            .setResume(Resume.newBuilder().setPositionS(2400))
+            .addAllMoreLikeThis(
+                listOf(
+                    richTile("movie:202", "Amber Dock", "harbour"),
+                    richTile("movie:203", "The Rift", "rift"),
+                    richTile("movie:204", "Stone Bridge", "bridge"),
+                ),
+            )
+            .build()
+        compose.runOnIdle {
+            seenState.value = loadingSeen.copy(detail = film)
+        }
+        settle()
+        compose.onNodeWithText(loadingSeen.words.getValue("title.resume")).assertExists()
+        assertEquals(emptyList<String>(), silentControls(compose.onRoot().fetchSemanticsNode()))
+        save("title-movie-resume-phone-411x914.png")
     }
 
     @Test

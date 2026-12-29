@@ -104,7 +104,7 @@ fun Root(shell: Shell, tv: Boolean) {
                 target == Target.TARGET_SIGN_IN -> if (tv) Code(shell, seen) else SignIn(shell, seen)
                 target == Target.TARGET_ACTIVATE -> ActivateScreen(shell, seen)
                 target == Target.TARGET_PROFILES -> Gate(shell, seen)
-                target == Target.TARGET_TITLE -> Title(shell, seen, tv = false)
+                target == Target.TARGET_TITLE -> Title(shell, seen, tv = false, openDownloads = openDownloads)
                 target == Target.TARGET_WATCH -> Watch(shell, seen, tv)
                 target == Target.TARGET_NOT_FOUND -> ProblemScreen(
                     heading = seen.words["problem.not_found"].orEmpty(),

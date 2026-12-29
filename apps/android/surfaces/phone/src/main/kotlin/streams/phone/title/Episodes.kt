@@ -2,6 +2,7 @@ package streams.phone
 
 import streams.shared.read
 import streams.ports.text
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,16 +11,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
@@ -35,7 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.res.painterResource
@@ -53,20 +54,29 @@ import streams.ports.Seen
 import streams.ports.Shell
 import streams.shared.Accent
 import streams.shared.Art
+import streams.shared.Back
 import streams.shared.Corner
 import streams.shared.Muted
 import streams.shared.Plate
 import streams.shared.R
+import streams.shared.Raised
 import streams.shared.decoration
 import streams.shared.fill
+import streams.shared.number
 import streams.shared.says
 import streams.shared.saysItsWords
-import streams.shared.number
 import streams.shared.wide
 
+private val SeasonBottomFade = Brush.verticalGradient(
+    0f to Color.Transparent,
+    0.55f to Back.copy(alpha = 0.82f),
+    1f to Back,
+)
 
 /**
- * A series' episodes tab: a season chip that opens a full-screen selector, and rows of episodes.
+ * A series' episodes tab: a season chip that opens a full-screen selector (matching Netflix
+ * Android's centred season list with bottom fade and 64 dp white close button), and rows of
+ * episodes with 130 x 80 dp thumbnails, play rings, localized durations, and synopses.
  */
 @Composable
 fun Episodes(shell: Shell, seen: Seen, data: TitleDetail) {
@@ -89,16 +99,19 @@ fun Episodes(shell: Shell, seen: Seen, data: TitleDetail) {
             .orEmpty()
     }
 
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
+    val horizontalEdge = if (widthClass() == WidthClass.COMPACT) 10.dp else pageEdge().dp
+    val chipShape = RoundedCornerShape(Corner.CHIP.dp)
+
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = horizontalEdge)) {
         if (seasons.size > 1) {
             Row(
                 modifier = Modifier
                     .padding(vertical = 12.dp)
                     .height(36.dp)
-                    .clip(RoundedCornerShape(Corner.CHIP.dp))
-                    .background(Color(0xFF212121))
+                    .clip(chipShape)
+                    .background(Raised)
+                    .border(1.dp, Color.White.copy(alpha = 0.14f), chipShape)
                     .clickable { showSeasonPicker = true }
-                    // The season it is on is drawn here; what tapping does is not, so it is said.
                     .says(words["say.season_pick"].orEmpty(), words["title.season.number"].orEmpty().fill("n", seasonNumber))
                     .padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -136,6 +149,7 @@ fun Episodes(shell: Shell, seen: Seen, data: TitleDetail) {
                     episode = episode,
                     seasonNumber = seasonNumber,
                     dataPath = data.title.text.replace(':', '/'),
+                    words = words,
                     shell = shell,
                 )
             }
@@ -143,6 +157,7 @@ fun Episodes(shell: Shell, seen: Seen, data: TitleDetail) {
     }
 
     if (showSeasonPicker) {
+        val closeShape = RoundedCornerShape(Corner.BUTTON.dp)
         Dialog(
             onDismissRequest = { showSeasonPicker = false },
             properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -150,7 +165,8 @@ fun Episodes(shell: Shell, seen: Seen, data: TitleDetail) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.92f)),
+                    .background(Back.copy(alpha = 0.94f))
+                    .statusBarsPadding(),
             ) {
                 Column(
                     modifier = Modifier
@@ -165,6 +181,7 @@ fun Episodes(shell: Shell, seen: Seen, data: TitleDetail) {
                             modifier = Modifier
                                 .width(248.dp)
                                 .height(52.dp)
+                                .clip(RoundedCornerShape(Corner.CARD.dp))
                                 .clickable {
                                     chosenSeasonIndex = index
                                     showSeasonPicker = false
@@ -182,21 +199,31 @@ fun Episodes(shell: Shell, seen: Seen, data: TitleDetail) {
                     }
                 }
 
+                // Bottom fade (measured 170 dp on Netflix Android) behind the 64 dp white close button.
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = 20.dp)
-                        .size(64.dp)
-                        .clip(CircleShape)
-                        .background(Color.White)
-                        .clickable { showSeasonPicker = false }
-                        .says(words["say.close"].orEmpty()),
-                    contentAlignment = Alignment.Center,
+                        .fillMaxWidth()
+                        .height(170.dp)
+                        .background(SeasonBottomFade)
+                        .navigationBarsPadding()
+                        .padding(bottom = 20.dp),
+                    contentAlignment = Alignment.BottomCenter,
                 ) {
-                    androidx.compose.foundation.Canvas(modifier = Modifier.size(20.dp)) {
-                        val stroke = 2.5.dp.toPx()
-                        drawLine(Color.Black, Offset(0f, 0f), Offset(size.width, size.height), strokeWidth = stroke, cap = StrokeCap.Round)
-                        drawLine(Color.Black, Offset(0f, size.height), Offset(size.width, 0f), strokeWidth = stroke, cap = StrokeCap.Round)
+                    Box(
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(closeShape)
+                            .background(Color.White)
+                            .clickable { showSeasonPicker = false }
+                            .says(words["say.close"].orEmpty()),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Canvas(modifier = Modifier.size(20.dp)) {
+                            val stroke = 2.5.dp.toPx()
+                            drawLine(Color.Black, Offset(0f, 0f), Offset(size.width, size.height), strokeWidth = stroke, cap = StrokeCap.Round)
+                            drawLine(Color.Black, Offset(0f, size.height), Offset(size.width, 0f), strokeWidth = stroke, cap = StrokeCap.Round)
+                        }
                     }
                 }
             }
@@ -205,20 +232,26 @@ fun Episodes(shell: Shell, seen: Seen, data: TitleDetail) {
 }
 
 /**
- * An episode row: 130x80 dp still thumbnail with play circle overlay and progress bar in accent blue,
- * episode number and name bold, runtime, synopsis below.
+ * An episode row: 130 x 80 dp still thumbnail with play ring overlay and progress bar in accent,
+ * episode number and name bold, localized runtime, and synopsis below.
  */
 @Composable
-private fun EpisodeRow(episode: Episode, seasonNumber: Int, dataPath: String, shell: Shell) {
+private fun EpisodeRow(
+    episode: Episode,
+    seasonNumber: Int,
+    dataPath: String,
+    words: Map<String, String>,
+    shell: Shell,
+) {
+    val ringShape = RoundedCornerShape(Corner.BUTTON.dp)
+    val thumbShape = RoundedCornerShape(Corner.CARD.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(thumbShape)
             .clickable {
                 shell.go("${Address.WATCH}$dataPath/$seasonNumber/${episode.number}")
             }
-            // The row draws the episode's number, its name, how long it runs and what happens in
-            // it. All of that is what a reader wants, so the row gathers its own words; the play
-            // circle over the thumbnail is marked decoration below.
             .saysItsWords()
             .padding(vertical = 4.dp),
     ) {
@@ -230,19 +263,17 @@ private fun EpisodeRow(episode: Episode, seasonNumber: Int, dataPath: String, sh
             Box(
                 modifier = Modifier
                     .size(130.dp, 80.dp)
-                    .clip(RoundedCornerShape(Corner.CARD.dp))
+                    .clip(thumbShape)
                     .background(Plate),
             ) {
-                // The reference's episode thumbnail, 130.0 x 80.0 dp, asked for at that size.
+                // Reference episode thumbnail: 130.0 x 80.0 dp.
                 Art(wide(episode.imagesList), Modifier.fillMaxSize(), 130.dp, 80.dp, fallbackTitle = episode.name, fallbackTextSize = 11.sp)
-                // The play circle over the thumbnail: the row it sits in is already the control
-                // that plays the episode, so this is a picture of what tapping does, not a control.
                 Box(
                     modifier = Modifier
                         .align(Alignment.Center)
                         .size(36.dp)
-                        .background(Color.Black.copy(alpha = 0.5f), CircleShape)
-                        .border(1.5.dp, Color.White.copy(alpha = 0.8f), CircleShape)
+                        .background(Color.Black.copy(alpha = 0.5f), ringShape)
+                        .border(1.5.dp, Color.White.copy(alpha = 0.85f), ringShape)
                         .decoration(),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -275,7 +306,7 @@ private fun EpisodeRow(episode: Episode, seasonNumber: Int, dataPath: String, sh
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "${episode.number}. ${episode.name}",
+                    text = "${number(episode.number)}. ${episode.name}",
                     color = Color.White,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
@@ -284,8 +315,11 @@ private fun EpisodeRow(episode: Episode, seasonNumber: Int, dataPath: String, sh
                     overflow = TextOverflow.Ellipsis,
                 )
                 episode.runtimeMin.takeIf { it > 0 }?.let { rm ->
+                    val runtimeText = words["title.length.minutes"]?.takeIf { it.isNotBlank() }
+                        ?.fill("m", rm)
+                        ?: "${number(rm)}m"
                     Text(
-                        text = "${number(rm)}m",
+                        text = runtimeText,
                         color = Muted,
                         fontSize = 12.sp,
                         modifier = Modifier.padding(top = 2.dp),
