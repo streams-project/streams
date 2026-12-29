@@ -529,7 +529,7 @@ fn tile_says(shared: Shared, tile: &Tile, rank: Option<u32>) -> String {
             &tile.name,
         );
     }
-    if let Some(percent) = tile.percent
+    if let Some(percent) = tile.percent.filter(|&percent| percent > 0)
         && let Some(text) = filled(shared, "say.watched", "title", &tile.name)
     {
         return fill(&text, "percent", &number(shared, percent));
@@ -597,7 +597,7 @@ pub(super) fn Card(
     );
     let img_failed = RwSignal::new(false);
     let address = title_address(tile.title);
-    let percent = tile.percent;
+    let percent = tile.percent.filter(|&percent| percent > 0);
     let name = tile.name.clone();
     let caption = named.then(|| tile.name.clone());
     // In a wide window a place in a Top 10 row is a poster with its numeral beside it.
@@ -1372,6 +1372,22 @@ pub fn Browse() -> impl IntoView {
                     }
                     .into_any()
                 }
+                Some(screen) if nothing_found(&screen) => view! {
+                    <div class="empty browse-empty" role="status">
+                        <p>{move || label_text(shared, "error.page_refused")}</p>
+                        <button
+                            class="notice-btn"
+                            type="button"
+                            on:click=move |_| {
+                                let at = shared.path.get_untracked();
+                                host::go(if at.is_empty() { address::HOME } else { &at });
+                            }
+                        >
+                            {move || label_text(shared, "problem.retry")}
+                        </button>
+                    </div>
+                }
+                .into_any(),
                 Some(screen) => page
                     .sections(&screen)
                     .into_iter()

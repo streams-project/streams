@@ -122,7 +122,7 @@ button { cursor: pointer; border: 0; background: none; }
    carries the measurements and says what crosses over from the phone and what does not. The 96 px is
    the same allowance for the fixed header that `.search` makes. */
 .waiting { padding-top: 96px; }
-.waiting-said { padding: 0 var(--edge); color: var(--muted); font-size: 14px; }
+.waiting-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .bar-name .bar {
   display: inline-block;
   vertical-align: middle;
@@ -145,22 +145,33 @@ button { cursor: pointer; border: 0; background: none; }
 }
 @keyframes turn { to { transform: rotate(360deg); } }
 
-.message { display: grid; gap: calc(var(--unit) * 4); place-content: center; min-height: 100vh; text-align: center; }
+.message { display: grid; gap: 16px; place-content: center; justify-items: center; min-height: 100vh; padding: 32px; text-align: center;
+  & h1 { font-size: 28px; font-weight: 700; line-height: 34px; }
+  & p { max-width: 460px; color: var(--muted); font-size: 16px; line-height: 24px; }
+  & a.solid { min-height: 44px; padding: 0 28px; font-size: 15px; line-height: 20px; }
+}
 .notice {
   position: fixed;
   z-index: 50;
   inset-inline: calc(var(--unit) * 4);
-  bottom: calc(var(--unit) * 8);
+  bottom: 32px;
   margin-inline: auto;
   width: fit-content;
   display: flex;
-  gap: calc(var(--unit) * 4);
+  gap: 16px;
   align-items: center;
-  padding: calc(var(--unit) * 3) calc(var(--unit) * 5);
+  padding: 12px 20px;
   background: var(--raised);
-  border-radius: var(--radius-field);
+  border: 1px solid rgb(from var(--text) r g b / 12%);
+  border-radius: var(--radius-button);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
   max-width: calc(100vw - 32px);
+  & .plain { padding: 0; font-size: 13px; }
 }
+.notice-watch { bottom: 136px; }
+.browse-empty { justify-items: center; padding-top: 128px; color: var(--muted); text-align: center; }
 
 .logo { display: inline-flex; flex: none;
   & img { display: block; height: 32px; }
@@ -615,8 +626,6 @@ button { cursor: pointer; border: 0; background: none; }
   & input { width: 100%; }
 }
 .field-name { color: var(--muted); font-size: 13px; }
-/* The button look comes from `.glass`; this says only where the button sits. */
-.message a.glass { justify-self: center; }
 
 /* Every control a keyboard can reach says so. A focus ring removed and not replaced is the one
    accessibility defect a sighted keyboard user meets on every single press. */

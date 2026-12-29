@@ -28,6 +28,16 @@ const ROWS: [SectionKind; 4] = [
     SectionKind::Grid,
 ];
 
+/// Space reserved under tiles that show a progress bar: 8 px gap + 3 px bar.
+const CONTINUE_BAR_EXTRA: f64 = 11.0;
+
+fn row_has_progress(section: &Section) -> bool {
+    section
+        .tiles
+        .iter()
+        .any(|tile| tile.percent.is_some_and(|percent| percent > 0))
+}
+
 /// The first image of the first role that has one.
 pub(super) fn image(tile: &Tile, roles: &[ImageRole]) -> Option<String> {
     roles.iter().find_map(|role| {
@@ -950,31 +960,25 @@ fn tile_at(surface: &Surface, scene: &mut Scene, rect: Rect, tile: &Tile, kind: 
     new_mark(surface, scene, rect, tile);
     // Netflix desktop Continue Watching progress bar: thin 3 px bar centered cleanly underneath
     // the card (~68% of card width, 8 px gap below the artwork) rather than floating over art.
-    if kind == SectionKind::Continue {
+    if let Some(raw_percent) = tile.percent.filter(|&percent| percent > 0) {
         let bar_w = (rect.wide * 0.68).clamp(40.0, rect.wide);
         let bar_x = rect.x + (rect.wide - bar_w) / 2.0;
         let bar_h = 3.0;
         let bar = Rect::new(bar_x, rect.bottom() + 8.0, bar_w, bar_h);
         scene.add(Part::plate(bar, Ink::Text, Corner::ChipEnd).opacity(0.24));
-        let percent = f64::from(tile.percent.unwrap_or(0).min(100)) / 100.0;
-        if percent > 0.0 {
-            scene.add(
-                Part::plate(
-                    Rect::new(bar.x, bar.y, (bar.wide * percent).max(bar_h), bar.high),
-                    Ink::Accent,
-                    Corner::ChipEnd,
-                )
-                .saying(
-                    surface
-                        .filled(
-                            "say.watched_percent",
-                            "percent",
-                            &tile.percent.unwrap_or(0).to_string(),
-                        )
-                        .unwrap_or_default(),
-                ),
-            );
-        }
+        let percent = f64::from(raw_percent.min(100)) / 100.0;
+        scene.add(
+            Part::plate(
+                Rect::new(bar.x, bar.y, (bar.wide * percent).clamp(0.0, bar.wide), bar.high),
+                Ink::Accent,
+                Corner::ChipEnd,
+            )
+            .saying(
+                surface
+                    .filled("say.watched_percent", "percent", &raw_percent.to_string())
+                    .unwrap_or_default(),
+            ),
+        );
     }
 }
 
@@ -1175,7 +1179,12 @@ fn row(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) -> f64 {
         );
         scene.add(row_arrow(prev_rect, "\u{2039}"));
     }
-    sizes::row_pitch_of(wide, ranked)
+    let extra = if row_has_progress(section) {
+        CONTINUE_BAR_EXTRA
+    } else {
+        0.0
+    };
+    sizes::row_pitch_of(wide, ranked) + extra
 }
 
 /// Which sections a page draws, in the order it draws them.
@@ -1290,7 +1299,12 @@ pub(super) fn page_high(surface: &Surface, window: super::Window) -> f64 {
             high += notice_pitch(wide);
         } else if ROWS.contains(&section.kind.drawn_as()) {
             let ranked = section.kind.drawn_as() == SectionKind::Ranked;
-            high += sizes::row_pitch_of(wide, ranked);
+            let extra = if row_has_progress(section) {
+                CONTINUE_BAR_EXTRA
+            } else {
+                0.0
+            };
+            high += sizes::row_pitch_of(wide, ranked) + extra;
         }
     }
     high
@@ -1363,6 +1377,44 @@ fn page(surface: &Surface, scene: &mut Scene) {
             .leading(20.0)
             .middle(),
         );
+    } else if surface.screen.is_some() && !waiting_for_mine && sections.is_empty() {
+        let wide = sizes::content(scene.window.wide).min(437.0);
+        let words = surface.text("error.page_refused");
+        let height = 20.0 * lines(&words, 16.0, wide, f64::from(u16::MAX));
+        scene.add(
+            Part::words(
+                Rect::new((scene.window.wide - wide) / 2.0, 208.0, wide, height),
+                Ink::Muted,
+                words,
+                16.0,
+                400,
+            )
+            .leading(20.0)
+            .middle(),
+        );
+        let btn_label = surface.text("problem.retry");
+        let btn_w = (wide_of(&btn_label, 15.0, 500) + 40.0).max(180.0);
+        let btn = Rect::new(
+            (scene.window.wide - btn_w) / 2.0,
+            208.0 + height + 16.0,
+            btn_w,
+            42.0,
+        );
+        scene.add(
+            Part::plate(btn, Ink::Raised, Corner::Button)
+                .touched(Touch::Does(Ask::Go(surface.place().0)))
+                .saying(btn_label.clone()),
+        );
+        scene.add(
+            Part::words(
+                Rect::new(btn.x + 12.0, btn.y + 11.0, btn.wide - 24.0, 20.0),
+                Ink::Text,
+                btn_label,
+                15.0,
+                500,
+            )
+            .middle(),
+        );
     }
     let mut y = page_top(&sections) - surface.down;
     for section in sections {
@@ -1384,18 +1436,22 @@ fn page(surface: &Surface, scene: &mut Scene) {
 
 /// What a page draws while it is waiting: the shape of the page that is coming, in plates with
 /// nothing in them, on the same grid the real rows arrive on.
-pub(super) fn waiting(_surface: &Surface, scene: &mut Scene) {
+pub(super) fn waiting(surface: &Surface, scene: &mut Scene) {
     let wide = scene.window.wide;
     let margin = sizes::margin(wide);
-    let card_wide = sizes::hero(wide).0;
-    let card_high = hero_high(scene.window);
-    let top = sizes::BAR_HIGH + sizes::hero_top(wide);
-    scene.add(Part::plate(
-        Rect::new(margin, top, card_wide, card_high),
-        Ink::Surface,
-        Corner::Panel,
-    ));
-    let mut y = top + card_high + sizes::hero_foot(wide);
+    let mut y = if my_streams_waiting(surface) {
+        sizes::BAR_HIGH + sizes::ROW_GAP
+    } else {
+        let card_wide = sizes::hero(wide).0;
+        let card_high = hero_high(scene.window);
+        let top = sizes::BAR_HIGH + sizes::hero_top(wide);
+        scene.add(Part::plate(
+            Rect::new(margin, top, card_wide, card_high),
+            Ink::Surface,
+            Corner::Panel,
+        ));
+        top + card_high + sizes::hero_foot(wide)
+    };
     let (_, box_high) = sizes::row_title(wide);
     let across = usize::try_from(sizes::across(wide).max(0.0) as u64).unwrap_or(0);
     while y < scene.window.high {
@@ -1832,6 +1888,57 @@ mod tests {
     /// A page with nothing in it yet draws the shape of the page that is coming, and nothing of it
     /// is outside the window.
     #[test]
+    fn continue_watching_reserves_bar_height_and_skips_zero_progress() {
+        let mut surface = Surface::new();
+        route(&mut surface, Target::Home);
+        let body = r#"{"name":"home","ttl_s":60,"sections":[
+            {"id":"keep","kind":"continue","title":"Continue Watching","tiles":[
+                {"title":"movie:1","name":"Watched","images":[],"percent":40},
+                {"title":"movie:2","name":"Unstarted","images":[],"percent":0}
+            ]},
+            {"id":"after","kind":"row","title":"Next Row","tiles":[
+                {"title":"movie:3","name":"Other","images":[]}
+            ]}
+        ]}"#;
+        let mut turn = Turn::default();
+        turn.pages.push(contract::core_msg::ScreenBody {
+            request: "page".into(),
+            body: on_the_wire::<Screen>(body).into(),
+            stale: false,
+        });
+        surface.apply(&turn);
+        let window = Window::new(1440.0, 900.0);
+        let scene = surface.draw(window);
+        let first_y = scene
+            .parts
+            .iter()
+            .find(|p| p.text() == Some("Continue Watching"))
+            .unwrap()
+            .rect
+            .y;
+        let second_y = scene
+            .parts
+            .iter()
+            .find(|p| p.text() == Some("Next Row"))
+            .unwrap()
+            .rect
+            .y;
+        let expected = sizes::row_pitch_of(window.wide, false) + super::CONTINUE_BAR_EXTRA;
+        assert!(
+            ((second_y - first_y) - expected).abs() < 0.01,
+            "row pitch should include 11 px bar allowance: got {} want {}",
+            second_y - first_y,
+            expected
+        );
+        let bars: Vec<_> = scene
+            .parts
+            .iter()
+            .filter(|p| p.says.contains('%'))
+            .collect();
+        assert_eq!(bars.len(), 1, "only non-zero percent tiles draw a bar");
+    }
+
+    #[test]
     fn a_page_that_has_not_arrived_draws_the_shape_of_the_one_that_will() {
         let mut surface = Surface::new();
         route(&mut surface, Target::Wait);
@@ -1859,16 +1966,19 @@ mod tests {
             "common.next",
             "common.play",
             "downloads.title",
+            "error.page_refused",
             "list.add",
             "list.added",
             "menu.help",
             "menu.settings",
             "menu.sign_out",
             "menu.switch",
+            "mine.empty",
             "nav.home",
             "nav.search",
             "notifications.title",
             "player.open_download",
+            "problem.retry",
             "say.close",
             "say.more_options",
             "say.watched_percent",

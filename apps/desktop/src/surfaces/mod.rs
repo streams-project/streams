@@ -152,6 +152,7 @@ pub enum LocalMove {
     ToggleAutoplayPreviews,
     ToggleProfileMenu,
     ToggleTracksPanel,
+    DismissNotice,
     ToggleSeasonMenu,
     SelectSeason(u32),
     CancelPin,
@@ -1677,8 +1678,15 @@ impl Surface {
             Face::Browse => browse::draw(self, &mut scene),
             Face::Watch => watch::draw(self, &mut scene),
             Face::Activate => door::activate(self, &mut scene),
-            Face::NotFound => self.message_card("problem.not_found", "nav.home", &mut scene),
-            Face::Upgrade => self.message_card("problem.upgrade", "common.back", &mut scene),
+            Face::NotFound => self.message_page(
+                "problem.not_found",
+                "problem.not_found.help",
+                Some("nav.home"),
+                &mut scene,
+            ),
+            Face::Upgrade => {
+                self.message_page("problem.upgrade", "problem.upgrade.help", None, &mut scene)
+            }
             Face::Waiting => browse::waiting(self, &mut scene),
         }
         if let Some(notice) = self.notice.as_ref().filter(|_| !self.says_trouble_itself()) {
@@ -1714,27 +1722,71 @@ impl Surface {
         scene
     }
 
-    fn message_card(&self, heading_key: &str, button_key: &str, scene: &mut Scene) {
+    fn message_page(
+        &self,
+        heading_key: &str,
+        help_key: &str,
+        button_key: Option<&str>,
+        scene: &mut Scene,
+    ) {
         let wide = scene.window.wide;
-        let (_, head_high) = sizes::row_title(wide);
-        let pill = sizes::pill(wide);
-        let inset = sizes::hero_inset(wide);
-        let card = cards::card(scene, head_high + pill + sizes::GUTTER + 2.0 * inset);
-        let mut at = Rect::new(
-            card.x + inset,
-            card.y + inset,
-            (card.wide - 2.0 * inset).max(0.0),
-            0.0,
+        let high = scene.window.high;
+        let heading = self.text(heading_key);
+        let help = self.text(help_key);
+        let max_heading = (wide - 64.0).max(0.0);
+        let max_help = max_heading.min(460.0);
+        let head_lines = letters::lines_of(&heading, 28.0, 700, max_heading, usize::MAX).max(1);
+        let head_h = head_lines as f64 * 34.0;
+        let help_lines = letters::lines_of(&help, 16.0, 400, max_help, usize::MAX).max(1);
+        let help_h = help_lines as f64 * 24.0;
+        let btn_h = if button_key.is_some() { 44.0 } else { 0.0 };
+        let total = head_h + 16.0 + help_h + if button_key.is_some() { 16.0 + btn_h } else { 0.0 };
+        let mut y = ((high - total) / 2.0).max(32.0);
+        scene.add(
+            Part::words(
+                Rect::new((wide - max_heading) / 2.0, y, max_heading, head_h),
+                Ink::Text,
+                heading,
+                28.0,
+                700,
+            )
+            .leading(34.0)
+            .middle(),
         );
-        at.y += cards::heading(scene, at, &self.text(heading_key)) + sizes::GUTTER;
-        cards::button(
-            scene,
-            at,
-            Ink::Accent,
-            Ink::AccentText,
-            &self.text(button_key),
-            Ask::Go(contract::address::HOME.to_owned()),
+        y += head_h + 16.0;
+        scene.add(
+            Part::words(
+                Rect::new((wide - max_help) / 2.0, y, max_help, help_h),
+                Ink::Muted,
+                help,
+                16.0,
+                400,
+            )
+            .leading(24.0)
+            .middle(),
         );
+        if let Some(key) = button_key {
+            y += help_h + 16.0;
+            let label = self.text(key);
+            let btn_w = (letters::wide_of(&label, 15.0, 600) + 56.0)
+                .clamp(96.0, max_heading.max(96.0));
+            let rect = Rect::new((wide - btn_w) / 2.0, y, btn_w, btn_h);
+            scene.add(
+                Part::plate(rect, Ink::Text, Corner::Button)
+                    .touched(Touch::Does(Ask::Go(contract::address::HOME.to_owned())))
+                    .saying(label.clone()),
+            );
+            scene.add(
+                Part::words(
+                    Rect::new(rect.x + 28.0, rect.y + (btn_h - 20.0) / 2.0, rect.wide - 56.0, 20.0),
+                    Ink::Background,
+                    label,
+                    15.0,
+                    600,
+                )
+                .middle(),
+            );
+        }
     }
 
     /// A press at this place in a window this size.
@@ -1863,6 +1915,10 @@ impl Surface {
             }
             Ask::Local(LocalMove::ToggleTracksPanel) => {
                 self.tracks_panel_open = !self.tracks_panel_open;
+                Vec::new()
+            }
+            Ask::Local(LocalMove::DismissNotice) => {
+                self.notice = None;
                 Vec::new()
             }
             Ask::Local(LocalMove::ToggleSeasonMenu) => {
@@ -2844,16 +2900,54 @@ impl Surface {
             return;
         }
         let wide = scene.window.wide;
-        let margin = sizes::margin(wide);
-        let rect = Rect::new(margin, margin, (wide - 2.0 * margin).max(0.0), 48.0);
-        scene.add(Part::plate(rect, Ink::Surface, Corner::Panel));
+        let high = scene.window.high;
+        let close = self.text("say.close");
+        let close_w = if close.is_empty() {
+            0.0
+        } else {
+            letters::wide_of(&close, 13.0, 500) + 16.0
+        };
+        let max_w = (wide - 32.0).max(0.0);
+        let max_text = (max_w - 40.0 - close_w).max(0.0);
+        let text_w = letters::wide_of(&said, 14.0, 500).min(max_text);
+        let box_w = (text_w + close_w + 40.0).min(max_w);
+        let box_h = 44.0;
+        let bottom = if self.face() == Face::Watch {
+            136.0
+        } else {
+            32.0
+        };
+        let rect = Rect::new(
+            (wide - box_w) / 2.0,
+            (high - bottom - box_h).max(16.0),
+            box_w,
+            box_h,
+        );
+        scene.add(
+            Part::plate(rect, Ink::Raised, Corner::Button).border(Ink::Text, 0.12, 1.0),
+        );
         scene.add(Part::words(
-            Rect::new(rect.x + 16.0, rect.y + 14.0, rect.wide - 32.0, 20.0),
+            Rect::new(rect.x + 20.0, rect.y + 12.0, text_w, 20.0),
             Ink::Text,
             said,
-            16.0,
-            400,
+            14.0,
+            500,
         ));
+        if !close.is_empty() {
+            let btn = Rect::new(rect.right() - 20.0 - (close_w - 16.0), rect.y, close_w, box_h);
+            scene.add(
+                Part::words(
+                    Rect::new(btn.x, rect.y + 12.0, close_w - 16.0, 20.0),
+                    Ink::Muted,
+                    close.clone(),
+                    13.0,
+                    500,
+                )
+                .middle()
+                .touched(Touch::Does(Ask::Local(LocalMove::DismissNotice)))
+                .saying(close),
+            );
+        }
     }
 }
 
@@ -3392,7 +3486,58 @@ mod tests {
         });
         surface.apply(&unknown);
         let failed = english()[super::FAILED].clone();
-        assert!(surface.draw(window).says(&failed));
+        let scene = surface.draw(window);
+        assert!(scene.says(&failed));
+        let bar = scene
+            .parts
+            .iter()
+            .find(|part| part.text() == Some(failed.as_str()))
+            .expect("notice text");
+        assert!(
+            bar.rect.y > window.high * 0.75,
+            "notice toast should sit near the bottom, not over the top bar: {:?}",
+            bar.rect
+        );
+        let close = scene
+            .parts
+            .iter()
+            .find(|part| part.says == english()["say.close"] && part.touch.is_some())
+            .expect("close button on toast")
+            .rect;
+        assert!(surface.click(window, close.x + 1.0, close.y + 1.0).is_empty());
+        assert!(!surface.draw(window).says(&failed));
+    }
+
+    #[test]
+    fn not_found_and_upgrade_render_centered_full_screen_messages() {
+        let mut surface = Surface::new();
+        let window = Window::new(1440.0, 900.0);
+        route(&mut surface, Target::NotFound);
+        let scene = surface.draw(window);
+        assert!(scene.says(&english()["problem.not_found"]));
+        assert!(scene.says(&english()["problem.not_found.help"]));
+        let home = scene
+            .parts
+            .iter()
+            .find(|part| part.says == english()["nav.home"] && part.touch.is_some())
+            .expect("Home pill on NotFound");
+        assert!(
+            (home.rect.x + home.rect.wide / 2.0 - window.wide / 2.0).abs() < 1.0,
+            "Home pill should be centered"
+        );
+        assert_eq!(
+            surface.click(window, home.rect.x + 4.0, home.rect.y + 4.0),
+            vec![Ask::Go(contract::address::HOME.to_owned())]
+        );
+
+        route(&mut surface, Target::Upgrade);
+        let upgrade = surface.draw(window);
+        assert!(upgrade.says(&english()["problem.upgrade"]));
+        assert!(upgrade.says(&english()["problem.upgrade.help"]));
+        assert!(
+            upgrade.parts.iter().all(|part| part.touch.is_none()),
+            "Upgrade shows no navigation button"
+        );
     }
 
     #[test]
