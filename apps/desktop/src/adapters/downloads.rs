@@ -1016,9 +1016,8 @@ pub fn save_file(name: &str, text: &str) -> bool {
 }
 
 fn save_file_in(folder: &Path, name: &str, text: &str) -> bool {
-    use std::io::Write as _;
     let (stem, end) = name.rsplit_once('.').unwrap_or((name, "txt"));
-    if fs::create_dir_all(folder).is_err() {
+    if std::fs::create_dir_all(folder).is_err() {
         return false;
     }
     for copy in 1..100 {
@@ -1027,7 +1026,7 @@ fn save_file_in(folder: &Path, name: &str, text: &str) -> bool {
         } else {
             folder.join(format!("{stem}-{copy}.{end}"))
         };
-        match fs::File::create_new(&file) {
+        match File::create_new(&file) {
             Ok(mut out) => return out.write_all(text.as_bytes()).is_ok(),
             Err(why) if why.kind() == std::io::ErrorKind::AlreadyExists => {}
             Err(_) => return false,

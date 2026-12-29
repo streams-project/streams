@@ -8,8 +8,6 @@
 //! asked about in its own place first, and the server may want to know who is asking
 //! (`ErrorCode::StepUpRequired`), which [`step_up_modal`] answers.
 
-use std::collections::BTreeMap;
-
 use contract::account::{
     Account, AccountExport, Consent, DeviceSession, Profile, ProfileSettings, ProfileTransfer,
 };
@@ -24,6 +22,7 @@ use super::{
     Ask, FAILED, LocalMove, Surface, Window, door, gate, is_step_up_403, refusal_notice, sizes,
     url_encode,
 };
+use crate::captions::{COLOURS, Caption, GROUNDS, SIZES};
 use crate::host::{Reply, WIRE};
 
 /// The places of these pages, in the order the menu lists them.
@@ -125,64 +124,6 @@ pub enum SettingsMove {
     MoveFrom(String),
     MoveNext,
     MoveShut,
-}
-
-/// How subtitles look: which of the few answers of each question is chosen.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Caption {
-    size: usize,
-    colour: usize,
-    ground: usize,
-}
-
-/// Each answer: what the server keeps for it, and its label.
-const SIZES: [(&str, &str); 3] = [
-    ("0", "settings.size_small"),
-    ("1", "settings.size_medium"),
-    ("2", "settings.size_large"),
-];
-const COLOURS: [(&str, &str); 2] = [
-    ("#ffffff", "settings.color_white"),
-    ("#ffff00", "settings.color_yellow"),
-];
-const GROUNDS: [(&str, &str); 2] = [("none", "settings.bg_none"), ("black", "settings.bg_black")];
-
-impl Default for Caption {
-    fn default() -> Self {
-        Self {
-            size: 1,
-            colour: 0,
-            ground: 0,
-        }
-    }
-}
-
-impl Caption {
-    fn read(kept: &BTreeMap<String, String>) -> Self {
-        let at = |key: &str, answers: &[(&str, &str)], other: usize| {
-            let kept = kept.get(key).map(|word| {
-                let word = word.trim().to_ascii_lowercase();
-                // The yellow the Apple apps kept.
-                if word == "#ffd54f" { "#ffff00".to_owned() } else { word }
-            });
-            answers
-                .iter()
-                .position(|(word, _)| kept.as_deref() == Some(*word))
-                .unwrap_or(other)
-        };
-        Self {
-            size: at("size", &SIZES, 1),
-            colour: at("color", &COLOURS, 0),
-            ground: at("background", &GROUNDS, 0),
-        }
-    }
-
-    fn kept(self) -> String {
-        format!(
-            r#"{{"size":"{}","color":"{}","background":"{}"}}"#,
-            SIZES[self.size].0, COLOURS[self.colour].0, GROUNDS[self.ground].0
-        )
-    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -536,8 +477,8 @@ pub(super) fn page_high(surface: &Surface, window: Window) -> f64 {
 }
 
 /// Where the page starts under the bar, and what is under its last line.
-const TOP: f64 = 104.0;
-const FOOT: f64 = 64.0;
+pub(super) const TOP: f64 = 104.0;
+pub(super) const FOOT: f64 = 64.0;
 /// The menu's share of the block, and what stands between it and the page.
 const MENU: f64 = 0.275;
 const BETWEEN: f64 = 32.0;
@@ -551,17 +492,17 @@ const PICK: f64 = 60.0;
 const ROW_AIR: f64 = 24.0;
 const PICK_AIR: f64 = 12.0;
 /// A row's name and the line under it: size, line, and what is between them.
-const NAME: (f64, f64) = (18.0, 27.0);
-const UNDER: (f64, f64) = (14.0, 21.0);
+pub(super) const NAME: (f64, f64) = (18.0, 27.0);
+pub(super) const UNDER: (f64, f64) = (14.0, 21.0);
 const UNDER_GAP: f64 = 4.0;
 const ICON: f64 = 24.0;
 const FACE: f64 = 40.0;
-const GAP: f64 = 16.0;
+pub(super) const GAP: f64 = 16.0;
 /// Words that explain, and a heading over a second card.
-const SOFT: f64 = 0.7;
-const HEADING: f64 = 0.8;
+pub(super) const SOFT: f64 = 0.7;
+pub(super) const HEADING: f64 = 0.8;
 /// How strong the quiet grey is as a line.
-const LINE: f64 = 0.4;
+pub(super) const LINE: f64 = 0.4;
 
 /// The page's own margins: the block, and the column the open place is in.
 fn block(window: Window) -> Rect {
@@ -569,12 +510,12 @@ fn block(window: Window) -> Rect {
     Rect::new((window.wide - wide) / 2.0, TOP, wide, 0.0)
 }
 
-const fn beside(window: Window) -> bool {
+pub(super) const fn beside(window: Window) -> bool {
     window.wide >= BESIDE
 }
 
 /// What keeps a row's words from the edge of its card.
-fn inset(scene: &Scene) -> f64 {
+pub(super) fn inset(scene: &Scene) -> f64 {
     if beside(scene.window) { 24.0 } else { 16.0 }
 }
 
@@ -583,6 +524,8 @@ pub(super) enum End {
     Nothing,
     /// It goes somewhere.
     Onward,
+    /// It opens and shuts what is under it, which is open or not.
+    Fold(bool),
     /// It is the one chosen.
     Chosen,
     /// It is on, or off.
@@ -659,6 +602,7 @@ impl Row {
             End::Nothing | End::Chosen => (0.0, 0.0),
             // The arrow's own drawing stops short of its box, which hangs out by that.
             End::Onward => (20.0 - 4.0, 20.0),
+            End::Fold(_) => (20.0, 20.0),
             End::Switch(_) => (44.0, 26.0),
             End::Button(words, _) => (small_wide(words), 36.0),
             End::Choice(answers) => (
@@ -680,7 +624,7 @@ impl Row {
     }
 }
 
-fn small_wide(words: &str) -> f64 {
+pub(super) fn small_wide(words: &str) -> f64 {
     wide_of(words, 14.0, 500) + 32.0
 }
 
@@ -689,7 +633,7 @@ fn answer_wide(words: &str) -> f64 {
 }
 
 /// One thing in a card.
-pub(super) enum Item {
+pub(super) enum Item<'a> {
     Row(Row),
     /// The question before something, in the place it was asked from.
     Confirm {
@@ -705,9 +649,11 @@ pub(super) enum Item {
     Add,
     /// Which profile moves, and to whom.
     Transfer,
+    /// What a row above it opened. It draws itself from the top of the box and says how high it is.
+    Opened(Box<dyn FnOnce(&mut Scene, Rect) -> f64 + 'a>),
 }
 
-impl From<Row> for Item {
+impl From<Row> for Item<'_> {
     fn from(row: Row) -> Self {
         Self::Row(row)
     }
@@ -721,7 +667,7 @@ pub(super) fn card(
     x: f64,
     wide: f64,
     y: &mut f64,
-    items: Vec<Item>,
+    items: Vec<Item<'_>>,
 ) {
     if items.is_empty() {
         return;
@@ -734,7 +680,7 @@ pub(super) fn card(
     ));
     let side = inset(scene);
     for (place, item) in items.into_iter().enumerate() {
-        if place > 0 && !matches!(item, Item::Note(..)) {
+        if place > 0 && !matches!(item, Item::Note(..) | Item::Opened(_)) {
             scene.add(
                 Part::plate(
                     Rect::new(x + side, *y, wide - 2.0 * side, 1.0),
@@ -756,6 +702,7 @@ pub(super) fn card(
             Item::Note(words, ink) => note_at(scene, at, words, ink),
             Item::Add => add_at(surface, scene, at),
             Item::Transfer => transfer_at(surface, scene, at),
+            Item::Opened(draw) => draw(scene, at),
         };
     }
     scene.parts[frame] = Part::plate(
@@ -784,15 +731,20 @@ pub(super) fn group(
     *y += BETWEEN;
 }
 
+/// How many lines these words take in a column this wide.
+pub(super) fn lines(words: &str, size: f64, weight: u16, wide: f64) -> f64 {
+    lines_of(words, size, weight, wide, usize::MAX) as f64
+}
+
 /// Words that wrap, on lines this high. Returns how high they are together.
-fn wrapped(
+pub(super) fn wrapped(
     scene: &mut Scene,
     at: Rect,
     words: String,
     (size, line, weight): (f64, f64, u16),
     alpha: f64,
 ) -> f64 {
-    let high = line * lines_of(&words, size, weight, at.wide);
+    let high = line * lines(&words, size, weight, at.wide);
     scene.add(
         Part::words(
             Rect::new(at.x, at.y, at.wide, high),
@@ -832,9 +784,9 @@ fn row_at(scene: &mut Scene, at: Rect, row: Row) -> f64 {
     };
     let words_wide = (at.right() - side - taken - text_x).max(40.0);
     let mark_room = if row.beside.is_some() { 24.0 } else { 0.0 };
-    let name_high = NAME.1 * lines_of(&row.label, NAME.0, 500, words_wide - mark_room);
+    let name_high = NAME.1 * lines(&row.label, NAME.0, 500, words_wide - mark_room);
     let under_high = match (&row.under, row.day) {
-        (Some(words), _) => UNDER_GAP + UNDER.1 * lines_of(words, UNDER.0, 400, words_wide),
+        (Some(words), _) => UNDER_GAP + UNDER.1 * lines(words, UNDER.0, 400, words_wide),
         (None, Some(_)) => UNDER_GAP + UNDER.1,
         (None, None) => 0.0,
     };
@@ -912,6 +864,15 @@ fn row_at(scene: &mut Scene, at: Rect, row: Row) -> f64 {
                 Glyph::ChevronRight,
             ));
             right -= 16.0 + GAP;
+        }
+        End::Fold(open) => {
+            let mut mark = Part::glyph(
+                Rect::new(right - 20.0, middle - 10.0, 20.0, 20.0),
+                Ink::Text,
+                Glyph::ChevronDown,
+            );
+            mark.turn = if open { 180.0 } else { 0.0 };
+            scene.add(mark);
         }
         End::Switch(on) => switch(scene, Rect::new(right - 44.0, middle - 13.0, 44.0, 26.0), on),
         End::Button(words, ask) => {
@@ -1039,7 +1000,7 @@ fn confirm_at(
 fn note_at(scene: &mut Scene, at: Rect, words: String, ink: Ink) -> f64 {
     let x = at.x + 64.0;
     let wide = at.right() - 24.0 - x;
-    let high = UNDER.1 * lines_of(&words, UNDER.0, 400, wide);
+    let high = UNDER.1 * lines(&words, UNDER.0, 400, wide);
     scene.add(
         Part::words(Rect::new(x, at.y - 12.0, wide, high), ink, words, UNDER.0, 400)
             .leading(UNDER.1)
@@ -1062,7 +1023,7 @@ fn add_at(surface: &Surface, scene: &mut Scene, at: Rect) -> f64 {
     );
     scene.add(Part::words(button, Ink::Text, words, 16.0, 600).middle());
     let help = surface.text("profile.add.help");
-    let high = UNDER.1 * lines_of(&help, UNDER.0, 400, button.wide);
+    let high = UNDER.1 * lines(&help, UNDER.0, 400, button.wide);
     scene.add(
         Part::words(
             Rect::new(button.x, button.bottom() + 12.0, button.wide, high),
@@ -1150,7 +1111,7 @@ fn transfer_at(surface: &Surface, scene: &mut Scene, at: Rect) -> f64 {
 
 fn trouble(surface: &Surface, scene: &mut Scene, at: Rect, label: &str) -> f64 {
     let words = refusal(surface, label);
-    let high = UNDER.1 * lines_of(&words, UNDER.0, 400, at.wide);
+    let high = UNDER.1 * lines(&words, UNDER.0, 400, at.wide);
     scene.add(
         Part::words(
             Rect::new(at.x, at.y, at.wide, high),
@@ -1190,7 +1151,7 @@ fn step_up_modal(surface: &Surface, scene: &mut Scene) {
     let (pad, gap) = (33.0, 16.0);
     let inside = wide - 2.0 * pad;
     let title = surface.text("settings.confirm_identity");
-    let title_high = 36.0 * lines_of(&title, 24.0, 600, inside);
+    let title_high = 36.0 * lines(&title, 24.0, 600, inside);
     let wrong = surface.step_up_error.then(|| {
         surface.text(if surface.step_up_use_code {
             "error.code"
@@ -1200,7 +1161,7 @@ fn step_up_modal(surface: &Surface, scene: &mut Scene) {
     });
     let wrong_high = wrong
         .as_ref()
-        .map_or(0.0, |words| 22.0 * lines_of(words, 15.0, 500, inside - 23.0));
+        .map_or(0.0, |words| 22.0 * lines(words, 15.0, 500, inside - 23.0));
     let wrong_room = if wrong.is_some() { wrong_high + gap } else { 0.0 };
     let high = 2.0 * pad + title_high + gap + door::FIELD_HIGH + gap + wrong_room + 48.0 + gap + 24.0;
     let at = Rect::new(
@@ -1423,24 +1384,31 @@ fn body(surface: &Surface, scene: &mut Scene) -> f64 {
     foot.max(y - 8.0 - surface.down)
 }
 
-/// One open place: its name, and its cards. Returns where it ends.
-fn place(surface: &Surface, scene: &mut Scene, open: SettingsTab, page: Rect, top: f64) -> f64 {
+/// The name of a page, and what is under it. Returns how high they are.
+pub(super) fn heading(scene: &mut Scene, page: Rect, top: f64, words: String) -> f64 {
     let (size, line) = if beside(scene.window) {
         (40.0, 51.0)
     } else {
         (30.0, 38.0)
     };
+    let high = line * lines(&words, size, 700, page.wide);
     scene.add(
         Part::words(
-            Rect::new(page.x, top, page.wide, line),
+            Rect::new(page.x, top, page.wide, high),
             Ink::Text,
-            surface.text(open.label()),
+            words,
             size,
             700,
         )
+        .leading(line)
         .displayed(),
     );
-    let mut y = top + line + 16.0;
+    high + 16.0
+}
+
+/// One open place: its name, and its cards. Returns where it ends.
+fn place(surface: &Surface, scene: &mut Scene, open: SettingsTab, page: Rect, top: f64) -> f64 {
+    let mut y = top + heading(scene, page, top, surface.text(open.label()));
     let (x, wide) = (page.x, page.wide);
     match open {
         SettingsTab::Account => account(surface, scene, x, wide, &mut y),
@@ -1454,7 +1422,7 @@ fn place(surface: &Surface, scene: &mut Scene, open: SettingsTab, page: Rect, to
     y
 }
 
-fn confirm(prompt: &'static str, grave: bool) -> Item {
+fn confirm(prompt: &'static str, grave: bool) -> Item<'static> {
     Item::Confirm {
         prompt,
         grave,
@@ -1643,7 +1611,7 @@ fn profiles(surface: &Surface, scene: &mut Scene, x: f64, wide: f64, y: &mut f64
 }
 
 fn playback(surface: &Surface, scene: &mut Scene, x: f64, wide: f64, y: &mut f64) {
-    let switch = |key: &str, glyph: Glyph, on: bool, ask: LocalMove| -> Item {
+    let switch = |key: &str, glyph: Glyph, on: bool, ask: LocalMove| -> Item<'static> {
         let label = surface.text(key);
         let state = surface.text(if on { "settings.on" } else { "settings.off" });
         // A switch is a colour and a side. A reader is told which.

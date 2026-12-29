@@ -116,7 +116,7 @@ fn last_seen(at_ms: u64, lang: &str) -> Option<String> {
     }
     let day = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(at_ms as f64));
     let shape = js_sys::Object::new();
-    for (part, how) in [("day", "numeric"), ("month", "long"), ("year", "numeric")] {
+    for (part, how) in [("day", "numeric"), ("month", "short"), ("year", "numeric")] {
         let _ = js_sys::Reflect::set(&shape, &part.into(), &how.into());
     }
     let lang = if lang.is_empty() { "en" } else { lang };

@@ -66,6 +66,7 @@ struct PartDTO: Decodable, Equatable {
     let day: String?
     let ticket: TicketDTO?
     let loud: String?
+    let marked: [[Int]]?
     let turn: Double?
     let across: Int?
     let dark: String?
@@ -702,7 +703,7 @@ func drawTicket(_ t: TicketDTO, x: CGFloat, midY: CGFloat, alpha: CGFloat) {
     ctx.restoreGraphicsState()
 }
 
-func drawText(_ str: String, in rect: NSRect, size: CGFloat, weight: Int, color: NSColor, align: String, rtl: Bool, leading: CGFloat? = nil, loud: String? = nil, loudColor: NSColor = .white, underline: Bool = false) {
+func drawText(_ str: String, in rect: NSRect, size: CGFloat, weight: Int, color: NSColor, align: String, rtl: Bool, leading: CGFloat? = nil, loud: String? = nil, loudColor: NSColor = .white, marked: [[Int]] = [], markedColor: NSColor = .white, underline: Bool = false) {
     let para = NSMutableParagraphStyle()
     para.baseWritingDirection = rtl ? .rightToLeft : .leftToRight
     let font = brandFont(size, weight)
@@ -721,6 +722,15 @@ func drawText(_ str: String, in rect: NSRect, size: CGFloat, weight: Int, color:
             if at.location != NSNotFound {
                 out.addAttributes([.font: brandFont(size, 600), ink: loudColor.cgColor], range: at)
                 whole = at
+            }
+        }
+        // A place in the words, how many of them, and whether they lead somewhere.
+        for stretch in marked where stretch.count == 3 && stretch[0] + stretch[1] <= out.length {
+            let at = NSRange(location: stretch[0], length: stretch[1])
+            if stretch[2] == 1 {
+                out.addAttributes([.underlineStyle: NSUnderlineStyle.single.rawValue, ink: markedColor.cgColor], range: at)
+            } else {
+                out.addAttributes([.font: brandFont(size, 600), ink: markedColor.cgColor], range: at)
             }
         }
         if underline { out.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: whole) }
@@ -1506,7 +1516,7 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
                 drawTicket(t, x: tx, midY: rect.midY, alpha: 1.0)
             }
             if let str = part.day.flatMap({ dayWords($0, lang: frame.lang) }) ?? part.text, !str.isEmpty {
-                drawText(str, in: box, size: size, weight: weight, color: color, align: part.align ?? "start", rtl: frame.rtl, leading: part.leading.map { CGFloat($0) }, loud: part.loud, loudColor: nsColor(part.focusColor, alpha: alpha), underline: index == hovered && part.still != true)
+                drawText(str, in: box, size: size, weight: weight, color: color, align: part.align ?? "start", rtl: frame.rtl, leading: part.leading.map { CGFloat($0) }, loud: part.loud, loudColor: nsColor(part.focusColor, alpha: alpha), marked: part.marked ?? [], markedColor: nsColor(part.focusColor), underline: index == hovered && part.still != true && (part.marked ?? []).isEmpty)
             }
         case "code":
             if let across = part.across, across > 0, let dark = part.dark {
@@ -2553,6 +2563,7 @@ fn scene_to_painter_json(
                     day,
                     ticket,
                     loud,
+                    marked,
                     ..
                 } => serde_json::json!({
                     "kind": "words",
@@ -2570,6 +2581,10 @@ fn scene_to_painter_json(
                     "leading": leading,
                     "day": day,
                     "loud": loud,
+                    "marked": marked
+                        .iter()
+                        .map(|stretch| [stretch.from, stretch.long, usize::from(stretch.link)])
+                        .collect::<Vec<_>>(),
                     "ticket": ticket.as_ref().map(ticket_json),
                     "align": match align {
                         Align::Start => "start",
@@ -2899,7 +2914,7 @@ fn dispatch(
                 }
             }
             Ask::SaveFile { name, text } => {
-                surface.file_saved(desktop::adapters::downloads::save_file(&name, &text));
+                surface.file_saved(desktop::save_file(&name, &text));
             }
             Ask::Page { .. } | Ask::Local(_) => {}
         }

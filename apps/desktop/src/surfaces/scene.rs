@@ -406,6 +406,15 @@ fn tone_of_label(label: &str) -> AgeTone {
     }
 }
 
+/// Some of the words of a part, counted as a painter counts them: in UTF-16 units.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stretch {
+    pub from: usize,
+    pub long: usize,
+    /// It leads somewhere, so it is underlined. Any other is heavier.
+    pub link: bool,
+}
+
 /// The one thing a part draws.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Mark {
@@ -438,6 +447,8 @@ pub enum Mark {
         ticket: Option<Ticket>,
         /// The stretch of the words that stands out: heavier, and in the text ink.
         loud: Option<String>,
+        /// Stretches that are heavier, or lead somewhere and are underlined.
+        marked: Vec<Stretch>,
     },
     /// A numeral that starts at its box's start and is written on its foot: a line of this part's ink
     /// round the page's own ground.
@@ -642,6 +653,7 @@ impl Part {
                 day: None,
                 ticket: None,
                 loud: None,
+                marked: Vec::new(),
             },
             touch: None,
             says: String::new(),
@@ -713,6 +725,15 @@ impl Part {
     pub fn loud(mut self, stretch: impl Into<String>) -> Self {
         if let Mark::Words { loud, .. } = &mut self.mark {
             *loud = Some(stretch.into());
+        }
+        self
+    }
+
+    /// The same words, with these stretches of them heavier or underlined.
+    #[must_use]
+    pub fn marked(mut self, stretches: Vec<Stretch>) -> Self {
+        if let Mark::Words { marked, .. } = &mut self.mark {
+            *marked = stretches;
         }
         self
     }

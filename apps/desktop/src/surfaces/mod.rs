@@ -68,7 +68,8 @@ pub use downloads::{DownloadItem, DownloadStatus};
 pub use scene::Ticket;
 pub use scene::{Corner, Glyph, Ink, Letters, Mark, Part, Rect, ScrimDir, Touch};
 use scene::{Field, Scene};
-pub use settings::{Caption, ConfirmAction, SettingsMove, SettingsTab, StepUpRetry};
+pub use crate::captions::Caption;
+pub use settings::{ConfirmAction, SettingsMove, SettingsTab, StepUpRetry};
 pub use sizes::Window;
 
 /// The words a screen has before any server has answered.
@@ -195,6 +196,8 @@ pub enum LocalMove {
     OpenHelpArticle(String),
     OpenHelpPolicy(String),
     HelpBack,
+    /// Open the folded part of the article at this place in it, or shut it.
+    HelpFold(usize),
     ClearHelpSearch,
     CheckNetwork,
     SettingsTab(SettingsTab),
@@ -358,6 +361,10 @@ pub struct Surface {
     help_policy: Option<HelpPolicy>,
     help_results: Option<HelpResults>,
     help_net_status: Option<String>,
+    /// Which folded parts of the article in view are open.
+    help_open: BTreeSet<usize>,
+    /// The page that was asked for could not be read.
+    help_missing: bool,
     /// Account Settings hierarchy, Devices, & Step-Up auth state.
     settings_tab: SettingsTab,
     devices: Vec<DeviceSession>,
@@ -484,6 +491,8 @@ impl Surface {
             help_policy: None,
             help_results: None,
             help_net_status: None,
+            help_open: BTreeSet::new(),
+            help_missing: false,
             settings_tab: SettingsTab::Account,
             devices: Vec::new(),
             devices_loaded: false,
@@ -1239,16 +1248,24 @@ impl Surface {
                 {
                     self.help_policy = None;
                     self.help_article = Some(article);
-                    self.down = 0.0;
+                    self.help_missing = false;
+                } else {
+                    self.help_missing = true;
                 }
+                self.help_open.clear();
+                self.down = 0.0;
             } else if reply.request == HELP_POLICY_ID {
                 if (200..300).contains(&reply.status)
                     && let Some(policy) = WIRE.read::<HelpPolicy>(&reply.body)
                 {
                     self.help_article = None;
                     self.help_policy = Some(policy);
-                    self.down = 0.0;
+                    self.help_missing = false;
+                } else {
+                    self.help_missing = true;
                 }
+                self.help_open.clear();
+                self.down = 0.0;
             } else if reply.request == HELP_SEARCH_ID {
                 if (200..300).contains(&reply.status)
                     && let Some(found) = WIRE.read::<HelpResults>(&reply.body)
@@ -1574,6 +1591,9 @@ impl Surface {
                 self.help_article = None;
                 self.help_policy = None;
                 self.help_results = None;
+                self.help_missing = false;
+                self.help_net_status = None;
+                self.typed.remove(&Field::HelpSearch);
                 if self.help_unavailable {
                     self.help_loaded = false;
                     self.help_unavailable = false;
@@ -2163,13 +2183,21 @@ impl Surface {
                 ),
             }],
             Ask::Local(LocalMove::HelpBack) => {
-                if self.help_article.is_some() || self.help_policy.is_some() {
+                if self.help_missing || self.help_article.is_some() || self.help_policy.is_some() {
                     self.help_article = None;
                     self.help_policy = None;
+                    self.help_missing = false;
                 } else {
                     self.help_results = None;
+                    self.typed.remove(&Field::HelpSearch);
                 }
                 self.down = 0.0;
+                Vec::new()
+            }
+            Ask::Local(LocalMove::HelpFold(at)) => {
+                if !self.help_open.remove(&at) {
+                    self.help_open.insert(at);
+                }
                 Vec::new()
             }
             Ask::Local(LocalMove::ClearHelpSearch) => {

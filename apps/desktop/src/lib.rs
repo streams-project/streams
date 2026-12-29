@@ -16,6 +16,7 @@
 //! so the bridge would only turn typed messages into bytes and back for no reader.
 
 mod adapters;
+mod captions;
 pub mod games;
 mod host;
 mod ports;
@@ -24,7 +25,7 @@ pub mod surfaces;
 pub use adapters::{
     FileDownloads, FileSecrets, FileStore, HttpNetwork, NoPlayer, PLAYER_BIN_ENV, PlayerBackend,
     SavedDownload, SubprocessPlayer, parse_ffplay_duration_ms, parse_ffplay_time_ms,
-    parse_ffplay_video_width, parse_mpv_ipc_line,
+    parse_ffplay_video_width, parse_mpv_ipc_line, save_file,
 };
 pub use games::{BuiltinGame, DesktopGameError, DesktopGameSession, DesktopGamesRunner, GameKey};
 pub use host::{

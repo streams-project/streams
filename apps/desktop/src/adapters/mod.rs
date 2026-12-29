@@ -6,7 +6,7 @@ mod player;
 mod secrets;
 mod store;
 
-pub use downloads::{FileDownloads, SavedDownload};
+pub use downloads::{FileDownloads, SavedDownload, save_file};
 pub use network::HttpNetwork;
 pub use player::{
     NoPlayer, PLAYER_BIN_ENV, PlayerBackend, SubprocessPlayer, parse_ffplay_duration_ms,
