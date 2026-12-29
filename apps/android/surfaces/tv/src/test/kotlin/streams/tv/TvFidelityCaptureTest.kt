@@ -787,7 +787,7 @@ class TvFidelityCaptureTest {
                         NoticeItem.newBuilder().setId("n1").setUnread(true)
                             .setDate(CalendarDay.newBuilder().setYmd(20261229))
                             .setKind(NoticeKind.NOTICE_KIND_NEW_SEASON)
-                            .setTile(heroTile).build(),
+                            .setTile(sampleTile(1, "Lantern Hill", "tv", "http://box/hero.png", "http://box/p1.png")).build(),
                     )
                     .addItems(
                         NoticeItem.newBuilder().setId("n2").setUnread(false)

@@ -268,10 +268,10 @@ public class NoticesView extends RemoteHost implements Words.Bound {
         /** The line spans the page between its two margins. */
         static final int WIDE = Ref.W - 2 * Round.SUB_EDGE;
 
-        /** The words start past the still and the measured gap. */
+        /** The words start past the still and the measured gap, keeping the same trailing gap. */
         static final int WORDS_AT = Spot.STILL_WIDE + Spot.GAP;
 
-        static final int WORDS_WIDE = WIDE - WORDS_AT;
+        static final int WORDS_WIDE = WIDE - WORDS_AT - Spot.GAP;
 
         /**
          * The title's name, at the size this surface draws a title's name: {@code browse/Cards.java}
@@ -331,6 +331,7 @@ public class NoticesView extends RemoteHost implements Words.Bound {
         }
 
         void show(Notices.Notice notice, boolean on, Words words) {
+            still.show(notice == null ? "" : notice.still, Spot.STILL_WIDE, Spot.STILL_HIGH);
             String kindWords = notice == null ? "" : words.of(notice.kind);
             kind.setText(kindWords);
             kind.setVisibility(kindWords.isEmpty() ? GONE : VISIBLE);
