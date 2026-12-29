@@ -199,6 +199,40 @@
         }
       ]
     },
+    "DownloadCard": {
+      "description": "What a page already shows of a title, kept with its download so the list can be drawn with\nno connection.",
+      "properties": {
+        "episode_name": {
+          "type": "string"
+        },
+        "image": {
+          "description": "A picture's address on the server.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "runtime_min": {
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "DownloadOp": {
+      "description": "What a viewer asks of a download. An add asks again after it failed or ran out.",
+      "enum": [
+        "add",
+        "pause",
+        "resume",
+        "remove"
+      ],
+      "type": "string"
+    },
     "EpisodeRef": {
       "description": "One episode of a series. A film has none.",
       "properties": {
@@ -694,6 +728,50 @@
         "action",
         "method",
         "path"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Something asked of one download. `card` comes with an `add`.",
+      "properties": {
+        "action": {
+          "const": "download",
+          "type": "string"
+        },
+        "card": {
+          "$ref": "#/$defs/DownloadCard"
+        },
+        "episode": {
+          "$ref": "#/$defs/EpisodeRef"
+        },
+        "op": {
+          "$ref": "#/$defs/DownloadOp"
+        },
+        "title": {
+          "$ref": "#/$defs/TitleKey"
+        }
+      },
+      "required": [
+        "action",
+        "op",
+        "title"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Whether downloads move over Wi-Fi alone. True until the viewer says otherwise.",
+      "properties": {
+        "action": {
+          "const": "downloads_wifi_only",
+          "type": "string"
+        },
+        "on": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "action",
+        "on"
       ],
       "type": "object"
     }

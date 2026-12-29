@@ -7,8 +7,10 @@
 
 use alloc::collections::BTreeMap;
 use alloc::string::String;
+use alloc::vec::Vec;
 
 use crate::command::CommandOp;
+use crate::core_msg::DownloadView;
 
 wire! {
     /// What survives a restart of a session. Only the refresh token: the access token is short
@@ -53,6 +55,24 @@ wire! {
         pub cursors: BTreeMap<String, String>,
         #[serde(default)]
         pub next: u64,
+    }
+
+    /// One download, of any profile that signed in here.
+    pub struct KeptDownload {
+        pub scope: String,
+        pub item: DownloadView,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub sha256: Option<String>,
+    }
+
+    /// Every download on this device.
+    #[derive(Default)]
+    pub struct KeptDownloads {
+        #[serde(default)]
+        pub items: Vec<KeptDownload>,
+        /// True once the viewer let downloads use any network.
+        #[serde(default)]
+        pub any_network: bool,
     }
 
     /// One command the offline layer holds until the server acknowledges it.

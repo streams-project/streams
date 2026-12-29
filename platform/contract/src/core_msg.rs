@@ -120,6 +120,59 @@ words! {
 }
 
 words! {
+    /// What a viewer asks of a download. An add asks again after it failed or ran out.
+    pub enum DownloadOp {
+        Add,
+        Pause,
+        Resume,
+        Remove,
+    }
+}
+
+words! {
+    /// Where a download stands, as a screen draws it.
+    pub enum DownloadState {
+        Queued,
+        Running,
+        Paused,
+        WaitingWifi,
+        WaitingConnection,
+        /// The device has no room for it.
+        NoRoom,
+        Failed,
+        Done,
+        Expired,
+    }
+}
+
+words! {
+    /// Transfer operations for the host. Files are fetched one after another, in the order their
+    /// starts came. A start for a file that is whole takes its new end date and answers done. A
+    /// pause keeps what has arrived.
+    pub enum TransferOp {
+        Start,
+        Pause,
+        Remove,
+    }
+}
+
+words! {
+    /// What the host says of one transfer.
+    pub enum TransferState {
+        Running,
+        WaitingWifi,
+        WaitingConnection,
+        Done,
+        /// The grant ran out before the file was whole. The core asks for another.
+        Stale,
+        NoRoom,
+        Failed,
+        /// The host holds no such file.
+        Gone,
+    }
+}
+
+words! {
     /// Log levels.
     pub enum LogLevel {
         Debug,
@@ -322,6 +375,17 @@ wire! {
             #[serde(default, skip_serializing_if = "Option::is_none")]
             body: Option<Body>,
         },
+        /// Something asked of one download. `card` comes with an `add`.
+        Download {
+            op: DownloadOp,
+            title: TitleKey,
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            episode: Option<EpisodeRef>,
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            card: Option<DownloadCard>,
+        },
+        /// Whether downloads move over Wi-Fi alone. True until the viewer says otherwise.
+        DownloadsWifiOnly { on: bool },
         #[serde(other)]
         #[cfg_attr(feature = "schema", schemars(skip))]
         Unknown,
@@ -370,6 +434,15 @@ wire! {
         Action { action: Action },
         /// A driver event, stamped with the generation of the open that made it.
         Driver { generation: u32, event: DriverEvent },
+        /// How a file of `EffectBody::Transfer` is doing. About one a second while bytes move, and
+        /// one for each file the host holds when it starts.
+        Transfer {
+            key: String,
+            state: TransferState,
+            /// Bytes on the device.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            bytes: Option<u64>,
+        },
         #[serde(other)]
         #[cfg_attr(feature = "schema", schemars(skip))]
         Unknown,
@@ -395,7 +468,7 @@ wire! {
         pub events: Vec<Event>,
     }
 
-    /// Body of an effect, tagged by `kind`. Exactly eight kinds. Any may come back unsupported.
+    /// Body of an effect, tagged by `kind`. Exactly nine kinds. Any may come back unsupported.
     #[serde(tag = "kind", rename_all = "snake_case")]
     #[non_exhaustive]
     pub enum EffectBody {
@@ -447,6 +520,15 @@ wire! {
             #[serde(default, skip_serializing_if = "Option::is_none")]
             detail: Option<String>,
         },
+        /// Move a file to this device. The host checks the size and the digest before it says
+        /// done, and keeps the file until it is told to remove it.
+        Transfer {
+            op: TransferOp,
+            key: String,
+            /// With a start.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            file: Option<TransferFile>,
+        },
         #[serde(other)]
         #[cfg_attr(feature = "schema", schemars(skip))]
         Unknown,
@@ -461,6 +543,57 @@ wire! {
         /// True when this copy is past its ttl and was kept for when the network is gone.
         #[serde(default)]
         pub stale: bool,
+    }
+
+    /// A file to fetch, from its grant.
+    pub struct TransferFile {
+        pub url: String,
+        pub total_bytes: u64,
+        /// SHA-256 digest as 64 lowercase hexadecimal characters.
+        pub sha256: String,
+        /// Wall time, ms since 1970, after which the file may not be played.
+        pub expires_at_ms: u64,
+        #[serde(default)]
+        pub wifi_only: bool,
+    }
+
+    /// What a page already shows of a title, kept with its download so the list can be drawn with
+    /// no connection.
+    pub struct DownloadCard {
+        pub name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub episode_name: Option<String>,
+        /// A picture's address on the server.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub image: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub runtime_min: Option<u32>,
+    }
+
+    /// One download of the profile in use.
+    pub struct DownloadView {
+        /// Names its file at the host, and nothing else.
+        pub key: String,
+        pub title: TitleKey,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub episode: Option<EpisodeRef>,
+        pub card: DownloadCard,
+        pub state: DownloadState,
+        #[serde(default)]
+        pub bytes: u64,
+        /// Absent until the server has said how large it is.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub total_bytes: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub expires_at_ms: Option<u64>,
+    }
+
+    /// The downloads of the profile in use, in the order they were asked for.
+    pub struct DownloadsView {
+        #[serde(default)]
+        pub items: Vec<DownloadView>,
+        #[serde(default)]
+        pub wifi_only: bool,
     }
 
     /// One effect. The result comes back as an event with this id.
@@ -596,6 +729,8 @@ wire! {
         pub hello: Option<Hello>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub account: Option<AccountStepView>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub downloads: Option<DownloadsView>,
     }
 
     /// One step of output.

@@ -464,6 +464,41 @@ public struct ActionRequest: Codable, Equatable, Sendable {
     }
 }
 
+/// Something asked of one download. `card` comes with an `add`.
+public struct ActionDownload: Codable, Equatable, Sendable {
+    public var card: DownloadCard?
+    public var episode: EpisodeRef?
+    public var op: DownloadOp
+    public var title: TitleKey
+
+    enum CodingKeys: String, CodingKey {
+        case card = "card"
+        case episode = "episode"
+        case op = "op"
+        case title = "title"
+    }
+
+    public init(card: DownloadCard? = nil, episode: EpisodeRef? = nil, op: DownloadOp, title: TitleKey) {
+        self.card = card
+        self.episode = episode
+        self.op = op
+        self.title = title
+    }
+}
+
+/// Whether downloads move over Wi-Fi alone. True until the viewer says otherwise.
+public struct ActionDownloadsWifiOnly: Codable, Equatable, Sendable {
+    public var on: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case on = "on"
+    }
+
+    public init(on: Bool) {
+        self.on = on
+    }
+}
+
 public enum Action: Codable, Equatable, Sendable {
     case signIn(ActionSignIn)
     case sendCode(ActionSendCode)
@@ -489,6 +524,8 @@ public enum Action: Codable, Equatable, Sendable {
     case stop(ActionStop)
     case command(ActionCommand)
     case request(ActionRequest)
+    case download(ActionDownload)
+    case downloadsWifiOnly(ActionDownloadsWifiOnly)
     /// A tag this build does not know.
     case unknown(String)
 
@@ -522,6 +559,8 @@ public enum Action: Codable, Equatable, Sendable {
         case "stop": self = .stop(try ActionStop(from: decoder))
         case "command": self = .command(try ActionCommand(from: decoder))
         case "request": self = .request(try ActionRequest(from: decoder))
+        case "download": self = .download(try ActionDownload(from: decoder))
+        case "downloads_wifi_only": self = .downloadsWifiOnly(try ActionDownloadsWifiOnly(from: decoder))
         default: self = .unknown(tag)
         }
     }
@@ -600,6 +639,12 @@ public enum Action: Codable, Equatable, Sendable {
             try value.encode(to: encoder)
         case .request(let value):
             try tagged.encode("request", forKey: .tag)
+            try value.encode(to: encoder)
+        case .download(let value):
+            try tagged.encode("download", forKey: .tag)
+            try value.encode(to: encoder)
+        case .downloadsWifiOnly(let value):
+            try tagged.encode("downloads_wifi_only", forKey: .tag)
             try value.encode(to: encoder)
         case .unknown(let tag):
             try tagged.encode(tag, forKey: .tag)
@@ -2056,6 +2101,45 @@ public struct Done: Codable, Equatable, Sendable {
     }
 }
 
+/// Ask for a title or an episode to keep on this device. The answer is a `DownloadGrant`.
+public struct DownloadAsk: Codable, Equatable, Sendable {
+    public var episode: EpisodeRef?
+    public var title: TitleKey
+
+    enum CodingKeys: String, CodingKey {
+        case episode = "episode"
+        case title = "title"
+    }
+
+    public init(episode: EpisodeRef? = nil, title: TitleKey) {
+        self.episode = episode
+        self.title = title
+    }
+}
+
+/// What a page already shows of a title, kept with its download so the list can be drawn with no connection.
+public struct DownloadCard: Codable, Equatable, Sendable {
+    public var episodeName: String?
+    /// A picture's address on the server.
+    public var image: String?
+    public var name: String
+    public var runtimeMin: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case episodeName = "episode_name"
+        case image = "image"
+        case name = "name"
+        case runtimeMin = "runtime_min"
+    }
+
+    public init(episodeName: String? = nil, image: String? = nil, name: String, runtimeMin: Int? = nil) {
+        self.episodeName = episodeName
+        self.image = image
+        self.name = name
+        self.runtimeMin = runtimeMin
+    }
+}
+
 /// Exact, profile-bound authorization for one direct media asset.
 public struct DownloadGrant: Codable, Equatable, Sendable {
     public var episode: EpisodeRef?
@@ -2099,6 +2183,97 @@ public struct DownloadGrantRequest: Codable, Equatable, Sendable {
 
     public init(attemptId: String) {
         self.attemptId = attemptId
+    }
+}
+
+/// `/v1/titles/{kind}/{id}/download`. For a series it holds for each episode.
+public struct DownloadOffer: Codable, Equatable, Sendable {
+    /// Absent when this title cannot be downloaded, so no button is drawn.
+    public var totalBytes: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case totalBytes = "total_bytes"
+    }
+
+    public init(totalBytes: Int? = nil) {
+        self.totalBytes = totalBytes
+    }
+}
+
+/// What a viewer asks of a download. An add asks again after it failed or ran out.
+public struct DownloadOp: RawRepresentable, Codable, Hashable, Sendable {
+    public var rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public static let add = DownloadOp(rawValue: "add")
+    public static let pause = DownloadOp(rawValue: "pause")
+    public static let resume = DownloadOp(rawValue: "resume")
+    public static let remove = DownloadOp(rawValue: "remove")
+}
+
+/// Where a download stands, as a screen draws it.
+public struct DownloadState: RawRepresentable, Codable, Hashable, Sendable {
+    public var rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public static let queued = DownloadState(rawValue: "queued")
+    public static let running = DownloadState(rawValue: "running")
+    public static let paused = DownloadState(rawValue: "paused")
+    public static let waitingWifi = DownloadState(rawValue: "waiting_wifi")
+    public static let waitingConnection = DownloadState(rawValue: "waiting_connection")
+    public static let failed = DownloadState(rawValue: "failed")
+    public static let done = DownloadState(rawValue: "done")
+    public static let expired = DownloadState(rawValue: "expired")
+    public static let noRoom = DownloadState(rawValue: "no_room")
+}
+
+/// One download of the profile in use.
+public struct DownloadView: Codable, Equatable, Sendable {
+    public var bytes: Int?
+    public var card: DownloadCard
+    public var episode: EpisodeRef?
+    public var expiresAtMs: Int?
+    /// Names its file at the host, and nothing else.
+    public var key: String
+    public var state: DownloadState
+    public var title: TitleKey
+    /// Absent until the server has said how large it is.
+    public var totalBytes: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case bytes = "bytes"
+        case card = "card"
+        case episode = "episode"
+        case expiresAtMs = "expires_at_ms"
+        case key = "key"
+        case state = "state"
+        case title = "title"
+        case totalBytes = "total_bytes"
+    }
+
+    public init(bytes: Int? = nil, card: DownloadCard, episode: EpisodeRef? = nil, expiresAtMs: Int? = nil, key: String, state: DownloadState, title: TitleKey, totalBytes: Int? = nil) {
+        self.bytes = bytes
+        self.card = card
+        self.episode = episode
+        self.expiresAtMs = expiresAtMs
+        self.key = key
+        self.state = state
+        self.title = title
+        self.totalBytes = totalBytes
+    }
+}
+
+/// The downloads of the profile in use, in the order they were asked for.
+public struct DownloadsView: Codable, Equatable, Sendable {
+    public var items: [DownloadView]?
+    public var wifiOnly: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case items = "items"
+        case wifiOnly = "wifi_only"
+    }
+
+    public init(items: [DownloadView]? = nil, wifiOnly: Bool? = nil) {
+        self.items = items
+        self.wifiOnly = wifiOnly
     }
 }
 
@@ -2573,6 +2748,26 @@ public struct EffectLog: Codable, Equatable, Sendable {
     }
 }
 
+/// Move a file to this device. The host checks the size and the digest before it says done, and keeps the file until it is told to remove it.
+public struct EffectTransfer: Codable, Equatable, Sendable {
+    /// With a start.
+    public var file: TransferFile?
+    public var key: String
+    public var op: TransferOp
+
+    enum CodingKeys: String, CodingKey {
+        case file = "file"
+        case key = "key"
+        case op = "op"
+    }
+
+    public init(file: TransferFile? = nil, key: String, op: TransferOp) {
+        self.file = file
+        self.key = key
+        self.op = op
+    }
+}
+
 public enum EffectBody: Codable, Equatable, Sendable {
     case http(EffectHttp)
     case store(EffectStore)
@@ -2582,6 +2777,7 @@ public enum EffectBody: Codable, Equatable, Sendable {
     case view(EffectView)
     case open(EffectOpen)
     case log(EffectLog)
+    case transfer(EffectTransfer)
     /// A tag this build does not know.
     case unknown(String)
 
@@ -2599,6 +2795,7 @@ public enum EffectBody: Codable, Equatable, Sendable {
         case "view": self = .view(try EffectView(from: decoder))
         case "open": self = .open(try EffectOpen(from: decoder))
         case "log": self = .log(try EffectLog(from: decoder))
+        case "transfer": self = .transfer(try EffectTransfer(from: decoder))
         default: self = .unknown(tag)
         }
     }
@@ -2629,6 +2826,9 @@ public enum EffectBody: Codable, Equatable, Sendable {
             try value.encode(to: encoder)
         case .log(let value):
             try tagged.encode("log", forKey: .tag)
+            try value.encode(to: encoder)
+        case .transfer(let value):
+            try tagged.encode("transfer", forKey: .tag)
             try value.encode(to: encoder)
         case .unknown(let tag):
             try tagged.encode(tag, forKey: .tag)
@@ -2965,6 +3165,26 @@ public struct EventDriver: Codable, Equatable, Sendable {
     }
 }
 
+/// How a file of `EffectBody::Transfer` is doing. About one a second while bytes move, and one for each file the host holds when it starts.
+public struct EventTransfer: Codable, Equatable, Sendable {
+    /// Bytes on the device.
+    public var bytes: Int?
+    public var key: String
+    public var state: TransferState
+
+    enum CodingKeys: String, CodingKey {
+        case bytes = "bytes"
+        case key = "key"
+        case state = "state"
+    }
+
+    public init(bytes: Int? = nil, key: String, state: TransferState) {
+        self.bytes = bytes
+        self.key = key
+        self.state = state
+    }
+}
+
 public enum EventBody: Codable, Equatable, Sendable {
     case httpDone(EventHttpDone)
     case httpFailed(EventHttpFailed)
@@ -2982,6 +3202,7 @@ public enum EventBody: Codable, Equatable, Sendable {
     case address(EventAddress)
     case action(EventAction)
     case driver(EventDriver)
+    case transfer(EventTransfer)
     /// A tag this build does not know.
     case unknown(String)
 
@@ -3007,6 +3228,7 @@ public enum EventBody: Codable, Equatable, Sendable {
         case "address": self = .address(try EventAddress(from: decoder))
         case "action": self = .action(try EventAction(from: decoder))
         case "driver": self = .driver(try EventDriver(from: decoder))
+        case "transfer": self = .transfer(try EventTransfer(from: decoder))
         default: self = .unknown(tag)
         }
     }
@@ -3061,6 +3283,9 @@ public enum EventBody: Codable, Equatable, Sendable {
             try value.encode(to: encoder)
         case .driver(let value):
             try tagged.encode("driver", forKey: .tag)
+            try value.encode(to: encoder)
+        case .transfer(let value):
+            try tagged.encode("transfer", forKey: .tag)
             try value.encode(to: encoder)
         case .unknown(let tag):
             try tagged.encode(tag, forKey: .tag)
@@ -5394,6 +5619,56 @@ public struct Track: Codable, Equatable, Sendable {
     }
 }
 
+/// A file to fetch, from its grant.
+public struct TransferFile: Codable, Equatable, Sendable {
+    /// Wall time, ms since 1970, after which the file may not be played.
+    public var expiresAtMs: Int
+    /// SHA-256 digest as 64 lowercase hexadecimal characters.
+    public var sha256: String
+    public var totalBytes: Int
+    public var url: String
+    public var wifiOnly: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case expiresAtMs = "expires_at_ms"
+        case sha256 = "sha256"
+        case totalBytes = "total_bytes"
+        case url = "url"
+        case wifiOnly = "wifi_only"
+    }
+
+    public init(expiresAtMs: Int, sha256: String, totalBytes: Int, url: String, wifiOnly: Bool? = nil) {
+        self.expiresAtMs = expiresAtMs
+        self.sha256 = sha256
+        self.totalBytes = totalBytes
+        self.url = url
+        self.wifiOnly = wifiOnly
+    }
+}
+
+/// Transfer operations for the host. Files are fetched one after another, in the order their starts came. A start for a file that is whole takes its new end date and answers done. A pause keeps what has arrived.
+public struct TransferOp: RawRepresentable, Codable, Hashable, Sendable {
+    public var rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public static let start = TransferOp(rawValue: "start")
+    public static let pause = TransferOp(rawValue: "pause")
+    public static let remove = TransferOp(rawValue: "remove")
+}
+
+/// What the host says of one transfer.
+public struct TransferState: RawRepresentable, Codable, Hashable, Sendable {
+    public var rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public static let running = TransferState(rawValue: "running")
+    public static let waitingWifi = TransferState(rawValue: "waiting_wifi")
+    public static let waitingConnection = TransferState(rawValue: "waiting_connection")
+    public static let done = TransferState(rawValue: "done")
+    public static let noRoom = TransferState(rawValue: "no_room")
+    public static let failed = TransferState(rawValue: "failed")
+    public static let stale = TransferState(rawValue: "stale")
+    public static let gone = TransferState(rawValue: "gone")
+}
+
 /// The wire dates a server answers. Never compared for equality.
 public struct VersionRange: Codable, Equatable, Sendable {
     public var max: WireDate
@@ -5414,6 +5689,7 @@ public struct VersionRange: Codable, Equatable, Sendable {
 public struct View: Codable, Equatable, Sendable {
     public var account: AccountStepView?
     public var deviceSignIn: DeviceSignInView?
+    public var downloads: DownloadsView?
     public var gate: GateView?
     /// The last hello read, so a screen takes limits and features from one place.
     public var hello: Hello?
@@ -5426,6 +5702,7 @@ public struct View: Codable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey {
         case account = "account"
         case deviceSignIn = "device_sign_in"
+        case downloads = "downloads"
         case gate = "gate"
         case hello = "hello"
         case play = "play"
@@ -5434,9 +5711,10 @@ public struct View: Codable, Equatable, Sendable {
         case session = "session"
     }
 
-    public init(account: AccountStepView? = nil, deviceSignIn: DeviceSignInView? = nil, gate: GateView? = nil, hello: Hello? = nil, play: PlayView? = nil, profiles: ProfileList? = nil, route: RouteTarget? = nil, session: SessionView? = nil) {
+    public init(account: AccountStepView? = nil, deviceSignIn: DeviceSignInView? = nil, downloads: DownloadsView? = nil, gate: GateView? = nil, hello: Hello? = nil, play: PlayView? = nil, profiles: ProfileList? = nil, route: RouteTarget? = nil, session: SessionView? = nil) {
         self.account = account
         self.deviceSignIn = deviceSignIn
+        self.downloads = downloads
         self.gate = gate
         self.hello = hello
         self.play = play

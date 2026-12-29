@@ -58,6 +58,16 @@ message LayerConfig {
 }
 
 // What a screen asks for.
+// What a page already shows of a title, kept with its download so the list can be drawn with
+// no connection.
+message DownloadCard {
+  optional string name = 1 [(contract.constraints.v1.field) = {required: true}];
+  optional string episode_name = 2;
+  // A picture's address on the server.
+  optional string image = 3;
+  optional uint32 runtime_min = 4;
+}
+
 message Action {
   message SignIn {
     optional string email = 1 [(contract.constraints.v1.field) = {required: true}];
@@ -146,6 +156,17 @@ message Action {
   message DenyDevice {
     optional string user_code = 1 [(contract.constraints.v1.field) = {required: true}];
   }
+  // Something asked of one download. `card` comes with an `add`.
+  message Download {
+    optional DownloadOp op = 1 [(contract.constraints.v1.field) = {required: true}];
+    TitleKey title = 2 [(contract.constraints.v1.field) = {required: true}];
+    optional EpisodeRef episode = 3;
+    optional DownloadCard card = 4;
+  }
+  // Whether downloads move over Wi-Fi alone. True until the viewer says otherwise.
+  message DownloadsWifiOnly {
+    optional bool on = 1 [(contract.constraints.v1.field) = {required: true}];
+  }
 
   oneof action {
     SignIn sign_in = 1;
@@ -172,6 +193,8 @@ message Action {
     Confirm confirm = 22;
     ApproveDevice approve_device = 23;
     DenyDevice deny_device = 24;
+    Download download = 25;
+    DownloadsWifiOnly downloads_wifi_only = 26;
   }
 }
 
@@ -226,6 +249,14 @@ message Event {
     optional uint32 generation = 1 [(contract.constraints.v1.field) = {required: true}];
     DriverEvent event = 2 [(contract.constraints.v1.field) = {required: true}];
   }
+  // How a file of `Effect.Transfer` is doing. About one a second while bytes move, and one for
+  // each file the host holds when it starts.
+  message Transfer {
+    optional string key = 1 [(contract.constraints.v1.field) = {required: true}];
+    optional TransferState state = 2 [(contract.constraints.v1.field) = {required: true}];
+    // Bytes on the device.
+    optional uint64 bytes = 3;
+  }
 
   optional string id = 1;
   oneof body {
@@ -245,6 +276,7 @@ message Event {
     Address address = 15;
     ActionEvent action = 16;
     Driver driver = 17;
+    Transfer transfer = 18;
   }
 }
 
@@ -284,7 +316,18 @@ message RouteTarget {
   optional string code = 7;
 }
 
-// One effect. The result comes back as an event with this id. Exactly eight kinds.
+// A file to fetch, from its grant.
+message TransferFile {
+  optional string url = 1 [(contract.constraints.v1.field) = {required: true}];
+  optional uint64 total_bytes = 2 [(contract.constraints.v1.field) = {required: true}];
+  // SHA-256 digest as 64 lowercase hexadecimal characters.
+  optional string sha256 = 3 [(contract.constraints.v1.field) = {required: true}];
+  // Wall time, ms since 1970, after which the file may not be played.
+  optional uint64 expires_at_ms = 4 [(contract.constraints.v1.field) = {required: true}];
+  bool wifi_only = 5;
+}
+
+// One effect. The result comes back as an event with this id. Exactly nine kinds.
 message Effect {
   // A path, never an address. The host holds the base address.
   message Http {
@@ -330,6 +373,14 @@ message Effect {
     optional string code = 2 [(contract.constraints.v1.field) = {required: true}];
     optional string detail = 3;
   }
+  // Move a file to this device, one after another in the order they came. The host checks the
+  // size and the digest before it says done, and keeps the file until it is told to remove it.
+  message Transfer {
+    optional TransferOp op = 1 [(contract.constraints.v1.field) = {required: true}];
+    optional string key = 2 [(contract.constraints.v1.field) = {required: true}];
+    // With a start.
+    optional TransferFile file = 3;
+  }
 
   optional string id = 1 [(contract.constraints.v1.field) = {required: true}];
   oneof body {
@@ -341,6 +392,7 @@ message Effect {
     ViewEffect view = 7;
     Open open = 8;
     Log log = 9;
+    Transfer transfer = 10;
   }
 }
 
@@ -406,6 +458,26 @@ message PlayView {
   optional string active_subtitle_file = 11;
 }
 
+// One download of the profile in use.
+message DownloadView {
+  // Names its file at the host, and nothing else.
+  optional string key = 1 [(contract.constraints.v1.field) = {required: true}];
+  TitleKey title = 2 [(contract.constraints.v1.field) = {required: true}];
+  optional EpisodeRef episode = 3;
+  DownloadCard card = 4 [(contract.constraints.v1.field) = {required: true}];
+  optional DownloadState state = 5 [(contract.constraints.v1.field) = {required: true}];
+  uint64 bytes = 6;
+  // Absent until the server has said how large it is.
+  optional uint64 total_bytes = 7;
+  optional uint64 expires_at_ms = 8;
+}
+
+// The downloads of the profile in use, in the order they were asked for.
+message DownloadsView {
+  repeated DownloadView items = 1;
+  bool wifi_only = 2;
+}
+
 // Changed screen state. A part that is absent did not change.
 message View {
   optional SessionView session = 1;
@@ -418,6 +490,7 @@ message View {
   // The last hello read, so a screen takes limits and features from one place.
   optional Hello hello = 7;
   optional AccountStepView account = 8;
+  optional DownloadsView downloads = 9;
 }
 
 // One step of output.

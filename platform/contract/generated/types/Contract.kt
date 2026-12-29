@@ -299,6 +299,23 @@ data class ActionRequest(
     @SerialName("path") val path: String,
 ) : Action
 
+/** Something asked of one download. `card` comes with an `add`. */
+@Serializable
+@SerialName("download")
+data class ActionDownload(
+    @SerialName("card") val card: DownloadCard? = null,
+    @SerialName("episode") val episode: EpisodeRef? = null,
+    @SerialName("op") val op: DownloadOp,
+    @SerialName("title") val title: TitleKey,
+) : Action
+
+/** Whether downloads move over Wi-Fi alone. True until the viewer says otherwise. */
+@Serializable
+@SerialName("downloads_wifi_only")
+data class ActionDownloadsWifiOnly(
+    @SerialName("on") val on: Boolean,
+) : Action
+
 /** A tag this build does not know. */
 @Serializable
 data object ActionUnknown : Action
@@ -1001,6 +1018,23 @@ data class Done(
     @SerialName("done") val done: Boolean,
 )
 
+/** Ask for a title or an episode to keep on this device. The answer is a `DownloadGrant`. */
+@Serializable
+data class DownloadAsk(
+    @SerialName("episode") val episode: EpisodeRef? = null,
+    @SerialName("title") val title: TitleKey,
+)
+
+/** What a page already shows of a title, kept with its download so the list can be drawn with no connection. */
+@Serializable
+data class DownloadCard(
+    @SerialName("episode_name") val episodeName: String? = null,
+    /** A picture's address on the server. */
+    @SerialName("image") val image: String? = null,
+    @SerialName("name") val name: String,
+    @SerialName("runtime_min") val runtimeMin: Long? = null,
+)
+
 /** Exact, profile-bound authorization for one direct media asset. */
 @Serializable
 data class DownloadGrant(
@@ -1019,6 +1053,64 @@ data class DownloadGrant(
 @Serializable
 data class DownloadGrantRequest(
     @SerialName("attempt_id") val attemptId: String,
+)
+
+/** `/v1/titles/{kind}/{id}/download`. For a series it holds for each episode. */
+@Serializable
+data class DownloadOffer(
+    /** Absent when this title cannot be downloaded, so no button is drawn. */
+    @SerialName("total_bytes") val totalBytes: Long? = null,
+)
+
+/** What a viewer asks of a download. An add asks again after it failed or ran out. */
+@Serializable
+@JvmInline
+value class DownloadOp(val value: String) {
+    companion object {
+        val ADD = DownloadOp("add")
+        val PAUSE = DownloadOp("pause")
+        val RESUME = DownloadOp("resume")
+        val REMOVE = DownloadOp("remove")
+    }
+}
+
+/** Where a download stands, as a screen draws it. */
+@Serializable
+@JvmInline
+value class DownloadState(val value: String) {
+    companion object {
+        val QUEUED = DownloadState("queued")
+        val RUNNING = DownloadState("running")
+        val PAUSED = DownloadState("paused")
+        val WAITING_WIFI = DownloadState("waiting_wifi")
+        val WAITING_CONNECTION = DownloadState("waiting_connection")
+        val FAILED = DownloadState("failed")
+        val DONE = DownloadState("done")
+        val EXPIRED = DownloadState("expired")
+        val NO_ROOM = DownloadState("no_room")
+    }
+}
+
+/** One download of the profile in use. */
+@Serializable
+data class DownloadView(
+    @SerialName("bytes") val bytes: Long? = null,
+    @SerialName("card") val card: DownloadCard,
+    @SerialName("episode") val episode: EpisodeRef? = null,
+    @SerialName("expires_at_ms") val expiresAtMs: Long? = null,
+    /** Names its file at the host, and nothing else. */
+    @SerialName("key") val key: String,
+    @SerialName("state") val state: DownloadState,
+    @SerialName("title") val title: TitleKey,
+    /** Absent until the server has said how large it is. */
+    @SerialName("total_bytes") val totalBytes: Long? = null,
+)
+
+/** The downloads of the profile in use, in the order they were asked for. */
+@Serializable
+data class DownloadsView(
+    @SerialName("items") val items: List<DownloadView>? = null,
+    @SerialName("wifi_only") val wifiOnly: Boolean? = null,
 )
 
 /** A command to the player. Attempts carry their headers here. */
@@ -1209,6 +1301,17 @@ data class EffectLog(
     @SerialName("code") val code: String,
     @SerialName("detail") val detail: String? = null,
     @SerialName("level") val level: LogLevel,
+) : Effect
+
+/** Move a file to this device. The host checks the size and the digest before it says done, and keeps the file until it is told to remove it. */
+@Serializable
+@SerialName("transfer")
+data class EffectTransfer(
+    @SerialName("id") override val id: String,
+    /** With a start. */
+    @SerialName("file") val file: TransferFile? = null,
+    @SerialName("key") val key: String,
+    @SerialName("op") val op: TransferOp,
 ) : Effect
 
 /** A tag this build does not know. */
@@ -1431,6 +1534,17 @@ data class EventDriver(
     @SerialName("id") override val id: String? = null,
     @SerialName("event") val event: DriverEvent,
     @SerialName("generation") val generation: Long,
+) : Event
+
+/** How a file of `EffectBody::Transfer` is doing. About one a second while bytes move, and one for each file the host holds when it starts. */
+@Serializable
+@SerialName("transfer")
+data class EventTransfer(
+    @SerialName("id") override val id: String? = null,
+    /** Bytes on the device. */
+    @SerialName("bytes") val bytes: Long? = null,
+    @SerialName("key") val key: String,
+    @SerialName("state") val state: TransferState,
 ) : Event
 
 /** A tag this build does not know. */
@@ -2681,6 +2795,45 @@ data class Track(
     @SerialName("selected") val selected: Boolean? = null,
 )
 
+/** A file to fetch, from its grant. */
+@Serializable
+data class TransferFile(
+    /** Wall time, ms since 1970, after which the file may not be played. */
+    @SerialName("expires_at_ms") val expiresAtMs: Long,
+    /** SHA-256 digest as 64 lowercase hexadecimal characters. */
+    @SerialName("sha256") val sha256: String,
+    @SerialName("total_bytes") val totalBytes: Long,
+    @SerialName("url") val url: String,
+    @SerialName("wifi_only") val wifiOnly: Boolean? = null,
+)
+
+/** Transfer operations for the host. Files are fetched one after another, in the order their starts came. A start for a file that is whole takes its new end date and answers done. A pause keeps what has arrived. */
+@Serializable
+@JvmInline
+value class TransferOp(val value: String) {
+    companion object {
+        val START = TransferOp("start")
+        val PAUSE = TransferOp("pause")
+        val REMOVE = TransferOp("remove")
+    }
+}
+
+/** What the host says of one transfer. */
+@Serializable
+@JvmInline
+value class TransferState(val value: String) {
+    companion object {
+        val RUNNING = TransferState("running")
+        val WAITING_WIFI = TransferState("waiting_wifi")
+        val WAITING_CONNECTION = TransferState("waiting_connection")
+        val DONE = TransferState("done")
+        val NO_ROOM = TransferState("no_room")
+        val FAILED = TransferState("failed")
+        val STALE = TransferState("stale")
+        val GONE = TransferState("gone")
+    }
+}
+
 /** The wire dates a server answers. Never compared for equality. */
 @Serializable
 data class VersionRange(
@@ -2693,6 +2846,7 @@ data class VersionRange(
 data class View(
     @SerialName("account") val account: AccountStepView? = null,
     @SerialName("device_sign_in") val deviceSignIn: DeviceSignInView? = null,
+    @SerialName("downloads") val downloads: DownloadsView? = null,
     @SerialName("gate") val gate: GateView? = null,
     /** The last hello read, so a screen takes limits and features from one place. */
     @SerialName("hello") val hello: Hello? = null,

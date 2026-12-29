@@ -658,6 +658,13 @@ pub const ROUTES: &[Route] = &[
         "TitleDetail",
         PAGES,
     ))),
+    read(
+        "/v1/titles/{kind}/{id}/download",
+        "getDownloadOffer",
+        "Whether this title, or each episode of it, can be kept on a device, and its size.",
+        "DownloadOffer",
+        PLAY,
+    ),
     with_visitors(cached(read(
         "/v1/titles/{kind}/{id}/seasons/{n}",
         "getSeason",
@@ -768,6 +775,15 @@ pub const ROUTES: &[Route] = &[
         "MoreAttempts",
         PLAY,
     )),
+    write(
+        "POST",
+        "/v1/downloads",
+        "download",
+        "Ask to keep a title or an episode on this device, or for a new end date for one kept.",
+        Some("DownloadAsk"),
+        "DownloadGrant",
+        PLAY,
+    ),
     write(
         "POST",
         "/v1/play/{id}/download",

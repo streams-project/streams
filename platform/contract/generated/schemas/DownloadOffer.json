@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`/v1/titles/{kind}/{id}/download`. For a series it holds for each episode.",
+  "properties": {
+    "total_bytes": {
+      "description": "Absent when this title cannot be downloaded, so no button is drawn.",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "title": "DownloadOffer",
+  "type": "object"
+}

@@ -1,0 +1,15 @@
+{
+  "action": "download",
+  "op": "add",
+  "title": "tv:102",
+  "episode": {
+    "season": 1,
+    "episode": 2
+  },
+  "card": {
+    "name": "Night Ferry",
+    "episode_name": "Low Tide",
+    "image": "/i/still.webp",
+    "runtime_min": 48
+  }
+}

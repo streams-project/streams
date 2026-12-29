@@ -332,6 +332,20 @@ export const MESSAGES: Record<string, FieldSpec[]> = {
       "message",
       8,
       "contract.v1.Action.DenyDevice"
+    ],
+    [
+      25,
+      "download",
+      "message",
+      8,
+      "contract.v1.Action.Download"
+    ],
+    [
+      26,
+      "downloads_wifi_only",
+      "message",
+      8,
+      "contract.v1.Action.DownloadsWifiOnly"
     ]
   ],
   "contract.v1.Action.ApproveDevice": [
@@ -387,6 +401,45 @@ export const MESSAGES: Record<string, FieldSpec[]> = {
     ]
   ],
   "contract.v1.Action.DeviceSignInStop": [],
+  "contract.v1.Action.Download": [
+    [
+      1,
+      "op",
+      "enum",
+      20,
+      "contract.v1.DownloadOp"
+    ],
+    [
+      2,
+      "title",
+      "message",
+      16,
+      "contract.v1.TitleKey"
+    ],
+    [
+      3,
+      "episode",
+      "message",
+      4,
+      "contract.v1.EpisodeRef"
+    ],
+    [
+      4,
+      "card",
+      "message",
+      4,
+      "contract.v1.DownloadCard"
+    ]
+  ],
+  "contract.v1.Action.DownloadsWifiOnly": [
+    [
+      1,
+      "on",
+      "bool",
+      20,
+      ""
+    ]
+  ],
   "contract.v1.Action.EnterProfile": [
     [
       1,
@@ -1851,6 +1904,52 @@ export const MESSAGES: Record<string, FieldSpec[]> = {
       ""
     ]
   ],
+  "contract.v1.DownloadAsk": [
+    [
+      1,
+      "title",
+      "message",
+      16,
+      "contract.v1.TitleKey"
+    ],
+    [
+      2,
+      "episode",
+      "message",
+      68,
+      "contract.v1.EpisodeRef"
+    ]
+  ],
+  "contract.v1.DownloadCard": [
+    [
+      1,
+      "name",
+      "string",
+      20,
+      ""
+    ],
+    [
+      2,
+      "episode_name",
+      "string",
+      68,
+      ""
+    ],
+    [
+      3,
+      "image",
+      "string",
+      68,
+      ""
+    ],
+    [
+      4,
+      "runtime_min",
+      "uint",
+      68,
+      ""
+    ]
+  ],
   "contract.v1.DownloadGrant": [
     [
       1,
@@ -1908,6 +2007,89 @@ export const MESSAGES: Record<string, FieldSpec[]> = {
       "attempt_id",
       "string",
       20,
+      ""
+    ]
+  ],
+  "contract.v1.DownloadOffer": [
+    [
+      1,
+      "total_bytes",
+      "uint",
+      68,
+      ""
+    ]
+  ],
+  "contract.v1.DownloadView": [
+    [
+      1,
+      "key",
+      "string",
+      20,
+      ""
+    ],
+    [
+      2,
+      "title",
+      "message",
+      16,
+      "contract.v1.TitleKey"
+    ],
+    [
+      3,
+      "episode",
+      "message",
+      68,
+      "contract.v1.EpisodeRef"
+    ],
+    [
+      4,
+      "card",
+      "message",
+      16,
+      "contract.v1.DownloadCard"
+    ],
+    [
+      5,
+      "state",
+      "enum",
+      20,
+      "contract.v1.DownloadState"
+    ],
+    [
+      6,
+      "bytes",
+      "uint",
+      64,
+      ""
+    ],
+    [
+      7,
+      "total_bytes",
+      "uint",
+      68,
+      ""
+    ],
+    [
+      8,
+      "expires_at_ms",
+      "uint",
+      68,
+      ""
+    ]
+  ],
+  "contract.v1.DownloadsView": [
+    [
+      1,
+      "items",
+      "message",
+      65,
+      "contract.v1.DownloadView"
+    ],
+    [
+      2,
+      "wifi_only",
+      "bool",
+      64,
       ""
     ]
   ],
@@ -2240,6 +2422,13 @@ export const MESSAGES: Record<string, FieldSpec[]> = {
       "message",
       8,
       "contract.v1.Effect.Log"
+    ],
+    [
+      10,
+      "transfer",
+      "message",
+      8,
+      "contract.v1.Effect.Transfer"
     ]
   ],
   "contract.v1.Effect.Http": [
@@ -2401,6 +2590,29 @@ export const MESSAGES: Record<string, FieldSpec[]> = {
       "uint",
       4,
       ""
+    ]
+  ],
+  "contract.v1.Effect.Transfer": [
+    [
+      1,
+      "op",
+      "enum",
+      20,
+      "contract.v1.TransferOp"
+    ],
+    [
+      2,
+      "key",
+      "string",
+      20,
+      ""
+    ],
+    [
+      3,
+      "file",
+      "message",
+      4,
+      "contract.v1.TransferFile"
     ]
   ],
   "contract.v1.Effect.ViewEffect": [
@@ -2644,6 +2856,13 @@ export const MESSAGES: Record<string, FieldSpec[]> = {
       "message",
       8,
       "contract.v1.Event.Driver"
+    ],
+    [
+      18,
+      "transfer",
+      "message",
+      8,
+      "contract.v1.Event.Transfer"
     ]
   ],
   "contract.v1.Event.ActionEvent": [
@@ -2752,6 +2971,29 @@ export const MESSAGES: Record<string, FieldSpec[]> = {
   ],
   "contract.v1.Event.Suspend": [],
   "contract.v1.Event.TimerFired": [],
+  "contract.v1.Event.Transfer": [
+    [
+      1,
+      "key",
+      "string",
+      20,
+      ""
+    ],
+    [
+      2,
+      "state",
+      "enum",
+      20,
+      "contract.v1.TransferState"
+    ],
+    [
+      3,
+      "bytes",
+      "uint",
+      4,
+      ""
+    ]
+  ],
   "contract.v1.Event.Unsupported": [],
   "contract.v1.Event.Visibility": [
     [
@@ -3467,6 +3709,45 @@ export const MESSAGES: Record<string, FieldSpec[]> = {
       "boot",
       "string",
       20,
+      ""
+    ]
+  ],
+  "contract.v1.KeptDownload": [
+    [
+      1,
+      "scope",
+      "string",
+      20,
+      ""
+    ],
+    [
+      2,
+      "item",
+      "message",
+      16,
+      "contract.v1.DownloadView"
+    ],
+    [
+      3,
+      "sha256",
+      "string",
+      4,
+      ""
+    ]
+  ],
+  "contract.v1.KeptDownloads": [
+    [
+      1,
+      "items",
+      "message",
+      1,
+      "contract.v1.KeptDownload"
+    ],
+    [
+      2,
+      "any_network",
+      "bool",
+      0,
       ""
     ]
   ],
@@ -5508,6 +5789,43 @@ export const MESSAGES: Record<string, FieldSpec[]> = {
       ""
     ]
   ],
+  "contract.v1.TransferFile": [
+    [
+      1,
+      "url",
+      "string",
+      20,
+      ""
+    ],
+    [
+      2,
+      "total_bytes",
+      "uint",
+      20,
+      ""
+    ],
+    [
+      3,
+      "sha256",
+      "string",
+      20,
+      ""
+    ],
+    [
+      4,
+      "expires_at_ms",
+      "uint",
+      20,
+      ""
+    ],
+    [
+      5,
+      "wifi_only",
+      "bool",
+      64,
+      ""
+    ]
+  ],
   "contract.v1.VersionRange": [
     [
       1,
@@ -5580,6 +5898,13 @@ export const MESSAGES: Record<string, FieldSpec[]> = {
       "message",
       68,
       "contract.v1.AccountStepView"
+    ],
+    [
+      9,
+      "downloads",
+      "message",
+      68,
+      "contract.v1.DownloadsView"
     ]
   ],
   "google.protobuf.DescriptorProto": [
@@ -6621,6 +6946,25 @@ export const ENUMS: Record<string, Record<string, string | null>> = {
     "4": "expired",
     "5": "off"
   },
+  "contract.v1.DownloadOp": {
+    "0": null,
+    "1": "add",
+    "2": "pause",
+    "3": "resume",
+    "4": "remove"
+  },
+  "contract.v1.DownloadState": {
+    "0": null,
+    "1": "queued",
+    "2": "running",
+    "3": "paused",
+    "4": "waiting_wifi",
+    "5": "waiting_connection",
+    "6": "no_room",
+    "7": "failed",
+    "8": "done",
+    "9": "expired"
+  },
   "contract.v1.EndReason": {
     "0": null,
     "1": "signed_out",
@@ -6896,6 +7240,23 @@ export const ENUMS: Record<string, Record<string, string | null>> = {
     "0": null,
     "1": "movie",
     "2": "tv"
+  },
+  "contract.v1.TransferOp": {
+    "0": null,
+    "1": "start",
+    "2": "pause",
+    "3": "remove"
+  },
+  "contract.v1.TransferState": {
+    "0": null,
+    "1": "running",
+    "2": "waiting_wifi",
+    "3": "waiting_connection",
+    "4": "done",
+    "5": "stale",
+    "6": "no_room",
+    "7": "failed",
+    "8": "gone"
   },
   "contract.v1.WindowKind": {
     "0": null,

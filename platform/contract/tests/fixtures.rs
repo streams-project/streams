@@ -27,8 +27,8 @@ use contract::notification::{
     NoticeItem, NoticeKind, NotificationCount, NotificationRead, Notifications,
 };
 use contract::play::{
-    Attempt, DownloadGrant, DownloadGrantRequest, Marks, MarksRequest, MoreAttempts, PlayAnswer,
-    PlayEvents, PlayRequest, Report, SubtitleBody, SubtitleList,
+    Attempt, DownloadAsk, DownloadGrant, DownloadGrantRequest, DownloadOffer, Marks, MarksRequest,
+    MoreAttempts, PlayAnswer, PlayEvents, PlayRequest, Report, SubtitleBody, SubtitleList,
 };
 use contract::screen::{
     CalendarDay, GateLine, GateTitle, More, Nav, ProfileGate, PublicTitles, Resume, Screen, Season,
@@ -110,8 +110,10 @@ fn read_as(type_name: &str, value: &Value) -> Result<Value, String> {
         DeviceTokenAnswer,
         DeviceTokenRequest,
         Done,
+        DownloadAsk,
         DownloadGrant,
         DownloadGrantRequest,
+        DownloadOffer,
         DriverCommand,
         DriverEvent,
         Effect,
@@ -327,9 +329,9 @@ fn kinds_of(type_name: &str, tag: &str) -> Vec<String> {
 }
 
 #[test]
-fn effect_fixtures_show_exactly_the_eight_kinds() {
+fn effect_fixtures_show_exactly_the_nine_kinds() {
     let wanted = [
-        "http", "log", "open", "player", "secret", "store", "timer", "view",
+        "http", "log", "open", "player", "secret", "store", "timer", "transfer", "view",
     ];
     assert_eq!(kinds_of("Effect", "kind"), wanted);
 }

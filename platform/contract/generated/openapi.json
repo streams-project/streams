@@ -593,6 +593,50 @@
               "path"
             ],
             "type": "object"
+          },
+          {
+            "description": "Something asked of one download. `card` comes with an `add`.",
+            "properties": {
+              "action": {
+                "const": "download",
+                "type": "string"
+              },
+              "card": {
+                "$ref": "#/components/schemas/DownloadCard"
+              },
+              "episode": {
+                "$ref": "#/components/schemas/EpisodeRef"
+              },
+              "op": {
+                "$ref": "#/components/schemas/DownloadOp"
+              },
+              "title": {
+                "$ref": "#/components/schemas/TitleKey"
+              }
+            },
+            "required": [
+              "action",
+              "op",
+              "title"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Whether downloads move over Wi-Fi alone. True until the viewer says otherwise.",
+            "properties": {
+              "action": {
+                "const": "downloads_wifi_only",
+                "type": "string"
+              },
+              "on": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "action",
+              "on"
+            ],
+            "type": "object"
           }
         ]
       },
@@ -2129,6 +2173,45 @@
         ],
         "type": "object"
       },
+      "DownloadAsk": {
+        "description": "Ask for a title or an episode to keep on this device. The answer is a `DownloadGrant`.",
+        "properties": {
+          "episode": {
+            "$ref": "#/components/schemas/EpisodeRef"
+          },
+          "title": {
+            "$ref": "#/components/schemas/TitleKey"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "type": "object"
+      },
+      "DownloadCard": {
+        "description": "What a page already shows of a title, kept with its download so the list can be drawn with\nno connection.",
+        "properties": {
+          "episode_name": {
+            "type": "string"
+          },
+          "image": {
+            "description": "A picture's address on the server.",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "runtime_min": {
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "DownloadGrant": {
         "description": "Exact, profile-bound authorization for one direct media asset.",
         "properties": {
@@ -2180,6 +2263,113 @@
         "required": [
           "attempt_id"
         ],
+        "type": "object"
+      },
+      "DownloadOffer": {
+        "description": "`/v1/titles/{kind}/{id}/download`. For a series it holds for each episode.",
+        "properties": {
+          "total_bytes": {
+            "description": "Absent when this title cannot be downloaded, so no button is drawn.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "DownloadOp": {
+        "description": "What a viewer asks of a download. An add asks again after it failed or ran out.",
+        "enum": [
+          "add",
+          "pause",
+          "resume",
+          "remove"
+        ],
+        "type": "string"
+      },
+      "DownloadState": {
+        "description": "Where a download stands, as a screen draws it.",
+        "oneOf": [
+          {
+            "enum": [
+              "queued",
+              "running",
+              "paused",
+              "waiting_wifi",
+              "waiting_connection",
+              "failed",
+              "done",
+              "expired"
+            ],
+            "type": "string"
+          },
+          {
+            "const": "no_room",
+            "description": "The device has no room for it.",
+            "type": "string"
+          }
+        ]
+      },
+      "DownloadView": {
+        "description": "One download of the profile in use.",
+        "properties": {
+          "bytes": {
+            "default": 0,
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "card": {
+            "$ref": "#/components/schemas/DownloadCard"
+          },
+          "episode": {
+            "$ref": "#/components/schemas/EpisodeRef"
+          },
+          "expires_at_ms": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "key": {
+            "description": "Names its file at the host, and nothing else.",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/DownloadState"
+          },
+          "title": {
+            "$ref": "#/components/schemas/TitleKey"
+          },
+          "total_bytes": {
+            "description": "Absent until the server has said how large it is.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "card",
+          "state"
+        ],
+        "type": "object"
+      },
+      "DownloadsView": {
+        "description": "The downloads of the profile in use, in the order they were asked for.",
+        "properties": {
+          "items": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DownloadView"
+            },
+            "type": "array"
+          },
+          "wifi_only": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
         "type": "object"
       },
       "DriverCommand": {
@@ -2663,6 +2853,31 @@
               "code"
             ],
             "type": "object"
+          },
+          {
+            "description": "Move a file to this device. The host checks the size and the digest before it says\ndone, and keeps the file until it is told to remove it.",
+            "properties": {
+              "file": {
+                "$ref": "#/components/schemas/TransferFile",
+                "description": "With a start."
+              },
+              "key": {
+                "type": "string"
+              },
+              "kind": {
+                "const": "transfer",
+                "type": "string"
+              },
+              "op": {
+                "$ref": "#/components/schemas/TransferOp"
+              }
+            },
+            "required": [
+              "kind",
+              "op",
+              "key"
+            ],
+            "type": "object"
           }
         ],
         "properties": {
@@ -3079,6 +3294,33 @@
               "type",
               "generation",
               "event"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "How a file of `EffectBody::Transfer` is doing. About one a second while bytes move, and\none for each file the host holds when it starts.",
+            "properties": {
+              "bytes": {
+                "description": "Bytes on the device.",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "key": {
+                "type": "string"
+              },
+              "state": {
+                "$ref": "#/components/schemas/TransferState"
+              },
+              "type": {
+                "const": "transfer",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "key",
+              "state"
             ],
             "type": "object"
           }
@@ -5770,6 +6012,75 @@
         ],
         "type": "object"
       },
+      "TransferFile": {
+        "description": "A file to fetch, from its grant.",
+        "properties": {
+          "expires_at_ms": {
+            "description": "Wall time, ms since 1970, after which the file may not be played.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sha256": {
+            "description": "SHA-256 digest as 64 lowercase hexadecimal characters.",
+            "type": "string"
+          },
+          "total_bytes": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "url": {
+            "type": "string"
+          },
+          "wifi_only": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "url",
+          "total_bytes",
+          "sha256",
+          "expires_at_ms"
+        ],
+        "type": "object"
+      },
+      "TransferOp": {
+        "description": "Transfer operations for the host. Files are fetched one after another, in the order their\nstarts came. A start for a file that is whole takes its new end date and answers done. A\npause keeps what has arrived.",
+        "enum": [
+          "start",
+          "pause",
+          "remove"
+        ],
+        "type": "string"
+      },
+      "TransferState": {
+        "description": "What the host says of one transfer.",
+        "oneOf": [
+          {
+            "enum": [
+              "running",
+              "waiting_wifi",
+              "waiting_connection",
+              "done",
+              "no_room",
+              "failed"
+            ],
+            "type": "string"
+          },
+          {
+            "const": "stale",
+            "description": "The grant ran out before the file was whole. The core asks for another.",
+            "type": "string"
+          },
+          {
+            "const": "gone",
+            "description": "The host holds no such file.",
+            "type": "string"
+          }
+        ]
+      },
       "VersionRange": {
         "description": "The wire dates a server answers. Never compared for equality.",
         "properties": {
@@ -5794,6 +6105,9 @@
           },
           "device_sign_in": {
             "$ref": "#/components/schemas/DeviceSignInView"
+          },
+          "downloads": {
+            "$ref": "#/components/schemas/DownloadsView"
           },
           "gate": {
             "$ref": "#/components/schemas/GateView"
@@ -8295,6 +8609,102 @@
         "summary": "Send the card hash, and the card when asked.",
         "tags": [
           "account"
+        ]
+      }
+    },
+    "/v1/downloads": {
+      "post": {
+        "operationId": "download",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/Client0"
+          },
+          {
+            "$ref": "#/components/parameters/Client1"
+          },
+          {
+            "$ref": "#/components/parameters/Client2"
+          },
+          {
+            "$ref": "#/components/parameters/Client3"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "examples": {
+                "episode": {
+                  "externalValue": "../fixtures/2026-11-05/valid/DownloadAsk.episode.json"
+                },
+                "film": {
+                  "externalValue": "../fixtures/2026-11-05/valid/DownloadAsk.film.json"
+                }
+              },
+              "schema": {
+                "$ref": "#/components/schemas/DownloadAsk"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "basic": {
+                    "externalValue": "../fixtures/2026-11-05/valid/DownloadGrant.basic.json"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadGrant"
+                }
+              }
+            },
+            "description": "Ask to keep a title or an episode on this device, or for a new end date for one kept."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "clock_wrong": {
+                    "externalValue": "../fixtures/2026-11-05/valid/ErrorBody.clock_wrong.json"
+                  },
+                  "no_longer_available": {
+                    "externalValue": "../fixtures/2026-11-05/valid/ErrorBody.no_longer_available.json"
+                  },
+                  "not_found": {
+                    "externalValue": "../fixtures/2026-11-05/valid/ErrorBody.not_found.json"
+                  },
+                  "profile_required": {
+                    "externalValue": "../fixtures/2026-11-05/valid/ErrorBody.profile_required.json"
+                  },
+                  "rate_limited": {
+                    "externalValue": "../fixtures/2026-11-05/valid/ErrorBody.rate_limited.json"
+                  },
+                  "upgrade_required": {
+                    "externalValue": "../fixtures/2026-11-05/valid/ErrorBody.upgrade_required.json"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "An error with a stable code."
+          }
+        },
+        "security": [
+          {
+            "profile": []
+          }
+        ],
+        "summary": "Ask to keep a title or an episode on this device, or for a new end date for one kept.",
+        "tags": [
+          "play"
         ]
       }
     },
@@ -12420,6 +12830,104 @@
         "summary": "One title. A visitor reads it where the deployer allows visitors, at the stated tier.",
         "tags": [
           "pages"
+        ]
+      }
+    },
+    "/v1/titles/{kind}/{id}/download": {
+      "get": {
+        "operationId": "getDownloadOffer",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/Client0"
+          },
+          {
+            "$ref": "#/components/parameters/Client1"
+          },
+          {
+            "$ref": "#/components/parameters/Client2"
+          },
+          {
+            "$ref": "#/components/parameters/Client3"
+          },
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/TitleKind"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "pattern": "^(?:[1-9][0-9]{0,8}|1[0-9]{9}|20[0-9]{8}|21[0-3][0-9]{7}|214[0-6][0-9]{6}|2147[0-3][0-9]{5}|21474[0-7][0-9]{4}|214748[0-2][0-9]{3}|2147483[0-5][0-9]{2}|21474836[0-3][0-9]|214748364[0-7])$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "basic": {
+                    "externalValue": "../fixtures/2026-11-05/valid/DownloadOffer.basic.json"
+                  },
+                  "none": {
+                    "externalValue": "../fixtures/2026-11-05/valid/DownloadOffer.none.json"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadOffer"
+                }
+              }
+            },
+            "description": "Whether this title, or each episode of it, can be kept on a device, and its size."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "clock_wrong": {
+                    "externalValue": "../fixtures/2026-11-05/valid/ErrorBody.clock_wrong.json"
+                  },
+                  "no_longer_available": {
+                    "externalValue": "../fixtures/2026-11-05/valid/ErrorBody.no_longer_available.json"
+                  },
+                  "not_found": {
+                    "externalValue": "../fixtures/2026-11-05/valid/ErrorBody.not_found.json"
+                  },
+                  "profile_required": {
+                    "externalValue": "../fixtures/2026-11-05/valid/ErrorBody.profile_required.json"
+                  },
+                  "rate_limited": {
+                    "externalValue": "../fixtures/2026-11-05/valid/ErrorBody.rate_limited.json"
+                  },
+                  "upgrade_required": {
+                    "externalValue": "../fixtures/2026-11-05/valid/ErrorBody.upgrade_required.json"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "An error with a stable code."
+          }
+        },
+        "security": [
+          {
+            "profile": []
+          }
+        ],
+        "summary": "Whether this title, or each episode of it, can be kept on a device, and its size.",
+        "tags": [
+          "play"
         ]
       }
     },

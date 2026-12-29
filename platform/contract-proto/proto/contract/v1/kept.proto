@@ -12,6 +12,7 @@ option swift_prefix = "";
 
 import "contract/constraints/v1/constraints.proto";
 import "contract/v1/command.proto";
+import "contract/v1/core.proto";
 
 // What survives a restart of a session. Only the refresh token: the access
 // token is short lived.
@@ -55,4 +56,18 @@ message KeptCommand {
   CommandOp op = 3 [(contract.constraints.v1.field) = {required: true}];
   optional uint64 mono_ms = 4 [(contract.constraints.v1.field) = {required: true}];
   optional string boot = 5 [(contract.constraints.v1.field) = {required: true}];
+}
+
+// One download, of any profile that signed in here.
+message KeptDownload {
+  optional string scope = 1 [(contract.constraints.v1.field) = {required: true}];
+  DownloadView item = 2 [(contract.constraints.v1.field) = {required: true}];
+  optional string sha256 = 3;
+}
+
+// Every download on this device.
+message KeptDownloads {
+  repeated KeptDownload items = 1;
+  // True once the viewer let downloads use any network.
+  bool any_network = 2;
 }

@@ -1297,6 +1297,66 @@ private:
     }
 };
 
+/// What a page already shows of a title, kept with its download so the list can be drawn with no connection.
+struct DownloadCard {
+    std::optional<std::string> episode_name;
+    /// A picture's address on the server.
+    std::optional<std::string> image;
+    std::string name;
+    std::optional<std::int64_t> runtime_min;
+
+    static DownloadCard read(const Json::Value& document) {
+        const Json::Value& fields = Json::object(document);
+        const Json::Value* raw0 = Json::at(fields, "episode_name");
+        const Json::Value* raw1 = Json::at(fields, "image");
+        const Json::Value* raw2 = Json::need(fields, "name", "DownloadCard");
+        const Json::Value* raw3 = Json::at(fields, "runtime_min");
+        return DownloadCard{
+                raw0 == nullptr ? std::optional<std::string>() : std::optional<std::string>(Json::as_text(*raw0)),
+                raw1 == nullptr ? std::optional<std::string>() : std::optional<std::string>(Json::as_text(*raw1)),
+                Json::as_text(*raw2),
+                raw3 == nullptr ? std::optional<std::int64_t>() : std::optional<std::int64_t>(Json::as_long(*raw3))};
+    }
+
+    void write(std::string& out) const {
+        out += '{';
+        int count = 0;
+        if (this->episode_name.has_value()) {
+            count = Json::key(out, count, "episode_name");
+            Json::text(out, (*this->episode_name));
+        }
+        if (this->image.has_value()) {
+            count = Json::key(out, count, "image");
+            Json::text(out, (*this->image));
+        }
+        count = Json::key(out, count, "name");
+        Json::text(out, this->name);
+        if (this->runtime_min.has_value()) {
+            count = Json::key(out, count, "runtime_min");
+            out += std::to_string((*this->runtime_min));
+        }
+        out += '}';
+    }
+};
+
+/// What a viewer asks of a download. An add asks again after it failed or ran out.
+struct DownloadOp {
+    std::string value;
+
+    static constexpr std::string_view add = "add";
+    static constexpr std::string_view pause = "pause";
+    static constexpr std::string_view resume = "resume";
+    static constexpr std::string_view remove = "remove";
+
+    static DownloadOp read(const Json::Value& document) {
+        return DownloadOp{Json::as_text(document)};
+    }
+
+    void write(std::string& out) const {
+        Json::text(out, this->value);
+    }
+};
+
 /// Methods of an http effect.
 struct HttpMethod {
     std::string value;
@@ -1842,6 +1902,67 @@ struct ActionRequest {
     }
 };
 
+/// Something asked of one download. `card` comes with an `add`.
+struct ActionDownload {
+    std::optional<DownloadCard> card;
+    std::optional<EpisodeRef> episode;
+    DownloadOp op;
+    TitleKey title;
+
+    /// The word this variant carries in `action`.
+    std::string_view word() const {
+        return "download";
+    }
+
+    static ActionDownload read_fields(const Json::Value& fields) {
+        const Json::Value* raw0 = Json::at(fields, "card");
+        const Json::Value* raw1 = Json::at(fields, "episode");
+        const Json::Value* raw2 = Json::need(fields, "op", "Action");
+        const Json::Value* raw3 = Json::need(fields, "title", "Action");
+        return ActionDownload{
+                raw0 == nullptr ? std::optional<DownloadCard>() : std::optional<DownloadCard>(DownloadCard::read(*raw0)),
+                raw1 == nullptr ? std::optional<EpisodeRef>() : std::optional<EpisodeRef>(EpisodeRef::read(*raw1)),
+                DownloadOp::read(*raw2),
+                TitleKey::read(*raw3)};
+    }
+
+    void write_fields(std::string& out, int& count) const {
+        if (this->card.has_value()) {
+            count = Json::key(out, count, "card");
+            (*this->card).write(out);
+        }
+        if (this->episode.has_value()) {
+            count = Json::key(out, count, "episode");
+            (*this->episode).write(out);
+        }
+        count = Json::key(out, count, "op");
+        this->op.write(out);
+        count = Json::key(out, count, "title");
+        this->title.write(out);
+    }
+};
+
+/// Whether downloads move over Wi-Fi alone. True until the viewer says otherwise.
+struct ActionDownloadsWifiOnly {
+    bool on = false;
+
+    /// The word this variant carries in `action`.
+    std::string_view word() const {
+        return "downloads_wifi_only";
+    }
+
+    static ActionDownloadsWifiOnly read_fields(const Json::Value& fields) {
+        const Json::Value* raw0 = Json::need(fields, "on", "Action");
+        return ActionDownloadsWifiOnly{
+                Json::as_bool(*raw0)};
+    }
+
+    void write_fields(std::string& out, int& count) const {
+        count = Json::key(out, count, "on");
+        out += this->on ? "true" : "false";
+    }
+};
+
 /// A tag this build does not know.
 struct ActionUnknown {
     /// The tag that was read.
@@ -1855,7 +1976,7 @@ struct ActionUnknown {
     }
 };
 
-using ActionBody = std::variant<ActionSignIn, ActionSendCode, ActionSignInCode, ActionSignUp, ActionStartRecovery, ActionFinishRecovery, ActionConfirm, ActionApproveDevice, ActionDenyDevice, ActionDeviceSignIn, ActionDeviceSignInStop, ActionSignOut, ActionEnterProfile, ActionPlay, ActionPause, ActionUnpause, ActionSeek, ActionSelectAudio, ActionSelectText, ActionNextSubtitleFile, ActionSetRate, ActionStop, ActionCommand, ActionRequest, ActionUnknown>;
+using ActionBody = std::variant<ActionSignIn, ActionSendCode, ActionSignInCode, ActionSignUp, ActionStartRecovery, ActionFinishRecovery, ActionConfirm, ActionApproveDevice, ActionDenyDevice, ActionDeviceSignIn, ActionDeviceSignInStop, ActionSignOut, ActionEnterProfile, ActionPlay, ActionPause, ActionUnpause, ActionSeek, ActionSelectAudio, ActionSelectText, ActionNextSubtitleFile, ActionSetRate, ActionStop, ActionCommand, ActionRequest, ActionDownload, ActionDownloadsWifiOnly, ActionUnknown>;
 
 /// What a screen asks for.
 struct Action {
@@ -1950,6 +2071,12 @@ private:
         }
         if (word == "request") {
             return ActionRequest::read_fields(fields);
+        }
+        if (word == "download") {
+            return ActionDownload::read_fields(fields);
+        }
+        if (word == "downloads_wifi_only") {
+            return ActionDownloadsWifiOnly::read_fields(fields);
         }
         return ActionUnknown{word};
     }
@@ -4142,6 +4269,28 @@ struct NoAnswerReason {
     }
 };
 
+/// What the host says of one transfer.
+struct TransferState {
+    std::string value;
+
+    static constexpr std::string_view running = "running";
+    static constexpr std::string_view waiting_wifi = "waiting_wifi";
+    static constexpr std::string_view waiting_connection = "waiting_connection";
+    static constexpr std::string_view done = "done";
+    static constexpr std::string_view no_room = "no_room";
+    static constexpr std::string_view failed = "failed";
+    static constexpr std::string_view stale = "stale";
+    static constexpr std::string_view gone = "gone";
+
+    static TransferState read(const Json::Value& document) {
+        return TransferState{Json::as_text(document)};
+    }
+
+    void write(std::string& out) const {
+        Json::text(out, this->value);
+    }
+};
+
 /// An http effect got an answer. Every status is data.
 struct EventHttpDone {
     /// Absent when the body went to the screen.
@@ -4472,6 +4621,40 @@ struct EventDriver {
     }
 };
 
+/// How a file of `EffectBody::Transfer` is doing. About one a second while bytes move, and one for each file the host holds when it starts.
+struct EventTransfer {
+    /// Bytes on the device.
+    std::optional<std::int64_t> bytes;
+    std::string key;
+    TransferState state;
+
+    /// The word this variant carries in `type`.
+    std::string_view word() const {
+        return "transfer";
+    }
+
+    static EventTransfer read_fields(const Json::Value& fields) {
+        const Json::Value* raw0 = Json::at(fields, "bytes");
+        const Json::Value* raw1 = Json::need(fields, "key", "Event");
+        const Json::Value* raw2 = Json::need(fields, "state", "Event");
+        return EventTransfer{
+                raw0 == nullptr ? std::optional<std::int64_t>() : std::optional<std::int64_t>(Json::as_long(*raw0)),
+                Json::as_text(*raw1),
+                TransferState::read(*raw2)};
+    }
+
+    void write_fields(std::string& out, int& count) const {
+        if (this->bytes.has_value()) {
+            count = Json::key(out, count, "bytes");
+            out += std::to_string((*this->bytes));
+        }
+        count = Json::key(out, count, "key");
+        Json::text(out, this->key);
+        count = Json::key(out, count, "state");
+        this->state.write(out);
+    }
+};
+
 /// A tag this build does not know.
 struct EventUnknown {
     /// The tag that was read.
@@ -4485,7 +4668,7 @@ struct EventUnknown {
     }
 };
 
-using EventBody = std::variant<EventHttpDone, EventHttpFailed, EventStoreDone, EventSecretDone, EventTimerFired, EventUnsupported, EventCancelled, EventSuspend, EventResume, EventVisibility, EventNetwork, EventActivity, EventEndedElsewhere, EventAddress, EventAction, EventDriver, EventUnknown>;
+using EventBody = std::variant<EventHttpDone, EventHttpFailed, EventStoreDone, EventSecretDone, EventTimerFired, EventUnsupported, EventCancelled, EventSuspend, EventResume, EventVisibility, EventNetwork, EventActivity, EventEndedElsewhere, EventAddress, EventAction, EventDriver, EventTransfer, EventUnknown>;
 
 /// One event. `id` is the id of the effect it answers, when it answers one.
 struct Event {
@@ -4563,6 +4746,9 @@ private:
         }
         if (word == "driver") {
             return EventDriver::read_fields(fields);
+        }
+        if (word == "transfer") {
+            return EventTransfer::read_fields(fields);
         }
         return EventUnknown{word};
     }
@@ -5191,6 +5377,67 @@ struct TimerOp {
     }
 };
 
+/// A file to fetch, from its grant.
+struct TransferFile {
+    /// Wall time, ms since 1970, after which the file may not be played.
+    std::int64_t expires_at_ms = 0;
+    /// SHA-256 digest as 64 lowercase hexadecimal characters.
+    std::string sha256;
+    std::int64_t total_bytes = 0;
+    std::string url;
+    std::optional<bool> wifi_only;
+
+    static TransferFile read(const Json::Value& document) {
+        const Json::Value& fields = Json::object(document);
+        const Json::Value* raw0 = Json::need(fields, "expires_at_ms", "TransferFile");
+        const Json::Value* raw1 = Json::need(fields, "sha256", "TransferFile");
+        const Json::Value* raw2 = Json::need(fields, "total_bytes", "TransferFile");
+        const Json::Value* raw3 = Json::need(fields, "url", "TransferFile");
+        const Json::Value* raw4 = Json::at(fields, "wifi_only");
+        return TransferFile{
+                Json::as_long(*raw0),
+                Json::as_text(*raw1),
+                Json::as_long(*raw2),
+                Json::as_text(*raw3),
+                raw4 == nullptr ? std::optional<bool>() : std::optional<bool>(Json::as_bool(*raw4))};
+    }
+
+    void write(std::string& out) const {
+        out += '{';
+        int count = 0;
+        count = Json::key(out, count, "expires_at_ms");
+        out += std::to_string(this->expires_at_ms);
+        count = Json::key(out, count, "sha256");
+        Json::text(out, this->sha256);
+        count = Json::key(out, count, "total_bytes");
+        out += std::to_string(this->total_bytes);
+        count = Json::key(out, count, "url");
+        Json::text(out, this->url);
+        if (this->wifi_only.has_value()) {
+            count = Json::key(out, count, "wifi_only");
+            out += (*this->wifi_only) ? "true" : "false";
+        }
+        out += '}';
+    }
+};
+
+/// Transfer operations for the host. Files are fetched one after another, in the order their starts came. A start for a file that is whole takes its new end date and answers done. A pause keeps what has arrived.
+struct TransferOp {
+    std::string value;
+
+    static constexpr std::string_view start = "start";
+    static constexpr std::string_view pause = "pause";
+    static constexpr std::string_view remove = "remove";
+
+    static TransferOp read(const Json::Value& document) {
+        return TransferOp{Json::as_text(document)};
+    }
+
+    void write(std::string& out) const {
+        Json::text(out, this->value);
+    }
+};
+
 /// A path, never an address. The host holds the base address.
 struct EffectHttp {
     std::optional<std::string> body;
@@ -5455,6 +5702,40 @@ struct EffectLog {
     }
 };
 
+/// Move a file to this device. The host checks the size and the digest before it says done, and keeps the file until it is told to remove it.
+struct EffectTransfer {
+    /// With a start.
+    std::optional<TransferFile> file;
+    std::string key;
+    TransferOp op;
+
+    /// The word this variant carries in `kind`.
+    std::string_view word() const {
+        return "transfer";
+    }
+
+    static EffectTransfer read_fields(const Json::Value& fields) {
+        const Json::Value* raw0 = Json::at(fields, "file");
+        const Json::Value* raw1 = Json::need(fields, "key", "Effect");
+        const Json::Value* raw2 = Json::need(fields, "op", "Effect");
+        return EffectTransfer{
+                raw0 == nullptr ? std::optional<TransferFile>() : std::optional<TransferFile>(TransferFile::read(*raw0)),
+                Json::as_text(*raw1),
+                TransferOp::read(*raw2)};
+    }
+
+    void write_fields(std::string& out, int& count) const {
+        if (this->file.has_value()) {
+            count = Json::key(out, count, "file");
+            (*this->file).write(out);
+        }
+        count = Json::key(out, count, "key");
+        Json::text(out, this->key);
+        count = Json::key(out, count, "op");
+        this->op.write(out);
+    }
+};
+
 /// A tag this build does not know.
 struct EffectUnknown {
     /// The tag that was read.
@@ -5468,7 +5749,7 @@ struct EffectUnknown {
     }
 };
 
-using EffectBody = std::variant<EffectHttp, EffectStore, EffectSecret, EffectTimer, EffectPlayer, EffectView, EffectOpen, EffectLog, EffectUnknown>;
+using EffectBody = std::variant<EffectHttp, EffectStore, EffectSecret, EffectTimer, EffectPlayer, EffectView, EffectOpen, EffectLog, EffectTransfer, EffectUnknown>;
 
 /// One effect. The result comes back as an event with this id.
 struct Effect {
@@ -5520,6 +5801,9 @@ private:
         }
         if (word == "log") {
             return EffectLog::read_fields(fields);
+        }
+        if (word == "transfer") {
+            return EffectTransfer::read_fields(fields);
         }
         return EffectUnknown{word};
     }
@@ -5590,6 +5874,130 @@ struct DeviceSignInView {
         if (this->verification_uri_complete.has_value()) {
             count = Json::key(out, count, "verification_uri_complete");
             Json::text(out, (*this->verification_uri_complete));
+        }
+        out += '}';
+    }
+};
+
+/// Where a download stands, as a screen draws it.
+struct DownloadState {
+    std::string value;
+
+    static constexpr std::string_view queued = "queued";
+    static constexpr std::string_view running = "running";
+    static constexpr std::string_view paused = "paused";
+    static constexpr std::string_view waiting_wifi = "waiting_wifi";
+    static constexpr std::string_view waiting_connection = "waiting_connection";
+    static constexpr std::string_view failed = "failed";
+    static constexpr std::string_view done = "done";
+    static constexpr std::string_view expired = "expired";
+    static constexpr std::string_view no_room = "no_room";
+
+    static DownloadState read(const Json::Value& document) {
+        return DownloadState{Json::as_text(document)};
+    }
+
+    void write(std::string& out) const {
+        Json::text(out, this->value);
+    }
+};
+
+/// One download of the profile in use.
+struct DownloadView {
+    std::optional<std::int64_t> bytes;
+    DownloadCard card;
+    std::optional<EpisodeRef> episode;
+    std::optional<std::int64_t> expires_at_ms;
+    /// Names its file at the host, and nothing else.
+    std::string key;
+    DownloadState state;
+    TitleKey title;
+    /// Absent until the server has said how large it is.
+    std::optional<std::int64_t> total_bytes;
+
+    static DownloadView read(const Json::Value& document) {
+        const Json::Value& fields = Json::object(document);
+        const Json::Value* raw0 = Json::at(fields, "bytes");
+        const Json::Value* raw1 = Json::need(fields, "card", "DownloadView");
+        const Json::Value* raw2 = Json::at(fields, "episode");
+        const Json::Value* raw3 = Json::at(fields, "expires_at_ms");
+        const Json::Value* raw4 = Json::need(fields, "key", "DownloadView");
+        const Json::Value* raw5 = Json::need(fields, "state", "DownloadView");
+        const Json::Value* raw6 = Json::need(fields, "title", "DownloadView");
+        const Json::Value* raw7 = Json::at(fields, "total_bytes");
+        return DownloadView{
+                raw0 == nullptr ? std::optional<std::int64_t>() : std::optional<std::int64_t>(Json::as_long(*raw0)),
+                DownloadCard::read(*raw1),
+                raw2 == nullptr ? std::optional<EpisodeRef>() : std::optional<EpisodeRef>(EpisodeRef::read(*raw2)),
+                raw3 == nullptr ? std::optional<std::int64_t>() : std::optional<std::int64_t>(Json::as_long(*raw3)),
+                Json::as_text(*raw4),
+                DownloadState::read(*raw5),
+                TitleKey::read(*raw6),
+                raw7 == nullptr ? std::optional<std::int64_t>() : std::optional<std::int64_t>(Json::as_long(*raw7))};
+    }
+
+    void write(std::string& out) const {
+        out += '{';
+        int count = 0;
+        if (this->bytes.has_value()) {
+            count = Json::key(out, count, "bytes");
+            out += std::to_string((*this->bytes));
+        }
+        count = Json::key(out, count, "card");
+        this->card.write(out);
+        if (this->episode.has_value()) {
+            count = Json::key(out, count, "episode");
+            (*this->episode).write(out);
+        }
+        if (this->expires_at_ms.has_value()) {
+            count = Json::key(out, count, "expires_at_ms");
+            out += std::to_string((*this->expires_at_ms));
+        }
+        count = Json::key(out, count, "key");
+        Json::text(out, this->key);
+        count = Json::key(out, count, "state");
+        this->state.write(out);
+        count = Json::key(out, count, "title");
+        this->title.write(out);
+        if (this->total_bytes.has_value()) {
+            count = Json::key(out, count, "total_bytes");
+            out += std::to_string((*this->total_bytes));
+        }
+        out += '}';
+    }
+};
+
+/// The downloads of the profile in use, in the order they were asked for.
+struct DownloadsView {
+    std::optional<std::vector<DownloadView>> items;
+    std::optional<bool> wifi_only;
+
+    static DownloadsView read(const Json::Value& document) {
+        const Json::Value& fields = Json::object(document);
+        const Json::Value* raw0 = Json::at(fields, "items");
+        const Json::Value* raw1 = Json::at(fields, "wifi_only");
+        return DownloadsView{
+                raw0 == nullptr ? std::optional<std::vector<DownloadView>>() : std::optional<std::vector<DownloadView>>(Json::list<DownloadView>(*raw0, [](const Json::Value& x0) { return DownloadView::read(x0); })),
+                raw1 == nullptr ? std::optional<bool>() : std::optional<bool>(Json::as_bool(*raw1))};
+    }
+
+    void write(std::string& out) const {
+        out += '{';
+        int count = 0;
+        if (this->items.has_value()) {
+            count = Json::key(out, count, "items");
+            out += '[';
+            for (std::size_t index0 = 0; index0 < (*this->items).size(); index0++) {
+                if (index0 > 0) {
+                    out += ',';
+                }
+                (*this->items)[index0].write(out);
+            }
+            out += ']';
+        }
+        if (this->wifi_only.has_value()) {
+            count = Json::key(out, count, "wifi_only");
+            out += (*this->wifi_only) ? "true" : "false";
         }
         out += '}';
     }
@@ -6352,6 +6760,7 @@ struct SessionView {
 struct View {
     std::optional<AccountStepView> account;
     std::optional<DeviceSignInView> device_sign_in;
+    std::optional<DownloadsView> downloads;
     std::optional<GateView> gate;
     /// The last hello read, so a screen takes limits and features from one place.
     std::optional<Hello> hello;
@@ -6365,21 +6774,23 @@ struct View {
         const Json::Value& fields = Json::object(document);
         const Json::Value* raw0 = Json::at(fields, "account");
         const Json::Value* raw1 = Json::at(fields, "device_sign_in");
-        const Json::Value* raw2 = Json::at(fields, "gate");
-        const Json::Value* raw3 = Json::at(fields, "hello");
-        const Json::Value* raw4 = Json::at(fields, "play");
-        const Json::Value* raw5 = Json::at(fields, "profiles");
-        const Json::Value* raw6 = Json::at(fields, "route");
-        const Json::Value* raw7 = Json::at(fields, "session");
+        const Json::Value* raw2 = Json::at(fields, "downloads");
+        const Json::Value* raw3 = Json::at(fields, "gate");
+        const Json::Value* raw4 = Json::at(fields, "hello");
+        const Json::Value* raw5 = Json::at(fields, "play");
+        const Json::Value* raw6 = Json::at(fields, "profiles");
+        const Json::Value* raw7 = Json::at(fields, "route");
+        const Json::Value* raw8 = Json::at(fields, "session");
         return View{
                 raw0 == nullptr ? std::optional<AccountStepView>() : std::optional<AccountStepView>(AccountStepView::read(*raw0)),
                 raw1 == nullptr ? std::optional<DeviceSignInView>() : std::optional<DeviceSignInView>(DeviceSignInView::read(*raw1)),
-                raw2 == nullptr ? std::optional<GateView>() : std::optional<GateView>(GateView::read(*raw2)),
-                raw3 == nullptr ? std::optional<Hello>() : std::optional<Hello>(Hello::read(*raw3)),
-                raw4 == nullptr ? std::optional<PlayView>() : std::optional<PlayView>(PlayView::read(*raw4)),
-                raw5 == nullptr ? std::optional<ProfileList>() : std::optional<ProfileList>(ProfileList::read(*raw5)),
-                raw6 == nullptr ? std::optional<RouteTarget>() : std::optional<RouteTarget>(RouteTarget::read(*raw6)),
-                raw7 == nullptr ? std::optional<SessionView>() : std::optional<SessionView>(SessionView::read(*raw7))};
+                raw2 == nullptr ? std::optional<DownloadsView>() : std::optional<DownloadsView>(DownloadsView::read(*raw2)),
+                raw3 == nullptr ? std::optional<GateView>() : std::optional<GateView>(GateView::read(*raw3)),
+                raw4 == nullptr ? std::optional<Hello>() : std::optional<Hello>(Hello::read(*raw4)),
+                raw5 == nullptr ? std::optional<PlayView>() : std::optional<PlayView>(PlayView::read(*raw5)),
+                raw6 == nullptr ? std::optional<ProfileList>() : std::optional<ProfileList>(ProfileList::read(*raw6)),
+                raw7 == nullptr ? std::optional<RouteTarget>() : std::optional<RouteTarget>(RouteTarget::read(*raw7)),
+                raw8 == nullptr ? std::optional<SessionView>() : std::optional<SessionView>(SessionView::read(*raw8))};
     }
 
     void write(std::string& out) const {
@@ -6392,6 +6803,10 @@ struct View {
         if (this->device_sign_in.has_value()) {
             count = Json::key(out, count, "device_sign_in");
             (*this->device_sign_in).write(out);
+        }
+        if (this->downloads.has_value()) {
+            count = Json::key(out, count, "downloads");
+            (*this->downloads).write(out);
         }
         if (this->gate.has_value()) {
             count = Json::key(out, count, "gate");
@@ -6808,6 +7223,33 @@ struct Done {
     }
 };
 
+/// Ask for a title or an episode to keep on this device. The answer is a `DownloadGrant`.
+struct DownloadAsk {
+    std::optional<EpisodeRef> episode;
+    TitleKey title;
+
+    static DownloadAsk read(const Json::Value& document) {
+        const Json::Value& fields = Json::object(document);
+        const Json::Value* raw0 = Json::at(fields, "episode");
+        const Json::Value* raw1 = Json::need(fields, "title", "DownloadAsk");
+        return DownloadAsk{
+                raw0 == nullptr ? std::optional<EpisodeRef>() : std::optional<EpisodeRef>(EpisodeRef::read(*raw0)),
+                TitleKey::read(*raw1)};
+    }
+
+    void write(std::string& out) const {
+        out += '{';
+        int count = 0;
+        if (this->episode.has_value()) {
+            count = Json::key(out, count, "episode");
+            (*this->episode).write(out);
+        }
+        count = Json::key(out, count, "title");
+        this->title.write(out);
+        out += '}';
+    }
+};
+
 /// Exact, profile-bound authorization for one direct media asset.
 struct DownloadGrant {
     std::optional<EpisodeRef> episode;
@@ -6878,6 +7320,29 @@ struct DownloadGrantRequest {
         int count = 0;
         count = Json::key(out, count, "attempt_id");
         Json::text(out, this->attempt_id);
+        out += '}';
+    }
+};
+
+/// `/v1/titles/{kind}/{id}/download`. For a series it holds for each episode.
+struct DownloadOffer {
+    /// Absent when this title cannot be downloaded, so no button is drawn.
+    std::optional<std::int64_t> total_bytes;
+
+    static DownloadOffer read(const Json::Value& document) {
+        const Json::Value& fields = Json::object(document);
+        const Json::Value* raw0 = Json::at(fields, "total_bytes");
+        return DownloadOffer{
+                raw0 == nullptr ? std::optional<std::int64_t>() : std::optional<std::int64_t>(Json::as_long(*raw0))};
+    }
+
+    void write(std::string& out) const {
+        out += '{';
+        int count = 0;
+        if (this->total_bytes.has_value()) {
+            count = Json::key(out, count, "total_bytes");
+            out += std::to_string((*this->total_bytes));
+        }
         out += '}';
     }
 };

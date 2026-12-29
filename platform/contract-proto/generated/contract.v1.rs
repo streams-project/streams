@@ -1955,6 +1955,181 @@ impl DevicePoll {
         }
     }
 }
+/// What a viewer asks of a download.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum DownloadOp {
+    Unspecified = 0,
+    /// Ask for it, or ask again after it failed or ran out.
+    Add = 1,
+    Pause = 2,
+    Resume = 3,
+    Remove = 4,
+}
+impl DownloadOp {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "DOWNLOAD_OP_UNSPECIFIED",
+            Self::Add => "DOWNLOAD_OP_ADD",
+            Self::Pause => "DOWNLOAD_OP_PAUSE",
+            Self::Resume => "DOWNLOAD_OP_RESUME",
+            Self::Remove => "DOWNLOAD_OP_REMOVE",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "DOWNLOAD_OP_UNSPECIFIED" => Some(Self::Unspecified),
+            "DOWNLOAD_OP_ADD" => Some(Self::Add),
+            "DOWNLOAD_OP_PAUSE" => Some(Self::Pause),
+            "DOWNLOAD_OP_RESUME" => Some(Self::Resume),
+            "DOWNLOAD_OP_REMOVE" => Some(Self::Remove),
+            _ => None,
+        }
+    }
+}
+/// Where a download stands, as a screen draws it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum DownloadState {
+    Unspecified = 0,
+    Queued = 1,
+    Running = 2,
+    Paused = 3,
+    WaitingWifi = 4,
+    WaitingConnection = 5,
+    /// The device has no room for it.
+    NoRoom = 6,
+    Failed = 7,
+    Done = 8,
+    Expired = 9,
+}
+impl DownloadState {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "DOWNLOAD_STATE_UNSPECIFIED",
+            Self::Queued => "DOWNLOAD_STATE_QUEUED",
+            Self::Running => "DOWNLOAD_STATE_RUNNING",
+            Self::Paused => "DOWNLOAD_STATE_PAUSED",
+            Self::WaitingWifi => "DOWNLOAD_STATE_WAITING_WIFI",
+            Self::WaitingConnection => "DOWNLOAD_STATE_WAITING_CONNECTION",
+            Self::NoRoom => "DOWNLOAD_STATE_NO_ROOM",
+            Self::Failed => "DOWNLOAD_STATE_FAILED",
+            Self::Done => "DOWNLOAD_STATE_DONE",
+            Self::Expired => "DOWNLOAD_STATE_EXPIRED",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "DOWNLOAD_STATE_UNSPECIFIED" => Some(Self::Unspecified),
+            "DOWNLOAD_STATE_QUEUED" => Some(Self::Queued),
+            "DOWNLOAD_STATE_RUNNING" => Some(Self::Running),
+            "DOWNLOAD_STATE_PAUSED" => Some(Self::Paused),
+            "DOWNLOAD_STATE_WAITING_WIFI" => Some(Self::WaitingWifi),
+            "DOWNLOAD_STATE_WAITING_CONNECTION" => Some(Self::WaitingConnection),
+            "DOWNLOAD_STATE_NO_ROOM" => Some(Self::NoRoom),
+            "DOWNLOAD_STATE_FAILED" => Some(Self::Failed),
+            "DOWNLOAD_STATE_DONE" => Some(Self::Done),
+            "DOWNLOAD_STATE_EXPIRED" => Some(Self::Expired),
+            _ => None,
+        }
+    }
+}
+/// Transfer operations for the host.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum TransferOp {
+    Unspecified = 0,
+    /// Fetch the file, after the ones already started. A start for a file that is whole
+    /// takes its new end date and answers done.
+    Start = 1,
+    /// Stop and keep what has arrived.
+    Pause = 2,
+    Remove = 3,
+}
+impl TransferOp {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "TRANSFER_OP_UNSPECIFIED",
+            Self::Start => "TRANSFER_OP_START",
+            Self::Pause => "TRANSFER_OP_PAUSE",
+            Self::Remove => "TRANSFER_OP_REMOVE",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "TRANSFER_OP_UNSPECIFIED" => Some(Self::Unspecified),
+            "TRANSFER_OP_START" => Some(Self::Start),
+            "TRANSFER_OP_PAUSE" => Some(Self::Pause),
+            "TRANSFER_OP_REMOVE" => Some(Self::Remove),
+            _ => None,
+        }
+    }
+}
+/// What the host says of one transfer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum TransferState {
+    Unspecified = 0,
+    Running = 1,
+    WaitingWifi = 2,
+    WaitingConnection = 3,
+    Done = 4,
+    /// The grant ran out before the file was whole. The core asks for another.
+    Stale = 5,
+    NoRoom = 6,
+    Failed = 7,
+    /// The host holds no such file.
+    Gone = 8,
+}
+impl TransferState {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "TRANSFER_STATE_UNSPECIFIED",
+            Self::Running => "TRANSFER_STATE_RUNNING",
+            Self::WaitingWifi => "TRANSFER_STATE_WAITING_WIFI",
+            Self::WaitingConnection => "TRANSFER_STATE_WAITING_CONNECTION",
+            Self::Done => "TRANSFER_STATE_DONE",
+            Self::Stale => "TRANSFER_STATE_STALE",
+            Self::NoRoom => "TRANSFER_STATE_NO_ROOM",
+            Self::Failed => "TRANSFER_STATE_FAILED",
+            Self::Gone => "TRANSFER_STATE_GONE",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "TRANSFER_STATE_UNSPECIFIED" => Some(Self::Unspecified),
+            "TRANSFER_STATE_RUNNING" => Some(Self::Running),
+            "TRANSFER_STATE_WAITING_WIFI" => Some(Self::WaitingWifi),
+            "TRANSFER_STATE_WAITING_CONNECTION" => Some(Self::WaitingConnection),
+            "TRANSFER_STATE_DONE" => Some(Self::Done),
+            "TRANSFER_STATE_STALE" => Some(Self::Stale),
+            "TRANSFER_STATE_NO_ROOM" => Some(Self::NoRoom),
+            "TRANSFER_STATE_FAILED" => Some(Self::Failed),
+            "TRANSFER_STATE_GONE" => Some(Self::Gone),
+            _ => None,
+        }
+    }
+}
 /// Body of every error answer. `code` is open: a code this build does not know keeps
 /// its number, which is what the `Unknown` arm does with the word today, and is why
 /// tolerated/ErrorBody.unknown_code.json keeps working.
@@ -2628,6 +2803,21 @@ pub struct DownloadGrant {
     /// Wall time, ms since 1970, when this grant stops authorizing use.
     #[prost(uint64, optional, tag = "7")]
     pub expires_at_ms: ::core::option::Option<u64>,
+}
+/// `/v1/titles/{kind}/{id}/download`. For a series it holds for each episode.
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct DownloadOffer {
+    /// Absent when this title cannot be downloaded, so no button is drawn.
+    #[prost(uint64, optional, tag = "1")]
+    pub total_bytes: ::core::option::Option<u64>,
+}
+/// Ask for a title or an episode to keep on this device. The answer is a `DownloadGrant`.
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct DownloadAsk {
+    #[prost(message, optional, tag = "1")]
+    pub title: ::core::option::Option<TitleKey>,
+    #[prost(message, optional, tag = "2")]
+    pub episode: ::core::option::Option<EpisodeRef>,
 }
 /// One subtitle file of a language, in the order to try.
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -3813,11 +4003,25 @@ pub struct LayerConfig {
     pub storage_bytes: ::core::option::Option<u64>,
 }
 /// What a screen asks for.
+/// What a page already shows of a title, kept with its download so the list can be drawn with
+/// no connection.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct DownloadCard {
+    #[prost(string, optional, tag = "1")]
+    pub name: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "2")]
+    pub episode_name: ::core::option::Option<::prost::alloc::string::String>,
+    /// A picture's address on the server.
+    #[prost(string, optional, tag = "3")]
+    pub image: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(uint32, optional, tag = "4")]
+    pub runtime_min: ::core::option::Option<u32>,
+}
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Action {
     #[prost(
         oneof = "action::Action",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26"
     )]
     pub action: ::core::option::Option<action::Action>,
 }
@@ -3963,6 +4167,24 @@ pub mod action {
         #[prost(string, optional, tag = "1")]
         pub user_code: ::core::option::Option<::prost::alloc::string::String>,
     }
+    /// Something asked of one download. `card` comes with an `add`.
+    #[derive(Clone, PartialEq, ::prost::Message)]
+    pub struct Download {
+        #[prost(enumeration = "super::DownloadOp", optional, tag = "1")]
+        pub op: ::core::option::Option<i32>,
+        #[prost(message, optional, tag = "2")]
+        pub title: ::core::option::Option<super::TitleKey>,
+        #[prost(message, optional, tag = "3")]
+        pub episode: ::core::option::Option<super::EpisodeRef>,
+        #[prost(message, optional, tag = "4")]
+        pub card: ::core::option::Option<super::DownloadCard>,
+    }
+    /// Whether downloads move over Wi-Fi alone. True until the viewer says otherwise.
+    #[derive(Clone, Copy, PartialEq, ::prost::Message)]
+    pub struct DownloadsWifiOnly {
+        #[prost(bool, optional, tag = "1")]
+        pub on: ::core::option::Option<bool>,
+    }
     #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Action {
         #[prost(message, tag = "1")]
@@ -4013,6 +4235,10 @@ pub mod action {
         ApproveDevice(ApproveDevice),
         #[prost(message, tag = "24")]
         DenyDevice(DenyDevice),
+        #[prost(message, tag = "25")]
+        Download(Download),
+        #[prost(message, tag = "26")]
+        DownloadsWifiOnly(DownloadsWifiOnly),
     }
 }
 /// One event. `id` is the id of the effect it answers, when it answers one.
@@ -4022,7 +4248,7 @@ pub struct Event {
     pub id: ::core::option::Option<::prost::alloc::string::String>,
     #[prost(
         oneof = "event::Body",
-        tags = "2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17"
+        tags = "2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18"
     )]
     pub body: ::core::option::Option<event::Body>,
 }
@@ -4109,6 +4335,18 @@ pub mod event {
         #[prost(message, optional, tag = "2")]
         pub event: ::core::option::Option<super::DriverEvent>,
     }
+    /// How a file of `Effect.Transfer` is doing. About one a second while bytes move, and one for
+    /// each file the host holds when it starts.
+    #[derive(Clone, PartialEq, ::prost::Message)]
+    pub struct Transfer {
+        #[prost(string, optional, tag = "1")]
+        pub key: ::core::option::Option<::prost::alloc::string::String>,
+        #[prost(enumeration = "super::TransferState", optional, tag = "2")]
+        pub state: ::core::option::Option<i32>,
+        /// Bytes on the device.
+        #[prost(uint64, optional, tag = "3")]
+        pub bytes: ::core::option::Option<u64>,
+    }
     #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Body {
         #[prost(message, tag = "2")]
@@ -4143,6 +4381,8 @@ pub mod event {
         Action(ActionEvent),
         #[prost(message, tag = "17")]
         Driver(Driver),
+        #[prost(message, tag = "18")]
+        Transfer(Transfer),
     }
 }
 /// One step of input. Every input carries wall time and monotonic time.
@@ -4195,12 +4435,28 @@ pub struct RouteTarget {
     #[prost(string, optional, tag = "7")]
     pub code: ::core::option::Option<::prost::alloc::string::String>,
 }
-/// One effect. The result comes back as an event with this id. Exactly eight kinds.
+/// A file to fetch, from its grant.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TransferFile {
+    #[prost(string, optional, tag = "1")]
+    pub url: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(uint64, optional, tag = "2")]
+    pub total_bytes: ::core::option::Option<u64>,
+    /// SHA-256 digest as 64 lowercase hexadecimal characters.
+    #[prost(string, optional, tag = "3")]
+    pub sha256: ::core::option::Option<::prost::alloc::string::String>,
+    /// Wall time, ms since 1970, after which the file may not be played.
+    #[prost(uint64, optional, tag = "4")]
+    pub expires_at_ms: ::core::option::Option<u64>,
+    #[prost(bool, tag = "5")]
+    pub wifi_only: bool,
+}
+/// One effect. The result comes back as an event with this id. Exactly nine kinds.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Effect {
     #[prost(string, optional, tag = "1")]
     pub id: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(oneof = "effect::Body", tags = "2, 3, 4, 5, 6, 7, 8, 9")]
+    #[prost(oneof = "effect::Body", tags = "2, 3, 4, 5, 6, 7, 8, 9, 10")]
     pub body: ::core::option::Option<effect::Body>,
 }
 /// Nested message and enum types in `Effect`.
@@ -4283,6 +4539,18 @@ pub mod effect {
         #[prost(string, optional, tag = "3")]
         pub detail: ::core::option::Option<::prost::alloc::string::String>,
     }
+    /// Move a file to this device, one after another in the order they came. The host checks the
+    /// size and the digest before it says done, and keeps the file until it is told to remove it.
+    #[derive(Clone, PartialEq, ::prost::Message)]
+    pub struct Transfer {
+        #[prost(enumeration = "super::TransferOp", optional, tag = "1")]
+        pub op: ::core::option::Option<i32>,
+        #[prost(string, optional, tag = "2")]
+        pub key: ::core::option::Option<::prost::alloc::string::String>,
+        /// With a start.
+        #[prost(message, optional, tag = "3")]
+        pub file: ::core::option::Option<super::TransferFile>,
+    }
     #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Body {
         #[prost(message, tag = "2")]
@@ -4301,6 +4569,8 @@ pub mod effect {
         Open(Open),
         #[prost(message, tag = "9")]
         Log(Log),
+        #[prost(message, tag = "10")]
+        Transfer(Transfer),
     }
 }
 /// Sign in state for screens. Tokens never appear here.
@@ -4395,6 +4665,36 @@ pub struct PlayView {
     #[prost(string, optional, tag = "11")]
     pub active_subtitle_file: ::core::option::Option<::prost::alloc::string::String>,
 }
+/// One download of the profile in use.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct DownloadView {
+    /// Names its file at the host, and nothing else.
+    #[prost(string, optional, tag = "1")]
+    pub key: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(message, optional, tag = "2")]
+    pub title: ::core::option::Option<TitleKey>,
+    #[prost(message, optional, tag = "3")]
+    pub episode: ::core::option::Option<EpisodeRef>,
+    #[prost(message, optional, tag = "4")]
+    pub card: ::core::option::Option<DownloadCard>,
+    #[prost(enumeration = "DownloadState", optional, tag = "5")]
+    pub state: ::core::option::Option<i32>,
+    #[prost(uint64, tag = "6")]
+    pub bytes: u64,
+    /// Absent until the server has said how large it is.
+    #[prost(uint64, optional, tag = "7")]
+    pub total_bytes: ::core::option::Option<u64>,
+    #[prost(uint64, optional, tag = "8")]
+    pub expires_at_ms: ::core::option::Option<u64>,
+}
+/// The downloads of the profile in use, in the order they were asked for.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct DownloadsView {
+    #[prost(message, repeated, tag = "1")]
+    pub items: ::prost::alloc::vec::Vec<DownloadView>,
+    #[prost(bool, tag = "2")]
+    pub wifi_only: bool,
+}
 /// Changed screen state. A part that is absent did not change.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct View {
@@ -4416,6 +4716,8 @@ pub struct View {
     pub hello: ::core::option::Option<Hello>,
     #[prost(message, optional, tag = "8")]
     pub account: ::core::option::Option<AccountStepView>,
+    #[prost(message, optional, tag = "9")]
+    pub downloads: ::core::option::Option<DownloadsView>,
 }
 /// One step of output.
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -4513,4 +4815,23 @@ pub struct KeptCommand {
     pub mono_ms: ::core::option::Option<u64>,
     #[prost(string, optional, tag = "5")]
     pub boot: ::core::option::Option<::prost::alloc::string::String>,
+}
+/// One download, of any profile that signed in here.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct KeptDownload {
+    #[prost(string, optional, tag = "1")]
+    pub scope: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(message, optional, tag = "2")]
+    pub item: ::core::option::Option<DownloadView>,
+    #[prost(string, optional, tag = "3")]
+    pub sha256: ::core::option::Option<::prost::alloc::string::String>,
+}
+/// Every download on this device.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct KeptDownloads {
+    #[prost(message, repeated, tag = "1")]
+    pub items: ::prost::alloc::vec::Vec<KeptDownload>,
+    /// True once the viewer let downloads use any network.
+    #[prost(bool, tag = "2")]
+    pub any_network: bool,
 }

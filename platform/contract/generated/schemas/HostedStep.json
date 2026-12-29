@@ -417,6 +417,50 @@
             "path"
           ],
           "type": "object"
+        },
+        {
+          "description": "Something asked of one download. `card` comes with an `add`.",
+          "properties": {
+            "action": {
+              "const": "download",
+              "type": "string"
+            },
+            "card": {
+              "$ref": "#/$defs/DownloadCard"
+            },
+            "episode": {
+              "$ref": "#/$defs/EpisodeRef"
+            },
+            "op": {
+              "$ref": "#/$defs/DownloadOp"
+            },
+            "title": {
+              "$ref": "#/$defs/TitleKey"
+            }
+          },
+          "required": [
+            "action",
+            "op",
+            "title"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Whether downloads move over Wi-Fi alone. True until the viewer says otherwise.",
+          "properties": {
+            "action": {
+              "const": "downloads_wifi_only",
+              "type": "string"
+            },
+            "on": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "action",
+            "on"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -898,6 +942,40 @@
       ],
       "type": "string"
     },
+    "DownloadCard": {
+      "description": "What a page already shows of a title, kept with its download so the list can be drawn with\nno connection.",
+      "properties": {
+        "episode_name": {
+          "type": "string"
+        },
+        "image": {
+          "description": "A picture's address on the server.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "runtime_min": {
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "DownloadOp": {
+      "description": "What a viewer asks of a download. An add asks again after it failed or ran out.",
+      "enum": [
+        "add",
+        "pause",
+        "resume",
+        "remove"
+      ],
+      "type": "string"
+    },
     "DriverEvent": {
       "description": "What the driver reports. No driver decides failover or no picture by itself.",
       "oneOf": [
@@ -1307,6 +1385,33 @@
             "event"
           ],
           "type": "object"
+        },
+        {
+          "description": "How a file of `EffectBody::Transfer` is doing. About one a second while bytes move, and\none for each file the host holds when it starts.",
+          "properties": {
+            "bytes": {
+              "description": "Bytes on the device.",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "key": {
+              "type": "string"
+            },
+            "state": {
+              "$ref": "#/$defs/TransferState"
+            },
+            "type": {
+              "const": "transfer",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "key",
+            "state"
+          ],
+          "type": "object"
         }
       ],
       "properties": {
@@ -1471,6 +1576,32 @@
         "id"
       ],
       "type": "object"
+    },
+    "TransferState": {
+      "description": "What the host says of one transfer.",
+      "oneOf": [
+        {
+          "enum": [
+            "running",
+            "waiting_wifi",
+            "waiting_connection",
+            "done",
+            "no_room",
+            "failed"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "stale",
+          "description": "The grant ran out before the file was whole. The core asks for another.",
+          "type": "string"
+        },
+        {
+          "const": "gone",
+          "description": "The host holds no such file.",
+          "type": "string"
+        }
+      ]
     },
     "WireDate": {
       "description": "A wire date, YYYY-MM-DD.",

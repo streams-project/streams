@@ -271,7 +271,7 @@ fn c112_no_type_a_screen_reads_can_hold_a_token() {
 }
 
 #[test]
-fn effects_are_the_eight_kinds_and_an_http_effect_holds_a_path_only() {
+fn effects_are_the_nine_kinds_and_an_http_effect_holds_a_path_only() {
     let all = schemas();
     let options = all["Effect"]["oneOf"].as_array().unwrap();
     let kinds: BTreeSet<&str> = options
@@ -279,7 +279,7 @@ fn effects_are_the_eight_kinds_and_an_http_effect_holds_a_path_only() {
         .map(|option| option["properties"]["kind"]["const"].as_str().unwrap())
         .collect();
     let wanted = [
-        "http", "log", "open", "player", "secret", "store", "timer", "view",
+        "http", "log", "open", "player", "secret", "store", "timer", "transfer", "view",
     ];
     assert_eq!(kinds, BTreeSet::from(wanted));
     let http = options

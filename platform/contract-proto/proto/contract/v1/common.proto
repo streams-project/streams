@@ -695,3 +695,54 @@ message Notice {
   optional string action_label = 3;
   optional string action_address = 4;
 }
+
+// What a viewer asks of a download.
+enum DownloadOp {
+  DOWNLOAD_OP_UNSPECIFIED = 0;
+  // Ask for it, or ask again after it failed or ran out.
+  DOWNLOAD_OP_ADD = 1;
+  DOWNLOAD_OP_PAUSE = 2;
+  DOWNLOAD_OP_RESUME = 3;
+  DOWNLOAD_OP_REMOVE = 4;
+}
+
+// Where a download stands, as a screen draws it.
+enum DownloadState {
+  DOWNLOAD_STATE_UNSPECIFIED = 0;
+  DOWNLOAD_STATE_QUEUED = 1;
+  DOWNLOAD_STATE_RUNNING = 2;
+  DOWNLOAD_STATE_PAUSED = 3;
+  DOWNLOAD_STATE_WAITING_WIFI = 4;
+  DOWNLOAD_STATE_WAITING_CONNECTION = 5;
+  // The device has no room for it.
+  DOWNLOAD_STATE_NO_ROOM = 6;
+  DOWNLOAD_STATE_FAILED = 7;
+  DOWNLOAD_STATE_DONE = 8;
+  DOWNLOAD_STATE_EXPIRED = 9;
+}
+
+// Transfer operations for the host.
+enum TransferOp {
+  TRANSFER_OP_UNSPECIFIED = 0;
+  // Fetch the file, after the ones already started. A start for a file that is whole
+  // takes its new end date and answers done.
+  TRANSFER_OP_START = 1;
+  // Stop and keep what has arrived.
+  TRANSFER_OP_PAUSE = 2;
+  TRANSFER_OP_REMOVE = 3;
+}
+
+// What the host says of one transfer.
+enum TransferState {
+  TRANSFER_STATE_UNSPECIFIED = 0;
+  TRANSFER_STATE_RUNNING = 1;
+  TRANSFER_STATE_WAITING_WIFI = 2;
+  TRANSFER_STATE_WAITING_CONNECTION = 3;
+  TRANSFER_STATE_DONE = 4;
+  // The grant ran out before the file was whole. The core asks for another.
+  TRANSFER_STATE_STALE = 5;
+  TRANSFER_STATE_NO_ROOM = 6;
+  TRANSFER_STATE_FAILED = 7;
+  // The host holds no such file.
+  TRANSFER_STATE_GONE = 8;
+}
