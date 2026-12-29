@@ -93,7 +93,10 @@ pub fn gate_picks(
     let until = ymd(today_days + COMING_DAYS);
     let soon = |date: &str| date.len() == 10 && date > today.as_str() && date <= until.as_str();
     let seed = format!("gate|{today}");
-    let fit = |key: u32| data.catalog.get(&key).filter(|item| fits(data, tier, item));
+    let fit = |key: u32| {
+        let item = data.catalog.get(&key)?;
+        (data.catalog.new_or_coming(key) && fits(data, tier, item)).then_some(item)
+    };
     let mut out: Vec<GatePick> = Vec::with_capacity(GATE_TITLES);
     let mut used: HashSet<u32> = HashSet::default();
 

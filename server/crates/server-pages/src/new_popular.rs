@@ -272,4 +272,37 @@ mod tests {
         // In date order, and a season that starts today is no longer coming.
         assert_eq!(ids(&rows, "Coming This Week"), [103, 102, 100]);
     }
+
+    /// A title nobody vouches for is found by name alone, even on the day it comes out. One that
+    /// was judged to be coming keeps its place in the lists of what is new.
+    #[test]
+    fn a_new_title_nobody_vouches_for_stays_off_this_screen() {
+        use server_catalog::catalog::{Catalog, Shelves, item_key};
+        let film = |id: u32| serde_json::json!({ "media_type": "movie", "id": id, "release_date": "2023-11-16" });
+        let mut data = set(
+            "shelves",
+            &serde_json::json!({ "items": [film(100), film(103), film(106), film(109)] }),
+        );
+        let mut items = (*data.catalog).clone();
+        let mut shelves = Shelves::default();
+        for id in [103, 106] {
+            let key = item_key("movie", id);
+            let item = items.remove(&key).expect("a title of the sample");
+            shelves.aside.insert(key, item);
+        }
+        shelves.soon.insert(item_key("movie", 106));
+        shelves.proof.insert(item_key("movie", 100), 0.8);
+        data.catalog = Catalog::with_shelves(items, shelves);
+        let rows = new_popular_rows(&data, Tier::Adult, parse_days(TODAY).unwrap());
+        assert_eq!(ids(&rows, "Coming This Week"), [100, 106, 109]);
+        let index = crate::search::TitleIndex::build(&data);
+        let name = data
+            .catalog
+            .get(&item_key("movie", 103))
+            .unwrap()
+            .title
+            .clone();
+        let found = crate::search::search_keys(&data, &index, &[], Tier::Adult, &name, 10);
+        assert!(found.contains(&item_key("movie", 103)), "a search finds it");
+    }
 }

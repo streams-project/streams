@@ -42,10 +42,19 @@ fn has_genre(item: &CatalogItem, name: &str) -> bool {
     item.genres.iter().any(|g| g.eq_ignore_ascii_case(name))
 }
 
+/// Of those genres, the ones that are no harm in themselves. A cartoon for children that is a mystery
+/// or a western is still a cartoon for children.
+const KIDS_MILD_GENRES: [&str; 2] = ["Mystery", "Western"];
+
 /// A genre or a keyword that keeps a title from children whatever its certificate or its written
 /// profile says.
 fn blocked_for_children(item: &CatalogItem) -> bool {
-    KIDS_BLOCKED_GENRES.iter().any(|g| has_genre(item, g))
+    let made_for_children =
+        has_genre(item, "Kids") || (has_genre(item, "Family") && has_genre(item, "Animation"));
+    KIDS_BLOCKED_GENRES
+        .iter()
+        .filter(|g| !(made_for_children && KIDS_MILD_GENRES.contains(g)))
+        .any(|g| has_genre(item, g))
         || item
             .keywords
             .iter()
@@ -233,6 +242,10 @@ mod tests {
         assert!(!allows(Tier::OlderKids, &rated(2)));
         let mystery = with_cert(item(&["Mystery", "Drama", "Crime"], &[], false, 0), 2);
         assert!(!allows(Tier::OlderKids, &mystery));
+        let cartoon = |other| with_cert(item(&["Animation", "Family", other], &[], false, 0), 2);
+        assert!(allows(Tier::OlderKids, &cartoon("Mystery")));
+        assert!(allows(Tier::OlderKids, &cartoon("Western")));
+        assert!(!allows(Tier::OlderKids, &cartoon("Horror")));
         assert!(!allows(
             Tier::OlderKids,
             &with_cert(item(&["Family"], &[], false, 0), 0)

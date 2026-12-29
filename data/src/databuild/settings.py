@@ -98,7 +98,7 @@ class Bar:
     rating_middle: float = 6.0
     rating_weight: float = 10.0
     # What a title in a row is rated at least, once its rating is settled. The server's own number.
-    row_rating: float = 5.5
+    row_rating: float = 5.0
     # The score, 0 to 1: the values at which a group says all it can, and how far one is trusted.
     full_articles: int = 30
     full_catalogues: int = 40

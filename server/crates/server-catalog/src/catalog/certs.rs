@@ -143,6 +143,16 @@ fn board(country: &str, word: &str) -> Option<Says> {
     (age <= 21).then_some(Says::From(age.min(18)))
 }
 
+/// The ten boards that rate the most titles, each three in ten or more of the 900 titles with five
+/// certificates in a sample of 8,000 (2026-12-29). What one of them keeps from children is kept
+/// from them. The entries of the others are fewer and typed in by hand, and slip more often.
+const LARGE: [&str; 10] = ["US", "GB", "DE", "FR", "BR", "ES", "AU", "KR", "IE", "NL"];
+
+/// Boards that call many grown-up titles fit for everyone: of titles the other boards give a 12 or
+/// more, India 18 percent, France 24, Japan 44, Italy 48, the Philippines 53, and the rest 15 or
+/// less. Alone, their word for everyone says only that nobody was kept out.
+const LENIENT: [&str; 5] = ["IN", "FR", "JP", "IT", "PH"];
+
 /// An age on the British scale: 1 everyone, 2 PG, 3 12, 4 15, 5 18. A limit between two steps goes
 /// to the older one, so an 18 is never offered as a 15, nor a 16.
 fn rank_of_age(age: u8) -> u8 {
@@ -171,7 +181,8 @@ fn held(certs: Option<&str>) -> Vec<(String, Says)> {
 
 /// Age rank of a title from the certificates column (a JSON object of country to certificate), on
 /// the British scale. The British certificate wins, then the American one, then the strictest of
-/// the other boards. 0 when no board of any country rated it.
+/// the other boards. When only lenient boards spoke and none kept anybody out, it counts as a 12.
+/// 0 when no board of any country rated it.
 pub fn cert_rank(certs: Option<&str>) -> u8 {
     let held = held(certs);
     let rank = |says: &Says| match says {
@@ -181,21 +192,34 @@ pub fn cert_rank(certs: Option<&str>) -> u8 {
         .iter()
         .find_map(|lead| held.iter().find(|(country, _)| country == lead))
         .map(|(_, says)| rank(says))
-        .or_else(|| held.iter().map(|(_, says)| rank(says)).max())
+        .or_else(|| {
+            let strictest = held.iter().map(|(_, says)| rank(says)).max()?;
+            let firm = held.iter().any(|(c, _)| !LENIENT.contains(&c.as_str()));
+            Some(if firm { strictest } else { strictest.max(3) })
+        })
         .unwrap_or(0)
 }
 
+/// Whether the boards together keep a title from children: any of them says 15 or older, a large
+/// one says 12 or older, or small ones do and are not alone in it. One small board against three or
+/// more others is taken for a slip.
+fn kept_from_children(held: &[(String, Says)]) -> bool {
+    let older = |least: u8| {
+        held.iter()
+            .filter(move |(_, says)| matches!(says, Says::From(age) if *age >= least))
+    };
+    let small = older(12).count();
+    older(15).next().is_some()
+        || older(12).any(|(country, _)| LARGE.contains(&country.as_str()))
+        || (small == 1 && held.len() < 4)
+        || (small >= 2 && small * 5 >= held.len())
+}
+
 /// The rank that limits a profile. As [`cert_rank`], except that a title it would show to a child
-/// counts as a 12 when any board keeps it from children, so a child sees only what every board that
-/// looked at it calls fit.
+/// counts as a 12 when the boards together keep it from children.
 pub fn limit_rank(certs: Option<&str>) -> u8 {
     let rank = cert_rank(certs);
-    let kept_from_children = || {
-        held(certs)
-            .iter()
-            .any(|(_, says)| matches!(says, Says::From(age) if rank_of_age(*age) >= 3))
-    };
-    if (1..3).contains(&rank) && kept_from_children() {
+    if (1..3).contains(&rank) && kept_from_children(&held(certs)) {
         3
     } else {
         rank
@@ -264,13 +288,33 @@ mod tests {
     }
 
     #[test]
-    fn one_board_that_keeps_children_out_is_enough() {
+    fn a_large_board_or_a_15_keeps_a_title_from_children() {
         assert_eq!(rank(r#"{"GB":"PG","DE":"12"}"#), 3);
         assert_eq!(rank(r#"{"US":"G","KR":"15"}"#), 3);
-        assert_eq!(rank(r#"{"GB":"PG","DE":"6","FR":"TP"}"#), 2);
         assert_eq!(rank(r#"{"GB":"U","US":"PG-13"}"#), 3);
+        assert_eq!(rank(r#"{"GB":"PG","DE":"6","FR":"TP"}"#), 2);
+        // a 15 anywhere, however many others say otherwise
+        let mild = r#""GB":"PG","US":"PG","DE":"6","NL":"6","FR":"TP","ES":"A""#;
+        assert_eq!(rank(&format!(r#"{{{mild},"JP":"R15+"}}"#)), 3);
         // advice to a parent does not overrule a board that rated the title for children
         assert_eq!(rank(r#"{"GB":"PG","JP":"PG12","IN":"UA"}"#), 2);
         assert_eq!(rank(r#"{"IN":"UA"}"#), 3);
+    }
+
+    #[test]
+    fn a_small_board_alone_against_many_is_a_slip_and_a_fifth_of_them_is_not() {
+        let mild = r#""GB":"PG","US":"PG","DE":"6","NL":"6","FR":"TP","ES":"A""#;
+        assert_eq!(rank(&format!(r#"{{{mild},"HU":"12"}}"#)), 2);
+        assert_eq!(rank(&format!(r#"{{{mild},"HU":"12","PL":"12"}}"#)), 3);
+        assert_eq!(rank(r#"{"GB":"PG","HU":"12"}"#), 3);
+    }
+
+    #[test]
+    fn a_lenient_board_alone_does_not_open_a_title_to_children() {
+        assert_eq!(rank(r#"{"IT":"T"}"#), 3);
+        assert_eq!(rank(r#"{"JP":"G","FR":"U"}"#), 3);
+        assert_eq!(rank(r#"{"FR":"16"}"#), 5);
+        assert_eq!(rank(r#"{"FR":"U","DE":"0"}"#), 1);
+        assert_eq!(rank(r#"{"FR":"U","US":"G"}"#), 1);
     }
 }

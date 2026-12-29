@@ -33,7 +33,7 @@ class Item:
 
 
 def full_items(titles_db: Path) -> list[Item]:
-    """Every non adult title with an overview of 20 characters or more."""
+    """Every title a row may hold, with an overview of 20 characters or more."""
     if not titles_db.exists():
         raise StageFailed("embed: no titles file; run the clean stage")
     db = sqlite3.connect(f"file:{titles_db}?mode=ro", uri=True)

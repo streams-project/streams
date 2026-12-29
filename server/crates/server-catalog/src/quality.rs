@@ -43,9 +43,9 @@ pub fn item_quality(item: &CatalogItem) -> f32 {
 /// with the same two numbers.
 const SETTLE_VOTES: f32 = 10.0;
 /// What a title in a row is rated at least, once its rating is settled.
-const ROW_RATING: f32 = 5.5;
+const ROW_RATING: f32 = 5.0;
 /// The same on a page whose members were chosen one by one, and for reality and children's titles.
-const NICHE_ROW_RATING: f32 = 5.0;
+const NICHE_ROW_RATING: f32 = 4.5;
 
 /// A rating pulled to the middle while few have voted. One 10 from one person is a 6.4, and a title
 /// nobody voted on yet is neither good nor bad.
