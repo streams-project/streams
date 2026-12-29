@@ -628,6 +628,55 @@ final class SpeechTests: XCTestCase {
         watchHost.window.isHidden = true
     }
 
+    /// The speeds, and the other episodes, open over the film and are each chosen from there.
+    func testTheSpeedsAndTheEpisodesOpenOverTheFilm() throws {
+        Speaking.digits = "latn"
+        let title = try TitleKey("tv:42")
+        let shell = RecordingPlayerShell()
+        shell.seen.words = phoneWords
+        shell.seen.lengthMs = 1_260_000
+        shell.seen.play = PlayView(
+            episode: EpisodeRef(episode: 2, season: 1), nextEpisode: EpisodeRef(episode: 3, season: 1), state: .playing, title: title
+        )
+        shell.seen.detail = TitleDetail.with {
+            $0.title = title
+            $0.name = "Glasshouse"
+            $0.seasons = [SeasonSummary.with { $0.number = 1; $0.episodeCount = 3 }, SeasonSummary.with { $0.number = 2; $0.episodeCount = 3 }]
+        }
+        let host = hostInWindow(Watch(shell: shell, seen: shell.seen), size: phone)
+        defer { host.window.isHidden = true }
+
+        XCTAssertTrue(activateElement(in: host.view, label: phoneWords["player.speed"]!))
+        let speeds = heard(in: host.view)
+        XCTAssertEqual(silent(speeds), [])
+        XCTAssertEqual(speeds.filter(\.isSelected).map(\.label), ["1.0x"])
+        XCTAssertTrue(activateElement(in: host.view, label: "1.5x"))
+        XCTAssertEqual(shell.acted, [.setRate(ActionSetRate(percent: 150))])
+        XCTAssertTrue(activateElement(in: host.view, label: phoneWords["say.close"]!))
+
+        XCTAssertTrue(activateElement(in: host.view, label: phoneWords["title.episodes_more"]!))
+        let episodes = heard(in: host.view)
+        XCTAssertEqual(silent(episodes), [])
+        XCTAssertNil(saying(episodes, phoneWords["say.pause"]!), "the controls under the episodes are still reached")
+        XCTAssertTrue(activateElement(in: host.view, label: phoneWords["say.close"]!))
+
+        XCTAssertTrue(activateElement(in: host.view, label: phoneWords["player.next"]!))
+        XCTAssertEqual(shell.swapped, ["/watch/tv/42/1/3"])
+    }
+
+    /// A player with nothing to play says why in words, never in the name of the reason.
+    func testARefusedFilmSaysWhyInWords() throws {
+        let shell = RecordingPlayerShell()
+        shell.seen.words = phoneWords
+        shell.seen.notice = "error.no_source"
+        shell.seen.play = PlayView(state: .failed, title: try TitleKey("movie:11"))
+        let found = heard(Watch(shell: shell, seen: shell.seen), size: phone)
+        XCTAssertTrue(words(found).contains(phoneWords["error.no_source"]!), "\(words(found))")
+        XCTAssertFalse(words(found).contains("error.no_source"))
+        XCTAssertTrue(words(found).contains(phoneWords["problem.retry"]!))
+        XCTAssertTrue(words(found).contains(phoneWords["player.back"]!))
+    }
+
     // MARK: - Search
 
     /// Every control pinned on Search speaks in words from `strings/`, with no silent stops or asset file names.

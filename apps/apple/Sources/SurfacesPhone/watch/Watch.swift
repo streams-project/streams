@@ -1,5 +1,6 @@
 import Contract
 import Ports
+import SurfacesShared
 import SwiftUI
 import UIKit
 
@@ -13,102 +14,6 @@ private struct AirPlayPicker: UIViewRepresentable {
     func updateUIView(_ uiView: UIView, context: Context) {}
 }
 
-private let controlsFor = 3.0
-private let endedWait = 0.8
-let phoneSeekStepMs: Int64 = 10_000
-
-private let watchShade = LinearGradient(
-    stops: [
-        .init(color: .black.opacity(0.6), location: 0),
-        .init(color: .clear, location: 0.28),
-        .init(color: .clear, location: 0.58),
-        .init(color: .black.opacity(0.75), location: 1),
-    ],
-    startPoint: .top,
-    endPoint: .bottom
-)
-
-func phoneClock(_ ms: Int64) -> String {
-    let seconds = max(0, ms / 1000)
-    if seconds >= 3600 {
-        return number(String(format: "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60))
-    }
-    return number(String(format: "%d:%02d", seconds / 60 % 60, seconds % 60))
-}
-
-func seekBackTarget(_ positionMs: Int64) -> Int {
-    Int(max(0, positionMs - phoneSeekStepMs))
-}
-
-func seekForwardTarget(_ positionMs: Int64, lengthMs: Int64) -> Int {
-    let raw = positionMs + phoneSeekStepMs
-    return lengthMs > 0 ? Int(min(raw, lengthMs)) : Int(max(0, raw))
-}
-
-enum PhoneSkipTarget: Equatable {
-    case seek(Int)
-    case next(String)
-}
-
-struct PhoneSkipOffer: Equatable {
-    let labelKey: String
-    let target: PhoneSkipTarget
-}
-
-func activeWindow(in windows: [TimeWindow]?, at positionMs: Int64, kinds: Set<WindowKind>) -> TimeWindow? {
-    windows?.first { kinds.contains($0.kind) && positionMs >= Int64($0.startMs) && positionMs < Int64($0.endMs) }
-}
-
-func activeSkipOffer(play: PlayView?, positionMs: Int64) -> PhoneSkipOffer? {
-    guard let play, play.state != .failed, play.stillAsking != true else { return nil }
-    if let part = activeWindow(in: play.windows, at: positionMs, kinds: [.intro, .recap]) {
-        let key = part.kind == .intro ? "player.skip_intro" : "player.skip_recap"
-        return PhoneSkipOffer(labelKey: key, target: .seek(Int(part.hasSeekToMs ? part.seekToMs : part.endMs)))
-    }
-    guard let episode = play.hasNextEpisode ? play.nextEpisode : nil,
-          activeWindow(in: play.windows, at: positionMs, kinds: [.credits]) != nil else {
-        return nil
-    }
-    let path = play.title.rawValue.replacingOccurrences(of: ":", with: "/")
-    return PhoneSkipOffer(
-        labelKey: "player.next",
-        target: .next("\(Address.watch)\(path)/\(episode.season)/\(episode.episode)")
-    )
-}
-
-func uniqueTracks(_ tracks: [Track]) -> [Track] {
-    var order: [String] = []
-    var groups: [String: [Track]] = [:]
-    for track in tracks {
-        let key = track.hasLang ? track.lang : track.id
-        if groups[key] == nil { order.append(key) }
-        groups[key, default: []].append(track)
-    }
-    return order.compactMap { key in
-        groups[key].flatMap { same in same.first { $0.selected == true } ?? same.first }
-    }
-}
-
-func phoneTrackName(_ track: Track, _ language: String) -> String {
-    let locale = language.isEmpty ? "en" : language
-    if let lang = track.hasLang ? track.lang : nil,
-       let word = Locale(identifier: locale).localizedString(forLanguageCode: lang),
-       !word.isEmpty {
-        return word.prefix(1).uppercased() + word.dropFirst()
-    }
-    if let label = track.hasLabel ? track.label : nil, !label.isEmpty { return label }
-    return track.id
-}
-
-@MainActor
-func positionWords(_ seen: Seen, at ms: Int64) -> String {
-    seen.lengthMs > 0
-        ? seen.say("say.position")
-            .fill("at", phoneClock(ms))
-            .fill("length", phoneClock(seen.lengthMs))
-        : phoneClock(ms)
-}
-
 /// The picture of what plays, from the player port.
 private struct Picture: UIViewRepresentable {
     let shell: Shell
@@ -120,279 +25,40 @@ private struct Picture: UIViewRepresentable {
     func updateUIView(_ view: UIView, context: Context) {}
 }
 
-private struct HideWhen: ViewModifier {
-    let hidden: Bool
+private let controlsFor = 3.0
+private let endedWait = 0.8
 
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if hidden {
-            content.accessibilityHidden(true)
-        } else {
-            content
-        }
-    }
-}
+private let watchShade = LinearGradient(
+    stops: [
+        .init(color: .black.opacity(0.7), location: 0),
+        .init(color: .black.opacity(0.35), location: 0.3),
+        .init(color: .black.opacity(0.35), location: 0.6),
+        .init(color: .black.opacity(0.8), location: 1),
+    ],
+    startPoint: .top,
+    endPoint: .bottom
+)
 
-/// Interactive timeline scrubber; `Slider` is unavailable on tvOS while `Package.swift` builds all targets for `.tvOS`.
-private struct WatchScrubber: View {
-    let shell: Shell
-    let seen: Seen
-    @Binding var woke: Int
-    @Binding var dragging: Bool
-    @Binding var scrubMs: Double
-    let position: String
-
-    var body: some View {
-        #if os(tvOS)
-        EmptyView()
-        #else
-        Slider(
-            value: Binding(
-                get: {
-                    let upper = max(Double(seen.lengthMs), 0)
-                    return dragging ? min(max(scrubMs, 0), max(upper, 1)) : min(max(Double(seen.positionMs), 0), max(upper, 1))
-                },
-                set: { newValue in
-                    scrubMs = newValue
-                    if !dragging {
-                        shell.act(.seek(ActionSeek(toMs: max(0, Int(newValue.rounded())))))
-                    }
-                }
-            ),
-            in: 0...max(Double(seen.lengthMs), 1),
-            onEditingChanged: { editing in
-                woke += 1
-                dragging = editing
-                if editing {
-                    scrubMs = min(max(Double(seen.positionMs), 0), max(Double(seen.lengthMs), 1))
-                } else {
-                    shell.act(.seek(ActionSeek(toMs: max(0, Int(scrubMs.rounded())))))
-                }
-            }
-        )
-        .tint(Accent)
-        .disabled(seen.lengthMs <= 0)
-        .accessibilityRepresentation {
-            Color.clear
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(position)
-                .accessibilityValue(position)
-                .accessibilityAdjustableAction { direction in
-                    guard seen.lengthMs > 0 else { return }
-                    woke += 1
-                    let target = direction == .increment
-                        ? seekForwardTarget(seen.positionMs, lengthMs: seen.lengthMs)
-                        : seekBackTarget(seen.positionMs)
-                    shell.act(.seek(ActionSeek(toMs: target)))
-                }
-        }
-        #endif
-    }
-}
-
-private extension View {
-    @ViewBuilder
-    func buttonSays(_ label: String) -> some View {
-        if label.isEmpty {
-            self
-        } else {
-            accessibilityLabel(label)
-        }
-    }
-}
-
-private struct SheetCross: View {
-    var body: some View {
-        Canvas { context, size in
-            let stroke = StrokeStyle(lineWidth: 2, lineCap: .round)
-            context.stroke(Path { p in
-                p.move(to: CGPoint(x: 4, y: 4))
-                p.addLine(to: CGPoint(x: size.width - 4, y: size.height - 4))
-                p.move(to: CGPoint(x: 4, y: size.height - 4))
-                p.addLine(to: CGPoint(x: size.width - 4, y: 4))
-            }, with: .color(.white), style: stroke)
-        }
-        .frame(width: 16, height: 16)
-    }
-}
-
-private struct TrackOptionRow: View {
-    let title: String
-    let chosen: Bool
-    let chosenWord: String
-    let select: () -> Void
-
-    var body: some View {
-        Button(action: select) {
-            HStack(spacing: 10) {
-                Icon("icon_check", 18, tint: .white)
-                    .opacity(chosen ? 1 : 0)
-                Text(title)
-                    .brand(15, chosen ? 700 : 400)
-                    .foregroundStyle(chosen ? .white : Muted)
-                Spacer()
-            }
-            .padding(.horizontal, 12)
-            .frame(height: 44)
-            .background(chosen ? Raised : Color.clear, in: RoundedRectangle(cornerRadius: Corner.field))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .saysItsWords(state: chosen ? chosenWord : "", on: chosen)
-    }
-}
-
-/// Audio and subtitle options rendered flat so accessibility readers and tests can inspect every row.
-struct WatchTrackLists: View {
-    let shell: Shell
-    let seen: Seen
-    let onPick: () -> Void
-
-    var body: some View {
-        let sounds = uniqueTracks(seen.audio)
-        let lines = uniqueTracks(seen.text)
-        let activeSidecar = activeSidecarFileId(for: seen.play)
-        let sidecars = sidecarLanguages(for: seen.play)
-        let hasSelectedLine = activeSidecar != nil || lines.contains { $0.selected == true }
-
-        VStack(alignment: .leading, spacing: 20) {
-            if !sounds.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(seen.say("player.audio"))
-                        .brand(16, 700)
-                        .foregroundStyle(.white)
-                        .accessibilityAddTraits(.isHeader)
-
-                    ForEach(sounds, id: \.id) { sound in
-                        let chosen = sound.selected == true
-                        TrackOptionRow(
-                            title: phoneTrackName(sound, seen.language),
-                            chosen: chosen,
-                            chosenWord: seen.say("say.chosen")
-                        ) {
-                            shell.act(.selectAudio(ActionSelectAudio(track: sound.id)))
-                            onPick()
-                        }
-                    }
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text(seen.say("player.subtitles"))
-                    .brand(16, 700)
-                    .foregroundStyle(.white)
-                    .accessibilityAddTraits(.isHeader)
-
-                TrackOptionRow(
-                    title: seen.say("player.subtitles_off"),
-                    chosen: !hasSelectedLine,
-                    chosenWord: seen.say("say.chosen")
-                ) {
-                    shell.act(.selectText(ActionSelectText(track: nil)))
-                    onPick()
-                }
-
-                ForEach(lines, id: \.id) { line in
-                    let chosen = activeSidecar == nil && line.selected == true
-                    TrackOptionRow(
-                        title: phoneTrackName(line, seen.language),
-                        chosen: chosen,
-                        chosenWord: seen.say("say.chosen")
-                    ) {
-                        shell.act(.selectText(ActionSelectText(track: line.id)))
-                        onPick()
-                    }
-                }
-
-                ForEach(sidecars, id: \.lang) { language in
-                    if let firstFile = language.files.first {
-                        let chosen = activeSidecar != nil && language.files.contains { $0.id == activeSidecar }
-                        TrackOptionRow(
-                            title: language.label.isEmpty ? language.lang : language.label,
-                            chosen: chosen,
-                            chosenWord: seen.say("say.chosen")
-                        ) {
-                            shell.act(.selectText(ActionSelectText(track: firstFile.id)))
-                            onPick()
-                        }
-                    }
-                }
-
-                if activeSidecarHasMultipleFiles(for: seen.play) {
-                    Button {
-                        shell.act(.nextSubtitleFile(ActionNextSubtitleFile()))
-                    } label: {
-                        Text(seen.say("player.next_subtitle"))
-                            .brand(14, 700)
-                            .foregroundStyle(Accent)
-                            .padding(.horizontal, 12)
-                            .frame(height: 40, alignment: .leading)
-                    }
-                    .buttonStyle(.plain)
-                    .saysItsWords()
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-struct WatchTrackSheet: View {
-    let shell: Shell
-    let seen: Seen
-    let onDismiss: () -> Void
-
-    var body: some View {
-        ZStack(alignment: .bottom) {
-            Color.black.opacity(0.65)
-                .ignoresSafeArea()
-                .contentShape(Rectangle())
-                .onTapGesture(perform: onDismiss)
-                .decoration()
-
-            VStack(spacing: 0) {
-                HStack {
-                    Spacer()
-                    Button(action: onDismiss) {
-                        SheetCross()
-                            .decoration()
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .buttonSays(seen.say("say.close"))
-                }
-                .padding(.horizontal, 12)
-                .padding(.top, 8)
-
-                ScrollView(.vertical, showsIndicators: false) {
-                    WatchTrackLists(shell: shell, seen: seen, onPick: onDismiss)
-                        .padding(.horizontal, 20)
-                        .padding(.bottom, 24)
-                }
-                .frame(maxHeight: 380)
-            }
-            .frame(maxWidth: .infinity)
-            .background(Plate, in: RoundedRectangle(cornerRadius: Corner.panel))
-            .overlay(RoundedRectangle(cornerRadius: Corner.panel).stroke(Color.white.opacity(0.12), lineWidth: 1))
-            .padding(.horizontal, 12)
-            .padding(.bottom, 12)
-        }
-    }
-}
-
-/// The picture and its interactive transport, scrubber, skip window, lock, and track controls.
+/// The film with what works it: the ways to leave and to send it elsewhere at the top, three large
+/// controls in the middle, and at the foot its line and a row of things to open. All of it goes away
+/// by itself, and a tap brings it back. No reference was captured for it: a playing film is
+/// protected from being photographed.
 public struct Watch: View {
+    /// What stands over the film, when something does.
+    private enum Over { case tracks, speed, episodes }
+
     let shell: Shell
     let seen: Seen
     @State private var woke = 1
     @State private var shown = true
     @State private var locked = false
-    @State private var trackSheetOpen = false
+    @State private var over: Over?
     @State private var dragging = false
     @State private var scrubMs: Double = 0
     @State private var detail: TitleDetail?
     @State private var kept: ProfileSettings?
+    /// Which side was tapped twice, and how many times in a row.
+    @State private var leapt: (forward: Bool, count: Int)?
 
     public init(shell: Shell, seen: Seen) {
         self.shell = shell
@@ -406,443 +72,58 @@ public struct Watch: View {
         let asking = play?.stillAsking == true
         let displayMs = dragging ? Int64(scrubMs.rounded()) : seen.positionMs
         let position = positionWords(seen, at: displayMs)
-        let skipOffer = activeSkipOffer(play: play, positionMs: seen.positionMs)
-        let ratePercent = currentRatePercent(for: play)
-        let activeSidecar = activeSidecarFileId(for: play)
-        let activeSidecarLang = activeSidecarLanguage(for: play)?.lang
-        let hasMultipleSidecars = activeSidecarHasMultipleFiles(for: play)
-        let subtitleStyle = SubtitleStyleConfig(from: kept?.subtitleStyle)
+        let offer = activeSkipOffer(play: play, positionMs: seen.positionMs)
 
-        func toggle() {
-            shell.act(playing ? .pause(ActionPause()) : .unpause(ActionUnpause()))
+        GeometryReader { room in
+            let wide = room.size.width >= 560
+            ZStack {
+                Color.black.ignoresSafeArea()
+                Picture(shell: shell).ignoresSafeArea().decoration()
+
+                SidecarSubtitleOverlay(
+                    shell: shell,
+                    fileId: activeSidecarFileId(for: play),
+                    languageCode: activeSidecarLanguage(for: play)?.lang,
+                    positionMs: seen.positionMs,
+                    bottomPadding: shown && !locked ? (wide ? 122 : 150) : 28,
+                    fontSize: 18,
+                    style: SubtitleStyleConfig(from: kept?.subtitleStyle)
+                )
+
+                if !failed && !asking { ground(room.size, playing, position) }
+                if let leapt { Leap(forward: leapt.forward).id(leapt.count).allowsHitTesting(false) }
+
+                switch play?.state {
+                case nil, .resolving?, .starting?, .stalled?, .switching?:
+                    // The large controls make room for it: only one thing stands in the middle.
+                    ProgressView()
+                        .progressViewStyle(.circular)
+                        .tint(.white)
+                        .scaleEffect(1.8)
+                        .accessibilityLabel(seen.say("say.loading"))
+                        .accessibilityHidden(seen.say("say.loading").isEmpty)
+                default:
+                    EmptyView()
+                }
+
+                if failed { refused } else if asking { still } else if locked { lock } else {
+                    controls(wide, displayMs, position, offer)
+                        .accessibilityHidden(over != nil)
+                }
+
+                if !locked, !failed, !asking, let over { panel(over).transition(.opacity) }
+            }
+            .frame(width: room.size.width, height: room.size.height)
         }
-
-        func leave() {
-            shell.act(.stop(ActionStop()))
-            shell.back()
-        }
-
-        func runSkip(_ offer: PhoneSkipOffer) {
-            woke += 1
-            switch offer.target {
-            case .seek(let toMs):
-                shell.act(.seek(ActionSeek(toMs: toMs)))
-            case .next(let address):
-                shell.swap(address)
-            }
-        }
-
-        return ZStack {
-            Color.black.ignoresSafeArea()
-            Picture(shell: shell).decoration()
-
-            SidecarSubtitleOverlay(
-                shell: shell,
-                fileId: activeSidecar,
-                languageCode: activeSidecarLang,
-                positionMs: seen.positionMs,
-                bottomPadding: skipOffer != nil ? (shown ? 202 : 92) : (shown ? 150 : 36),
-                fontSize: 18,
-                style: subtitleStyle
-            )
-
-            if !failed && !asking {
-                let backdropLabel = locked ? seen.say("player.unlock") : seen.say(playing ? "say.pause" : "common.play")
-                Color.clear
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        shown.toggle()
-                        if shown { woke += 1 }
-                    }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(backdropLabel)
-                    .accessibilityValue(locked ? "" : position)
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityAction {
-                        if locked {
-                            shown = true
-                            woke += 1
-                        } else {
-                            woke += 1
-                            toggle()
-                        }
-                    }
-                    .accessibilityHidden(shown || trackSheetOpen || backdropLabel.isEmpty)
-            }
-
-            switch play?.state {
-            case nil, .resolving?, .starting?, .stalled?, .switching?:
-                let loadingWord = seen.say("say.loading")
-                ProgressView()
-                    .progressViewStyle(.circular)
-                    .tint(.white)
-                    .scaleEffect(1.5)
-                    .accessibilityLabel(loadingWord)
-                    .modifier(HideWhen(hidden: loadingWord.isEmpty))
-            default:
-                EmptyView()
-            }
-
-            if failed {
-                VStack {
-                    HStack {
-                        Button(action: leave) {
-                            Icon("icon_back", 24, tint: .white)
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .buttonSays(seen.say("player.back"))
-                        Spacer()
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 12)
-                    Spacer()
-                    VStack(spacing: 16) {
-                        Text(seen.notice ?? seen.say("error.no_source"))
-                            .brand(16, 600)
-                            .foregroundStyle(.white)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 24)
-                        if !seen.say("problem.retry").isEmpty {
-                            Button {
-                                if let play, play.hasTitle {
-                                    shell.act(.play(ActionPlay(episode: play.hasEpisode ? play.episode : nil, title: play.title)))
-                                } else {
-                                    shell.retry()
-                                }
-                            } label: {
-                                Text(seen.say("problem.retry"))
-                                    .brand(15, 700)
-                                    .foregroundStyle(Back)
-                                    .padding(.horizontal, 24)
-                                    .frame(height: 44)
-                                    .background(Color.white, in: RoundedRectangle(cornerRadius: min(Corner.button, 22)))
-                            }
-                            .buttonStyle(.plain)
-                            .saysItsWords()
-                        }
-                    }
-                    Spacer()
-                }
-            } else if asking {
-                ZStack {
-                    Color.black.opacity(0.8).ignoresSafeArea()
-                    VStack(spacing: 16) {
-                        Text(seen.say("player.still"))
-                            .brand(20, 700)
-                            .foregroundStyle(.white)
-                            .multilineTextAlignment(.center)
-                            .accessibilityAddTraits(.isHeader)
-
-                        Button {
-                            if let play, play.hasNextEpisode, case let episode = play.nextEpisode {
-                                let path = play.title.rawValue.replacingOccurrences(of: ":", with: "/")
-                                shell.swap("\(Address.watch)\(path)/\(episode.season)/\(episode.episode)")
-                            } else {
-                                shell.act(.unpause(ActionUnpause()))
-                            }
-                        } label: {
-                            Text(seen.say("player.still.yes"))
-                                .brand(15, 700)
-                                .foregroundStyle(.black)
-                                .padding(.horizontal, 24)
-                                .frame(height: 44)
-                                .background(Color.white, in: RoundedRectangle(cornerRadius: min(Corner.button, 22)))
-                        }
-                        .buttonStyle(.plain)
-                        .saysItsWords()
-
-                        Button(action: leave) {
-                            Text(seen.say("player.still.no"))
-                                .brand(15, 600)
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 24)
-                                .frame(height: 44)
-                                .background(Raised, in: RoundedRectangle(cornerRadius: min(Corner.button, 22)))
-                        }
-                        .buttonStyle(.plain)
-                        .saysItsWords()
-                    }
-                    .padding(24)
-                }
-            } else if locked {
-                if shown {
-                    VStack {
-                        Spacer()
-                        Button {
-                            locked = false
-                            shown = true
-                            woke += 1
-                        } label: {
-                            HStack(spacing: 8) {
-                                Icon("icon_locked", 18, tint: .white)
-                                Text(seen.say("player.unlock"))
-                                    .brand(14, 700)
-                                    .foregroundStyle(.white)
-                            }
-                            .padding(.horizontal, 18)
-                            .frame(height: 44)
-                            .background(Color.black.opacity(0.75), in: RoundedRectangle(cornerRadius: min(Corner.button, 22)))
-                            .overlay(RoundedRectangle(cornerRadius: min(Corner.button, 22)).stroke(Color.white.opacity(0.35), lineWidth: 1))
-                        }
-                        .buttonStyle(.plain)
-                        .saysItsWords()
-                        .padding(.bottom, 28)
-                    }
-                }
-            } else {
-                ZStack {
-                    if shown {
-                        watchShade.ignoresSafeArea().allowsHitTesting(false)
-                    }
-
-                    VStack(spacing: 0) {
-                        if shown {
-                            HStack(spacing: 10) {
-                                Button(action: leave) {
-                                    Icon("icon_back", 24, tint: .white)
-                                        .frame(width: 44, height: 44)
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .buttonSays(seen.say("player.back"))
-
-                                if let titleName = detail?.name, !titleName.isEmpty {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(titleName)
-                                            .brand(16, 700)
-                                            .foregroundStyle(.white)
-                                            .lineLimit(1)
-                                        if let episode = play.flatMap({ $0.hasEpisode ? $0.episode : nil }) {
-                                            Text("S\(episode.season): E\(episode.episode)")
-                                                .brand(12, 400)
-                                                .foregroundStyle(.white.opacity(0.75))
-                                        }
-                                    }
-                                    .accessibilityElement(children: .combine)
-                                    .accessibilityAddTraits(.isHeader)
-                                }
-
-                                Spacer()
-                            }
-                            .padding(.horizontal, 16)
-                            .padding(.top, 12)
-                        }
-
-                        Spacer()
-
-                        if shown {
-                            HStack(spacing: 40) {
-                                Button {
-                                    woke += 1
-                                    shell.act(.seek(ActionSeek(toMs: seekBackTarget(seen.positionMs))))
-                                } label: {
-                                    Icon("icon_back_10", 30, tint: .white)
-                                        .frame(width: 56, height: 56)
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .buttonSays(seen.say("player.back_10"))
-
-                                Button {
-                                    woke += 1
-                                    toggle()
-                                } label: {
-                                    Icon(playing ? "icon_pause" : "icon_play", 38, tint: .white)
-                                        .frame(width: 68, height: 68)
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .buttonSays(seen.say(playing ? "say.pause" : "common.play"))
-
-                                Button {
-                                    woke += 1
-                                    shell.act(.seek(ActionSeek(toMs: seekForwardTarget(seen.positionMs, lengthMs: seen.lengthMs))))
-                                } label: {
-                                    Icon("icon_forward_10", 30, tint: .white)
-                                        .frame(width: 56, height: 56)
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .buttonSays(seen.say("player.forward_10"))
-                            }
-                        }
-
-                        Spacer()
-
-                        VStack(spacing: 12) {
-                            if let offer = skipOffer, !seen.say(offer.labelKey).isEmpty {
-                                HStack {
-                                    Spacer()
-                                    Button {
-                                        runSkip(offer)
-                                    } label: {
-                                        Text(seen.say(offer.labelKey))
-                                            .brand(14, 700)
-                                            .foregroundStyle(.black)
-                                            .padding(.horizontal, 18)
-                                            .frame(height: 40)
-                                            .background(Color.white, in: RoundedRectangle(cornerRadius: min(Corner.button, 20)))
-                                    }
-                                    .buttonStyle(.plain)
-                                    .saysItsWords()
-                                }
-                            }
-
-                            if shown {
-                                HStack(spacing: 10) {
-                                    Text(phoneClock(displayMs))
-                                        .brand(13, 500)
-                                        .foregroundStyle(.white)
-                                        .monospacedDigit()
-                                        .decoration()
-
-                                    WatchScrubber(
-                                        shell: shell,
-                                        seen: seen,
-                                        woke: $woke,
-                                        dragging: $dragging,
-                                        scrubMs: $scrubMs,
-                                        position: position
-                                    )
-
-                                    Text(phoneClock(seen.lengthMs))
-                                        .brand(13, 500)
-                                        .foregroundStyle(.white.opacity(0.8))
-                                        .monospacedDigit()
-                                        .decoration()
-                                }
-
-                                VStack(spacing: 8) {
-                                    if hasMultipleSidecars {
-                                        HStack {
-                                            Spacer()
-                                            Button {
-                                                woke += 1
-                                                shell.act(.nextSubtitleFile(ActionNextSubtitleFile()))
-                                            } label: {
-                                                Text(seen.say("player.next_subtitle"))
-                                                    .brand(12, 600)
-                                                    .foregroundStyle(.white)
-                                                    .lineLimit(1)
-                                                    .padding(.horizontal, 12)
-                                                    .frame(height: 34)
-                                                    .background(Raised.opacity(0.88), in: RoundedRectangle(cornerRadius: min(Corner.button, 12)))
-                                            }
-                                            .buttonStyle(.plain)
-                                            .saysItsWords()
-                                            Spacer()
-                                        }
-                                    }
-
-                                    HStack(spacing: 8) {
-                                        Button {
-                                            locked = true
-                                            shown = true
-                                            woke += 1
-                                        } label: {
-                                            HStack(spacing: 5) {
-                                                Icon("icon_lock_open", 18, tint: .white)
-                                                Text(seen.say("player.lock"))
-                                                    .brand(12, 600)
-                                                    .foregroundStyle(.white)
-                                                    .lineLimit(1)
-                                                    .minimumScaleFactor(0.75)
-                                            }
-                                            .padding(.horizontal, 8)
-                                            .frame(height: 40)
-                                            .contentShape(Rectangle())
-                                        }
-                                        .buttonStyle(.plain)
-                                        .saysItsWords()
-
-                                        Menu {
-                                            ForEach(playbackRates, id: \.self) { value in
-                                                Button {
-                                                    woke += 1
-                                                    shell.act(.setRate(ActionSetRate(percent: value)))
-                                                } label: {
-                                                    if ratePercent == value {
-                                                        Label(playbackRateLabel(value), systemImage: "checkmark")
-                                                    } else {
-                                                        Text(playbackRateLabel(value))
-                                                    }
-                                                }
-                                            }
-                                        } label: {
-                                            Text(playbackRateLabel(ratePercent))
-                                                .brand(12, 700)
-                                                .foregroundStyle(.white)
-                                                .fixedSize()
-                                                .padding(.horizontal, 10)
-                                                .frame(height: 36)
-                                                .background(Raised.opacity(0.85), in: RoundedRectangle(cornerRadius: min(Corner.button, 12)))
-                                        }
-                                        .accessibilityLabel(seen.say("player.speed"))
-                                        .accessibilityValue(playbackRateLabel(ratePercent))
-
-                                        Button {
-                                            woke += 1
-                                            trackSheetOpen = true
-                                        } label: {
-                                            HStack(spacing: 5) {
-                                                Icon("icon_subtitles", 18, tint: .white)
-                                                Text(seen.say("player.subtitles"))
-                                                    .brand(12, 600)
-                                                    .foregroundStyle(.white)
-                                                    .lineLimit(1)
-                                                    .minimumScaleFactor(0.75)
-                                            }
-                                            .padding(.horizontal, 8)
-                                            .frame(height: 40)
-                                            .contentShape(Rectangle())
-                                        }
-                                        .buttonStyle(.plain)
-                                        .buttonSays(sayBoth(seen.say("player.audio"), seen.say("player.subtitles")))
-
-                                        if shell.player.isPictureInPictureSupported {
-                                            Button {
-                                                woke += 1
-                                                shell.player.togglePictureInPicture()
-                                            } label: {
-                                                Image(systemName: shell.player.isPictureInPictureActive ? "pip.exit" : "pip.enter")
-                                                    .font(.system(size: 16, weight: .semibold))
-                                                    .foregroundStyle(.white)
-                                                    .frame(width: 38, height: 38)
-                                                    .contentShape(Rectangle())
-                                            }
-                                            .buttonStyle(.plain)
-                                            .buttonSays(seen.say("player.pip"))
-                                        }
-
-                                        AirPlayPicker(player: shell.player)
-                                            .frame(width: 34, height: 34)
-                                            .accessibilityLabel(seen.say("say.cast"))
-                                    }
-                                }
-                            }
-                        }
-                        .padding(.horizontal, 20)
-                        .padding(.bottom, 24)
-                    }
-                }
-                .modifier(HideWhen(hidden: trackSheetOpen))
-            }
-
-            if trackSheetOpen && !locked && !failed && !asking {
-                WatchTrackSheet(shell: shell, seen: seen) {
-                    trackSheetOpen = false
-                    woke += 1
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.black.ignoresSafeArea())
         .environment(\.layoutDirection, .leftToRight)
-        .task(id: "\(woke) \(playing) \(dragging) \(trackSheetOpen) \(locked) \(shown)") {
-            guard shown, playing, !dragging, !trackSheetOpen else { return }
-            try? await Task.sleep(nanoseconds: UInt64(controlsFor * 1e9))
+        .animation(.easeOut(duration: 0.2), value: shown)
+        .animation(.easeOut(duration: 0.2), value: over)
+        .wholeGlass(bare: !shown)
+        .task(id: "\(woke) \(playing) \(dragging) \(over == nil) \(locked) \(shown)") {
+            // A reader finds what is on the screen by going through it, which takes longer than this.
+            guard shown, playing, !dragging, over == nil, !UIAccessibility.isVoiceOverRunning else { return }
+            try? await Task.sleep(for: .seconds(controlsFor))
             if !Task.isCancelled { shown = false }
         }
         .task(id: play?.title) {
@@ -850,26 +131,341 @@ public struct Watch: View {
             if let have = seen.detail, have.title == key {
                 detail = have
             } else {
-                detail = await shell.read("/v1/titles/" + key.rawValue.replacingOccurrences(of: ":", with: "/"))
-                    .flatMap { try? TitleDetail(serializedBytes: $0) }
+                detail = await shell.read("/v1/titles/" + key.rawValue.replacingOccurrences(of: ":", with: "/"), as: TitleDetail.self)
             }
         }
-        .task {
-            kept = await shell.read("/v1/profiles/me/settings")
-                .flatMap { try? ProfileSettings(serializedBytes: $0) }
-        }
+        .task { kept = await shell.read("/v1/profiles/me/settings", as: ProfileSettings.self) }
         .onChange(of: kept) { _, now in
-            let look = now?.subtitleStyle ?? [:]
-            shell.player.wordsLook(
-                size: Int(look["size"] ?? "") ?? 1,
-                color: look["color"] ?? "#ffffff",
-                background: look["background"] ?? "none"
-            )
+            let look = SubtitleStyleConfig(from: now?.subtitleStyle)
+            shell.player.wordsLook(size: look.sizeIndex, color: look.colorHex, background: look.background)
         }
+        .onChange(of: play?.hasEpisode == true ? play?.episode : nil) { _, _ in over = nil }
         .task(id: "\(play?.state.word ?? "") \(asking)") {
             guard play?.state == .ended && !asking else { return }
-            try? await Task.sleep(nanoseconds: UInt64(endedWait * 1e9))
+            try? await Task.sleep(for: .seconds(endedWait))
             if !Task.isCancelled { shell.back() }
         }
+    }
+
+    // MARK: - What a tap does
+
+    private var playing: Bool { seen.play?.state == .playing }
+
+    private func toggle() {
+        woke += 1
+        shell.act(playing ? .pause(ActionPause()) : .unpause(ActionUnpause()))
+    }
+
+    private func leave() {
+        shell.act(.stop(ActionStop()))
+        shell.back()
+    }
+
+    private func seek(forward: Bool) {
+        woke += 1
+        shell.act(.seek(ActionSeek(toMs: forward ? seekForwardTarget(seen.positionMs, lengthMs: seen.lengthMs) : seekBackTarget(seen.positionMs))))
+    }
+
+    private func open(_ what: Over) {
+        woke += 1
+        over = what
+    }
+
+    /// The film itself: one tap shows or hides the controls, two at a side go ten seconds that way.
+    private func ground(_ size: CGSize, _ playing: Bool, _ position: String) -> some View {
+        let label = locked ? seen.say("player.unlock") : seen.say(playing ? "say.pause" : "common.play")
+        return Color.clear
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            #if os(tvOS)
+            .onTapGesture { shown.toggle() }
+            #else
+            .gesture(
+                SpatialTapGesture(count: 2)
+                    .onEnded { tap in
+                        guard !locked else { return }
+                        let forward = tap.location.x > size.width / 2
+                        leapt = (forward, (leapt?.count ?? 0) + 1)
+                        seek(forward: forward)
+                    }
+                    .exclusively(before: TapGesture().onEnded {
+                        shown.toggle()
+                        if shown { woke += 1 }
+                    })
+            )
+            #endif
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(label)
+            .accessibilityValue(locked ? "" : position)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction {
+                if locked { shown = true; woke += 1 } else { toggle() }
+            }
+            .accessibilityHidden(shown || over != nil || label.isEmpty)
+    }
+
+    // MARK: - The controls
+
+    private func controls(_ wide: Bool, _ displayMs: Int64, _ position: String, _ offer: PhoneSkipOffer?) -> some View {
+        ZStack {
+            if shown { watchShade.ignoresSafeArea().allowsHitTesting(false).transition(.opacity) }
+            if shown, !dragging, !waiting { middle(wide).transition(.opacity) }
+            VStack(spacing: 0) {
+                if shown, !dragging { top.transition(.opacity) }
+                Spacer(minLength: 0)
+                if let offer, !dragging, !seen.say(offer.labelKey).isEmpty {
+                    skip(offer).padding(.bottom, shown ? 6 : 24)
+                }
+                if shown {
+                    VStack(spacing: 2) {
+                        HStack(spacing: 14) {
+                            Timeline(shell: shell, seen: seen, woke: $woke, dragging: $dragging, scrubMs: $scrubMs, position: position)
+                            // What is left, and not how long it is: that is what is wanted here.
+                            Text(seen.lengthMs > 0 ? phoneClock(seen.lengthMs - displayMs) : phoneClock(displayMs))
+                                .brand(14, 500)
+                                .foregroundStyle(.white)
+                                .monospacedDigit()
+                                .frame(minWidth: 46, alignment: .trailing)
+                                .decoration()
+                        }
+                        foot(wide).opacity(dragging ? 0 : 1)
+                    }
+                    .transition(.opacity)
+                }
+            }
+            .padding(.horizontal, wide ? 24 : 14)
+            .padding(.bottom, wide ? 6 : 14)
+        }
+    }
+
+    /// Something is on its way, and the wheel stands where the large controls would.
+    private var waiting: Bool {
+        switch seen.play?.state {
+        case nil, .resolving?, .starting?, .switching?: true
+        default: false
+        }
+    }
+
+    private var top: some View {
+        ZStack {
+            VStack(spacing: 2) {
+                if let name = detail?.name, !name.isEmpty { Text(name).brand(17, 700).foregroundStyle(.white).lineLimit(1) }
+                if let play = seen.play, play.hasEpisode {
+                    Text(
+                        [seen.say("title.season.number").fill("n", number(play.episode.season)), seen.say("title.episode").fill("n", number(play.episode.episode))]
+                            .filter { !$0.isEmpty }.joined(separator: " · ")
+                    )
+                    .brand(13, 400).foregroundStyle(quietInk).lineLimit(1)
+                }
+            }
+            .padding(.horizontal, 110)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityHidden(detail == nil)
+            HStack(spacing: 4) {
+                Button(action: leave) { Icon("icon_back", 26).frame(width: 48, height: 48) }
+                    .buttonStyle(Pressed())
+                    .says(seen.say("player.back"))
+                Spacer()
+                if shell.player.isPictureInPictureSupported, !seen.say("player.pip").isEmpty {
+                    Button {
+                        woke += 1
+                        shell.player.togglePictureInPicture()
+                    } label: {
+                        Image(systemName: shell.player.isPictureInPictureActive ? "pip.exit" : "pip.enter")
+                            .font(.system(size: 19, weight: .medium))
+                            .foregroundStyle(.white)
+                            .frame(width: 48, height: 48)
+                    }
+                    .buttonStyle(Pressed())
+                    .says(seen.say("player.pip"))
+                }
+                if !seen.say("say.cast").isEmpty {
+                    AirPlayPicker(player: shell.player).frame(width: 40, height: 40).accessibilityLabel(seen.say("say.cast"))
+                }
+            }
+        }
+        .frame(minHeight: 56)
+    }
+
+    private func middle(_ wide: Bool) -> some View {
+        HStack(spacing: wide ? 96 : 44) {
+            large("icon_back_10", 40, "player.back_10") { seek(forward: false) }
+            large(playing ? "icon_pause" : "icon_play", 52, playing ? "say.pause" : "common.play", go: toggle)
+            large("icon_forward_10", 40, "player.forward_10") { seek(forward: true) }
+        }
+    }
+
+    private func large(_ icon: String, _ size: CGFloat, _ says: String, go: @escaping () -> Void) -> some View {
+        Button(action: go) { Icon(icon, size).frame(width: 76, height: 76) }
+            .buttonStyle(Pressed())
+            .says(seen.say(says))
+    }
+
+    private func skip(_ offer: PhoneSkipOffer) -> some View {
+        HStack {
+            Spacer()
+            LightButton(word: seen.say(offer.labelKey)) {
+                woke += 1
+                switch offer.target {
+                case .seek(let to): shell.act(.seek(ActionSeek(toMs: to)))
+                case .next(let address): shell.swap(address)
+                }
+            }
+        }
+    }
+
+    /// The things to open, spread evenly: a picture and a word each, side by side where there is
+    /// room for them all and one over the other where there is not.
+    private func foot(_ wide: Bool) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 0) { things(beside: true) }
+            HStack(alignment: .top, spacing: 0) { things(beside: false) }
+        }
+        .frame(minHeight: 50)
+    }
+
+    @ViewBuilder
+    private func things(beside: Bool) -> some View {
+        let play = seen.play
+        let rate = number(playbackRateLabel(currentRatePercent(for: play)))
+        thing("icon_speed", seen.say("player.speed"), beside, says: nil, state: rate) { open(.speed) }
+        thing("icon_lock_open", seen.say("player.lock"), beside, says: nil) {
+            locked = true
+            shown = true
+            woke += 1
+        }
+        if let play, play.hasEpisode, detail?.seasons.isEmpty == false {
+            thing("icon_episodes", seen.say("title.episodes_more"), beside, says: nil) { open(.episodes) }
+        }
+        thing("icon_subtitles", seen.say("player.audio_subtitles"), beside, says: sayBoth(seen.say("player.audio"), seen.say("player.subtitles"))) { open(.tracks) }
+        // Beside the offer of it at the end there would be two of the same.
+        if let play, play.hasNextEpisode, activeSkipOffer(play: play, positionMs: seen.positionMs)?.labelKey != "player.next" {
+            thing("icon_next", seen.say("player.next"), beside, says: nil) {
+                shell.swap(watchAddress(play.title, play.nextEpisode.season, play.nextEpisode.episode))
+            }
+        }
+    }
+
+    private func thing(_ icon: String, _ word: String, _ beside: Bool, says: String?, state: String = "", go: @escaping () -> Void) -> some View {
+        Button(action: go) {
+            Group {
+                if beside {
+                    HStack(spacing: 8) {
+                        Icon(icon, 22)
+                        Text(word).brand(14, 600).foregroundStyle(.white).lineLimit(1).fixedSize()
+                        if !state.isEmpty { Text("(\(state))").brand(14, 600).foregroundStyle(.white).fixedSize() }
+                    }
+                    .padding(.horizontal, 8)
+                } else {
+                    VStack(spacing: 4) {
+                        Icon(icon, 22)
+                        Text(state.isEmpty ? word : state).brand(11, 600).foregroundStyle(.white).lineLimit(2).minimumScaleFactor(0.8).multilineTextAlignment(.center)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 50)
+        }
+        .buttonStyle(Pressed())
+        .says(says ?? word, state: state)
+    }
+
+    // MARK: - Over the film
+
+    @ViewBuilder
+    private func panel(_ what: Over) -> some View {
+        let close = {
+            over = nil
+            woke += 1
+        }
+        switch what {
+        case .tracks: WatchTrackSheet(shell: shell, seen: seen, onDismiss: close)
+        case .speed: SpeedPanel(shell: shell, seen: seen, close: close)
+        case .episodes:
+            if let detail, let play = seen.play, play.hasEpisode {
+                EpisodesPanel(shell: shell, seen: seen, detail: detail, playing: play.episode, close: close)
+            }
+        }
+    }
+
+    /// Nothing answers a touch but this, so a hand or a pocket cannot stop the film.
+    @ViewBuilder
+    private var lock: some View {
+        if shown {
+            Button {
+                locked = false
+                woke += 1
+            } label: {
+                VStack(spacing: 10) {
+                    Icon("icon_locked", 24, tint: Back).frame(width: 56, height: 56).background(.white, in: Circle())
+                    Text(seen.say("player.unlock")).brand(15, 700).foregroundStyle(.white).shadow(color: .black, radius: 3)
+                }
+                .padding(12)
+            }
+            .buttonStyle(Pressed())
+            .saysItsWords()
+            .frame(maxHeight: .infinity, alignment: .bottom)
+            .padding(.bottom, 20)
+            .transition(.opacity)
+        }
+    }
+
+    private var refused: some View {
+        ZStack(alignment: .topLeading) {
+            Color.black.opacity(0.75).ignoresSafeArea()
+            Problem(title: seen.notice.map { seen.words[$0] ?? $0 } ?? seen.say("error.no_source"), action: seen.say("problem.retry")) {
+                if let play = seen.play, play.hasTitle {
+                    shell.act(.play(ActionPlay(episode: play.hasEpisode ? play.episode : nil, title: play.title)))
+                } else {
+                    shell.retry()
+                }
+            }
+            Button(action: leave) { Icon("icon_back", 26).frame(width: 48, height: 48) }
+                .buttonStyle(Pressed())
+                .says(seen.say("player.back"))
+                .padding(.leading, 12)
+                .padding(.top, 4)
+        }
+    }
+
+    private var still: some View {
+        ZStack {
+            Color.black.opacity(0.85).ignoresSafeArea()
+            VStack(spacing: 14) {
+                Text(seen.say("player.still"))
+                    .brand(24, 700)
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.bottom, 10)
+                LightButton(word: seen.say("player.still.yes")) {
+                    if let play = seen.play, play.hasNextEpisode {
+                        shell.swap(watchAddress(play.title, play.nextEpisode.season, play.nextEpisode.episode))
+                    } else {
+                        shell.act(.unpause(ActionUnpause()))
+                    }
+                }
+                QuietButton(word: seen.say("player.still.no"), go: leave)
+            }
+            .padding(24)
+        }
+    }
+}
+
+/// The mark of ten seconds gone or come, at the side that was tapped, for a moment.
+private struct Leap: View {
+    let forward: Bool
+    @State private var gone = false
+
+    var body: some View {
+        Icon(forward ? "icon_forward_10" : "icon_back_10", 46)
+            .frame(width: 104, height: 104)
+            .background(Color.white.opacity(0.16), in: Circle())
+            .scaleEffect(gone ? 1.12 : 0.92)
+            .opacity(gone ? 0 : 1)
+            .frame(maxWidth: .infinity, alignment: forward ? .trailing : .leading)
+            .padding(.horizontal, 64)
+            .onAppear { withAnimation(.easeOut(duration: 0.6)) { gone = true } }
+            .decoration()
     }
 }

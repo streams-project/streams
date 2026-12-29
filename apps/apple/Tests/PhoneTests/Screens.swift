@@ -302,6 +302,7 @@ let phoneWords: [String: String] = [
     "signin.use_password": "Use Password Instead",
     "signup.lead": "{brand} is free. A few details and you're ready to watch.",
     "signup.title": "Create your account",
+    "title.episode": "Episode {n}",
 ]
 
 /// A tile as the catalogue sends one. `TitleKey` refuses anything but `movie:` or `tv:` and a
