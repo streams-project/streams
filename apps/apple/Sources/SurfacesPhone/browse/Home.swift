@@ -59,7 +59,7 @@ struct Home: View {
 
         GeometryReader { proxy in
             let topInset = proxy.safeAreaInsets.top
-            let headerHigh = topBarHeight + chipRowHeight
+            let headerHigh = topBarHeight + grown(chipRowHeight)
 
             ZStack(alignment: .top) {
                 if screen == nil {
@@ -107,7 +107,7 @@ struct Home: View {
                     .padding(.top, topInset)
 
                     ChipRow(chips: makeChips(onHome: onHome, genre: genre, route: route), shown: chipsHidden ? 0 : 1)
-                        .frame(height: chipsHidden ? 0 : chipRowHeight)
+                        .frame(height: chipsHidden ? 0 : grown(chipRowHeight))
                         .clipped()
                 }
                 .background(Back.opacity(headerSolid ? 0.97 : 0))

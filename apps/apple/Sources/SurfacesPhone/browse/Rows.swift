@@ -129,7 +129,7 @@ public struct SectionRow: View {
                             Icon("icon_share", 16)
                             Text(words["title.share"] ?? "").brand(15, 500).foregroundStyle(.white).lineLimit(1)
                         }
-                        .frame(width: box.width, height: 50)
+                        .frame(width: box.width, height: grown(50))
                     }
                 }
             }
@@ -335,7 +335,7 @@ struct TopTen: View {
     var body: some View {
         VStack(spacing: -1) {
             ForEach(Array(words.split(separator: " ").enumerated()), id: \.offset) { at, word in
-                Text(word).brand(at == 0 ? 9 : 13, 800).foregroundStyle(.white).lineLimit(1)
+                Text(word).brand(capped(at == 0 ? 9 : 13), 800).foregroundStyle(.white).lineLimit(1)
             }
         }
         .padding(.horizontal, 5)
@@ -352,7 +352,7 @@ struct NewMark: View {
 
     var body: some View {
         Text(words)
-            .brand(11, 700)
+            .brand(capped(11), 700)
             .foregroundStyle(.white)
             .lineLimit(1)
             .padding(.horizontal, 8)

@@ -62,7 +62,7 @@ struct MyList: View {
                 .brand(15, 700)
                 .foregroundStyle(on ? Back : quietInk)
                 .padding(.horizontal, 12)
-                .frame(height: 32)
+                .frame(height: grown(32))
                 .background(on ? .white : .clear, in: RoundedRectangle(cornerRadius: min(Corner.button, 16)))
                 .overlay(RoundedRectangle(cornerRadius: min(Corner.button, 16)).strokeBorder(.white.opacity(on ? 0 : 0.4), lineWidth: 1))
                 .frame(minHeight: 44)

@@ -26,7 +26,7 @@ struct ProfileSheet: View {
                 RoundClose(says: words["say.close"] ?? "") { place?.close() }.frame(maxWidth: .infinity, alignment: .trailing)
             }
             .padding(.horizontal, 10)
-            .frame(height: 56)
+            .frame(height: grown(56))
 
             ScrollView {
                 VStack(spacing: 0) {

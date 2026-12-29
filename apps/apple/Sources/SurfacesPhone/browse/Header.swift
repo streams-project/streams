@@ -42,7 +42,7 @@ struct TopBar: View {
             .padding(.trailing, back == nil ? 0 : 16)
 
             Text(name)
-                .brand(24, 700)
+                .brand(capped(24), 700)
                 .foregroundStyle(.white)
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -70,7 +70,7 @@ struct BellButton: View {
                     .frame(width: 44, height: 44)
                 if unread > 0 {
                     Text(unread > 99 ? number(99) + "+" : number(unread))
-                        .brand(11, 600)
+                        .brand(capped(11), 600)
                         .foregroundStyle(.white)
                         .padding(.horizontal, 4)
                         .frame(minWidth: 20, minHeight: 20)
@@ -108,7 +108,7 @@ struct ChipRow: View {
 
     var body: some View {
         let outline = chips.count == 1 && chips[0].drops
-        let high = outline ? outlineHigh : chipHigh
+        let high = grown(outline ? outlineHigh : chipHigh)
         let inner = Corner.chip
         let outer = min(Corner.chipEnd, high / 2)
         let isRTL = layoutDirection == .rightToLeft
@@ -131,7 +131,7 @@ struct ChipRow: View {
             }
             .padding(.horizontal, 16)
         }
-        .frame(height: chipRowHeight)
+        .frame(height: grown(chipRowHeight))
         .opacity(Double(shown))
     }
 }

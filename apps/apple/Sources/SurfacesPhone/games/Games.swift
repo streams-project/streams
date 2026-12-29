@@ -64,7 +64,7 @@ struct Games: View {
                         .brand(15, 700)
                         .foregroundStyle(Back)
                         .padding(.horizontal, 16)
-                        .frame(height: 38)
+                        .frame(height: grown(38))
                         .background(.white, in: RoundedRectangle(cornerRadius: min(Corner.button, 19)))
                 }
             }

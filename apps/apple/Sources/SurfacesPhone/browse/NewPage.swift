@@ -69,7 +69,7 @@ struct NewPage: View {
                                 Text(section.title).brand(15, 700).foregroundStyle(on ? Back : .white).lineLimit(1)
                             }
                             .padding(.horizontal, 12)
-                            .frame(height: 36)
+                            .frame(height: grown(36))
                             .background(on ? .white : .clear, in: RoundedRectangle(cornerRadius: min(Corner.button, 18)))
                             .overlay(RoundedRectangle(cornerRadius: min(Corner.button, 18)).strokeBorder(.white.opacity(on ? 0 : 0.4), lineWidth: 1))
                             .frame(minHeight: 44)
@@ -81,7 +81,7 @@ struct NewPage: View {
                 }
                 .padding(.horizontal, 12)
             }
-            .frame(height: 52)
+            .frame(height: grown(52))
             .onChange(of: chosen) { _, now in
                 withAnimation(.easeInOut(duration: 0.25)) { reader.scrollTo(now, anchor: .center) }
             }

@@ -1,3 +1,4 @@
+import SurfacesShared
 import SwiftUI
 
 /// The width a screen has to work with, by class, never by device name: compact phones, medium
@@ -32,6 +33,22 @@ func billboardHigh(_ page: CGSize) -> CGFloat {
     let wide = max(0, page.width - 2 * cardSide)
     guard page.width >= 600 else { return wide / 0.712 }
     return page.width > page.height ? wide / 2.16 : wide * 9 / 16
+}
+
+/// The most the system's text size is followed: its first size made for poor sight. Past it a page
+/// 320 wide holds two or three words a line.
+let askedMost: CGFloat = 28.0 / 17
+
+/// The height of a box that holds lines of words, with the room those lines gain at the text size
+/// the viewer asked for. A smaller size leaves the box, and what a finger has to hit, as it was.
+@MainActor func grown(_ high: CGFloat, lines: CGFloat = 1) -> CGFloat {
+    high + max(0, BrandFont.asked - 1) * 20 * lines
+}
+
+/// A reference size for words that have to stay inside a mark or a bar, which follow the viewer's
+/// text size only so far.
+@MainActor func capped(_ size: CGFloat, to most: CGFloat = 1.15) -> CGFloat {
+    size * min(1, most / BrandFont.asked)
 }
 
 private struct TileBoxKey: EnvironmentKey {

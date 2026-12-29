@@ -289,12 +289,13 @@ struct Typed: View {
 
     var body: some View {
         let raised = here || !text.isEmpty
+        let grow = max(1, BrandFont.asked)
         ZStack(alignment: .leading) {
             Text(name)
                 .brand(raised ? 12 : 16, 400)
                 .foregroundStyle(quietInk)
                 .lineLimit(1)
-                .offset(y: raised ? -13 : 0)
+                .offset(y: raised ? -13 * grow : 0)
                 .accessibilityHidden(true)
             Group {
                 if hidden { SecureField("", text: $text) } else { TextField("", text: $text) }
@@ -309,10 +310,10 @@ struct Typed: View {
             .focused($here)
             .onSubmit(submit)
             .accessibilityLabel(name)
-            .offset(y: raised ? 7 : 0)
+            .offset(y: raised ? 7 * grow : 0)
         }
         .padding(.horizontal, 16)
-        .frame(height: 56)
+        .frame(height: grown(56, lines: raised ? 1.7 : 1))
         .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: Corner.field))
         .overlay(RoundedRectangle(cornerRadius: Corner.field).stroke(wrong ? Join : here ? .white : Color.white.opacity(0.35), lineWidth: here || wrong ? 2 : 1))
         .contentShape(Rectangle())

@@ -362,16 +362,16 @@ public struct GateView: View {
 
         LazyVGrid(columns: columns, alignment: .center, spacing: 20) {
             ForEach(seen.profiles, id: \.id) { profile in
-                profileCell(profile).frame(height: 101.3, alignment: .top)
+                profileCell(profile).frame(height: grown(101.3), alignment: .top)
             }
 
             // Manage mode: Add Profile tile
             if isManaging && seen.profiles.count < Int(seen.limits.profilesMax) {
-                addProfileCell().frame(height: 101.3, alignment: .top)
+                addProfileCell().frame(height: grown(101.3), alignment: .top)
             }
 
             // Edit tile / Done button
-            actionCell().frame(height: 101.3, alignment: .top)
+            actionCell().frame(height: grown(101.3), alignment: .top)
         }
         .frame(width: gridWidth)
         .padding(.top, row1Top)
@@ -415,7 +415,7 @@ public struct GateView: View {
                     // Kids badge
                     if profile.kids {
                         Text(seen.say("profile.badge.kids"))
-                            .brand(8, 700)
+                            .brand(capped(8), 700)
                             .foregroundStyle(.white)
                             .padding(.horizontal, 4)
                             .padding(.vertical, 1.5)

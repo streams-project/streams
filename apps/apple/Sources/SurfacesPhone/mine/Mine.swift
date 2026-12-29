@@ -68,7 +68,7 @@ struct Mine: View {
                     if let person {
                         ProfileAvatar(pictures: shell.pictures, profile: person, server: seen.server, size: 32, cornerRadius: Corner.card)
                     }
-                    Text(person?.name ?? seen.say("nav.mine")).brand(24, 700).foregroundStyle(.white).lineLimit(1)
+                    Text(person?.name ?? seen.say("nav.mine")).brand(capped(24), 700).foregroundStyle(.white).lineLimit(1)
                     Icon("icon_caret_down", 18, tint: .white).padding(.leading, -3)
                 }
                 .frame(height: 44)

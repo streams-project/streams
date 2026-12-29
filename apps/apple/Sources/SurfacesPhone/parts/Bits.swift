@@ -80,7 +80,7 @@ struct PlainBar<End: View>: View {
             .says(backSays)
 
             Text(title)
-                .brand(22, 600)
+                .brand(capped(22), 600)
                 .foregroundStyle(.white)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)

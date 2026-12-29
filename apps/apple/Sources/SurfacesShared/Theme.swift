@@ -34,11 +34,22 @@ public enum BrandFont {
     /// beside Latin at one size). Set from the words as they arrive.
     nonisolated(unsafe) public static var scale: CGFloat = 1
 
+    /// How large the viewer asked the system to set text, as a share of its usual size. 1 on every
+    /// app that does not set it.
+    nonisolated(unsafe) public static var asked: CGFloat = 1
+
+    /// The size words of a reference size are drawn at, for this language and this viewer. Words
+    /// larger than a page's own grow by as many points as those do and not by the same share, as the
+    /// system's own headings do.
+    public static func drawn(_ size: CGFloat) -> CGFloat {
+        (size + min(size, 17) * (asked - 1)) * scale
+    }
+
     /// How wide these words are, to the fraction. SwiftUI takes a line up to the next pixel, which adds
     /// up along a bar of words.
     public static func wide(_ words: String, _ size: CGFloat, _ weight: Int = 400) -> CGFloat {
         _ = of(size, weight)
-        guard let font = made[Int(size * scale * 10) * 1000 + weight] else { return 0 }
+        guard let font = made[Int(drawn(size) * 10) * 1000 + weight] else { return 0 }
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: words, attributes: [.font: font]))
         return CTLineGetTypographicBounds(line, nil, nil, nil)
     }
@@ -47,7 +58,7 @@ public enum BrandFont {
     public static func outline(_ words: String, _ size: CGFloat, _ weight: Int) -> (path: CGPath, wide: CGFloat) {
         let path = CGMutablePath()
         _ = of(size, weight)
-        guard let font = made[Int(size * scale * 10) * 1000 + weight] else { return (path, 0) }
+        guard let font = made[Int(drawn(size) * 10) * 1000 + weight] else { return (path, 0) }
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: words, attributes: [.font: font]))
         for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
             let count = CTRunGetGlyphCount(run)
@@ -67,12 +78,12 @@ public enum BrandFont {
     /// How high the system sets a line of this face with nothing added: what stands over the line and
     /// what hangs under it (`hhea` in the file), each to a whole point.
     static func natural(_ size: CGFloat) -> CGFloat {
-        (size * scale * 1984 / 2048).rounded() + (size * scale * 494 / 2048).rounded()
+        (drawn(size) * 1984 / 2048).rounded() + (drawn(size) * 494 / 2048).rounded()
     }
 
     /// Inter at a reference size and a weight from 400 to 800.
     public static func of(_ size: CGFloat, _ weight: Int = 400) -> Font {
-        let size = size * scale
+        let size = drawn(size)
         let key = Int(size * 10) * 1000 + weight
         if let kept = made[key] { return Font(kept) }
         guard let face else { return .system(size: size) }

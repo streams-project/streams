@@ -76,7 +76,7 @@ struct BottomBar: View {
                             Icon(item.here && item.icon == "icon_home" ? "icon_home_filled" : item.icon, 24, tint: item.here ? .white : quietInk)
                         }
                         Text(item.word)
-                            .brand(11, item.here ? 600 : 400)
+                            .brand(capped(11), item.here ? 600 : 400)
                             .foregroundStyle(item.here ? .white : quietInk)
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
@@ -97,7 +97,6 @@ struct BottomBar: View {
         .frame(height: 63)
         .background(sheetFill.opacity(0.97), in: shape)
         .overlay(shape.stroke(hairline, lineWidth: 1))
-        .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 }
 

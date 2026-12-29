@@ -146,7 +146,7 @@ struct SearchSuggestions: View {
         }
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: 52)
+        .frame(height: grown(52))
     }
 }
 
@@ -266,8 +266,8 @@ public struct SearchView: View {
                 .buttonStyle(Pressed())
                 .padding(.leading, 4)
                 .says(words["common.back"] ?? "")
-            TextField("", text: fieldBinding, prompt: Text(words["nav.search"] ?? "").font(BrandFont.of(18)).foregroundColor(Muted))
-                .font(BrandFont.of(18))
+            TextField("", text: fieldBinding, prompt: Text(words["nav.search"] ?? "").font(BrandFont.of(capped(18, to: 1.4))).foregroundColor(Muted))
+                .font(BrandFont.of(capped(18, to: 1.4)))
                 .foregroundStyle(.white)
                 .tint(.white)
                 .textInputAutocapitalization(.never)

@@ -344,7 +344,7 @@ private struct TitleAct: View {
     var body: some View {
         VStack(spacing: 7) {
             Icon(icon, 24, tint: .white)
-            Text(word).brand(12, 400).foregroundStyle(Muted).lineLimit(1).minimumScaleFactor(0.8)
+            Text(word).brand(12, 400).foregroundStyle(Muted).lineLimit(2).minimumScaleFactor(0.8).multilineTextAlignment(.center)
         }
         .frame(width: 96)
         .frame(minHeight: 52)
@@ -388,7 +388,7 @@ struct TitleTabButton: View {
                 .foregroundStyle(chosen ? .white : quietInk)
                 .lineLimit(1)
                 .padding(.horizontal, 12)
-                .frame(height: 48)
+                .frame(height: grown(48))
                 .overlay(alignment: .top) { if chosen { Accent.frame(height: 4) } }
         }
         .buttonStyle(Pressed())
@@ -411,7 +411,7 @@ private struct TitleMore: View {
                 RoundClose(says: words["say.close"] ?? "") { place?.close() }.frame(maxWidth: .infinity, alignment: .trailing)
             }
             .padding(.horizontal, 6)
-            .frame(height: 56)
+            .frame(height: grown(56))
             ScrollView {
                 VStack(spacing: 14) {
                     TitleFacts(data: data, words: words)

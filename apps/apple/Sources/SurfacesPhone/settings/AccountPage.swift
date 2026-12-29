@@ -2,6 +2,7 @@ import Contract
 import Ports
 import SurfacesShared
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The account: whose it is, how it is kept safe, where it is signed in, and the ways to leave it
 /// (reference: note 08, "Account": cards of lines under group names, the ways out edged at the foot).
@@ -88,42 +89,51 @@ struct AccountPage: View {
         }
     }
 
-    /// The copy is asked for, written to a file the system can hand on, and offered.
+    /// The copy is asked for and offered.
     private func export() {
         working = true
         Task {
             await sendAsked(shell, seen, place, "GET", "/v1/account/export") { body in
-                guard let copy = try? AccountExport(serializedBytes: body), let json = try? copy.jsonUTF8Data(),
-                      let file = Self.keep(json, seen.brand) else { return }
-                place?.show { CopySheet(seen: seen, file: file) }
+                guard let copy = try? AccountExport(serializedBytes: body), let json = try? copy.jsonUTF8Data() else { return }
+                let brand = seen.brand.lowercased().filter(\.isLetter)
+                place?.show { CopySheet(seen: seen, copy: AccountCopy(name: "\(brand.isEmpty ? "account" : brand)-account.json", json: json)) }
             } refused: { place?.say($0) }
             working = false
         }
     }
+}
 
-    private static func keep(_ json: Data, _ brand: String) -> URL? {
-        let name = brand.lowercased().filter(\.isLetter)
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(name.isEmpty ? "account" : name)-account.json")
-        do {
-            try json.write(to: file, options: [.atomic, .completeFileProtection])
-            return file
-        } catch { return nil }
+#if !os(tvOS)
+/// The copy as the system hands it on. It is held in memory and nowhere else: the system writes a
+/// file of its own for whoever the viewer gives it to, and nothing of the account stays behind.
+private struct AccountCopy: Transferable {
+    let name: String
+    let json: Data
+
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(exportedContentType: .json) { $0.json }.suggestedFileName { $0.name }
     }
 }
+#else
+private struct AccountCopy {
+    let name: String
+    let json: Data
+}
+#endif
 
 /// The copy of the account, ready to be kept somewhere.
 private struct CopySheet: View {
     let seen: Seen
-    let file: URL
+    let copy: AccountCopy
 
     var body: some View {
         let words = seen.words
         FootSheet(title: words["settings.export"] ?? "", closeSays: words["say.close"] ?? "") {
             #if !os(tvOS)
-            ShareLink(item: file) {
+            ShareLink(item: copy, preview: SharePreview(copy.name)) {
                 HStack(spacing: 27) {
                     Icon("icon_share", 24)
-                    Text(file.lastPathComponent).brand(17, 400).foregroundStyle(.white)
+                    Text(copy.name).brand(17, 400).foregroundStyle(.white)
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 12)
@@ -133,8 +143,6 @@ private struct CopySheet: View {
             .saysItsWords()
             #endif
         }
-        // Nothing of the account stays behind on the device.
-        .onDisappear { try? FileManager.default.removeItem(at: file) }
     }
 }
 

@@ -13,6 +13,8 @@ public struct Phone: View {
     @State private var ground: RouteTarget? = nil
     /// How far a swipe from the page's edge has drawn it aside.
     @State private var aside: CGFloat = 0
+    /// The system's text size, read as what it makes of a hundred points of a page's own words.
+    @ScaledMetric(relativeTo: .body) private var hundred: CGFloat = 100
 
     public init(shell: Shell) {
         self.shell = shell
@@ -21,6 +23,7 @@ public struct Phone: View {
     public var body: some View {
         let seen = shell.seen
         BrandFont.scale = min(max(CGFloat(Double(seen.words["language.text_scale"] ?? "") ?? 1), 0.8), 1.4)
+        BrandFont.asked = min(hundred / 100, askedMost)
         Speaking.digits = seen.words["language.digits"] ?? "latn"
         Speaking.code = seen.language.isEmpty ? "en" : seen.language
         let route = seen.route
@@ -31,7 +34,7 @@ public struct Phone: View {
                 Back.ignoresSafeArea()
                 if let below, below.isGround, !seen.profiles.isEmpty || !over {
                     Pages(shell: shell, seen: seen, search: search, place: below)
-                        .id(below.address)
+                        .id("\(below.address) \(BrandFont.asked)")
                         .transition(.opacity)
                         // Out of sight and out of reach while something stands over it.
                         .allowsHitTesting(!over)
@@ -42,6 +45,8 @@ public struct Phone: View {
                     page(seen)
                         .background(Back.ignoresSafeArea())
                         .id(route.target == .title ? route.address : route.target == .screen ? route.screen.word : String(route.target.rawValue))
+                        // A page is set again when the text size changes under it, a film goes on.
+                        .id(route.target == .watch ? 1 : BrandFont.asked)
                         .offset(x: seen.rtl ? -aside : aside)
                         .transition(pushed(seen.rtl))
                         .accessibilityHidden(place.sheet != nil)
@@ -237,7 +242,7 @@ private struct KidsPill: View {
                     Onward(size: 11)
                 }
                 .padding(.horizontal, 14)
-                .frame(height: 48)
+                .frame(height: grown(48))
                 .background(sheetFill.opacity(0.97), in: RoundedRectangle(cornerRadius: min(Corner.button, 24)))
                 .overlay(RoundedRectangle(cornerRadius: min(Corner.button, 24)).stroke(hairline, lineWidth: 1))
             }
