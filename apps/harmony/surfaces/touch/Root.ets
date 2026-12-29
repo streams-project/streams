@@ -11,7 +11,7 @@
 // The opening, connection failure and utility routes are drawn by Problem.
 import { ADDRESS } from '../../contract/contract';
 import { Seen, Shell } from '../../ports/Ports';
-import { DoorScreen, SignInScreen } from './Door';
+import { ActivateScreen, DoorScreen, SignInScreen } from './Door';
 import { HelpScreen } from './Help';
 import { Home } from './Home';
 import { ProblemScreen, WaitingScreen } from './Problem';
@@ -110,6 +110,11 @@ export struct Root {
       })
     } else if (this.target() === 'sign_in') {
       SignInScreen({
+        shell: this.shell,
+        seen: this.seen,
+      })
+    } else if (this.target() === 'activate') {
+      ActivateScreen({
         shell: this.shell,
         seen: this.seen,
       })

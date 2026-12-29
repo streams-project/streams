@@ -8,15 +8,20 @@
 import { LengthMetrics } from '@kit.ArkUI';
 import { ADDRESS } from '../../contract/contract';
 import { sendCodeAction, signInAction, signInCodeAction } from '../../contract/effects';
+import {
+  encodeDeviceDecision, encodeRecoveryFinish, encodeRecoveryStart, encodeSignUp, good,
+  readErrorBody,
+} from '../../contract/read';
 import { Seen, Shell } from '../../ports/Ports';
 import { SKIP_ALL } from './Heard';
 import { ICON_BACK } from './Icons';
 import { word } from './Words';
 import {
-  ACCENT, argb, BACK, CORNER_BUTTON, CORNER_FIELD, INK, JOIN, MUTED, RAISED, round,
+  ACCENT, argb, BACK, CORNER_BUTTON, CORNER_CARD, CORNER_FIELD, INK, JOIN, MUTED, PLATE, RAISED,
+  round,
 } from './Theme';
 import {
-  BAR_BOX, BAR_ICON, CATEGORY_PAD_SIDE, CHIP_PAD, DOOR_BRAND_GAP, DOOR_BRAND_TYPE,
+  BAR_BOX, BAR_ICON, CARD_PAD, CATEGORY_PAD_SIDE, CHIP_PAD, DOOR_BRAND_GAP, DOOR_BRAND_TYPE,
   DOOR_BUTTON_GAP, DOOR_BUTTON_HIGH, DOOR_PAD, HAIRLINE, NOTICE_BAR, NOTICE_BAR_EDGE,
   SIGNIN_FIELD_GAP, SIGNIN_GAP, SIGNIN_NOTICE_GAP, SIGNIN_PAD_HIGH, SIGNIN_PAD_SIDE,
   SIGNIN_TITLE_TYPE, TITLE_SYNOPSIS_TYPE, WIDE_BUTTON_TYPE,
@@ -105,31 +110,544 @@ export struct DoorScreen {
   }
 }
 
-/** Email + password or email verification-code sign-in (`target === 'sign_in'`). `door/Doors.kt:80-136`. */
+const MODE_PASSWORD: number = 0;
+const MODE_CODE: number = 1;
+const MODE_SIGN_UP: number = 2;
+const MODE_RECOVER: number = 3;
+
+/** Email + password, verification-code, sign-up, and password-recovery screen (`target === 'sign_in'`). `door/Doors.kt:162-490`. */
 @ComponentV2
 export struct SignInScreen {
   @Require @Param shell: Shell;
   @Require @Param seen: Seen;
 
+  @Local mode: number = MODE_PASSWORD;
   @Local email: string = '';
   @Local password: string = '';
+  @Local firstName: string = '';
   @Local code: string = '';
-  @Local codeMode: boolean = false;
+  @Local newPassword: string = '';
+  @Local recoverySent: boolean = false;
+  @Local busy: boolean = false;
+  @Local statusMessage: string = '';
+  @Local errorMessage: string = '';
+
+  private switchMode(next: number): void {
+    this.mode = next;
+    this.code = '';
+    this.newPassword = '';
+    this.recoverySent = false;
+    this.busy = false;
+    this.statusMessage = '';
+    this.errorMessage = '';
+  }
+
+  private errorFromReply(reply: ArrayBuffer, fallbackKey: string): string {
+    const parsed = readErrorBody(reply);
+    if (parsed !== null && parsed.label.length > 0) {
+      const translated = this.seen.words[parsed.label];
+      if (translated !== undefined && translated.length > 0) {
+        return translated;
+      }
+      return parsed.label;
+    }
+    return this.seen.words[fallbackKey] ?? '';
+  }
 
   private submit(): void {
-    if (this.codeMode) {
+    if (this.mode === MODE_CODE) {
       this.shell.act(signInCodeAction(this.email.trim(), this.code.trim()));
+      return;
+    }
+    if (this.mode === MODE_SIGN_UP) {
+      this.submitSignUp();
+      return;
+    }
+    if (this.mode === MODE_RECOVER) {
+      if (this.recoverySent) {
+        this.submitRecoveryFinish();
+      } else {
+        this.submitRecoveryStart();
+      }
       return;
     }
     this.shell.act(signInAction(this.email, this.password));
   }
 
   private requestCode(): void {
-    this.codeMode = true;
+    this.switchMode(MODE_CODE);
     const trimmed = this.email.trim();
     if (trimmed.length > 0) {
       this.shell.act(sendCodeAction(trimmed));
     }
+  }
+
+  private submitSignUp(): void {
+    const trimmedEmail = this.email.trim();
+    const trimmedName = this.firstName.trim();
+    if (this.busy || trimmedEmail.length === 0 || trimmedName.length === 0 || this.password.length === 0) {
+      return;
+    }
+    this.busy = true;
+    this.errorMessage = '';
+    this.statusMessage = '';
+    const body = encodeSignUp(trimmedEmail, this.password, trimmedName, '');
+    this.shell.send('POST', '/v1/auth/signup', body, (status: number, reply: ArrayBuffer): void => {
+      this.busy = false;
+      if (good(status)) {
+        this.mode = MODE_PASSWORD;
+        this.statusMessage = word(this.seen, 'signin.join_done');
+      } else {
+        this.errorMessage = this.errorFromReply(reply, 'error.sign_up');
+      }
+    });
+  }
+
+  private submitRecoveryStart(): void {
+    const trimmedEmail = this.email.trim();
+    if (this.busy || trimmedEmail.length === 0) {
+      return;
+    }
+    this.busy = true;
+    this.errorMessage = '';
+    this.statusMessage = '';
+    this.shell.send('POST', '/v1/auth/recovery/start', encodeRecoveryStart(trimmedEmail), (status: number, reply: ArrayBuffer): void => {
+      this.busy = false;
+      if (good(status)) {
+        this.recoverySent = true;
+      } else {
+        this.errorMessage = this.errorFromReply(reply, 'error.email');
+      }
+    });
+  }
+
+  private submitRecoveryFinish(): void {
+    const trimmedEmail = this.email.trim();
+    const trimmedCode = this.code.trim();
+    if (this.busy || trimmedEmail.length === 0 || trimmedCode.length === 0 || this.newPassword.length === 0) {
+      return;
+    }
+    this.busy = true;
+    this.errorMessage = '';
+    this.statusMessage = '';
+    const body = encodeRecoveryFinish(trimmedEmail, trimmedCode, this.newPassword);
+    this.shell.send('POST', '/v1/auth/recovery/finish', body, (status: number, reply: ArrayBuffer): void => {
+      this.busy = false;
+      if (good(status)) {
+        this.password = this.newPassword;
+        this.newPassword = '';
+        this.code = '';
+        this.recoverySent = false;
+        this.mode = MODE_PASSWORD;
+        this.statusMessage = word(this.seen, 'common.done');
+      } else {
+        this.errorMessage = this.errorFromReply(reply, 'error.code');
+      }
+    });
+  }
+
+  private heading(): string {
+    if (this.mode === MODE_SIGN_UP) {
+      return word(this.seen, 'door.join');
+    }
+    if (this.mode === MODE_RECOVER) {
+      return word(this.seen, 'signin.reset_password');
+    }
+    return word(this.seen, 'door.sign_in');
+  }
+
+  private primaryLabel(): string {
+    if (this.mode === MODE_SIGN_UP) {
+      return word(this.seen, 'door.join');
+    }
+    if (this.mode === MODE_RECOVER) {
+      return this.recoverySent ? word(this.seen, 'signin.reset_password') : word(this.seen, 'common.next');
+    }
+    return word(this.seen, 'door.sign_in');
+  }
+
+  private handleBack(): void {
+    if (this.mode === MODE_PASSWORD) {
+      this.shell.back();
+    } else {
+      this.switchMode(MODE_PASSWORD);
+    }
+  }
+
+  build() {
+    Column() {
+      Row() {
+        Stack() {
+          Image(ICON_BACK)
+            .width(BAR_ICON)
+            .height(BAR_ICON)
+            .fillColor(INK)
+            .scale(this.seen.rtl ? { x: -1 } : { x: 1 })
+            .accessibilityLevel(SKIP_ALL)
+        }
+        .width(BAR_BOX)
+        .height(BAR_BOX)
+        .borderRadius(round(CORNER_BUTTON, BAR_BOX))
+        .onClick(() => this.handleBack())
+        .accessibilityGroup(true)
+        .accessibilityText(word(this.seen, 'common.back'))
+      }
+      .width('100%')
+      .height(NOTICE_BAR)
+      .padding({ start: LengthMetrics.vp(NOTICE_BAR_EDGE), end: LengthMetrics.vp(NOTICE_BAR_EDGE) })
+      .alignItems(VerticalAlign.Center)
+
+      Scroll() {
+        Column() {
+          Text(this.heading())
+            .fontSize(SIGNIN_TITLE_TYPE)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(INK)
+
+          Stack().height(SIGNIN_GAP)
+
+          TextInput({
+            text: this.email,
+            placeholder: word(this.seen, 'signin.email'),
+          })
+            .type(InputType.Email)
+            .enterKeyType(EnterKeyType.Next)
+            .width('100%')
+            .constraintSize({ minHeight: DOOR_BUTTON_HIGH })
+            .padding({
+              start: LengthMetrics.vp(CHIP_PAD),
+              end: LengthMetrics.vp(CHIP_PAD),
+              top: LengthMetrics.vp(SIGNIN_FIELD_GAP),
+              bottom: LengthMetrics.vp(SIGNIN_FIELD_GAP),
+            })
+            .backgroundColor(RAISED)
+            .borderRadius(CORNER_FIELD)
+            .border({ width: HAIRLINE, color: argb(INK, 0.28) })
+            .fontSize(TITLE_SYNOPSIS_TYPE)
+            .placeholderColor(MUTED)
+            .fontColor(INK)
+            .caretColor(INK)
+            .enabled(!this.busy)
+            .onChange((value: string) => {
+              this.email = value;
+              this.errorMessage = '';
+            })
+            .accessibilityText(word(this.seen, 'signin.email'))
+
+          Stack().height(SIGNIN_FIELD_GAP)
+
+          if (this.mode === MODE_CODE) {
+            TextInput({
+              text: this.code,
+              placeholder: word(this.seen, 'signin.code'),
+            })
+              .type(InputType.Normal)
+              .enterKeyType(EnterKeyType.Done)
+              .width('100%')
+              .constraintSize({ minHeight: DOOR_BUTTON_HIGH })
+              .padding({
+                start: LengthMetrics.vp(CHIP_PAD),
+                end: LengthMetrics.vp(CHIP_PAD),
+                top: LengthMetrics.vp(SIGNIN_FIELD_GAP),
+                bottom: LengthMetrics.vp(SIGNIN_FIELD_GAP),
+              })
+              .backgroundColor(RAISED)
+              .borderRadius(CORNER_FIELD)
+              .border({ width: HAIRLINE, color: argb(INK, 0.28) })
+              .fontSize(TITLE_SYNOPSIS_TYPE)
+              .placeholderColor(MUTED)
+              .fontColor(INK)
+              .caretColor(INK)
+              .onChange((value: string) => {
+                this.code = value;
+                this.errorMessage = '';
+              })
+              .onSubmit(() => this.submit())
+              .accessibilityText(word(this.seen, 'signin.code'))
+          } else if (this.mode === MODE_SIGN_UP) {
+            TextInput({
+              text: this.firstName,
+              placeholder: word(this.seen, 'profile.name'),
+            })
+              .type(InputType.Normal)
+              .enterKeyType(EnterKeyType.Next)
+              .width('100%')
+              .constraintSize({ minHeight: DOOR_BUTTON_HIGH })
+              .padding({
+                start: LengthMetrics.vp(CHIP_PAD),
+                end: LengthMetrics.vp(CHIP_PAD),
+                top: LengthMetrics.vp(SIGNIN_FIELD_GAP),
+                bottom: LengthMetrics.vp(SIGNIN_FIELD_GAP),
+              })
+              .backgroundColor(RAISED)
+              .borderRadius(CORNER_FIELD)
+              .border({ width: HAIRLINE, color: argb(INK, 0.28) })
+              .fontSize(TITLE_SYNOPSIS_TYPE)
+              .placeholderColor(MUTED)
+              .fontColor(INK)
+              .caretColor(INK)
+              .enabled(!this.busy)
+              .onChange((value: string) => {
+                this.firstName = value;
+                this.errorMessage = '';
+              })
+              .accessibilityText(word(this.seen, 'profile.name'))
+
+            Stack().height(SIGNIN_FIELD_GAP)
+
+            TextInput({
+              text: this.password,
+              placeholder: word(this.seen, 'signin.password'),
+            })
+              .type(InputType.Password)
+              .enterKeyType(EnterKeyType.Done)
+              .width('100%')
+              .constraintSize({ minHeight: DOOR_BUTTON_HIGH })
+              .padding({
+                start: LengthMetrics.vp(CHIP_PAD),
+                end: LengthMetrics.vp(CHIP_PAD),
+                top: LengthMetrics.vp(SIGNIN_FIELD_GAP),
+                bottom: LengthMetrics.vp(SIGNIN_FIELD_GAP),
+              })
+              .backgroundColor(RAISED)
+              .borderRadius(CORNER_FIELD)
+              .border({ width: HAIRLINE, color: argb(INK, 0.28) })
+              .fontSize(TITLE_SYNOPSIS_TYPE)
+              .placeholderColor(MUTED)
+              .fontColor(INK)
+              .caretColor(INK)
+              .enabled(!this.busy)
+              .onChange((value: string) => {
+                this.password = value;
+                this.errorMessage = '';
+              })
+              .onSubmit(() => this.submit())
+              .accessibilityText(word(this.seen, 'signin.password'))
+          } else if (this.mode === MODE_RECOVER) {
+            if (this.recoverySent) {
+              TextInput({
+                text: this.code,
+                placeholder: word(this.seen, 'signin.code'),
+              })
+                .type(InputType.Normal)
+                .enterKeyType(EnterKeyType.Next)
+                .width('100%')
+                .constraintSize({ minHeight: DOOR_BUTTON_HIGH })
+                .padding({
+                  start: LengthMetrics.vp(CHIP_PAD),
+                  end: LengthMetrics.vp(CHIP_PAD),
+                  top: LengthMetrics.vp(SIGNIN_FIELD_GAP),
+                  bottom: LengthMetrics.vp(SIGNIN_FIELD_GAP),
+                })
+                .backgroundColor(RAISED)
+                .borderRadius(CORNER_FIELD)
+                .border({ width: HAIRLINE, color: argb(INK, 0.28) })
+                .fontSize(TITLE_SYNOPSIS_TYPE)
+                .placeholderColor(MUTED)
+                .fontColor(INK)
+                .caretColor(INK)
+                .enabled(!this.busy)
+                .onChange((value: string) => {
+                  this.code = value;
+                  this.errorMessage = '';
+                })
+                .accessibilityText(word(this.seen, 'signin.code'))
+
+              Stack().height(SIGNIN_FIELD_GAP)
+
+              TextInput({
+                text: this.newPassword,
+                placeholder: word(this.seen, 'signin.new_password'),
+              })
+                .type(InputType.Password)
+                .enterKeyType(EnterKeyType.Done)
+                .width('100%')
+                .constraintSize({ minHeight: DOOR_BUTTON_HIGH })
+                .padding({
+                  start: LengthMetrics.vp(CHIP_PAD),
+                  end: LengthMetrics.vp(CHIP_PAD),
+                  top: LengthMetrics.vp(SIGNIN_FIELD_GAP),
+                  bottom: LengthMetrics.vp(SIGNIN_FIELD_GAP),
+                })
+                .backgroundColor(RAISED)
+                .borderRadius(CORNER_FIELD)
+                .border({ width: HAIRLINE, color: argb(INK, 0.28) })
+                .fontSize(TITLE_SYNOPSIS_TYPE)
+                .placeholderColor(MUTED)
+                .fontColor(INK)
+                .caretColor(INK)
+                .enabled(!this.busy)
+                .onChange((value: string) => {
+                  this.newPassword = value;
+                  this.errorMessage = '';
+                })
+                .onSubmit(() => this.submit())
+                .accessibilityText(word(this.seen, 'signin.new_password'))
+            }
+          } else {
+            TextInput({
+              text: this.password,
+              placeholder: word(this.seen, 'signin.password'),
+            })
+              .type(InputType.Password)
+              .enterKeyType(EnterKeyType.Done)
+              .width('100%')
+              .constraintSize({ minHeight: DOOR_BUTTON_HIGH })
+              .padding({
+                start: LengthMetrics.vp(CHIP_PAD),
+                end: LengthMetrics.vp(CHIP_PAD),
+                top: LengthMetrics.vp(SIGNIN_FIELD_GAP),
+                bottom: LengthMetrics.vp(SIGNIN_FIELD_GAP),
+              })
+              .backgroundColor(RAISED)
+              .borderRadius(CORNER_FIELD)
+              .border({ width: HAIRLINE, color: argb(INK, 0.28) })
+              .fontSize(TITLE_SYNOPSIS_TYPE)
+              .placeholderColor(MUTED)
+              .fontColor(INK)
+              .caretColor(INK)
+              .onChange((value: string) => {
+                this.password = value;
+                this.errorMessage = '';
+              })
+              .onSubmit(() => this.submit())
+              .accessibilityText(word(this.seen, 'signin.password'))
+          }
+
+          Stack().height(SIGNIN_GAP)
+
+          DoorButton({
+            label: this.primaryLabel(),
+            primary: true,
+            tap: () => this.submit(),
+          })
+
+          if (this.statusMessage.length > 0) {
+            Stack().height(SIGNIN_NOTICE_GAP)
+
+            Text(this.statusMessage)
+              .fontSize(TITLE_SYNOPSIS_TYPE)
+              .fontColor(INK)
+          }
+
+          if (this.errorMessage.length > 0) {
+            Stack().height(SIGNIN_NOTICE_GAP)
+
+            Text(this.errorMessage)
+              .fontSize(TITLE_SYNOPSIS_TYPE)
+              .fontColor(JOIN)
+          } else if (this.seen.notice !== null && this.seen.notice.length > 0) {
+            Stack().height(SIGNIN_NOTICE_GAP)
+
+            Text(this.seen.notice)
+              .fontSize(TITLE_SYNOPSIS_TYPE)
+              .fontColor(JOIN)
+          }
+
+          Stack().height(SIGNIN_GAP)
+
+          if (this.mode !== MODE_CODE) {
+            DoorButton({
+              label: word(this.seen, 'signin.code.send'),
+              primary: false,
+              tap: () => this.requestCode(),
+            })
+
+            Stack().height(DOOR_BUTTON_GAP)
+          } else {
+            DoorButton({
+              label: word(this.seen, 'signin.password'),
+              primary: false,
+              tap: () => this.switchMode(MODE_PASSWORD),
+            })
+
+            Stack().height(DOOR_BUTTON_GAP)
+          }
+
+          if (this.mode !== MODE_RECOVER) {
+            DoorButton({
+              label: word(this.seen, 'signin.forgot'),
+              primary: false,
+              tap: () => this.switchMode(MODE_RECOVER),
+            })
+
+            Stack().height(DOOR_BUTTON_GAP)
+          }
+
+          if (this.mode !== MODE_SIGN_UP) {
+            DoorButton({
+              label: word(this.seen, 'door.join'),
+              primary: false,
+              tap: () => this.switchMode(MODE_SIGN_UP),
+            })
+
+            Stack().height(DOOR_BUTTON_GAP)
+          }
+
+          DoorButton({
+            label: word(this.seen, 'door.help'),
+            primary: false,
+            tap: () => this.shell.go(ADDRESS.HELP),
+          })
+        }
+        .width('100%')
+        .padding({
+          start: LengthMetrics.vp(SIGNIN_PAD_SIDE),
+          end: LengthMetrics.vp(SIGNIN_PAD_SIDE),
+          top: LengthMetrics.vp(SIGNIN_PAD_HIGH),
+          bottom: LengthMetrics.vp(SIGNIN_PAD_HIGH),
+        })
+        .alignItems(HorizontalAlign.Start)
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .scrollBar(BarState.Off)
+      .align(Alignment.TopStart)
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(BACK)
+  }
+}
+
+/** Approve or deny a television's device sign-in code (`target === 'activate'`). `door/Doors.kt:507`. */
+@ComponentV2
+export struct ActivateScreen {
+  @Require @Param shell: Shell;
+  @Require @Param seen: Seen;
+
+  @Local code: string = '';
+  @Local busy: boolean = false;
+  @Local done: boolean = false;
+  @Local errorMessage: string = '';
+
+  aboutToAppear(): void {
+    const initial = this.seen.route?.code ?? '';
+    if (initial.length > 0) {
+      this.code = initial.toUpperCase();
+    }
+  }
+
+  private decide(path: string): void {
+    const trimmed = this.code.trim().toUpperCase();
+    if (this.busy || trimmed.length === 0) {
+      return;
+    }
+    this.busy = true;
+    this.errorMessage = '';
+    this.shell.send('POST', path, encodeDeviceDecision(trimmed), (status: number, reply: ArrayBuffer): void => {
+      this.busy = false;
+      if (good(status)) {
+        this.done = true;
+      } else {
+        const parsed = readErrorBody(reply);
+        if (parsed !== null && parsed.label.length > 0) {
+          this.errorMessage = this.seen.words[parsed.label] ?? parsed.label;
+        } else {
+          this.errorMessage = word(this.seen, 'error.code');
+        }
+      }
+    });
   }
 
   build() {
@@ -156,150 +674,94 @@ export struct SignInScreen {
       .alignItems(VerticalAlign.Center)
 
       Scroll() {
-        Column() {
-          Text(word(this.seen, 'door.sign_in'))
+        Column({ space: SIGNIN_GAP }) {
+          Text(word(this.seen, 'settings.pair_tv'))
             .fontSize(SIGNIN_TITLE_TYPE)
             .fontWeight(FontWeight.Bold)
             .fontColor(INK)
+            .width('100%')
 
-        Stack().height(SIGNIN_GAP)
+          Column({ space: SIGNIN_FIELD_GAP }) {
+            if (this.done) {
+              Text(word(this.seen, 'common.done'))
+                .fontSize(TITLE_SYNOPSIS_TYPE)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(INK)
+                .width('100%')
+              DoorButton({
+                label: word(this.seen, 'common.back'),
+                primary: true,
+                tap: () => this.shell.back(),
+              })
+            } else {
+              Text(word(this.seen, 'signin.step2'))
+                .fontSize(TITLE_SYNOPSIS_TYPE)
+                .fontColor(MUTED)
+                .width('100%')
 
-        TextInput({
-          text: this.email,
-          placeholder: word(this.seen, 'signin.email'),
-        })
-          .type(InputType.Email)
-          .enterKeyType(EnterKeyType.Next)
+              TextInput({
+                text: this.code,
+                placeholder: word(this.seen, 'signin.code'),
+              })
+                .type(InputType.Normal)
+                .enterKeyType(EnterKeyType.Done)
+                .width('100%')
+                .constraintSize({ minHeight: DOOR_BUTTON_HIGH })
+                .padding({
+                  start: LengthMetrics.vp(CHIP_PAD),
+                  end: LengthMetrics.vp(CHIP_PAD),
+                  top: LengthMetrics.vp(SIGNIN_FIELD_GAP),
+                  bottom: LengthMetrics.vp(SIGNIN_FIELD_GAP),
+                })
+                .backgroundColor(RAISED)
+                .borderRadius(CORNER_FIELD)
+                .border({ width: HAIRLINE, color: argb(INK, 0.28) })
+                .fontSize(TITLE_SYNOPSIS_TYPE)
+                .placeholderColor(MUTED)
+                .fontColor(INK)
+                .caretColor(INK)
+                .enabled(!this.busy)
+                .onChange((value: string) => {
+                  this.code = value.toUpperCase();
+                  this.errorMessage = '';
+                })
+                .onSubmit(() => this.decide('/v1/auth/device/approve'))
+                .accessibilityText(word(this.seen, 'signin.code'))
+
+              if (this.errorMessage.length > 0) {
+                Text(this.errorMessage)
+                  .fontSize(TITLE_SYNOPSIS_TYPE)
+                  .fontColor(JOIN)
+                  .width('100%')
+              }
+
+              DoorButton({
+                label: word(this.seen, 'common.done'),
+                primary: true,
+                tap: () => this.decide('/v1/auth/device/approve'),
+              })
+
+              DoorButton({
+                label: word(this.seen, 'common.cancel'),
+                primary: false,
+                tap: () => this.decide('/v1/auth/device/deny'),
+              })
+            }
+          }
           .width('100%')
-          .constraintSize({ minHeight: DOOR_BUTTON_HIGH })
-          .padding({
-            start: LengthMetrics.vp(CHIP_PAD),
-            end: LengthMetrics.vp(CHIP_PAD),
-            top: LengthMetrics.vp(SIGNIN_FIELD_GAP),
-            bottom: LengthMetrics.vp(SIGNIN_FIELD_GAP),
-          })
-          .backgroundColor(RAISED)
-          .borderRadius(CORNER_FIELD)
-          .border({ width: HAIRLINE, color: argb(INK, 0.28) })
-          .fontSize(TITLE_SYNOPSIS_TYPE)
-          .placeholderColor(MUTED)
-          .fontColor(INK)
-          .caretColor(INK)
-          .onChange((value: string) => {
-            this.email = value;
-          })
-          .accessibilityText(word(this.seen, 'signin.email'))
-
-        Stack().height(SIGNIN_FIELD_GAP)
-
-        if (this.codeMode) {
-          TextInput({
-            text: this.code,
-            placeholder: word(this.seen, 'signin.code'),
-          })
-            .type(InputType.Normal)
-            .enterKeyType(EnterKeyType.Done)
-            .width('100%')
-            .constraintSize({ minHeight: DOOR_BUTTON_HIGH })
-            .padding({
-              start: LengthMetrics.vp(CHIP_PAD),
-              end: LengthMetrics.vp(CHIP_PAD),
-              top: LengthMetrics.vp(SIGNIN_FIELD_GAP),
-              bottom: LengthMetrics.vp(SIGNIN_FIELD_GAP),
-            })
-            .backgroundColor(RAISED)
-            .borderRadius(CORNER_FIELD)
-            .border({ width: HAIRLINE, color: argb(INK, 0.28) })
-            .fontSize(TITLE_SYNOPSIS_TYPE)
-            .placeholderColor(MUTED)
-            .fontColor(INK)
-            .caretColor(INK)
-            .onChange((value: string) => {
-              this.code = value;
-            })
-            .onSubmit(() => this.submit())
-            .accessibilityText(word(this.seen, 'signin.code'))
-        } else {
-          TextInput({
-            text: this.password,
-            placeholder: word(this.seen, 'signin.password'),
-          })
-            .type(InputType.Password)
-            .enterKeyType(EnterKeyType.Done)
-            .width('100%')
-            .constraintSize({ minHeight: DOOR_BUTTON_HIGH })
-            .padding({
-              start: LengthMetrics.vp(CHIP_PAD),
-              end: LengthMetrics.vp(CHIP_PAD),
-              top: LengthMetrics.vp(SIGNIN_FIELD_GAP),
-              bottom: LengthMetrics.vp(SIGNIN_FIELD_GAP),
-            })
-            .backgroundColor(RAISED)
-            .borderRadius(CORNER_FIELD)
-            .border({ width: HAIRLINE, color: argb(INK, 0.28) })
-            .fontSize(TITLE_SYNOPSIS_TYPE)
-            .placeholderColor(MUTED)
-            .fontColor(INK)
-            .caretColor(INK)
-            .onChange((value: string) => {
-              this.password = value;
-            })
-            .onSubmit(() => this.submit())
-            .accessibilityText(word(this.seen, 'signin.password'))
+          .padding(CARD_PAD)
+          .backgroundColor(PLATE)
+          .border({ width: HAIRLINE, color: argb(INK, 0.08) })
+          .borderRadius(CORNER_CARD)
         }
-
-        Stack().height(SIGNIN_GAP)
-
-        DoorButton({
-          label: word(this.seen, 'door.sign_in'),
-          primary: true,
-          tap: () => this.submit(),
+        .width('100%')
+        .padding({
+          start: LengthMetrics.vp(SIGNIN_PAD_SIDE),
+          end: LengthMetrics.vp(SIGNIN_PAD_SIDE),
+          top: LengthMetrics.vp(SIGNIN_PAD_HIGH),
+          bottom: LengthMetrics.vp(SIGNIN_PAD_HIGH),
         })
-
-        Stack().height(DOOR_BUTTON_GAP)
-
-        DoorButton({
-          label: word(this.seen, 'signin.code.send'),
-          primary: false,
-          tap: () => this.requestCode(),
-        })
-
-        if (this.codeMode) {
-          Stack().height(DOOR_BUTTON_GAP)
-
-          DoorButton({
-            label: word(this.seen, 'signin.password'),
-            primary: false,
-            tap: () => {
-              this.codeMode = false;
-            },
-          })
-        }
-
-        Stack().height(DOOR_BUTTON_GAP)
-
-        DoorButton({
-          label: word(this.seen, 'door.help'),
-          primary: false,
-          tap: () => this.shell.go(ADDRESS.HELP),
-        })
-
-        if (this.seen.notice !== null && this.seen.notice.length > 0) {
-          Stack().height(SIGNIN_NOTICE_GAP)
-
-          Text(this.seen.notice)
-            .fontSize(TITLE_SYNOPSIS_TYPE)
-            .fontColor(JOIN)
-        }
-      }
-      .width('100%')
-      .padding({
-        start: LengthMetrics.vp(SIGNIN_PAD_SIDE),
-        end: LengthMetrics.vp(SIGNIN_PAD_SIDE),
-        top: LengthMetrics.vp(SIGNIN_PAD_HIGH),
-        bottom: LengthMetrics.vp(SIGNIN_PAD_HIGH),
-      })
-      .alignItems(HorizontalAlign.Start)
+        .alignItems(HorizontalAlign.Start)
       }
       .width('100%')
       .layoutWeight(1)

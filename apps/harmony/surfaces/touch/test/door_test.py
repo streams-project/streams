@@ -44,9 +44,9 @@ def suite_wiring() -> None:
     effects_text = no_comments((HARMONY / "contract/effects.ts").read_text(encoding="utf-8"))
 
     ok(
-        "Root.ets imports DoorScreen and SignInScreen from ./Door",
+        "Root.ets imports ActivateScreen, DoorScreen and SignInScreen from ./Door",
         re.search(
-            r"import\s*\{\s*DoorScreen\s*,\s*SignInScreen\s*\}\s*from\s*'\./Door';",
+            r"import\s*\{\s*ActivateScreen\s*,\s*DoorScreen\s*,\s*SignInScreen\s*\}\s*from\s*'\./Door';",
             root_text,
         )
         is not None,

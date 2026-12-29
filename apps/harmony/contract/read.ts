@@ -4,9 +4,10 @@
 // dynamic deserialization. Driven by `wire.ts` (generated tables from `contract.descriptor.binpb`).
 // Refuses malformed bodies by returning `null` rather than throwing into a screen.
 import {
-  Account, AvatarSets, DeviceList, Hello, HelpArticle, HelpHome, HelpPolicy, LanguageList, More,
-  Nav, NotificationCount, Notifications, PinSet, Profile, ProfileCreate, ProfileGate, ProfileList,
-  ProfileSettings, ProfileUpdate, Screen, Season, Strings, SubtitleBody, SubtitleList, Suggestions,
+  Account, AvatarSets, DeviceDecision, DeviceList, ErrorBody, Hello, HelpArticle, HelpHome,
+  HelpPolicy, LanguageList, More, Nav, NotificationCount, Notifications, PinSet, Profile,
+  ProfileCreate, ProfileGate, ProfileList, ProfileSettings, ProfileUpdate, RecoveryFinish,
+  RecoveryStart, Screen, Season, SignUp, Strings, SubtitleBody, SubtitleList, Suggestions,
   TitleDetail,
 } from './contract';
 import { decode, encode } from './wire';
@@ -117,8 +118,37 @@ export function readHelpPolicy(body: ArrayBuffer): HelpPolicy | null {
   return read<HelpPolicy>('contract.v1.HelpPolicy', body);
 }
 
+export function readErrorBody(body: ArrayBuffer): ErrorBody | null {
+  return read<ErrorBody>('contract.v1.ErrorBody', body);
+}
+
 export function encodeConfirm(password: string): ArrayBuffer {
   return encode('contract.v1.Confirm', { password });
+}
+
+export function encodeSignUp(email: string, password: string, firstName: string, lastName: string): ArrayBuffer {
+  const payload: SignUp = {
+    email,
+    password,
+    first_name: firstName,
+    last_name: lastName,
+  };
+  return encode('contract.v1.SignUp', payload);
+}
+
+export function encodeRecoveryStart(email: string): ArrayBuffer {
+  const payload: RecoveryStart = { email };
+  return encode('contract.v1.RecoveryStart', payload);
+}
+
+export function encodeRecoveryFinish(email: string, code: string, newPassword: string): ArrayBuffer {
+  const payload: RecoveryFinish = { email, code, new_password: newPassword };
+  return encode('contract.v1.RecoveryFinish', payload);
+}
+
+export function encodeDeviceDecision(userCode: string): ArrayBuffer {
+  const payload: DeviceDecision = { user_code: userCode };
+  return encode('contract.v1.DeviceDecision', payload);
 }
 
 export function encodeProfileCreate(name: string, kids: boolean): ArrayBuffer {

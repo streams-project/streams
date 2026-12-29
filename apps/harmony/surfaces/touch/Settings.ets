@@ -750,6 +750,10 @@ export struct SettingsScreen {
           this.infoLine(word(this.seen, 'help.server'), this.seen.server)
           Stack().width('100%').height(HAIRLINE).backgroundColor(argb(INK, 0.08))
         }
+        if (canManageAccount(this.seen)) {
+          this.actionRow(word(this.seen, 'settings.pair_tv'), '', false, true, () => this.shell.go(ADDRESS.ACTIVATE))
+          Stack().width('100%').height(HAIRLINE).backgroundColor(argb(INK, 0.08))
+        }
         this.actionRow(word(this.seen, 'menu.help'), '', false, true, () => this.shell.go(ADDRESS.HELP))
         if (this.signedIn()) {
           Stack().width('100%').height(HAIRLINE).backgroundColor(argb(INK, 0.08))

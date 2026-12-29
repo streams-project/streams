@@ -12,17 +12,18 @@ import { Profile } from '../../contract/contract';
 import { Face } from './Face';
 import { Pictures, Seen } from '../../ports/Ports';
 import { Art } from './Pictures';
-import { fill, word } from './Words';
+import { fill, number, word } from './Words';
 import { SKIP_ALL } from './Heard';
 import {
-  ACCENT, argb, BLACK, CHIP_INK, CORNER_BUTTON, CORNER_CHIP, CORNER_CHIP_END, INK, round,
+  ACCENT, argb, BLACK, CHIP_INK, CORNER_BUTTON, CORNER_CHIP, CORNER_CHIP_END, INK, JOIN, round,
 } from './Theme';
 import { ICON_BACK, ICON_BELL, ICON_CARET_DOWN, ICON_MORE } from './Icons';
 import {
   BAR_BOX, BAR_BOX_EDGE, BAR_BOX_GAP, BAR_FACE, BAR_ICON, BELL_COUNT_END, BELL_COUNT_PAD_SIDE,
   BELL_COUNT_PAD_TOP, BELL_COUNT_TOP, BELL_COUNT_TYPE, CHIP_CARET, CHIP_CARET_GAP, CHIP_EDGE,
-  CHIP_GAP, CHIP_HIGH, CHIP_PAD, CHIP_ROW, CHIP_TYPE, HAIRLINE, MARK, OUTLINE_HIGH,
-  PAGE_NAME_TYPE, TITLE_FACTS_TYPE, TOP_BAR,
+  CHIP_GAP, CHIP_HIGH, CHIP_PAD, CHIP_ROW, CHIP_TYPE, HAIRLINE, KIDS_BADGE_CORNER,
+  KIDS_BADGE_PAD_SIDE, KIDS_BADGE_PAD_TOP, KIDS_BADGE_TYPE, MARK, OUTLINE_HIGH, PAGE_NAME_TYPE,
+  TITLE_FACTS_TYPE, TOP_BAR,
 } from './Sizes';
 
 /**
@@ -101,6 +102,21 @@ export struct TopBar {
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .flexShrink(1)
+        if (this.person !== null && this.person.kids) {
+          Text(word(this.seen, 'profile.badge.kids'))
+            .fontSize(KIDS_BADGE_TYPE)
+            .fontWeight(FontWeight.Bolder)
+            .fontColor(INK)
+            .backgroundColor(JOIN)
+            .borderRadius(KIDS_BADGE_CORNER)
+            .padding({
+              start: LengthMetrics.vp(KIDS_BADGE_PAD_SIDE),
+              end: LengthMetrics.vp(KIDS_BADGE_PAD_SIDE),
+              top: LengthMetrics.vp(KIDS_BADGE_PAD_TOP),
+              bottom: LengthMetrics.vp(KIDS_BADGE_PAD_TOP),
+            })
+            .accessibilityLevel(SKIP_ALL)
+        }
         if (this.person !== null) {
           Image(ICON_CARET_DOWN)
             .width(CHIP_CARET)
@@ -131,7 +147,7 @@ export struct TopBar {
           if (this.unread > 0) {
             Stack({ alignContent: Alignment.TopEnd }) {
               // The count is drawn on the bell, so the bell says it (`browse/Header.kt:100-105`).
-              Text(this.unread > 9 ? '9+' : this.unread.toString())
+              Text(this.unread > 9 ? number(9) + '+' : number(this.unread))
                 .fontSize(BELL_COUNT_TYPE)
                 .fontWeight(FontWeight.Bold)
                 .fontColor(INK)
