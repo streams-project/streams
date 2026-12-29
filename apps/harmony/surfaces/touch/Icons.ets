@@ -1,14 +1,5 @@
-// Every icon this surface draws, in one place.
-//
-// THE FILES DO NOT EXIST YET, and that is the honest state of this: the twenty-eight names below
-// are exactly the `R.drawable.icon_*` the Android phone surface draws, read off
-// `apps/android/surfaces/phone` and `apps/android/surfaces/shared` on 2026-11-12, and they are
-// written as the `$r('app.media.*')` references a HarmonyOS module resolves. What has to exist for
-// them to resolve is a module `resources/base/media` folder, which is part of OPEN QUESTION Q6 --
-// there is no DevEco project here, so there is nowhere for a resource to live.
-//
-// They are named here rather than spelled at each call site so that wiring them up later is one
-// file and not thirty edits, and so that a missing icon fails in one place with a name on it.
+// Platform icons from platform/icons/icons.json, packaged in entry/src/main/resources/base/media.
+// Resource names follow the Android phone icons that use the same artwork.
 //
 // The brand's MARK is not here. `browse/Header.kt:87` reads it from the server --
 // `AsyncImage("$server/mark.svg", ...)` -- so it is a picture like any other and goes through the
