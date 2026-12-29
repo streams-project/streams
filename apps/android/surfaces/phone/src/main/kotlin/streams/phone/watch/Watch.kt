@@ -62,6 +62,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -70,6 +71,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -77,6 +79,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -320,6 +323,7 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
     var dragHudNonce by remember { mutableIntStateOf(0) }
     var brightnessOverridden by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    val layoutDirection = LocalLayoutDirection.current
     val work = androidx.compose.runtime.rememberCoroutineScope()
     val focus = remember { FocusRequester() }
 
@@ -890,7 +894,9 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                     Icon(
                         painterResource(R.drawable.icon_back),
                         null,
-                        Modifier.size(24.dp),
+                        Modifier
+                            .size(24.dp)
+                            .graphicsLayer { if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f },
                         tint = Color.White,
                     )
                 }
@@ -1027,67 +1033,93 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                             .background(Join, CircleShape),
                     )
                 } else {
-                    Text(
-                        clock(activeMs) + " / " + clock(seen.lengthMs),
-                        Modifier.padding(bottom = 14.dp),
-                        color = Color.White,
-                        fontSize = 14.sp,
-                    )
-                    Slider(
-                        value = if (seen.lengthMs > 0) activeMs.coerceIn(0L, seen.lengthMs).toFloat() else 0f,
-                        onValueChange = { next ->
-                            dragging = true
-                            dragMs = next.roundToLong().coerceIn(0L, seen.lengthMs)
-                            woke += 1
-                        },
-                        onValueChangeFinished = {
-                            if (dragging) {
-                                dragging = false
-                                seekTo(dragMs)
-                            }
-                        },
-                        valueRange = 0f..maxOf(seen.lengthMs.toFloat(), 1f),
-                        enabled = seen.lengthMs > 0,
-                        colors = SliderDefaults.colors(
-                            thumbColor = Accent,
-                            activeTrackColor = Accent,
-                            inactiveTrackColor = Color(0x55FFFFFF),
-                        ),
-                        track = { sliderState ->
-                            val span = sliderState.valueRange.endInclusive - sliderState.valueRange.start
-                            val fraction = if (span > 0f) {
-                                ((sliderState.value - sliderState.valueRange.start) / span).coerceIn(0f, 1f)
-                            } else {
-                                0f
-                            }
-                            Box(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .height(4.dp)
-                                    .background(Color(0x55FFFFFF), CircleShape),
-                            ) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(
+                            clock(activeMs),
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                        )
+                        Slider(
+                            value = if (seen.lengthMs > 0) activeMs.coerceIn(0L, seen.lengthMs).toFloat() else 0f,
+                            onValueChange = { next ->
+                                dragging = true
+                                dragMs = next.roundToLong().coerceIn(0L, seen.lengthMs)
+                                woke += 1
+                            },
+                            onValueChangeFinished = {
+                                if (dragging) {
+                                    dragging = false
+                                    seekTo(dragMs)
+                                }
+                            },
+                            valueRange = 0f..maxOf(seen.lengthMs.toFloat(), 1f),
+                            enabled = seen.lengthMs > 0,
+                            colors = SliderDefaults.colors(
+                                thumbColor = Accent,
+                                activeTrackColor = Accent,
+                                inactiveTrackColor = Color(0x55FFFFFF),
+                            ),
+                            thumb = {
+                                Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+                                    Box(
+                                        Modifier
+                                            .size(16.dp)
+                                            .background(Accent, CircleShape)
+                                            .border(2.dp, Color.White.copy(alpha = 0.30f), CircleShape),
+                                    )
+                                }
+                            },
+                            track = { sliderState ->
+                                val span = sliderState.valueRange.endInclusive - sliderState.valueRange.start
+                                val fraction = if (span > 0f) {
+                                    ((sliderState.value - sliderState.valueRange.start) / span).coerceIn(0f, 1f)
+                                } else {
+                                    0f
+                                }
                                 Box(
                                     Modifier
-                                        .fillMaxWidth(fraction)
-                                        .fillMaxHeight()
-                                        .background(Accent, CircleShape),
-                                )
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .semantics {
-                                contentDescription = position
-                                stateDescription = position
+                                        .fillMaxWidth()
+                                        .height(4.dp)
+                                        .background(Color(0x55FFFFFF), CircleShape),
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth(fraction)
+                                            .fillMaxHeight()
+                                            .background(Accent, CircleShape),
+                                    )
+                                }
                             },
-                    )
+                            modifier = Modifier
+                                .weight(1f)
+                                .semantics {
+                                    contentDescription = position
+                                    stateDescription = position
+                                },
+                        )
+                        Text(
+                            clock(seen.lengthMs),
+                            color = Color.White.copy(alpha = 0.85f),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                        )
+                    }
                 }
                 FlowRow(
                     Modifier
                         .fillMaxWidth()
                         .padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     if (!live) {
                         Row(
@@ -1098,14 +1130,14 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                                     woke += 1
                                 }
                                 .saysItsWords()
-                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Icon(
                                 painterResource(R.drawable.icon_restart),
                                 null,
-                                Modifier.size(18.dp),
+                                Modifier.size(20.dp),
                                 tint = Color.White,
                             )
                             Text(
@@ -1125,14 +1157,14 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                                     woke += 1
                                 }
                                 .saysItsWords()
-                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Icon(
                                 painterResource(R.drawable.icon_next),
                                 null,
-                                Modifier.size(18.dp),
+                                Modifier.size(20.dp),
                                 tint = Color.White,
                             )
                             Text(
@@ -1153,14 +1185,14 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                                 dragging = false
                             }
                             .saysItsWords()
-                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Icon(
                             painterResource(R.drawable.icon_lock_open),
                             null,
-                            Modifier.size(18.dp),
+                            Modifier.size(20.dp),
                             tint = Color.White,
                         )
                         Text(
@@ -1182,9 +1214,9 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                                     woke += 1
                                 }
                                 .saysItsWords()
-                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
                                 rateLabel,
@@ -1209,14 +1241,14 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                                 woke += 1
                             }
                             .saysItsWords()
-                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Icon(
                             painterResource(R.drawable.icon_subtitles),
                             null,
-                            Modifier.size(18.dp),
+                            Modifier.size(20.dp),
                             tint = Color.White,
                         )
                         Text(
@@ -1449,6 +1481,7 @@ private fun SpeedPickerSheet(
 ) {
     val words = seen.words
     val activeRate = activeRatePercent(seen.play)
+    val chosenState = words["say.chosen"].orEmpty()
 
     Box(
         Modifier
@@ -1462,13 +1495,17 @@ private fun SpeedPickerSheet(
         Column(
             Modifier
                 .fillMaxWidth()
-                .widthIn(max = 520.dp)
-                .heightIn(max = 460.dp)
+                .widthIn(max = 680.dp)
                 .pointerInput(Unit) {
                     detectTapGestures {}
                 }
                 .background(
                     Plate,
+                    RoundedCornerShape(topStart = Corner.PANEL.dp, topEnd = Corner.PANEL.dp),
+                )
+                .border(
+                    1.dp,
+                    Color.White.copy(alpha = 0.12f),
                     RoundedCornerShape(topStart = Corner.PANEL.dp, topEnd = Corner.PANEL.dp),
                 )
                 .navigationBarsPadding()
@@ -1481,8 +1518,8 @@ private fun SpeedPickerSheet(
             ) {
                 Text(
                     words["player.speed"].orEmpty(),
-                    color = Muted,
-                    fontSize = 13.sp,
+                    color = Color.White,
+                    fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                 )
                 Box(
@@ -1501,20 +1538,67 @@ private fun SpeedPickerSheet(
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(16.dp))
 
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                PLAYBACK_RATES.forEach { rate ->
-                    val chosen = rate == activeRate
-                    TrackOptionRow(
-                        label = formatRate(rate),
-                        chosen = chosen,
-                        chosenState = words["say.chosen"].orEmpty(),
-                        onClick = {
-                            shell.act(ActionSetRate(percent = rate))
-                            onDismiss()
-                        },
-                    )
+            // Netflix horizontal speed track: all 6 speeds visible without clipping on landscape.
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 28.dp)
+                        .padding(top = 21.dp)
+                        .height(2.dp)
+                        .background(Color.White.copy(alpha = 0.28f), CircleShape),
+                )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    PLAYBACK_RATES.forEach { rate ->
+                        val chosen = rate == activeRate
+                        Column(
+                            Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(Corner.CARD.dp))
+                                .clickable {
+                                    shell.act(ActionSetRate(percent = rate))
+                                    onDismiss()
+                                }
+                                .saysItsWords(if (chosen) chosenState else "")
+                                .padding(vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+                                if (chosen) {
+                                    Box(
+                                        Modifier
+                                            .size(24.dp)
+                                            .background(Plate, CircleShape)
+                                            .border(2.dp, Color.White, CircleShape),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Box(Modifier.size(12.dp).background(Accent, CircleShape))
+                                    }
+                                } else {
+                                    Box(
+                                        Modifier
+                                            .size(12.dp)
+                                            .background(Color.White.copy(alpha = 0.72f), CircleShape),
+                                    )
+                                }
+                            }
+                            Text(
+                                text = formatRate(rate),
+                                color = if (chosen) Color.White else Muted,
+                                fontSize = 14.sp,
+                                fontWeight = if (chosen) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1537,7 +1621,7 @@ private fun TrackPickerSheet(
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.72f))
+            .background(Color.Black.copy(alpha = 0.78f))
             .pointerInput(Unit) {
                 detectTapGestures { onDismiss() }
             },
@@ -1553,6 +1637,11 @@ private fun TrackPickerSheet(
                 }
                 .background(
                     Plate,
+                    RoundedCornerShape(topStart = Corner.PANEL.dp, topEnd = Corner.PANEL.dp),
+                )
+                .border(
+                    1.dp,
+                    Color.White.copy(alpha = 0.12f),
                     RoundedCornerShape(topStart = Corner.PANEL.dp, topEnd = Corner.PANEL.dp),
                 )
                 .navigationBarsPadding()
@@ -1594,10 +1683,10 @@ private fun TrackPickerSheet(
                 ) {
                     Text(
                         words["player.audio"].orEmpty(),
-                        color = Muted,
-                        fontSize = 13.sp,
+                        color = Color.White,
+                        fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(bottom = 8.dp),
+                        modifier = Modifier.padding(start = 10.dp, bottom = 10.dp),
                     )
                     sounds.forEachIndexed { index, sound ->
                         val chosen = sound.selected == true
@@ -1617,10 +1706,10 @@ private fun TrackPickerSheet(
                 ) {
                     Text(
                         words["player.subtitles"].orEmpty(),
-                        color = Muted,
-                        fontSize = 13.sp,
+                        color = Color.White,
+                        fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(bottom = 8.dp),
+                        modifier = Modifier.padding(start = 10.dp, bottom = 10.dp),
                     )
                     TrackOptionRow(
                         label = words["player.subtitles_off"].orEmpty(),
@@ -1662,28 +1751,31 @@ private fun TrackOptionRow(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(Corner.FIELD.dp))
+            .background(if (chosen) Color.White.copy(alpha = 0.08f) else Color.Transparent)
             .clickable(onClick = onClick)
             .saysItsWords(if (chosen) chosenState else "")
             .padding(horizontal = 10.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
+            if (chosen) {
+                Icon(
+                    painterResource(R.drawable.icon_check),
+                    null,
+                    Modifier.size(18.dp),
+                    tint = Accent,
+                )
+            }
+        }
         Text(
             label,
-            color = if (chosen) Accent else Color.White,
+            color = if (chosen) Color.White else Muted,
             fontSize = 15.sp,
             fontWeight = if (chosen) FontWeight.Bold else FontWeight.Normal,
             modifier = Modifier.weight(1f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        if (chosen) {
-            Icon(
-                painterResource(R.drawable.icon_check),
-                null,
-                Modifier.size(18.dp),
-                tint = Accent,
-            )
-        }
     }
 }

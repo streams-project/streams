@@ -603,6 +603,13 @@ class Dec29VisualSweepTest {
         settle()
         assertEquals(emptyList<String>(), silentControls(compose.onRoot().fetchSemanticsNode()))
         save("watch-speed-land-914x411.png")
+
+        compose.onNodeWithText(seen.words.getValue("say.close")).performClick()
+        settle()
+        compose.onNodeWithText(seen.words.getValue("player.subtitles")).performClick()
+        settle()
+        assertEquals(emptyList<String>(), silentControls(compose.onRoot().fetchSemanticsNode()))
+        save("watch-tracks-land-914x411.png")
     }
 
     @Test
