@@ -1255,6 +1255,22 @@ final class MacTests: XCTestCase {
         }
     }
 
+    func testDefaultAvatarMatchesWebAndDesktopOrder() {
+        let p0 = Profile.with { $0.id = "id-0"; $0.name = "Nora"; $0.avatar = "/avatars/sky.webp" }
+        let p1 = Profile.with { $0.id = "id-1"; $0.name = "Milo"; $0.kids = true; $0.avatar = "/avatars/lime.webp" }
+        let p2 = Profile.with { $0.id = "id-2"; $0.name = "Sam"; $0.avatar = "default" }
+        let p3 = Profile.with { $0.id = "id-3"; $0.name = "Kid"; $0.kids = true }
+        let all = [p0, p1, p2, p3]
+
+        // Explicit server paths are kept untouched.
+        XCTAssertEqual(macResolvedAvatarProfile(p0, in: all).avatar, "/avatars/sky.webp")
+        XCTAssertEqual(macResolvedAvatarProfile(p1, in: all).avatar, "/avatars/lime.webp")
+        // Adult at index 2 ("default") resolves to sky (blue), matching Web and Desktop.
+        XCTAssertEqual(macResolvedAvatarProfile(p2, in: all).avatar, "/avatars/sky.webp")
+        // Kids profile at index 3 resolves to kids[3 % 4] = leaf, matching Web and Desktop.
+        XCTAssertEqual(macResolvedAvatarProfile(p3, in: all).avatar, "/avatars/leaf.webp")
+    }
+
     @MainActor
     func testASwitchTurnsWhenItIsClicked() async throws {
         final class Held: ObservableObject { @Published var on = false }

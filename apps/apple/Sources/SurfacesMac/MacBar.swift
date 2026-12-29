@@ -276,7 +276,13 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
         } label: {
             HStack(spacing: 6) {
                 if let active {
-                    ProfileAvatar(pictures: shell.pictures, profile: active, server: seen.server, size: 38, cornerRadius: round)
+                    ProfileAvatar(
+                        pictures: shell.pictures,
+                        profile: macResolvedAvatarProfile(active, in: seen.profiles),
+                        server: seen.server,
+                        size: 38,
+                        cornerRadius: round
+                    )
                 } else {
                     Icon("icon_person", 26, tint: .white)
                         .frame(width: 38, height: 38)
@@ -330,7 +336,13 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
                 ForEach(others) { one in
                     let says = one.hasPin_p ? seen.say("say.profile_locked").replacingOccurrences(of: "{name}", with: one.name) : one.name
                     menuRow(.profile(one.id), id: one.id, words: one.name, says: says) {
-                        ProfileAvatar(pictures: shell.pictures, profile: one, server: seen.server, size: 32, cornerRadius: Corner.field / 2)
+                        ProfileAvatar(
+                            pictures: shell.pictures,
+                            profile: macResolvedAvatarProfile(one, in: seen.profiles),
+                            server: seen.server,
+                            size: 32,
+                            cornerRadius: Corner.field / 2
+                        )
                     }
                 }
             }

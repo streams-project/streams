@@ -335,7 +335,13 @@ struct MacSettingsView: SwiftUI.View {
     }
 
     private func face(_ one: Profile) -> some SwiftUI.View {
-        ProfileAvatar(pictures: shell.pictures, profile: one, server: seen.server, size: 40, cornerRadius: Corner.field / 2)
+        ProfileAvatar(
+            pictures: shell.pictures,
+            profile: macResolvedAvatarProfile(one, in: seen.profiles),
+            server: seen.server,
+            size: 40,
+            cornerRadius: Corner.field / 2
+        )
     }
 
     // MARK: Playback
