@@ -140,6 +140,7 @@ export struct Root {
       SettingsScreen({
         shell: this.shell,
         seen: this.seen,
+        pictures: this.shell.pictures,
       })
     } else if (this.isSearch()) {
       SearchScreen({
