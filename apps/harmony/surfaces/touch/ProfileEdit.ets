@@ -451,14 +451,24 @@ export struct EditProfileScreen {
 
   private removePin(): void {
     this.lockBusy = true;
-    this.shell.send('DELETE', '/v1/profiles/' + encodeURIComponent(this.start.id) + '/pin', new ArrayBuffer(0), (status: number, _body: ArrayBuffer): void => {
+    this.shell.send('PUT', '/v1/profiles/' + encodeURIComponent(this.start.id) + '/pin', encodePinSet(undefined), (status: number, _body: ArrayBuffer): void => {
       this.lockBusy = false;
       if (!good(status)) {
         this.lockError = word(this.seen, 'error.try_again');
         return;
       }
       this.hasPin = false;
+      this.refreshProfiles();
       this.closeLockFlow();
+    });
+  }
+
+  private refreshProfiles(): void {
+    this.shell.ask('/v1/profiles', (status: number, body: ArrayBuffer): void => {
+      const list = good(status) ? readProfileList(body) : null;
+      if (list !== null) {
+        this.shell.keepAll(list.profiles);
+      }
     });
   }
 
@@ -489,6 +499,7 @@ export struct EditProfileScreen {
         return;
       }
       this.hasPin = true;
+      this.refreshProfiles();
       this.closeLockFlow();
     });
   }
