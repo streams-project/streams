@@ -48,13 +48,25 @@ func mix(_ from: Color, _ to: Color, _ part: CGFloat) -> Color {
     return Color(red: a.0 + (b.0 - a.0) * part, green: a.1 + (b.1 - a.1) * part, blue: a.2 + (b.2 - a.2) * part)
 }
 
+/// A colour part of the way round from one brand colour to another by the short way of the colour
+/// wheel. Blue and red mixed straight are a dull mauve; this way they pass through violet and pink.
+private func turn(_ from: Color, _ to: Color, _ part: CGFloat) -> Color {
+    var a = (CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0)), b = a
+    UIColor(from).getHue(&a.0, saturation: &a.1, brightness: &a.2, alpha: &a.3)
+    UIColor(to).getHue(&b.0, saturation: &b.1, brightness: &b.2, alpha: &b.3)
+    var round = b.0 - a.0
+    if round > 0.5 { round -= 1 } else if round < -0.5 { round += 1 }
+    let hue = a.0 + round * part
+    return Color(hue: hue - hue.rounded(.down), saturation: a.1 + (b.1 - a.1) * part, brightness: a.2 + (b.2 - a.2) * part)
+}
+
 private let cool = Accent
-private let warm = mix(Accent, Join, 0.62)
+private let warm = mix(turn(Accent, Join, 0.8), Join, 0.25)
 private let hot = mix(Join, .white, 0.12)
 private let pale = mix(Accent, .white, 0.55)
-private let blush = mix(warm, .white, 0.35)
+private let blush = mix(turn(Accent, Join, 0.42), .white, 0.18)
 private let deep = mix(Accent, Back, 0.55)
-private let dusk = mix(warm, Back, 0.55)
+private let dusk = mix(turn(Accent, Join, 0.7), Back, 0.6)
 
 private func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
 
@@ -127,7 +139,7 @@ private func chest(_ context: inout GraphicsContext) {
     beam.closeSubpath()
     context.drawLayer { light in
         light.blendMode = .plusLighter
-        light.fill(beam, with: .linearGradient(Gradient(colors: [blush.opacity(0), blush.opacity(0.55)]), startPoint: at(50, 4), endPoint: at(50, 46)))
+        light.fill(beam, with: .linearGradient(Gradient(colors: [blush.opacity(0), blush.opacity(0.42)]), startPoint: at(50, 4), endPoint: at(50, 46)))
     }
 
     context.drawLayer { card in
@@ -139,7 +151,9 @@ private func chest(_ context: inout GraphicsContext) {
 
     let front = block(13, 42, 74, 46, 7)
     context.fill(front, with: fall([mix(cool, .white, 0.22), cool, deep], front.boundingRect))
-    context.fill(block(13, 42, 74, 7, 3), with: .color(.white.opacity(0.30)))
+    var head = context
+    head.clip(to: front)
+    head.fill(block(13, 42, 74, 7, 1), with: .color(.white.opacity(0.30)))
     for x in [CGFloat(23), 70] {
         context.fill(block(x, 42, 7, 46, 1), with: .color(.white.opacity(0.20)))
     }
@@ -259,14 +273,14 @@ private func flame(_ context: inout GraphicsContext) {
     outer.addCurve(to: at(32, 34), control1: at(18, 48), control2: at(24, 40))
     outer.addCurve(to: at(40, 46), control1: at(32, 42), control2: at(36, 46))
     outer.addCurve(to: at(52, 8), control1: at(48, 38), control2: at(46, 20))
-    context.fill(outer, with: fall([hot, mix(hot, warm, 0.5), warm], outer.boundingRect))
+    context.fill(outer, with: fall([hot, turn(Join, Accent, 0.2), warm], outer.boundingRect))
     var inner = Path()
     inner.move(to: at(52, 48))
     inner.addCurve(to: at(66, 72), control1: at(54, 57), control2: at(66, 60))
     inner.addCurve(to: at(50, 86), control1: at(66, 81), control2: at(59, 86))
     inner.addCurve(to: at(34, 72), control1: at(41, 86), control2: at(34, 81))
     inner.addCurve(to: at(52, 48), control1: at(34, 62), control2: at(49, 60))
-    context.fill(inner, with: .linearGradient(Gradient(colors: [.white, blush]), startPoint: at(50, 48), endPoint: at(50, 88)))
+    context.fill(inner, with: .linearGradient(Gradient(colors: [.white, mix(warm, .white, 0.45)]), startPoint: at(50, 48), endPoint: at(50, 88)))
 }
 
 private func calendar(_ context: inout GraphicsContext) {
