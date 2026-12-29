@@ -73,6 +73,7 @@ import streams.ports.Downloads
 import streams.ports.SavedDownload
 import streams.ports.Seen
 import streams.ports.Shell
+import streams.ports.text
 import streams.ports.titleKey
 import streams.shared.Brand
 import streams.shared.Speaking
@@ -512,11 +513,13 @@ class Dec27AdaptiveAndFlowsTest {
 
         val rootHeight = compose.onRoot().fetchSemanticsNode().size.height.toFloat()
         val searchNav = compose.onNodeWithText(seen.words.getValue("nav.search")).fetchSemanticsNode().boundsInRoot
-        val downloadsNav = compose.onNodeWithText(seen.words.getValue("downloads.title")).fetchSemanticsNode().boundsInRoot
+        val mineNav = compose.onNodeWithText(seen.nav.first { it.screen.text == "mine" }.label).fetchSemanticsNode().boundsInRoot
+        val downloads = compose.onNodeWithContentDescription(seen.words.getValue("downloads.title")).fetchSemanticsNode().boundsInRoot
         val firstTile = compose.onNodeWithContentDescription("فيلم تجريبي 1").fetchSemanticsNode().boundsInRoot
 
         assertTrue("RTL bottom bar must stay within viewport (${searchNav.bottom} <= $rootHeight)", searchNav.bottom <= rootHeight)
-        assertTrue("Downloads tab stays within viewport (${downloadsNav.bottom} <= $rootHeight)", downloadsNav.bottom <= rootHeight)
+        assertTrue("the personal tab stays within viewport (${mineNav.bottom} <= $rootHeight)", mineNav.bottom <= rootHeight)
+        assertTrue("Downloads is in the header, above the tiles (${downloads.bottom} <= ${firstTile.top})", downloads.bottom <= firstTile.top)
         assertTrue("Tiles sit above dedicated bottom bar (${firstTile.top} < ${searchNav.top})", firstTile.top < searchNav.top)
         assertEquals(emptyList<String>(), silentControls(compose.onRoot().fetchSemanticsNode()))
 

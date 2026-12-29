@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -308,4 +309,16 @@ fun DownloadsScreen(shell: Shell, seen: Seen, onBack: () -> Unit) {
             }
         }
     }
+}
+
+/** How many titles are kept on this phone for the profile in use: the count on the header's arrow. */
+@Composable
+internal fun rememberSavedCount(shell: Shell, seen: Seen): Int {
+    val adapter = shell.downloads
+    val scope = seen.sessionScope
+    val server = seen.server.trimEnd('/')
+    val count by produceState(0, adapter, server, scope, seen.active) {
+        value = if (adapter == null || scope.isNullOrBlank() || server.isBlank()) 0 else withContext(Dispatchers.IO) { adapter.list("$server/$scope").size }
+    }
+    return count
 }

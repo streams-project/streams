@@ -119,11 +119,11 @@ fun Root(shell: Shell, tv: Boolean) {
                     onAction = null,
                 )
                 target == Target.TARGET_SCREEN && seen.route?.screen == ScreenName.SCREEN_NAME_NEW ->
-                    NewPopularScreen(shell, seen, openDownloads)
+                    NewPopularScreen(shell, seen)
                 target == Target.TARGET_SCREEN && seen.route?.screen == ScreenName.SCREEN_NAME_NOTIFICATIONS ->
                     NotificationsScreen(shell, seen)
                 target == Target.TARGET_SCREEN && seen.route?.screen == ScreenName.SCREEN_NAME_SEARCH ->
-                    SearchScreen(shell, seen, search, openDownloads)
+                    SearchScreen(shell, seen, search)
                 target == Target.TARGET_SCREEN && seen.route?.screen == ScreenName.SCREEN_NAME_MINE ->
                     MineScreen(shell, seen, openDownloads)
                 target == Target.TARGET_SCREEN && seen.route?.screen == ScreenName.SCREEN_NAME_SETTINGS ->

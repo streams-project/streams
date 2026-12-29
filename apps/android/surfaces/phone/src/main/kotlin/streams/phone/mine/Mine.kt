@@ -70,11 +70,14 @@ import streams.ports.ActionSignOut
 import streams.ports.CommandHide
 import streams.ports.text
 import streams.phone.BottomBar
+import streams.phone.HeaderAction
 import streams.phone.NavigationRailBar
 import streams.phone.RowKinds
 import streams.phone.SectionRow
 import streams.phone.TOP_BAR
 import streams.phone.WaitingRows
+import streams.phone.bellWords
+import streams.phone.downloads.rememberSavedCount
 import streams.phone.pageEdge
 import streams.phone.pageStamp
 import streams.phone.phoneBottomBar
@@ -150,19 +153,8 @@ fun MineScreen(
     var editingProfile by remember { mutableStateOf<Profile?>(null) }
     var pinProfile by remember { mutableStateOf<Profile?>(null) }
     var askSignOut by remember { mutableStateOf(false) }
-    var savedDownloadCount by remember { mutableIntStateOf(0) }
+    val savedDownloadCount = rememberSavedCount(shell, seen)
     var footHigh by remember { mutableStateOf(0.dp) }
-
-    val downloadsAdapter = shell.downloads
-    val downloadScope = seen.sessionScope
-    val serverBase = seen.server.trimEnd('/')
-    LaunchedEffect(downloadsAdapter, serverBase, downloadScope, seen.active) {
-        savedDownloadCount = if (downloadsAdapter != null && !downloadScope.isNullOrBlank() && serverBase.isNotBlank()) {
-            withContext(Dispatchers.IO) { downloadsAdapter.list("$serverBase/$downloadScope").size }
-        } else {
-            0
-        }
-    }
 
     val list = rememberLazyListState()
     val stamp = pageStamp("mine:${seen.active.orEmpty()}", seen.screen)
@@ -214,7 +206,7 @@ fun MineScreen(
     val buttonShape = RoundedCornerShape(Corner.BUTTON.dp)
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val rail = useNavigationRail()
-    val barItems = phoneBottomBar(shell, seen, activeScreen = "mine", openDownloads = openDownloads)
+    val barItems = phoneBottomBar(shell, seen, activeScreen = "mine")
 
     val pageContent: @Composable (Modifier) -> Unit = { areaModifier ->
         Column(
@@ -279,75 +271,10 @@ fun MineScreen(
                     )
                 }
 
-                if (openDownloads != null) {
-                    Box(
-                        Modifier
-                            .size(48.dp)
-                            .clip(buttonShape)
-                            .clickable(onClick = openDownloads)
-                            .says(word("downloads.title")),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(painterResource(R.drawable.icon_download), null, Modifier.size(22.dp), tint = Color.White)
-                        if (savedDownloadCount > 0) {
-                            val countText = if (savedDownloadCount > 9) "${number(9)}+" else number(savedDownloadCount)
-                            Box(
-                                Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(top = 6.dp, end = 4.dp)
-                                    .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
-                                    .background(Accent, buttonShape)
-                                    .padding(horizontal = 5.dp, vertical = 1.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(countText, color = Color.White, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                }
-
+                if (openDownloads != null) HeaderAction(R.drawable.icon_download, word("downloads.title"), savedDownloadCount, openDownloads)
                 // Note 77: Kids profile top bar hides the notifications bell.
                 if (!isKids) {
-                    val bellSays = if (seen.unreadNotifications > 0) {
-                        word("say.notifications_unread").fill("n", seen.unreadNotifications)
-                    } else {
-                        word("notifications.title")
-                    }
-                    Box(
-                        Modifier
-                            .size(48.dp)
-                            .clip(buttonShape)
-                            .clickable { shell.go(Address.NOTIFICATIONS) }
-                            .says(bellSays),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(painterResource(R.drawable.icon_bell), null, Modifier.size(22.dp), tint = Color.White)
-                        if (seen.unreadNotifications > 0) {
-                            val countText = if (seen.unreadNotifications > 9) "${number(9)}+" else number(seen.unreadNotifications)
-                            Box(
-                                Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(top = 6.dp, end = 4.dp)
-                                    .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
-                                    .background(Accent, buttonShape)
-                                    .padding(horizontal = 5.dp, vertical = 1.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(countText, color = Color.White, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                }
-
-                Box(
-                    Modifier
-                        .size(48.dp)
-                        .clip(buttonShape)
-                        .clickable { profileSheetOpen = true }
-                        .says(word("say.more_options")),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(painterResource(R.drawable.icon_more), null, Modifier.size(22.dp), tint = Color.White)
+                    HeaderAction(R.drawable.icon_bell, bellWords(words, seen.unreadNotifications), seen.unreadNotifications) { shell.go(Address.NOTIFICATIONS) }
                 }
             }
 

@@ -264,7 +264,6 @@ fun SearchScreen(
     shell: Shell,
     seen: Seen,
     state: SearchState = remember { SearchState() },
-    openDownloads: (() -> Unit)? = null,
 ) {
     val words = seen.words
     val scope = rememberCoroutineScope()
@@ -274,7 +273,7 @@ fun SearchScreen(
     val density = LocalDensity.current
     val compact = widthClass() == WidthClass.COMPACT
     val rail = useNavigationRail()
-    val barItems = phoneBottomBar(shell, seen, activeScreen = "search", openDownloads = openDownloads)
+    val barItems = phoneBottomBar(shell, seen, activeScreen = "search")
     var footHigh by remember { mutableStateOf(0.dp) }
 
     BackHandler { shell.back() }

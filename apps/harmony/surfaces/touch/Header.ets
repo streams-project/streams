@@ -17,7 +17,7 @@ import { SKIP_ALL } from './Heard';
 import {
   ACCENT, argb, BLACK, CHIP_INK, CORNER_BUTTON, CORNER_CHIP, CORNER_CHIP_END, INK, JOIN, round,
 } from './Theme';
-import { ICON_BACK, ICON_BELL, ICON_CARET_DOWN, ICON_MORE } from './Icons';
+import { ICON_BACK, ICON_BELL, ICON_CARET_DOWN } from './Icons';
 import {
   BAR_BOX, BAR_BOX_EDGE, BAR_BOX_GAP, BAR_FACE, BAR_ICON, BELL_COUNT_END, BELL_COUNT_PAD_SIDE,
   BELL_COUNT_PAD_TOP, BELL_COUNT_TOP, BELL_COUNT_TYPE, CHIP_CARET, CHIP_CARET_GAP, CHIP_EDGE,
@@ -43,12 +43,10 @@ export struct TopBar {
   @Param back: boolean = false;
   @Param unread: number = 0;
   @Param hasBell: boolean = true;
-  @Param hasMore: boolean = false;
   @Param person: Profile | null = null;
   @Event goPerson: () => void = () => {};
   @Event goBack: () => void = () => {};
   @Event goBell: () => void = () => {};
-  @Event goMore: () => void = () => {};
 
   build() {
     Row() {
@@ -147,7 +145,7 @@ export struct TopBar {
           if (this.unread > 0) {
             Stack({ alignContent: Alignment.TopEnd }) {
               // The count is drawn on the bell, so the bell says it (`browse/Header.kt:100-105`).
-              Text(this.unread > 9 ? number(9) + '+' : number(this.unread))
+              Text(this.unread > 99 ? number(99) + '+' : number(this.unread))
                 .fontSize(BELL_COUNT_TYPE)
                 .fontWeight(FontWeight.Bold)
                 .fontColor(INK)
@@ -175,23 +173,7 @@ export struct TopBar {
         .accessibilityText(this.bellSays())
       }
 
-      if (this.hasMore) {
-        Stack() {
-          Image(ICON_MORE)
-            .width(BAR_ICON)
-            .height(BAR_ICON)
-            .fillColor(INK)
-            .accessibilityLevel(SKIP_ALL)
-        }
-        .width(BAR_BOX)
-        .height(BAR_BOX)
-        .onClick(() => this.goMore())
-        .focusable(true)
-        .accessibilityGroup(true)
-        .accessibilityText(word(this.seen, 'say.more_options'))
-      }
-
-      if (this.hasBell || this.hasMore) {
+      if (this.hasBell) {
         Stack().width(BAR_BOX_GAP)
       }
     }

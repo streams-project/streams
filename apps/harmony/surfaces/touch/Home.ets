@@ -23,7 +23,7 @@ import { Pictures, Seen, Shell } from '../../ports/Ports';
 import { Billboard } from './Billboard';
 import { ProfileMenu } from './ProfileMenu';
 import { PopularCard } from './PopularCard';
-import { BarItem, BottomBar } from './BottomBar';
+import { BottomBar, phoneBar } from './BottomBar';
 import { Chip, ChipRow, TopBar } from './Header';
 import { Depth, Page } from './Paging';
 import { DetailStore } from './Details';
@@ -37,7 +37,6 @@ import {
   argb, BACK, CATEGORY_IDLE_INK, CORNER_BUTTON, CORNER_CARD, FIRST_TINT, INK, MUTED, PLATE, RAISED,
   round,
 } from './Theme';
-import { ICON_CLIPS, ICON_HOME, ICON_SEARCH, ICON_USER } from './Icons';
 import {
   AT_TOP_WITHIN, BAR_LIFT, BAR_ROOM, BILLBOARD_GAP, CARD_PAD, CATEGORY_PAD_HIGH, CATEGORY_PAD_SIDE,
   CATEGORY_TOP, CATEGORY_TYPE, CHIP_ROW, CHIPS_MS, CLOSE_BOX, CLOSE_GLYPH_TYPE, CLOSE_LIFT,
@@ -316,9 +315,7 @@ export struct Home {
           person: this.onMine() ? this.person() : null,
           back: !this.onHome() && !this.onMine(),
           hasBell: (this.onHome() || this.onMine()) && !this.isKids(),
-          hasMore: this.onMine(),
           goPerson: () => { this.profileOpen = true; },
-          goMore: () => { this.profileOpen = true; },
           unread: this.seen.unreadNotifications,
           goBack: () => this.shell.back(),
           goBell: () => this.shell.go(ADDRESS.NOTIFICATIONS),
@@ -351,7 +348,7 @@ export struct Home {
       // the page "blocks all user interactions with components beneath it".
       Row() {
         BottomBar({
-          items: this.bar(),
+          items: phoneBar(this.shell, this.seen, this.onMine() ? 'mine' : 'home', this.onHome() || this.onMine() ? (): void => this.scroller.scrollToIndex(0) : null),
           server: this.seen.server,
           pictures: this.pictures,
         })
@@ -702,52 +699,6 @@ export struct Home {
    */
   private isKids(): boolean {
     return this.person()?.kids === true;
-  }
-
-  private bar(): BarItem[] {
-    const held: BarItem[] = [];
-    const kids = this.isKids();
-    held.push(new BarItem(ICON_HOME, this.navLabel(kids ? 'kids' : 'home'), this.onHome(), null, () => {
-      if (this.onHome()) {
-        this.scroller.scrollToIndex(0);
-      } else {
-        this.shell.go(kids ? ADDRESS.KIDS : ADDRESS.HOME);
-      }
-    }));
-    const clips = this.navOf('clips');
-    if (clips !== null) {
-      held.push(new BarItem(ICON_CLIPS, clips.label, false, null, () => {
-        this.shell.go(ADDRESS.CLIPS);
-      }));
-    }
-    held.push(new BarItem(ICON_SEARCH, word(this.seen, 'nav.search'), false, null, () => {
-      this.shell.go(ADDRESS.SEARCH);
-    }));
-    const mine = this.navOf('mine');
-    if (mine !== null) {
-      held.push(new BarItem(ICON_USER, mine.label, this.onMine(), this.person(), () => {
-        if (this.onMine()) {
-          this.scroller.scrollToIndex(0);
-        } else {
-          this.shell.go(ADDRESS.MINE);
-        }
-      }));
-    }
-    return held;
-  }
-
-  private navOf(screen: string): NavItem | null {
-    for (const item of this.seen.nav) {
-      if (item.screen === screen) {
-        return item;
-      }
-    }
-    return null;
-  }
-
-  private navLabel(screen: string): string {
-    const found = this.navOf(screen);
-    return found === null ? '' : found.label;
   }
 
   private person(): Profile | null {

@@ -389,7 +389,7 @@ class Dec29VisualSweepTest {
                     .addTiles(richTile("movie:206", "Keeper's Vault", "vault")),
             )
             .build()
-        show { SearchScreen(shell, seen, state, openDownloads = { }) }
+        show { SearchScreen(shell, seen, state) }
         compose.runOnIdle {
             shell.answerWhere(200, offeredScreen.toByteArray()) { it == "/v1/screens/search" }
             shell.answerWhere(
@@ -868,7 +868,7 @@ class Dec29VisualSweepTest {
                     .addTiles(richTile("movie:203", "الصدع العميق", "rift")),
             )
             .build()
-        show(rtl = true, fontScale = 1.2f) { SearchScreen(shell, seen, state, openDownloads = { }) }
+        show(rtl = true, fontScale = 1.2f) { SearchScreen(shell, seen, state) }
         compose.runOnIdle {
             shell.answerWhere(200, offeredScreen.toByteArray()) { it == "/v1/screens/search" }
             shell.answerWhere(200, Suggestions.getDefaultInstance().toByteArray()) { it == "/v1/search/suggest?q=" }
@@ -904,7 +904,7 @@ class Dec29VisualSweepTest {
             screen = screen,
         )
         val shell = Showing(seen)
-        show(rtl = true, fontScale = 1.2f) { NewPopularScreen(shell, seen, openDownloads = { }) }
+        show(rtl = true, fontScale = 1.2f) { NewPopularScreen(shell, seen) }
         compose.mainClock.advanceTimeBy(400)
         compose.waitForIdle()
         compose.runOnIdle {
@@ -966,7 +966,7 @@ class Dec29VisualSweepTest {
             screen = screen,
         )
         val shell = Showing(seen)
-        show { NewPopularScreen(shell, seen, openDownloads = { }) }
+        show { NewPopularScreen(shell, seen) }
         compose.mainClock.advanceTimeBy(400)
         compose.waitForIdle()
         compose.runOnIdle {

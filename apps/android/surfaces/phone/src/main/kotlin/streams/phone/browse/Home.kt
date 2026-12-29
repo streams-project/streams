@@ -1,5 +1,6 @@
 package streams.phone
 
+import streams.phone.downloads.rememberSavedCount
 import streams.ports.text
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -165,6 +166,7 @@ fun Home(shell: Shell, seen: Seen, openDownloads: (() -> Unit)? = null) {
     // and a language with no `app.title` drew a header with nothing in it. `app.title` is still not
     // in `strings/` and is still listed as a deliberate gap by `WordsTest.kt`; the brand is the
     // answer either way, and it is what a person would call this app out loud.
+    val savedCount = rememberSavedCount(shell, seen)
     val title = pickedGenre?.label
         ?: seen.nav.firstOrNull { it.screen.text == here }?.label
         ?: words["app.title"]?.takeIf { it.isNotEmpty() }
@@ -229,7 +231,7 @@ fun Home(shell: Shell, seen: Seen, openDownloads: (() -> Unit)? = null) {
     }
 
     val rail = useNavigationRail()
-    val barItems = phoneBottomBar(shell, seen, activeScreen = if (onHome) "home" else here, openDownloads = openDownloads)
+    val barItems = phoneBottomBar(shell, seen, activeScreen = if (onHome) "home" else here)
 
     val pageContent: @Composable (Modifier) -> Unit = { areaModifier ->
         Box(areaModifier.nestedScroll(chipSlide)) {
@@ -367,6 +369,8 @@ fun Home(shell: Shell, seen: Seen, openDownloads: (() -> Unit)? = null) {
                     bell = if (isKids) null else ({ shell.go(Address.NOTIFICATIONS) }),
                     unreadCount = seen.unreadNotifications,
                     words = words,
+                    downloads = openDownloads.takeIf { onHome },
+                    savedCount = savedCount,
                 )
                 SlidesUp(chipSlide::up) {
                     ChipRow(chips(seen, onHome, here, pickedGenre?.label, { shell.go(tabAddress(it)) }) { categories = true })
@@ -501,23 +505,16 @@ private fun chips(
     return listOf(Chip(label, chosen = false, drops = true, go = openCategories))
 }
 
-/** The bar: Home, Clips when the server offers it, Search, Downloads when available, and the personal tab. */
-internal fun phoneBottomBar(
-    shell: Shell,
-    seen: Seen,
-    activeScreen: String,
-    openDownloads: (() -> Unit)?,
-): List<BarItem> = buildList {
-    val homeLabel = seen.nav.firstOrNull { it.screen.text == "home" }?.label?.takeIf { it.isNotBlank() }
-        ?: seen.words["nav.home"].orEmpty()
-    add(BarItem(R.drawable.icon_home, homeLabel, activeScreen == "home") { shell.go(Address.HOME) })
+/**
+ * The bar, the same on every phone app: Home, Clips when the server's menu has it, Search, and the
+ * personal tab. Downloads are an arrow in the header and a card in the personal tab, never a place here.
+ */
+internal fun phoneBottomBar(shell: Shell, seen: Seen, activeScreen: String): List<BarItem> = buildList {
+    val home = seen.nav.firstOrNull { it.screen.text == "home" || it.screen.text == "kids" }
+    val homeLabel = home?.label?.takeIf { it.isNotBlank() } ?: seen.words["nav.home"].orEmpty()
+    add(BarItem(R.drawable.icon_home, homeLabel, activeScreen == "home") { shell.go(if (home?.screen?.text == "kids") Address.KIDS else Address.HOME) })
     seen.nav.firstOrNull { it.screen.text == "clips" }?.let { add(BarItem(R.drawable.icon_clips, it.label, activeScreen == "clips") { shell.go(Address.CLIPS) }) }
     add(BarItem(R.drawable.icon_search, seen.words["nav.search"].orEmpty(), activeScreen == "search") { shell.go(Address.SEARCH) })
-    if (openDownloads != null) {
-        val label = seen.words["downloads.title"]?.takeIf { it.isNotBlank() }
-            ?: seen.offlineWords["downloads.title"].orEmpty()
-        add(BarItem(R.drawable.icon_download, label, false, go = openDownloads))
-    }
     val person = seen.profiles.firstOrNull { it.id == seen.active } ?: seen.profiles.firstOrNull()
     seen.nav.firstOrNull { it.screen.text == "mine" }?.let {
         add(BarItem(R.drawable.icon_user, it.label, activeScreen == "mine", face = person, server = seen.server) { shell.go(Address.MINE) })

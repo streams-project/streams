@@ -295,7 +295,7 @@ class HomeCraftTest {
         assertTrue("the languages were found: $languages", languages.size >= 18)
         var seen by mutableStateOf(home("en", tile(101, "Signal Horizon", "tower"), emptyList()))
         compose.setContent {
-            Brand { Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { BottomBar(phoneBottomBar(Showing(seen), seen, "home") { }) } }
+            Brand { Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { BottomBar(phoneBottomBar(Showing(seen), seen, "home")) } }
         }
         val cut = languages.filter { language ->
             compose.runOnIdle { seen = home(language, tile(101, "Signal Horizon", "tower"), emptyList()) }

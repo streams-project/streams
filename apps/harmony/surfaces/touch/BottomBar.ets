@@ -11,15 +11,17 @@
 // them is refused. The reference's RTL guide is explicit: "use the generalized direction terms start
 // and end as parameter types instead of absolute terms".
 import { LengthMetrics } from '@kit.ArkUI';
-import { Profile } from '../../contract/contract';
-import { Pictures } from '../../ports/Ports';
+import { ADDRESS, NavItem, Profile } from '../../contract/contract';
+import { Pictures, Seen, Shell } from '../../ports/Ports';
 import { Face } from './Face';
 import { SKIP_ALL } from './Heard';
+import { ICON_CLIPS, ICON_HOME, ICON_SEARCH, ICON_USER } from './Icons';
 import { argb, BAR_CHOSEN, BAR_FILL, BAR_IDLE_INK, CORNER_BUTTON, INK, round } from './Theme';
 import {
   BAR_FACE, BAR_HIGH, BAR_ITEM_HIGH, BAR_ITEM_PAD, BAR_ITEM_WIDE, BAR_ITEM_WIDE_FULL, BAR_PAD,
   BAR_WORD_GAP, BAR_WORD_TYPE, HAIRLINE,
 } from './Sizes';
+import { word } from './Words';
 
 /**
  * One place on the bar: its icon, its word, whether it is the page in view, and where it goes.
@@ -39,6 +41,46 @@ export class BarItem {
     this.face = face;
     this.go = go;
   }
+}
+
+function placeOf(seen: Seen, screen: string): NavItem | null {
+  for (const item of seen.nav) {
+    if (item.screen === screen) {
+      return item;
+    }
+  }
+  return null;
+}
+
+/**
+ * The bar, the same on every phone app: Home, Clips when the server's menu has it, Search, and the
+ * personal tab. Downloads are an arrow in the header and a card in the personal tab, never a place
+ * here. [here] is the page in view; the tab already open runs [again], which goes to its top.
+ */
+export function phoneBar(shell: Shell, seen: Seen, here: string, again: (() => void) | null): BarItem[] {
+  const held: BarItem[] = [];
+  const open = (name: string, address: string): (() => void) =>
+    name === here && again !== null ? again : (): void => shell.go(address);
+  const kids = placeOf(seen, 'kids');
+  const home = kids !== null ? kids : placeOf(seen, 'home');
+  held.push(new BarItem(ICON_HOME, home === null ? word(seen, 'nav.home') : home.label, here === 'home', null,
+    open('home', kids !== null ? ADDRESS.KIDS : ADDRESS.HOME)));
+  const clips = placeOf(seen, 'clips');
+  if (clips !== null) {
+    held.push(new BarItem(ICON_CLIPS, clips.label, here === 'clips', null, open('clips', ADDRESS.CLIPS)));
+  }
+  held.push(new BarItem(ICON_SEARCH, word(seen, 'nav.search'), here === 'search', null, open('search', ADDRESS.SEARCH)));
+  const mine = placeOf(seen, 'mine');
+  if (mine !== null) {
+    let person: Profile | null = seen.profiles.length > 0 ? seen.profiles[0] : null;
+    for (const one of seen.profiles) {
+      if (one.id === seen.active) {
+        person = one;
+      }
+    }
+    held.push(new BarItem(ICON_USER, mine.label, here === 'mine', person, open('mine', ADDRESS.MINE)));
+  }
+  return held;
 }
 
 @ComponentV2

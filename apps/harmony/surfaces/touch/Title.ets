@@ -13,11 +13,11 @@
 //
 // NOT COMPILED. See ../../OPEN-QUESTIONS.md.
 import { LengthMetrics } from '@kit.ArkUI';
-import { ADDRESS, Episode, NavItem, Profile, Season, SeasonSummary, Tile, TitleDetail } from '../../contract/contract';
+import { Episode, Season, SeasonSummary, Tile, TitleDetail } from '../../contract/contract';
 import { commandAction, listCommand, rateCommand, remindCommand } from '../../contract/effects';
 import { good, readSeason } from '../../contract/read';
 import { Pictures, Seen, Shell } from '../../ports/Ports';
-import { BarItem, BottomBar } from './BottomBar';
+import { BottomBar, phoneBar } from './BottomBar';
 import { Art } from './Pictures';
 import { isSeriesKey, logo, tall, titleAddress, watchAddress, wide } from './Pick';
 import { counted, fill, number, word } from './Words';
@@ -27,9 +27,9 @@ import {
   MUTED, PLATE, RAISED, round,
 } from './Theme';
 import {
-  ICON_BACK, ICON_BELL, ICON_CARET_DOWN, ICON_CHECK, ICON_CLIPS, ICON_HOME, ICON_LOVE,
-  ICON_LOVE_FILLED, ICON_PLAY, ICON_PLUS, ICON_SEARCH, ICON_THUMB_DOWN, ICON_THUMB_DOWN_FILLED,
-  ICON_THUMB_UP, ICON_THUMB_UP_FILLED, ICON_USER,
+  ICON_BACK, ICON_BELL, ICON_CARET_DOWN, ICON_CHECK, ICON_LOVE,
+  ICON_LOVE_FILLED, ICON_PLAY, ICON_PLUS, ICON_THUMB_DOWN, ICON_THUMB_DOWN_FILLED,
+  ICON_THUMB_UP, ICON_THUMB_UP_FILLED,
 } from './Icons';
 import {
   BAR_BOX, BAR_ICON, BAR_LIFT, BAR_ROOM, CHIP_CARET, EPISODE_ART_HIGH, EPISODE_ART_WIDE, EPISODE_GAP,
@@ -155,7 +155,7 @@ export struct Title {
 
       Row() {
         BottomBar({
-          items: this.bottomItems(),
+          items: phoneBar(this.shell, this.seen, 'home', null),
           server: this.seen.server,
           pictures: this.pictures,
         })
@@ -171,53 +171,6 @@ export struct Title {
     .width('100%')
     .height('100%')
     .backgroundColor(BACK)
-  }
-
-  private person(): Profile | null {
-    for (const profile of this.seen.profiles) {
-      if (profile.id === this.seen.active) {
-        return profile;
-      }
-    }
-    return null;
-  }
-
-  private navOf(screen: string): NavItem | null {
-    for (const item of this.seen.nav) {
-      if (item.screen === screen) {
-        return item;
-      }
-    }
-    return null;
-  }
-
-  private navLabel(screen: string): string {
-    const found = this.navOf(screen);
-    return found === null ? '' : found.label;
-  }
-
-  private bottomItems(): BarItem[] {
-    const held: BarItem[] = [];
-    const kids = this.person()?.kids === true;
-    held.push(new BarItem(ICON_HOME, this.navLabel(kids ? 'kids' : 'home'), false, null, () => {
-      this.shell.go(kids ? ADDRESS.KIDS : ADDRESS.HOME);
-    }));
-    const clips = this.navOf('clips');
-    if (clips !== null) {
-      held.push(new BarItem(ICON_CLIPS, clips.label, false, null, () => {
-        this.shell.go(ADDRESS.CLIPS);
-      }));
-    }
-    held.push(new BarItem(ICON_SEARCH, word(this.seen, 'nav.search'), false, null, () => {
-      this.shell.go(ADDRESS.SEARCH);
-    }));
-    const mine = this.navOf('mine');
-    if (mine !== null) {
-      held.push(new BarItem(ICON_USER, mine.label, false, this.person(), () => {
-        this.shell.go(ADDRESS.MINE);
-      }));
-    }
-    return held;
   }
 
   /** The pinned bar: back arrow at the start, matching the Android phone reference. */

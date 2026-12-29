@@ -164,7 +164,7 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false, openDownloads: (() -> U
     val edge = pageEdge().dp
     val layoutDirection = LocalLayoutDirection.current
     val rail = useNavigationRail()
-    val barItems = phoneBottomBar(shell, seen, activeScreen = "home", openDownloads = openDownloads)
+    val barItems = phoneBottomBar(shell, seen, activeScreen = "home")
 
     val pageContent: @Composable (Modifier) -> Unit = { areaModifier ->
         Column(

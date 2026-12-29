@@ -1,17 +1,17 @@
 // Search recommendations come from `/v1/screens/search` in the server's own order and title, using
 // the phone's landscape list. Results keep the poster grid. Only the current edit may display them.
 import { LengthMetrics } from '@kit.ArkUI';
-import { ADDRESS, NavItem, Profile, Screen, Tile } from '../../contract/contract';
+import { Screen, Tile } from '../../contract/contract';
 import { good, readScreen, readSeason, readSuggestions } from '../../contract/read';
 import { Pictures, Seen, Shell } from '../../ports/Ports';
-import { BarItem, BottomBar } from './BottomBar';
+import { BottomBar, phoneBar } from './BottomBar';
 import { Art } from './Pictures';
 import { Chip, ChipRow } from './Header';
 import { isSeries, tall, titleAddress, watchAddress, wide } from './Pick';
 import { fill, word } from './Words';
 import { SKIP_ALL } from './Heard';
 import { ACCENT, argb, BACK, CORNER_BUTTON, CORNER_CARD, CORNER_FIELD, INK, MUTED, RAISED, round } from './Theme';
-import { ICON_BACK, ICON_CLIPS, ICON_HOME, ICON_PLAY, ICON_SEARCH, ICON_USER } from './Icons';
+import { ICON_BACK, ICON_PLAY } from './Icons';
 import {
   dedupeOrder, pickRecommendedIndex, recommendationTitle, recommendStatus,
   SEARCH_RECOMMENDATIONS_PATH, SearchRequests,
@@ -250,7 +250,7 @@ export struct SearchScreen {
 
       Row() {
         BottomBar({
-          items: this.bar(),
+          items: phoneBar(this.shell, this.seen, 'search', (): void => {}),
           server: this.seen.server,
           pictures: this.pictures,
         })
@@ -443,48 +443,4 @@ export struct SearchScreen {
     return Math.round(this.cellWide() / TILE_RATIO);
   }
 
-  private person(): Profile | null {
-    for (const profile of this.seen.profiles) {
-      if (profile.id === this.seen.active) {
-        return profile;
-      }
-    }
-    return null;
-  }
-
-  private navOf(screen: string): NavItem | null {
-    for (const item of this.seen.nav) {
-      if (item.screen === screen) {
-        return item;
-      }
-    }
-    return null;
-  }
-
-  private navLabel(screen: string): string {
-    const found = this.navOf(screen);
-    return found === null ? '' : found.label;
-  }
-
-  private bar(): BarItem[] {
-    const held: BarItem[] = [];
-    const kids = this.person()?.kids === true;
-    held.push(new BarItem(ICON_HOME, this.navLabel(kids ? 'kids' : 'home'), false, null, () => {
-      this.shell.go(kids ? ADDRESS.KIDS : ADDRESS.HOME);
-    }));
-    const clips = this.navOf('clips');
-    if (clips !== null) {
-      held.push(new BarItem(ICON_CLIPS, clips.label, false, null, () => {
-        this.shell.go(ADDRESS.CLIPS);
-      }));
-    }
-    held.push(new BarItem(ICON_SEARCH, word(this.seen, 'nav.search'), true, null, () => {}));
-    const mine = this.navOf('mine');
-    if (mine !== null) {
-      held.push(new BarItem(ICON_USER, mine.label, false, this.person(), () => {
-        this.shell.go(ADDRESS.MINE);
-      }));
-    }
-    return held;
-  }
 }

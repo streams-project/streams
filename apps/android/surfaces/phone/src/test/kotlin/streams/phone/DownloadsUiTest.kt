@@ -26,6 +26,7 @@ import streams.ports.Downloads
 import streams.ports.SavedDownload
 import streams.ports.Seen
 import streams.ports.Shell
+import streams.ports.text
 import streams.shared.Brand
 
 /**
@@ -141,14 +142,17 @@ class DownloadsUiTest {
     }
 
     @Test
-    fun `home bottom bar exposes downloads entry cleanly`() {
+    fun `downloads are an arrow in the home header and never a place on the bar`() {
         val seen = homeSeen().copy(active = "p1", sessionScope = "u1/p1", offlineWords = offlineBundle)
         var opened = false
         compose.setContent { Brand { Home(Showing(seen), seen, openDownloads = { opened = true }) } }
         compose.waitForIdle()
 
-        compose.onNodeWithText(words.getValue("downloads.title")).assertIsDisplayed().performClick()
-        assertTrue("BottomBar Downloads tab should open DownloadsScreen", opened)
+        val bar = phoneBottomBar(Showing(seen), seen, "home").map { it.word }
+        assertEquals(listOf(words.getValue("nav.home"), words.getValue("nav.search"), seen.nav.first { it.screen.text == "mine" }.label), bar)
+        assertEquals(0, compose.onAllNodesWithText(words.getValue("downloads.title")).fetchSemanticsNodes().size)
+        compose.onNodeWithContentDescription(words.getValue("downloads.title")).assertIsDisplayed().performClick()
+        assertTrue("the header's arrow should open Downloads", opened)
         assertEquals(emptyList<String>(), silentControls(compose.onRoot().fetchSemanticsNode()))
     }
 
