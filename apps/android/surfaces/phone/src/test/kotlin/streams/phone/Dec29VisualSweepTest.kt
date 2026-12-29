@@ -447,6 +447,8 @@ class Dec29VisualSweepTest {
         val shell = Showing(seen)
         thisRun.finish()
         show { Root(shell, tv = false) }
+        compose.mainClock.advanceTimeBy(400)
+        compose.waitForIdle()
         compose.runOnIdle {
             val d1 = TitleDetail.newBuilder()
                 .setTitle(requireNotNull(titleKey("tv:301")))
@@ -456,10 +458,40 @@ class Dec29VisualSweepTest {
                 .setAge(AgeMark.newBuilder().setLabel("15").setTone(AgeTone.AGE_TONE_PINK))
                 .build()
             shell.answerWhere(200, d1.toByteArray()) { it == "/v1/titles/tv/301" }
+            val d2 = TitleDetail.newBuilder()
+                .setTitle(requireNotNull(titleKey("movie:302")))
+                .setName("Night Ferry")
+                .setOverview("The final crossing before a coastal storm forces strangers aboard to confront a hidden passenger.")
+                .setYear(2026)
+                .setAge(AgeMark.newBuilder().setLabel("12").setTone(AgeTone.AGE_TONE_ORANGE))
+                .build()
+            shell.answerWhere(200, d2.toByteArray()) { it == "/v1/titles/movie/302" }
         }
         settle()
+        compose.onNodeWithText("New Here").assertExists()
+        compose.onNodeWithText("Top 10 Films Today").assertExists()
+        compose.onNodeWithText("Coming This Week").assertExists()
         assertEquals(emptyList<String>(), silentControls(compose.onRoot().fetchSemanticsNode()))
         save("new-popular-phone-411x914.png")
+
+        // Switch section chip to Coming This Week and verify upcoming card with Remind Me CTA.
+        compose.onNodeWithText("Coming This Week").performClick()
+        compose.mainClock.advanceTimeBy(400)
+        compose.waitForIdle()
+        compose.runOnIdle {
+            val d5 = TitleDetail.newBuilder()
+                .setTitle(requireNotNull(titleKey("movie:305")))
+                .setName("Keeper's Vault")
+                .setOverview("An archivist unlocks a subterranean ledger buried beneath the harbour breakwater.")
+                .setAvailableFrom(CalendarDay.newBuilder().setYmd(20270112))
+                .setAge(AgeMark.newBuilder().setLabel("15").setTone(AgeTone.AGE_TONE_PINK))
+                .build()
+            shell.answerWhere(200, d5.toByteArray()) { it == "/v1/titles/movie/305" }
+        }
+        settle()
+        compose.onNodeWithText(said.getValue("remind.me")).assertExists()
+        assertEquals(emptyList<String>(), silentControls(compose.onRoot().fetchSemanticsNode()))
+        save("new-popular-coming-phone-411x914.png")
     }
 
     @Test

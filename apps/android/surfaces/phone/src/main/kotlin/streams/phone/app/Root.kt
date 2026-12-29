@@ -118,6 +118,8 @@ fun Root(shell: Shell, tv: Boolean) {
                     action = null,
                     onAction = null,
                 )
+                target == Target.TARGET_SCREEN && seen.route?.screen == ScreenName.SCREEN_NAME_NEW ->
+                    NewPopularScreen(shell, seen, openDownloads)
                 target == Target.TARGET_SCREEN && seen.route?.screen == ScreenName.SCREEN_NAME_NOTIFICATIONS ->
                     NotificationsScreen(shell, seen)
                 target == Target.TARGET_SCREEN && seen.route?.screen == ScreenName.SCREEN_NAME_SEARCH ->
