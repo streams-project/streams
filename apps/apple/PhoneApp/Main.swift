@@ -3,9 +3,18 @@ import Adapters
 import CoreHost
 import SurfacesPhone
 import SwiftUI
+import UIKit
+
+/// Tells the system which ways up the app may stand: upright to browse on a phone, any way to watch.
+final class Standing: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        Turning.allowed
+    }
+}
 
 @main
 struct MainApp: App {
+    @UIApplicationDelegateAdaptor(Standing.self) private var standing
     @State private var host: Host
     @Environment(\.scenePhase) private var phase
 

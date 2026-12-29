@@ -222,8 +222,7 @@ final class PicturesTests: XCTestCase {
         let told = ToldPictures(.paint(aPicture()))
         _ = heard(
             TileCard(
-                pictures: told, tile: tile, wide: tileWide, high: tileHigh, rank: nil, percent: nil,
-                words: seen.words, open: {}
+                pictures: told, tile: tile, rank: nil, words: seen.words, open: {}
             ),
             size: phone
         )
@@ -280,8 +279,7 @@ final class PicturesTests: XCTestCase {
     /// the same entry in the cache.
     ///
     /// The test above would pass if every page were somehow one width. This one says the box
-    /// follows the page: a tablet's cell is 316 points against a phone's 119, which is rung 1024
-    /// against rung 360, and the whole of the open item in `notes/245` was that the tablet asked for
+    /// follows the page: a tablet's cell is wider than a phone's 119, which is a higher rung, and the whole of the open item in `notes/245` was that the tablet asked for
     /// the phone's rung.
     func testAWiderPageAsksForABiggerPictureThanAPhone() {
         func rungAsked(_ pageWide: CGFloat) -> Int {
@@ -385,8 +383,8 @@ final class PictureCostTests: XCTestCase {
 
     /// Every want a drawn Home handed the port, reads and reads ahead alike.
     private func homesWants() -> [Want] {
-        let (shell, seen) = homeSeen()
-        _ = heard(Home(shell: shell, seen: seen), size: phone, settle: 0.6)
+        let (shell, _) = homeSeen()
+        _ = heard(Phone(shell: shell), size: phone, settle: 0.6)
         return shell.shown.asked + shell.shown.warmed
     }
 }

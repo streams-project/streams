@@ -131,7 +131,7 @@ public struct AgeTicket: SwiftUI.View {
     }
 
     public var body: some SwiftUI.View {
-        let em = size * BrandFont.scale
+        let em = BrandFont.drawn(size)
         let shape = TicketShape(notch: Self.notchOf(em))
         Text(label)
             .brand(size, 800)

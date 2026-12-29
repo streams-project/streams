@@ -3,19 +3,16 @@ import Ports
 import SurfacesShared
 import SwiftUI
 
-/// Before the billboard's colours are read, the page wears our blue, darkened.
-private let firstTint = Color(red: 0x1A / 255, green: 0x2A / 255, blue: 0x55 / 255)
-
 /// The pages the chips offer, in the reference's order; the rest of the menu lives in the bar.
-private let chipScreens = ["series", "films", "games", "new"]
-
-/// The reference's muted grey for unselected genres in the Categories overlay.
-private let mutedGrey = Color(red: 0xC0 / 255.0, green: 0xC0 / 255.0, blue: 0xC0 / 255.0)
+private let chipScreens: [ScreenName] = [.series, .films, .games, .new]
 
 /// How many rows before the end of a page the next part is asked for. Netflix's web home appends
 /// its next block "roughly two viewports of remaining scroll" before the end; a phone viewport is
 /// about four rows of 217, so two viewports is about eight. Three is the careful end of that.
 private let aheadRows = 3
+
+/// How far down the page the billboard's colour reaches, by `artGlowStops`.
+private let glowHigh: CGFloat = 760
 
 /// The last offset seen, held outside view state: it changes on every scrolled frame, and a page
 /// that re-reads its own body that often draws nothing new for the cost.
@@ -24,274 +21,205 @@ private final class Drift {
     var last: CGFloat = 0
 }
 
-/// A main page (Home, Series, Films): the pinned header, the billboard, the rows, and the floating
-/// bar, laid out and behaving as the reference's. The page behind the header takes the billboard's
-/// colour at the top and turns black as it scrolls; the chips slide away while the page scrolls down
-/// and come back as soon as it scrolls up.
+/// A main page (Home, Series, Films, a genre): the pinned header, the billboard and the rows, laid
+/// out and behaving as the reference's. The page behind the billboard takes its picture's colour and
+/// scrolls away with it; the chips slide away while the page scrolls down and come back as soon as
+/// it scrolls up.
 struct Home: View {
     let shell: Shell
     let seen: Seen
+    /// The page to draw, when it is not the one the app is on: the ground under an open title.
+    var place: RouteTarget? = nil
 
-    @State private var tint: Color = firstTint
-    @State private var chipsHidden: Bool = false
-    @State private var headerSolid: Bool = false
-    @State private var showCategories: Bool = false
-    @State private var saved: Bool? = nil
-    @State private var asking: Bool = false
+    @Environment(Place.self) private var around: Place?
+    /// The last answer for this page. The app's one screen slot keeps the page before this one
+    /// until the answer lands, and holds another page while something is open over this one.
+    @State private var held: Screen? = nil
+    /// The page of another genre, still in the slot when this genre was asked for.
+    @State private var left: Screen? = nil
+    @State private var tint: Color = Back
+    @State private var chipsHidden = false
+    @State private var headerSolid = false
+    @State private var saved = false
+    @State private var story = ""
+    @State private var asking = false
     @State private var drift = Drift()
 
     var body: some View {
         let words = seen.words
-        let sections = seen.screen?.sections ?? []
+        let route = place ?? seen.route
+        let here = route?.page ?? .home
+        let screen = current(here) ?? held
+        let sections = screen?.sections ?? []
         let lead = sections.first(where: { $0.kind == .hero })?.tiles.first
         let rows = sections.filter { rowKinds.contains($0.kind) }
-        let here = seen.route.flatMap { $0.hasScreen ? $0.screen : nil }?.word ?? "home"
-        let onHome = here == "home" || here == "kids"
-        let pickedGenre = here == "genre"
-            ? seen.nav.first(where: { $0.screen.word == "genre" && $0.genre == seen.route?.genre })?.label
-            : nil
-        let title = pickedGenre
-            ?? seen.nav.first(where: { $0.screen.word == here })?.label
-            ?? words["app.title"] ?? seen.brand
-
-        let inList = saved ?? false
+        let onHome = here == .home || here == .kids
+        let genre = here == .genre ? seen.nav.first(where: { $0.screen == .genre && $0.genre == route?.genre })?.label : nil
+        let title = genre ?? seen.nav.first(where: { $0.screen == here })?.label ?? words["app.title"] ?? seen.brand
 
         GeometryReader { proxy in
             let topInset = proxy.safeAreaInsets.top
-            let isExpanded = widthClass(proxy.size.width) == .expanded
-            let edge = pageEdge(proxy.size.width)
-            let headerHigh = topBarHeight + chipRowHeight
+            let chips = makeChips(onHome: onHome, genre: genre, route: route)
+            let chipsHigh = chips.isEmpty ? 0 : grown(chipRowHeight)
+            let headerHigh = topBarHeight + chipsHigh
 
-            HStack(spacing: 0) {
-                if isExpanded {
-                    PadSidebar(
-                        shell: shell,
-                        seen: seen,
-                        here: here
-                    )
-                }
-
-                ZStack(alignment: .top) {
-                // Background: billboard tint fading to Back
-                VStack(spacing: 0) {
-                    LinearGradient(
-                        stops: [
-                            .init(color: tint.opacity(0.95), location: 0.0),
-                            .init(color: Back, location: 1.0),
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                    .frame(height: topInset + 640)
-                    Spacer()
-                }
-                .ignoresSafeArea()
-
-                // Scroll content
-                ScrollView {
-                    VStack(spacing: 0) {
-                        // Before iOS 18 the offset is read from the content's own geometry. The reader
-                        // stands outside the lazy stack: as the lazy stack's first child it is thrown
-                        // away the moment it scrolls out of sight, and the reading falls back to the
-                        // key's nought mid scroll, which puts the chips back and takes the header's
-                        // colour away with nothing to report afterwards.
-                        if #unavailable(iOS 18.0) {
-                            GeometryReader { geo in
-                                Color.clear
-                                    .preference(
-                                        key: ScrollOffsetKey.self,
-                                        value: geo.frame(in: .named("homeScroll")).minY
-                                    )
+            ZStack(alignment: .top) {
+                if screen == nil {
+                    if around?.refused(seen) ?? seen.offline {
+                        Problem(
+                            title: words[seen.offline ? "problem.offline" : "problem-failed"] ?? "",
+                            help: seen.offline ? words["problem.offline.help"] ?? "" : "",
+                            action: words["problem.retry"] ?? ""
+                        ) { shell.swap(route?.address ?? Address.home) }
+                    } else {
+                        WaitingRows(billboard: true, says: words["say.loading"] ?? "")
+                            .padding(.top, headerHigh)
+                    }
+                } else if lead == nil, rows.isEmpty {
+                    Problem(title: words["notice.off.titles"] ?? "", action: words["problem.retry"] ?? "") {
+                        shell.swap(route?.address ?? Address.home)
+                    }
+                } else {
+                    ScrollViewReader { reader in
+                        page(lead, rows, words, proxy.size)
+                            .contentMargins(.top, headerHigh, for: .scrollContent)
+                            .modifier(Drifted { moved($0) })
+                            .onPreferenceChange(ScrollOffsetKey.self) { value in
+                                // Only the reader before iOS 18 writes this; from 18 the scroll view's
+                                // own geometry is read instead. The content rests below the header, so
+                                // the distance scrolled is measured from there and is nought at rest.
+                                guard #unavailable(iOS 18.0) else { return }
+                                moved(topInset + headerHigh - value)
                             }
-                            .frame(height: 0)
-                        }
-
-                        LazyVStack(spacing: 0) {
-                            if let lead {
-                                Billboard(
-                                    shell: shell,
-                                    tile: lead,
-                                    words: words,
-                                    saved: inList,
-                                    play: {
-                                        shell.go(lead.isSeries ? titleAddress(lead.title) : watchAddress(lead.title))
-                                    },
-                                    list: {
-                                        saved = !inList
-                                        shell.act(.command(ActionCommand(command: .list(CommandList(inList: !inList, title: lead.title)))))
-                                    },
-                                    open: {
-                                        shell.go(titleAddress(lead.title))
-                                    },
-                                    tint: { newTint in
-                                        withAnimation(.easeInOut(duration: 0.6)) {
-                                            tint = newTint
-                                        }
-                                    }
-                                )
-                                .id("billboard")
-
-                                Color.clear.frame(height: 16)
+                            .onChange(of: around?.topAsked) { _, _ in
+                                withAnimation(.easeInOut(duration: 0.35)) { reader.scrollTo("top", anchor: .top) }
                             }
-
-                            ForEach(Array(rows.enumerated()), id: \.element.id) { index, section in
-                                SectionRow(
-                                    pictures: shell.pictures,
-                                    section: section,
-                                    words: words,
-                                    open: { tile in
-                                        shell.go(titleAddress(tile.title))
-                                    },
-                                    openInfo: { tile in
-                                        shell.go(titleAddress(tile.title))
-                                    },
-                                    onRemove: { tile in
-                                        shell.act(.command(ActionCommand(command: .hide(CommandHide(title: tile.title)))))
-                                    }
-                                )
-                                .id(section.id)
-                                .onAppear {
-                                    if index >= rows.count - aheadRows { readMore() }
-                                }
-                            }
-
-                            // Bottom spacing for bar
-                            Color.clear.frame(height: isExpanded ? 48 : 120)
-                        }
-                        .padding(.horizontal, isExpanded ? edge - 12 : 0)
                     }
                 }
-                .coordinateSpace(name: "homeScroll")
-                .contentMargins(.top, headerHigh, for: .scrollContent)
-                .modifier(Drifted { moved($0) })
-                .onPreferenceChange(ScrollOffsetKey.self) { value in
-                    // Only the reader above writes this, and it is installed only before iOS 18;
-                    // from 18 the scroll view's own geometry is read instead. Without this the one
-                    // delivery of the key's default on a version that has no reader would report the
-                    // page back at its top.
-                    guard #unavailable(iOS 18.0) else { return }
-                    // The content rests below the header, not at the reader's own nought: the safe
-                    // area inset the scroll view is given, plus the top margin held back for the
-                    // header. Both readings came off the rig - the reader rested at 62 before this
-                    // page held a margin back, and at 62 + 125 = 187 after it - so the distance
-                    // scrolled is measured from there and is nought at rest.
-                    moved(topInset + headerHigh - value)
-                }
 
-                // Pinned Header
                 VStack(spacing: 0) {
                     TopBar(
                         server: seen.server,
                         name: title,
                         back: onHome ? nil : { shell.back() },
-                        bell: { shell.go(Address.notifications) },
-                        settings: isExpanded ? nil : { shell.go(Address.settings) },
+                        bell: onHome && seen.active != nil ? { shell.go(Address.notifications) } : nil,
                         unreadCount: seen.unreadNotifications,
                         words: words
                     )
                     .padding(.top, topInset)
 
-                    ChipRow(
-                        chips: makeChips(seen: seen, onHome: onHome, here: here, pickedGenre: pickedGenre) {
-                            withAnimation(.easeInOut(duration: 0.25)) {
-                                showCategories = true
-                            }
-                        },
-                        shown: chipsHidden ? 0.0 : 1.0
-                    )
-                    .frame(height: chipRowHeight * (chipsHidden ? 0.0 : 1.0))
-                    .clipped()
+                    ChipRow(chips: chips, shown: chipsHidden ? 0 : 1)
+                        .frame(height: chipsHidden ? 0 : chipsHigh)
+                        .clipped()
                 }
-                .background(headerSolid ? Back.opacity(0.97) : Color.clear)
+                .background(Back.opacity(headerSolid ? 0.97 : 0))
                 .animation(.easeInOut(duration: 0.22), value: chipsHidden)
+                .animation(.easeInOut(duration: 0.22), value: headerSolid)
                 .ignoresSafeArea(edges: .top)
-
-                // Floating bottom bar on compact/medium widths; expanded iPad uses PadSidebar.
-                if !isExpanded {
-                    VStack {
-                        Spacer()
-                        BottomBar(pictures: shell.pictures, items: makeBarItems(shell: shell, seen: seen, here: here))
-                            .padding(.bottom, 9)
-                    }
-                }
-
-                // Categories full-screen overlay (replacing DropdownMenu)
-                if showCategories {
-                    ZStack(alignment: .bottom) {
-                        // Dimmed dark background (90% Back)
-                        Back.opacity(0.90)
-                            .ignoresSafeArea()
-                            .onTapGesture {
-                                withAnimation(.easeInOut(duration: 0.2)) {
-                                    showCategories = false
-                                }
-                            }
-
-                        // Scrollable list of genres
-                        ScrollView {
-                            VStack(spacing: 0) {
-                                Spacer().frame(height: topInset + 40)
-
-                                let locale = Locale(identifier: seen.language.isEmpty ? "en" : seen.language)
-                                let genres = seen.nav
-                                    .filter { $0.screen.word == "genre" }
-                                    .sorted {
-                                        $0.label.compare($1.label, options: [.caseInsensitive, .diacriticInsensitive], locale: locale) == .orderedAscending
-                                    }
-
-                                ForEach(genres, id: \.id) { item in
-                                    let isChosen = here == "genre" && item.genre == seen.route?.genre
-                                    Button {
-                                        withAnimation(.easeInOut(duration: 0.2)) {
-                                            showCategories = false
-                                        }
-                                        shell.go(Address.genre + (item.genre ?? ""))
-                                    } label: {
-                                        Text(item.label)
-                                            .brand(21, isChosen ? 700 : 500)
-                                            .foregroundStyle(isChosen ? Color.white : mutedGrey)
-                                            .multilineTextAlignment(.center)
-                                            .frame(maxWidth: .infinity)
-                                            .padding(.vertical, 12)
-                                            .padding(.horizontal, 24)
-                                    }
-                                    .buttonStyle(.plain)
-                                    // The genre's own name is drawn in it, and the chosen one is
-                                    // drawn bolder and whiter, which says nothing to a person
-                                    // listening.
-                                    .saysItsWords(on: isChosen)
-                                }
-
-                                Spacer().frame(height: 120)
-                            }
-                        }
-
-                        // Round white/grey close button (X) at bottom center (56 dp round circle)
-                        Button {
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                showCategories = false
-                            }
-                        } label: {
-                            ZStack {
-                                RoundedRectangle(cornerRadius: min(Corner.button, 28))
-                                    .fill(Color.white)
-                                    .frame(width: 56, height: 56)
-
-                                CloseX()
-                                    .stroke(Back, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                                    .frame(width: 20, height: 20)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .padding(.bottom, 24)
-                        // The cross is two lines on a canvas: there is nothing here for a reader to
-                        // gather, so this control is given words.
-                        .says(words["say.close"] ?? "")
-                    }
-                    .transition(.opacity)
-                    .zIndex(10)
-                }
             }
+            .environment(\.tileBox, tileBox(proxy.size.width))
+        }
+        .onAppear { held = current(here) ?? held }
+        .onChange(of: seen.screen) { _, _ in
+            if let now = current(here) { held = now }
+        }
+        .onChange(of: route?.genre) { was, now in
+            guard here == .genre, was != nil, was != now else { return }
+            left = seen.screen
+            held = nil
+        }
+        .task(id: lead?.title) {
+            guard let lead else { return }
+            saved = false
+            story = ""
+            guard let detail = await shell.read("/v1/titles/\(lead.title.path)", as: TitleDetail.self) else { return }
+            saved = detail.inList
+            story = detail.overview
+        }
+    }
+
+    /// The app's screen, when it is this page's.
+    private func current(_ here: ScreenName) -> Screen? {
+        guard let screen = seen.screen, screen != left else { return nil }
+        // A child's home page answers to either name.
+        let homes: Set<ScreenName> = [.home, .kids]
+        guard screen.name == here || (homes.contains(here) && homes.contains(screen.name)) else { return nil }
+        return screen
+    }
+
+    private func page(_ lead: Tile?, _ rows: [Contract.Section], _ words: [String: String], _ size: CGSize) -> some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(spacing: 0) {
+                // Before iOS 18 the offset is read from the content's own geometry. The reader stands
+                // outside the lazy stack: as the lazy stack's first child it is thrown away the moment
+                // it scrolls out of sight, and the reading falls back to the key's nought mid scroll.
+                if #unavailable(iOS 18.0) {
+                    GeometryReader { geo in
+                        Color.clear.preference(key: ScrollOffsetKey.self, value: geo.frame(in: .named("homeScroll")).minY)
+                    }
+                    .frame(height: 0)
+                }
+
+                LazyVStack(spacing: 0) {
+                    if let lead {
+                        Billboard(
+                            shell: shell, tile: lead, words: words, page: size, saved: saved, story: story,
+                            play: { playTile(shell, lead) },
+                            list: {
+                                saved.toggle()
+                                list(shell, lead.title, saved)
+                            },
+                            open: { shell.go(titleAddress(lead.title)) },
+                            tint: { now in withAnimation(.easeInOut(duration: 0.6)) { tint = now } }
+                        )
+                        .padding(.bottom, 16)
+                        .id("billboard")
+                    }
+
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, section in
+                        SectionRow(
+                            pictures: shell.pictures,
+                            section: section,
+                            words: words,
+                            open: { shell.go(titleAddress($0.title)) },
+                            play: { playTile(shell, $0) },
+                            options: options,
+                            more: { await shell.read("/v1/more/" + $0, as: More.self) }
+                        )
+                        .id(section.id)
+                        .onAppear { if index >= rows.count - aheadRows { readMore() } }
+                    }
+
+                    Color.clear.frame(height: barRoom)
+                }
+                .id("top")
+            }
+            .background(alignment: .top) { glow }
+        }
+        .coordinateSpace(name: "homeScroll")
+    }
+
+    /// The billboard's own colour behind the head of the page, fading down it. It belongs to the
+    /// page and leaves with it; above the page it is whole, so a pulled page shows no edge.
+    private var glow: some View {
+        VStack(spacing: 0) {
+            tint.frame(height: 600)
+            LinearGradient(
+                stops: artGlowStops.map { .init(color: tint.opacity($0.strength), location: $0.at) },
+                startPoint: .top, endPoint: .bottom
+            )
+            .frame(height: glowHigh)
+        }
+        .offset(y: -600 - topBarHeight - chipRowHeight - 60)
+        .allowsHitTesting(false)
+        .decoration()
+    }
+
+    private func options(_ tile: Tile) {
+        around?.show {
+            TitleOptions(shell: shell, tile: tile) {
+                shell.act(.command(ActionCommand(command: .hide(CommandHide(title: tile.title)))))
+                withAnimation(.easeInOut(duration: 0.25)) { seen.drop(tile.title, from: .continue) }
             }
         }
     }
@@ -305,10 +233,10 @@ struct Home: View {
 
         let step = down - drift.last
         drift.last = down
-        if step > 4, !chipsHidden {
-            withAnimation(.easeInOut(duration: 0.22)) { chipsHidden = true }
-        } else if step < -4, chipsHidden {
-            withAnimation(.easeInOut(duration: 0.22)) { chipsHidden = false }
+        if step > 4, down > 0, !chipsHidden {
+            chipsHidden = true
+        } else if step < -4 || down <= 0, chipsHidden {
+            chipsHidden = false
         }
     }
 
@@ -330,69 +258,83 @@ struct Home: View {
                       screen.cursor == cursor,
                       let more = try? More(serializedBytes: text)
                 else { return }
-                let gained = more.sections ?? []
-                screen.sections.append(contentsOf: gained)
+                screen.sections.append(contentsOf: more.sections)
                 // An answer with no rows in it ends the page, whatever cursor it carries, so a
                 // page that has run out cannot ask again for ever.
-                if gained.isEmpty || !more.hasCursor { screen.clearCursor() } else { screen.cursor = more.cursor }
+                if more.sections.isEmpty || !more.hasCursor { screen.clearCursor() } else { screen.cursor = more.cursor }
                 seen.screen = screen
             }
         }
     }
 
-    private func makeChips(
-        seen: Seen,
-        onHome: Bool,
-        here: String,
-        pickedGenre: String?,
-        openCategories: @escaping () -> Void
-    ) -> [Chip] {
-        if onHome {
-            var chips: [Chip] = []
-            for screen in chipScreens {
-                if let item = seen.nav.first(where: { $0.screen.word == screen }) {
-                    chips.append(Chip(word: item.label, chosen: false) {
-                        shell.go(tabAddress(screen))
-                    })
-                }
-            }
-            chips.append(Chip(
-                word: seen.say("nav.categories"),
-                chosen: false,
-                drops: true,
-                go: openCategories
-            ))
-            return chips
+    private func makeChips(onHome: Bool, genre: String?, route: RouteTarget?) -> [Chip] {
+        let categories = Chip(word: genre ?? seen.say("nav.categories"), chosen: false, drops: true) {
+            around?.show { Categories(shell: shell, seen: seen, chosen: route?.genre) }
         }
-        let label = pickedGenre ?? seen.say("nav.categories")
-        return [
-            Chip(
-                word: label,
-                chosen: false,
-                drops: true,
-                go: openCategories
-            )
-        ]
+        // With no genre to offer there is no menu to open.
+        let menu = seen.nav.contains { $0.screen == .genre } ? [categories] : []
+        guard onHome else { return menu }
+        return chipScreens.compactMap { screen in
+            seen.nav.first(where: { $0.screen == screen }).map { item in
+                Chip(word: item.label, chosen: false) { shell.go(Address.of(screen.word)) }
+            }
+        } + menu
     }
 }
 
-private struct CloseX: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        path.move(to: CGPoint(x: rect.minX, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-        path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
-        return path
+/// The menu of genres: a dark plate over the darkened page (reference: 260 wide at x 131.5 on a
+/// 421.5 phone, rows 56 apart, 20 pt white text). On wider screens it stays under the chip row.
+struct Categories: View {
+    let shell: Shell
+    let seen: Seen
+    let chosen: String?
+    @Environment(Place.self) private var place: Place?
+
+    var body: some View {
+        let locale = Locale(identifier: seen.language.isEmpty ? "en" : seen.language)
+        let genres = seen.nav.filter { $0.screen == .genre }.sorted {
+            $0.label.compare($1.label, options: [.caseInsensitive, .diacriticInsensitive], locale: locale) == .orderedAscending
+        }
+        GeometryReader { room in
+            let inset = min(max(12, room.size.width - 288), 360)
+            ScrollView(.vertical, showsIndicators: false) {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(genres, id: \.id) { item in
+                        let on = item.genre == chosen
+                        Button {
+                            place?.close()
+                            if !on { shell.go(Address.genre + item.genre) }
+                        } label: {
+                            Text(item.label)
+                                .brand(19, on ? 700 : 400)
+                                .foregroundStyle(.white)
+                                .multilineTextAlignment(.leading)
+                                .padding(.horizontal, 14)
+                                .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                                .background(on ? chosenFill : .clear)
+                        }
+                        .buttonStyle(Pressed())
+                        .saysItsWords(on: on)
+                    }
+                }
+                .padding(.vertical, 6)
+            }
+            .frame(width: min(260, max(180, room.size.width - 24)))
+            .background(Raised.opacity(0.96), in: RoundedRectangle(cornerRadius: Corner.card))
+            .clipShape(RoundedRectangle(cornerRadius: Corner.card))
+            .padding(.leading, inset)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
     }
 }
 
 /// How far the page has been pulled up, from the scroll view itself. Reading it from the content's
 /// own geometry does not work on 26.5, the one version this was tried on: a scrolled page reports
 /// the same number it reports at rest, so the chips never left and the header never took its colour.
-/// Which version it broke on was not measured, so the older reader below is kept for the floor the
+/// Which version it broke on was not measured, so the older reader is kept for the floor the
 /// package still declares rather than on a claim about where the break began.
-private struct Drifted: ViewModifier {
+struct Drifted: ViewModifier {
     let moved: (CGFloat) -> Void
 
     func body(content: Content) -> some View {
@@ -409,7 +351,6 @@ private struct Drifted: ViewModifier {
         }
     }
 }
-
 
 private struct ScrollOffsetKey: PreferenceKey {
     static var defaultValue: CGFloat = 0
