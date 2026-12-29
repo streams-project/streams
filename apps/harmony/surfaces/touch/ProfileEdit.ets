@@ -706,7 +706,7 @@ export struct EditProfileScreen {
               .layoutWeight(1)
               .alignItems(HorizontalAlign.Start)
 
-              Text(this.seen.rtl ? '‹' : '›')
+              Text('›')
                 .fontSize(ROW_NAME_TYPE)
                 .fontColor(MUTED)
                 .accessibilityLevel(SKIP_ALL)

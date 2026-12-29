@@ -110,8 +110,8 @@ export struct SectionRow {
             .layoutWeight(1)
 
           if (this.hasMore()) {
-            // Not a word: the glyph the reference draws, turned with the reading direction.
-            Text(this.seen.rtl ? '‹' : '›')
+            // Not a word: U+203A is Bidi_Mirrored, so ArkUI's Direction.Rtl mirrors it automatically.
+            Text('›')
               .fontSize(ROW_NAME_TYPE)
               .fontWeight(FontWeight.Bold)
               .fontColor(argb(INK, 0.7))

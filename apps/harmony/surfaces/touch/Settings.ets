@@ -865,7 +865,7 @@ export struct SettingsScreen {
           .textOverflow({ overflow: TextOverflow.Ellipsis })
       }
       if (chevron) {
-        Text(this.seen.rtl ? '‹' : '›')
+        Text('›')
           .fontSize(ROW_NAME_TYPE)
           .fontColor(MUTED)
           .accessibilityLevel(SKIP_ALL)

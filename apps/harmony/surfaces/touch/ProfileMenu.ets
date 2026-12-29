@@ -525,7 +525,7 @@ export struct ProfileMenu {
         .fontWeight(FontWeight.Medium)
         .fontColor(warn ? JOIN : INK)
         .layoutWeight(1)
-      Text(this.seen.rtl ? '‹' : '›')
+      Text('›')
         .fontSize(ROW_NAME_TYPE)
         .fontColor(MUTED)
         .accessibilityLevel(SKIP_ALL)
