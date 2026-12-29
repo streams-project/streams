@@ -2477,4 +2477,20 @@ mod tests {
         let css = flat(&source(SITE));
         assert!(css.contains(".tile {") && css.contains("pointer-events: none;"));
     }
+
+    #[test]
+    fn hero_age_ticket_matches_desktop_and_mac_size() {
+        let css = flat(&source(SITE));
+        let hero_tags = css
+            .split_once(".hero .tags {")
+            .expect(".hero .tags rule")
+            .1
+            .split_once(".hero-glow")
+            .expect("rule following .hero .tags")
+            .0;
+        assert!(
+            hero_tags.contains("& > .age { margin: 0; font-size: 14px; }"),
+            "hero age ticket must be 14px to match Desktop and Mac: {hero_tags}"
+        );
+    }
 }

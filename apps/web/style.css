@@ -376,7 +376,7 @@ button { cursor: pointer; border: 0; background: none; }
 /* The billboard's facts, told apart by dots that stay behind the words. */
 .hero .tags { display: flex; flex-wrap: wrap; align-items: center; color: var(--text);
   & > * + *::before { content: "\2022"; margin-inline: 8px; color: rgb(from var(--text) r g b / 40%); }
-  & > .age { margin: 0; font-size: 12px; }
+  & > .age { margin: 0; font-size: 14px; }
   & > .age::before { align-self: center; }
 }
 
@@ -540,7 +540,7 @@ button { cursor: pointer; border: 0; background: none; }
 .panel-about { display: grid; align-content: start; gap: calc(var(--unit) * 3); }
 .panel-meta { display: grid; align-content: start; gap: 8px; }
 .panel-genres { margin: 0; padding: 0; list-style: none; font-size: 14px; line-height: 24px; }
-.panel-credit { margin: 0; font-size: 14px; line-height: 22px; color: var(--text); }
+.panel-credit { margin: 0; color: var(--text); font-size: 14px; line-height: 22px; }
 .panel-credit-label { color: var(--muted); }
 .panel-body { display: grid; gap: calc(var(--unit) * 3); padding: 0 calc(var(--unit) * 8) calc(var(--unit) * 8); font-size: 16px; line-height: 26px;
   & .grid { padding: 0; }
