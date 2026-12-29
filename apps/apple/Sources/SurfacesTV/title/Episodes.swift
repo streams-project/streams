@@ -12,6 +12,9 @@ private let cardStep: CGFloat = 284
 private let wordsX: CGFloat = 1268
 private let move = 0.24
 private let near = 4
+private let seasonTop: CGFloat = 346
+private let seasonHigh: CGFloat = 62
+private let seasonWindow = Int((pageHigh - seasonTop - pageEdge) / seasonHigh)
 
 private let cardFoot = LinearGradient(
     stops: [.init(color: .clear, location: 0.5), .init(color: .black.opacity(0.7), location: 1)],
@@ -73,7 +76,7 @@ private struct SeasonLine: View {
                 .brand(24).foregroundStyle(ink)
         }
         .padding(.horizontal, 32.ref)
-        .frame(width: 546.ref, height: 62.ref)
+        .frame(width: 546.ref, height: seasonHigh.ref)
         .background(on ? Color.white : chosen ? Color.white.opacity(0.16) : .clear, in: Capsule())
         // The line draws the season's number and how many episodes it holds, so it gathers them.
         // Two plates are drawn here and they mean different things: a white one is where the remote
@@ -153,6 +156,7 @@ struct Episodes: View {
     @State private var card = 0
     @State private var placed = false
     @State private var arrived = Arrived()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let seasons = data.seasons ?? []
@@ -160,6 +164,7 @@ struct Episodes: View {
         let number = seasons[safe: chosen]?.number ?? 1
         // The cards of the season the page is on, which is none of them until it answers.
         let episodes = cardsOf(arrived, Int(number))
+        let firstSeason = max(0, (inList ? line : chosen) - seasonWindow + 1)
 
         func press(_ word: Word) -> Bool {
             switch word {
@@ -201,7 +206,9 @@ struct Episodes: View {
             )
 
         return ZStack(alignment: .topLeading) {
-            Color.black
+            Back
+            TitleBackdrop(pictures: shell.pictures, data: data)
+                .overlay(Back.opacity(0.78))
             // The facts follow the name, however many lines it takes; the seasons keep their place.
             VStack(alignment: .leading, spacing: 20.ref) {
                 Text(data.name).brand(56, 800).lines(56, 62).foregroundStyle(.white).lineLimit(2)
@@ -211,14 +218,14 @@ struct Episodes: View {
             .frame(width: 640.ref, alignment: .leading)
             .offset(x: pageEdge.ref, y: 70.ref)
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(seasons.enumerated()), id: \.offset) { index, season in
+                ForEach(Array(seasons.enumerated().dropFirst(firstSeason).prefix(seasonWindow)), id: \.element.number) { index, season in
                     SeasonLine(
                         seen: seen, season: season, chosen: index == chosen,
                         on: inList && index == line, chosenWord: seen.say("say.chosen")
                     )
                 }
             }
-            .offset(x: pageEdge.ref, y: 346.ref)
+            .offset(x: pageEdge.ref, y: seasonTop.ref)
             ZStack(alignment: .topLeading) {
                 ForEach(Array(episodes.enumerated()), id: \.element.number) { index, episode in
                     if index >= card - 1 && index <= card + near {
@@ -234,7 +241,7 @@ struct Episodes: View {
                 }
             }
             .offset(y: (cardY - CGFloat(card) * cardStep).ref)
-            .animation(glide(move), value: card)
+            .animation(reduceMotion ? nil : glide(move), value: card)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .remote(says: hereIs) { press($0) }
