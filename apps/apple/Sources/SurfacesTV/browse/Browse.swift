@@ -30,6 +30,20 @@ private enum Where { case top, hero, row }
 
 private let rowKinds: Set<SectionKind> = [.row, .ranked, .continue, .grid]
 
+private func emptyMessage(_ screen: ScreenName) -> String? {
+    switch screen {
+    case .mine: "mine.empty"
+    case .games: "games.soon"
+    default: nil
+    }
+}
+
+@MainActor
+private func browseScreen(_ seen: Seen) -> ScreenName {
+    if seen.route?.target == .kidsHome { return .kids }
+    return seen.route.flatMap { $0.hasScreen ? $0.screen : nil } ?? .home
+}
+
 /// Where the viewer is on a page of rows. It knows nothing about drawing.
 @Observable
 @MainActor
@@ -41,7 +55,7 @@ private final class PageFocus {
     var row = 0
     var tab: Int
     /// This page's own tab.
-    let active: Int
+    var active: Int
     var button = 0
     /// Which way the last row change went, so the rows slide the right way.
     var way: CGFloat = 1
@@ -66,6 +80,20 @@ private final class PageFocus {
     }
 
     private var above: Where { hero ? .hero : .top }
+
+    func reconcile(rows: [Contract.Section], tabs: Int, active: Int, hero: Bool) {
+        if self.rows != rows { self.rows = rows }
+        if self.tabs != tabs { self.tabs = tabs }
+        if self.hero != hero { self.hero = hero }
+        if self.active != active {
+            if tab == self.active { tab = active }
+            self.active = active
+        }
+        if tab >= tabs { tab = active }
+        if row >= rows.count { row = max(0, rows.count - 1) }
+        if place == .row && rows.isEmpty { place = above }
+        if place == .hero && !hero { place = rows.isEmpty ? .top : .row }
+    }
 
     /// The tile a row was left on, or its first.
     func columnOf(_ index: Int) -> Int {
@@ -98,27 +126,12 @@ private final class PageFocus {
             else if place == .row && row < rows.count - 1 { way = 1; row += 1 }
             else { return false }
         case .left:
-            // The bell is the far end of the bar, so Left from it comes back to the last tab - or
-            // to search on a run whose nav has not arrived, where there is no last tab to come back
-            // to and the alternative is a dead arrow on the one stop a viewer can reach.
-            if place == .top && tab == bellTab { tab = tabs > 0 ? tabs - 1 : searchTab }
-            else if place == .top && tab > 0 { tab -= 1 }
-            else if place == .top && tab == 0 { tab = searchTab }
-            else if place == .top && tab == searchTab { tab = whoTab }
+            if place == .top, let next = barStep(tab, word, tabs: tabs) { tab = next }
             else if place == .hero { button = 0 }
             else if place == .row && column > 0 { keep(column - 1) }
             else { return false }
         case .right:
-            if place == .top && tab == whoTab { tab = searchTab }
-            else if place == .top && tab == searchTab { tab = 0 }
-            // The bell is the right edge of the bar: nothing is past it. This line has to stand
-            // before `tab < tabs - 1`, which -4 satisfies for every tab count there is; without it
-            // Right on the bell would walk to -3, which is the far *left* of the same bar.
-            else if place == .top && tab == bellTab { return false }
-            else if place == .top && tab < tabs - 1 { tab += 1 }
-            // Past the last tab is the bell. A bar with no tabs yet has no last tab, so this leaves
-            // Right where it was rather than jumping it to the end of a bar that is not drawn.
-            else if place == .top && tab >= 0 && tabs > 0 { tab = bellTab }
+            if place == .top, let next = barStep(tab, word, tabs: tabs) { tab = next }
             else if place == .hero { button = 1 }
             else if place == .row && column < lastColumn { keep(column + 1) }
             else { return false }
@@ -156,9 +169,11 @@ public struct Browse: View {
     let seen: Seen
     @State private var focus: PageFocus?
     @Environment(\.pages) private var memory
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var store = DetailStore()
     @State private var shownRow = 0
     @State private var menu = false
+    @State private var loadingTab: Int?
 
     public init(shell: Shell, seen: Seen) {
         self.shell = shell
@@ -176,50 +191,67 @@ public struct Browse: View {
     }
 
     private func waiting() -> some View {
-        let current = seen.route.flatMap { $0.hasScreen ? $0.screen : nil }?.word ?? "home"
+        let current = browseScreen(seen)
         let tabs = tabsOf(seen.nav)
-        let active = max(0, tabs.firstIndex(where: { $0.screen.word == current }) ?? 0)
+        let active = tabs.firstIndex(where: { $0.screen == current }) ?? searchTab
         let person = seen.profiles.first(where: { $0.id == seen.active }) ?? seen.profiles.first
+        let tab = loadingTab ?? active
+
+        func press(_ word: Word) -> Bool {
+            switch word {
+            case .left, .right:
+                if let next = barStep(tab, word, tabs: tabs.count) { loadingTab = next }
+            case .ok:
+                if tab == whoTab { menu = true }
+                else if tab == searchTab { shell.go(Address.search) }
+                else if tab == bellTab { shell.go(Address.notifications) }
+                else if tab != active, let item = tabs[safe: tab] { shell.go(Address.of(item.screen.word)) }
+            case .back:
+                if loadingTab != nil && tab != active { loadingTab = nil }
+                else if current != .home && current != .kids { shell.back() }
+                else { return false }
+            case .down, .up: break
+            }
+            return true
+        }
+
+        let label = switch tab {
+        case whoTab: person?.name ?? seen.say("profiles.choose")
+        case searchTab: seen.say("nav.search")
+        case bellTab: bellSays(seen.words, unread: seen.unreadNotifications)
+        default: tabs[safe: tab]?.label ?? ""
+        }
         return ZStack(alignment: .topLeading) {
-            Color.black
+            Back
             // The bar a loading page draws is the bar it will have, bell and count included: the
             // two are the same view, and a count that appeared when the rows did would move under
             // the hand of a viewer already walking the bar.
             TopBar(
-                pictures: shell.pictures, tabs: tabs, active: active, focus: active,
+                pictures: shell.pictures, tabs: tabs, active: active, focus: tab,
                 person: person, server: seen.server, unread: seen.unreadNotifications,
                 words: seen.words
             )
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        // A screen that is not here yet answers no key. This is a choice, and it is stated as one:
-        // the measurement covers what is drawn while a tab loads (section 5: the body is black for
-        // 1.08-4.67 s, top bar standing, no skeleton) and nothing was measured about what the keys
-        // do in that window. On tvOS a Back this app does not answer reaches the system and leaves
-        // the app, so holding every key here costs the viewer a dead Back for as long as the body is
-        // black, and letting Back through would drop them out of the app mid load.
-        //
-        // No words either, and for the same reason: no key moves anything, so there is nothing for
-        // the remote to be on. The bar above is drawn and carries its own labels, so a reader can
-        // still walk the tabs; what it cannot do is hear an announcement, because nothing is
-        // happening to announce. The page says where the remote is the moment the screen arrives.
-        .remote { _ in true }
+        .remote(on: !menu, says: sayBoth(label, seen.say("say.loading"))) { press($0) }
+        .overlay {
+            if menu { ProfileMenu(shell: shell, seen: seen, person: person) { menu = false } }
+        }
     }
 
     private func page(_ data: Contract.Screen) -> some View {
-        let current = seen.route.flatMap { $0.hasScreen ? $0.screen : nil }?.word ?? "home"
+        let current = browseScreen(seen)
         let tabs = tabsOf(seen.nav)
-        let active = max(0, tabs.firstIndex(where: { $0.screen.word == current }) ?? 0)
+        let active = tabs.firstIndex(where: { $0.screen == current }) ?? searchTab
         let person = seen.profiles.first(where: { $0.id == seen.active }) ?? seen.profiles.first
         // A page is drawn from what was kept and then from the fresh answer. The focus belongs to the page.
         // Each page keeps where the viewer was for the run of the app, so coming back from a title lands
         // on the tile that opened it.
-        let key = "\(seen.active ?? "") \(current) \(seen.route?.genre ?? "")"
+        let key = "\(seen.active ?? "") \(current.word) \(seen.route?.genre ?? "")"
         let kept = self.focus ?? (memory.pages[key] as? PageFocus)
-        // Games has no rows yet, and the kept page behind it belongs to the tab before.
         // The answer's own rows come first, then the rows read from its cursor.
         let read = data.sections + (kept?.extra ?? [])
-        let sections = current == "games" ? [] : read.filter { !($0.tiles ?? []).isEmpty }
+        let sections = read.filter { !$0.tiles.isEmpty }
         let rows = sections.filter { rowKinds.contains($0.kind) }
         let lead = sections.first(where: { $0.kind == .hero })?.tiles.first
         let focus = kept ?? {
@@ -227,10 +259,9 @@ public struct Browse: View {
             memory.pages[key] = made
             return made
         }()
-        focus.rows = rows
-        focus.tabs = tabs.count
-        focus.hero = lead != nil
+        focus.reconcile(rows: rows, tabs: tabs.count, active: active, hero: lead != nil)
         let inRow = focus.place == .row
+        let showRow = inRow || (lead == nil && !rows.isEmpty)
 
         func choose() {
             if focus.place == .top && focus.tab == whoTab {
@@ -257,7 +288,7 @@ public struct Browse: View {
             if word == .ok { choose(); return true }
             if focus.press(word) { return true }
             // Back from the top of any page but Home goes Home. From Home it leaves the app.
-            if word == .back && current != "home" { shell.go(Address.home); return true }
+            if word == .back && current != .home && current != .kids { shell.back(); return true }
             return false
         }
 
@@ -267,7 +298,7 @@ public struct Browse: View {
         func hereIs() -> String {
             switch focus.place {
             case .top:
-                if focus.tab == whoTab { return person?.name ?? "" }
+                if focus.tab == whoTab { return person?.name ?? seen.say("profiles.choose") }
                 if focus.tab == searchTab { return seen.say("nav.search") }
                 // The count is drawn on the bell and nowhere else, so it is the whole of what this
                 // stop has to say. One statement, said here and drawn in `TopBar`.
@@ -278,7 +309,10 @@ public struct Browse: View {
                 return sayBoth(seen.say(focus.button == 1 ? "common.more_info" : "common.play"), lead.name)
             case .row:
                 guard let row = rows[safe: focus.row] else { return "" }
-                return sayBoth(row.tiles[safe: focus.column]?.name, row.title)
+                let label = row.tiles[safe: focus.column].map {
+                    tileName($0, seen.words, ranked: row.kind == .ranked)
+                }
+                return sayBoth(label, row.title)
             }
         }
 
@@ -289,13 +323,13 @@ public struct Browse: View {
                 tabs: tabs, active: active, focus: focus.place == .top ? focus.tab : -1,
                 person: person, server: seen.server, unread: seen.unreadNotifications, words: seen.words
             )
-            if inRow {
+            if showRow {
                 ZStack {
                     if rows.indices.contains(shownRow) {
                         OpenRow(
                             shell: shell, words: seen.words, store: store, section: rows[shownRow],
                             // A row sliding away keeps the tile it was left on.
-                            at: focus.columnOf(shownRow)
+                            at: focus.columnOf(shownRow), focused: inRow
                         )
                         .id(shownRow)
                         .transition(.asymmetric(
@@ -306,15 +340,15 @@ public struct Browse: View {
                 }
             } else if let lead {
                 HeroCard(shell: shell, seen: seen, store: store, lead: lead, button: focus.place == .hero ? focus.button : -1)
-            } else if rows.isEmpty {
-                Text(seen.say(current == "games" ? "games.soon" : "mine.empty"))
+            } else if rows.isEmpty, let empty = emptyMessage(data.name) {
+                Text(seen.say(empty))
                     .brand(32)
                     .foregroundStyle(Muted)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            let below = inRow ? focus.row + rowsBelowFocus : 0
+            let below = showRow ? focus.row + rowsBelowFocus : 0
             if let next = rows[safe: below] {
-                NextRow(pictures: shell.pictures, section: next, high: !inRow, words: seen.words, at: focus.columnOf(below))
+                NextRow(pictures: shell.pictures, section: next, high: !showRow, words: seen.words, at: focus.columnOf(below))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -324,6 +358,11 @@ public struct Browse: View {
         }
         .onAppear {
             if self.focus == nil { self.focus = focus }
+            if let loadingTab {
+                focus.place = .top
+                focus.tab = loadingTab >= tabs.count ? active : loadingTab
+                self.loadingTab = nil
+            }
             shownRow = focus.row
             if !focus.seeded {
                 focus.seeded = true
@@ -333,7 +372,7 @@ public struct Browse: View {
         }
         .onChange(of: focus.row) { _, now in
             // The new direction is drawn first, then the rows move.
-            DispatchQueue.main.async { withAnimation(glide(riseTime)) { shownRow = now } }
+            DispatchQueue.main.async { withAnimation(reduceMotion ? nil : glide(riseTime)) { shownRow = now } }
             readOn(focus, rows.count)
         }
     }

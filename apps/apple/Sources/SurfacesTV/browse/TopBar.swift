@@ -70,16 +70,32 @@ func tabsOf(_ nav: [NavItem]) -> [NavItem] {
     Array(nav.filter { $0.screen != .genre }.prefix(6))
 }
 
+/// Shared by every screen that draws the bar. Its icon stops remain reachable while navigation loads.
+func barStep(_ focus: Int, _ direction: Word, tabs: Int, bell: Bool = true) -> Int? {
+    switch (focus, direction) {
+    case (whoTab, .right): searchTab
+    case (searchTab, .left): whoTab
+    case (searchTab, .right): tabs > 0 ? 0 : bell ? bellTab : nil
+    case (bellTab, .left) where bell: tabs > 0 ? tabs - 1 : searchTab
+    case (0, .left): searchTab
+    case (let tab, .left) where (0..<tabs).contains(tab): tab - 1
+    case (let tab, .right) where (0..<tabs).contains(tab): tab + 1 < tabs ? tab + 1 : bell ? bellTab : nil
+    default: nil
+    }
+}
+
 private struct Tab: View {
     let item: NavItem
     let active: Bool
     let on: Bool
 
     var body: some View {
-        let back: Color = on ? .white : active ? .white.opacity(0.16) : .clear
+        let back: Color = on ? .white : active ? Raised : .clear
         Text(item.label)
             .brand(barType, 500)
             .foregroundStyle(on ? Back : .white)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
             .padding(.horizontal, 32.ref)
             .frame(height: barHigh.ref)
             .background(back, in: Capsule())
@@ -128,7 +144,7 @@ struct TopBar: View {
                     .overlay(shapeOf(Round.face(barFace)).stroke(.white, lineWidth: whoOn ? 3.ref : 0))
                 Icon("icon_caret_down", 22)
             }
-            .says(person?.name ?? "", on: whoOn)
+            .says(person?.name ?? words["profiles.choose"] ?? "", on: whoOn)
             .offset(x: pageEdge.ref, y: (barMid - barFace / 2).ref)
             Circle()
                 .fill(searchOn ? Color.white : searchHere ? Color.white.opacity(0.16) : .clear)
@@ -141,6 +157,7 @@ struct TopBar: View {
                     Tab(item: item, active: index == active, on: index == focus)
                 }
             }
+            .frame(maxWidth: (bellX - 609 - barGap + (bell ? 0 : barHigh + barGap)).ref, alignment: .leading)
             .offset(x: 609.ref, y: (barMid - barHigh / 2).ref)
             // The bell: a picture and a count, and neither is words, so what it says is the only
             // thing that makes it reachable at all. No dim plate for "the page in view" the way

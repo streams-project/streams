@@ -73,16 +73,18 @@ struct Poster: View {
     let pictures: Pictures
     let tile: Tile
     let words: [String: String]
+    var ranked = false
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
             Raised
             if let url = tall(tile.images) { Art(pictures, url, box: CGSize(width: 311, height: 504)) }
-            TileBadges(tile, words).padding(12.ref)
+            TileBadges(ranked ? withoutRankBadge(tile) : tile, words).padding(12.ref)
+            if tile.hasPercent && tile.percent > 0 { WatchedBar(percent: tile.percent) }
         }
         .frame(width: 311.ref, height: 504.ref)
         .clipShape(shapeOf(Round.card))
-        .says(tile.name)
+        .says(tileName(tile, words, ranked: ranked))
     }
 }
 
@@ -94,6 +96,9 @@ private struct OpenCard: View {
     /// The title's own treatment, when the catalogue has one for it.
     let mark: String?
     let lead: CGFloat
+    let ranked: Bool
+    let focused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let shape = shapeOf(Round.card)
@@ -101,7 +106,7 @@ private struct OpenCard: View {
             Raised
             Art(pictures, wide(tile.images), box: CGSize(width: openWide, height: openHigh))
                 .id(tile.title)
-                .transition(.opacity.animation(.linear(duration: slide)))
+                .transition(reduceMotion ? .identity : .opacity.animation(.linear(duration: slide)))
             cardFoot.frame(height: 200.ref)
             // The reference carries the title's own treatment on the still and never a line of text
             // over it (frames 03 and 04: a composited treatment bottom left, no set text). The name
@@ -129,25 +134,49 @@ private struct OpenCard: View {
         .frame(width: openWide.ref, height: openHigh.ref)
         // A badge sits on the other corner from the treatment.
         .overlay(alignment: .bottomTrailing) {
-            TileBadges(tile, words).padding(.trailing, 24.ref).padding(.bottom, 24.ref)
+            TileBadges(ranked ? withoutRankBadge(tile) : tile, words)
+                .padding(.trailing, 24.ref).padding(.bottom, 24.ref)
+        }
+        .overlay(alignment: .bottom) {
+            if tile.hasPercent && tile.percent > 0 { WatchedBar(percent: tile.percent) }
         }
         .clipShape(shape)
-        .overlay(shape.stroke(.white, lineWidth: 3.ref))
-        // The open card is always where the remote is in a row, so it always says it is selected.
+        .overlay(shape.stroke(.white, lineWidth: focused ? 3.ref : 0))
         // Its treatment is a picture of the title's name, and when the catalogue has none the name
         // is drawn as text instead; either way the words are the title's, from the answer.
-        .says(tile.name, on: true)
+        .says(tileName(tile, words, ranked: ranked), on: focused)
         .offset(x: lead.ref, y: 200.ref)
     }
 }
 
-/// The rank a ranked row gives a tile: the one the answer carries, or its place in the row.
-private func rankOf(_ tile: Tile, _ index: Int) -> Int {
-    tile.badges.first(where: { $0.hasRank }).map { Int($0.rank) } ?? index + 1
+/// The rank supplied by the catalogue for this tile.
+func rankOf(_ tile: Tile) -> Int? {
+    tile.badges.first(where: { $0.kind == .ranked && $0.hasRank && $0.rank > 0 }).map { Int($0.rank) }
+}
+
+func tileName(_ tile: Tile, _ words: [String: String], ranked: Bool) -> String {
+    let rank = ranked ? rankOf(tile).flatMap { words["badge.ranked"]?.fill("rank", $0) } : nil
+    let progress = tile.hasPercent && tile.percent > 0 ? words["say.watched_percent"]?.fill("percent", tile.percent) : nil
+    return sayBoth(sayBoth(rank, tile.name), progress)
+}
+
+struct WatchedBar: View {
+    let percent: UInt32
+
+    var body: some View {
+        GeometryReader { space in
+            Rectangle()
+                .fill(Accent)
+                .frame(width: space.size.width * CGFloat(min(percent, 100)) / 100)
+        }
+        .frame(height: 8.ref)
+        .background(Color.white.opacity(0.3))
+        .accessibilityHidden(true)
+    }
 }
 
 /// The same tile without the rank badge, for a row that draws the rank as a numeral instead.
-private func unranked(_ tile: Tile) -> Tile {
+private func withoutRankBadge(_ tile: Tile) -> Tile {
     var plain = tile
     plain.badges = (tile.badges ?? []).filter { $0.kind != .ranked }
     return plain
@@ -216,7 +245,9 @@ struct OpenRow: View {
     let store: DetailStore
     let section: Contract.Section
     let at: Int
+    var focused = true
     @State private var detail: TitleDetail?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let tiles = section.tiles ?? []
@@ -234,26 +265,30 @@ struct OpenRow: View {
             if ranked {
                 ForEach(at..<min(at + ahead + 1, tiles.count), id: \.self) { index in
                     let edge = index == at ? lead : placeOf(index)
-                    RankMark(rank: rankOf(tiles[index], index))
-                        .offset(x: (edge - rankGap - rankedGutter).ref, y: rankTop.ref)
+                    if let rank = rankOf(tiles[index]) {
+                        RankMark(rank: rank)
+                            .offset(x: (edge - rankGap - rankedGutter).ref, y: rankTop.ref)
+                    }
                 }
             }
             if at > 0 {
-                Poster(pictures: shell.pictures, tile: ranked ? unranked(tiles[at - 1]) : tiles[at - 1], words: words)
+                Poster(pictures: shell.pictures, tile: tiles[at - 1], words: words, ranked: ranked)
                     .opacity(0.55)
                     .offset(x: (lead - pitch - 8).ref, y: 202.ref)
             }
             // The poster under the card is drawn too, so a title leaving the card slides out from it.
             ForEach(at..<min(at + ahead + 1, tiles.count), id: \.self) { index in
-                Poster(pictures: shell.pictures, tile: ranked ? unranked(tiles[index]) : tiles[index], words: words)
+                Poster(pictures: shell.pictures, tile: tiles[index], words: words, ranked: ranked)
                     .offset(x: placeOf(index).ref, y: 202.ref)
             }
             OpenCard(
                 pictures: shell.pictures,
-                tile: ranked ? unranked(tile) : tile,
+                tile: tile,
                 words: words,
                 mark: logo((tile.images ?? []) + (detail?.images ?? [])),
-                lead: lead
+                lead: lead,
+                ranked: ranked,
+                focused: focused
             )
             VStack(alignment: .leading, spacing: 0) {
                 if let detail { Facts(detail, words) }
@@ -268,7 +303,7 @@ struct OpenRow: View {
                 .offset(x: lead.ref, y: 768.ref)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .animation(glide(slide), value: at)
+        .animation(reduceMotion ? nil : glide(slide), value: at)
         .task(id: tile.title) {
             if store.kept[tile.title] == nil { withAnimation(.linear(duration: fade)) { detail = nil } }
             let got = await detailOf(shell, store, tile.title)
@@ -301,21 +336,21 @@ struct NextRow: View {
                 .offset(x: pageEdge.ref, y: (high ? 946 : 944).ref)
             if ranked {
                 ForEach(Array(tiles.dropFirst(at).prefix(nextPosters).enumerated()), id: \.offset) { index, tile in
-                    RankMark(rank: rankOf(tile, at + index))
-                        .offset(
-                            x: (lead + CGFloat(index) * pitch - rankGap - rankedGutter).ref,
-                            // The ink stands the same way off the top of the tiles as it does in the
-                            // open row, where the band is measured: tiles 199, ink 204.
-                            y: (top + rankTop - rankBand).ref
-                        )
+                    if let rank = rankOf(tile) {
+                        RankMark(rank: rank)
+                            .offset(
+                                x: (lead + CGFloat(index) * pitch - rankGap - rankedGutter).ref,
+                                y: (top + rankTop - rankBand).ref
+                            )
+                    }
                 }
             }
             if at > 0, let before = tiles[safe: at - 1] {
-                Poster(pictures: pictures, tile: ranked ? unranked(before) : before, words: words)
+                Poster(pictures: pictures, tile: before, words: words, ranked: ranked)
                     .offset(x: (lead - pitch).ref, y: top.ref)
             }
             ForEach(Array(tiles.dropFirst(at).prefix(nextPosters).enumerated()), id: \.offset) { index, tile in
-                Poster(pictures: pictures, tile: ranked ? unranked(tile) : tile, words: words)
+                Poster(pictures: pictures, tile: tile, words: words, ranked: ranked)
                     .offset(x: (lead + CGFloat(index) * pitch).ref, y: top.ref)
             }
         }

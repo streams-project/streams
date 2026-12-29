@@ -101,7 +101,8 @@ struct HeroCard: View {
 
     var body: some View {
         let shape = shapeOf(Round.panel)
-        let logoUrl = logo((lead.images ?? []) + (detail?.images ?? []))
+        let currentDetail = detail?.title == lead.title ? detail : nil
+        let logoUrl = logo(lead.images + (currentDetail?.images ?? []))
         ZStack(alignment: .bottomLeading) {
             Plate
             Art(shell.pictures, wide(lead.images), box: CGSize(width: heroWide, height: heroHigh))
@@ -112,11 +113,13 @@ struct HeroCard: View {
                     Logo(pictures: shell.pictures, url: logoUrl, width: heroMark.width, height: heroMark.height, says: lead.name)
                 } else {
                     Text(lead.name).brand(76, 800).lines(76, 80).foregroundStyle(.white)
+                        .lineLimit(3)
+                        .minimumScaleFactor(0.75)
                 }
                 Spacer().frame(height: 16.ref)
-                if let detail { Facts(detail, seen.words) }
+                if let currentDetail { Facts(currentDetail, seen.words) }
                 Spacer().frame(height: 16.ref)
-                Text(detail?.overview ?? "")
+                Text(currentDetail?.overview ?? "")
                     .brand(30)
                     .lines(30, 39)
                     .foregroundStyle(.white.opacity(0.8))
@@ -133,9 +136,17 @@ struct HeroCard: View {
             .padding(.bottom, 34.ref)
         }
         .frame(width: heroWide.ref, height: heroHigh.ref)
+        .overlay(alignment: .bottomTrailing) {
+            TileBadges(lead, seen.words)
+                .padding(.trailing, 30.ref)
+                .padding(.bottom, 34.ref)
+        }
         .clipShape(shape)
         .overlay(shape.stroke(.white.opacity(0.28), lineWidth: 2.ref))
         .offset(x: pageEdge.ref, y: 143.ref)
-        .task(id: lead.title) { detail = await detailOf(shell, store, lead.title) }
+        .task(id: lead.title) {
+            let read = await detailOf(shell, store, lead.title)
+            if !Task.isCancelled { detail = read }
+        }
     }
 }
