@@ -56,8 +56,11 @@ def suite_wiring() -> None:
         "this.target() === 'start'" in root_text and "DoorScreen({" in root_text,
     )
     ok(
-        "Root.ets routes target === 'sign_in' to SignInScreen",
-        "this.target() === 'sign_in'" in root_text and "SignInScreen({" in root_text,
+        "Root.ets routes target === 'sign_in' to SignInScreen and target === 'activate' to ActivateScreen",
+        "this.target() === 'sign_in'" in root_text
+        and "SignInScreen({" in root_text
+        and "this.target() === 'activate'" in root_text
+        and "ActivateScreen({" in root_text,
     )
     ok(
         "Root.ets isBrowse() excludes both notifications and search screens",
@@ -95,6 +98,23 @@ def suite_wiring() -> None:
         and "this.shell.send('POST', '/v1/auth/confirm'" in settings_text
         and "encodeConfirm(this.password)" in settings_text
         and "encode('contract.v1.Confirm', { password })" in read_text,
+    )
+    ok(
+        "Settings.ets loads playback settings, languages, devices, and links to ADDRESS.ACTIVATE",
+        "'/v1/profiles/me/settings'" in settings_text
+        and "'/v1/languages'" in settings_text
+        and "'/v1/devices'" in settings_text
+        and "clearHistoryCommand()" in settings_text
+        and "settingCommand(" in settings_text
+        and "ADDRESS.ACTIVATE" in settings_text,
+    )
+    ok(
+        "Door.ets wires Sign Up, password recovery, and TV activation endpoints",
+        "'/v1/auth/signup'" in door_text
+        and "'/v1/auth/recovery/start'" in door_text
+        and "'/v1/auth/recovery/finish'" in door_text
+        and "'/v1/auth/device/approve'" in door_text
+        and "'/v1/auth/device/deny'" in door_text,
     )
     ok(
         "contract/read.ts exports readAccount, readHelpHome, readHelpArticle, and readHelpPolicy",

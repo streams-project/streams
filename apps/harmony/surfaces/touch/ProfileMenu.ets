@@ -4,13 +4,13 @@ import { enterProfileAction, signOutAction } from '../../contract/effects';
 import { Pictures, Seen, Shell } from '../../ports/Ports';
 import { Face } from './Face';
 import { SKIP_ALL } from './Heard';
-import { ICON_LOCKED, ICON_PENCIL } from './Icons';
-import { EditProfileScreen } from './ProfileEdit';
+import { ICON_LOCKED, ICON_PENCIL, ICON_PLUS } from './Icons';
+import { AddProfileScreen, EditProfileScreen } from './ProfileEdit';
 import {
   BADGE_INSET, BAR_BOX, BAR_ICON, CARD_PAD, FACE_BOX, FACE_LETTER_TYPE, FACE_LOCK, FACE_LOCK_GAP,
-  FACE_NAME_TYPE, GRID_TITLE_TYPE, HAIRLINE, KIDS_BADGE_CORNER, KIDS_BADGE_PAD_SIDE,
+  FACE_NAME_TYPE, GATE_PENCIL, GRID_TITLE_TYPE, HAIRLINE, KIDS_BADGE_CORNER, KIDS_BADGE_PAD_SIDE,
   KIDS_BADGE_PAD_TOP, KIDS_BADGE_TYPE, NOTICE_DATE_GAP, NOTICE_DATE_TYPE, NOTICE_NAME_TYPE,
-  ROW_GAP, ROW_NAME_TYPE, TITLE_CLOSE_GLYPH_TYPE, TITLE_TAB_LINE, WIDE_BUTTON_GAP,
+  PROFILES_MAX, ROW_GAP, ROW_NAME_TYPE, TITLE_CLOSE_GLYPH_TYPE, TITLE_TAB_LINE, WIDE_BUTTON_GAP,
   WIDE_BUTTON_HIGH, WIDE_BUTTON_TYPE,
 } from './Sizes';
 import {
@@ -108,6 +108,8 @@ export struct ProfileMenu {
 
   @Local locked: Profile | null = null;
   @Local editing: Profile | null = null;
+  @Local adding: boolean = false;
+  @Local managing: boolean = false;
   @Local confirmSignOut: boolean = false;
 
   private activeProfile(): Profile | null {
@@ -139,6 +141,10 @@ export struct ProfileMenu {
   }
 
   private choose(person: Profile): void {
+    if (this.managing) {
+      this.editing = person;
+      return;
+    }
     if (person.id === this.seen.active) {
       this.close();
     } else if (person.has_pin) {
@@ -170,6 +176,13 @@ export struct ProfileMenu {
         pictures: this.pictures,
         start: this.editing,
         leave: () => { this.editing = null; },
+      })
+    } else if (this.adding) {
+      AddProfileScreen({
+        shell: this.shell,
+        seen: this.seen,
+        pictures: this.pictures,
+        leave: () => { this.adding = false; },
       })
     } else {
       Scroll() {
@@ -228,13 +241,18 @@ export struct ProfileMenu {
             }
 
             // Other profiles horizontal quick-switch row
-            if (this.otherProfiles().length > 0) {
+            if (this.otherProfiles().length > 0 || (this.managing && this.seen.profiles.length < PROFILES_MAX)) {
               List({ space: WIDE_BUTTON_GAP }) {
                 ForEach(this.otherProfiles(), (person: Profile) => {
                   ListItem() {
                     this.otherTile(person)
                   }
                 }, (person: Profile) => person.id)
+                if (this.managing && !this.isKids() && this.seen.profiles.length < PROFILES_MAX) {
+                  ListItem() {
+                    this.addTile()
+                  }
+                }
               }
               .listDirection(Axis.Horizontal)
               .scrollBar(BarState.Off)
@@ -242,11 +260,13 @@ export struct ProfileMenu {
               .height(FACE_BOX + BAR_BOX)
             }
 
-            // Manage / Switch profiles pill
+            // Manage / Switch profiles pill (inline manage toggle for adult profiles, matching Android)
             if (this.signedIn()) {
               Row() {
                 Row() {
-                  Text(this.isKids() ? word(this.seen, 'menu.switch') : word(this.seen, 'profiles.manage'))
+                  Text(this.isKids()
+                    ? word(this.seen, 'menu.switch')
+                    : (this.managing ? word(this.seen, 'common.done') : word(this.seen, 'profiles.manage')))
                     .fontSize(WIDE_BUTTON_TYPE)
                     .fontWeight(FontWeight.Bold)
                     .fontColor(BLACK)
@@ -257,7 +277,13 @@ export struct ProfileMenu {
                 .borderRadius(round(CORNER_BUTTON, WIDE_BUTTON_HIGH))
                 .justifyContent(FlexAlign.Center)
                 .alignItems(VerticalAlign.Center)
-                .onClick(() => this.open(ADDRESS.PROFILES))
+                .onClick(() => {
+                  if (this.isKids()) {
+                    this.open(ADDRESS.PROFILES);
+                  } else {
+                    this.managing = !this.managing;
+                  }
+                })
                 .focusable(true)
                 .accessibilityGroup(true)
               }
@@ -400,7 +426,7 @@ export struct ProfileMenu {
           box: FACE_BOX,
           letterType: FACE_LETTER_TYPE,
         })
-        if (person.kids) {
+        if (!this.managing && person.kids) {
           Text(word(this.seen, 'profile.badge.kids'))
             .fontSize(KIDS_BADGE_TYPE)
             .fontWeight(FontWeight.Bolder)
@@ -416,6 +442,19 @@ export struct ProfileMenu {
             .margin({ bottom: LengthMetrics.vp(BADGE_INSET), end: LengthMetrics.vp(BADGE_INSET) })
             .accessibilityLevel(SKIP_ALL)
         }
+        if (this.managing) {
+          Stack() {
+            Image(ICON_PENCIL)
+              .width(GATE_PENCIL)
+              .height(GATE_PENCIL)
+              .fillColor(INK)
+              .accessibilityLevel(SKIP_ALL)
+          }
+          .width('100%')
+          .height('100%')
+          .backgroundColor(argb(BLACK, 0.5))
+          .accessibilityLevel(SKIP_ALL)
+        }
       }
       .width(FACE_BOX)
       .height(FACE_BOX)
@@ -430,7 +469,7 @@ export struct ProfileMenu {
         .textAlign(TextAlign.Center)
         .width(FACE_BOX)
 
-      if (person.has_pin) {
+      if (!this.managing && person.has_pin) {
         Image(ICON_LOCKED)
           .width(FACE_LOCK)
           .height(FACE_LOCK)
@@ -444,6 +483,38 @@ export struct ProfileMenu {
     .focusable(true)
     .accessibilityGroup(true)
     .accessibilityText(person.has_pin ? fill(word(this.seen, 'say.profile_locked'), 'name', person.name) : person.name)
+  }
+
+  @Builder
+  addTile() {
+    Column({ space: FACE_LOCK_GAP }) {
+      Stack() {
+        Image(ICON_PLUS)
+          .width(BAR_ICON)
+          .height(BAR_ICON)
+          .fillColor(INK)
+          .accessibilityLevel(SKIP_ALL)
+      }
+      .width(FACE_BOX)
+      .height(FACE_BOX)
+      .backgroundColor(RAISED)
+      .border({ width: HAIRLINE, color: argb(INK, 0.16) })
+      .borderRadius(CORNER_CARD)
+
+      Text(word(this.seen, 'profile.add'))
+        .fontSize(FACE_NAME_TYPE)
+        .fontColor(INK)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .textAlign(TextAlign.Center)
+        .width(FACE_BOX)
+    }
+    .width(FACE_BOX)
+    .alignItems(HorizontalAlign.Center)
+    .onClick(() => { this.adding = true; })
+    .focusable(true)
+    .accessibilityGroup(true)
+    .accessibilityText(word(this.seen, 'profile.add'))
   }
 
   @Builder
