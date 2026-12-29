@@ -1054,7 +1054,7 @@ impl Pages {
         (rows, shown)
     }
 
-    /// The viewer's own page: a row each for what they are watching, saved and liked.
+    /// The viewer's own page: a row each for what they are watching, liked and saved, in that order.
     fn mine_screen(&self, data: &DataSet, viewer: &Viewer, ask: &ScreenAsk) -> SafeScreen {
         let signals = &ask.personal.signals;
         let parts = [
@@ -1066,18 +1066,18 @@ impl Pages {
                 &signals.recent,
             ),
             (
-                "my-list",
-                "row.my_list",
-                SectionKind::Row,
-                "list",
-                &signals.saved,
-            ),
-            (
                 "liked",
                 "row.liked",
                 SectionKind::Row,
                 "liked",
                 &signals.liked,
+            ),
+            (
+                "my-list",
+                "row.my_list",
+                SectionKind::Row,
+                "list",
+                &signals.saved,
             ),
         ];
         let sections = parts
@@ -1660,6 +1660,32 @@ mod tests {
             blocked_rows: Vec::new(),
             language: String::new(),
         }
+    }
+
+    #[test]
+    fn the_personal_page_is_watching_then_liked_then_saved() {
+        let data = sample_data("mine");
+        let viewer = Viewer::visitor(Tier::Adult);
+        let pages = Pages::new(Images::default());
+        let mut ask = games_ask();
+        ask.screen = ScreenName::Films;
+        let one = pages
+            .screen(&data, &viewer, &ask)
+            .expect("films")
+            .wire()
+            .sections
+            .iter()
+            .flat_map(|section| section.tiles.iter())
+            .map(|tile| server_catalog::item_key("movie", tile.title.id()))
+            .next()
+            .expect("a film this viewer may see");
+        ask.screen = ScreenName::Mine;
+        ask.personal.signals.saved = vec![one];
+        ask.personal.signals.recent = vec![one];
+        ask.personal.signals.liked = vec![one];
+        let mine = pages.screen(&data, &viewer, &ask).expect("mine");
+        let ids: Vec<&str> = mine.wire().sections.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(ids, vec!["continue", "liked", "my-list"]);
     }
 
     #[test]
