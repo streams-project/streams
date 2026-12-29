@@ -197,7 +197,9 @@ export const OPEN_MARK_HIGH = Math.round((TITLE_LOGO.maxHigh * CARD_WIDE) / (SCR
 export const TITLE_NAME_SIZE = 76;
 export const TITLE_NAME_LINE = 84;
 export const TITLE_FACTS_Y = 244;
-export const TITLE_STORY = { y: 300, wide: 820, size: 28, line: 38, lines: 4 };
+export const TITLE_STORY = { y: 300, wide: 820, size: 28, line: 38, lines: 3 };
+/** The cast and makers lines under the story: the gap above them and their line height. (`TitlePage.kt` CREDITS_*) */
+export const TITLE_CREDITS = { gap: 10, size: 22, line: 30 };
 /** The reactions sit over the menu icons: both centre on 122. (`tv/title/TitlePage.kt:227-228`) */
 export const TITLE_REACTIONS = { x: PAGE_EDGE + 18, y: 504 };
 export const TITLE_MENU = { y: 581, wide: 570 };

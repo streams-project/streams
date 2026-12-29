@@ -368,3 +368,22 @@ export class MoreLikeFocus {
     }
   }
 }
+
+/**
+ * Who is in a title and who made it, as lines under its story: `title.starring`, then
+ * `title.created_by` for a series or `title.directed_by` for a film. An empty list, or a run without
+ * the words, draws no line. Names are joined with a comma, the Arabic comma right to left.
+ * (`kotlin/streams/tv/parts/Credits.kt`)
+ */
+export function creditsOf(data: TitleDetail, words: Record<string, string>, rtl: boolean): string[] {
+  const comma = rtl ? "\u060C " : ", ";
+  const out: string[] = [];
+  const line = (key: string, names: readonly string[] | undefined): void => {
+    const said = words[key] ?? "";
+    const shown = (names ?? []).map((n) => n.trim()).filter((n) => n !== "");
+    if (said !== "" && shown.length > 0) out.push(fill(said, "names", shown.join(comma)));
+  };
+  line("title.starring", data.cast);
+  line(isSeries(data) ? "title.created_by" : "title.directed_by", data.made_by);
+  return out;
+}

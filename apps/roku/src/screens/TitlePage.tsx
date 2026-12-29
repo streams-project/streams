@@ -24,14 +24,15 @@ import {
   TITLE_NAME_LINE,
   TITLE_NAME_SIZE,
   TITLE_REACTIONS,
+  TITLE_CREDITS,
   TITLE_STORY,
   across,
   lineStart,
 } from "../numbers";
 import type { Shell } from "../ports";
 import { eligible } from "../tier";
-import { FACES, REACTION_COUNT, TitleFocus, isSeries, lineWord, linesOf, type Line } from "../title";
-import { textWide } from "../type";
+import { FACES, REACTION_COUNT, TitleFocus, creditsOf, isSeries, lineWord, linesOf, type Line } from "../title";
+import { textWide, wrappedLines } from "../type";
 import { KEY, say, sayBoth } from "../words";
 import { Episodes } from "./Episodes";
 import { MoreLike } from "./MoreLike";
@@ -242,6 +243,26 @@ function TitleSummary(props: {
         color={COLOUR.text}
         lineSpacing={TITLE_STORY.line - TITLE_STORY.size}
       />
+      {/* Who is in it and who made it, under the story, as the reference's title page (`Credits.kt`). */}
+      <For each={creditsOf(props.held, seen().words, rtl())}>
+        {(line: string, index: () => number) => (
+          <label
+            text={line}
+            translation={[
+              across(PAGE_EDGE, TITLE_STORY.wide, rtl(), SCREEN_WIDE),
+              TITLE_STORY.y +
+                wrappedLines(props.held.overview ?? "", TITLE_STORY.size, TITLE_STORY.wide, TITLE_STORY.lines) * TITLE_STORY.line +
+                TITLE_CREDITS.gap +
+                index() * TITLE_CREDITS.line,
+            ]}
+            width={TITLE_STORY.wide}
+            horizAlign={lineStart(rtl())}
+            maxLines={1}
+            font={scaledFont("small", false, scale())}
+            color={COLOUR.muted}
+          />
+        )}
+      </For>
       <Show
         when={eligible(seen().tier, props.held, blocked())}
         fallback={

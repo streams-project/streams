@@ -54,3 +54,26 @@ export function laidOut(words: string[], size: number, gap: number): { at: numbe
   }
   return { at, wide: words.length === 0 ? 0 : x - gap };
 }
+
+/**
+ * About how many lines this text takes when wrapped at `wide`, word by word, capped at `most`. For
+ * placing what follows a wrapped label, which a Roku label does not report. Errs the same way
+ * `textWide` does: a line too many leaves a gap, a line too few collides.
+ */
+export function wrappedLines(text: string, size: number, wide: number, most: number): number {
+  const words = text.split(/\s+/).filter((w) => w !== "");
+  if (words.length === 0) return 0;
+  let lines = 1;
+  let used = 0;
+  const space = textWide(" ", size);
+  for (const word of words) {
+    const w = textWide(word, size);
+    if (used > 0 && used + space + w > wide) {
+      lines += 1;
+      used = w;
+    } else {
+      used += (used > 0 ? space : 0) + w;
+    }
+  }
+  return Math.min(lines, most);
+}
