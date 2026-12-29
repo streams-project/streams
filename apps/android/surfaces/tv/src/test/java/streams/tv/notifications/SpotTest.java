@@ -268,10 +268,10 @@ public class SpotTest {
     @Test
     public void a_reader_is_handed_the_kind_the_name_the_day_and_whether_it_is_read() {
         Spot spot = new Spot(feed(3, false));
-        assertEquals("Coming Soon\nTitle 0\n2026-12-01\nNot read yet", spot.says(words()));
+        assertEquals("Coming Soon\nTitle 0\nDecember 1, 2026\nNot read yet", spot.says(words()));
         spot.press(Word.DOWN);
         assertEquals("and the one it moved to, which has been read",
-                "Coming Soon\nTitle 1\n2026-12-01", spot.says(words()));
+                "Coming Soon\nTitle 1\nDecember 1, 2026", spot.says(words()));
     }
 
     @Test
@@ -287,7 +287,7 @@ public class SpotTest {
     @Test
     public void before_a_language_is_read_a_reader_is_handed_only_what_the_server_sent() {
         Spot spot = new Spot(feed(1, false));
-        assertEquals("Title 0\n2026-12-01", spot.says(new Words()));
+        assertEquals("Title 0\nDecember 1, 2026", spot.says(new Words()));
     }
 
     /** And an unknown kind drops out of the reading instead of saying its wire value. */
@@ -296,6 +296,6 @@ public class SpotTest {
         List<Notices.Notice> items = new ArrayList<Notices.Notice>();
         items.add(new Notices.Notice("n0", "movie:1", "Title 0", "", "", "2026-12-01", false));
         Spot spot = new Spot(new Notices(items, "", false));
-        assertEquals("Title 0\n2026-12-01", spot.says(words()));
+        assertEquals("Title 0\nDecember 1, 2026", spot.says(words()));
     }
 }

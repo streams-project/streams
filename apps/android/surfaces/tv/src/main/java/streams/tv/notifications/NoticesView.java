@@ -1,5 +1,7 @@
 package streams.tv.notifications;
 
+import streams.tv.Days;
+
 import android.content.Context;
 import android.graphics.Color;
 import android.view.Gravity;
@@ -339,11 +341,11 @@ public class NoticesView extends RemoteHost implements Words.Bound {
             // Read and unread differ in weight of ink and not in a mark: a dot small enough to sit
             // in a line of text is a dot nobody sees from three metres away.
             name.setTextColor(notice != null && notice.unread ? Color.WHITE : Ink.MUTED);
-            day.setText(notice == null ? "" : notice.day);
+            day.setText(notice == null ? "" : Days.dayWords(notice.day));
             edge.setVisibility(on ? VISIBLE : GONE);
 
             String label = Says.sayBoth(Says.sayBoth(kindWords, notice == null ? "" : notice.name),
-                    notice == null ? "" : notice.day);
+                    notice == null ? "" : Days.dayWords(notice.day));
             String state = notice != null && notice.unread ? words.of("say.unread") : "";
             Says.onto(this, Says.says(label).and(state).on(on));
         }

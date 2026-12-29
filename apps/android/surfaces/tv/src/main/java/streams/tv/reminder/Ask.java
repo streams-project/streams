@@ -1,5 +1,7 @@
 package streams.tv.reminder;
 
+import streams.tv.Days;
+
 import streams.shared.Says;
 import streams.shared.ThemeKt;
 import streams.shared.Words;
@@ -161,10 +163,11 @@ public final class Ask {
      */
     public String comingWords(Words words) {
         String said = words.of("gate.coming");
-        if (said.isEmpty() || title.day.isEmpty()) {
+        String day = Days.dayWords(title.day);
+        if (said.isEmpty() || day.isEmpty()) {
             return "";
         }
-        return ThemeKt.fill(said, "date", title.day);
+        return ThemeKt.fill(said, "date", day);
     }
 
     /**

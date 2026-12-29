@@ -1,5 +1,7 @@
 package streams.tv.notifications;
 
+import streams.tv.Days;
+
 import streams.shared.Says;
 import streams.shared.Words;
 import streams.tv.views.Ref;
@@ -257,7 +259,7 @@ public final class Spot {
             return Says.sayBoth(words.of("notifications.title"), words.of("notifications.empty"));
         }
         String what = Says.sayBoth(words.of(notice.kind), notice.name);
-        String when = Says.sayBoth(notice.day, notice.unread ? words.of("say.unread") : "");
+        String when = Says.sayBoth(Days.dayWords(notice.day), notice.unread ? words.of("say.unread") : "");
         return Says.sayBoth(what, when);
     }
 
