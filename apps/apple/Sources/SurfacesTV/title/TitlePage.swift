@@ -238,12 +238,23 @@ private struct Summary: View {
             .frame(width: 900.ref, height: 200.ref, alignment: .bottomLeading)
             .offset(x: pageEdge.ref, y: 26.ref)
             Facts(data, seen.words).offset(x: pageEdge.ref, y: 244.ref)
-            Text(data.overview ?? "")
-                .brand(28).lines(28, 38)
-                .foregroundStyle(.white.opacity(0.85))
-                .lineLimit(4)
-                .frame(width: 820.ref, alignment: .leading)
-                .offset(x: pageEdge.ref, y: 300.ref)
+            // The story in three lines, as TitlePage.kt, then who is in it and who made it.
+            VStack(alignment: .leading, spacing: 0) {
+                Text(data.overview ?? "")
+                    .brand(28).lines(28, 38)
+                    .foregroundStyle(.white.opacity(0.85))
+                    .lineLimit(3)
+                    .frame(width: 820.ref, alignment: .leading)
+                ForEach(Array(credits(data, seen.words, rtl: seen.rtl).enumerated()), id: \.offset) { index, line in
+                    Text(line)
+                        .brand(creditsType).lines(creditsType, creditsLine)
+                        .foregroundStyle(Muted)
+                        .lineLimit(1)
+                        .frame(width: 820.ref, alignment: .leading)
+                        .padding(.top, (index == 0 ? creditsGap : 0).ref)
+                }
+            }
+            .offset(x: pageEdge.ref, y: 300.ref)
             // The reactions sit over the menu icons: both centre on 122.
             Reactions(
                 chosen: rating, focus: part == .reactions ? reaction : -1,
