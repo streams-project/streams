@@ -38,6 +38,10 @@ import { MoreLike } from "./MoreLike";
 import { FactsLine } from "./Parts";
 import { scaledFont, screenRemote } from "./remote";
 
+/** A reaction's icon and the colour of an unfocused circle: none. (`Reactions.kt`, `Modifier.size(38.ref)`) */
+const REACTION_ICON = 38;
+const CLEAR = "0x00000000";
+
 /** How far apart the three reactions sit, and how big each one is. (`Reactions.kt:48-49`) */
 const REACTION_STEP = 90;
 const REACTION_SIZE = 64;
@@ -235,7 +239,7 @@ function TitleSummary(props: {
         maxLines={TITLE_STORY.lines}
         wrap={true}
         font={scaledFont("medium", false, scale())}
-        color={COLOUR.muted}
+        color={COLOUR.text}
         lineSpacing={TITLE_STORY.line - TITLE_STORY.size}
       />
       <Show
@@ -294,13 +298,14 @@ function TitleSummary(props: {
                     <rectangle
                       width={REACTION_SIZE}
                       height={REACTION_SIZE}
-                      color={on() ? COLOUR.focus : COLOUR.tabHere}
+                      /* Clear until focused, as Reactions.kt and Reactions.swift draw it. */
+                      color={on() ? COLOUR.focus : CLEAR}
                       effect={<effect borderRadius={ROUND.button(REACTION_SIZE)} />}
                     />
                     <poster
-                      width={36}
-                      height={36}
-                      translation={[(REACTION_SIZE - 36) / 2, (REACTION_SIZE - 36) / 2]}
+                      width={REACTION_ICON}
+                      height={REACTION_ICON}
+                      translation={[(REACTION_SIZE - REACTION_ICON) / 2, (REACTION_SIZE - REACTION_ICON) / 2]}
                       audioGuideText={tipText()}
                       blendColor={on() ? COLOUR.background : COLOUR.text}
                       uri={icon(
