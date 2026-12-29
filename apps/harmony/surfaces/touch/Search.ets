@@ -1,24 +1,25 @@
 // Search recommendations come from `/v1/screens/search` in the server's own order and title, using
 // the phone's landscape list. Results keep the poster grid. Only the current edit may display them.
 import { LengthMetrics } from '@kit.ArkUI';
-import { Screen, Tile } from '../../contract/contract';
+import { ADDRESS, NavItem, Profile, Screen, Tile } from '../../contract/contract';
 import { good, readScreen, readSeason, readSuggestions } from '../../contract/read';
 import { Pictures, Seen, Shell } from '../../ports/Ports';
+import { BarItem, BottomBar } from './BottomBar';
 import { Art } from './Pictures';
 import { Chip, ChipRow } from './Header';
 import { isSeries, tall, titleAddress, watchAddress, wide } from './Pick';
 import { fill, word } from './Words';
 import { SKIP_ALL } from './Heard';
 import { ACCENT, argb, BACK, CORNER_BUTTON, CORNER_CARD, CORNER_FIELD, INK, MUTED, RAISED, round } from './Theme';
-import { ICON_BACK, ICON_PLAY } from './Icons';
+import { ICON_BACK, ICON_CLIPS, ICON_HOME, ICON_PLAY, ICON_SEARCH, ICON_USER } from './Icons';
 import {
   dedupeOrder, pickRecommendedIndex, recommendationTitle, recommendStatus,
   SEARCH_RECOMMENDATIONS_PATH, SearchRequests,
 } from './SearchRequests';
 import {
-  BAR_BOX, BAR_ICON, BAR_ROOM, EPISODE_RING, EPISODE_RING_EDGE, EPISODE_RING_ICON, GRID_ACROSS,
-  GRID_BAR, GRID_BAR_GAP, GRID_EDGE_HIGH, GRID_TITLE_TYPE, ROW_NAME_TYPE, ROW_START, SETTLE_MS,
-  TILE_GAP, TILE_RATIO, TITLE_ART_RATIO,
+  BAR_BOX, BAR_ICON, BAR_LIFT, BAR_ROOM, EPISODE_ART_WIDE, EPISODE_RING, EPISODE_RING_EDGE,
+  EPISODE_RING_ICON, GRID_ACROSS, GRID_BAR, GRID_BAR_GAP, GRID_EDGE_HIGH, GRID_TITLE_TYPE,
+  ROW_NAME_TYPE, ROW_START, SETTLE_MS, TILE_GAP, TILE_RATIO, TITLE_ART_RATIO,
 } from './Sizes';
 
 enum SearchState {
@@ -187,65 +188,80 @@ export struct SearchScreen {
   }
 
   build() {
-    Column() {
-      Row() {
-        Stack() {
-          Image(ICON_BACK)
-            .width(BAR_ICON)
-            .height(BAR_ICON)
-            .fillColor(INK)
-            .scale(this.seen.rtl ? { x: -1 } : { x: 1 })
-            .accessibilityLevel(SKIP_ALL)
-        }
-        .width(BAR_BOX)
-        .height(BAR_BOX)
-        .onClick(() => this.shell.back())
-        .focusable(true)
-        .accessibilityGroup(true)
-        .accessibilityText(word(this.seen, 'common.back'))
+    Stack({ alignContent: Alignment.TopStart }) {
+      Column() {
+        Row() {
+          Stack() {
+            Image(ICON_BACK)
+              .width(BAR_ICON)
+              .height(BAR_ICON)
+              .fillColor(INK)
+              .scale(this.seen.rtl ? { x: -1 } : { x: 1 })
+              .accessibilityLevel(SKIP_ALL)
+          }
+          .width(BAR_BOX)
+          .height(BAR_BOX)
+          .onClick(() => this.shell.back())
+          .focusable(true)
+          .accessibilityGroup(true)
+          .accessibilityText(word(this.seen, 'common.back'))
 
-        Search({ value: this.typed, placeholder: word(this.seen, 'nav.search') })
-          .layoutWeight(1)
-          .defaultFocus(true)
-          .backgroundColor(RAISED)
-          .borderRadius(CORNER_FIELD)
-          .placeholderColor(MUTED)
-          .fontColor(INK)
-          .caretStyle({ color: INK })
-          .onChange((value: string) => {
-            if (value !== this.typed) {
-              this.asked(value, false);
-            }
-          })
-          .onSubmit((value: string) => this.asked(value, true))
-      }
-      .height(GRID_BAR)
-      .width('100%')
-      .padding({ end: LengthMetrics.vp(ROW_START) })
-      .alignItems(VerticalAlign.Center)
+          Search({ value: this.typed, placeholder: word(this.seen, 'nav.search') })
+            .layoutWeight(1)
+            .defaultFocus(true)
+            .backgroundColor(RAISED)
+            .borderRadius(CORNER_FIELD)
+            .placeholderColor(MUTED)
+            .fontColor(INK)
+            .caretStyle({ color: INK })
+            .onChange((value: string) => {
+              if (value !== this.typed) {
+                this.asked(value, false);
+              }
+            })
+            .onSubmit((value: string) => this.asked(value, true))
+        }
+        .height(GRID_BAR)
+        .width('100%')
+        .padding({ end: LengthMetrics.vp(ROW_START) })
+        .alignItems(VerticalAlign.Center)
 
-      if (this.typed.trim().length === 0) {
-        if (this.offered.length > 0) {
-          this.recommended()
-        } else if (this.offeredState === SearchState.Loading || this.offeredState === SearchState.Failed) {
-          this.status(this.offeredState, '', () => this.loadOffered())
-        }
-      } else {
-        if (this.suggestions.length > 0) {
-          ChipRow({ seen: this.seen, chips: this.chips(), shown: 1 })
-        }
-        if (this.results.length > 0) {
-          this.posters()
+        if (this.typed.trim().length === 0) {
+          if (this.offered.length > 0) {
+            this.recommended()
+          } else if (this.offeredState === SearchState.Loading || this.offeredState === SearchState.Failed) {
+            this.status(this.offeredState, '', () => this.loadOffered())
+          }
         } else {
-          this.status(this.resultState, fill(word(this.seen, 'search.empty'), 'query', this.typed.trim()),
-            () => this.asked(this.typed, true))
+          if (this.suggestions.length > 0) {
+            ChipRow({ seen: this.seen, chips: this.chips(), shown: 1 })
+          }
+          if (this.results.length > 0) {
+            this.posters()
+          } else {
+            this.status(this.resultState, fill(word(this.seen, 'search.empty'), 'query', this.typed.trim()),
+              () => this.asked(this.typed, true))
+          }
         }
       }
+      .width('100%')
+      .height('100%')
+      .alignItems(HorizontalAlign.Start)
+
+      Row() {
+        BottomBar({
+          items: this.bar(),
+          server: this.seen.server,
+          pictures: this.pictures,
+        })
+      }
+      .width('100%')
+      .justifyContent(FlexAlign.Center)
+      .position({ bottom: LengthMetrics.vp(BAR_LIFT), start: LengthMetrics.vp(0) })
     }
     .width('100%')
     .height('100%')
     .backgroundColor(BACK)
-    .alignItems(HorizontalAlign.Start)
   }
 
   @Builder
@@ -308,10 +324,10 @@ export struct SearchScreen {
     Row({ space: GRID_BAR_GAP }) {
       Row({ space: GRID_BAR_GAP }) {
         Stack() {
-          Art({ url: wide(tile.images) ?? tall(tile.images), wide: this.cellWide(), high: this.thumbnailHigh(),
+          Art({ url: wide(tile.images) ?? tall(tile.images), wide: this.recThumbWide(), high: this.thumbnailHigh(),
             pictures: this.pictures })
         }
-        .width(this.cellWide())
+        .width(this.recThumbWide())
         .height(this.thumbnailHigh())
         .backgroundColor(RAISED)
         .borderRadius(CORNER_CARD)
@@ -406,11 +422,61 @@ export struct SearchScreen {
     return (this.screenWide - ROW_START * 2 - TILE_GAP * (GRID_ACROSS - 1)) / GRID_ACROSS;
   }
 
+  private recThumbWide(): number {
+    const cell = this.cellWide();
+    return cell < EPISODE_ART_WIDE ? cell : EPISODE_ART_WIDE;
+  }
+
   private thumbnailHigh(): number {
-    return Math.round(this.cellWide() / TITLE_ART_RATIO);
+    return Math.round(this.recThumbWide() / TITLE_ART_RATIO);
   }
 
   private posterHigh(): number {
     return Math.round(this.cellWide() / TILE_RATIO);
+  }
+
+  private person(): Profile | null {
+    for (const profile of this.seen.profiles) {
+      if (profile.id === this.seen.active) {
+        return profile;
+      }
+    }
+    return null;
+  }
+
+  private navOf(screen: string): NavItem | null {
+    for (const item of this.seen.nav) {
+      if (item.screen === screen) {
+        return item;
+      }
+    }
+    return null;
+  }
+
+  private navLabel(screen: string): string {
+    const found = this.navOf(screen);
+    return found === null ? '' : found.label;
+  }
+
+  private bar(): BarItem[] {
+    const held: BarItem[] = [];
+    const kids = this.person()?.kids === true;
+    held.push(new BarItem(ICON_HOME, this.navLabel(kids ? 'kids' : 'home'), false, null, () => {
+      this.shell.go(kids ? ADDRESS.KIDS : ADDRESS.HOME);
+    }));
+    const clips = this.navOf('clips');
+    if (clips !== null) {
+      held.push(new BarItem(ICON_CLIPS, clips.label, false, null, () => {
+        this.shell.go(ADDRESS.CLIPS);
+      }));
+    }
+    held.push(new BarItem(ICON_SEARCH, word(this.seen, 'nav.search'), true, null, () => {}));
+    const mine = this.navOf('mine');
+    if (mine !== null) {
+      held.push(new BarItem(ICON_USER, mine.label, false, this.person(), () => {
+        this.shell.go(ADDRESS.MINE);
+      }));
+    }
+    return held;
   }
 }
