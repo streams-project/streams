@@ -1074,14 +1074,18 @@ body:has(.watch) .notice { bottom: calc(var(--unit) * 28); }
   &.kids { background: var(--join); }
   & .icon { width: 22px; height: 22px; }
 }
-.top-menu { position: absolute; z-index: 25; top: calc(100% + var(--unit) * 2); inset-inline-end: 0; width: 250px; max-width: calc(100vw - var(--edge) * 2); display: grid; padding: calc(var(--unit) * 1.25); border-radius: var(--radius-card); background: var(--raised); box-shadow: 0 12px 32px rgb(0 0 0 / 60%);
-  & button { display: flex; align-items: center; gap: calc(var(--unit) * 3); min-height: 48px; padding: 0 calc(var(--unit) * 3); border-radius: var(--radius-field); color: var(--text); font-size: 15px; text-align: start; }
+.top-menu { position: absolute; z-index: 25; top: calc(100% + var(--unit) * 2); inset-inline-end: 0; width: 250px; max-width: calc(100vw - var(--edge) * 2); padding: calc(var(--unit) * 1.25); border-radius: var(--radius-card); background: var(--raised); box-shadow: 0 12px 32px rgb(0 0 0 / 60%);
+  & button { display: flex; align-items: center; gap: calc(var(--unit) * 3); height: 48px; padding: 0 calc(var(--unit) * 3); border-radius: var(--radius-field); color: var(--text); font-size: 16px; text-align: start; }
+  & button > :is(span, bdi):last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   & button:hover, & button:focus-visible { background: rgb(255 255 255 / 10%); }
   & button:focus-visible { outline-offset: -2px; }
   & .icon { flex: none; color: var(--muted); }
-  & .top-menu-last { position: relative; margin-top: calc(var(--unit) * 2.5); }
-  & .top-menu-last::before { content: ""; position: absolute; inset-inline: calc(var(--unit) * -1.25); top: calc(var(--unit) * -1.25); height: 1px; background: var(--glass); }
+  & .top-avatar { width: 32px; height: 32px; }
+  & .top-menu-last { position: relative; margin-top: calc(var(--unit) * 1); }
+  & .top-menu-last::before { content: ""; position: absolute; inset-inline: calc(var(--unit) * -1.25); top: calc(var(--unit) * -1); height: 1px; background: var(--glass); }
 }
+/* The other profiles, and then the places to go: 4 between two of a kind, as the reference has it. */
+.top-menu-part { display: grid; gap: var(--unit); }
 
 /* A finger pages a row by dragging it, so the arrows at its ends are for a mouse and a keyboard. */
 @media (hover: none) and (pointer: coarse) { .strip-page > button { display: none; } }

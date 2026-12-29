@@ -1977,6 +1977,7 @@ fn glyph_name(kind: Glyph) -> &'static str {
         Glyph::Refresh => "refresh",
         Glyph::ChevronDown => "chevron_down",
         Glyph::Caret => "caret",
+        Glyph::CaretUp => "caret_up",
         Glyph::Leave => "leave",
         Glyph::Edit => "edit",
         Glyph::Globe => "globe",

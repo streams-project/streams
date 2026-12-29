@@ -61,7 +61,7 @@ struct MacProfilesView: SwiftUI.View {
             // A profile the account no longer has leaves the faces where they were.
             if let person = seen.profiles.first(where: { $0.id == opened }) {
                 MacProfileSettings(shell: shell, seen: seen, person: person, pinDigits: pinDigits) {
-                    if sent == nil { opened = nil } else { goBack() }
+                    if sent?.goesBack == true { goBack() } else { opened = nil }
                 }
             } else {
                 faces
@@ -74,6 +74,8 @@ struct MacProfilesView: SwiftUI.View {
             switch sent {
             case .profile(let id): opened = id
             case .add: showAdd = true
+            case .enter(let id): pinTarget = seen.profiles.first { $0.id == id }
+            case .manage: managing = true
             case nil: break
             }
         }
@@ -85,11 +87,14 @@ struct MacProfilesView: SwiftUI.View {
         ZStack {
             question.disabled(covered).accessibilityHidden(covered)
             if let pinTarget {
-                MacPinCard(shell: shell, seen: seen, profile: pinTarget, digits: pinDigits) { self.pinTarget = nil }
+                MacPinCard(shell: shell, seen: seen, profile: pinTarget, digits: pinDigits) {
+                    self.pinTarget = nil
+                    if case .enter = sent { goBack() }
+                }
             } else if showAdd {
                 MacAddProfileCard(shell: shell, seen: seen) {
                     showAdd = false
-                    if sent != nil { goBack() }
+                    if sent == .add { goBack() }
                 }
             }
         }

@@ -15,8 +15,8 @@ use contract::account::{
 use contract::core_msg::HttpMethod;
 use contract::hello::{Language, LanguageList};
 
-use super::scene::{Corner, Field, Glyph, Ink, Part, Rect, Scene, Touch};
 use super::letters::wide_of;
+use super::scene::{Corner, Field, Glyph, Ink, Part, Rect, Scene, Touch};
 use super::settings::{BETWEEN, End, Item, Row, card, group, lines};
 use super::{
     Ask, FAILED, LocalMove, Notice, Surface, door, gate, refusal_notice, sizes, url_encode,
@@ -631,12 +631,7 @@ fn all(
         return y;
     }
     let words = surface.text("profile.delete");
-    let button = Rect::new(
-        x,
-        y,
-        (wide_of(&words, 16.0, 600) + 50.0).min(wide),
-        52.0,
-    );
+    let button = Rect::new(x, y, (wide_of(&words, 16.0, 600) + 50.0).min(wide), 52.0);
     scene.add(
         Part::plate(button, Ink::Text, Corner::Button)
             .opacity(0.0)

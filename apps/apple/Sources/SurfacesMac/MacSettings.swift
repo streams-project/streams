@@ -41,8 +41,14 @@ enum MacPlace: CaseIterable {
     }
 }
 
-/// What the account pages sent the viewer to the page of faces for.
-enum MacSent: Equatable { case profile(String), add }
+/// What another page sent the viewer to the page of faces for: a profile's own settings, the card for a
+/// new one, a lock that wants its PIN, or the faces to be changed and not to be watched with.
+enum MacSent: Equatable {
+    case profile(String), add, enter(String), manage
+
+    /// True when leaving what was opened goes back to the page that sent the viewer.
+    var goesBack: Bool { self != .manage }
+}
 
 /// The colour the server keeps for yellow words, and the one these apps kept before it.
 private let yellowKept = (now: "#ffff00", before: "#ffd54f")

@@ -25,42 +25,71 @@ struct MacScrolled: PreferenceKey {
     static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
 }
 
-/// One line of the menu under the viewer's picture.
-enum MacMenuItem: Hashable, CaseIterable {
-    case switchProfile, settings, help, signOut
+/// Where the menu leads that is not an address: the page of faces with something open on it, and the
+/// place in Settings that moves a profile to another account.
+struct MacMenuTo {
+    var faces: (MacSent) -> Void = { _ in }
+    var transfer: () -> Void = {}
+}
 
-    /// A visitor has no profile to switch and nothing to sign out of, and still reaches the rest.
-    static func shown(signedIn: Bool) -> [MacMenuItem] {
-        signedIn ? allCases : [.settings, .help]
+private struct MacMenuToKey: EnvironmentKey { static let defaultValue = MacMenuTo() }
+
+extension EnvironmentValues {
+    var macMenuTo: MacMenuTo {
+        get { self[MacMenuToKey.self] }
+        set { self[MacMenuToKey.self] = newValue }
+    }
+}
+
+/// One line of the menu under the viewer's picture, under the faces of the other profiles.
+enum MacMenuItem: Hashable, CaseIterable {
+    case switchProfile, manage, transfer, settings, help, signOut
+
+    /// The lines a viewer has. A visitor has no profiles and nothing to sign out of. A child has the
+    /// way to another profile and none to the account.
+    static func shown(signedIn: Bool, kids: Bool, mayMove: Bool) -> [MacMenuItem] {
+        guard signedIn else { return [.settings, .help] }
+        if kids { return [.switchProfile, .help, .signOut] }
+        return mayMove ? [.manage, .transfer, .settings, .help, .signOut] : [.manage, .settings, .help, .signOut]
     }
 
     var word: String {
         switch self {
         case .switchProfile: "menu.switch"
+        case .manage: "profiles.manage"
+        case .transfer: "settings.transfer"
         case .settings: "menu.settings"
         case .help: "menu.help"
         case .signOut: "menu.sign_out"
         }
     }
 
-    var icon: String {
+    /// The way out has no picture, as it is no place to go.
+    var drawing: MacDrawing? {
         switch self {
-        case .switchProfile: "icon_person"
-        case .settings: "icon_gear"
-        case .help: "icon_question"
-        case .signOut: "icon_leave"
+        case .switchProfile: .shared("icon_person")
+        case .manage: .shared("icon_pencil")
+        case .transfer: .transfer
+        case .settings: .shared("icon_gear")
+        case .help: .shared("icon_question")
+        case .signOut: nil
         }
     }
 
-    @MainActor func open(_ shell: Shell) {
+    @MainActor func open(_ shell: Shell, _ to: MacMenuTo) {
         switch self {
         case .switchProfile: shell.go(Address.profiles)
+        case .manage: to.faces(.manage)
+        case .transfer: to.transfer()
         case .settings: shell.go(Address.settings)
         case .help: shell.go(Address.help)
         case .signOut: shell.act(.signOut(ActionSignOut(everywhere: false)))
         }
     }
 }
+
+/// One line of the menu: another profile, or a place to go.
+enum MacMenuRow: Hashable { case profile(String), item(MacMenuItem) }
 
 func macNavAddress(_ item: NavItem) -> String {
     item.screen == .genre ? Address.genre + item.genre : Address.of(item.screen.word)
@@ -94,9 +123,10 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
     @State private var scrolled = false
     /// True once a key has moved through the menu: only then is the line it is on drawn.
     @State private var menuByKey = false
-    @FocusState private var menuAt: MacMenuItem?
+    @FocusState private var menuAt: MacMenuRow?
     @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.macWindowButtons) private var windowButtons
+    @Environment(\.macMenuTo) private var menuTo
     @Namespace private var glass
 
     private static var chip: CGSize { CGSize(width: 78, height: macChromeControl) }
@@ -266,37 +296,54 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
         .accessibilityIdentifier("nav.profiles")
     }
 
+    /// The other profiles, each one press away. A child changes profile on the page of faces.
+    private var others: [Profile] {
+        guard let active = seen.profiles.first(where: { $0.id == seen.active }), !active.kids else { return [] }
+        return seen.profiles.filter { $0.id != active.id }
+    }
+
+    private var menuItems: [MacMenuItem] {
+        let kids = seen.profiles.first { $0.id == seen.active }?.kids == true
+        return MacMenuItem.shown(signedIn: isSignedIn, kids: kids, mayMove: !macMayMove(seen.profiles).isEmpty)
+    }
+
+    private func open(_ row: MacMenuRow) {
+        menuOpen = false
+        switch row {
+        case .item(let item): item.open(shell, menuTo)
+        case .profile(let id):
+            if seen.profiles.first(where: { $0.id == id })?.hasPin_p == true {
+                menuTo.faces(.enter(id))
+            } else {
+                shell.act(.enterProfile(ActionEnterProfile(profile: id)))
+            }
+        }
+    }
+
+    /// The website's own menu (`.top-menu`): 250 wide, lines of 48 with 4 between two of a kind, and the
+    /// way out under a line of its own.
     private var menu: some SwiftUI.View {
-        let lines = MacMenuItem.shown(signedIn: isSignedIn)
+        let rows = others.map { MacMenuRow.profile($0.id) } + menuItems.map(MacMenuRow.item)
         return VStack(spacing: 0) {
-            ForEach(lines, id: \.self) { item in
-                let lit = hovered == item.word || (menuByKey && menuAt == item)
-                Button {
-                    menuOpen = false
-                    item.open(shell)
-                } label: {
-                    HStack(spacing: 12) {
-                        Icon(item.icon, 24, tint: Muted)
-                        Text(macFallbackWord(seen, item.word, "")).brand(15, 400).foregroundStyle(.white).lineLimit(1)
-                        Spacer(minLength: 0)
+            VStack(spacing: 4) {
+                ForEach(others) { one in
+                    let says = one.hasPin_p ? seen.say("say.profile_locked").replacingOccurrences(of: "{name}", with: one.name) : one.name
+                    menuRow(.profile(one.id), id: one.id, words: one.name, says: says) {
+                        ProfileAvatar(pictures: shell.pictures, profile: one, server: seen.server, size: 32, cornerRadius: Corner.field / 2)
                     }
-                    .padding(.horizontal, 12)
-                    .frame(height: 48)
-                    .background(Color.white.opacity(lit ? 0.1 : 0), in: MacRounded(Corner.field))
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .focusable()
-                .focused($menuAt, equals: item)
-                .focusEffectDisabled()
-                .onHover { hover(item.word, $0) }
-                .saysItsWords()
-                .accessibilityIdentifier(item.word)
-                // The way out is set apart from the rest.
-                .padding(.top, item == .signOut ? 10 : 0)
-                .overlay(alignment: .top) {
-                    if item == .signOut {
-                        Color.white.opacity(0.16).frame(height: 1).padding(.horizontal, -5).padding(.top, 5)
+            }
+            VStack(spacing: 4) {
+                ForEach(menuItems, id: \.self) { item in
+                    let words = seen.say(item.word)
+                    menuRow(.item(item), id: item.word, words: words, says: words) {
+                        if let drawing = item.drawing { MacDrawn(drawing: drawing, tint: Muted) }
+                    }
+                    .padding(.top, item == .signOut ? 4 : 0)
+                    .overlay(alignment: .top) {
+                        if item == .signOut {
+                            Color.white.opacity(0.16).frame(height: 1).padding(.horizontal, -5)
+                        }
                     }
                 }
             }
@@ -305,23 +352,44 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
         .frame(width: 250)
         .background(Raised, in: MacRounded(Corner.card))
         .shadow(color: .black.opacity(0.6), radius: 16, y: 12)
-        .onAppear { menuAt = lines.first }
+        .onAppear { menuAt = rows.first }
         .onKeyPress(phases: .down) { press in
-            guard let at = menuAt.flatMap(lines.firstIndex) ?? lines.indices.first else { return .ignored }
+            guard let at = menuAt.flatMap(rows.firstIndex) ?? rows.indices.first else { return .ignored }
             switch press.key {
-            case .downArrow: menuAt = lines[(at + 1) % lines.count]
-            case .upArrow: menuAt = lines[(at + lines.count - 1) % lines.count]
-            case .home: menuAt = lines.first
-            case .end: menuAt = lines.last
+            case .downArrow: menuAt = rows[(at + 1) % rows.count]
+            case .upArrow: menuAt = rows[(at + rows.count - 1) % rows.count]
+            case .home: menuAt = rows.first
+            case .end: menuAt = rows.last
             case .escape, .tab: menuOpen = false
-            case .return, .space:
-                menuOpen = false
-                lines[at].open(shell)
+            case .return, .space: open(rows[at])
             default: return .ignored
             }
             menuByKey = true
             return .handled
         }
+    }
+
+    private func menuRow(_ row: MacMenuRow, id: String, words: String, says: String,
+                         @ViewBuilder lead: () -> some SwiftUI.View) -> some SwiftUI.View {
+        let lit = hovered == id || (menuByKey && menuAt == row)
+        return Button { open(row) } label: {
+            HStack(spacing: 12) {
+                lead()
+                Text(words).brand(16).foregroundStyle(.white).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 48)
+            .background(Color.white.opacity(lit ? 0.1 : 0), in: MacRounded(Corner.field))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .focusable()
+        .focused($menuAt, equals: row)
+        .focusEffectDisabled()
+        .onHover { hover(id, $0) }
+        .says(says)
+        .accessibilityIdentifier(id)
     }
 
     private func hover(_ id: String, _ on: Bool) {

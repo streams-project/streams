@@ -1,7 +1,7 @@
-//! The parts a card is made of: its plate, a heading, a line, a field and a button.
+//! The parts a card is made of: its plate, a heading, a line and a button.
 
-use super::scene::{Corner, Field, Ink, Mark, Part, Rect, Scene, Touch};
-use super::{Ask, Surface, sizes};
+use super::scene::{Corner, Ink, Part, Rect, Scene, Touch};
+use super::{Ask, sizes};
 
 /// A card of fields in the middle of the window: where it starts, and how wide it is.
 ///
@@ -58,92 +58,6 @@ pub(super) fn line(scene: &mut Scene, rect: Rect, ink: Ink, text: &str) -> f64 {
         400,
     ));
     line_high
-}
-
-/// A box a viewer types into: its name above it, the plate, and what is in it.
-///
-/// A secret field never puts what was typed into the scene. It draws one mark per character, so a
-/// painter, a screen capture and a test all see the same thing a shoulder does.
-pub(super) fn field(
-    surface: &Surface,
-    scene: &mut Scene,
-    rect: Rect,
-    which: Field,
-    label: &str,
-) -> f64 {
-    let wide = scene.window.wide;
-    let (body_size, line_high) = sizes::body_type(wide);
-    let label_size = body_size.min(14.5);
-    let input_size = body_size.min(16.0);
-    let high = sizes::pill(wide);
-    scene.add(Part::words(
-        Rect::new(rect.x, rect.y, rect.wide, line_high),
-        Ink::Muted,
-        surface.text(label),
-        label_size,
-        500,
-    ));
-    let box_at = Rect::new(rect.x, rect.y + line_high, rect.wide, high);
-    scene.add(
-        Part::plate(box_at, Ink::Raised, Corner::Field)
-            .border(
-                Ink::Text,
-                if surface.caret == Some(which) {
-                    1.0
-                } else {
-                    0.14
-                },
-                if surface.caret == Some(which) {
-                    2.0
-                } else {
-                    1.0
-                },
-            )
-            .touched(Touch::Field(which))
-            .saying(surface.text(label)),
-    );
-    let typed = surface.text_in(which);
-    let shown = if which.secret() {
-        "\u{2022}".repeat(typed.chars().count())
-    } else {
-        typed.to_owned()
-    };
-    let inside = Rect::new(
-        box_at.x + 12.0,
-        box_at.y + (high - 22.0) / 2.0,
-        (box_at.wide - 24.0).max(0.0),
-        22.0,
-    );
-    if !shown.is_empty() {
-        scene.add(Part::words(
-            inside,
-            Ink::Text,
-            shown.clone(),
-            input_size,
-            400,
-        ));
-    }
-    if surface.caret == Some(which) {
-        scene.add(Part {
-            rect: inside,
-            ink: Ink::Text,
-            corner: Corner::Square,
-            mark: Mark::Caret {
-                after: shown,
-                size: input_size,
-            },
-            touch: None,
-            says: String::new(),
-            focused: false,
-            alpha: 1.0,
-            border: None,
-            turn: 0.0,
-            keeps: 0.5,
-            past: false,
-            tip: false,
-        });
-    }
-    line_high + high
 }
 
 /// A rounded-rectangle action button a viewer presses.

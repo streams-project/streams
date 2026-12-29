@@ -411,8 +411,18 @@ pub fn Settings() -> impl IntoView {
         })
     });
     let named = RwSignal::new(address::fragment());
+    // The menu over any page, this one too, can ask for the place that moves a profile.
+    let sent = expect_context::<RwSignal<Option<Arrival>>>();
+    Effect::new(move |_| {
+        if sent.with(|sent| *sent == Some(Arrival::Transfer)) {
+            sent.set(None);
+            named.set(Part::Privacy.word().to_owned());
+        }
+    });
     // The browser's own Back and Forward change the word and nothing else.
-    on_window(leptos::ev::hashchange, move |_| named.set(address::fragment()));
+    on_window(leptos::ev::hashchange, move |_| {
+        named.set(address::fragment())
+    });
     let part = Memo::new(move |_| {
         named.with(|word| part_at(word, Part::shown(signed_in.get(), is_kids.get())))
     });
@@ -641,11 +651,16 @@ pub fn Settings() -> impl IntoView {
             );
         }
         if signed_in.get_untracked() && !is_kids.get_untracked() {
-            host::ask(HttpMethod::Get, "/v1/account", None, move |status, bytes| {
-                if (200..300).contains(&status) {
-                    account.set(host::read::<Account>(&bytes));
-                }
-            });
+            host::ask(
+                HttpMethod::Get,
+                "/v1/account",
+                None,
+                move |status, bytes| {
+                    if (200..300).contains(&status) {
+                        account.set(host::read::<Account>(&bytes));
+                    }
+                },
+            );
         }
     });
     // Asked for when the place is opened and not before: the server may want a password first, and
@@ -909,7 +924,7 @@ pub fn Settings() -> impl IntoView {
     };
 
     let to_faces = move |arrival: Arrival| {
-        expect_context::<RwSignal<Option<Arrival>>>().set(Some(arrival));
+        sent.set(Some(arrival));
         host::go(route_address::PROFILES);
     };
     let profiles_page = move || {

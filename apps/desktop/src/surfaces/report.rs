@@ -195,14 +195,24 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene, title: TitleKey) {
             .leading(24.0),
         );
         at.y += said + gap;
-        gate::answer(surface, scene, Rect::new(at.x, at.y, at.wide, 48.0), true, shut);
+        gate::answer(
+            surface,
+            scene,
+            Rect::new(at.x, at.y, at.wide, 48.0),
+            true,
+            shut,
+        );
         return;
     }
     let wrong = (open.stands == Stands::Failed).then(|| surface.text(super::FAILED));
     let wrong_high = wrong
         .as_deref()
         .map_or(0.0, |words| gate::wrong_high(words, inside));
-    let more = if wrong.is_some() { wrong_high + gap } else { 0.0 };
+    let more = if wrong.is_some() {
+        wrong_high + gap
+    } else {
+        0.0
+    };
     let kinds = 60.0 * Trouble::ALL.len() as f64;
     let high = 2.0 * gate::CARD_PAD + head_high + kinds + more + 48.0 + 2.0 * gap;
     let mut at = gate::middle_card(scene, 480.0, high);
@@ -296,7 +306,10 @@ mod tests {
         assert_eq!(sent.code, "viewer_audio");
         assert_eq!(sent.detail, Some(format!("title={title} surface=title")));
         assert!(sent.build.starts_with("desktop ") && sent.build.len() <= 80);
-        assert!(does(&mut surface, ReportMove::Send).is_empty(), "sent twice");
+        assert!(
+            does(&mut surface, ReportMove::Send).is_empty(),
+            "sent twice"
+        );
 
         for (status, stands) in [(500, super::Stands::Failed), (204, super::Stands::Sent)] {
             does(&mut surface, ReportMove::Send);

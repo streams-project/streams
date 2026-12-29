@@ -96,7 +96,11 @@ fn lines(line: &Written, size: f64, weight: u16, wide: f64) -> f64 {
                 .marked
                 .iter()
                 .any(|mark| !mark.link && (mark.from..mark.from + mark.long).contains(&at));
-            word += wide_of(c.encode_utf8(&mut letter), size, if heavy { 600 } else { weight });
+            word += wide_of(
+                c.encode_utf8(&mut letter),
+                size,
+                if heavy { 600 } else { weight },
+            );
         }
         at += c.len_utf16();
     }
@@ -315,7 +319,12 @@ fn search(surface: &Surface, scene: &mut Scene, at: Rect) {
         Glyph::Search,
     ));
     let button_wide = settings::small_wide(&words);
-    let button = Rect::new(at.right() - 10.0 - button_wide, at.y + 10.0, button_wide, 36.0);
+    let button = Rect::new(
+        at.right() - 10.0 - button_wide,
+        at.y + 10.0,
+        button_wide,
+        36.0,
+    );
     let typed = surface.text_in(Field::HelpSearch).to_owned();
     let inside = Rect::new(
         at.x + 56.0,
@@ -502,7 +511,14 @@ fn tools(surface: &Surface, scene: &mut Scene, x: f64, wide: f64, y: &mut f64) {
             None => surface.text("help.contact.none"),
         })
         .glyph(Glyph::Mail);
-    settings::card(surface, scene, x, wide, y, vec![check.into(), contact.into()]);
+    settings::card(
+        surface,
+        scene,
+        x,
+        wide,
+        y,
+        vec![check.into(), contact.into()],
+    );
 }
 
 #[cfg(test)]

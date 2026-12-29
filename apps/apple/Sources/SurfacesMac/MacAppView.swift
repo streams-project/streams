@@ -15,7 +15,7 @@ public struct MacAppView: SwiftUI.View {
     @State private var search = MacSearch()
     /// The place of the account pages that is open, which a profile opened from them comes back to.
     @State private var place = MacPlace.account
-    /// What the account pages sent the viewer to the page of faces for.
+    /// What another page sent the viewer to the page of faces for.
     @State private var sent: MacSent?
     private let fillsScreen: Bool
 
@@ -53,6 +53,10 @@ public struct MacAppView: SwiftUI.View {
         .frame(minWidth: 960, minHeight: 560)
         .environment(\.layoutDirection, seen.rtl ? .rightToLeft : .leftToRight)
         .preferredColorScheme(.dark)
+        .environment(\.macMenuTo, MacMenuTo(faces: toFaces) {
+            place = .privacy
+            shell.go(Address.settings)
+        })
         .environment(\.macWindowButtons, fillsScreen ? macWindowButtonsHidden : macWindowButtonsShown)
         .onChange(of: seen.active) { _, _ in search.forget() }
         .onChange(of: seen.route) { _, now in
@@ -70,6 +74,11 @@ public struct MacAppView: SwiftUI.View {
                 withAnimation(.easeIn(duration: 0.2)) { toastVisible = false }
             }
         }
+    }
+
+    private func toFaces(_ what: MacSent) {
+        sent = what
+        shell.go(Address.profiles)
     }
 
     @ViewBuilder
@@ -134,10 +143,7 @@ public struct MacAppView: SwiftUI.View {
                 case .notifications:
                     MacNotificationsView(shell: shell, seen: seen)
                 case .settings:
-                    MacSettingsView(shell: shell, seen: seen, place: $place) { what in
-                        sent = what
-                        shell.go(Address.profiles)
-                    }
+                    MacSettingsView(shell: shell, seen: seen, place: $place, toFaces: toFaces)
                 case .help:
                     MacHelpView(shell: shell, seen: seen)
                 default:

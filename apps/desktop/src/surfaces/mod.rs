@@ -64,13 +64,13 @@ use contract::play::{
 use contract::screen::{Nav, NavItem, PublicTitles, Screen, ScreenName, Season, TitleDetail};
 use contract::{EpisodeRef, TitleKey};
 
+pub use crate::captions::Caption;
 use crate::host::{Turn, WIRE};
 pub use downloads::{DownloadItem, DownloadStatus};
 pub use report::ReportMove;
 pub use scene::Ticket;
 pub use scene::{Corner, Glyph, Ink, Letters, Mark, Part, Rect, ScrimDir, Touch};
 use scene::{Field, Scene};
-pub use crate::captions::Caption;
 pub use settings::{ConfirmAction, SettingsMove, SettingsTab, StepUpRetry};
 pub use sizes::Window;
 
@@ -727,7 +727,7 @@ impl Surface {
     }
 
     /// The address of what is open now, and how far down it is.
-    fn place(&self) -> (String, f64) {
+    pub(super) fn place(&self) -> (String, f64) {
         let Some(route) = self.route.as_ref() else {
             return (contract::address::HOME.to_owned(), 0.0);
         };
@@ -1421,10 +1421,9 @@ impl Surface {
             self.step_up_error = false;
             self.step_up_use_code = false;
             self.step_up_retry = None;
-            self.held = settings::Held {
-                arrival: self.held.arrival.take(),
-                ..settings::Held::default()
-            };
+            let arrival = self.held.arrival.take();
+            self.held = settings::Held::default();
+            self.held.arrival = arrival;
             self.forget_secrets();
             self.notifications.clear();
             self.notifications_loaded = false;
@@ -1630,6 +1629,10 @@ impl Surface {
             if route.target != Target::Watch {
                 self.tracks_panel_open = false;
             }
+            // Settings opens on its first place, unless a profile was opened from another.
+            if route.screen != Some(ScreenName::Settings) && route.target != Target::Profiles {
+                self.settings_tab = SettingsTab::Account;
+            }
             self.forget_secrets();
             self.leave_managing();
             self.profile_menu_open = false;
@@ -1679,7 +1682,7 @@ impl Surface {
                 self.step_up_retry = None;
             } else {
                 self.locked = None;
-                self.held.from_here = false;
+                self.held.came_from = None;
             }
             self.leave_managing();
         }
@@ -1942,7 +1945,7 @@ impl Surface {
                 self.locked = None;
                 self.caret = None;
                 self.forget_secrets();
-                Vec::new()
+                self.back_from_faces()
             }
             Ask::Local(LocalMove::ManageProfiles) => {
                 let managing = !self.managing;
@@ -2843,14 +2846,6 @@ impl Surface {
     /// The text of a label, or nothing at all. Empty rather than English.
     fn text(&self, label: &str) -> String {
         self.maybe_text(label).unwrap_or_default()
-    }
-
-    /// A label the strings file does not carry yet: the server's words where it has them, the given
-    /// ones where the viewer reads English, and nothing in any other language, so no screen mixes
-    /// English into it. Each use is a string waiting to be added to `strings/en.json`.
-    fn words_or(&self, label: &str, english: &str) -> Option<String> {
-        self.maybe_text(label)
-            .or_else(|| (self.lang == "en").then(|| english.to_owned()))
     }
 
     /// A label's words with one `{name}` filled in, or nothing where this server has no such

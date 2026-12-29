@@ -48,14 +48,20 @@ impl Way {
     }
 }
 
-/// What the page of faces opens on when another page sent the viewer to it. Leaving what was opened
-/// goes back to that page.
+/// What a page opens on when another page sent the viewer to it. Leaving a card or a profile's
+/// settings that were opened this way goes back to that page.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Arrival {
-    /// This profile's own settings.
+    /// The faces, with this profile's own settings open.
     Profile(String),
-    /// The card for a new profile.
+    /// The faces, with the card for a new profile.
     Add,
+    /// The faces, with this profile's lock asking for its PIN.
+    Enter(String),
+    /// The faces, to be changed and not to be watched with.
+    Manage,
+    /// Settings, at the place that moves a profile to another account.
+    Transfer,
 }
 
 #[component]
@@ -980,7 +986,16 @@ pub fn Profiles() -> impl IntoView {
             put_on(PROFILE_NAME);
             true
         }
-        None => false,
+        Some(Arrival::Enter(id)) => {
+            pin_for.set(Some(id));
+            put_on(PIN);
+            true
+        }
+        Some(Arrival::Manage) => {
+            managing.set(true);
+            false
+        }
+        Some(Arrival::Transfer) | None => false,
     };
     let active_is_kids = Memo::new(move |_| {
         let active_id = shared
@@ -1022,8 +1037,9 @@ pub fn Profiles() -> impl IntoView {
         shared.profiles.with(Vec::len) < max
     };
     let card_open = move || adding.get() || pin_for.with(Option::is_some);
+    let card_up = move || adding.get_untracked() || pin_for.with_untracked(Option::is_some);
     let close_card = move || {
-        if sent_here && adding.get_untracked() {
+        if sent_here && card_up() {
             crate::ports::address::back();
         }
         adding.set(false);

@@ -422,9 +422,6 @@ pub fn PrivacyRows(
                             </div>
                         }.into_any()
                     }}
-                    {move || moved.get().then(|| view! {
-                        <p class="settings-note" role="status">{label_text(shared, TRANSFER_DONE)}</p>
-                    })}
                     {move || match moving.get() {
                         Moving::Closed => ().into_any(),
                         Moving::Form => view! {
@@ -480,6 +477,9 @@ pub fn PrivacyRows(
                             />
                         }.into_any(),
                     }}
+                })}
+                {move || moved.get().then(|| view! {
+                    <p class="settings-note" role="status">{label_text(shared, TRANSFER_DONE)}</p>
                 })}
     }
 }

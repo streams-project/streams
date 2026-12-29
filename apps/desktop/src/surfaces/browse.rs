@@ -7,12 +7,14 @@
 //! The web app and the Mac app draw this page part for part the same: `apps/web/style.css` and
 //! `MacBrowse.swift` carry the same measures, and the tests of [`super::sizes`] hold them together.
 
+use contract::account::Profile;
 use contract::address;
 use contract::core_msg::Action;
 use contract::screen::{BadgeKind, ImageRole, NavItem, ScreenName, Section, SectionKind, Tile};
 
 use super::letters::{lines_of, wide_of, wide_of_ticket};
 use super::scene::{Corner, Glyph, Ink, Mark, Part, Rect, Scene, ScrimDir, Spot, Ticket, Touch};
+use super::settings::SettingsMove;
 use super::{
     Ask, LocalMove, Surface, downloads, gate, help, here, notifications, settings, sizes, title,
 };
@@ -126,98 +128,127 @@ fn bar_icon_button(
 /// Clean Netflix-style profile dropdown menu anchored below the top-right avatar chip.
 fn profile_dropdown(surface: &Surface, scene: &mut Scene, right_edge: f64) {
     let wide = scene.window.wide;
-    let adult = surface.active_profile_is_adult();
-    let mut items: Vec<(Glyph, String, Option<String>, Ask)> = Vec::new();
-    // A visitor has no profile to switch, nothing kept and nothing to sign out of.
-    let signed_in = surface.signed_in();
+    let (signed_in, adult) = (surface.signed_in(), surface.active_profile_is_adult());
+    let ours = |what: SettingsMove| Ask::Local(LocalMove::Settings(what));
+
+    // The other profiles come first, each with its face. A child changes profile on the page of
+    // faces, and a visitor has none.
+    let active = surface.session.as_ref().and_then(|s| s.profile.as_deref());
+    let others: Vec<(usize, &Profile)> = surface
+        .profiles
+        .iter()
+        .enumerate()
+        .filter(|(_, one)| signed_in && adult && active.is_some_and(|id| id != one.id))
+        .collect();
+
+    let mut items: Vec<(Glyph, &str, Ask)> = Vec::new();
     if signed_in {
-        let dl_badge = (!surface.saved_downloads.is_empty())
-            .then(|| surface.in_digits(&surface.saved_downloads.len().to_string()));
         items.push((
             Glyph::Download,
-            surface.text("downloads.title"),
-            dl_badge,
+            "downloads.title",
             Ask::Local(LocalMove::OpenDownloads),
         ));
+    }
+    if signed_in && adult {
+        items.push((
+            Glyph::Edit,
+            "profiles.manage",
+            ours(SettingsMove::ManageProfiles),
+        ));
+        if !settings::transferable(&surface.profiles).is_empty() {
+            items.push((
+                Glyph::Transfer,
+                "settings.transfer",
+                ours(SettingsMove::OpenTransfer),
+            ));
+        }
+    } else if signed_in {
         items.push((
             Glyph::Person,
-            surface.text("menu.switch"),
-            None,
+            "menu.switch",
             Ask::Go(address::PROFILES.to_owned()),
         ));
     }
     if adult || !signed_in {
         items.push((
             Glyph::Settings,
-            surface.text("menu.settings"),
-            None,
+            "menu.settings",
             Ask::Go(address::SETTINGS.to_owned()),
         ));
     }
-    items.push((
-        Glyph::Help,
-        surface.text("menu.help"),
-        None,
-        Ask::Go(address::HELP.to_owned()),
-    ));
-    if signed_in {
-        items.push((
-            Glyph::Leave,
-            surface.text("menu.sign_out"),
-            None,
-            Ask::Act(Action::SignOut { everywhere: false }),
-        ));
-    }
+    items.push((Glyph::Help, "menu.help", Ask::Go(address::HELP.to_owned())));
 
-    // The web's own menu: 250 wide, lines of 48, and the last one apart from the rest.
-    let menu_w = 250.0_f64.min((wide - 32.0).max(160.0));
-    let (row_h, pad, apart) = (48.0, 5.0, 10.0);
-    let menu_h = pad * 2.0 + (items.len() as f64) * row_h + if signed_in { apart } else { 0.0 };
-    let menu_x = (right_edge - menu_w).max(sizes::margin(wide));
-    let menu_y = (sizes::BAR_HIGH + CHIP.1) / 2.0 + 8.0;
-    let menu = Rect::new(menu_x, menu_y, menu_w, menu_h);
+    // The web's own menu (`.top-menu`): 250 wide, lines of 48 with 4 between two of a kind, and the
+    // way out under a line of its own.
+    let (row, pad, between, apart) = (48.0, 5.0, 4.0, 8.0);
+    let part =
+        |count: usize| (row + between) * count as f64 - if count > 0 { between } else { 0.0 };
+    let menu_wide = 250.0_f64.min((wide - 32.0).max(160.0));
+    let out = if signed_in { apart + row } else { 0.0 };
+    let menu = Rect::new(
+        (right_edge - menu_wide).max(sizes::margin(wide)),
+        (sizes::BAR_HIGH + CHIP.1) / 2.0 + 8.0,
+        menu_wide,
+        2.0 * pad + part(others.len()) + part(items.len()) + out,
+    );
     scene.trap_modal();
-
     scene.add(Part::plate(menu, Ink::Raised, Corner::Card));
-    let mut y = menu.y + pad;
-    let last_idx = items.len().saturating_sub(1);
-    for (idx, (glyph, label, badge, ask)) in items.into_iter().enumerate() {
-        if signed_in && idx == last_idx {
-            scene.add(
-                Part::plate(
-                    Rect::new(menu.x, y + apart / 2.0, menu.wide, 1.0),
-                    Ink::Text,
-                    Corner::Square,
-                )
-                .opacity(0.16),
-            );
-            y += apart;
-        }
-        let r = Rect::new(menu.x + pad, y, menu.wide - pad * 2.0, row_h);
+
+    let line = |scene: &mut Scene, y: f64, says: String, ask: Ask| {
+        let at = Rect::new(menu.x + pad, y, menu.wide - 2.0 * pad, row);
         scene.add(
-            Part::plate(r, Ink::Text, Corner::Field)
+            Part::plate(at, Ink::Text, Corner::Field)
                 .opacity(0.0)
                 .touched(Touch::Does(ask))
-                .saying(label.clone()),
+                .saying(says),
         );
-        scene.add(Part::glyph(
-            Rect::new(r.x + 12.0, r.y + (r.high - 24.0) / 2.0, 24.0, 24.0),
-            Ink::Muted,
-            glyph,
-        ));
-        scene.add(Part::words(
-            Rect::new(r.x + 48.0, r.y, (r.wide - 84.0).max(40.0), r.high),
-            Ink::Text,
-            label,
-            15.0,
-            400,
-        ));
-        if let Some(b) = badge {
-            let br = Rect::new(r.right() - 34.0, r.y + 14.0, 22.0, 20.0);
-            scene.add(Part::plate(br, Ink::Accent, Corner::Chip));
-            scene.add(Part::words(br, Ink::AccentText, b, 11.0, 700).middle());
+        at
+    };
+    let words = |scene: &mut Scene, at: Rect, from: f64, words: String| {
+        let at = Rect::new(at.x + from, at.y, at.wide - from - 12.0, at.high);
+        scene.add(Part::words(at, Ink::Text, words, 16.0, 400));
+    };
+    let mut y = menu.y + pad;
+    for (place, one) in others {
+        let says = if one.has_pin {
+            surface
+                .filled("say.profile_locked", "name", &one.name)
+                .unwrap_or_else(|| one.name.clone())
+        } else {
+            one.name.clone()
+        };
+        let at = line(scene, y, says, ours(SettingsMove::Enter(one.id.clone())));
+        let face = Rect::new(at.x + 12.0, at.y + 8.0, 32.0, 32.0);
+        scene.add(Part::plate(face, Ink::Accent, Corner::Face));
+        scene.add(Part::picture(face, Corner::Face, gate::wears(place, one)));
+        words(scene, at, 56.0, one.name.clone());
+        y += row + between;
+    }
+    if y > menu.y + pad {
+        y -= between;
+    }
+    for (glyph, label, ask) in items {
+        let label = surface.text(label);
+        let at = line(scene, y, label.clone(), ask);
+        let mark = Rect::new(at.x + 12.0, at.y + 12.0, 24.0, 24.0);
+        scene.add(Part::glyph(mark, Ink::Muted, glyph));
+        words(scene, at, 48.0, label);
+        let kept = surface.saved_downloads.len();
+        if glyph == Glyph::Download && kept > 0 {
+            let badge = Rect::new(at.right() - 34.0, at.y + 14.0, 22.0, 20.0);
+            let count = surface.in_digits(&kept.to_string());
+            scene.add(Part::plate(badge, Ink::Accent, Corner::Chip));
+            scene.add(Part::words(badge, Ink::AccentText, count, 11.0, 700).middle());
         }
-        y += row_h;
+        y += row + between;
+    }
+    if signed_in {
+        let over = Rect::new(menu.x, y, menu.wide, 1.0);
+        scene.add(Part::plate(over, Ink::Text, Corner::Square).opacity(0.16));
+        let label = surface.text("menu.sign_out");
+        let out = Ask::Act(Action::SignOut { everywhere: false });
+        let at = line(scene, y - between + apart, label.clone(), out);
+        words(scene, at, 12.0, label);
     }
 }
 
@@ -385,7 +416,11 @@ fn bar(surface: &Surface, scene: &mut Scene) {
                 CHIP_CARET,
             ),
             Ink::Text,
-            Glyph::Caret,
+            if surface.profile_menu_open {
+                Glyph::CaretUp
+            } else {
+                Glyph::Caret
+            },
         ));
         right_cursor = chip_x - util_gap;
     }
@@ -1675,9 +1710,12 @@ mod tests {
             "nav.search",
             "notifications.title",
             "player.open_download",
+            "profiles.manage",
             "say.close",
             "say.more_options",
+            "say.profile_locked",
             "say.watched_percent",
+            "settings.transfer",
             "title.episodes_more",
             "title.kind.film",
             "title.kind.series",

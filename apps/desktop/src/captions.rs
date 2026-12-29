@@ -23,7 +23,8 @@ pub const COLOURS: [(&str, &str); 2] = [
     ("#ffffff", "settings.color_white"),
     ("#ffff00", "settings.color_yellow"),
 ];
-pub const GROUNDS: [(&str, &str); 2] = [("none", "settings.bg_none"), ("black", "settings.bg_black")];
+pub const GROUNDS: [(&str, &str); 2] =
+    [("none", "settings.bg_none"), ("black", "settings.bg_black")];
 
 impl Default for Caption {
     fn default() -> Self {
@@ -41,7 +42,11 @@ impl Caption {
             let kept = kept.get(key).map(|word| {
                 let word = word.trim().to_ascii_lowercase();
                 // The yellow the Apple apps kept.
-                if word == "#ffd54f" { "#ffff00".to_owned() } else { word }
+                if word == "#ffd54f" {
+                    "#ffff00".to_owned()
+                } else {
+                    word
+                }
             });
             answers
                 .iter()

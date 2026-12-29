@@ -691,8 +691,8 @@ fn wall(surface: &Surface, scene: &mut Scene) {
     let (sin, cos) = LEAN.to_radians().sin_cos();
     let cell = |row: usize, column: usize| CELLS_WIDE[(column + row * 2) % CELLS_WIDE.len()];
     // The first row is the widest, and the wall is centred by it.
-    let across = (0..ACROSS).map(|column| cell(0, column)).sum::<f64>()
-        + CELL_GAP * (ACROSS as f64 - 1.0);
+    let across =
+        (0..ACROSS).map(|column| cell(0, column)).sum::<f64>() + CELL_GAP * (ACROSS as f64 - 1.0);
     let scale = if wide < 2400.0 { WALL_SCALE } else { 2.0 };
     for row in 0..ROWS {
         let y = (row as f64 - (ROWS as f64 - 1.0) / 2.0) * (CELL_HIGH + CELL_GAP);
@@ -1737,7 +1737,9 @@ pub(super) mod tests {
             surface.press(LAPTOP, "Fran\u{e7}ais"),
             vec![Surface::speak("fr")]
         );
-        assert!(!surface.draw(LAPTOP).says("Fran\u{e7}ais"));
+        // The list is gone, and the foot names the language that was chosen.
+        let after = surface.draw(LAPTOP);
+        assert!(after.says("Fran\u{e7}ais") && !after.says("English"));
     }
 
     #[test]
@@ -1784,8 +1786,8 @@ pub(super) mod tests {
         for word in pages.split('"').skip(1).step_by(2) {
             let group = word.split('.').next().unwrap_or_default();
             if [
-                "common", "door", "signin", "signup", "recover", "profile", "problem", "nav", "help",
-                "say",
+                "common", "door", "signin", "signup", "recover", "profile", "problem", "nav",
+                "help", "say",
             ]
             .contains(&group)
                 && word.contains('.')

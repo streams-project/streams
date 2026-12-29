@@ -205,6 +205,7 @@ pub enum Glyph {
     ChevronDown,
     /// The small solid arrow beside the viewer's picture.
     Caret,
+    CaretUp,
     /// Out of the account.
     Leave,
     Edit,
@@ -271,6 +272,10 @@ impl Glyph {
             Self::Forward10 => drawn!("icon_forward_10"),
             Self::Subtitles => drawn!("icon_subtitles"),
             Self::Caret => drawn!("icon_caret_down"),
+            // The same turned over, for what it opened.
+            Self::CaretUp => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="m12 8 6 6H6z"/></svg>"#
+            }
             Self::Leave => drawn!("icon_leave"),
             Self::Edit => drawn!("icon_pencil"),
             Self::Person => drawn!("icon_person"),

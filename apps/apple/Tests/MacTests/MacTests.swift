@@ -1112,10 +1112,16 @@ final class MacTests: XCTestCase {
 
     @MainActor
     func testTheMenuHoldsWhatTheWebsDoes() throws {
-        XCTAssertEqual(MacMenuItem.shown(signedIn: true).map(\.word), ["menu.switch", "menu.settings", "menu.help", "menu.sign_out"])
-        XCTAssertEqual(MacMenuItem.shown(signedIn: false).map(\.word), ["menu.settings", "menu.help"])
-        let words = try Self.loadStrings("en")
-        for item in MacMenuItem.allCases { XCTAssertNotNil(words[item.word]) }
+        func words(_ signedIn: Bool, kids: Bool = false, mayMove: Bool = true) -> [String] {
+            MacMenuItem.shown(signedIn: signedIn, kids: kids, mayMove: mayMove).map(\.word)
+        }
+        XCTAssertEqual(words(true), ["profiles.manage", "settings.transfer", "menu.settings", "menu.help", "menu.sign_out"])
+        XCTAssertEqual(words(true, mayMove: false), ["profiles.manage", "menu.settings", "menu.help", "menu.sign_out"])
+        // A child has no way to the account from here, and a visitor nothing that needs one.
+        XCTAssertEqual(words(true, kids: true), ["menu.switch", "menu.help", "menu.sign_out"])
+        XCTAssertEqual(words(false), ["menu.settings", "menu.help"])
+        let book = try Self.loadStrings("en")
+        for item in MacMenuItem.allCases { XCTAssertNotNil(book[item.word]) }
     }
 
     @MainActor

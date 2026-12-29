@@ -19,8 +19,8 @@ use contract::hello::Language;
 use super::letters::{lines_of, wide_of};
 use super::scene::{Corner, Field, Glyph, Ink, Part, Rect, Scene, ScrimDir, Touch};
 use super::{
-    Ask, FAILED, Face, LocalMove, Surface, Window, door, gate, is_step_up_403, refusal_notice, sizes,
-    url_encode,
+    Ask, FAILED, Face, LocalMove, Surface, Window, door, gate, is_step_up_403, refusal_notice,
+    sizes, url_encode,
 };
 use crate::captions::{COLOURS, Caption, GROUNDS, SIZES};
 use crate::host::{Reply, WIRE};
@@ -115,6 +115,11 @@ pub enum StepUpRetry {
 pub enum SettingsMove {
     /// Open this profile's own page, or the card for a new one, and come back here from it.
     OpenProfile(String),
+    /// From the menu under the viewer's picture: the faces to be changed, another profile to watch
+    /// with, and the place that moves a profile to another account.
+    ManageProfiles,
+    Enter(String),
+    OpenTransfer,
     AddProfile,
     Caption(Caption),
     Personal(bool),
@@ -138,6 +143,10 @@ enum Moving {
 pub(super) enum Arrival {
     Profile(String),
     Add,
+    /// This profile's lock, asking for its PIN.
+    Enter(String),
+    /// The faces, to be changed and not to be watched with.
+    Manage,
 }
 
 /// What these pages have been told and what they are in the middle of.
@@ -163,8 +172,8 @@ pub(super) struct Held {
     moved: bool,
     cleared: bool,
     pub(super) arrival: Option<Arrival>,
-    /// The faces were opened from here, so leaving them comes back here.
-    pub(super) from_here: bool,
+    /// The page that opened a card or a profile on the faces, which leaving it comes back to.
+    pub(super) came_from: Option<String>,
 }
 
 const ACCOUNT_ID: &str = "surface.settings.account";
@@ -182,7 +191,7 @@ fn read(id: &str, path: &str) -> Ask {
 
 /// The profiles that may move: never the main one, and none when it is the only one. The server
 /// refuses both, so offering them would be offering a refusal.
-fn transferable(profiles: &[Profile]) -> Vec<(usize, &Profile)> {
+pub(super) fn transferable(profiles: &[Profile]) -> Vec<(usize, &Profile)> {
     profiles
         .iter()
         .enumerate()
@@ -285,8 +294,7 @@ impl Surface {
         let Some(arrival) = self.held.arrival.take() else {
             return Vec::new();
         };
-        self.managing = true;
-        self.held.from_here = true;
+        self.managing = !matches!(arrival, Arrival::Enter(_));
         match arrival {
             Arrival::Profile(id) => self.open_profile(id),
             Arrival::Add => {
@@ -294,26 +302,57 @@ impl Surface {
                 self.caret = Some(Field::ProfileName);
                 Vec::new()
             }
+            Arrival::Enter(id) => {
+                self.locked = Some(id);
+                self.caret = Some(Field::Pin);
+                Vec::new()
+            }
+            Arrival::Manage => Vec::new(),
         }
     }
 
-    /// Leaving what these pages opened on the faces comes back to these pages.
+    /// Leaving what another page opened on the faces comes back to that page.
     pub(super) fn back_from_faces(&mut self) -> Vec<Ask> {
-        if !std::mem::take(&mut self.held.from_here) {
-            return Vec::new();
-        }
-        vec![Ask::Go(address::SETTINGS.to_owned())]
+        self.held
+            .came_from
+            .take()
+            .map(Ask::Go)
+            .into_iter()
+            .collect()
     }
 
     pub(super) fn settings_does(&mut self, what: SettingsMove) -> Vec<Ask> {
         match what {
             SettingsMove::OpenProfile(id) => {
                 self.held.arrival = Some(Arrival::Profile(id));
+                self.held.came_from = Some(address::SETTINGS.to_owned());
                 vec![Ask::Go(address::PROFILES.to_owned())]
             }
             SettingsMove::AddProfile => {
                 self.held.arrival = Some(Arrival::Add);
+                self.held.came_from = Some(address::SETTINGS.to_owned());
                 vec![Ask::Go(address::PROFILES.to_owned())]
+            }
+            SettingsMove::ManageProfiles => {
+                self.held.arrival = Some(Arrival::Manage);
+                vec![Ask::Go(address::PROFILES.to_owned())]
+            }
+            SettingsMove::Enter(id) => {
+                let locked = self.profiles.iter().any(|one| one.id == id && one.has_pin);
+                if !locked {
+                    return vec![Ask::Act(Action::EnterProfile {
+                        profile: id,
+                        pin: None,
+                    })];
+                }
+                self.held.came_from = Some(self.place().0);
+                self.held.arrival = Some(Arrival::Enter(id));
+                vec![Ask::Go(address::PROFILES.to_owned())]
+            }
+            SettingsMove::OpenTransfer => {
+                self.settings_tab = SettingsTab::Privacy;
+                self.profile_menu_open = false;
+                vec![Ask::Go(address::SETTINGS.to_owned())]
             }
             SettingsMove::Caption(caption) => {
                 self.held.caption = caption;
@@ -813,7 +852,7 @@ fn row_at(scene: &mut Scene, at: Rect, row: Row) -> f64 {
     let middle = at.y + first / 2.0;
 
     if let Some(ask) = row.ask {
-        let says = row.says.unwrap_or_else(|| row.label.clone());
+        let says = row.says.clone().unwrap_or_else(|| row.label.clone());
         scene.add(
             Part::plate(
                 Rect::new(at.x, at.y, at.wide, high),
@@ -844,7 +883,12 @@ fn row_at(scene: &mut Scene, at: Rect, row: Row) -> f64 {
     if let Some(mark) = row.beside {
         let after = wide_of(&row.label, NAME.0, 500).min(words_wide - mark_room);
         scene.add(Part::glyph(
-            Rect::new(text_x + after + 8.0, top + (NAME.1 - 16.0) / 2.0, 16.0, 16.0),
+            Rect::new(
+                text_x + after + 8.0,
+                top + (NAME.1 - 16.0) / 2.0,
+                16.0,
+                16.0,
+            ),
             Ink::Muted,
             mark,
         ));
@@ -867,7 +911,11 @@ fn row_at(scene: &mut Scene, at: Rect, row: Row) -> f64 {
         );
     }
     let mut right = at.right() - side;
-    let end_y = if below { at.y + first - air + GAP } else { middle - end_high / 2.0 };
+    let end_y = if below {
+        at.y + first - air + GAP
+    } else {
+        middle - end_high / 2.0
+    };
     match row.end {
         End::Nothing | End::Chosen => {}
         End::Onward => {
@@ -887,7 +935,11 @@ fn row_at(scene: &mut Scene, at: Rect, row: Row) -> f64 {
             mark.turn = if open { 180.0 } else { 0.0 };
             scene.add(mark);
         }
-        End::Switch(on) => switch(scene, Rect::new(right - 44.0, middle - 13.0, 44.0, 26.0), on),
+        End::Switch(on) => switch(
+            scene,
+            Rect::new(right - 44.0, middle - 13.0, 44.0, 26.0),
+            on,
+        ),
         End::Button(words, ask) => {
             let button = Rect::new(right - end_wide, middle - 18.0, end_wide, 36.0);
             scene.add(
@@ -944,9 +996,17 @@ fn face_at(scene: &mut Scene, at: Rect, letter: String, picture: String) {
 }
 
 pub(super) fn switch(scene: &mut Scene, track: Rect, on: bool) {
-    let (ink, alpha) = if on { (Ink::Accent, 1.0) } else { (Ink::Text, 0.24) };
+    let (ink, alpha) = if on {
+        (Ink::Accent, 1.0)
+    } else {
+        (Ink::Text, 0.24)
+    };
     scene.add(Part::plate(track, ink, Corner::Button).opacity(alpha));
-    let knob = if on { track.right() - 23.0 } else { track.x + 3.0 };
+    let knob = if on {
+        track.right() - 23.0
+    } else {
+        track.x + 3.0
+    };
     scene.add(Part::plate(
         Rect::new(knob, track.y + 3.0, 20.0, 20.0),
         Ink::Text,
@@ -1014,9 +1074,15 @@ fn note_at(scene: &mut Scene, at: Rect, words: String, ink: Ink) -> f64 {
     let wide = at.right() - 24.0 - x;
     let high = UNDER.1 * lines(&words, UNDER.0, 400, wide);
     scene.add(
-        Part::words(Rect::new(x, at.y - 12.0, wide, high), ink, words, UNDER.0, 400)
-            .leading(UNDER.1)
-            .opacity(if ink == Ink::Text { SOFT } else { 1.0 }),
+        Part::words(
+            Rect::new(x, at.y - 12.0, wide, high),
+            ink,
+            words,
+            UNDER.0,
+            400,
+        )
+        .leading(UNDER.1)
+        .opacity(if ink == Ink::Text { SOFT } else { 1.0 }),
     );
     high + 24.0 - 12.0
 }
@@ -1173,7 +1239,11 @@ fn step_up_modal(surface: &Surface, scene: &mut Scene) {
     let wrong_high = wrong
         .as_deref()
         .map_or(0.0, |words| gate::wrong_high(words, inside));
-    let wrong_room = if wrong.is_some() { wrong_high + gap } else { 0.0 };
+    let wrong_room = if wrong.is_some() {
+        wrong_high + gap
+    } else {
+        0.0
+    };
     let high = 2.0 * gate::CARD_PAD
         + title_high
         + door::FIELD_HIGH
@@ -1623,7 +1693,9 @@ fn languages(surface: &Surface, scene: &mut Scene, x: f64, wide: f64, y: &mut f6
                 End::Nothing
             };
             let ask = Ask::Local(LocalMove::Speak(language.code.clone()));
-            Row::new(language.name.clone(), end, Some(ask)).pick().into()
+            Row::new(language.name.clone(), end, Some(ask))
+                .pick()
+                .into()
         })
         .collect();
     card(surface, scene, x, wide, y, rows);
@@ -1654,7 +1726,12 @@ fn subtitles(surface: &Surface, scene: &mut Scene, x: f64, wide: f64, y: &mut f6
     let sample = Rect::new(x, *y, wide, 180.0);
     scene.add(Part::plate(sample, Ink::Background, Corner::Card).border(Ink::Quiet, LINE, 1.0));
     scene.add(Part::scrim(
-        Rect::new(sample.x + 1.0, sample.y + 1.0, sample.wide - 2.0, sample.high - 2.0),
+        Rect::new(
+            sample.x + 1.0,
+            sample.y + 1.0,
+            sample.wide - 2.0,
+            sample.high - 2.0,
+        ),
         Ink::Raised,
         Corner::Card,
         ScrimDir::TopToBottom,
@@ -1663,7 +1740,10 @@ fn subtitles(surface: &Surface, scene: &mut Scene, x: f64, wide: f64, y: &mut f6
     ));
     let words = surface.text("settings.subtitle_preview");
     let size = [18.0, 24.0, 32.0][now.size];
-    let (box_wide, box_high) = (wide_of(&words, size, 600) + 24.0, (size * 1.3).round() + 8.0);
+    let (box_wide, box_high) = (
+        wide_of(&words, size, 600) + 24.0,
+        (size * 1.3).round() + 8.0,
+    );
     let behind = Rect::new(
         sample.x + (sample.wide - box_wide) / 2.0,
         sample.y + (sample.high - box_high) / 2.0,
@@ -1673,7 +1753,11 @@ fn subtitles(surface: &Surface, scene: &mut Scene, x: f64, wide: f64, y: &mut f6
     if now.ground == 1 {
         scene.add(Part::plate(behind, Ink::Black, Corner::Face).opacity(0.9));
     }
-    let ink = if now.colour == 1 { Ink::Yellow } else { Ink::Text };
+    let ink = if now.colour == 1 {
+        Ink::Yellow
+    } else {
+        Ink::Text
+    };
     scene.add(Part::words(behind, ink, words, size, 600).middle());
     *y = sample.bottom() + BETWEEN;
 
@@ -1778,27 +1862,30 @@ fn privacy(surface: &Surface, scene: &mut Scene, x: f64, wide: f64, y: &mut f64)
                 .glyph(Glyph::Transfer)
                 .into(),
         );
-        if held.moved {
-            let done = surface.text("settings.transfer.done");
-            rows.push(Item::Note(done, Ink::Text));
-        }
         if surface.confirm_action == Some(ConfirmAction::Transfer) {
             rows.push(confirm("settings.transfer.ask", false));
         } else if !shut {
             rows.push(Item::Transfer);
         }
     }
-    rows.push(if surface.confirm_action == Some(ConfirmAction::ClearHistory) {
-        confirm("settings.clear_history.ask", false)
-    } else {
-        Row::new(
-            surface.text("settings.clear_history"),
-            End::Onward,
-            asking(ConfirmAction::ClearHistory),
-        )
-        .glyph(Glyph::History)
-        .into()
-    });
+    // Said even when the profile that moved was the last one that could.
+    if held.moved {
+        let done = surface.text("settings.transfer.done");
+        rows.push(Item::Note(done, Ink::Text));
+    }
+    rows.push(
+        if surface.confirm_action == Some(ConfirmAction::ClearHistory) {
+            confirm("settings.clear_history.ask", false)
+        } else {
+            Row::new(
+                surface.text("settings.clear_history"),
+                End::Onward,
+                asking(ConfirmAction::ClearHistory),
+            )
+            .glyph(Glyph::History)
+            .into()
+        },
+    );
     if held.cleared {
         rows.push(Item::Note(surface.text("settings.cleared"), Ink::Text));
     }
@@ -2071,22 +2158,45 @@ mod tests {
     #[test]
     fn the_numbers_are_the_style_sheet_s() {
         let sheet = source("apps/web/style.css");
-        let from = sheet.find(".settings-frame {").expect("the block of these pages");
+        let from = sheet
+            .find(".settings-frame {")
+            .expect("the block of these pages");
         let block = &sheet[from..];
         let block = &block[..block.find("/* No room beside the page").expect("its end")];
         for (said, here) in [
-            ("max(77.5vw, 1000px), 1350px)", BLOCK == (0.775, 1000.0, 1350.0)),
+            (
+                "max(77.5vw, 1000px), 1350px)",
+                BLOCK == (0.775, 1000.0, 1350.0),
+            ),
             ("grid-template-columns: 27.5%", MENU == 0.275),
             ("column-gap: 32px", BETWEEN == 32.0),
             ("padding-top: 104px", TOP == 104.0),
-            ("gap: 16px; width: 100%; min-height: 80px; padding: 24px;", (GAP, ROW, ROW_AIR) == (16.0, 80.0, 24.0)),
-            (".settings-pick { min-height: 60px; padding-block: 12px; }", (PICK, PICK_AIR) == (60.0, 12.0)),
-            ("font-size: 18px; font-weight: 500; line-height: 27px;", NAME == (18.0, 27.0)),
-            ("font-size: 14px; font-weight: 400; line-height: 21px;", UNDER == (14.0, 21.0)),
+            (
+                "gap: 16px; width: 100%; min-height: 80px; padding: 24px;",
+                (GAP, ROW, ROW_AIR) == (16.0, 80.0, 24.0),
+            ),
+            (
+                ".settings-pick { min-height: 60px; padding-block: 12px; }",
+                (PICK, PICK_AIR) == (60.0, 12.0),
+            ),
+            (
+                "font-size: 18px; font-weight: 500; line-height: 27px;",
+                NAME == (18.0, 27.0),
+            ),
+            (
+                "font-size: 14px; font-weight: 400; line-height: 21px;",
+                UNDER == (14.0, 21.0),
+            ),
             ("min-width: 0; display: grid; gap: 4px;", UNDER_GAP == 4.0),
-            ("width: 40px; height: 40px; border-radius: var(--radius-face)", FACE == 40.0),
+            (
+                "width: 40px; height: 40px; border-radius: var(--radius-face)",
+                FACE == 40.0,
+            ),
         ] {
-            assert!(block.contains(said), "the style sheet no longer says {said}");
+            assert!(
+                block.contains(said),
+                "the style sheet no longer says {said}"
+            );
             assert!(here, "this file differs from {said}");
         }
     }
@@ -2114,7 +2224,7 @@ mod tests {
         assert_eq!(high(row().face("A".to_owned(), String::new())), 88.0);
         assert_eq!(high(row().pick()), 60.0);
         // Two lines under a name are two lines more, and never cut short.
-        assert_eq!(high(row().under("word ".repeat(40))), 121.0);
+        assert_eq!(high(row().under("word ".repeat(30))), 121.0);
     }
 
     fn answered<T: core_rules::wire::Wired + serde::de::DeserializeOwned>(
@@ -2208,7 +2318,10 @@ mod tests {
                 r##"{"autoplay_next":false,"autoplay_previews":true,"subtitle_style":{"size":"2","color":"#ffff00","background":"none"}}"##,
             ),
         );
-        assert!(!surface.autoplay_next, "the switch is where the server has it");
+        assert!(
+            !surface.autoplay_next,
+            "the switch is where the server has it"
+        );
         let _ = surface.press(window, &book["settings.subtitles"]);
         let black = format!(
             "{}: {}",

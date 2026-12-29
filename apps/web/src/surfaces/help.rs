@@ -419,7 +419,7 @@ pub fn Help() -> impl IntoView {
                                 Some(email) => view! {
                                     {label_text(shared, "help.contact.hint")}
                                     " "
-                                    <a class="help-link" href=format!("mailto:{email}")><bdi>{email}</bdi></a>
+                                    <a class="help-link" href=format!("mailto:{email}")><bdi>{email.clone()}</bdi></a>
                                 }.into_any(),
                                 None => label_text(shared, "help.contact.none").into_any(),
                             }}

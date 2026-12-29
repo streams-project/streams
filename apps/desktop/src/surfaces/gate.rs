@@ -267,9 +267,15 @@ fn add_tile(surface: &Surface, scene: &mut Scene, rect: Rect) {
 fn adder(surface: &Surface, scene: &mut Scene) {
     let inside = card_wide(scene, 480.0) - 2.0 * CARD_PAD;
     let wrong = surface.trouble();
-    let wrong_high = wrong.as_deref().map_or(0.0, |words| wrong_high(words, inside));
+    let wrong_high = wrong
+        .as_deref()
+        .map_or(0.0, |words| wrong_high(words, inside));
     let gap = 16.0;
-    let more = if wrong.is_some() { wrong_high + gap } else { 0.0 };
+    let more = if wrong.is_some() {
+        wrong_high + gap
+    } else {
+        0.0
+    };
     let high = 36.0 + door::FIELD_HIGH + 48.0 + more + 48.0 + 3.0 * gap + 2.0 * CARD_PAD;
     let mut at = middle_card(scene, 480.0, high);
     at.high = 36.0;
@@ -624,9 +630,13 @@ mod tests {
             ".person { width: 120px; }",
             ".people { gap: 24px 18px; margin-top: 32px; }",
         ] {
-            assert!(sheet.contains(said), "the style sheet no longer says {said}");
+            assert!(
+                sheet.contains(said),
+                "the style sheet no longer says {said}"
+            );
         }
-        let near = |at: f64, wanted: f64| assert!((at - wanted).abs() < 0.01, "{at} is not {wanted}");
+        let near =
+            |at: f64, wanted: f64| assert!((at - wanted).abs() < 0.01, "{at} is not {wanted}");
         let at = stand(Window::new(1440.0, 900.0), 5, true);
         near(at.heading.y, 274.2);
         near(at.faces[0].x, 276.0);
@@ -634,7 +644,10 @@ mod tests {
         near(at.faces[0].y, 375.8);
         near(at.button, 609.8);
         // Five of them stand in one row of the smallest window, and wrap where they do not.
-        assert_eq!(stand(Window::new(960.0, 700.0), 5, true).faces[4].y, stand(Window::new(960.0, 700.0), 5, true).faces[0].y);
+        assert_eq!(
+            stand(Window::new(960.0, 700.0), 5, true).faces[4].y,
+            stand(Window::new(960.0, 700.0), 5, true).faces[0].y
+        );
         let two = stand(Window::new(700.0, 900.0), 5, true);
         near(two.faces[4].y - two.faces[0].y, 120.0 + 14.0 + 24.0 + 24.0);
         near(two.faces[4].x + 60.0, 350.0);
