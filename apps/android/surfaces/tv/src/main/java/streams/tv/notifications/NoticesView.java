@@ -299,6 +299,8 @@ public class NoticesView extends RemoteHost implements Words.Bound {
 
         Line(Context context, Art.Source pictures) {
             super(context);
+            setClipChildren(true);
+            setClipToOutline(true);
             setBackground(Round.plate(context, Round.CARD, Ink.RAISED));
 
             still = new Art(context, pictures, null);

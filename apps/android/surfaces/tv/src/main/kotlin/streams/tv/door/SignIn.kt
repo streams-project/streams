@@ -38,13 +38,14 @@ import streams.ports.Shell
 import streams.shared.Accent
 import streams.shared.Back
 import streams.shared.Muted
+import streams.shared.number
 import streams.shared.ref
 import streams.shared.refType
 
 private enum class Way { PHONE, REMOTE }
 private enum class Ask { EMAIL, PASSWORD }
 
-private val Wash = Brush.verticalGradient(0f to Accent.copy(alpha = 0.45f), 0.6f to Color.Black)
+private val Wash = Brush.verticalGradient(0f to Accent.copy(alpha = 0.45f), 0.6f to Back)
 
 private fun Map<String, String>.say(key: String) = this[key].orEmpty()
 
@@ -74,12 +75,12 @@ private fun Pills(words: Map<String, String>, way: Way, on: Boolean) {
 }
 
 @Composable
-private fun Step(number: Int, left: Int) {
+private fun Step(stepNumber: Int, left: Int) {
     Box(
         Modifier.offset(left.ref, 214.ref).size(52.ref).background(Color.White.copy(alpha = 0.2f), CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        Text(number.toString(), fontSize = 28.refType, fontWeight = FontWeight.Bold)
+        Text(number(stepNumber), fontSize = 28.refType, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -88,14 +89,30 @@ private fun Step(number: Int, left: Int) {
 private fun UsePhone(seen: Seen) {
     val words = seen.words
     val device = seen.device
+    val uri = device?.takeIf { it.hasVerificationUri() }?.verificationUri.orEmpty()
+    val state = device?.state
+    val ended = state == DeviceSignInState.DEVICE_SIGN_IN_STATE_DENIED ||
+        state == DeviceSignInState.DEVICE_SIGN_IN_STATE_EXPIRED
     Step(1, 170)
     Text(
-        words.say("signin.step1").fill("address", device?.verificationUri.orEmpty()),
+        words.say("signin.step1").fill("address", uri),
         Modifier.offset(240.ref, 214.ref).width(680.ref),
         fontSize = 32.refType,
         lineHeight = 42.refType,
     )
-    device?.takeIf { it.hasVerificationUriComplete() }?.verificationUriComplete?.let { QrCode(it, Modifier.offset(240.ref, 410.ref).size(440.ref)) }
+    if (uri.isNotEmpty()) {
+        Text(
+            uri,
+            Modifier.offset(240.ref, 320.ref).width(680.ref),
+            fontSize = 28.refType,
+            fontWeight = FontWeight.Bold,
+            color = Color.White,
+            maxLines = 1,
+        )
+    }
+    device?.takeIf { it.hasVerificationUriComplete() }?.verificationUriComplete?.let {
+        QrCode(it, Modifier.offset(240.ref, 410.ref).size(440.ref))
+    }
     Step(2, 1030)
     Text(
         words.say("signin.step2"),
@@ -103,21 +120,50 @@ private fun UsePhone(seen: Seen) {
         fontSize = 32.refType,
         lineHeight = 42.refType,
     )
+    val showCode = !ended && state != DeviceSignInState.DEVICE_SIGN_IN_STATE_OFF && device?.hasUserCode() == true
     Text(
         when {
-            device?.state == DeviceSignInState.DEVICE_SIGN_IN_STATE_OFF -> words.say("signin.off")
-            device?.hasUserCode() == true -> device.userCode.orEmpty()
+            state == DeviceSignInState.DEVICE_SIGN_IN_STATE_OFF -> words.say("signin.off")
+            ended -> seen.notice?.takeIf { it.isNotEmpty() } ?: words.say("signin.off")
+            showCode -> device.userCode.orEmpty()
             else -> words.say("signin.getting")
         },
         Modifier.offset(1100.ref, 410.ref).width(760.ref),
-        fontSize = if (device?.hasUserCode() == true) 88.refType else 36.refType,
+        fontSize = if (showCode) 88.refType else 36.refType,
         fontWeight = FontWeight.ExtraBold,
-        letterSpacing = if (device?.hasUserCode() == true) 3.sp else 0.sp,
+        letterSpacing = if (showCode) 3.sp else 0.sp,
     )
+    if (showCode) {
+        val autoNote = words.say("signin.phone.tv")
+        if (autoNote.isNotEmpty()) {
+            Text(
+                autoNote,
+                Modifier.offset(1100.ref, 540.ref).width(680.ref),
+                fontSize = 28.refType,
+                lineHeight = 38.refType,
+                color = Muted,
+            )
+        }
+    } else if (ended) {
+        val retryWord = words.say("say.try_again").ifEmpty { words.say("problem.retry") }
+        if (retryWord.isNotEmpty()) {
+            Box(Modifier.offset(1100.ref, 520.ref)) {
+                Pill(retryWord, on = true)
+            }
+        }
+    }
 }
 
 @Composable
 private fun Field(label: String, value: String, hidden: Boolean) {
+    Text(
+        label,
+        Modifier.offset(960.ref, 232.ref).width(800.ref),
+        color = Muted,
+        fontSize = 26.refType,
+        fontWeight = FontWeight.Medium,
+        maxLines = 1,
+    )
     Box(
         Modifier
             .offset(960.ref, 280.ref)
@@ -176,15 +222,26 @@ fun SignIn(shell: Shell, seen: Seen) {
             // Left past Use Phone, and Back, return to the page the viewer came from.
             Word.LEFT -> if (way == Way.PHONE) shell.back() else way = Way.PHONE
             Word.RIGHT -> way = Way.REMOTE
-            Word.DOWN, Word.OK -> if (way == Way.REMOTE) onPills = false
+            Word.DOWN, Word.OK -> when {
+                way == Way.REMOTE -> onPills = false
+                word == Word.OK && (
+                    seen.device?.state == DeviceSignInState.DEVICE_SIGN_IN_STATE_DENIED ||
+                        seen.device?.state == DeviceSignInState.DEVICE_SIGN_IN_STATE_EXPIRED
+                    ) -> shell.act(ActionDeviceSignIn(deviceName = "Android TV"))
+            }
             Word.BACK -> shell.back()
             Word.UP -> Unit
         }
         return true
     }
 
-    Box(Modifier.fillMaxSize().background(Wash).remote(@DontMemoize { press(it) })) {
-        AsyncImage("${seen.server}/mark.svg", null, Modifier.offset(1796.ref, 40.ref).size(64.ref))
+    val here = when {
+        onPills -> words.say(if (way == Way.PHONE) "signin.phone" else "signin.remote")
+        else -> words.say(if (ask == Ask.EMAIL) "signin.email" else "signin.password")
+    }
+
+    Box(Modifier.fillMaxSize().background(Wash).remote(here, @DontMemoize { press(it) })) {
+        AsyncImage("${seen.server}/mark.svg", null, Modifier.offset((1920 - PAGE_EDGE - 64).ref, 40.ref).size(64.ref))
         Text(
             words.say("signin.choose"),
             Modifier.fillMaxWidth().padding(top = 48.ref),
@@ -204,6 +261,16 @@ fun SignIn(shell: Shell, seen: Seen) {
             )
             seen.notice?.let {
                 Text(it, Modifier.offset(960.ref, 380.ref).width(800.ref), fontSize = 28.refType, color = Muted)
+            }
+            val recover = words.say("recover.tv")
+            if (recover.isNotEmpty()) {
+                Text(
+                    recover,
+                    Modifier.offset(960.ref, 460.ref).width(800.ref),
+                    fontSize = 26.refType,
+                    lineHeight = 36.refType,
+                    color = Muted,
+                )
             }
         }
     }

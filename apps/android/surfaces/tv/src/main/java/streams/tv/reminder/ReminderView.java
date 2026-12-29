@@ -128,6 +128,8 @@ public class ReminderView extends RemoteHost implements Words.Bound {
                 Ref.W - 2 * Round.SUB_EDGE, RefLayout.WRAP));
 
         poster = new Art(context, pictures, null);
+        poster.setBackground(Round.plate(context, Round.CARD, Ink.RAISED));
+        poster.setClipToOutline(true);
         addView(poster, RefLayout.at(Round.SUB_EDGE, FIRST, POSTER_WIDE, POSTER_HIGH));
 
         lines = new Menu(context);

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,6 +45,7 @@ import contract.v1.SettingKey
 import kotlinx.coroutines.launch
 import streams.ports.Seen
 import streams.ports.Shell
+import streams.shared.Back
 import streams.shared.ref
 import streams.shared.refType
 
@@ -299,7 +301,7 @@ fun Settings(shell: Shell, seen: Seen) {
             (if (confirmAt == 0) yesWord else words["common.cancel"]).orEmpty()
         }
     }
-    Box(Modifier.fillMaxSize().background(Color.Black).remote(here, @DontMemoize { press(it) })) {
+    Box(Modifier.fillMaxSize().background(Back).remote(here, @DontMemoize { press(it) })) {
         PageHead(words["settings.title"].orEmpty(), words["settings.intro"].orEmpty())
         Menu(
             menuLines,
@@ -319,7 +321,7 @@ fun Settings(shell: Shell, seen: Seen) {
                     else -> "" to ""
                 }
                 Column(Modifier.padding(start = 16.ref, top = 8.ref)) {
-                    Text(askPrompt, Modifier.padding(start = MENU_WORDS.ref), fontSize = 32.refType, color = Color.White)
+                    Text(askPrompt, Modifier.padding(start = MENU_WORDS.ref).width(960.ref), fontSize = 32.refType, color = Color.White)
                     Spacer(Modifier.height(24.ref))
                     Menu(
                         listOf(MenuLine(yesWord), MenuLine(words["common.cancel"].orEmpty())),

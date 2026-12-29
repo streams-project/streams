@@ -397,7 +397,7 @@ class TvFidelityCaptureTest {
             unreadNotifications = 3,
         )
         val watching = Watching(seen)
-        val shell = ArtShell(watching, bitmaps, rowArt, posterA)
+        val shell = ArtShell(watching, bitmaps, rowArt, posterA, makeMark())
         compose.setContent { Brand { Browse(shell, seen) } }
         settle()
         watching.answerLatestWhere(
@@ -471,7 +471,7 @@ class TvFidelityCaptureTest {
             unreadNotifications = 2,
         )
         val watching = Watching(seen)
-        val shell = ArtShell(watching, bitmaps, rowArt, posterA)
+        val shell = ArtShell(watching, bitmaps, rowArt, posterA, makeMark())
         compose.setContent { Brand { Browse(shell, seen) } }
         settle()
         watching.answerLatestWhere(
@@ -723,7 +723,7 @@ class TvFidelityCaptureTest {
             unreadNotifications = 4,
         )
         val watching = Watching(arSeen)
-        val shell = ArtShell(watching, bitmaps, heroArt, posterA)
+        val shell = ArtShell(watching, bitmaps, heroArt, posterA, makeMark())
         val slot = mutableStateOf<@androidx.compose.runtime.Composable () -> Unit>({
             Brand {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
@@ -775,7 +775,7 @@ class TvFidelityCaptureTest {
         Speaking.digits = "latn"
         Speaking.code = "en"
         val nWatch = Watching(noticesSeen)
-        val nShell = ArtShell(nWatch, bitmaps, heroArt, posterA)
+        val nShell = ArtShell(nWatch, bitmaps, heroArt, posterA, makeMark())
         compose.runOnIdle { slot.value = { Brand { NoticesPage(nShell, noticesSeen) } } }
         settle()
         compose.runOnIdle {
@@ -800,5 +800,57 @@ class TvFidelityCaptureTest {
         }
         settle()
         save("19-notifications-1920x1080.png")
+
+        // Paused player with show logo, focused scrub knob, long timestamp (1:23:45), and TrackStrip
+        val logoFile = writePng("watch-logo.png", makeLogo("SIGNAL"))
+        val watchDetail = sampleDetail(12, "Signal", "tv", logoFile, logoFile)
+        val watchSeen = Seen(
+            words = enBook,
+            language = "en",
+            server = "http://box",
+            active = "p1",
+            play = PlayView.newBuilder()
+                .setState(PlayState.PLAY_STATE_PAUSED)
+                .setTitle(keyOf("tv:12"))
+                .setEpisode(EpisodeRef.newBuilder().setSeason(1).setEpisode(3))
+                .build(),
+            detail = watchDetail,
+            positionMs = 5_025_000, // 1:23:45
+            lengthMs = 7_200_000,   // 2:00:00
+            audio = listOf(Track.newBuilder().setId("a1").setLabel("English").setLang("en").setSelected(true).build()),
+            text = listOf(Track.newBuilder().setId("t1").setLabel("English").setLang("en").setSelected(true).build()),
+        )
+        compose.runOnIdle { slot.value = { Brand { Watch(Watching(watchSeen), watchSeen) } } }
+        settle()
+        save("20-watch-paused-1920x1080.png")
+
+        // Arabic RTL TrackPanel
+        Speaking.digits = "arab"
+        Speaking.code = "ar"
+        val rtlTrackSeen = watchSeen.copy(words = arBook, language = "ar", rtl = true)
+        val panelState = TrackPanelState().apply { show(rtlTrackSeen) }
+        compose.runOnIdle {
+            slot.value = {
+                Brand {
+                    TrackPanel(panelState, rtlTrackSeen, emptyList())
+                }
+            }
+        }
+        settle()
+        save("21-trackpanel-ar-rtl-1920x1080.png")
+
+        // Settings
+        Speaking.digits = "latn"
+        Speaking.code = "en"
+        val settingsSeen = Seen(
+            words = enBook,
+            language = "en",
+            server = "http://box",
+            active = "p1",
+            route = route(Target.TARGET_SCREEN, ScreenName.SCREEN_NAME_SETTINGS),
+        )
+        compose.runOnIdle { slot.value = { Brand { Settings(Watching(settingsSeen), settingsSeen) } } }
+        settle()
+        save("22-settings-1920x1080.png")
     }
 }
