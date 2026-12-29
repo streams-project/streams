@@ -368,6 +368,7 @@ export struct SettingsScreen {
           }
           .layoutWeight(1)
           .width('100%')
+          .scrollBar(BarState.Off)
           .align(Alignment.TopStart)
         }
         .width('100%')

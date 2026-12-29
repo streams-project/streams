@@ -299,6 +299,7 @@ export struct HelpScreen {
     }
     .layoutWeight(1)
     .width('100%')
+    .scrollBar(BarState.Off)
     .align(Alignment.TopStart)
   }
 
@@ -561,6 +562,7 @@ export struct HelpScreen {
     }
     .layoutWeight(1)
     .width('100%')
+    .scrollBar(BarState.Off)
     .align(Alignment.TopStart)
   }
 }

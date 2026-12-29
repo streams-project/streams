@@ -255,6 +255,7 @@ export struct AddProfileScreen {
       }
       .layoutWeight(1)
       .width('100%')
+      .scrollBar(BarState.Off)
       .align(Alignment.TopStart)
     }
     .width('100%')
@@ -792,6 +793,7 @@ export struct EditProfileScreen {
         }
         .layoutWeight(1)
         .width('100%')
+        .scrollBar(BarState.Off)
         .align(Alignment.TopStart)
       }
       .width('100%')
@@ -901,6 +903,7 @@ export struct EditProfileScreen {
       }
       .layoutWeight(1)
       .width('100%')
+      .scrollBar(BarState.Off)
       .align(Alignment.TopStart)
     }
     .width('100%')
