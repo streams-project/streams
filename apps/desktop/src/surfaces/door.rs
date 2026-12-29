@@ -11,23 +11,36 @@ use contract::core_msg::{AccountStep, AccountStepState, Action, DeviceSignInStat
 use contract::screen::{ImageRole, TitleDetail};
 use qrcodegen::{QrCode, QrCodeEcc};
 
-use super::browse::about_wide;
+use super::letters::wide_of;
 use super::scene::{Corner, Field, Glyph, Ink, Mark, Part, Rect, Scene, ScrimDir, Touch};
-use super::{Ask, LocalMove, SignInMode, Surface, gate, sizes};
+use super::{Ask, LocalMove, SignInMode, Surface, gate, settings, sizes};
 
 /// How wide the column every page of signing in stands in is.
 const COLUMN: f64 = 440.0;
 pub(super) const FIELD_HIGH: f64 = 64.0;
 pub(super) const BOX_HIGH: f64 = 84.0;
 const PILL_HIGH: f64 = 56.0;
-/// Where the column starts on a window tall enough to give it room above.
+/// Where the column starts on a window tall enough to give it room above, and what is under it.
 const COLUMN_TOP: f64 = 148.0;
+const COLUMN_FOOT: f64 = 56.0;
+/// The row at the foot of every page of the door: Help, and the language of the page.
+const FOOT_HIGH: f64 = 72.0;
+/// The lockup in the bar over these pages, at its own shape.
+const LOCKUP: (f64, f64) = (32.0 * sizes::LOGO.0 / sizes::LOGO.1, 32.0);
+/// How close the letters of a heading stand, in ems: the door's own, and every other page's.
+const DOOR_CLOSE: f64 = -0.03;
+const CLOSE: f64 = -0.025;
 
 /// The largest box a picture has on the wall, and how wide the boxes of a row are, in turn. No two
 /// rows next to each other begin alike.
 const CELL_HIGH: f64 = 212.0;
 const CELL_GAP: f64 = 12.0;
 const CELLS_WIDE: [f64; 7] = [377.0, 300.0, 377.0, 170.0, 377.0, 330.0, 250.0];
+/// How many rows the wall has and how many pictures are in one, which is past every edge of the
+/// largest window once it leans. Every other row starts further back.
+const ROWS: usize = 9;
+const ACROSS: usize = 10;
+const BACK_BY: f64 = 210.0;
 const LEAN: f64 = 8.0;
 const WALL_SCALE: f64 = 1.08;
 /// Fewer than this repeat too plainly to be a wall.
@@ -74,7 +87,7 @@ pub(super) fn in_halves(code: &str) -> String {
 }
 
 /// The one light a page of signing in has: the brand's own, from above the window, and gone before
-/// the lower half.
+/// the lower half. How it falls off is the painter's.
 pub(super) fn wash(scene: &mut Scene) {
     let (wide, high) = (scene.window.wide, scene.window.high);
     scene.add(Part::scrim(
@@ -82,7 +95,7 @@ pub(super) fn wash(scene: &mut Scene) {
         Ink::Accent,
         Corner::Square,
         ScrimDir::Glow,
-        0.33,
+        0.42,
         0.0,
     ));
 }
@@ -106,7 +119,7 @@ pub(super) fn bar(surface: &Surface, scene: &mut Scene, back: Option<Ask>) {
         x += 32.0 + 14.0;
     }
     let mut lockup = Part::plate(
-        Rect::new(x, (sizes::BAR_HIGH - 24.0) / 2.0, 122.0, 24.0),
+        Rect::new(x, (sizes::BAR_HIGH - LOCKUP.1) / 2.0, LOCKUP.0, LOCKUP.1),
         Ink::Text,
         Corner::Square,
     );
@@ -114,11 +127,105 @@ pub(super) fn bar(surface: &Surface, scene: &mut Scene, back: Option<Ask>) {
     scene.add(lockup);
 }
 
-/// How many lines these words take. A box is made for this many, so it runs a little wide.
-pub(super) fn lines(text: &str, size: f64, wide: f64) -> f64 {
-    (about_wide(text, size) * 0.95 / wide.max(1.0))
-        .ceil()
-        .clamp(1.0, 5.0)
+/// The row at the foot of a page of the door, from this far down: Help at one end and the language of
+/// the page at the other. The languages open over the page, upwards.
+fn foot(surface: &Surface, scene: &mut Scene, top: f64) {
+    let (margin, room) = (
+        sizes::margin(scene.window.wide),
+        sizes::content(scene.window.wide),
+    );
+    let line = Rect::new(margin, top, room, 1.0);
+    scene.add(Part::plate(line, Ink::Text, Corner::Square).opacity(0.09));
+    let (y, high) = (top + 1.0 + (FOOT_HIGH - 1.0 - 48.0) / 2.0, 48.0);
+    let help = surface.text("door.help");
+    let wide = wide_of(&help, 14.0, 400).max(48.0) + 4.0;
+    scene.add(pressed(
+        Part::words(
+            Rect::new(margin, y, wide, high),
+            Ink::Muted,
+            help.clone(),
+            14.0,
+            400,
+        ),
+        help,
+        Ask::Go(address::HELP.to_owned()),
+    ));
+    let languages = &surface.held.languages;
+    if languages.len() < 2 {
+        return;
+    }
+    let now = languages
+        .iter()
+        .find(|language| language.code == surface.lang())
+        .map(|language| language.name.clone())
+        .unwrap_or_default();
+    let end = margin + room;
+    let wide = wide_of(&now, 14.0, 400) + 4.0;
+    let at = Rect::new(end - 28.0 - wide, y, wide + 28.0, high);
+    let says = format!("{}, {now}", surface.text("help.language"));
+    scene.add(pressed(
+        Part::plate(at, Ink::Text, Corner::Field).opacity(0.0),
+        says,
+        Ask::Local(LocalMove::ToggleDoorLanguages),
+    ));
+    let words = Rect::new(at.x, y, wide, high);
+    scene.add(Part::words(words, Ink::Muted, now, 14.0, 400).ending());
+    let caret = Rect::new(end - 22.0, y + (high - 24.0) / 2.0, 24.0, 24.0);
+    scene.add(Part::glyph(caret, Ink::Muted, Glyph::Caret));
+    if surface.door_languages_open {
+        speaking(surface, scene, top, end);
+    }
+}
+
+/// Every language the page can be in, over the foot: as many columns as its window makes it.
+fn speaking(surface: &Surface, scene: &mut Scene, foot: f64, end: f64) {
+    let (row, pad, wide) = (36.0, 5.0, 186.0);
+    let languages = &surface.held.languages;
+    let whole = Rect::new(0.0, 0.0, scene.window.wide, scene.window.high);
+    scene.add(pressed(
+        Part::plate(whole, Ink::Background, Corner::Square).opacity(0.0),
+        surface.text("say.close"),
+        Ask::Local(LocalMove::ToggleDoorLanguages),
+    ));
+    let fit = (((foot - 16.0 - 2.0 * pad) / row).floor().max(1.0) as usize).min(languages.len());
+    let columns = languages.len().div_ceil(fit) as f64;
+    let menu = Rect::new(
+        (end - columns * wide - 2.0 * pad).max(0.0),
+        foot - 8.0 - row * fit as f64 - 2.0 * pad,
+        columns * wide + 2.0 * pad,
+        row * fit as f64 + 2.0 * pad,
+    );
+    scene.add(Part::plate(menu, Ink::Raised, Corner::Card).border(Ink::Text, 0.12, 1.0));
+    for (place, language) in languages.iter().enumerate() {
+        let on = language.code == surface.lang();
+        let rect = Rect::new(
+            menu.x + pad + wide * (place / fit) as f64,
+            menu.y + pad + row * (place % fit) as f64,
+            wide,
+            row,
+        );
+        scene.add(pressed(
+            Part::plate(rect, Ink::Text, Corner::Field).opacity(0.0),
+            language.name.clone(),
+            Ask::Local(LocalMove::Speak(language.code.clone())),
+        ));
+        scene.add(Part::words(
+            Rect::new(rect.x + 12.0, rect.y, wide - 48.0, row),
+            Ink::Text,
+            language.name.clone(),
+            15.0,
+            if on { 600 } else { 400 },
+        ));
+        if on {
+            let tick = Rect::new(rect.right() - 28.0, rect.y + 10.0, 16.0, 16.0);
+            scene.add(Part::glyph(tick, Ink::Text, Glyph::Check));
+        }
+    }
+}
+
+/// Where the foot starts: under the page, and at the bottom of a window with room to spare.
+fn foot_top(window: f64, under: f64) -> f64 {
+    under.max(window - FOOT_HIGH)
 }
 
 /// Where the next part of a page goes: down one column, top to bottom.
@@ -144,11 +251,13 @@ impl Column<'_> {
 
     fn heading(&mut self, label: &str) {
         let words = self.surface.text(label);
-        let high = 42.0 * lines(&words, 34.0, self.wide * 1.06);
-        let at = self.take(high);
+        // The letters stand closer than their own widths say, by this much each.
+        let room = self.wide * (1.0 - CLOSE);
+        let at = self.take(42.0 * settings::lines(&words, 34.0, 700, room));
         self.scene.add(
             Part::words(at, Ink::Text, words, 34.0, 700)
                 .displayed()
+                .spaced(CLOSE)
                 .leading(42.0),
         );
     }
@@ -158,7 +267,7 @@ impl Column<'_> {
         if words.is_empty() {
             return;
         }
-        let at = self.take(line * lines(words, size, self.wide));
+        let at = self.take(line * settings::lines(words, size, 400, self.wide));
         let mut part = Part::words(at, ink, words, size, 400).leading(line);
         if let Some(stretch) = loud {
             part = part.loud(stretch);
@@ -223,11 +332,12 @@ impl Column<'_> {
         if !self.surface.sending() {
             plate = plate.touched(Touch::Does(ask));
         }
+        let ink = if quiet { Ink::Text } else { Ink::AccentText };
         self.scene.add(plate);
         self.scene.add(
-            Part::words(at, Ink::Text, words, 17.0, 600)
+            Part::words(at, ink, words, 17.0, 600)
                 .middle()
-                .opacity(if working { 0.6 } else { 1.0 }),
+                .opacity(if working && !quiet { 0.55 } else { 1.0 }),
         );
     }
 
@@ -244,7 +354,7 @@ impl Column<'_> {
     fn link(&mut self, label: &str, ask: Ask) {
         let words = self.surface.text(label);
         let row = self.take(24.0);
-        let wide = (about_wide(&words, 16.0) + 24.0).min(row.wide);
+        let wide = (wide_of(&words, 16.0, 500) + 24.0).min(row.wide);
         let at = Rect::new(row.x + (row.wide - wide) / 2.0, row.y, wide, row.high);
         self.scene.add(pressed(
             Part::words(at, Ink::Text, words.clone(), 16.0, 500).middle(),
@@ -272,7 +382,8 @@ impl Column<'_> {
             at.x += 26.0;
             at.wide -= 26.0;
         }
-        at.wide = at.wide.min(about_wide(&words, 16.0) * 1.05 + 12.0);
+        // A little over: the words that can be pressed are heavier than the ones before them.
+        at.wide = at.wide.min(wide_of(&words, 16.0, 600) + 4.0);
         self.scene.add(pressed(
             Part::words(at, Ink::Muted, words.clone(), 16.0, 400).loud(word),
             words,
@@ -280,14 +391,16 @@ impl Column<'_> {
         ));
     }
 
-    /// What went wrong, beside the lines it is about.
-    fn trouble(&mut self) {
+    /// What went wrong, beside the lines it is about, and the room before the button under it.
+    fn trouble(&mut self, room: f64) {
         let Some(words) = self.surface.trouble() else {
+            self.room(room);
             return;
         };
         self.room(14.0);
         let at = self.take(gate::wrong_high(&words, self.wide));
         gate::say_wrong(self.scene, at, words);
+        self.room(20.0);
     }
 
     fn hint(&mut self) {
@@ -392,21 +505,21 @@ pub(super) fn entry(surface: &Surface, scene: &mut Scene, at: Rect, which: Field
         which,
         Field::Password | Field::NewPassword | Field::StepUpPassword
     );
-    let inside = at.wide - 32.0 - if eye { 36.0 } else { 0.0 };
+    let inside = at.wide - 34.0 - if eye { 40.0 } else { 0.0 };
     scene.add(
         frame(at, on)
             .touched(Touch::Field(which))
             .saying(name.clone()),
     );
     let (box_at, ink, size, weight, alpha) = if raised {
-        let line = Rect::new(at.x + 16.0, at.y + 12.0, inside, 18.0);
+        let line = Rect::new(at.x + 17.0, at.y + 12.0, inside, 18.0);
         (line, Ink::Muted, 12.0, 500, 1.0)
     } else {
-        let line = Rect::new(at.x + 16.0, at.y + 20.0, inside, 24.0);
+        let line = Rect::new(at.x + 17.0, at.y + 20.0, inside, 24.0);
         (line, Ink::Text, 17.0, 400, 0.72)
     };
     scene.add(Part::words(box_at, ink, name, size, weight).opacity(alpha));
-    let line = Rect::new(at.x + 16.0, at.y + 30.0, inside, 22.0);
+    let line = Rect::new(at.x + 17.0, at.y + 30.0, inside, 22.0);
     let shown = if which.secret() && !(eye && surface.password_shown) {
         "\u{2022}".repeat(typed.chars().count())
     } else {
@@ -424,7 +537,7 @@ pub(super) fn entry(surface: &Surface, scene: &mut Scene, at: Rect, which: Field
         scene.add(caret);
     }
     if eye {
-        let round = Rect::new(at.right() - 50.0, at.y + 10.0, 44.0, 44.0);
+        let round = Rect::new(at.right() - 54.0, at.y + 8.0, 48.0, 48.0);
         let (glyph, says) = if surface.password_shown {
             (Glyph::EyeOff, "signin.password.hide")
         } else {
@@ -437,7 +550,7 @@ pub(super) fn entry(surface: &Surface, scene: &mut Scene, at: Rect, which: Field
                 .saying(surface.text(says)),
         );
         scene.add(Part::glyph(
-            Rect::new(round.x + 12.0, round.y + 12.0, 20.0, 20.0),
+            Rect::new(round.x + 13.0, round.y + 13.0, 22.0, 22.0),
             Ink::Muted,
             glyph,
         ));
@@ -456,7 +569,7 @@ pub(super) fn landing(surface: &Surface, scene: &mut Scene) {
     let margin = sizes::margin(wide);
 
     let words = surface.text("door.sign_in");
-    let sign_in_w = (about_wide(&words, 15.0) + 38.0).max(84.0);
+    let sign_in_w = wide_of(&words, 15.0, 600) + 38.0;
     let sign_in = Rect::new(
         wide - margin - sign_in_w,
         (sizes::BAR_HIGH - 36.0) / 2.0,
@@ -472,21 +585,29 @@ pub(super) fn landing(surface: &Surface, scene: &mut Scene) {
 
     let room = sizes::content(wide);
     let headline = surface.text("door.watch");
-    let largest = if wide < 920.0 { 56.0 } else { 76.0 };
-    let size = (room / (about_wide(&headline, 1.0) * 1.05).max(1.0)).clamp(28.0, largest);
-    let head_high = (size * 1.2).ceil();
+    let size = if wide < 920.0 {
+        (wide * 0.1).clamp(36.0, 56.0)
+    } else {
+        76.0
+    };
+    let line = size * 1.12;
+    let head_high = line * settings::lines(&headline, size, 800, room * (1.0 - DOOR_CLOSE));
     let lead = surface.text("door.lead");
-    let lead_high = 26.0 * lines(&lead, 18.0, room);
+    let lead_high = 26.0 * settings::lines(&lead, 18.0, 500, room);
     let join = surface.text("door.join");
-    let join_w = (about_wide(&join, 21.0) + 28.0 + 60.0).max(208.0);
-    let beside = room >= 260.0 + 10.0 + join_w;
+    let join_words = wide_of(&join, 21.0, 700);
+    let join_w = (join_words + 86.0).max(208.0);
+    let beside = wide >= 560.0;
     let form_high = if beside {
         FIELD_HIGH
     } else {
         2.0 * FIELD_HIGH + 10.0
     };
     let block = head_high + 14.0 + lead_high + 24.0 + form_high;
-    let mut y = ((high - block) / 2.0).max(sizes::BAR_HIGH);
+    // In the middle of what the bar and the foot leave.
+    let between = high - sizes::BAR_HIGH - FOOT_HIGH;
+    let mut y = sizes::BAR_HIGH + ((between - block) / 2.0).max(24.0);
+    let under = y + block + 24.0;
     scene.add(
         Part::words(
             Rect::new(margin, y, room, head_high),
@@ -496,6 +617,8 @@ pub(super) fn landing(surface: &Surface, scene: &mut Scene) {
             800,
         )
         .displayed()
+        .spaced(DOOR_CLOSE)
+        .leading(line)
         .middle(),
     );
     y += head_high + 14.0;
@@ -512,8 +635,9 @@ pub(super) fn landing(surface: &Surface, scene: &mut Scene) {
     );
     y += lead_high + 24.0;
     let (field, button) = if beside {
-        let field_w = (room - 10.0 - join_w).min(380.0);
-        let x = (wide - field_w - 10.0 - join_w) / 2.0;
+        let whole = room.min(598.0);
+        let field_w = whole - 10.0 - join_w;
+        let x = (wide - whole) / 2.0;
         (
             Rect::new(x, y, field_w, FIELD_HIGH),
             Rect::new(x + field_w + 10.0, y, join_w, FIELD_HIGH),
@@ -532,33 +656,26 @@ pub(super) fn landing(surface: &Surface, scene: &mut Scene) {
         join.clone(),
         Ask::Local(LocalMove::OpenSignIn(SignInMode::Join)),
     ));
-    let from = ((button.wide - about_wide(&join, 21.0) - 28.0) / 2.0).max(16.0);
-    let point = button.right() - from - 16.0;
-    scene.add(
-        Part::words(
-            Rect::new(
-                button.x + 8.0,
-                button.y,
-                point - 12.0 - button.x - 8.0,
-                button.high,
-            ),
-            Ink::AccentText,
-            join,
-            21.0,
-            700,
-        )
-        .ending(),
-    );
+    // The words and the mark after them stand together in the middle of what the ends leave.
+    let from = button.x + 28.0 + (button.wide - 48.0 - join_words - 38.0) / 2.0;
+    scene.add(Part::words(
+        Rect::new(from, button.y, join_words + 6.0, button.high),
+        Ink::AccentText,
+        join,
+        21.0,
+        700,
+    ));
     scene.add(Part::glyph(
         Rect::new(
-            point - 2.0,
-            button.y + (button.high - 20.0) / 2.0,
-            20.0,
-            20.0,
+            from + join_words + 10.0,
+            button.y + (button.high - 28.0) / 2.0,
+            28.0,
+            28.0,
         ),
         Ink::AccentText,
         Glyph::ChevronRight,
     ));
+    foot(surface, scene, foot_top(high, under));
 }
 
 /// The leaning wall of pictures, under a shade that keeps the middle dark enough to read on.
@@ -572,18 +689,19 @@ fn wall(surface: &Surface, scene: &mut Scene) {
         .find(|step| !pictures.len().is_multiple_of(*step))
         .unwrap_or(1);
     let (sin, cos) = LEAN.to_radians().sin_cos();
-    // Leaning uncovers the corners, so the wall is hung past every edge.
-    let rows = (high * 1.5 / (CELL_HIGH + CELL_GAP)).ceil() as usize + 2;
-    let across = wide * 0.85 + 400.0;
-    for row in 0..rows {
-        let y = (row as f64 - (rows as f64 - 1.0) / 2.0) * (CELL_HIGH + CELL_GAP);
-        let mut x = -across - if row % 2 == 0 { 0.0 } else { 210.0 };
-        let mut column = 0;
-        while x < across {
-            let cell = CELLS_WIDE[(column + row * 2) % CELLS_WIDE.len()];
-            let (mid, w, h) = (x + cell / 2.0, cell * WALL_SCALE, CELL_HIGH * WALL_SCALE);
-            let at_x = wide / 2.0 + (mid * cos - y * sin) * WALL_SCALE;
-            let at_y = high / 2.0 + (mid * sin + y * cos) * WALL_SCALE;
+    let cell = |row: usize, column: usize| CELLS_WIDE[(column + row * 2) % CELLS_WIDE.len()];
+    // The first row is the widest, and the wall is centred by it.
+    let across = (0..ACROSS).map(|column| cell(0, column)).sum::<f64>()
+        + CELL_GAP * (ACROSS as f64 - 1.0);
+    let scale = if wide < 2400.0 { WALL_SCALE } else { 2.0 };
+    for row in 0..ROWS {
+        let y = (row as f64 - (ROWS as f64 - 1.0) / 2.0) * (CELL_HIGH + CELL_GAP);
+        let mut x = -across / 2.0 - if row % 2 == 0 { 0.0 } else { BACK_BY };
+        for column in 0..ACROSS {
+            let cell = cell(row, column);
+            let (mid, w, h) = (x + cell / 2.0, cell * scale, CELL_HIGH * scale);
+            let at_x = wide / 2.0 + (mid * cos - y * sin) * scale;
+            let at_y = high / 2.0 + (mid * sin + y * cos) * scale;
             let reach = w.hypot(h) / 2.0;
             if at_x + reach > 0.0
                 && at_x - reach < wide
@@ -601,7 +719,6 @@ fn wall(surface: &Surface, scene: &mut Scene) {
                 );
             }
             x += cell + CELL_GAP;
-            column += 1;
         }
     }
     let whole = Rect::new(0.0, 0.0, wide, high);
@@ -632,26 +749,21 @@ pub(super) fn sign_in(surface: &Surface, scene: &mut Scene) {
     if surface.sign_in_mode == SignInMode::Phone {
         phone(surface, scene);
     } else {
-        // Laid out once to know how tall it is: a page taller than its window starts higher, and
-        // one that still does not fit is scrolled.
-        let high = page_high(surface, scene);
-        let top = column_top(scene.window.high, high);
-        page(
-            surface,
-            scene,
-            top - surface.down.min(travel(scene.window.high, high)),
-        );
+        // Laid out once to know how tall it is: one that does not fit is scrolled, foot and all.
+        let window = scene.window.high;
+        let down = surface.down.min(travel(window, page_high(surface, scene)));
+        let under = page(surface, scene, column_top(window) - down) + COLUMN_FOOT;
+        foot(surface, scene, foot_top(window, under));
     }
     bar(surface, scene, Some(Ask::Local(LocalMove::SignInBack)));
 }
 
-fn column_top(window: f64, page: f64) -> f64 {
-    let wanted = (window * 0.165).clamp(sizes::BAR_HIGH, COLUMN_TOP);
-    wanted.min((window - page - 28.0).max(sizes::BAR_HIGH))
+fn column_top(window: f64) -> f64 {
+    (window * 0.165).clamp(sizes::BAR_HIGH, COLUMN_TOP)
 }
 
 fn travel(window: f64, page: f64) -> f64 {
-    (column_top(window, page) + page + 28.0 - window).max(0.0)
+    (column_top(window) + page + COLUMN_FOOT + FOOT_HIGH - window).max(0.0)
 }
 
 fn page_high(surface: &Surface, scene: &Scene) -> f64 {
@@ -687,9 +799,8 @@ fn page(surface: &Surface, scene: &mut Scene, top: f64) -> f64 {
             at.heading("door.sign_in");
             at.room(26.0).field(Field::Email, "signin.email");
             at.room(14.0).field(Field::Password, "signin.password");
-            at.trouble();
-            at.room(20.0)
-                .pill("door.sign_in", false, Some(AccountStep::SignIn), submit());
+            at.trouble(20.0);
+            at.pill("door.sign_in", false, Some(AccountStep::SignIn), submit());
             at.or();
             at.pill(
                 "signin.use_code",
@@ -716,8 +827,8 @@ fn page(surface: &Surface, scene: &mut Scene, top: f64) -> f64 {
             at.heading("signin.code.enter");
             at.sent();
             at.room(26.0).boxes();
-            at.trouble();
-            at.room(26.0).pill(
+            at.trouble(26.0);
+            at.pill(
                 "door.sign_in",
                 false,
                 Some(AccountStep::SignInCode),
@@ -742,9 +853,8 @@ fn page(surface: &Surface, scene: &mut Scene, top: f64) -> f64 {
             at.room(14.0).field(Field::Name, "profile.name");
             at.room(14.0).field(Field::Password, "signin.password");
             at.hint();
-            at.trouble();
-            at.room(20.0)
-                .pill("door.join", false, Some(AccountStep::SignUp), submit());
+            at.trouble(20.0);
+            at.pill("door.join", false, Some(AccountStep::SignUp), submit());
             at.room(28.0).way(
                 Some("signin.have_account"),
                 None,
@@ -756,8 +866,8 @@ fn page(surface: &Surface, scene: &mut Scene, top: f64) -> f64 {
             at.heading("recover.title");
             at.lead("recover.lead");
             at.room(26.0).field(Field::Email, "signin.email");
-            at.trouble();
-            at.room(20.0).pill(
+            at.trouble(20.0);
+            at.pill(
                 "recover.send",
                 false,
                 Some(AccountStep::StartRecovery),
@@ -775,8 +885,8 @@ fn page(surface: &Surface, scene: &mut Scene, top: f64) -> f64 {
             at.room(20.0)
                 .field(Field::NewPassword, "signin.new_password");
             at.hint();
-            at.trouble();
-            at.room(20.0).pill(
+            at.trouble(20.0);
+            at.pill(
                 "signin.reset_password",
                 false,
                 Some(AccountStep::FinishRecovery),
@@ -858,8 +968,7 @@ fn phone(surface: &Surface, scene: &mut Scene) {
     let words_high = words(&mut Scene::new(scene.face, scene.window), 0.0, 0.0);
 
     let title = surface.text("signin.with_phone");
-    let title_size =
-        (sizes::content(wide) / (about_wide(&title, 1.0) * 1.05).max(1.0)).clamp(24.0, 44.0);
+    let title_size = (sizes::content(wide) / wide_of(&title, 1.0, 700).max(1.0)).clamp(24.0, 44.0);
     let (after_title, before_pill) = if short { (28.0, 28.0) } else { (48.0, 56.0) };
     let middle = if beside {
         side.max(words_high)
@@ -867,7 +976,8 @@ fn phone(surface: &Surface, scene: &mut Scene) {
         side + 24.0 + words_high
     };
     let block = 54.0 + after_title + middle + before_pill + PILL_HIGH;
-    let mut y = ((high - block) / 2.0 + 20.0).max(sizes::BAR_HIGH);
+    let between = high - sizes::BAR_HIGH - FOOT_HIGH;
+    let mut y = sizes::BAR_HIGH + ((between - block) / 2.0).max(0.0);
     scene.add(
         Part::words(
             Rect::new(sizes::margin(wide), y, sizes::content(wide), 54.0),
@@ -877,6 +987,7 @@ fn phone(surface: &Surface, scene: &mut Scene) {
             700,
         )
         .displayed()
+        .spaced(CLOSE)
         .middle(),
     );
     y += 54.0 + after_title;
@@ -911,6 +1022,9 @@ fn phone(surface: &Surface, scene: &mut Scene) {
         None,
         Ask::Local(LocalMove::SignInMode(SignInMode::Password)),
     );
+    if y + PILL_HIGH <= high - FOOT_HIGH {
+        foot(surface, scene, high - FOOT_HIGH);
+    }
 }
 
 /// The square a camera reads, dark on a light card with room round it, or the quiet place it will
@@ -952,7 +1066,7 @@ pub(super) fn activate(surface: &Surface, scene: &mut Scene) {
     let mut at = Column {
         surface,
         x: (scene.window.wide - wide) / 2.0,
-        y: (scene.window.high * 0.165).clamp(sizes::BAR_HIGH, COLUMN_TOP),
+        y: column_top(scene.window.high),
         wide,
         scene,
     };
@@ -960,12 +1074,12 @@ pub(super) fn activate(surface: &Surface, scene: &mut Scene) {
     at.heading("settings.pair_tv");
     if done {
         at.lead("common.done");
-        at.room(26.0).pill("nav.home", false, None, home());
+        at.room(20.0).pill("nav.home", false, None, home());
     } else {
         at.lead("signin.step2");
         at.room(26.0).field(Field::Code, "signin.code");
-        at.trouble();
-        at.room(20.0).pill(
+        at.trouble(20.0);
+        at.pill(
             "common.done",
             false,
             Some(AccountStep::ApproveDevice),
@@ -978,6 +1092,8 @@ pub(super) fn activate(surface: &Surface, scene: &mut Scene) {
             Ask::Local(LocalMove::AnswerDevice(false)),
         );
     }
+    let under = at.y + COLUMN_FOOT;
+    foot(surface, scene, foot_top(scene.window.high, under));
     bar(surface, scene, Some(home()));
 }
 
@@ -1045,7 +1161,7 @@ impl Surface {
 #[cfg(test)]
 pub(super) mod tests {
     use super::super::reading::{english, source};
-    use super::super::scene::{Field, Ink, Mark, Scene};
+    use super::super::scene::{Field, Ink, Mark, Scene, Touch};
     use super::super::tests::route;
     use super::super::{Ask, Face, SignInMode, Surface, Window};
     use super::{in_halves, wall_pictures};
@@ -1548,6 +1664,82 @@ pub(super) mod tests {
         assert!(foot(&surface) > window.high);
     }
 
+    /// The website's own numbers for a window of 1440 by 900 (`.door-hero`, `.door-page` and
+    /// `.door-foot` in its style sheet).
+    #[test]
+    fn the_door_and_the_page_after_it_stand_where_the_website_puts_them() {
+        let book = english();
+        let of = |scene: &Scene, words: &str| {
+            scene
+                .parts
+                .iter()
+                .find(|part| part.text() == Some(words))
+                .map(|part| part.rect)
+                .expect("the words")
+        };
+        let field = |scene: &Scene, which: Field| {
+            scene
+                .parts
+                .iter()
+                .find(|part| part.touch == Some(Touch::Field(which)))
+                .map(|part| part.rect)
+                .expect("a line to type in")
+        };
+        let near = |is: f64, wants: f64| assert!((is - wants).abs() < 0.02, "{is}, not {wants}");
+        let door = at(Target::Start).draw(LAPTOP);
+        near(of(&door, &book["door.watch"]).y, 347.44);
+        near(of(&door, &book["door.lead"]).y, 446.56);
+        near(field(&door, Field::Email).x, 421.0);
+        near(field(&door, Field::Email).y, 496.56);
+        near(field(&door, Field::Email).wide, 380.0);
+        // The row at the foot is 72 high, and its words are in the middle of what is under its line.
+        let help = of(&door, &book["door.help"]);
+        near(help.x, 48.0);
+        near(help.y + help.high / 2.0, 864.5);
+
+        let page = at(Target::SignIn).draw(LAPTOP);
+        near(of(&page, &book["door.sign_in"]).y, 148.0);
+        near(field(&page, Field::Email).y, 216.0);
+        near(field(&page, Field::Password).y, 294.0);
+    }
+
+    #[test]
+    fn the_foot_of_the_door_offers_help_and_every_language() {
+        let book = english();
+        let mut surface = at(Target::SignIn);
+        assert_eq!(
+            surface.press(LAPTOP, &book["door.help"]),
+            vec![Ask::Go(contract::address::HELP.to_owned())]
+        );
+        let name = book["help.language"].clone();
+        let one = |code: &str, name: &str| -> contract::hello::Language {
+            serde_json::from_value(serde_json::json!({ "code": code, "name": name }))
+                .expect("a language")
+        };
+        // One language is nothing to choose from.
+        surface.held.languages = vec![one("en", "English")];
+        let alone = surface.draw(LAPTOP);
+        assert!(!alone.parts.iter().any(|part| part.says.starts_with(&name)));
+        surface.held.languages = vec![one("en", "English"), one("fr", "Fran\u{e7}ais")];
+        let says = surface
+            .draw(LAPTOP)
+            .parts
+            .iter()
+            .find(|part| part.says.starts_with(&name))
+            .map(|part| part.says.clone())
+            .expect("the language of the page");
+        assert!(surface.press(LAPTOP, &says).is_empty());
+        assert!(surface.draw(LAPTOP).says("Fran\u{e7}ais"));
+        assert!(surface.key("Escape").is_empty());
+        assert!(!surface.draw(LAPTOP).says("Fran\u{e7}ais"));
+        surface.press(LAPTOP, &says);
+        assert_eq!(
+            surface.press(LAPTOP, "Fran\u{e7}ais"),
+            vec![Surface::speak("fr")]
+        );
+        assert!(!surface.draw(LAPTOP).says("Fran\u{e7}ais"));
+    }
+
     #[test]
     fn a_device_is_let_in_or_turned_away_through_the_core() {
         let book = english();
@@ -1592,7 +1784,8 @@ pub(super) mod tests {
         for word in pages.split('"').skip(1).step_by(2) {
             let group = word.split('.').next().unwrap_or_default();
             if [
-                "common", "door", "signin", "signup", "recover", "profile", "problem", "nav",
+                "common", "door", "signin", "signup", "recover", "profile", "problem", "nav", "help",
+                "say",
             ]
             .contains(&group)
                 && word.contains('.')

@@ -14,78 +14,83 @@ struct MacDoorView: SwiftUI.View {
     let enter: (_ joining: Bool) -> Void
 
     @FocusState private var focus: MacEntry?
-    @State private var hovered: String?
+    @State private var hovered = false
 
     var body: some SwiftUI.View {
         GeometryReader { geo in
-            let compact = geo.size.width < 920
+            let margin = macPageMargin(for: geo.size.width)
 
             ZStack(alignment: .top) {
                 MacEntranceWall(shell: shell)
 
                 VStack(spacing: 0) {
-                    Text(macFallbackWord(seen, "door.watch", "Join to Watch"))
-                        .brand(compact ? 56 : 76, 800)
-                        .tracking(compact ? -1.6 : -2.6)
-                        .foregroundStyle(.white)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.6)
-                        .accessibilityAddTraits(.isHeader)
-
-                    Text(macFallbackWord(seen, "door.lead", ""))
-                        .brand(18, 500)
-                        .foregroundStyle(.white)
-                        .multilineTextAlignment(.center)
-                        .padding(.top, 14)
-
-                    HStack(spacing: 10) {
-                        MacEntryField(
-                            label: macFallbackWord(seen, "signin.email", "Email address"),
-                            text: $email, entry: .email, focus: $focus, kind: .username
-                        ) { enter(true) }
-                            .frame(maxWidth: 380)
-
-                        Button { enter(true) } label: {
-                            HStack(spacing: 12) {
-                                Text(macFallbackWord(seen, "door.join", "Get Started")).brand(21, 700)
-                                Image(systemName: "chevron.forward")
-                                    .font(.system(size: 16, weight: .bold))
-                                    .accessibilityHidden(true)
-                            }
-                            .foregroundStyle(.white)
-                            .fixedSize()
-                            .padding(.horizontal, 30)
-                            .frame(minWidth: 208, minHeight: MacEntrance.fieldHeight)
-                            .background(Accent, in: MacRounded(Corner.button))
-                            .brightness(hovered == "join" ? 0.06 : 0)
-                        }
-                        .buttonStyle(.plain)
-                        .onHover { hovered = $0 ? "join" : nil }
-                        .saysItsWords()
-                        .accessibilityIdentifier("door.join")
-                    }
-                    .padding(.top, 24)
+                    start
+                        .padding(.horizontal, margin)
+                        .padding(.vertical, 24)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    MacDoorFoot(shell: shell, seen: seen, margin: margin)
                 }
-                .padding(.horizontal, macPageMargin(for: geo.size.width))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.top, macChromeHeight)
 
                 MacEntranceBar(brand: seen.brand, rtl: seen.rtl, back: nil) {
                     Button { enter(false) } label: {
                         Text(macFallbackWord(seen, "door.sign_in", "Sign In"))
                             .brand(15, 600)
                             .foregroundStyle(.white)
-                            .padding(.horizontal, 18)
+                            .padding(.horizontal, 19)
                             .frame(height: 36)
                             .background(Accent, in: MacRounded(Corner.button))
-                            .brightness(hovered == "sign_in" ? 0.06 : 0)
                     }
                     .buttonStyle(.plain)
-                    .onHover { hovered = $0 ? "sign_in" : nil }
                     .saysItsWords()
                     .accessibilityIdentifier("door.sign_in")
                 }
             }
+        }
+    }
+
+    private var start: some SwiftUI.View {
+        VStack(spacing: 0) {
+            Text(macFallbackWord(seen, "door.watch", "Join to Watch"))
+                .tracking(76 * MacEntrance.doorClose)
+                .line(76, 800, high: 76 * 1.12)
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+
+            Text(macFallbackWord(seen, "door.lead", ""))
+                .line(18, 500, high: 26)
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 14)
+
+            HStack(spacing: 10) {
+                MacEntryField(
+                    label: macFallbackWord(seen, "signin.email", "Email address"),
+                    text: $email, entry: .email, focus: $focus, kind: .username
+                ) { enter(true) }
+
+                Button { enter(true) } label: {
+                    HStack(spacing: 10) {
+                        Text(macFallbackWord(seen, "door.join", "Get Started")).brand(21, 700)
+                        MacDrawn(drawing: .onward, size: 28)
+                    }
+                    .foregroundStyle(.white)
+                    .fixedSize()
+                    .padding(.leading, 28)
+                    .padding(.trailing, 20)
+                    .frame(minWidth: 208, minHeight: MacEntrance.fieldHeight)
+                    .background { MacBlue(hovered: hovered) }
+                }
+                .buttonStyle(.plain)
+                .onHover { hovered = $0 }
+                .saysItsWords()
+                .accessibilityIdentifier("door.join")
+            }
+            .frame(maxWidth: 598)
+            .padding(.top, 24)
         }
     }
 }
@@ -150,6 +155,11 @@ struct MacDoorBackdrop: SwiftUI.View {
     /// Fewer than this repeat too plainly to be a wall.
     static let fewest = 5
     private static let gap: CGFloat = 12
+    /// How many rows the wall has and how many pictures are in one, which is past every edge of the
+    /// largest window once it leans. Every other row starts further back.
+    private static let rows = 9
+    private static let across = 10
+    private static let back: CGFloat = 210
 
     let wall: [SwiftUI.Image]
     let size: CGSize
@@ -171,21 +181,18 @@ struct MacDoorBackdrop: SwiftUI.View {
     }
 
     private var pictures: some SwiftUI.View {
-        // Leaning uncovers the corners, so the wall is hung well past every edge.
-        let rows = Int((size.height * 1.5 / (Self.cell.height + Self.gap)).rounded(.up)) + 2
-        let columns = Int((size.width * 1.6 / 300).rounded(.up)) + 1
-        return VStack(alignment: .leading, spacing: Self.gap) {
-            ForEach(0..<rows, id: \.self) { row in
+        // Centred by its widest row, which is the first.
+        VStack(alignment: .leading, spacing: Self.gap) {
+            ForEach(0..<Self.rows, id: \.self) { row in
                 HStack(spacing: Self.gap) {
-                    ForEach(0..<columns, id: \.self) { column in hung(row, column) }
+                    ForEach(0..<Self.across, id: \.self) { column in hung(row, column) }
                 }
-                .offset(x: row.isMultiple(of: 2) ? 0 : -210)
+                .offset(x: row.isMultiple(of: 2) ? 0 : -Self.back)
             }
         }
         .fixedSize()
         .rotationEffect(.degrees(8))
-        .rotation3DEffect(.degrees(16), axis: (x: 1, y: 0, z: 0), perspective: 0.5)
-        .scaleEffect(1.08)
+        .scaleEffect(size.width < 2400 ? 1.08 : 2)
         .frame(width: size.width, height: size.height)
         // The wall leans one way on a page of either direction, as a picture does.
         .environment(\.layoutDirection, .leftToRight)
@@ -204,28 +211,23 @@ struct MacDoorBackdrop: SwiftUI.View {
             .clipShape(RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
     }
 
+    /// Dark enough all over, darker behind the words, and darkest where the bar and the foot are.
     private var shade: some SwiftUI.View {
         ZStack {
+            Back.opacity(0.52)
             LinearGradient(
-                stops: [
-                    .init(color: Back.opacity(0.88), location: 0),
-                    .init(color: Back.opacity(0.20), location: 0.26),
-                    .init(color: Back.opacity(0.20), location: 0.62),
-                    .init(color: Back.opacity(0.96), location: 1),
-                ],
-                startPoint: .top,
-                endPoint: .bottom
+                stops: [.init(color: Back.opacity(0), location: 0.62), .init(color: Back.opacity(0.95), location: 1)],
+                startPoint: .top, endPoint: .bottom
+            )
+            LinearGradient(
+                stops: [.init(color: Back.opacity(0.85), location: 0), .init(color: Back.opacity(0), location: 0.26)],
+                startPoint: .top, endPoint: .bottom
             )
             EllipticalGradient(
-                stops: [
-                    .init(color: Back.opacity(0.82), location: 0),
-                    .init(color: Back.opacity(0.52), location: 0.70),
-                    .init(color: Back.opacity(0.40), location: 1),
-                ],
-                center: .center,
-                startRadiusFraction: 0,
-                endRadiusFraction: 0.45
+                colors: [Back.opacity(0.70), Back.opacity(0)],
+                center: .center, startRadiusFraction: 0, endRadiusFraction: 0.5
             )
+            .frame(height: size.height * 0.9)
         }
     }
 }
@@ -246,56 +248,64 @@ struct MacActivateView: SwiftUI.View {
     var body: some SwiftUI.View {
         let sending = seen.account?.state == .sending
         let done = stands(.approveDevice, .done) || stands(.denyDevice, .done)
-        ZStack(alignment: .top) {
-            Wash()
-            VStack(alignment: .leading, spacing: 0) {
-                Text(macFallbackWord(seen, "settings.pair_tv", "Sign in on TV"))
-                    .brand(34, 700)
-                    .tracking(-0.85)
-                    .foregroundStyle(.white)
-                    .accessibilityAddTraits(.isHeader)
-                if done {
-                    Text(macFallbackWord(seen, "common.done", "Done"))
-                        .brand(16)
-                        .foregroundStyle(Muted)
-                        .padding(.top, 8)
-                    MacPill(word: macFallbackWord(seen, "common.back", "Back")) { shell.back() }
-                        .padding(.top, 26)
-                } else {
-                    Text(macFallbackWord(seen, "signin.step2", "Confirm this code on your phone or tablet"))
-                        .brand(16)
-                        .foregroundStyle(Muted)
-                        .padding(.top, 8)
-                    MacEntryField(
-                        label: macFallbackWord(seen, "signin.code", "Verification code"),
-                        text: $code, entry: .code, focus: $focus
-                    ) { answer(.approveDevice(ActionApproveDevice(userCode: code))) }
-                        .padding(.top, 26)
-                    if seen.account?.state == .failed, seen.notices > heard, let trouble = seen.macNotice {
-                        MacTrouble(words: trouble)
-                    }
-                    MacPill(word: macFallbackWord(seen, "common.done", "Done"),
-                            busy: stands(.approveDevice, .sending), waiting: sending) {
-                        answer(.approveDevice(ActionApproveDevice(userCode: code)))
-                    }
-                    .padding(.top, 20)
-                    MacPill(word: macFallbackWord(seen, "common.cancel", "Cancel"), quiet: true,
-                            busy: stands(.denyDevice, .sending), waiting: sending) {
-                        answer(.denyDevice(ActionDenyDevice(userCode: code)))
-                    }
-                    .padding(.top, 12)
+        GeometryReader { geo in
+            ZStack(alignment: .top) {
+                Wash()
+                VStack(spacing: 0) {
+                    asking(sending: sending, done: done)
+                        .frame(width: MacEntrance.column)
+                        .padding(.top, MacEntrance.top(geo.size.height))
+                    Spacer(minLength: 0)
+                    MacDoorFoot(shell: shell, seen: seen, margin: macPageMargin(for: geo.size.width))
                 }
+                MacEntranceBar(brand: seen.brand, rtl: seen.rtl,
+                               back: (macFallbackWord(seen, "common.back", "Back"), { shell.back() })) { EmptyView() }
             }
-            .frame(width: MacEntrance.column)
-            .padding(.top, 148)
-            MacEntranceBar(brand: seen.brand, rtl: seen.rtl,
-                           back: (macFallbackWord(seen, "common.back", "Back"), { shell.back() })) { EmptyView() }
         }
         .onAppear {
             heard = seen.notices
             focus = .code
             if code.isEmpty, let carried = seen.route.flatMap({ $0.hasCode ? $0.code : nil }) {
                 code = inHalves(carried)
+            }
+        }
+    }
+
+    private func asking(sending: Bool, done: Bool) -> some SwiftUI.View {
+        VStack(alignment: .leading, spacing: 0) {
+            MacEntranceHeading(words: macFallbackWord(seen, "settings.pair_tv", "Sign in on TV"))
+            if done {
+                Text(macFallbackWord(seen, "common.done", "Done"))
+                    .line(16, high: 24)
+                    .foregroundStyle(Muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 8)
+                MacPill(word: macFallbackWord(seen, "nav.home", "Home")) { shell.go(Address.home) }
+                    .padding(.top, 20)
+            } else {
+                Text(macFallbackWord(seen, "signin.step2", "Confirm this code on your phone or tablet"))
+                    .line(16, high: 24)
+                    .foregroundStyle(Muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 8)
+                MacEntryField(
+                    label: macFallbackWord(seen, "signin.code", "Verification code"),
+                    text: $code, entry: .code, focus: $focus
+                ) { answer(.approveDevice(ActionApproveDevice(userCode: code))) }
+                    .padding(.top, 26)
+                if seen.account?.state == .failed, seen.notices > heard, let trouble = seen.macNotice {
+                    MacTrouble(words: trouble)
+                }
+                MacPill(word: macFallbackWord(seen, "common.done", "Done"),
+                        busy: stands(.approveDevice, .sending), waiting: sending) {
+                    answer(.approveDevice(ActionApproveDevice(userCode: code)))
+                }
+                .padding(.top, 20)
+                MacPill(word: macFallbackWord(seen, "common.cancel", "Cancel"), quiet: true,
+                        busy: stands(.denyDevice, .sending), waiting: sending) {
+                    answer(.denyDevice(ActionDenyDevice(userCode: code)))
+                }
+                .padding(.top, 12)
             }
         }
     }

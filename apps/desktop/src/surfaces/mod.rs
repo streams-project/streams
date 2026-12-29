@@ -156,6 +156,8 @@ pub enum LocalMove {
     ToggleProfileMenu,
     ToggleTracksPanel,
     ToggleSeasonMenu,
+    /// The languages at the foot of the door's pages.
+    ToggleDoorLanguages,
     SelectSeason(u32),
     CancelPin,
     /// Turn choosing a profile into changing one, and back.
@@ -302,6 +304,7 @@ pub struct Surface {
     detail_season: Option<Season>,
     detail_season_num: Option<u32>,
     detail_season_menu_open: bool,
+    door_languages_open: bool,
     /// The card that says something is wrong with a title.
     report: Option<report::Open>,
     loaded_season: Option<(TitleKey, u32)>,
@@ -448,6 +451,7 @@ impl Surface {
             detail_season: None,
             detail_season_num: None,
             detail_season_menu_open: false,
+            door_languages_open: false,
             report: None,
             loaded_season: None,
             facts: BTreeMap::new(),
@@ -806,6 +810,11 @@ impl Surface {
             }
             if self.detail_season_menu_open {
                 self.detail_season_menu_open = false;
+                return Vec::new();
+            }
+            if self.door_languages_open {
+                self.door_languages_open = false;
+                self.focus = None;
                 return Vec::new();
             }
             if self
@@ -1390,6 +1399,7 @@ impl Surface {
                 path: "/v1/public/trending".to_owned(),
             });
         }
+        out_asks.extend(self.ask_door_languages());
         out_asks.extend(self.stop_phone());
 
         // Keep profile-scoped offline downloads, settings, & notifications strictly isolated.
@@ -1624,6 +1634,7 @@ impl Surface {
             self.leave_managing();
             self.profile_menu_open = false;
             self.detail_season_menu_open = false;
+            self.door_languages_open = false;
             self.report = None;
             self.downloads_open = false;
             let was_title = self.on_a_title();
@@ -1900,6 +1911,11 @@ impl Surface {
                 self.detail_season_menu_open = !self.detail_season_menu_open;
                 Vec::new()
             }
+            Ask::Local(LocalMove::ToggleDoorLanguages) => {
+                self.door_languages_open = !self.door_languages_open;
+                self.focus = None;
+                Vec::new()
+            }
             Ask::Local(LocalMove::SelectSeason(num)) => {
                 self.detail_season_menu_open = false;
                 self.detail_season_num = Some(num);
@@ -2073,6 +2089,7 @@ impl Surface {
                 }))
             }
             Ask::Local(LocalMove::Speak(code)) => {
+                self.door_languages_open = false;
                 self.lang.clone_from(&code);
                 self.help_loaded = false;
                 self.help_unavailable = false;

@@ -183,7 +183,7 @@ button { cursor: pointer; border: 0; background: none; }
   & h1 { font-size: 34px; line-height: 42px; font-weight: 700; letter-spacing: -0.025em; }
 }
 .lead { margin-top: calc(var(--unit) * 2); color: var(--muted); font-size: 16px; line-height: 24px;
-  & b { color: var(--text); font-weight: 500; overflow-wrap: anywhere; }
+  & b { color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
 }
 
 /* One line to type in. Its name stands in it, and moves up out of the way of what is typed. */
@@ -1093,11 +1093,10 @@ body:has(.watch) .notice { bottom: calc(var(--unit) * 28); }
 
 /* A select drawn as the rest of the page is, with its own arrow. */
 .pick { position: relative; display: inline-flex; align-items: center; max-width: 100%;
-  & select { appearance: none; max-width: 100%; min-height: 40px; padding: calc(var(--unit) * 2) calc(var(--unit) * 10) calc(var(--unit) * 2) calc(var(--unit) * 4); border: 0; border-radius: var(--radius-button); background: rgb(128 128 128 / 30%); color: var(--text); font-size: 15px; font-weight: 500; text-overflow: ellipsis; }
+  & select { appearance: none; max-width: 100%; min-height: 40px; padding-block: calc(var(--unit) * 2); padding-inline: calc(var(--unit) * 4) calc(var(--unit) * 10); border: 0; border-radius: var(--radius-button); background: rgb(128 128 128 / 30%); color: var(--text); font-size: 15px; font-weight: 500; text-overflow: ellipsis; }
   & option { background: var(--raised); }
   & .icon { position: absolute; inset-inline-end: calc(var(--unit) * 3); pointer-events: none; }
 }
-[dir="rtl"] .pick select { padding: calc(var(--unit) * 2) calc(var(--unit) * 4) calc(var(--unit) * 2) calc(var(--unit) * 10); }
 
 /* A page over the page goes back by an arrow. */
 .sheet-back { flex: none; display: inline-grid; place-items: center; width: 40px; height: 40px; margin-inline-start: calc(var(--unit) * -2); padding: 0; border-radius: var(--radius-button); color: var(--text);

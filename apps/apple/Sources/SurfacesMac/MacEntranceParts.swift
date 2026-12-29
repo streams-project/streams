@@ -8,6 +8,39 @@ enum MacEntrance {
     static let column: CGFloat = 440
     static let fieldHeight: CGFloat = 64
     static let pillHeight: CGFloat = 56
+    /// What is under a page before its foot, and how high the foot is.
+    static let under: CGFloat = 56
+    static let foot: CGFloat = 72
+    /// How close the letters of a heading stand, in ems: the door's own, and every other page's.
+    static let doorClose: CGFloat = -0.03
+    static let close: CGFloat = -0.025
+
+    /// Where the column of a page starts in a window this high.
+    static func top(_ high: CGFloat) -> CGFloat { min(148, max(macChromeHeight, high * 0.165)) }
+}
+
+/// The brand's own colour under a button's words, a little lighter under the pointer.
+struct MacBlue: View {
+    let hovered: Bool
+
+    var body: some View {
+        MacRounded(Corner.button).fill(Accent)
+            .overlay(MacRounded(Corner.button).fill(Color.white.opacity(hovered ? 0.12 : 0)))
+    }
+}
+
+/// The heading of a page of the door.
+struct MacEntranceHeading: View {
+    let words: String
+
+    var body: some View {
+        Text(words)
+            .tracking(34 * MacEntrance.close)
+            .line(34, 700, high: 42)
+            .foregroundStyle(.white)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+    }
 }
 
 enum MacEntry: Hashable { case email, name, password, code }
@@ -82,7 +115,7 @@ struct MacPasswordField: View {
                 .focused($focus, equals: .password)
                 .onSubmit(submit)
                 .accessibilityLabel(label)
-                Color.clear.frame(width: 24)
+                Color.clear.frame(width: 28)
             }
         }
         .onTapGesture { focus = .password }
@@ -91,10 +124,8 @@ struct MacPasswordField: View {
                 open.toggle()
                 focus = .password
             } label: {
-                Image(systemName: open ? "eye.slash" : "eye")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(Muted)
-                    .frame(width: 44, height: 44)
+                MacDrawn(drawing: open ? .eyeOff : .eye, size: 22, tint: Muted)
+                    .frame(width: 48, height: 48)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -122,7 +153,7 @@ private struct MacEntryLine<Input: View>: View {
                 .allowsHitTesting(false)
             input.offset(y: raised ? 9 : 0)
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 17)
         .frame(maxWidth: .infinity)
         .frame(height: MacEntrance.fieldHeight)
         .contentShape(Rectangle())
@@ -204,20 +235,22 @@ struct MacPill: View {
 
     var body: some View {
         Button(action: act) {
-            ZStack {
-                Text(word)
-                    .brand(17, 600)
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    .padding(.horizontal, 20)
-                    .opacity(busy ? 0 : 1)
-                if busy { ProgressView().controlSize(.small).tint(.white) }
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: MacEntrance.pillHeight)
-            .background(quiet ? Color.white.opacity(hovered ? 0.20 : 0.14) : Accent, in: MacRounded(Corner.button))
-            .brightness(!quiet && hovered ? 0.06 : 0)
+            Text(word)
+                .brand(17, 600)
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .padding(.horizontal, 20)
+                .frame(maxWidth: .infinity)
+                .frame(height: MacEntrance.pillHeight)
+                .background {
+                    if quiet {
+                        MacRounded(Corner.button).fill(Color.white.opacity(hovered ? 0.20 : 0.14))
+                    } else {
+                        MacBlue(hovered: hovered)
+                    }
+                }
+                .opacity(busy && !quiet ? 0.55 : 1)
             .contentShape(MacRounded(Corner.button))
         }
         .buttonStyle(.plain)
@@ -231,23 +264,18 @@ struct MacPill: View {
 struct MacWordButton: View {
     var lead: String?
     let word: String
-    var icon: String?
+    var icon: MacDrawing?
     var weight = 600
     let act: () -> Void
     @State private var hovered = false
 
     var body: some View {
         Button(action: act) {
-            HStack(spacing: 9) {
-                if let icon {
-                    Image(systemName: icon)
-                        .font(.system(size: 17, weight: .medium))
-                        .foregroundStyle(.white)
-                        .frame(width: 16)
-                        .accessibilityHidden(true)
-                }
+            HStack(alignment: .top, spacing: 8) {
+                if let icon { MacDrawn(drawing: icon, size: 18).padding(.top, 3) }
                 (Text(lead.map { "\($0) " } ?? "").brand(16).foregroundColor(Muted)
                     + Text(word).brand(16, weight).foregroundColor(.white).underline(hovered))
+                    .line(16, high: 24)
                     .multilineTextAlignment(.leading)
             }
             .contentShape(Rectangle())
@@ -267,27 +295,32 @@ struct MacEntranceBar<End: View>: View {
     @ViewBuilder let end: End
 
     var body: some View {
-        HStack(spacing: 14) {
-            if let back {
-                Button(action: back.act) {
-                    Icon("icon_back", 15, tint: .white)
-                        .frame(width: 32, height: 32)
-                        .background(Color.white.opacity(0.10), in: MacRounded(Corner.button))
-                        .contentShape(MacRounded(Corner.button))
+        GeometryReader { geo in
+            let margin = macPageMargin(for: geo.size.width)
+            // The window's own buttons stay at the physical top left on a page of either direction.
+            let start = rtl ? margin : max(margin, windowButtons)
+            HStack(spacing: 14) {
+                if let back {
+                    Button(action: back.act) {
+                        Icon("icon_back", 16, tint: .white)
+                            .frame(width: 32, height: 32)
+                            .background(Color.white.opacity(0.10), in: MacRounded(Corner.button))
+                            .contentShape(MacRounded(Corner.button))
+                    }
+                    .buttonStyle(.plain)
+                    .keyboardShortcut(.escape, modifiers: [])
+                    .says(back.word)
                 }
-                .buttonStyle(.plain)
-                .keyboardShortcut(.escape, modifiers: [])
-                .says(back.word)
+                Lockup(32)
+                    .accessibilityElement()
+                    .accessibilityLabel(brand)
+                Spacer(minLength: 0)
+                end
             }
-            HStack(spacing: 8) {
-                Mark(26)
-                Text(brand).brand(20, 800).foregroundStyle(.white).lineLimit(1)
-            }
-            Spacer(minLength: 0)
-            end
+            .padding(.leading, start)
+            .padding(.trailing, rtl ? max(margin, windowButtons) : margin)
+            .frame(width: geo.size.width, height: macChromeHeight)
         }
-        .padding(.leading, rtl ? 28 : windowButtons)
-        .padding(.trailing, rtl ? windowButtons : 28)
         .frame(height: macChromeHeight)
     }
 }

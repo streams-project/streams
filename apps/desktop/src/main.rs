@@ -1254,6 +1254,11 @@ func artGlowPixels(_ picture: CGImage) -> [UInt8]? {
     return drawn ? pixels : nil
 }
 
+/// How the light over the pages of signing in falls off, as the web's `--wash` has it.
+let washStops: [(at: CGFloat, strength: CGFloat)] = [
+    (0, 1), (0.38, 0.476), (0.68, 0.119), (0.88, 0), (1, 0),
+]
+
 /// How strong the glow is down its own height, read off the reference's page on 2026-12-28.
 let artGlowStops: [(at: CGFloat, strength: CGFloat)] = [
     (0, 1), (0.13, 1), (0.23, 0.82), (0.30, 0.70), (0.44, 0.50), (0.58, 0.32), (0.72, 0.18), (0.86, 0.08), (1, 0),
@@ -1430,8 +1435,12 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
             let toA = CGFloat(part.toAlpha ?? 0.0) * alpha
             // Eased at both ends: a straight ramp stops dead, and the eye reads the stop as an edge.
             let steps = 6
-            let stops = (0...steps).map { CGFloat($0) / CGFloat(steps) }
-            let inks = stops.map { t in nsColor(part.color, alpha: toA + (fromA - toA) * (0.5 + 0.5 * cos(.pi * t))) }
+            var stops = (0...steps).map { CGFloat($0) / CGFloat(steps) }
+            var inks = stops.map { t in nsColor(part.color, alpha: toA + (fromA - toA) * (0.5 + 0.5 * cos(.pi * t))) }
+            if part.scrimDir == "glow" {
+                stops = washStops.map { $0.at }
+                inks = washStops.map { nsColor(part.color, alpha: fromA * $0.strength) }
+            }
             if let grad = NSGradient(colors: inks, atLocations: stops, colorSpace: .sRGB) {
                 ctx.saveGraphicsState()
                 NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).addClip()
@@ -2164,11 +2173,21 @@ fn scene_to_svg(scene: &Scene, palette: &Palette) -> String {
                     ScrimDir::RightToLeft => ("100%", "0%", "0%", "0%"),
                     ScrimDir::Glow | ScrimDir::Middle => ("", "", "", ""),
                 };
-                // The same ease the native painter draws, so neither end of a scrim is an edge.
-                let stops: String = (0..=8_u32)
-                    .map(|step| {
-                        let at = f64::from(step) / 8.0;
-                        let ease = 0.5 + 0.5 * (std::f64::consts::PI * at).cos();
+                // The same ease the native painter draws, so neither end of a scrim is an edge, and
+                // for the light over the pages of signing in the stops it has there.
+                let falls: Vec<(f64, f64)> = if *dir == ScrimDir::Glow {
+                    vec![(0.0, 1.0), (0.38, 0.476), (0.68, 0.119), (0.88, 0.0)]
+                } else {
+                    (0..=8_u32)
+                        .map(|step| {
+                            let at = f64::from(step) / 8.0;
+                            (at, 0.5 + 0.5 * (std::f64::consts::PI * at).cos())
+                        })
+                        .collect()
+                };
+                let stops: String = falls
+                    .into_iter()
+                    .map(|(at, ease)| {
                         format!(
                             r#"<stop offset="{:.1}%" stop-color="{fill}" stop-opacity="{:.3}"/>"#,
                             at * 100.0,

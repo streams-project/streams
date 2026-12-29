@@ -19,7 +19,7 @@ use contract::hello::Language;
 use super::letters::{lines_of, wide_of};
 use super::scene::{Corner, Field, Glyph, Ink, Part, Rect, Scene, ScrimDir, Touch};
 use super::{
-    Ask, FAILED, LocalMove, Surface, Window, door, gate, is_step_up_403, refusal_notice, sizes,
+    Ask, FAILED, Face, LocalMove, Surface, Window, door, gate, is_step_up_403, refusal_notice, sizes,
     url_encode,
 };
 use crate::captions::{COLOURS, Caption, GROUNDS, SIZES};
@@ -235,6 +235,16 @@ impl Surface {
             }
         }
         asks
+    }
+
+    /// The languages a page of the door can be put in, which its foot offers. Asked for once.
+    pub(super) fn ask_door_languages(&mut self) -> Option<Ask> {
+        let door = matches!(self.face(), Face::Door | Face::SignIn | Face::Activate);
+        if !door || self.held.asked[0] || !self.held.languages.is_empty() {
+            return None;
+        }
+        self.held.asked[0] = true;
+        Some(read(super::profile::LANGUAGES_ID, "/v1/languages"))
     }
 
     /// The viewer went to another page: nothing asked here is still being asked, and the next visit
