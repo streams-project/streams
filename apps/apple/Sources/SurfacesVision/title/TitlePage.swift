@@ -70,6 +70,20 @@ public struct TitlePage: SwiftUI.View {
                             saved = data.inList == true
                         }
                     }
+            } else {
+                VStack(spacing: 16) {
+                    if seen.offline {
+                        Text(seen.say("error.no_server")).foregroundStyle(InkSoft)
+                    } else {
+                        ProgressView(seen.say("say.loading"))
+                    }
+                    Button { shell.back() } label: {
+                        WordButton(word: seen.say("common.back"), icon: "icon_back", dark: false)
+                    }
+                    .buttonStyle(.plain)
+                    .reachable(corner: Round.field)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
     }

@@ -5,7 +5,6 @@ import SwiftUI
 
 private let settle: UInt64 = 350
 let searchSettleMs = settle
-private let offeredCount = 12
 private let genreCount = 6
 
 enum Zone { case top, letters, genres, suggestions, results }
@@ -30,6 +29,8 @@ struct SuggestRace: Equatable {
 public final class SearchState {
     var text = ""
     var offered: [Tile] = []
+    var offeredTitle: String? = nil
+    var offeredLoaded = false
     var results: [Tile] = []
     var suggestions: [String] = []
     var suggestionsOpen = false
@@ -45,10 +46,16 @@ public final class SearchState {
     var digits = false
     private(set) var suggestRace = SuggestRace()
     private(set) var searchGeneration: UInt64 = 0
+    private var requestedQuery: String?
+    private var answeredQuery: String?
+    private(set) var requestFailed = false
     var activatedQuery: String? = nil
 
     public init() {}
 
+    var query: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+    var querySettled: Bool { answeredQuery == query }
+    var visibleResults: [Tile] { querySettled && !requestFailed ? results : [] }
     var suggestionsShown: Bool { suggestionsOpen && !suggestions.isEmpty }
 
     func nextSuggestGeneration() -> UInt64 {
@@ -57,6 +64,7 @@ public final class SearchState {
 
     func nextSearchGeneration() -> UInt64 {
         searchGeneration &+= 1
+        requestedQuery = query
         return searchGeneration
     }
 
@@ -70,10 +78,15 @@ public final class SearchState {
         }
     }
 
-    func landedResults(generation: UInt64, tiles: [Tile]) {
-        guard generation == searchGeneration else { return }
-        results = tiles
-        result = 0
+    func landedResults(generation: UInt64, tiles: [Tile]?) {
+        guard generation == searchGeneration, requestedQuery == query else { return }
+        let sameQuery = querySettled
+        let focused = sameQuery ? results[safe: result]?.title : nil
+        answeredQuery = query
+        requestFailed = tiles == nil
+        results = tiles ?? []
+        result = focused.flatMap { title in results.firstIndex { $0.title == title } } ?? 0
+        if results.isEmpty && zone == .results { zone = .letters }
     }
 
     /// Close suggestions and advance the generation so in-flight responses cannot reopen them.
@@ -103,10 +116,10 @@ public final class SearchState {
         let chosenIndex = index ?? suggestion
         guard let chosen = suggestions[safe: chosenIndex] else { return nil }
         dismissSuggestions()
-        activatedQuery = chosen.trimmingCharacters(in: .whitespaces)
+        activatedQuery = chosen.trimmingCharacters(in: .whitespacesAndNewlines)
         text = chosen
         result = 0
-        zone = results.isEmpty ? .letters : .results
+        zone = visibleResults.isEmpty ? .letters : .results
         return chosen
     }
 }
@@ -122,10 +135,19 @@ func suggestionsOf(_ text: Data?) -> [String] {
     return decoded.items
 }
 
-private func tilesOf(_ text: Data?, _ limit: Int) -> [Tile] {
-    guard let text, let screen = try? Contract.Screen(serializedBytes: text) else { return [] }
+func recommendedOf(_ text: Data?) -> (title: String?, tiles: [Tile]) {
+    guard let text, let screen = try? Contract.Screen(serializedBytes: text),
+          let section = screen.sections.first(where: { $0.id == "recommended" }) ?? screen.sections.first,
+          !section.tiles.isEmpty
+    else { return (nil, []) }
+    let title = section.hasTitle && !section.title.isEmpty ? section.title : nil
+    return (title, section.tiles)
+}
+
+private func tilesOf(_ text: Data?, _ limit: Int) -> [Tile]? {
+    guard let text, let screen = try? Contract.Screen(serializedBytes: text) else { return nil }
     var seen = Set<TitleKey>()
-    return Array(screen.sections.flatMap { $0.tiles ?? [] }.filter { seen.insert($0.title).inserted }.prefix(limit))
+    return Array(screen.sections.flatMap(\.tiles).filter { seen.insert($0.title).inserted }.prefix(limit))
 }
 
 private struct SuggestionStrip: View {
@@ -135,15 +157,16 @@ private struct SuggestionStrip: View {
     var body: some View {
         let start = focus > 2 ? min(focus - 2, max(0, items.count - 4)) : 0
         HStack(spacing: 12.ref) {
-            ForEach(Array(items.dropFirst(start).enumerated()), id: \.offset) { offset, item in
+            ForEach(Array(items.dropFirst(start).prefix(4).enumerated()), id: \.offset) { offset, item in
                 let index = start + offset
                 let on = index == focus
                 Text(item)
                     .brand(24, 600)
                     .foregroundStyle(on ? Back : .white)
                     .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
+                    .minimumScaleFactor(0.8)
                     .padding(.horizontal, 22.ref)
+                    .frame(maxWidth: 360.ref)
                     .frame(height: 48.ref)
                     .background(on ? Color.white : Color.white.opacity(0.16), in: Capsule())
                     .saysItsWords(on: on)
@@ -159,6 +182,7 @@ public struct Search: View {
     let shell: Shell
     let seen: Seen
     let state: SearchState
+    @State private var showProfiles = false
 
     public init(shell: Shell, seen: Seen, state: SearchState) {
         self.shell = shell
@@ -182,16 +206,19 @@ public struct Search: View {
             switchWord: state.digits ? String(alphabet.prefix(3)) : number("123")
         )
         let person = seen.profiles.first { $0.id == seen.active } ?? seen.profiles.first
-        let shown = state.text.trimmingCharacters(in: .whitespaces).isEmpty ? state.offered : state.results
+        let shown = state.query.isEmpty ? state.offered : state.visibleResults
 
         func press(_ word: Word) -> Bool {
             switch state.zone {
             case .top:
                 switch word {
-                case .left: if state.tab == 0 { state.tab = searchTab } else if state.tab > 0 { state.tab -= 1 }
-                case .right: if state.tab == searchTab { state.tab = 0 } else if state.tab < tabs.count - 1 { state.tab += 1 }
+                case .left, .right:
+                    if let next = barStep(state.tab, word, tabs: tabs.count, bell: false) { state.tab = next }
                 case .down: state.zone = .letters
-                case .ok: if let tab = tabs[safe: state.tab] { shell.go(Address.of(tab.screen.word)) }
+                case .ok:
+                    if state.tab == whoTab { showProfiles = true }
+                    else if state.tab == searchTab { state.zone = .letters }
+                    else if let tab = tabs[safe: state.tab] { shell.go(Address.of(tab.screen.word)) }
                 // From the bar Back returns to the letters first; from the letters it leaves.
                 case .back:
                     state.tab = searchTab
@@ -258,8 +285,8 @@ public struct Search: View {
                     state.zone = .letters
                 } else if word == .left && state.result % postersAcross == 0 {
                     state.zone = .letters
-                } else if word == .up && state.result < postersAcross && state.suggestionsShown {
-                    state.zone = .suggestions
+                } else if word == .up && state.result < postersAcross {
+                    state.zone = state.suggestionsShown ? .suggestions : .top
                     state.suggestion = min(state.suggestion, max(0, state.suggestions.count - 1))
                 } else {
                     state.result = gridMove(state.result, word, shown.count - 1)
@@ -273,7 +300,7 @@ public struct Search: View {
             switch state.zone {
             case .top:
                 if state.tab == searchTab { return seen.say("nav.search") }
-                if state.tab == whoTab { return person?.name ?? "" }
+                if state.tab == whoTab { return person?.name ?? seen.say("profiles.choose") }
                 return tabs[safe: state.tab]?.label ?? ""
             case .letters:
                 switch state.place.top(keys) {
@@ -304,36 +331,59 @@ public struct Search: View {
             TopBar(
                 pictures: shell.pictures,
                 tabs: tabs, active: searchTab, focus: state.zone == .top ? state.tab : -1,
-                person: person, server: seen.server,
-                // No bell on this screen: its key map has no stop for one, and a control a remote
-                // cannot reach is worse than none. The other television's search screen is the
-                // same.
-                bell: false, words: seen.words
+                person: person, server: seen.server, bell: false, words: seen.words
             )
             LetterGrid(focus: state.zone == .letters ? state.place : nil, keys: keys, words: seen.words)
                 .offset(x: pageEdge.ref, y: 160.ref)
             Menu(lines: genres.map { MenuLine(word: $0.label) }, focus: state.zone == .genres ? state.genre : -1, width: 440)
                 // The genres sit under the grid, however many lines its letters take.
                 .offset(x: (pageEdge - menuWords).ref, y: CGFloat(160 + keys.high + 14).ref)
-            // Either what has been typed so far, or the name of the row of offers standing in for
-            // it. Both are read as they stand; the typed text is the one thing on this screen a
-            // person cannot otherwise check, so a reader that can reach it matters.
-            Text(state.text.trimmingCharacters(in: .whitespaces).isEmpty ? seen.say("search.recommended") : state.text)
+            // Either what has been typed so far (with a search icon, as on the reference), or the
+            // server's heading for its untyped recommendations.
+            HStack(spacing: 14.ref) {
+                if !state.query.isEmpty {
+                    Icon("icon_search", 32, tint: .white)
+                }
+                Text(
+                    state.query.isEmpty
+                        ? (state.offered.isEmpty ? "" : (state.offeredTitle ?? seen.say("search.recommended")))
+                        : state.text
+                )
                 .brand(40).foregroundStyle(.white).lineLimit(1)
-                .frame(width: 1280.ref, alignment: .leading)
-                .offset(x: 566.ref, y: 150.ref)
+            }
+            .frame(width: 1280.ref, alignment: .leading)
+            .offset(x: 566.ref, y: 150.ref)
             if state.suggestionsShown {
                 SuggestionStrip(items: state.suggestions, focus: state.zone == .suggestions ? state.suggestion : -1)
                     .offset(x: 566.ref, y: 214.ref)
             }
+            if !state.query.isEmpty && shown.isEmpty {
+                let key = state.querySettled
+                    ? (state.requestFailed ? "error.no_server" : "search.empty")
+                    : "say.loading"
+                Text(seen.say(key).fill("query", state.query))
+                    .brand(28)
+                    .lines(28, 38)
+                    .foregroundStyle(Muted)
+                    .frame(width: 1000.ref, alignment: .leading)
+                    .offset(x: 566.ref, y: state.suggestionsShown ? 288.ref : 232.ref)
+                    .accessibilityAddTraits(.updatesFrequently)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .remote(says: hereIs()) { press($0) }
+        .remote(on: !showProfiles, says: hereIs()) { press($0) }
+        .overlay {
+            if showProfiles { ProfileMenu(shell: shell, seen: seen, person: person) { showProfiles = false } }
+        }
         .task {
-            if state.offered.isEmpty { state.offered = tilesOf(await shell.read("/v1/screens/home"), offeredCount) }
+            guard !state.offeredLoaded else { return }
+            state.offeredLoaded = true
+            let recommended = recommendedOf(await shell.read("/v1/screens/search"))
+            state.offeredTitle = recommended.title
+            state.offered = recommended.tiles
         }
         .task(id: state.text) {
-            let typed = state.text.trimmingCharacters(in: .whitespaces)
+            let typed = state.query
             guard !typed.isEmpty else {
                 _ = state.nextSearchGeneration()
                 state.results = []

@@ -236,7 +236,7 @@ public struct Settings: View {
             let scrollOffset = CGFloat(max(0, line - 7)) * rowStep
 
             ZStack(alignment: .topLeading) {
-                Color.black
+                Back
                 PageHead(title: seen.words["settings.title"] ?? "", help: seen.words["settings.intro"] ?? "")
 
                 let menuLines = sections.map { MenuLine(word: seen.words[$0.key] ?? "") }

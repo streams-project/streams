@@ -101,14 +101,14 @@ final class SearchTests: XCTestCase {
     func testDebouncedSuggestWiringAndRemoteActivation() throws {
         let seen = Seen()
         seen.words = tvWords
-        let homeScreen = Screen(
-            name: .home,
+        let recommendedScreen = Screen(
+            name: .search,
             sections: [
                 Contract.Section(
-                    id: "offers",
-                    kind: .row,
+                    id: "recommended",
+                    kind: .grid,
                     tiles: [Tile(name: "Dune", title: try TitleKey("movie:1"))],
-                    title: "Offers"
+                    title: "Your Search Recommendations"
                 )
             ],
             ttlS: 60
@@ -138,7 +138,7 @@ final class SearchTests: XCTestCase {
             ttlS: 60
         )
         let answers: [String: Data] = [
-            "/v1/screens/home": wire(homeScreen),
+            "/v1/screens/search": wire(recommendedScreen),
             "/v1/search/suggest?q=a": wire(Suggestions(items: ["Arrival", "Aliens"])),
             "/v1/search?q=a": wire(aResults),
             "/v1/search?q=Aliens": wire(aliensResults),

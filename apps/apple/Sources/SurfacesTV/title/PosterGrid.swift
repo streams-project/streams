@@ -30,6 +30,7 @@ struct PosterGrid: View {
     let left: CGFloat
     let top: CGFloat
     let words: [String: String]
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let line = max(focus, 0) / postersAcross
@@ -45,19 +46,21 @@ struct PosterGrid: View {
                     }
                     .frame(width: wide.ref, height: high.ref)
                     .clipShape(shape)
-                    .overlay(shape.stroke(.white, lineWidth: index == focus ? 4.ref : 0))
+                    .overlay(shape.strokeBorder(.white, lineWidth: index == focus ? 4.ref : 0))
                     // The focus is drawn as a white outline, which says nothing to a person
                     // listening, so the poster the remote is on says it is the selected one.
                     .says(tile.name, on: index == focus)
                     .offset(
-                        x: (left + CGFloat(index % postersAcross) * (wide + gapX)).ref,
-                        y: (CGFloat(row) * (high + gapY)).ref
+                        x: (CGFloat(index % postersAcross) * (wide + gapX)).ref,
+                        y: (CGFloat(row - line) * (high + gapY)).ref
                     )
                 }
             }
         }
-        .offset(y: (top - CGFloat(line) * (high + gapY)).ref)
-        .animation(glide(move), value: line)
+        .frame(width: (pageWide - left).ref, height: (pageHigh - top).ref, alignment: .topLeading)
+        .clipped()
+        .animation(reduceMotion ? nil : glide(move), value: line)
+        .offset(x: left.ref, y: top.ref)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }

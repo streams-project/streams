@@ -146,7 +146,7 @@ public struct GetHelp: View {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
 
         return ZStack(alignment: .topLeading) {
-            Color.black
+            Back
             Text(seen.say("menu.help")).brand(44, 700).foregroundStyle(.white)
                 .accessibilityAddTraits(.isHeader)
                 .offset(x: subEdge.ref, y: 60.ref)

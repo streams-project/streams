@@ -24,6 +24,14 @@ func screenHere(_ seen: Seen) -> Bool {
     return wanted == nil || screen.name == wanted
 }
 
+func emptyBrowseWord(for screen: String) -> String? {
+    switch screen {
+    case "games": "games.soon"
+    case "mine": "mine.empty"
+    default: nil
+    }
+}
+
 /// The tabs that fit the bar. Genres live on their own pages.
 func tabsOf(_ nav: [NavItem]) -> [NavItem] {
     Array(nav.filter { $0.screen != .genre })
@@ -82,20 +90,26 @@ struct NavBar: SwiftUI.View {
 
     var body: some SwiftUI.View {
         HStack(spacing: 8) {
-            ForEach(tabs, id: \.id) { item in
-                let here = item.screen.word == active
-                Button {
-                    go(Address.of(item.screen.word))
-                } label: {
-                    Text(item.label)
-                        .brand(16, here ? 700 : 500)
-                        .foregroundStyle(here ? Ink : InkSoft)
-                        .padding(.horizontal, 18)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(tabs, id: \.id) { item in
+                        let here = item.screen.word == active
+                        Button {
+                            go(Address.of(item.screen.word))
+                        } label: {
+                            Text(item.label)
+                                .brand(16, here ? 700 : 500)
+                                .foregroundStyle(here ? Ink : InkSoft)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .padding(.horizontal, 18)
+                        }
+                        .buttonStyle(.plain)
+                        .reachable(corner: Round.field)
+                    }
                 }
-                .buttonStyle(.plain)
-                .reachable(corner: Round.field)
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
             Button {
                 go(Address.search)
             } label: {
@@ -256,6 +270,13 @@ public struct Browse: SwiftUI.View {
             let width = space.size.width
             if let data = seen.screen, screenHere(seen) {
                 page(data, width)
+            } else if seen.offline {
+                VisionProblemView(
+                    heading: seen.say("error.offline.title"),
+                    detail: seen.say("error.offline.body"),
+                    actionWord: seen.say("common.try_again"),
+                    action: { shell.retry() }
+                )
             } else {
                 // The answer for this address is on its way. The bar is not drawn either, because
                 // it is drawn from the same answer; what stands is the one word the strings have
@@ -283,8 +304,8 @@ public struct Browse: SwiftUI.View {
                 if let lead {
                     Hero(pictures: shell.pictures, tile: lead, words: seen.words, width: width, go: shell.go)
                 }
-                if rows.isEmpty {
-                    Text(seen.say(current == "games" ? "games.soon" : "mine.empty"))
+                if rows.isEmpty, let emptyWord = emptyBrowseWord(for: current) {
+                    Text(seen.say(emptyWord))
                         .brand(17)
                         .foregroundStyle(InkSoft)
                         .padding(.horizontal, pageEdge(width))

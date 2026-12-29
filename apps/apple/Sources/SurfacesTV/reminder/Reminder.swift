@@ -140,7 +140,7 @@ struct Reminder: View {
         let now = Coming(key: coming.key, name: coming.name, day: coming.day, reminded: reminded)
 
         return ZStack {
-            Color.black
+            Back
             QuestionPanel(
                 prompt: now.name,
                 under: now.comingWords(words),

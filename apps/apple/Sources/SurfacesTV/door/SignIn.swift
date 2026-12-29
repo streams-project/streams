@@ -43,11 +43,11 @@ private struct Pills: View {
 }
 
 private struct Step: View {
-    let number: Int
+    let index: Int
     let left: CGFloat
 
     var body: some View {
-        Text(String(number))
+        Text(number(index))
             .brand(26, 700)
             .foregroundStyle(.white)
             .frame(width: 52.ref, height: 52.ref)
@@ -60,33 +60,43 @@ private struct Step: View {
     }
 }
 
+func pairingCode(_ device: DeviceSignInView?) -> String? {
+    guard let device, device.state == .waiting, !device.userCode.isEmpty else { return nil }
+    return device.userCode
+}
+
 /// The code a phone approves. The core keeps it alive, so this only draws it.
 private struct UsePhone: View {
     let seen: Seen
 
     var body: some View {
         let device = seen.device
-        let code = device?.userCode
+        let code = pairingCode(device)
+        let pendingWord = switch device?.state {
+        case .off: "signin.off"
+        case .denied: "error.device_decided"
+        default: "signin.getting"
+        }
         ZStack(alignment: .topLeading) {
-            Step(number: 1, left: firstStep)
+            Step(index: 1, left: firstStep)
             Text(seen.say("signin.step1"))
                 .brand(32).lines(32, 42).foregroundStyle(.white)
                 .frame(width: 580.ref, alignment: .leading)
                 .offset(x: firstStep.ref, y: (stepsTop + 5).ref)
-            if let link = device?.verificationUriComplete {
+            if code != nil, let link = device?.verificationUriComplete, !link.isEmpty {
                 // Drawn for a camera, and a reader cannot read it. Decoration: the code beside it
                 // is what a person listening needs, and it is said.
-                QrCode(text: link, air: 38.ref, corner: 24.ref).frame(width: codeHigh.ref, height: codeHigh.ref)
+                QrCode(text: link, air: 38.ref, corner: Round.field.ref).frame(width: codeHigh.ref, height: codeHigh.ref)
                     .decoration()
                     .offset(x: firstStep.ref, y: codeTop.ref)
             }
-            Step(number: 2, left: secondStep)
+            Step(index: 2, left: secondStep)
             Text(seen.say("signin.step2"))
                 .brand(32).lines(32, 42).foregroundStyle(.white)
                 .frame(width: 700.ref, alignment: .leading)
                 .offset(x: secondStep.ref, y: (stepsTop + 5).ref)
             VStack(alignment: .leading, spacing: 28.ref) {
-                Text(device?.state == .off ? seen.say("signin.off") : code.map(inHalves) ?? seen.say("signin.getting"))
+                Text(code.map(inHalves) ?? seen.say(pendingWord))
                     .brand(code != nil ? 112 : 36, 800)
                     .tracking(code != nil ? 6 : 0)
                     .foregroundStyle(.white)

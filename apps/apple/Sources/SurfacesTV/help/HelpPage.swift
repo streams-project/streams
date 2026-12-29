@@ -38,7 +38,7 @@ private struct Reading: View {
     var body: some View {
         let last = max(0, high - (screen - 160).ref)
         ZStack(alignment: .topLeading) {
-            Color.black
+            Back
             VStack(alignment: .leading, spacing: 36.ref) {
                 // The article's own title, from the server, and a heading so a reader can jump to
                 // it. The body under it is prose and is read as it stands.
@@ -84,7 +84,7 @@ private struct ArticlePage: View {
             if let page { Reading(title: page.title, sections: page.sections, leave: leave) }
             // Black while the article is on its way: nothing drawn, nothing to be on, and only
             // Back does anything. A reader finds an empty screen, which is what it is.
-            else { Color.black.remote { if $0 == .back { leave() }; return true } }
+            else { Back.remote { if $0 == .back { leave() }; return true } }
         }
         .task(id: slug + seen.language) {
             page = decode(HelpArticle.self, await shell.read("/v1/help/articles/\(slug)\(seen.query)"))
@@ -104,7 +104,7 @@ private struct PolicyPage: View {
             if let page { Reading(title: page.title, sections: page.sections, leave: leave) }
             // Black while the article is on its way: nothing drawn, nothing to be on, and only
             // Back does anything. A reader finds an empty screen, which is what it is.
-            else { Color.black.remote { if $0 == .back { leave() }; return true } }
+            else { Back.remote { if $0 == .back { leave() }; return true } }
         }
         .task(id: id + seen.language) {
             page = decode(HelpPolicy.self, await shell.read("/v1/help/policies/\(id)\(seen.query)"))
@@ -196,7 +196,7 @@ struct HelpCentre: View {
         }
 
         return ZStack(alignment: .topLeading) {
-            Color.black
+            Back
             PageHead(title: seen.say("help.centre"), help: seen.say("help.intro"))
             if home == nil {
                 if asked {

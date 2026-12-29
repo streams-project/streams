@@ -104,6 +104,19 @@ public struct TitlePage: View {
                     reminded = data.reminderSet == true
                 }
             }
+        } else {
+            VStack(spacing: 18.ref) {
+                if !seen.offline { ProgressView().controlSize(.large).accessibilityHidden(true) }
+                Text(seen.say(seen.offline ? "error.no_server" : "say.loading"))
+                    .brand(30)
+                    .foregroundStyle(Muted)
+                Pill(seen.say("common.back"), on: true, icon: "icon_back")
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .remote(says: seen.say("common.back")) { word in
+                if word == .back || word == .ok { shell.back() }
+                return true
+            }
         }
     }
 }

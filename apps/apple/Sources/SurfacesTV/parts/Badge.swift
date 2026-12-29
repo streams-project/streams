@@ -22,17 +22,17 @@ public struct TileBadges: View {
     }
 
     public var body: some View {
-        let badges = tile.badges ?? []
+        let badges = tile.badges.map { badgeLabel($0, words) }.filter { !$0.isEmpty }
         if !badges.isEmpty {
             HStack(spacing: 8.ref) {
                 ForEach(Array(badges.enumerated()), id: \.offset) { _, badge in
-                    Text(badgeLabel(badge, words))
+                    Text(badge)
                         .brand(22, 700)
                         .foregroundStyle(.white)
                         .lineLimit(1)
                         .padding(.horizontal, 12.ref)
                         .padding(.vertical, 4.ref)
-                        .background(Color.black.opacity(0.72), in: shapeOf(Round.chip))
+                        .background(Back.opacity(0.88), in: shapeOf(Round.chip))
                 }
             }
         }

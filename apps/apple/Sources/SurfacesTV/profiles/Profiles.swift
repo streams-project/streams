@@ -61,8 +61,8 @@ public struct Profiles: View {
                         shell.act(.enterProfile(ActionEnterProfile(pin: pin, profile: person.id)))
                     }
                 }, leave: { locked = nil })
-            } else if let feature = list[safe: at] ?? list.last {
-                chooser(list, feature, canAdd, maxIndex)
+            } else {
+                chooser(list, list[safe: at] ?? list.last, canAdd, maxIndex)
             }
         }
         .task { hello = await shell.read("/v1/hello").flatMap { try? Hello(serializedBytes: $0) } }
@@ -76,7 +76,7 @@ public struct Profiles: View {
         }
     }
 
-    private func chooser(_ list: [Profile], _ feature: Profile, _ canAdd: Bool, _ maxIndex: Int) -> some View {
+    private func chooser(_ list: [Profile], _ feature: Profile?, _ canAdd: Bool, _ maxIndex: Int) -> some View {
         let person = list[safe: at]
 
         func press(_ word: Word) -> Bool {
@@ -101,7 +101,7 @@ public struct Profiles: View {
                         shell.speak(person.language)
                         shell.act(.enterProfile(ActionEnterProfile(profile: person.id)))
                     }
-                } else {
+                } else if canAdd {
                     adding = true
                 }
             // Opened with Switch Profiles, Back returns to the page; at the start of the app it leaves.
@@ -120,19 +120,20 @@ public struct Profiles: View {
                 who.hasPin_p ? seen.say("say.profile_locked").fill("name", who.name) : who.name,
                 pencil ? seen.say("profile.edit") : nil
             )
-        } ?? seen.say("profile.add")
+        } ?? (canAdd ? seen.say("profile.add") : "")
 
         return ZStack(alignment: .topLeading) {
-            ProfileFeature(shell: shell, id: feature.id)
-            VStack(spacing: 8.ref) {
+            if let feature { ProfileFeature(shell: shell, id: feature.id) }
+            VStack(alignment: .leading, spacing: 8.ref) {
                 // The brand's mark is decoration (`Mark` marks itself): the page's own line is
                 // drawn under it and says what the page is for.
                 Mark(68)
-                Text(seen.say("profiles.choose")).brand(24, 500).foregroundStyle(.white).fixedSize()
+                Text(seen.say("profiles.choose")).brand(30, 600).foregroundStyle(.white)
+                    .lineLimit(2)
                     .accessibilityAddTraits(.isHeader)
             }
-            .frame(width: 200.ref)
-            .offset(x: 190.ref, y: 44.ref)
+            .frame(width: 560.ref, alignment: .leading)
+            .offset(x: 193.ref, y: 34.ref)
             VStack(alignment: .leading, spacing: 26.ref) {
                 ForEach(Array(list.enumerated()), id: \.element.id) { index, profile in
                     ProfileRow(

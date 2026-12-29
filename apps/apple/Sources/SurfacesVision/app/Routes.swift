@@ -198,13 +198,43 @@ struct ProfileGateView: SwiftUI.View {
     }
 }
 
+struct SearchSubmission: Equatable {
+    let query: String
+    let id = UUID()
+
+    init?(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        query = trimmed
+    }
+
+    var path: String {
+        let encoded = query.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+        return "/v1/search?q=\(encoded)"
+    }
+}
+
+func recommendedSearch(_ screen: Screen?) -> (title: String?, tiles: [Tile]) {
+    guard let screen,
+          let section = screen.sections.first(where: { $0.id == "recommended" }) ?? screen.sections.first,
+          !section.tiles.isEmpty
+    else { return (nil, []) }
+    let title = section.hasTitle && !section.title.isEmpty ? section.title : nil
+    return (title, section.tiles)
+}
+
 struct SearchView: SwiftUI.View {
     let shell: Shell
     let seen: Seen
 
     @State private var query = ""
+    @State private var submission: SearchSubmission?
+    @State private var recommendedTitle: String?
+    @State private var recommended: [Tile] = []
+    @State private var recommendedLoaded = false
     @State private var results: [Tile] = []
     @State private var failed = false
+    @State private var loading = false
 
     var body: some SwiftUI.View {
         let words = seen.words
@@ -219,29 +249,44 @@ struct SearchView: SwiftUI.View {
                 TextField("", text: $query, prompt: Text(words["nav.search"] ?? ""))
                     .padding(16)
                     .plate(Round.field)
-                    .onSubmit { Task { await search() } }
+                    .onSubmit(submit)
+                    .accessibilityLabel(words["nav.search"] ?? "")
 
-                Button { Task { await search() } } label: {
+                Button(action: submit) {
                     WordButton(word: words["nav.search"] ?? "", icon: "icon_search", dark: true)
                 }
                 .buttonStyle(.plain)
+                .disabled(loading || query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .reachable(corner: Round.field)
             }
 
-            if failed {
+            let showingRecommended = submission == nil && query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            let shownTiles = showingRecommended ? recommended : results
+            if loading {
+                ProgressView(words["say.loading"] ?? "")
+                    .frame(maxWidth: .infinity, minHeight: 160)
+            } else if failed {
                 Text(words["error.no_server"] ?? "")
                     .brand(16, 500)
                     .foregroundStyle(InkSoft)
-            } else if results.isEmpty {
-                Text(words["search.recommended"] ?? "")
-                    .brand(16, 500)
-                    .foregroundStyle(InkSoft)
-                    .frame(maxWidth: .infinity, minHeight: 160)
+            } else if shownTiles.isEmpty {
+                if let submission {
+                    Text((words["search.empty"] ?? "").fill("query", submission.query))
+                        .brand(16, 500)
+                        .foregroundStyle(InkSoft)
+                        .frame(maxWidth: .infinity, minHeight: 160)
+                }
             } else {
+                if showingRecommended, let heading = recommendedTitle ?? words["search.recommended"], !heading.isEmpty {
+                    Text(heading)
+                        .brand(22, 700)
+                        .foregroundStyle(Ink)
+                        .accessibilityAddTraits(.isHeader)
+                }
                 ScrollView {
                     let cols = [GridItem(.adaptive(minimum: 200, maximum: 280), spacing: 20)]
                     LazyVGrid(columns: cols, spacing: 20) {
-                        ForEach(results, id: \.title.rawValue) { tile in
+                        ForEach(shownTiles, id: \.title.rawValue) { tile in
                             Button {
                                 shell.go(titleAddress(tile.title))
                             } label: {
@@ -262,19 +307,36 @@ struct SearchView: SwiftUI.View {
             Spacer(minLength: 0)
         }
         .padding(28)
+        .task {
+            guard !recommendedLoaded else { return }
+            recommendedLoaded = true
+            let screen = await shell.read("/v1/screens/search", as: Screen.self)
+            let decoded = recommendedSearch(screen)
+            recommendedTitle = decoded.title
+            recommended = decoded.tiles
+        }
+        .onChange(of: query) { _, _ in
+            submission = nil
+            loading = false
+            failed = false
+            results = []
+        }
+        .task(id: submission) {
+            guard let submission else { return }
+            let answer = await shell.read(submission.path, as: Screen.self)
+            guard !Task.isCancelled, self.submission == submission else { return }
+            var found = Set<TitleKey>()
+            results = answer?.sections.flatMap(\.tiles).filter { found.insert($0.title).inserted } ?? []
+            failed = answer == nil
+            loading = false
+        }
     }
 
-    private func search() async {
-        let trimmed = query.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty else { results = []; failed = false; return }
+    private func submit() {
+        guard !loading, let request = SearchSubmission(query) else { return }
+        submission = request
         failed = false
-        let encoded = trimmed.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? trimmed
-        if let raw = await shell.read("/v1/search?q=\(encoded)"),
-           let page = try? Screen(serializedBytes: raw) {
-            results = page.sections.flatMap(\.tiles)
-        } else {
-            failed = true
-        }
+        loading = true
     }
 }
 
