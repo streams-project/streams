@@ -686,8 +686,15 @@ mod tests {
             format!("width: {}; height: {};", px(FADE), px(NAME.0)),
             format!("h2 {{ margin-bottom: {}; }}", px(UNDER_HEADING)),
             format!("padding: 0 var(--edge) {};", px(FOOT)),
+            String::from(".page:has(> .search) { padding-top: 0; padding-bottom: 0; }"),
         ] {
             assert!(page.contains(&says), "the sheet does not say {says:?}");
         }
+        // Empty search renders `<section class="row offered">` under `<form class="search">`;
+        // `.page` must not apply row top-padding on top of `.search`'s `TOP` (`112px`).
+        assert!(
+            css.contains(".page:not(:has(> .hero)):not(:has(> .search)):has(> .row)"),
+            "search page must not double-pad top above offered recommendations"
+        );
     }
 }

@@ -1429,7 +1429,7 @@ body:has(.watch) .notice { bottom: 136px; }
 /* The billboard stands under the bar and not behind it, as the reference's does. */
 .page:has(> .hero) { padding-top: calc(80px + var(--hero-top, 8px)); }
 /* A page with no billboard starts its first row one row's gap under the bar, as the reference's does. */
-.page:not(:has(> .hero)):has(> .row) { padding-top: calc(80px + 16px); }
+.page:not(:has(> .hero)):not(:has(> .search)):has(> .row) { padding-top: calc(80px + 16px); }
 /* What the billboard's title is about, in three lines, where there is room for them. */
 .hero-about { display: none; }
 /* The billboard and the rows of a wide window, number for number what the Mac and the desktop
@@ -1446,7 +1446,7 @@ body:has(.watch) .notice { bottom: 136px; }
   .hero-text { width: 100%; max-width: 100%; }
   .hero-about { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; width: calc((100% + 2 * var(--hero-in)) * 0.384); margin-top: 8px; font-size: 18px; line-height: 27px; }
   .hero-logo { max-width: 33%; max-height: min(143px, 0.22 * var(--hero-most)); }
-  .page:not(:has(> .hero)):has(> .row) { padding-top: calc(80px + 32px); }
+  .page:not(:has(> .hero)):not(:has(> .search)):has(> .row) { padding-top: calc(80px + 32px); }
   .row { padding: 0 0 32px;
     & h2 { line-height: var(--row-name); margin-bottom: 10px; }
   }
@@ -1506,7 +1506,7 @@ body:has(.watch) .notice { bottom: 136px; }
       & > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     }
   }
-  .page:has(> .search) { padding-bottom: 0; }
+  .page:has(> .search) { padding-top: 0; padding-bottom: 0; }
   .search + .empty { margin-top: 64px; }
 }
 @media (min-width: 960px) and (max-width: 1279px) { .top.searching nav { display: none; } }
