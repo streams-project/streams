@@ -15,7 +15,7 @@ import { Art } from './Pictures';
 import { fill, word } from './Words';
 import { SKIP_ALL } from './Heard';
 import {
-  ACCENT, argb, BLACK, CHIP_INK, CORNER_BUTTON, CORNER_CARD, CORNER_CHIP, CORNER_CHIP_END, INK, round,
+  ACCENT, argb, BLACK, CHIP_INK, CORNER_BUTTON, CORNER_CHIP, CORNER_CHIP_END, INK, round,
 } from './Theme';
 import { ICON_BACK, ICON_BELL, ICON_CARET_DOWN } from './Icons';
 import {
@@ -55,7 +55,7 @@ export struct TopBar {
       Stack() {
         if (this.person !== null) {
           Face({ person: this.person, server: this.seen.server, pictures: this.pictures, box: BAR_FACE,
-            corner: CORNER_CARD, letterType: PAGE_NAME_TYPE })
+            letterType: PAGE_NAME_TYPE })
         } else if (this.back) {
           Image(ICON_BACK)
             .width(BAR_ICON)

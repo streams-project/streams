@@ -169,7 +169,7 @@ export struct ProfileMenu {
   profile(person: Profile) {
     Row({ space: ROW_GAP }) {
       Face({ person: person, server: this.seen.server, pictures: this.pictures, box: BAR_FACE,
-        corner: CORNER_FIELD, letterType: ROW_NAME_TYPE })
+        letterType: ROW_NAME_TYPE })
       Text(person.name)
         .fontSize(ROW_NAME_TYPE)
         .fontColor(INK)

@@ -11,7 +11,7 @@ import { Profile } from '../../contract/contract';
 import { Pictures } from '../../ports/Ports';
 import { Art } from './Pictures';
 import { SKIP_ALL } from './Heard';
-import { ACCENT, INK, JOIN } from './Theme';
+import { ACCENT, CORNER_CARD, INK, JOIN, round } from './Theme';
 
 @ComponentV2
 export struct Face {
@@ -20,7 +20,6 @@ export struct Face {
   @Require @Param pictures: Pictures;
   /** The box, in vp. Square, as every call site's is. */
   @Require @Param box: number;
-  @Require @Param corner: number;
   /** The first letter's size when there is no picture. */
   @Param letterType: number = 0;
   @Param says: string = '';
@@ -46,7 +45,7 @@ export struct Face {
     .height(this.box)
     // A kid's profile wears the brand's join colour, everyone else's the accent. `Face.kt:36`.
     .backgroundColor(this.person !== null && this.person.kids ? JOIN : ACCENT)
-    .borderRadius(this.corner)
+    .borderRadius(round(CORNER_CARD, this.box))
     .clip(true)
     .accessibilityLevel(this.says.length === 0 ? SKIP_ALL : 'auto')
     .accessibilityText(this.says)

@@ -31,11 +31,11 @@ import { Face } from './Face';
 import { logo } from './Pick';
 import { fill, number, word } from './Words';
 import { SKIP_ALL } from './Heard';
-import { argb, BACK, BLACK, INK, JOIN, round } from './Theme';
+import { argb, BACK, BLACK, CORNER_CARD, INK, JOIN, round } from './Theme';
 import { ICON_CHECK, ICON_LOCKED, ICON_PENCIL, ICON_PLUS } from './Icons';
 import { GateTint } from './GateTint';
 import {
-  BADGE_INSET, FACE_BOX, FACE_CORNER, FACE_LETTER_TYPE, FACE_LOCK, FACE_LOCK_GAP, FACE_NAME_GAP,
+  BADGE_INSET, FACE_BOX, FACE_LETTER_TYPE, FACE_LOCK, FACE_LOCK_GAP, FACE_NAME_GAP,
   FACE_NAME_TYPE, GATE_ACROSS, GATE_BLOCK_DROP, GATE_BLOCK_LIFT, GATE_COLUMN_GAP, GATE_EVERY_MS,
   GATE_FADE_MS, GATE_GRID_DROP, GATE_LABEL_EDGE, GATE_LABEL_LIFT, GATE_LABEL_TYPE, GATE_LINE_GAP,
   GATE_LINE_TYPE, GATE_LOGO_HIGH, GATE_LOGO_WIDE, GATE_NAME_TYPE, GATE_NAME_WIDE, GATE_PENCIL,
@@ -329,7 +329,6 @@ export struct Gate {
           server: this.seen.server,
           pictures: this.pictures,
           box: FACE_BOX,
-          corner: FACE_CORNER,
           letterType: FACE_LETTER_TYPE,
         })
 
@@ -366,7 +365,7 @@ export struct Gate {
       }
       .width(FACE_BOX)
       .height(FACE_BOX)
-      .borderRadius(FACE_CORNER)
+      .borderRadius(CORNER_CARD)
       .clip(true)
 
       Stack().height(FACE_NAME_GAP)
@@ -420,7 +419,7 @@ export struct Gate {
       .width(FACE_BOX)
       .height(FACE_BOX)
       .backgroundColor(kind === Cell.ADD ? argb(INK, 0.1) : this.tint.editTile())
-      .borderRadius(FACE_CORNER)
+      .borderRadius(CORNER_CARD)
       .clip(true)
 
       Stack().height(FACE_NAME_GAP)
