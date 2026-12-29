@@ -34,4 +34,10 @@ fun momentWords(ms: Long): String =
         )
     }.getOrDefault("")
 
-private fun speakingLocale(): Locale = Locale.forLanguageTag(Speaking.code.ifBlank { "en" })
+/**
+ * The locale a day is written in. The product's English is British (Films, Series, as the phones
+ * write "14 January"), so plain `en`, which Java writes the American way, reads as `en-GB`: day
+ * before month.
+ */
+internal fun speakingLocale(): Locale =
+    Speaking.code.ifBlank { "en" }.let { if (it == "en") Locale.UK else Locale.forLanguageTag(it) }

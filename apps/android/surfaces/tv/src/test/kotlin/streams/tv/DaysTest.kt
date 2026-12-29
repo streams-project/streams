@@ -14,9 +14,9 @@ class DaysTest {
         Speaking.digits = "latn"
     }
 
-    @Test fun a_day_reads_as_words_in_english() {
+    @Test fun a_day_reads_as_words_in_english_day_before_month_as_the_phones() {
         Speaking.code = "en"
-        assertEquals("December 29, 2026", dayWords("2026-12-29"))
+        assertEquals("29 December 2026", dayWords("2026-12-29"))
     }
 
     @Test fun a_day_reads_in_the_viewers_language_and_figures() {
