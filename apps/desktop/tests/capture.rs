@@ -295,6 +295,8 @@ fn spawn_mock_server() -> (u16, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
             "Mystery".to_owned(),
             "Thriller".to_owned(),
         ],
+        cast: Vec::new(),
+        made_by: Vec::new(),
         age: Some(AgeMark {
             label: "16+".to_owned(),
             tone: AgeTone::Red,
