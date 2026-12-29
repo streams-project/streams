@@ -14,6 +14,10 @@ from ..context import Context
 from ..errors import StageFailed
 from ..keys import item_key
 from ..pull.details import refresh_cutoff
+from ..settings import Bar
+from .judge import judged, story
+from .proof import BROWSE, Facts, Verdict
+from .rule import OPEN_BASE
 
 MAX_CAST_STORED = 8
 
@@ -27,8 +31,10 @@ CREATE TABLE titles (
   runtime INTEGER, adult INTEGER, status TEXT, imdb_id TEXT, networks TEXT, network_logos TEXT,
   production_companies TEXT, company_logos TEXT, creators TEXT, crew TEXT, videos TEXT,
   translations TEXT, other_names TEXT, collection TEXT, seasons INTEGER, episodes INTEGER,
-  source TEXT, fetched_at INTEGER, art_path TEXT);
+  source TEXT, fetched_at INTEGER, art_path TEXT,
+  shelf TEXT, stage TEXT, proof REAL, reasons TEXT, item TEXT);
 CREATE UNIQUE INDEX idx_titles_key ON titles(media_type, tmdb_id);
+CREATE INDEX idx_titles_shelf ON titles(shelf);
 CREATE INDEX idx_titles_popularity ON titles(popularity DESC);
 CREATE TABLE seasons (
   media_type TEXT, title_id INTEGER, season_number INTEGER, name TEXT, overview TEXT, air_date TEXT,
@@ -44,7 +50,8 @@ TITLE_COLUMNS = (
     "overview poster_path backdrop_path logo_path vote_average vote_count popularity is_anime "
     "original_language origin_country certs keywords tv_type runtime adult status imdb_id "
     "networks network_logos production_companies company_logos creators crew videos translations "
-    "other_names collection seasons episodes source fetched_at art_path"
+    "other_names collection seasons episodes source fetched_at art_path "
+    "shelf stage proof reasons item"
 ).split()
 
 
@@ -82,8 +89,8 @@ def other_names(title: str | None, original: str | None, translations: str | Non
     return json.dumps(names, ensure_ascii=False)
 
 
-def title_row(pulled: sqlite3.Row) -> dict[str, Any]:
-    """One `titles` row from one pulled row."""
+def title_row(pulled: sqlite3.Row, bar: Bar | None = None) -> dict[str, Any]:
+    """One `titles` row from one pulled row, not judged yet."""
     kind = pulled["media_type"]
     genres = pulled["genres"] or ""
     countries = json_list(pulled["origin_country"])
@@ -100,7 +107,7 @@ def title_row(pulled: sqlite3.Row) -> dict[str, Any]:
         "cast_members": ", ".join(json_list(pulled["cast_members"])[:MAX_CAST_STORED]),
         "tagline": (pulled["tagline"] or "").strip(),
         "genres": genres,
-        "overview": (pulled["overview"] or "").strip(),
+        "overview": story(pulled, bar or Bar()),
         "poster_path": pulled["poster_path"],
         "backdrop_path": pulled["backdrop_path"],
         "logo_path": pulled["logo_path"],
@@ -154,6 +161,37 @@ def insert_titles(db: sqlite3.Connection, rows: list[dict[str, Any]]) -> None:
     )
 
 
+def shelved(facts: Facts, verdict: Verdict) -> dict[str, Any]:
+    """The judge's columns. Every reason stays with its title."""
+    return {
+        "shelf": verdict.shelf,
+        "stage": verdict.stage,
+        "proof": verdict.score,
+        "reasons": json.dumps(verdict.reasons, ensure_ascii=False),
+        "item": facts.item,
+    }
+
+
+def check_drop(ctx: Context, shown: int) -> None:
+    """Stops a build that shelves far fewer titles than the set beside it. A source that answered
+    with half its rows would otherwise pass every check and empty the shelves."""
+    last = ctx.out / "catalog.db"
+    if not last.exists():
+        return
+    db = sqlite3.connect(f"file:{last}?mode=ro", uri=True)
+    try:
+        had = db.execute("SELECT count(*) FROM catalog").fetchone()[0]
+    except sqlite3.Error:
+        return
+    finally:
+        db.close()
+    if shown < had * (1 - ctx.settings.bar.most_lost):
+        raise StageFailed(
+            f"clean: {shown} titles on the shelves and the last set had {had}; look at the evidence"
+            " before raising bar.most_lost"
+        )
+
+
 def clean(ctx: Context) -> None:
     source = ctx.work / "pull.db"
     if not source.exists():
@@ -161,6 +199,8 @@ def clean(ctx: Context) -> None:
     pull = sqlite3.connect(f"file:{source}?mode=ro", uri=True)
     pull.row_factory = sqlite3.Row
     cutoff = int(refresh_cutoff(ctx).timestamp())
+    # open sources hold no votes and no certificates, so the open sample is not judged
+    verdicts = {f.key: shelved(f, v) for f, v in judged(ctx, cutoff)} if ctx.votes else None
     out = open_titles(ctx.work / "titles.db")
     kept, stale = 0, 0
     batch: list[dict[str, Any]] = []
@@ -169,7 +209,10 @@ def clean(ctx: Context) -> None:
         if row["fetched_at"] < cutoff:
             stale += 1
             continue
-        batch.append(title_row(row))
+        title = title_row(row, ctx.settings.bar)
+        if verdicts is not None:
+            title.update(verdicts[row["media_type"], row["id"]])
+        batch.append(title)
         kept += 1
         if row["media_type"] == "tv":
             held.add(row["id"])
@@ -177,6 +220,8 @@ def clean(ctx: Context) -> None:
             insert_titles(out, batch)
             batch = []
     insert_titles(out, batch)
+    if verdicts is None:
+        out.execute(f"UPDATE titles SET shelf = '{BROWSE}', stage = 'open' WHERE {OPEN_BASE}")
     for row in pull.execute("SELECT * FROM seasons"):
         if row["id"] in held:
             out.execute(
@@ -208,8 +253,11 @@ def clean(ctx: Context) -> None:
                 ),
             )
     out.commit()
+    shelves = dict(out.execute("SELECT shelf, count(*) FROM titles GROUP BY shelf"))
     out.close()
     pull.close()
     ctx.say(f"clean: {kept} titles kept, {stale} older than the refresh limit left out")
     if not kept:
         raise StageFailed("clean: no titles left")
+    ctx.say(f"clean: {', '.join(f'{n} {name}' for name, n in shelves.items() if name)}")
+    check_drop(ctx, shelves.get(BROWSE, 0))

@@ -18,6 +18,7 @@ from databuild.group.run import group
 from databuild.manifest.verify import verify_set
 from databuild.manifest.write import write_manifest
 from databuild.name.run import name
+from databuild.pull.evidence import open_evidence
 from databuild.sample.cards import BACKDROP, POSTER, Card, render, write_cards
 from databuild.sample.run import (
     NEUTRAL_RATING,
@@ -487,6 +488,10 @@ titles = 100
     db = sqlite3.connect(tmp_path / "build" / "work" / "pull.db")
     db.execute("UPDATE titles SET vote_average = 7.5, vote_count = 500")
     db.commit()
+    evidence = open_evidence(tmp_path / "build" / "work" / "evidence.db")
+    for kind, title_id in db.execute("SELECT media_type, id FROM titles"):
+        evidence.execute("INSERT INTO items VALUES (?,?,?)", (kind, title_id, f"Q{title_id}{kind}"))
+    evidence.commit()
     db.close()
     for leftover in ("tvmaze/series.jsonl", "tvmaze/CREDIT.md", "SOURCES.md", "cards.tar"):
         (tmp_path / "build" / "out" / leftover).unlink()

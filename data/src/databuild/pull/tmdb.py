@@ -13,6 +13,7 @@ import sqlite3
 import threading
 import time
 from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -21,13 +22,19 @@ from typing import Any
 from ..context import Context
 from ..errors import StageFailed
 from ..net import NetError, Reply, Request, Transport
-from ..settings import Secret, need, read_secret
+from ..settings import Secret, need, read_named_secret, read_secret
 
 ATTEMPTS = 6
 APPEND = {
-    "movie": "credits,keywords,release_dates,external_ids,images,videos,translations",
-    "tv": "credits,keywords,content_ratings,external_ids,images,videos,translations",
+    "movie": (
+        "credits,keywords,release_dates,external_ids,images,videos,translations,watch/providers"
+    ),
+    "tv": (
+        "credits,keywords,content_ratings,external_ids,images,videos,translations,watch/providers"
+    ),
 }
+# TMDB answers at most this many parts of a title at once, so one call brings this many seasons.
+MAX_PARTS = 20
 # The ceiling on titles that answered nothing this build could store: status -1, whether the
 # answer never came (six attempts, then None) or came in a shape this build cannot read. One odd
 # title must not stop a whole set, so a single lost title counts as a failed fetch and the run
@@ -61,7 +68,8 @@ CREATE TABLE IF NOT EXISTS titles (
   certs TEXT, origin_country TEXT, production_companies TEXT, company_logos TEXT, networks TEXT,
   network_logos TEXT, spoken_languages TEXT, collection TEXT, tv_type TEXT, seasons INTEGER,
   episodes INTEGER, status TEXT, adult INTEGER, imdb_id TEXT, videos TEXT, translations TEXT,
-  source TEXT, fetched_at INTEGER, art_path TEXT, PRIMARY KEY (media_type, id));
+  source TEXT, fetched_at INTEGER, art_path TEXT, shops TEXT, extra INTEGER,
+  PRIMARY KEY (media_type, id));
 CREATE TABLE IF NOT EXISTS seasons (
   id INTEGER, season_number INTEGER, name TEXT, overview TEXT, air_date TEXT, poster_path TEXT,
   episode_count INTEGER, PRIMARY KEY (id, season_number));
@@ -71,6 +79,7 @@ CREATE TABLE IF NOT EXISTS episodes (
   PRIMARY KEY (id, season_number, episode_number));
 CREATE TABLE IF NOT EXISTS fetch_log (
   media_type TEXT, id INTEGER, status INTEGER, PRIMARY KEY (media_type, id));
+CREATE TABLE IF NOT EXISTS season_log (id INTEGER PRIMARY KEY, fetched_at INTEGER);
 """
 
 COLUMNS = (
@@ -78,10 +87,10 @@ COLUMNS = (
     "genres vote_average vote_count popularity poster_path backdrop_path logo_path directors "
     "creators cast_members crew keywords certs origin_country production_companies company_logos "
     "networks network_logos spoken_languages collection tv_type seasons episodes status adult "
-    "imdb_id videos translations source fetched_at art_path"
+    "imdb_id videos translations source fetched_at art_path shops extra"
 ).split()
 # Columns added after the first pull files were made, with their type. Opening a file adds them.
-ADDED_COLUMNS = (("art_path", "TEXT"),)
+ADDED_COLUMNS = (("art_path", "TEXT"), ("shops", "TEXT"), ("extra", "INTEGER"))
 
 
 def _j(value: Any) -> str:
@@ -142,6 +151,21 @@ def _videos(doc: dict[str, Any]) -> list[dict[str, Any]]:
     for v in (doc.get("videos") or {}).get("results", [])[:MAX_VIDEOS]:
         keep.append({k: v.get(k) for k in ("site", "key", "type", "name", "official", "size")})
     return keep
+
+
+def _shops(doc: dict[str, Any]) -> list[str]:
+    """Everywhere the title can be watched, in any country, by name. Listings by JustWatch."""
+    regions = (doc.get("watch/providers") or {}).get("results") or {}
+    return sorted(
+        {
+            offer["provider_name"]
+            for offers in regions.values()
+            for held in offers.values()
+            if isinstance(held, list)
+            for offer in held
+            if offer.get("provider_name")
+        }
+    )
 
 
 def parse_title(
@@ -231,6 +255,8 @@ def parse_title(
         imdb_id=doc.get("imdb_id") or (doc.get("external_ids") or {}).get("imdb_id"),
         videos=_j(_videos(doc)),
         translations=_j(_translations(doc, languages)),
+        shops=_j(_shops(doc)),
+        extra=int(bool(doc.get("video"))),
         source="tmdb",
         fetched_at=at,
     )
@@ -326,7 +352,9 @@ class Client:
         transport: Transport,
         limiter: Limiter,
         sleep: Callable[[float], None] = time.sleep,
+        bearer: bool = False,
     ) -> None:
+        self.bearer = bearer
         self.api_base = api_base
         self.key = key
         self.transport = transport
@@ -334,13 +362,19 @@ class Client:
         self.sleep = sleep
         self.counts = Counts()
 
+    def signed(self, params: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
+        """The parameters and headers of a call, with the key where TMDB expects it."""
+        if self.bearer:
+            return params, {"Authorization": f"Bearer {self.key.reveal()}"}
+        return {"api_key": self.key.reveal(), **params}, {}
+
     def get(self, path: str, **params: Any) -> Reply | None:
         """The answer, or None when every attempt failed. A 404 comes back as a reply."""
-        query = {"api_key": self.key.reveal(), "language": "en-US", **params}
+        query, headers = self.signed({"language": "en-US", **params})
         for attempt in range(ATTEMPTS):
             self.limiter.wait()
             try:
-                reply = self.transport.fetch(Request(self.api_base, path, query))
+                reply = self.transport.fetch(Request(self.api_base, path, query, headers))
             except NetError:
                 self.sleep(1 + attempt)
                 continue
@@ -360,29 +394,40 @@ class Client:
 
 def fetch_title(
     client: Client, kind: str, title_id: int, languages: tuple[str, ...], at: int
-) -> tuple[int, dict[str, Any] | None, list[tuple], list[tuple]]:
-    """Status, title row, season rows, episode rows. Status -1 means try again in a later run."""
+) -> tuple[int, dict[str, Any] | None]:
+    """Status and title row. Status -1 means try again in a later run. Seasons come later, and only
+    for the series the bar keeps."""
     params = {"append_to_response": APPEND[kind], "include_image_language": "en,null"}
     reply = client.get(f"/{kind}/{title_id}", **params)
     if reply is None:
-        return -1, None, [], []
+        return -1, None
     if reply.status == 404:
-        return 404, None, [], []
+        return 404, None
     doc = reply.json()
-    row = parse_title(kind, doc, languages, at)
+    return 200, parse_title(kind, doc, languages, at)
+
+
+def fetch_seasons(
+    client: Client, title_id: int, numbers: Iterable[int]
+) -> tuple[int, list[tuple], list[tuple]]:
+    """Every season of a series, twenty a call. Status as in `fetch_title`."""
+    wanted = sorted(set(numbers))
     seasons: list[tuple] = []
     episodes: list[tuple] = []
-    if kind == "tv":
-        for s in doc.get("seasons") or []:
-            number = s.get("season_number")
-            answer = client.get(f"/tv/{title_id}/season/{number}")
-            if answer is None:
-                return -1, None, [], []
-            if answer.status == 200:
-                season, rows = parse_season(title_id, answer.json())
+    for start in range(0, len(wanted), MAX_PARTS):
+        parts = [f"season/{n}" for n in wanted[start : start + MAX_PARTS]]
+        reply = client.get(f"/tv/{title_id}", append_to_response=",".join(parts))
+        if reply is None:
+            return -1, [], []
+        if reply.status == 404:
+            return 404, [], []
+        doc = reply.json()
+        for part in parts:
+            if doc.get(part):
+                season, rows = parse_season(title_id, doc[part])
                 seasons.append(season)
                 episodes.extend(rows)
-    return 200, row, seasons, episodes
+    return 200, seasons, episodes
 
 
 def open_pull(path: Path) -> sqlite3.Connection:
@@ -403,8 +448,6 @@ def _store(
     title_id: int,
     status: int,
     row: dict[str, Any] | None,
-    seasons: list[tuple],
-    episodes: list[tuple],
     counts: Counts,
 ) -> None:
     if status == 200 and row is not None:
@@ -415,11 +458,6 @@ def _store(
             f"INSERT OR REPLACE INTO titles ({names}) VALUES ({marks})",
             [row[c] for c in COLUMNS],
         )
-        if kind == "tv":
-            db.execute("DELETE FROM seasons WHERE id = ?", (title_id,))
-            db.execute("DELETE FROM episodes WHERE id = ?", (title_id,))
-            db.executemany("INSERT OR REPLACE INTO seasons VALUES (?,?,?,?,?,?,?)", seasons)
-            db.executemany("INSERT OR REPLACE INTO episodes VALUES (?,?,?,?,?,?,?,?,?)", episodes)
     elif status == 404:
         counts.gone += 1
         had = db.execute(
@@ -429,6 +467,7 @@ def _store(
         if kind == "tv":
             db.execute("DELETE FROM seasons WHERE id = ?", (title_id,))
             db.execute("DELETE FROM episodes WHERE id = ?", (title_id,))
+            db.execute("DELETE FROM season_log WHERE id = ?", (title_id,))
     else:
         counts.failed += 1
     if status in (200, 404):
@@ -496,7 +535,7 @@ def pull_titles(
                 kind, title_id = task
                 reason = f"{type(rest[0]).__name__}: {rest[0]}"
                 ctx.say(f"pull: {kind} {title_id} answered what this build cannot read: {reason}")
-            rest = [-1, None, [], []]
+            rest = [-1, None]
         if rest[0] == -1:
             # Checked on every lost title, so the build stops at the earliest moment it is clear
             # this run is not storing a catalogue, instead of at the end of the work list. The
@@ -527,6 +566,9 @@ def pull_titles(
 def make_client(ctx: Context) -> Client:
     tmdb = ctx.settings.tmdb
     base = need(tmdb.api_base, "tmdb.api_base")
+    if tmdb.token_file:
+        token = read_named_secret(tmdb.token_file, tmdb.token_name, "tmdb.token_file")
+        return Client(base, token, ctx.transport, Limiter(tmdb.rps), bearer=True)
     key = read_secret(tmdb.key_file, "tmdb.key_file")
     return Client(base, key, ctx.transport, Limiter(tmdb.rps))
 
@@ -535,11 +577,69 @@ def pull_db(ctx: Context) -> Path:
     return ctx.work / "pull.db"
 
 
-def stale_titles(db: sqlite3.Connection, cutoff: datetime) -> list[tuple[str, int]]:
-    """Titles fetched before the cut off, oldest first."""
+def stale_titles(
+    db: sqlite3.Connection,
+    cutoff: datetime,
+    new_since: str = "",
+    new_cutoff: datetime | None = None,
+) -> list[tuple[str, int]]:
+    """Titles fetched before the cut off, oldest first. Titles that came out since `new_since` have
+    a later cut off of their own."""
     rows = db.execute(
         "SELECT media_type, id FROM titles WHERE fetched_at < ?"
+        " OR (? <> '' AND release_date >= ? AND fetched_at < ?)"
         " ORDER BY fetched_at, media_type, id",
-        (int(cutoff.timestamp()),),
+        (
+            int(cutoff.timestamp()),
+            new_since,
+            new_since,
+            int((new_cutoff or cutoff).timestamp()),
+        ),
     )
     return [(kind, title_id) for kind, title_id in rows]
+
+
+def season_numbers(seasons: int | None) -> range:
+    """Specials and every numbered season. One TMDB does not have is left out of its answer."""
+    return range(0, max(1, seasons or 1) + 1)
+
+
+def pull_seasons(
+    ctx: Context, client: Client, work: list[tuple[int, int | None]], db: sqlite3.Connection
+) -> int:
+    """Seasons and episodes of these series, each with its season count. Returns how many kept."""
+    at = int(ctx.now().timestamp())
+    kept = 0
+
+    def one(series: tuple[int, int | None]) -> tuple[int, int, list[tuple], list[tuple]]:
+        title_id, seasons = series
+        try:
+            return title_id, *fetch_seasons(client, title_id, season_numbers(seasons))
+        except StageFailed:
+            raise
+        except Exception:
+            # an answer of another shape counts as no answer, and a later run asks again
+            return title_id, -1, [], []
+
+    lost = 0
+    with ThreadPoolExecutor(ctx.settings.tmdb.workers) as pool:
+        for done, (title_id, status, seasons, episodes) in enumerate(pool.map(one, work), 1):
+            if status == 200:
+                db.execute("DELETE FROM seasons WHERE id = ?", (title_id,))
+                db.execute("DELETE FROM episodes WHERE id = ?", (title_id,))
+                db.executemany("INSERT OR REPLACE INTO seasons VALUES (?,?,?,?,?,?,?)", seasons)
+                marks = ",".join("?" * 9)
+                db.executemany(f"INSERT OR REPLACE INTO episodes VALUES ({marks})", episodes)
+                db.execute("INSERT OR REPLACE INTO season_log VALUES (?,?)", (title_id, at))
+                kept += 1
+            elif status == -1:
+                lost += 1
+            if done % 500 == 0:
+                db.commit()
+                ctx.say(f"seasons: {done} of {len(work)}")
+    db.commit()
+    if lost_is_systemic(lost, len(work)):
+        raise StageFailed(
+            f"seasons: {lost} of {len(work)} series had no answer this build can read"
+        )
+    return kept

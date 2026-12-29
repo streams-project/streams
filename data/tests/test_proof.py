@@ -17,6 +17,7 @@ from databuild.clean.proof import (
     hollow_editions,
     judge,
     learn,
+    long_enough,
     network_records,
     usual_votes,
 )
@@ -38,7 +39,7 @@ FILM = Facts(
     runtime=95,
     rating=6.8,
     poster=True,
-    overviews=("A long story that says well enough what this film is about, in words.",),
+    told=True,
 )
 SERIES = replace(FILM, kind="tv", id=2, runtime=0, episodes=12, status="Ended")
 
@@ -69,8 +70,8 @@ SHOP = frozenset({"A Shop"})
         # signs of two groups
         (replace(FILM, editions=articles("fr"), votes=10), BROWSE),
         (replace(FILM, votes=10, certificates={"US": "PG"}, shops=SHOP), BROWSE),
-        # a shop, a trailer and a word that is no certificate say nothing
-        (replace(FILM, editions=articles("fr"), shops=SHOP, trailers=3), SEARCH),
+        # a shop and a word that is no certificate say nothing
+        (replace(FILM, editions=articles("fr"), shops=SHOP), SEARCH),
         (replace(FILM, editions=articles("fr"), shops=SHOP, certificates={"US": "NR"}), SEARCH),
         (replace(FILM, editions=articles("fr"), certificates={"US": "PG"}), SEARCH),
     ],
@@ -176,16 +177,12 @@ def test_a_short_needs_more_behind_it_than_a_feature():
     assert shelf(replace(untimed, votes=10, editions=articles("en"))) == SEARCH
 
 
-def test_a_title_needs_a_poster_and_a_story_in_any_language():
+def test_a_title_needs_a_poster_and_a_story():
     known = replace(FILM, votes=90)
     assert shelf(replace(known, poster=False)) == SEARCH
-    assert shelf(replace(known, overviews=("Too short.",))) == SEARCH
-    german = "Diese Geschichte erzählt lang genug, worum es in diesem Film eigentlich geht."
-    assert shelf(replace(known, overviews=("", german))) == BROWSE
-    assert (
-        shelf(replace(known, overviews=("この映画が何についての物語かを十分に伝える文章です。",)))
-        == BROWSE
-    )
+    assert shelf(replace(known, told=False)) == SEARCH
+    assert not long_enough("Too short.", BAR)
+    assert long_enough("この映画が何についての物語かを十分に伝える文章です。", BAR)
 
 
 def test_what_is_known_to_be_bad_leaves_search_too_unless_it_is_famous():

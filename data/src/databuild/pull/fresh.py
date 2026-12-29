@@ -12,7 +12,8 @@ from typing import Any
 from ..context import Context
 from ..errors import StageFailed
 from ..net import NetError, Request
-from ..settings import need, read_secret
+from ..settings import need
+from .tmdb import make_client
 
 ATTEMPTS = 4
 BACKOFF = 1.5
@@ -76,14 +77,15 @@ def next_season(doc: dict[str, Any] | None) -> dict[str, Any] | None:
 def build_fresh(ctx: Context, sleep: Callable[[float], None] = time.sleep) -> dict[str, Any]:
     tmdb = ctx.settings.tmdb
     base = need(tmdb.api_base, "tmdb.api_base")
-    key = read_secret(tmdb.key_file, "tmdb.key_file")
+    # the pull's client knows both kinds of key; this job keeps its own retry rules
+    client = make_client(ctx)
 
     def ask(path: str, **params: Any) -> dict[str, Any] | None:
         """The answer, None for a title TMDB does not have, and a failure after every attempt."""
-        query = {"api_key": key.reveal(), "language": "en-US", **params}
+        query, headers = client.signed({"language": "en-US", **params})
         for attempt in range(1, ATTEMPTS + 1):
             try:
-                reply = ctx.transport.fetch(Request(base, path, query, timeout=TIMEOUT))
+                reply = ctx.transport.fetch(Request(base, path, query, headers, timeout=TIMEOUT))
                 if reply.status == 200:
                     return reply.json()
                 if reply.status == 404:

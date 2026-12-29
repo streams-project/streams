@@ -74,12 +74,24 @@ def test_s134_only_titles_of_the_view_get_a_vector(context):
     assert any("vectors left out" in line for line in ctx.said)
 
 
-def test_s133_the_view_uses_the_build_date_and_titles_stay_in_the_table(context):
-    ctx = built(context())
-    export(ctx)
+def test_s133_a_row_shows_the_shelves_the_judge_chose_and_the_rest_can_be_found(context):
+    ctx = context()
+    ctx.settings = replace(ctx.settings, embed=Embed(dimensions=DIM), group=Group(method="kmeans"))
+    make_titles(ctx.work / "titles.db", 240)
+    db = sqlite3.connect(ctx.work / "titles.db")
+    for shelf, rest in (("search", 1), ("soon", 2), ("out", 3)):
+        db.execute("UPDATE titles SET shelf = ? WHERE tmdb_id % 8 = ?", (shelf, rest))
+    db.commit()
+    db.close()
+    for stage in (embed, group, name, export):
+        stage(ctx)
     db = opened(ctx)
-    view = db.execute("SELECT sql FROM sqlite_master WHERE name = 'catalog'").fetchone()[0]
-    assert ">= 2025" in view
+    held = dict(db.execute("SELECT shelf, count(*) FROM titles GROUP BY shelf"))
+    assert held == {"browse": 150, "search": 30, "soon": 30}, "what is out never leaves"
+    assert db.execute("SELECT count(*) FROM catalog").fetchone() == (150,)
+    assert db.execute("SELECT count(*) FROM catalog_search").fetchone() == (60,)
+    kept = np.fromfile(ctx.out / "vectors.keys", dtype="<u4")
+    assert len(kept) == 150, "only what a row may hold has a vector"
 
 
 def test_the_view_gives_public_ids_and_packed_keys(context):

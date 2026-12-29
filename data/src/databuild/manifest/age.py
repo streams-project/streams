@@ -34,6 +34,20 @@ def set_age_hours(folder: Path, now: datetime) -> float:
     return (now.timestamp() * 1000 - built) / MS_PER_HOUR
 
 
+def oldest_title_days(folder: Path, now: datetime) -> float | None:
+    """Days since the oldest answer in the set was given. The build date hides this: a set built
+    today can hold text that is half a year old."""
+    path = folder / BY_ROLE["catalog"].path
+    if not path.exists():
+        return None
+    db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        oldest = db.execute("SELECT min(fetched_at) FROM titles").fetchone()[0]
+    finally:
+        db.close()
+    return (now.timestamp() - oldest) / 86400 if oldest else None
+
+
 def popularity_age_hours(folder: Path, now: datetime) -> float | None:
     path = folder / BY_ROLE["popularity"].path
     if not path.exists():
@@ -62,6 +76,11 @@ def check_age(ctx: Context) -> None:
     ctx.say(f"age: set {age:.1f} hours")
     if age > limits.set_days * 24:
         problems.append(f"the set is {age / 24:.1f} days old, limit {limits.set_days}")
+    oldest = oldest_title_days(ctx.out, now)
+    if oldest is not None:
+        ctx.say(f"age: oldest title answer {oldest:.0f} days")
+        if oldest > limits.title_days:
+            problems.append(f"a title is {oldest:.0f} days old, limit {limits.title_days}")
     popularity = popularity_age_hours(ctx.out, now)
     if popularity is not None:
         ctx.say(f"age: popularity {popularity:.1f} hours")

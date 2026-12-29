@@ -1,4 +1,6 @@
-"""TMDB's daily id exports: every film and series id with its popularity. They need no key."""
+"""TMDB's daily id exports: every film and series id with its popularity. They need no key.
+
+They say which ids exist. The popularity in them orders the Top 10 and decides nothing else."""
 
 from __future__ import annotations
 
@@ -24,6 +26,10 @@ class Export:
     day: date
     rows: list[dict[str, Any]]
 
+    def live_ids(self) -> Iterator[int]:
+        """Ids that exist today, adult ones left out."""
+        return (row["id"] for row in self.rows if not row.get("adult"))
+
 
 def read_export(ctx: Context, kind: str) -> Export:
     """The newest export of the last five days. None of them means the job fails, loudly."""
@@ -41,10 +47,3 @@ def read_export(ctx: Context, kind: str) -> Export:
         lines = gzip.decompress(reply.body).decode().splitlines()
         return Export(kind, day, [json.loads(line) for line in lines if line])
     raise StageFailed(f"exports: no {name} file in the last {DAYS_BACK} days")
-
-
-def wanted(export: Export, min_popularity: float) -> Iterator[tuple[float, str, int]]:
-    """Titles at or above the popularity floor, adult ones left out."""
-    for row in export.rows:
-        if row["popularity"] >= min_popularity and not row.get("adult"):
-            yield row["popularity"], export.kind, row["id"]

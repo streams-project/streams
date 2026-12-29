@@ -17,11 +17,13 @@ from typing import Any
 
 import numpy as np
 
+from ..clean.proof import Facts, settled_rating
 from ..clean.rule import rule_sql
 from ..context import Context
 from ..embed.quant import restore, unit
 from ..embed.run import read_master
 from ..errors import StageFailed
+from ..settings import Bar
 from ..vocab import load
 
 ROWS_FILE = "rows.json"
@@ -83,16 +85,17 @@ def passes(t: dict[str, Any], r: dict[str, Any]) -> bool:
     return not ("anime" in r and t["anime"] != r["anime"])
 
 
-def load_titles(titles_db: Path, where: str) -> dict[int, dict[str, Any]]:
+def load_titles(titles_db: Path, where: str, bar: Bar) -> dict[int, dict[str, Any]]:
     db = sqlite3.connect(f"file:{titles_db}?mode=ro", uri=True)
     held: dict[int, dict[str, Any]] = {}
     for row in db.execute(
         "SELECT id, media_type, genres, keywords, release_year, original_language, origin_country,"
-        " vote_average, vote_count, popularity, poster_path, backdrop_path, length(overview),"
+        " vote_average, vote_count, poster_path, backdrop_path,"
         f" is_anime FROM titles WHERE {where}"
     ):
-        key, kind, genres, kw, year, language, country, rating, votes, pop = row[:10]
-        poster, backdrop, text, anime = row[10:]
+        key, kind, genres, kw, year, language, country, rating, votes = row[:9]
+        poster, backdrop, anime = row[9:]
+        settled = Facts(kind, key, votes=votes or 0, rating=rating or 0.0)
         held[key] = {
             "kind": kind,
             "genres": {g.strip() for g in (genres or "").split(",") if g.strip()},
@@ -101,12 +104,10 @@ def load_titles(titles_db: Path, where: str) -> dict[int, dict[str, Any]]:
             "language": language or "",
             "countries": _json_set(country),
             "anime": bool(anime),
-            "quality": (rating or 0) >= 6.0
-            and (pop or 0) >= 2.0
-            and (text or 0) >= 60
+            # the same test the server puts a title through before it stands in a row
+            "quality": settled_rating(settled, bar) >= bar.row_rating
             and bool(poster)
-            and bool(backdrop)
-            and ((votes or 0) == 0 or (votes or 0) >= 10),
+            and bool(backdrop),
         }
     db.close()
     return held
@@ -329,8 +330,7 @@ def build_rows(
 def write_rows(ctx: Context, events: dict[str, Any]) -> None:
     rows, keys, _ = read_master(ctx.work / "vectors")
     vectors = restore(rows)
-    where = rule_sql(ctx.as_of, ctx.votes)
-    titles = load_titles(ctx.work / "titles.db", where)
+    titles = load_titles(ctx.work / "titles.db", rule_sql(), ctx.settings.bar)
     small = len(keys) < FULL_SIZE
     support = max(4, len(keys) // 100) if small else MIN_SUPPORT
     top = min(TOP, support)

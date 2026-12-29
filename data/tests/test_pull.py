@@ -9,18 +9,22 @@ import pytest
 
 from databuild.errors import FeatureOff, StageFailed
 from databuild.net import NetError, Reply
-from databuild.pull.details import pull_details, pull_refresh
+from databuild.pull.details import candidates, pull_details, pull_refresh
+from databuild.pull.evidence import evidence_db, open_evidence
 from databuild.pull.exports import read_export
 from databuild.pull.fresh import pull_fresh
 from databuild.pull.popularity import pull_popularity
 from databuild.pull.tmdb import (
     Limiter,
+    fetch_seasons,
     lost_is_systemic,
+    make_client,
     open_pull,
     parse_season,
     parse_title,
     pick_art,
     pick_logo,
+    season_numbers,
 )
 
 from .conftest import API, EXPORTS, KEY, NOW, FakeTransport, gz_lines
@@ -138,6 +142,13 @@ def tv_doc(i=2):
         "external_ids": {"imdb_id": "tt2"},
         "credits": {"cast": [{"name": "Eve"}], "crew": []},
         "images": {"logos": []},
+        "watch/providers": {
+            "results": {
+                "US": {"link": "x", "flatrate": [{"provider_name": "Some Shop"}]},
+                "DE": {"rent": [{"provider_name": "Other Shop"}, {"provider_name": "Some Shop"}]},
+            }
+        },
+        "season/1": SEASON,
     }
 
 
@@ -170,10 +181,21 @@ def exports():
     }
 
 
+def speak_for(ctx, titles=(("movie", 1), ("tv", 2), ("movie", 6)), votes=20):
+    """The evidence and the lists as their stages leave them."""
+    db = open_evidence(evidence_db(ctx))
+    at = int(NOW.timestamp())
+    for kind, title_id in titles:
+        db.execute("INSERT INTO items VALUES (?,?,?)", (kind, title_id, f"Q{title_id}{kind}"))
+        db.execute("INSERT INTO known VALUES (?,?,?,?)", (f"Q{title_id}{kind}", "en fr", 0, at))
+        db.execute("INSERT INTO listed VALUES (?,?,'voted',?,'',?)", (kind, title_id, votes, at))
+    db.commit()
+    db.close()
+    return ctx
+
+
 def full_transport():
-    return FakeTransport(
-        {**exports(), "/movie/1": movie_doc(), "/tv/2": tv_doc(), "/tv/2/season/1": SEASON}
-    )
+    return FakeTransport({**exports(), "/movie/1": movie_doc(), "/tv/2": tv_doc()})
 
 
 def test_logo_rule_is_english_then_no_text_then_any():
@@ -258,9 +280,9 @@ def test_limiter_slows_on_429_and_recovers_to_its_target():
     assert limiter.rate == 8.0
 
 
-def test_pull_skips_low_popularity_and_adult_ids_and_stores_episodes(context, key_file):
+def test_pull_asks_only_about_titles_somebody_speaks_for(context, key_file):
     transport = full_transport()
-    ctx = context(transport, api_base=API, exports_base=EXPORTS, key_file=key_file)
+    ctx = speak_for(context(transport, api_base=API, exports_base=EXPORTS, key_file=key_file))
     pull_details(ctx)
     db = sqlite3.connect(ctx.work / "pull.db")
     assert sorted(db.execute("SELECT media_type, id FROM titles")) == [("movie", 1), ("tv", 2)]
@@ -271,12 +293,76 @@ def test_pull_skips_low_popularity_and_adult_ids_and_stores_episodes(context, ke
         ("/e1.jpg", 48),
         ("/e2.jpg", 51),
     ]
-    assert not [c for c in transport.calls if c.path.startswith("/movie/5")]
+    shops = db.execute("SELECT shops FROM titles WHERE media_type = 'tv'").fetchone()[0]
+    assert json.loads(shops) == ["Other Shop", "Some Shop"]
+    asked = {c.path for c in transport.calls}
+    assert "/movie/5" not in asked, "it exists, and nobody speaks for it"
+    assert "/movie/6" not in asked, "the export says it is adult"
+
+
+def test_the_best_spoken_for_titles_come_first_whatever_their_popularity(context, key_file):
+    ctx = context(full_transport(), api_base=API, exports_base=EXPORTS, key_file=key_file)
+    speak_for(ctx, [("movie", 1)], votes=3)
+    speak_for(ctx, [("tv", 2)], votes=900)
+    assert candidates(ctx) == [("tv", 2), ("movie", 1)]
+
+
+def test_pull_with_no_evidence_says_what_to_run(context, key_file):
+    ctx = context(full_transport(), api_base=API, exports_base=EXPORTS, key_file=key_file)
+    with pytest.raises(StageFailed, match="run the evidence and lists stages"):
+        pull_details(ctx)
+
+
+def test_seasons_are_asked_for_once_and_only_for_series_the_bar_keeps(context, key_file):
+    routes = full_transport().routes
+    routes["/tv/2"] = [
+        {**tv_doc(), "vote_count": 0, "content_ratings": {}},
+        tv_doc(),
+    ]
+    ctx = context(FakeTransport(routes), api_base=API, exports_base=EXPORTS, key_file=key_file)
+    speak_for(ctx, votes=0)
+    pull_details(ctx)
+    calls = [c.params["append_to_response"] for c in ctx.transport.calls if c.path == "/tv/2"]
+    assert len(calls) == 1, "one article and no votes keep nothing"
+    db = sqlite3.connect(ctx.work / "evidence.db")
+    db.execute("UPDATE listed SET votes = 500")
+    db.commit()
+    for _ in range(2):
+        pull_details(ctx)
+    calls = [c.params["append_to_response"] for c in ctx.transport.calls if c.path == "/tv/2"]
+    assert calls[1:] == ["season/0,season/1"]
+
+
+def test_a_long_series_comes_twenty_seasons_a_call():
+    asked = []
+
+    class Fake:
+        def get(self, path, append_to_response):
+            parts = append_to_response.split(",")
+            asked.append(len(parts))
+            return Reply(200, json.dumps({p: SEASON for p in parts if p != "season/0"}).encode())
+
+    status, seasons, episodes = fetch_seasons(Fake(), 7, season_numbers(43))
+    assert (status, asked) == (200, [20, 20, 4])
+    assert (len(seasons), len(episodes)) == (43, 86)
+
+
+def test_a_token_goes_in_a_header_and_never_in_the_address(context, tmp_path):
+    path = tmp_path / "keys.env"
+    path.write_text(f"OTHER=no\nexport READ_TOKEN='{KEY}'\n")
+    ctx = context(full_transport(), api_base=API, token_file=str(path), token_name="READ_TOKEN")
+    make_client(ctx).get("/movie/1")
+    call = ctx.transport.calls[0]
+    assert call.headers == {"Authorization": f"Bearer {KEY}"}
+    assert KEY not in call.url()
+    with pytest.raises(StageFailed, match="no value of that name"):
+        make_client(context(api_base=API, token_file=str(path), token_name="ABSENT"))
 
 
 def test_a_second_run_resumes_and_fetches_nothing_new(context, key_file):
     transport = full_transport()
     ctx = context(transport, api_base=API, exports_base=EXPORTS, key_file=key_file)
+    speak_for(ctx)
     pull_details(ctx)
     before = len([c for c in transport.calls if c.path.startswith(("/movie/", "/tv/"))])
     pull_details(ctx)
@@ -287,6 +373,7 @@ def test_a_second_run_resumes_and_fetches_nothing_new(context, key_file):
 def test_a_refused_key_stops_the_run_with_no_key_in_the_text(context, key_file):
     routes = {**exports(), "/movie/1": Reply(401), "/tv/2": Reply(401)}
     ctx = context(FakeTransport(routes), api_base=API, exports_base=EXPORTS, key_file=key_file)
+    speak_for(ctx)
     with pytest.raises(StageFailed) as caught:
         pull_details(ctx)
     assert KEY not in str(caught.value)
@@ -298,9 +385,9 @@ def test_a_rate_limit_answer_is_retried_after_its_wait(context, key_file):
         **exports(),
         "/movie/1": [Reply(429, headers={"retry-after": "0"}), movie_doc()],
         "/tv/2": tv_doc(),
-        "/tv/2/season/1": SEASON,
     }
     ctx = context(FakeTransport(routes), api_base=API, exports_base=EXPORTS, key_file=key_file)
+    speak_for(ctx)
     pull_details(ctx)
     db = sqlite3.connect(ctx.work / "pull.db")
     assert db.execute("SELECT count(*) FROM titles").fetchone() == (2,)
@@ -328,7 +415,7 @@ def ends_in_time(call, seconds=20.0):
 
 
 def unreadable_routes(answer):
-    return {**exports(), "/movie/1": answer, "/tv/2": tv_doc(), "/tv/2/season/1": SEASON}
+    return {**exports(), "/movie/1": answer, "/tv/2": tv_doc()}
 
 
 @pytest.mark.parametrize(
@@ -350,6 +437,7 @@ def test_an_answer_this_build_cannot_read_fails_that_fetch_and_the_pull_ends(
         exports_base=EXPORTS,
         key_file=key_file,
     )
+    speak_for(ctx)
     ends_in_time(lambda: pull_details(ctx))
     db = sqlite3.connect(ctx.work / "pull.db")
     assert sorted(db.execute("SELECT media_type, id FROM titles")) == [("tv", 2)]
@@ -382,6 +470,7 @@ def test_a_run_that_stores_nothing_fails_the_build(context, key_file, monkeypatc
         exports_base=EXPORTS,
         key_file=key_file,
     )
+    speak_for(ctx)
     with pytest.raises(StageFailed, match="nothing this build could store") as caught:
         ends_in_time(lambda: pull_details(ctx))
     assert f"2 {why}" in str(caught.value)
@@ -412,6 +501,7 @@ def test_pull_is_off_with_no_address_or_key(context, key_file):
 def test_six_month_refresh_fetches_old_titles_and_purges_what_is_gone(context, key_file):
     transport = full_transport()
     ctx = context(transport, api_base=API, exports_base=EXPORTS, key_file=key_file)
+    speak_for(ctx)
     pull_details(ctx)
     db = sqlite3.connect(ctx.work / "pull.db")
     old = int(NOW.timestamp()) - 200 * 86400
@@ -426,9 +516,35 @@ def test_six_month_refresh_fetches_old_titles_and_purges_what_is_gone(context, k
     assert db.execute("SELECT count(*) FROM episodes").fetchone() == (0,)
 
 
+def test_refresh_comes_before_an_answer_is_too_old_and_sooner_for_a_new_title(context, key_file):
+    transport = full_transport()
+    ctx = context(transport, api_base=API, exports_base=EXPORTS, key_file=key_file)
+    speak_for(ctx)
+    pull_details(ctx)
+    db = sqlite3.connect(ctx.work / "pull.db")
+    now = int(NOW.timestamp())
+
+    def refreshed(age_days, released):
+        db.execute("UPDATE titles SET fetched_at = ?, release_date = ?", (now, released))
+        db.execute(
+            "UPDATE titles SET fetched_at = ? WHERE media_type = 'movie'", (now - age_days * 86400,)
+        )
+        db.commit()
+        before = len(transport.calls)
+        pull_refresh(ctx)
+        return [c.path for c in transport.calls[before:]]
+
+    assert refreshed(149, "2020-01-01") == []
+    assert refreshed(151, "2020-01-01") == ["/movie/1"]
+    # facts about a new title change by the week, and they decide whether it outlives its grace
+    assert refreshed(29, "2026-10-01") == []
+    assert refreshed(31, "2026-10-01") == ["/movie/1"]
+
+
 def test_refresh_leaves_titles_inside_the_limit(context, key_file):
     transport = full_transport()
     ctx = context(transport, api_base=API, exports_base=EXPORTS, key_file=key_file)
+    speak_for(ctx)
     pull_details(ctx)
     calls = len(transport.calls)
     pull_refresh(ctx)

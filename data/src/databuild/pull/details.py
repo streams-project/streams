@@ -1,44 +1,106 @@
-"""Details pull and the six month refresh, one work list each."""
+"""Details pull, the seasons of what the bar keeps, and the six month refresh."""
 
 from __future__ import annotations
 
+import math
+import sqlite3
 from datetime import UTC, datetime, time, timedelta
 
+from ..clean.judge import judged
+from ..clean.proof import BROWSE, SOON, Facts, hollow_editions
 from ..context import Context
-from .exports import read_export, wanted
-from .tmdb import make_client, open_pull, pull_db, pull_titles, stale_titles
+from ..errors import StageFailed
+from .evidence import evidence_db, read_known, read_lists
+from .exports import read_export
+from .tmdb import Client, make_client, open_pull, pull_db, pull_seasons, pull_titles, stale_titles
+
+Key = tuple[str, int]
+
+
+def candidates(ctx: Context) -> list[Key]:
+    """Titles somebody has spoken for: an article, an award, votes, or being new. The best spoken
+    for come first, so a run that is stopped early has the titles that matter most.
+
+    An export says which ids still exist. Its popularity is not read.
+    """
+    path = evidence_db(ctx)
+    known = read_known(path)
+    votes = {(kind, title_id): count for kind, title_id, count in read_lists(path)}
+    if not known or not votes:
+        raise StageFailed("pull: no evidence; run the evidence and lists stages first")
+    hollow = hollow_editions(
+        (Facts(kind, i, editions=k.editions) for (kind, i), k in known.items()), ctx.settings.bar
+    ) | frozenset(ctx.settings.bar.hollow_editions)
+    live = {(kind, i) for kind in ("movie", "tv") for i in read_export(ctx, kind).live_ids()}
+    strength: dict[Key, float] = {}
+    for key, facts in known.items():
+        count = len(facts.editions - hollow)
+        if count or facts.awards:
+            strength[key] = math.log1p(count) + math.log1p(facts.awards)
+    for key, count in votes.items():
+        strength[key] = strength.get(key, 0.0) + math.log1p(count)
+    wanted = [key for key in strength if key in live]
+    wanted.sort(key=lambda key: (-strength[key], key))
+    ctx.say(
+        f"pull: {len(wanted)} titles somebody speaks for, {len(strength) - len(wanted)} more"
+        f" are gone or adult; editions left out: {', '.join(sorted(hollow)) or 'none'}"
+    )
+    return wanted
 
 
 def pull_details(ctx: Context, limit: int = 0) -> None:
-    """New titles above the popularity floor, most popular first. Finished ids are skipped."""
+    """Titles spoken for and not held yet, then the seasons of the series the bar keeps."""
     client = make_client(ctx)
     db = open_pull(pull_db(ctx))
     done = set(db.execute("SELECT media_type, id FROM fetch_log"))
-    work: list[tuple[float, str, int]] = []
-    for kind in ("movie", "tv"):
-        export = read_export(ctx, kind)
-        work.extend(wanted(export, ctx.settings.tmdb.min_popularity))
-    work.sort(key=lambda t: (-t[0], t[1], t[2]))
-    todo = [(kind, title_id) for _, kind, title_id in work if (kind, title_id) not in done]
+    work = candidates(ctx)
+    todo = [key for key in work if key not in done]
     if limit:
         todo = todo[:limit]
     ctx.say(f"pull: {len(work)} wanted, {len(done)} already done, {len(todo)} to do")
     counts = pull_titles(ctx, client, todo, db, ctx.settings.tmdb.workers)
     ctx.say(f"pull: {counts.text()}")
+    kept_seasons(ctx, client, db)
+
+
+def kept_seasons(ctx: Context, client: Client, db: sqlite3.Connection) -> None:
+    """Seasons of kept series that have none, or whose details are newer than their seasons."""
+    held = {
+        title_id: (seasons, fresh)
+        for title_id, seasons, fresh in db.execute(
+            "SELECT t.id, t.seasons, coalesce(l.fetched_at >= t.fetched_at, 0) FROM titles t"
+            " LEFT JOIN season_log l ON l.id = t.id WHERE t.media_type = 'tv'"
+        )
+    }
+    work = [
+        (facts.id, held[facts.id][0])
+        for facts, verdict in judged(ctx)
+        if facts.kind == "tv" and verdict.shelf in (BROWSE, SOON) and not held[facts.id][1]
+    ]
+    ctx.say(f"seasons: {len(work)} kept series to ask about")
+    if work:
+        ctx.say(f"seasons: {pull_seasons(ctx, client, work, db)} series stored")
+
+
+def _cutoff(ctx: Context, days: int) -> datetime:
+    return datetime.combine(ctx.as_of - timedelta(days=days), time.min, UTC)
 
 
 def refresh_cutoff(ctx: Context) -> datetime:
-    day = ctx.as_of - timedelta(days=ctx.settings.tmdb.refresh_days)
-    return datetime.combine(day, time.min, UTC)
+    """Answers older than this may not be used."""
+    return _cutoff(ctx, ctx.settings.tmdb.refresh_days)
 
 
 def pull_refresh(ctx: Context, limit: int = 0) -> None:
-    """Fetches again every title older than the limit. A title TMDB no longer has is purged."""
+    """Fetches again every title that will soon be too old, and new ones sooner. A title TMDB no
+    longer has is purged."""
     client = make_client(ctx)
     db = open_pull(pull_db(ctx))
-    todo = stale_titles(db, refresh_cutoff(ctx))
+    days = min(ctx.settings.tmdb.refresh_after, ctx.settings.tmdb.refresh_days)
+    new = (ctx.as_of - timedelta(days=ctx.settings.bar.grace_days)).isoformat()
+    todo = stale_titles(db, _cutoff(ctx, days), new, _cutoff(ctx, ctx.settings.tmdb.refresh_new))
     if limit:
         todo = todo[:limit]
-    ctx.say(f"refresh: {len(todo)} titles older than {ctx.settings.tmdb.refresh_days} days")
+    ctx.say(f"refresh: {len(todo)} titles older than {days} days, or new and changing")
     counts = pull_titles(ctx, client, todo, db, ctx.settings.tmdb.workers)
     ctx.say(f"refresh: {counts.text()}")

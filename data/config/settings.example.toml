@@ -10,12 +10,68 @@ out = "build/out"
 api_base = ""
 exports_base = ""
 key_file = ""
+# Or a read token, sent as a header, from a file of NAME=value lines. token_name picks the line.
+token_file = ""
+token_name = ""
 # Translations kept for each title: the interface languages. Any region of a language is kept.
 languages = ["en-US", "ar-SA", "de-DE", "es-ES", "fr-FR", "he-IL", "hi-IN", "it-IT", "ja-JP", "ko-KR", "nl-NL", "pl-PL", "pt-BR", "ru-RU", "sv-SE", "tr-TR", "zh-CN"]
-min_popularity = 2.0
 rps = 30.0
 workers = 24
+# TMDB lets nobody keep an answer longer than six months. Titles are asked about again earlier, and
+# new ones every month.
 refresh_days = 180
+refresh_after = 150
+refresh_new = 30
+
+[evidence]
+# Wikidata says which titles have articles and awards. Without it nothing can be vouched for.
+wikidata_endpoint = ""
+user_agent = ""
+refresh_days = 30
+workers = 2
+most_lost = 0.1
+
+[bar]
+# What it takes to be on the shelves. docs/bar.md gives the reason and the measurement of each.
+min_story = 60
+min_story_dense = 20
+min_runtime = 40
+min_episodes = 2
+film_articles = 3
+series_articles = 5
+hollow_editions = []
+twin_editions = ["simple"]
+min_rise = 1.5
+edition_titles = 100
+lesser_articles = 3
+famous_articles = 9
+audience_proof = 1.0
+audience_sign = 0.25
+votes_proof_least = 10
+votes_sign_least = 3
+cell_titles = 20
+usual_votes = 10.0
+most_lost = 0.2
+film_boards = 2
+series_boards = 4
+network_record = 0.6
+network_series = 5
+grace_days = 180
+upcoming_days = 180
+bad_votes = 20
+bad_rating = 4.0
+rating_middle = 6.0
+rating_weight = 10.0
+row_rating = 5.5
+full_articles = 30
+full_audience = 20.0
+full_boards = 12
+trust = 0.7
+count_awards = true
+# Paid services that prove a title alone, by the name TMDB gives them. None is chosen here.
+services = []
+# Services a build must not read at all.
+ignored_services = []
 
 [embed]
 # hashing needs no model and proves function only. Others: local-model, http.
@@ -72,6 +128,7 @@ schema_dir = ""
 
 [age]
 # Limits for `databuild age`. A set older than these ends the job with a failure.
-set_days = 200
+set_days = 15
+title_days = 180
 popularity_hours = 36
 fresh_hours = 12

@@ -5,7 +5,7 @@ the manifest stage refuses any file this table does not list.
 
 | Role | File | Required | Writer | Inputs | Can a stranger rebuild it | When missing |
 |---|---|---|---|---|---|---|
-| catalog | `catalog.db` | yes | export | titles.db, groups.db, the build date | Yes, with their own TMDB key, or from the open sample | No set. The stage fails. |
+| catalog | `catalog.db` | yes | export | titles.db with every title's shelf and reasons, groups.db | Yes, with their own TMDB key, or from the open sample | No set. The stage fails. |
 | vectors | `vectors.bin` | yes | export | master rows from embed, the catalogue view | Yes, with their own TMDB key, or from the open sample | No set. The stage fails. |
 | vector_keys | `vectors.keys` | yes | export | master keys from embed, the catalogue view | Yes, with their own TMDB key, or from the open sample | No set. The stage fails. |
 | seeds | `seeds.bin` | yes | export | world level 2 groups, vectors, popularity, ratings | Yes, with their own TMDB key, or from the open sample | No set. The stage fails. |

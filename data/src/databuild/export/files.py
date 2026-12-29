@@ -36,7 +36,7 @@ FILES: tuple[FileSpec, ...] = (
         "catalog.db",
         True,
         "export",
-        "titles.db, groups.db, the build date",
+        "titles.db with every title's shelf and reasons, groups.db",
         TMDB_KEY,
         "No set. The stage fails.",
     ),

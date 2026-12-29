@@ -14,7 +14,7 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 
 from ..settings import Bar
@@ -53,14 +53,13 @@ class Facts:
     adult: bool = False
     extra: bool = False
     poster: bool = False
-    overviews: tuple[str, ...] = ()
+    told: bool = False
     votes: int = 0
     rating: float = 0.0
     editions: frozenset[str] = frozenset()
     awards: int = 0
     certificates: Mapping[str, str] = field(default_factory=dict)
     shops: frozenset[str] = frozenset()
-    trailers: int = 0
     networks: tuple[str, ...] = ()
     episodes: int = 0
     item: str = ""
@@ -94,6 +93,7 @@ class Norms:
     votes: Mapping[tuple[str, str, int], float] = field(default_factory=dict)
     hollow: frozenset[str] = frozenset()
     networks: Mapping[str, tuple[int, int]] = field(default_factory=dict)
+    fallback: float = math.inf
 
     def usual_votes(self, facts: Facts) -> float:
         """The nearest group that is large enough: language and decade, then decade, then kind."""
@@ -104,7 +104,7 @@ class Norms:
         ):
             if key in self.votes:
                 return self.votes[key]
-        return math.inf
+        return self.fallback
 
 
 @dataclass(frozen=True)
@@ -115,12 +115,10 @@ class Verdict:
     reasons: tuple[str, ...]
 
 
-def told(facts: Facts, bar: Bar) -> bool:
-    """A story long enough to choose by, in any language kept."""
-    return any(
-        len(text) >= (bar.min_story_dense if _DENSE.search(text) else bar.min_story)
-        for text in (t.strip() for t in facts.overviews)
-    )
+def long_enough(text: str, bar: Bar) -> bool:
+    """A story one can choose a title by."""
+    text = text.strip()
+    return len(text) >= (bar.min_story_dense if _DENSE.search(text) else bar.min_story)
 
 
 def own_article(facts: Facts) -> bool:
@@ -262,7 +260,7 @@ def judge(facts: Facts, norms: Norms, bar: Bar, as_of: date) -> Verdict:
         return to(OUT, "bad", "bad")
     if not facts.poster:
         return to(SEARCH, "bare", "no poster")
-    if not told(facts, bar):
+    if not facts.told:
         return to(SEARCH, "bare", "no story")
 
     day = facts.day
@@ -385,8 +383,8 @@ def network_records(titles: Iterable[Facts], norms: Norms, bar: Bar) -> dict[str
 def learn(titles: Callable[[], Iterable[Facts]], bar: Bar) -> Norms:
     """Reads the titles a few times and returns what is usual among them."""
     hollow = hollow_editions(titles(), bar) | frozenset(bar.hollow_editions)
-    norms = Norms(usual_votes(titles(), hollow, bar), hollow)
-    return Norms(norms.votes, hollow, network_records(titles(), norms, bar))
+    norms = Norms(usual_votes(titles(), hollow, bar), hollow, {}, bar.usual_votes)
+    return replace(norms, networks=network_records(titles(), norms, bar))
 
 
 # One title, two entries.

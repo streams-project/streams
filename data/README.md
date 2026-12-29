@@ -17,7 +17,10 @@ hold a path to a file, never a key.
 
     ./scripts/check                 what must pass before each commit
     databuild sample                the open sample, from nothing
-    databuild pull                  title details from TMDB
+    databuild evidence              which titles have articles and awards, from Wikidata
+    databuild lists                 titles people voted on, and titles just out, from TMDB
+    databuild pull                  details of the titles those name, and seasons of the kept ones
+    databuild refresh               titles that will soon be too old to keep
     databuild all                   clean, embed, group, name, export, manifest, verify
     databuild verify                check a set against its manifest
     databuild age                   fail when a set or a daily file is too old
@@ -33,15 +36,17 @@ fails and names it, instead of passing quietly; CI checks both out.
 
 | Stage | Reads | Writes |
 |---|---|---|
-| pull | TMDB, one key per deployer | `pull.db` |
-| clean | `pull.db` | `titles.db`, with rows older than six months left out |
+| evidence | Wikidata, no key | `evidence.db` |
+| lists | TMDB | `evidence.db` |
+| pull | TMDB, one key per deployer, `evidence.db` | `pull.db` |
+| clean | `pull.db`, `evidence.db` | `titles.db` with every title judged, `bar.json`; rows older than six months left out |
 | embed | `titles.db`, or a file of open text | master rows of int8 values and a scale |
 | group | master rows, optional review vectors | `groups.db`, `groups.npz` |
 | name | groups, own vocabulary, optional text model | group names, rows, vocabulary vectors |
 | export | everything above | the files a server reads |
 | manifest | the output folder | `manifest.json`, `manifest.sig` |
 
-`docs/files.md` lists every file of a set, what writes it, whether a stranger can rebuild it, and
+`docs/bar.md` says what puts a title on the shelves and why. `docs/files.md` lists every file of a set, what writes it, whether a stranger can rebuild it, and
 what a build gives without it. The manifest stage refuses any file that table does not name.
 
 ## The open sample
@@ -57,8 +62,10 @@ not measured.
 
 ## Scheduled jobs
 
-`jobs/` holds systemd user units. New titles run every six hours at minute 23, and popularity runs
-daily. Each job ends with `verify` and `age`, so a stale or wrong set fails the unit, and a failed
+`jobs/` holds systemd user units. New titles run every six hours at minute 23, popularity runs
+daily, and a weekly job asks every source again and builds a new set. That is how a title joins, how a
+changed one moves and how a new one leaves its grace. A source that is down stops the job and the
+set in service stays. Each job ends with `verify` and `age`, so a stale or wrong set fails the unit, and a failed
 unit starts `jobs/alarm`. `~/.config/databuild/env` sets `DATABUILD_HOME`, `DATABUILD_SETTINGS` and
 `ALARM_COMMAND`. A full rebuild is run by hand on a GPU machine.
 

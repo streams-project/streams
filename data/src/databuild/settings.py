@@ -25,11 +25,30 @@ class Tmdb:
     api_base: str = ""
     exports_base: str = ""
     key_file: str = ""
+    # A read token instead of a key, sent as a header, from a file of `NAME=value` lines.
+    token_file: str = ""
+    token_name: str = ""
     languages: tuple[str, ...] = ("en-US",)
-    min_popularity: float = 2.0
     rps: float = 30.0
     workers: int = 24
+    # TMDB lets nobody keep an answer for longer than six months. Titles are asked about again
+    # from `refresh_after` days, so none is lost on the day it turns too old.
     refresh_days: int = 180
+    refresh_after: int = 150
+    # A title that is still new is asked about again this often.
+    refresh_new: int = 30
+
+
+@dataclass(frozen=True)
+class Evidence:
+    """Wikidata, asked before TMDB: which titles have articles and awards."""
+
+    wikidata_endpoint: str = ""
+    user_agent: str = ""
+    refresh_days: int = 30
+    workers: int = 2
+    # The share of a list or of its batches that may go missing before a run counts as failed.
+    most_lost: float = 0.1
 
 
 @dataclass(frozen=True)
@@ -59,6 +78,10 @@ class Bar:
     votes_proof_least: int = 10
     votes_sign_least: int = 3
     cell_titles: int = 20
+    # The middle vote count until a build holds enough titles to know better.
+    usual_votes: float = 10.0
+    # A build that shelves this share fewer titles than the set in service stops.
+    most_lost: float = 0.2
     # Age boards that prove a title alone. Channels rate their own series, so those need more.
     film_boards: int = 2
     series_boards: int = 4
@@ -72,6 +95,8 @@ class Bar:
     bad_rating: float = 4.0
     rating_middle: float = 6.0
     rating_weight: float = 10.0
+    # What a title in a row is rated at least, once its rating is settled. The server's own number.
+    row_rating: float = 5.5
     # The score, 0 to 1: the values at which a group says all it can, and how far one is trusted.
     full_articles: int = 30
     full_audience: float = 20.0
@@ -146,7 +171,9 @@ class Contract:
 
 @dataclass(frozen=True)
 class Age:
-    set_days: int = 200
+    # A set is built every week, and no answer of TMDB may be older than six months when served.
+    set_days: int = 15
+    title_days: int = 180
     popularity_hours: int = 36
     fresh_hours: int = 12
 
@@ -155,6 +182,7 @@ class Age:
 class Settings:
     paths: Paths = field(default_factory=Paths)
     tmdb: Tmdb = field(default_factory=Tmdb)
+    evidence: Evidence = field(default_factory=Evidence)
     bar: Bar = field(default_factory=Bar)
     embed: Embed = field(default_factory=Embed)
     group: Group = field(default_factory=Group)
@@ -170,6 +198,7 @@ class Settings:
 SECTIONS: dict[str, type] = {
     "paths": Paths,
     "tmdb": Tmdb,
+    "evidence": Evidence,
     "bar": Bar,
     "embed": Embed,
     "group": Group,
@@ -237,6 +266,18 @@ def read_secret(path: str, setting: str) -> Secret:
     if not text:
         raise StageFailed(f"{setting}: the key file is empty")
     return Secret(text)
+
+
+def read_named_secret(path: str, name: str, setting: str) -> Secret:
+    """One value of a file of `NAME=value` lines, or the whole file when no name is given."""
+    text = read_secret(path, setting)
+    if not name:
+        return text
+    for line in text.reveal().splitlines():
+        held, _, value = line.strip().removeprefix("export ").partition("=")
+        if held.strip() == name and value.strip():
+            return Secret(value.strip().strip("\"'"))
+    raise StageFailed(f"{setting}: the file holds no value of that name")
 
 
 def need(value: str, setting: str) -> str:

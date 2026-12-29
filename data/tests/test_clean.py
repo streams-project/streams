@@ -7,86 +7,112 @@ from datetime import date
 import pytest
 
 from databuild.clean.catalog import clean, insert_titles, is_anime, open_titles, other_names
+from databuild.clean.judge import story
 from databuild.clean.rule import make_catalog_view, rule_sql
 from databuild.errors import StageFailed
 from databuild.keys import TV_BIT
+from databuild.settings import Bar
 
 from .conftest import API, EXPORTS, NOW
-from .test_pull import full_transport
+from .test_pull import full_transport, speak_for
+
+COLUMNS = "id tmdb_id media_type adult poster_path overview shelf".split()
 
 
-def shown(rows, as_of=date(2026, 11, 5), votes=True):
+def shown(*rows, view="catalog"):
+    """Ids of the rows a view shows. A row is adult, poster, story and shelf."""
     db = sqlite3.connect(":memory:")
-    db.execute(
-        "CREATE TABLE titles (id INTEGER, tmdb_id INTEGER, media_type TEXT, release_year TEXT,"
-        " vote_average REAL, vote_count INTEGER, adult INTEGER, poster_path TEXT, overview TEXT)"
-    )
-    for i, (kind, year, rating, votes_held) in enumerate(rows):
-        db.execute(
-            "INSERT INTO titles VALUES (?,?,?,?,?,?,0,'/p','" + "x" * 60 + "')",
-            (i, i, kind, year, rating, votes_held),
-        )
-    make_catalog_view(db, as_of, votes)
-    return sorted(r[0] for r in db.execute("SELECT id FROM catalog"))
+    db.execute(f"CREATE TABLE titles ({', '.join(COLUMNS)})")
+    for i, row in enumerate(rows):
+        db.execute("INSERT INTO titles VALUES (?,?,'movie',?,?,?,?)", (i, i, *row))
+    make_catalog_view(db)
+    return sorted(r[0] for r in db.execute(f"SELECT id FROM {view}"))
+
+
+GOOD = (0, "/p", "x" * 60)
+
+
+def test_s133_each_view_shows_its_own_shelves():
+    rows = [(*GOOD, shelf) for shelf in ("browse", "soon", "search", "out", None)]
+    assert shown(*rows) == [0]
+    assert shown(*rows, view="catalog_search") == [1, 2]
 
 
 @pytest.mark.parametrize(
-    ("row", "kept"),
-    [
-        (("movie", "2025", 0.0, 0), True),
-        (("movie", "2024", 0.0, 0), False),
-        (("movie", "2000", 6.5, 10), True),
-        (("movie", "2000", 6.4, 10), False),
-        (("movie", "2000", 6.5, 9), False),
-        (("movie", "2000", 5.0, 100), True),
-        (("movie", "2000", 5.0, 99), False),
-        (("tv", "2025", 0.0, 0), True),
-        (("tv", "2024", 0.0, 0), False),
-        (("tv", "2000", 5.0, 10), True),
-        (("tv", "2000", 4.9, 10), False),
-        (("tv", "2000", 5.0, 9), False),
-        (("tv", "2000", 9.0, 5000), True),
-    ],
-)
-def test_s133_thresholds(row, kept):
-    assert shown([row]) == ([0] if kept else [])
-
-
-@pytest.mark.parametrize(
-    "fields",
-    [
-        ("1", "/p", "x" * 60),
-        ("0", "", "x" * 60),
-        ("0", None, "x" * 60),
-        ("0", "/p", "x" * 59),
-        ("0", "/p", None),
-    ],
+    "fields", [(1, "/p", "x" * 60), (0, "", "x" * 60), (0, None, "x" * 60), (0, "/p", None)]
 )
 def test_s133_adult_poster_and_overview_are_refused_first(fields):
-    db = sqlite3.connect(":memory:")
-    db.execute(
-        "CREATE TABLE titles (id INTEGER, tmdb_id INTEGER, media_type TEXT, release_year TEXT,"
-        " vote_average REAL, vote_count INTEGER, adult INTEGER, poster_path TEXT, overview TEXT)"
-    )
-    db.execute("INSERT INTO titles VALUES (1,1,'movie','2026',9.0,5000,?,?,?)", fields)
-    make_catalog_view(db, date(2026, 11, 5))
-    assert db.execute("SELECT count(*) FROM catalog").fetchone() == (0,)
+    assert shown((*fields, "browse")) == []
 
 
-def test_s133_the_clock_arrives_as_input_so_a_built_view_never_moves():
-    row = [("movie", "2025", 0.0, 0)]
-    assert shown(row, date(2026, 12, 31)) == [0]
-    assert shown(row, date(2027, 1, 1)) == []
-    assert "strftime" not in rule_sql(date(2026, 1, 1))
-    assert "now" not in rule_sql(date(2026, 1, 1))
+def test_s133_an_adult_title_is_not_found_either():
+    assert shown((1, "/p", "x" * 60, "search"), view="catalog_search") == []
+
+
+def test_s133_the_clock_arrives_as_input_so_a_built_view_never_moves(context, key_file):
+    ctx = pulled(context, key_file)
+    db = sqlite3.connect(ctx.work / "pull.db")
+    db.execute("UPDATE titles SET release_date = '2026-10-01', vote_count = 0, certs = '{}'")
+    db.commit()
+    evidence = sqlite3.connect(ctx.work / "evidence.db")
+    evidence.execute("UPDATE listed SET votes = 0")
+    evidence.commit()
+
+    def shelves(as_of):
+        ctx.as_of = as_of
+        clean(ctx)
+        held = sqlite3.connect(ctx.work / "titles.db")
+        return sorted(held.execute("SELECT shelf, stage FROM titles"))
+
+    # two articles are one sign: enough while a title is new, and not enough afterwards
+    assert shelves(date(2026, 12, 31)) == [("browse", "grace"), ("browse", "grace")]
+    assert shelves(date(2027, 4, 15)) == [("search", "proof"), ("search", "proof")]
+    for word in ("strftime", "now", "date("):
+        assert word not in rule_sql()
 
 
 def test_s133_the_list_clause_is_gone():
-    assert "SELECT" not in rule_sql(date(2026, 1, 1))
+    assert "SELECT" not in rule_sql()
 
 
-def test_open_rule_keeps_only_the_base_clause():
-    assert shown([("movie", "1950", 0.0, 0)], votes=False) == [0]
+def test_a_kept_title_carries_every_reason_it_is_in(context, key_file):
+    ctx = pulled(context, key_file)
+    clean(ctx)
+    db = sqlite3.connect(ctx.work / "titles.db")
+    rows = db.execute("SELECT shelf, stage, proof, reasons, item FROM titles ORDER BY media_type")
+    film, series = rows.fetchall()
+    assert (film[0], film[1], film[4]) == ("browse", "proof", "Q1movie")
+    assert json.loads(film[3]) == ["articles:2:own", "audience:300/10"]
+    assert 0 < series[2] < film[2] < 1
+    learned = json.loads((ctx.work / "bar.json").read_text())
+    assert learned["shelves"] == {"movie browse proof": 1, "tv browse proof": 1}
+
+
+def test_a_story_in_its_own_language_stands_in_for_a_missing_english_one():
+    long = "eine lange Geschichte, die gut genug sagt, worum es in diesem Film geht"
+    held = {"fr-FR": {"overview": long + " fr" * 40}, "de-DE": {"overview": long}}
+    row = {"overview": "Short.", "original_language": "de", "translations": json.dumps(held)}
+    assert story(row, Bar()) == long
+    assert story({**row, "overview": "x" * 60}, Bar()) == "x" * 60
+    assert story({**row, "translations": "{}"}, Bar()) == "Short."
+
+
+def test_a_build_that_would_empty_the_shelves_stops(context, key_file):
+    ctx = pulled(context, key_file)
+    db = sqlite3.connect(ctx.out / "catalog.db")
+    db.execute("CREATE TABLE catalog (id INTEGER)")
+    db.executemany("INSERT INTO catalog VALUES (?)", [(i,) for i in range(3)])
+    db.commit()
+    with pytest.raises(StageFailed, match="2 titles on the shelves and the last set had 3"):
+        clean(ctx)
+
+
+def test_the_open_sample_shows_every_title_with_a_picture_and_a_story(context, key_file):
+    ctx = pulled(context, key_file)
+    ctx.votes = False
+    clean(ctx)
+    db = sqlite3.connect(ctx.work / "titles.db")
+    assert db.execute("SELECT DISTINCT shelf, stage FROM titles").fetchall() == [("browse", "open")]
 
 
 def test_anime_rule():
@@ -101,6 +127,7 @@ def pulled(context, key_file):
     from databuild.pull.details import pull_details
 
     ctx = context(full_transport(), api_base=API, exports_base=EXPORTS, key_file=key_file)
+    speak_for(ctx)
     pull_details(ctx)
     return ctx
 
@@ -152,14 +179,10 @@ def test_an_empty_titles_file_is_new_each_time(tmp_path):
 
 def test_the_view_gives_the_public_id_beside_the_packed_key(tmp_path):
     db = sqlite3.connect(tmp_path / "t.db")
-    db.execute(
-        "CREATE TABLE titles (id INTEGER, tmdb_id INTEGER, media_type TEXT, release_year TEXT,"
-        " vote_average REAL, vote_count INTEGER, adult INTEGER, poster_path TEXT, overview TEXT)"
-    )
-    db.execute(
-        "INSERT INTO titles VALUES (?,12,'tv','2000',9.0,500,0,'/p',?)", (12 | TV_BIT, "x" * 60)
-    )
-    make_catalog_view(db, date(2026, 11, 5))
+    db.execute(f"CREATE TABLE titles ({', '.join(COLUMNS)})")
+    row = (12 | TV_BIT, 12, "tv", *GOOD, "browse")
+    db.execute("INSERT INTO titles VALUES (?,?,?,?,?,?,?)", row)
+    make_catalog_view(db)
     assert db.execute("SELECT id, title_id FROM catalog").fetchall() == [(12 | TV_BIT, 12)]
 
 

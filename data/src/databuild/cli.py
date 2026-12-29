@@ -22,8 +22,10 @@ from .manifest.write import write_manifest
 from .name.run import name
 from .net import UrlTransport
 from .pull.details import pull_details, pull_refresh
+from .pull.evidence import pull_evidence
 from .pull.fresh import pull_fresh
 from .pull.popularity import pull_popularity
+from .pull.sweep import pull_lists
 from .sample.run import OPEN_TEXT_FILE, pull_open
 from .scan import scan_paths
 from .settings import Settings, load
@@ -111,11 +113,13 @@ def parser() -> argparse.ArgumentParser:
     )
     commands = top.add_subparsers(dest="command", required=True)
     for word, text in (
-        ("pull", "pull details of new titles"),
-        ("refresh", "pull again every title older than the refresh limit"),
+        ("evidence", "ask Wikidata which titles have articles and awards"),
+        ("pull", "pull details of titles somebody speaks for, and the seasons of kept series"),
+        ("refresh", "pull again every title that will soon be too old to keep"),
     ):
         command = commands.add_parser(word, help=text)
         command.add_argument("--limit", type=int, default=0, help="most titles to fetch")
+    commands.add_parser("lists", help="list the titles people voted on and those just out")
     commands.add_parser("popularity", help="write the daily popularity file")
     commands.add_parser("fresh", help="write the new and upcoming titles file")
     commands.add_parser("clean", help="turn the pull file into titles.db")
@@ -141,6 +145,10 @@ def parser() -> argparse.ArgumentParser:
 
 def run(args: argparse.Namespace, ctx: Context) -> None:
     match args.command:
+        case "evidence":
+            pull_evidence(ctx, args.limit)
+        case "lists":
+            pull_lists(ctx)
         case "pull":
             pull_details(ctx, args.limit)
         case "refresh":

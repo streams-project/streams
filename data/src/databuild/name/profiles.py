@@ -30,7 +30,7 @@ ASK = (
 QUERY = (
     "SELECT media_type, tmdb_id, title, release_year, genres, origin_country, original_language,"
     " certs, director, cast_members, keywords, tagline, overview FROM titles"
-    " WHERE adult = 0 AND vote_average >= 6.0 AND popularity >= 2.0 AND length(overview) >= 60"
+    " WHERE adult = 0 AND shelf = 'browse' AND length(overview) >= 20"
     " AND poster_path IS NOT NULL AND poster_path <> '' ORDER BY popularity DESC, id"
 )
 
