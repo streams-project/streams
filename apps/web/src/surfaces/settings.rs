@@ -108,19 +108,10 @@ fn device_label(name: &str, word: &str, brand: &str) -> String {
         .to_owned()
 }
 
-/// The day a device was last seen, as the interface's language writes a day. Nothing for a session
-/// the server has no time for.
-fn last_seen(at_ms: u64, lang: &str) -> Option<String> {
-    if at_ms == 0 {
-        return None;
-    }
-    let day = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(at_ms as f64));
-    let shape = js_sys::Object::new();
-    for (part, how) in [("day", "numeric"), ("month", "short"), ("year", "numeric")] {
-        let _ = js_sys::Reflect::set(&shape, &part.into(), &how.into());
-    }
-    let lang = if lang.is_empty() { "en" } else { lang };
-    Some(day.to_locale_date_string(lang, &shape).into())
+/// The day a device was last seen, as the interface's language writes a day (`en-GB` for `en`,
+/// full month name). Nothing for a session the server has no time for.
+fn last_seen(at_ms: u64, lang: &str, digits: &str) -> Option<String> {
+    super::words::moment_day(at_ms, lang, digits)
 }
 
 /// The places of these pages, in the order the menu lists them.
@@ -810,9 +801,11 @@ pub fn Settings() -> impl IntoView {
             &label_text(shared, "help.device"),
             &brand_name(shared),
         );
-        let seen = shared
-            .lang
-            .with(|lang| last_seen(device.last_seen_ms, lang));
+        let seen = shared.lang.with(|lang| {
+            shared
+                .digits
+                .with(|digits| last_seen(device.last_seen_ms, lang, digits))
+        });
         let asking = move || confirm_device.with(|asked| asked.as_ref() == Some(&id.get_value()));
         view! {
             <li>

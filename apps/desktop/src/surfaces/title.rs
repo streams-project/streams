@@ -295,16 +295,23 @@ fn main_button(surface: &Surface, scene: &mut Scene, detail: &TitleDetail, x: f6
     let Some(day) = coming else {
         return button.right();
     };
-    let Some(says) = surface.filled("gate.coming", "date", &surface.readable_day(day.as_str()))
-    else {
+    let Some((formatted, with_year)) = surface.readable_coming_day(day.as_str()) else {
         return button.right();
+    };
+    let Some(says) = surface.filled("gate.coming", "date", &formatted) else {
+        return button.right();
+    };
+    let day_tag = if with_year {
+        day.as_str().to_owned()
+    } else {
+        format!("soon:{}", day.as_str())
     };
     let long = wide_of(&says, BODY.0, 500);
     let line = Rect::new(button.right() + BESIDE_PLAY, y, long + 4.0, PLAY);
     scene.add(
         Part::words(line, Ink::Text, says, BODY.0, 500)
             .opacity(0.78)
-            .on_day(day.as_str()),
+            .on_day(&day_tag),
     );
     line.x + long - 4.0
 }
@@ -876,5 +883,25 @@ mod tests {
         assert!(tv_scene.says("Created by: Director 5"));
         assert!(!tv_scene.says("Directed by: Director 5"));
         assert!(tv_scene.outside().is_empty());
+
+        // Coming soon date rule: day + full month without year unless > 11 months away; unreadable -> None.
+        let today = (2026, 12, 29);
+        assert_eq!(
+            tv_surface.readable_coming_day_from("2027-01-14", today),
+            Some((String::from("14 January"), false))
+        );
+        assert_eq!(
+            tv_surface.readable_coming_day_from("2027-11-29", today),
+            Some((String::from("29 November"), false))
+        );
+        assert_eq!(
+            tv_surface.readable_coming_day_from("2027-11-30", today),
+            Some((String::from("30 November 2027"), true))
+        );
+        assert_eq!(
+            tv_surface.readable_coming_day_from("2028-01-14", today),
+            Some((String::from("14 January 2028"), true))
+        );
+        assert_eq!(tv_surface.readable_coming_day_from("2027-13-01", today), None);
     }
 }

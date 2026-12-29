@@ -238,7 +238,7 @@ pub fn Notices() -> impl IntoView {
                                     <span class="chip" class:chip-now=now>{kind}</span>
                                 })}
                                 <strong>{name}</strong>
-                                <small>{day}</small>
+                                {(!day.is_empty()).then(|| view! { <small>{day}</small> })}
                             </span>
                         </button>
                     }

@@ -2986,45 +2986,131 @@ impl Surface {
             .collect()
     }
 
-    /// Format an ISO calendar day (`YYYY-MM-DD`) into readable words (`Jan 27, 2027`) in the active
-    /// digit family, so scenes and SVG exports never show raw ISO strings. The native painter also
-    /// receives `.on_day(raw)` to localize month names for every interface language.
-    pub(super) fn readable_day(&self, raw: &str) -> String {
+    /// Parse a strict `YYYY-MM-DD` calendar day, verifying month and leap-year day bounds.
+    pub(super) fn parse_iso_day(raw: &str) -> Option<(i32, u32, u32)> {
+        let mut parts = raw.trim().split('-');
+        let year_s = parts.next()?;
+        let month_s = parts.next()?;
+        let day_s = parts.next()?;
+        if parts.next().is_some()
+            || year_s.len() != 4
+            || month_s.len() != 2
+            || day_s.len() != 2
+            || !year_s.bytes().all(|b| b.is_ascii_digit())
+            || !month_s.bytes().all(|b| b.is_ascii_digit())
+            || !day_s.bytes().all(|b| b.is_ascii_digit())
+        {
+            return None;
+        }
+        let year: i32 = year_s.parse().ok()?;
+        let month: u32 = month_s.parse().ok()?;
+        let day: u32 = day_s.parse().ok()?;
+        let max_day = Self::days_in_month(year, month)?;
+        (1..=max_day).contains(&day).then_some((year, month, day))
+    }
+
+    fn days_in_month(year: i32, month: u32) -> Option<u32> {
+        let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+        Some(match month {
+            1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+            4 | 6 | 9 | 11 => 30,
+            2 if leap => 29,
+            2 => 28,
+            _ => return None,
+        })
+    }
+
+    fn utc_today() -> (i32, u32, u32) {
+        let days = i64::try_from(now_ms() / 86_400_000).unwrap_or(0) + 719_468;
+        let (era, day) = (days.div_euclid(146_097), days.rem_euclid(146_097));
+        let year = (day - day / 1460 + day / 36_524 - day / 146_096) / 365;
+        let of_year = day - (365 * year + year / 4 - year / 100);
+        let month = (5 * of_year + 2) / 153;
+        let d = (of_year - (153 * month + 2) / 5 + 1) as u32;
+        let m = if month < 10 { month + 3 } else { month - 9 } as u32;
+        let y = (year + era * 400 + i64::from(m <= 2)) as i32;
+        (y, m, d)
+    }
+
+    fn more_than_11_months_away(target: (i32, u32, u32), today: (i32, u32, u32)) -> bool {
+        let total_months = today.0 * 12 + (today.1 as i32 - 1) + 11;
+        let limit_year = total_months.div_euclid(12);
+        let limit_month = (total_months.rem_euclid(12) + 1) as u32;
+        let limit_day = today
+            .2
+            .min(Self::days_in_month(limit_year, limit_month).unwrap_or(28));
+        target > (limit_year, limit_month, limit_day)
+    }
+
+    /// Format an ISO calendar day (`YYYY-MM-DD`) as `"29 December 2026"` (`en-GB`).
+    /// Returns empty when the day cannot be read, never the raw ISO text.
+    pub(super) fn format_iso_day(raw: &str) -> String {
         const MONTHS: [&str; 12] = [
-            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+            "January",
+            "February",
+            "March",
+            "April",
+            "May",
+            "June",
+            "July",
+            "August",
+            "September",
+            "October",
+            "November",
+            "December",
         ];
-        let trimmed = raw.trim();
-        let mut parts = trimmed.split('-');
-        let parsed = (|| {
-            let year_s = parts.next()?;
-            let month_s = parts.next()?;
-            let day_s = parts.next()?;
-            if parts.next().is_some()
-                || year_s.len() != 4
-                || month_s.len() != 2
-                || day_s.len() != 2
-                || !year_s.bytes().all(|b| b.is_ascii_digit())
-                || !month_s.bytes().all(|b| b.is_ascii_digit())
-                || !day_s.bytes().all(|b| b.is_ascii_digit())
-            {
-                return None;
-            }
-            let year: i32 = year_s.parse().ok()?;
-            let month: u32 = month_s.parse().ok()?;
-            let day: u32 = day_s.parse().ok()?;
-            let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
-            let max_day = match month {
-                1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-                4 | 6 | 9 | 11 => 30,
-                2 if leap => 29,
-                2 => 28,
-                _ => return None,
-            };
-            (1..=max_day)
-                .contains(&day)
-                .then(|| format!("{} {day}, {year}", MONTHS[(month - 1) as usize]))
-        })();
-        self.in_digits(parsed.as_deref().unwrap_or(trimmed))
+        let Some((year, month, day)) = Self::parse_iso_day(raw) else {
+            return String::new();
+        };
+        format!("{day} {} {year}", MONTHS[(month - 1) as usize])
+    }
+
+    /// Format an ISO calendar day (`YYYY-MM-DD`) as `"29 December 2026"` (`en-GB`) in the active
+    /// digit family. Returns empty when the day cannot be read, never the raw ISO text.
+    pub(super) fn readable_day(&self, raw: &str) -> String {
+        let formatted = Self::format_iso_day(raw);
+        if formatted.is_empty() {
+            formatted
+        } else {
+            self.in_digits(&formatted)
+        }
+    }
+
+    /// Format an upcoming release day (`YYYY-MM-DD`) as `"14 January"`, adding the year only when
+    /// it is more than 11 months after `today`. Returns `(formatted, includes_year)` or `None` when
+    /// the day cannot be read.
+    pub(super) fn readable_coming_day_from(
+        &self,
+        raw: &str,
+        today: (i32, u32, u32),
+    ) -> Option<(String, bool)> {
+        const MONTHS: [&str; 12] = [
+            "January",
+            "February",
+            "March",
+            "April",
+            "May",
+            "June",
+            "July",
+            "August",
+            "September",
+            "October",
+            "November",
+            "December",
+        ];
+        let (year, month, day) = Self::parse_iso_day(raw)?;
+        let with_year = Self::more_than_11_months_away((year, month, day), today);
+        let month_name = MONTHS[(month - 1) as usize];
+        let plain = if with_year {
+            format!("{day} {month_name} {year}")
+        } else {
+            format!("{day} {month_name}")
+        };
+        Some((self.in_digits(&plain), with_year))
+    }
+
+    pub(super) fn readable_coming_day(&self, raw: &str) -> Option<(String, bool)> {
+        self.readable_coming_day_from(raw, Self::utc_today())
     }
 
     /// A wheel or a two finger drag on a page of rows, or on the title page over it.

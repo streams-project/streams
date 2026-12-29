@@ -224,10 +224,13 @@ struct MacTitleView: SwiftUI.View {
                     reminded.toggle()
                     shell.act(.command(ActionCommand(command: .remind(CommandRemind(on: reminded, title: detail.title)))))
                 }
-                Text(macFallbackWord(seen, "gate.coming", "{date}").replacingOccurrences(of: "{date}", with: macFormatDay(detail.availableFrom.rawValue, language: seen.language)))
-                    .brand(16, 500)
-                    .foregroundStyle(.white.opacity(0.78))
-                    .padding(.trailing, 4)
+                let coming = macComingDay(detail.availableFrom.rawValue, language: seen.language)
+                if !coming.isEmpty {
+                    Text(macFallbackWord(seen, "gate.coming", "{date}").replacingOccurrences(of: "{date}", with: coming))
+                        .brand(16, 500)
+                        .foregroundStyle(.white.opacity(0.78))
+                        .padding(.trailing, 4)
+                }
             }
 
             MacMark(icon: inList ? "icon_check" : "icon_plus", says: macFallbackWord(seen, inList ? "list.added" : "list.add", "My List"), size: 44) {

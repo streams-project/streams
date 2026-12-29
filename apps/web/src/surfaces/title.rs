@@ -434,14 +434,17 @@ fn DetailsPanel(
                                     <button class="solid" aria-pressed=move || if reminded.get() { "true" } else { "false" } on:click=remind>
                                         {move || label_text(shared, if reminded.get() { "remind.set" } else { "remind.me" })}
                                     </button>
-                                    <p class="tags">
-                                        {move || filled(shared, "gate.coming", "date",
-                                            &shared.lang.with(|lang| {
-                                                shared.digits.with(|digits| {
-                                                    super::words::calendar_day(day.as_str(), lang, digits)
-                                                })
-                                            }))}
-                                    </p>
+                                    {move || {
+                                        let formatted = shared.lang.with(|lang| {
+                                            shared.digits.with(|digits| {
+                                                super::words::coming_day(day.as_str(), lang, digits)
+                                            })
+                                        });
+                                        (!formatted.is_empty())
+                                            .then(|| filled(shared, "gate.coming", "date", &formatted))
+                                            .flatten()
+                                            .map(|text| view! { <p class="tags">{text}</p> })
+                                    }}
                                 }.into_any(),
                                 None => view! {
                                     <button class="solid" on:click=play>

@@ -135,26 +135,32 @@ struct FrameDTO: Decodable {
 let arrivalSeconds = 0.117
 
 /// A day of the calendar the way this language writes one, or nothing where the day is not one.
+/// Prefix `soon:` omits the year (`14 January`); all other days include day, full month, and year
+/// (`29 December 2026`). Bare `en` formats as `en-GB`.
 func dayWords(_ day: String, lang: String) -> String? {
+    let omitYear = day.hasPrefix("soon:")
+    let raw = omitYear ? String(day.dropFirst(5)) : day
     let read = DateFormatter()
     read.locale = Locale(identifier: "en_US_POSIX")
     read.timeZone = TimeZone(identifier: "UTC")
     read.dateFormat = "yyyy-MM-dd"
     // A moment, in milliseconds, is the day it was where the viewer is.
-    let moment = Double(day).map { Date(timeIntervalSince1970: $0 / 1000) }
-    guard let date = moment ?? read.date(from: day) else { return nil }
+    let moment = omitYear ? nil : Double(raw).map { Date(timeIntervalSince1970: $0 / 1000) }
+    guard let date = moment ?? read.date(from: raw) else { return nil }
     let write = DateFormatter()
-    let base = lang.isEmpty ? "en" : lang
-    let localeId = base.hasPrefix("ar") ? "\(base)@numbers=arab" : base
+    let trimmed = lang.trimmingCharacters(in: .whitespacesAndNewlines)
+    let base = trimmed.isEmpty || trimmed.lowercased() == "en" ? "en-GB" : trimmed
+    let localeId = base.lowercased().hasPrefix("ar") ? "\(base)@numbers=arab" : base
     write.locale = Locale(identifier: localeId)
     write.calendar = Calendar(identifier: .gregorian)
     write.timeZone = moment == nil ? read.timeZone : .current
-    write.setLocalizedDateFormatFromTemplate("dMMMyyyy")
+    write.setLocalizedDateFormatFromTemplate(omitYear ? "dMMMM" : "dMMMMyyyy")
     return write.string(from: date)
 }
 
 func resolveDayText(_ text: String?, day: String?, lang: String) -> String? {
-    guard let day, let formatted = dayWords(day, lang: lang) else { return text }
+    guard let day else { return text }
+    guard let formatted = dayWords(day, lang: lang) else { return nil }
     if let text, let start = text.firstIndex(of: "\u{2068}"), let end = text[start...].firstIndex(of: "\u{2069}") {
         var out = text
         out.replaceSubrange(text.index(after: start)..<end, with: formatted)

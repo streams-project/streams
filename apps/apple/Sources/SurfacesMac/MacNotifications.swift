@@ -129,8 +129,11 @@ struct MacNotificationsView: SwiftUI.View {
                     Text(item.tile.name).line(17, item.unread ? 600 : 500, high: 24)
                         .foregroundStyle(.white)
                         .lineLimit(1)
-                    Text(macFormatDay(item.date.rawValue, language: seen.language)).line(13, 400, high: 20)
-                        .foregroundStyle(Muted)
+                    let day = macFormatDay(item.date.rawValue, language: seen.language)
+                    if !day.isEmpty {
+                        Text(day).line(13, 400, high: 20)
+                            .foregroundStyle(Muted)
+                    }
                 }
                 .padding(.leading, 20)
                 .padding(.trailing, 20)
@@ -195,28 +198,65 @@ struct MacNotificationsView: SwiftUI.View {
     }
 }
 
-/// Format an ISO calendar day (`YYYY-MM-DD`) in the viewer's language and digits, matching Web
-/// (`toLocaleDateString` UTC) and Desktop (`dayWords`). Falls back to `number(raw)` if invalid.
-func macFormatDay(_ raw: String, language: String) -> String {
+/// Locale for calendar dates: bare `en` (or empty) formats the British way (`en-GB`).
+func macDateLocale(_ language: String) -> Locale {
+    let trimmed = language.trimmingCharacters(in: .whitespacesAndNewlines)
+    let id = trimmed.isEmpty || trimmed.lowercased() == "en" ? "en-GB" : trimmed
+    return Locale(identifier: id)
+}
+
+private func macParseIsoDay(_ raw: String) -> (year: Int, month: Int, day: Int, date: Date, calendar: Calendar)? {
     let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     let parts = trimmed.split(separator: "-", omittingEmptySubsequences: false)
     guard parts.count == 3,
           parts[0].count == 4, parts[1].count == 2, parts[2].count == 2,
           let year = Int(parts[0]), let month = Int(parts[1]), let day = Int(parts[2]),
           (1...12).contains(month), (1...31).contains(day) else {
-        return number(trimmed)
+        return nil
     }
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = TimeZone(identifier: "UTC")!
     let components = DateComponents(calendar: calendar, timeZone: calendar.timeZone, year: year, month: month, day: day)
     guard components.isValidDate, let date = calendar.date(from: components) else {
-        return number(trimmed)
+        return nil
     }
+    return (year, month, day, date, calendar)
+}
+
+/// Format an ISO calendar day (`YYYY-MM-DD`) as `"29 December 2026"` (`en-GB` for `en`, full month)
+/// in the viewer's language and digits. Returns `""` when the day cannot be read.
+func macFormatDay(_ raw: String, language: String) -> String {
+    guard let parsed = macParseIsoDay(raw) else { return "" }
     let formatter = DateFormatter()
-    formatter.calendar = calendar
-    formatter.timeZone = calendar.timeZone
-    formatter.locale = Locale(identifier: language.isEmpty ? "en" : language)
-    formatter.setLocalizedDateFormatFromTemplate("dMMMyyyy")
-    return number(formatter.string(from: date))
+    formatter.calendar = parsed.calendar
+    formatter.timeZone = parsed.calendar.timeZone
+    formatter.locale = macDateLocale(language)
+    formatter.setLocalizedDateFormatFromTemplate("dMMMMyyyy")
+    return number(formatter.string(from: parsed.date))
+}
+
+/// Format an upcoming release day (`YYYY-MM-DD`) as `"14 January"`, adding the year only when it
+/// is more than 11 months after `today`. Returns `""` when the day cannot be read.
+func macComingDay(_ raw: String, language: String, today: Date = Date()) -> String {
+    guard let parsed = macParseIsoDay(raw) else { return "" }
+    let now = parsed.calendar.dateComponents([.year, .month, .day], from: today)
+    let ny = now.year ?? 1970, nm = now.month ?? 1, nd = now.day ?? 1
+    let totalMonths = ny * 12 + (nm - 1) + 11
+    let ly = totalMonths >= 0 ? totalMonths / 12 : (totalMonths - 11) / 12
+    let lm = ((totalMonths % 12) + 12) % 12 + 1
+    let maxLimitDay = parsed.calendar.range(
+        of: .day,
+        in: .month,
+        for: parsed.calendar.date(from: DateComponents(year: ly, month: lm, day: 1))!
+    )?.count ?? 28
+    let ld = min(nd, maxLimitDay)
+    let includeYear = (parsed.year, parsed.month, parsed.day) > (ly, lm, ld)
+
+    let formatter = DateFormatter()
+    formatter.calendar = parsed.calendar
+    formatter.timeZone = parsed.calendar.timeZone
+    formatter.locale = macDateLocale(language)
+    formatter.setLocalizedDateFormatFromTemplate(includeYear ? "dMMMMyyyy" : "dMMMM")
+    return number(formatter.string(from: parsed.date))
 }
 

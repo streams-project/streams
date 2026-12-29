@@ -900,7 +900,11 @@ func macDeviceLine(_ device: DeviceSession, language: String) -> String {
     }
     guard device.lastSeenMs > 0 else { return "" }
     let day = Date(timeIntervalSince1970: Double(device.lastSeenMs) / 1000)
-    let written = day.formatted(.dateTime.day().month(.abbreviated).year().locale(Locale(identifier: language.isEmpty ? "en" : language)))
+    let formatter = DateFormatter()
+    formatter.calendar = Calendar(identifier: .gregorian)
+    formatter.timeZone = .current
+    formatter.locale = macDateLocale(language)
+    formatter.setLocalizedDateFormatFromTemplate("dMMMMyyyy")
     // In the digits the rest of the page uses.
-    return number(written)
+    return number(formatter.string(from: day))
 }

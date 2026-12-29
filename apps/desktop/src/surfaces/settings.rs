@@ -905,11 +905,14 @@ fn row_at(scene: &mut Scene, at: Rect, row: Row) -> f64 {
     if let Some(words) = row.under {
         wrapped(scene, under, words, (UNDER.0, UNDER.1, 400), SOFT);
     } else if let Some(moment) = row.day {
-        scene.add(
-            Part::words(under, Ink::Text, day_of(moment), UNDER.0, 400)
-                .on_day(&moment.to_string())
-                .opacity(SOFT),
-        );
+        let formatted = Surface::format_iso_day(&day_of(moment));
+        if !formatted.is_empty() {
+            scene.add(
+                Part::words(under, Ink::Text, formatted, UNDER.0, 400)
+                    .on_day(&moment.to_string())
+                    .opacity(SOFT),
+            );
+        }
     }
     let mut right = at.right() - side;
     let end_y = if below {
@@ -2289,7 +2292,8 @@ mod tests {
         let scene = surface.draw(window);
         assert!(scene.says(&book["help.device"]) && scene.says("Living room"));
         assert!(!scene.says("desktop"));
-        assert!(scene.says("2026-12-29"), "the day it was last seen");
+        assert!(scene.says("29 December 2026"), "the day it was last seen");
+        assert!(!scene.says("2026-12-29"));
         assert!(scene.outside().is_empty());
     }
 

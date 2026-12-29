@@ -1201,20 +1201,33 @@ final class MacTests: XCTestCase {
         defer { Speaking.digits = savedDigits }
 
         Speaking.digits = "latn"
-        XCTAssertEqual(macFormatDay("2026-12-28", language: "en"), "Dec 28, 2026")
-        XCTAssertEqual(macFormatDay("2027-01-27", language: "en"), "Jan 27, 2027")
-        XCTAssertEqual(macFormatDay("2027-01-27", language: "fr"), "27 janv. 2027")
+        XCTAssertEqual(macFormatDay("2026-12-29", language: "en"), "29 December 2026")
+        XCTAssertEqual(macFormatDay("2027-01-27", language: "en"), "27 January 2027")
+        XCTAssertEqual(macFormatDay("2027-01-27", language: "fr"), "27 janvier 2027")
         XCTAssertFalse(macFormatDay("2027-01-27", language: "en").contains("2027-01-27"))
+
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC")!
+        let today = utc.date(from: DateComponents(year: 2026, month: 12, day: 29))!
+        XCTAssertEqual(macComingDay("2027-01-14", language: "en", today: today), "14 January")
+        XCTAssertEqual(macComingDay("2027-11-29", language: "en", today: today), "29 November")
+        XCTAssertEqual(macComingDay("2027-11-30", language: "en", today: today), "30 November 2027")
+        XCTAssertEqual(macComingDay("2028-01-14", language: "en", today: today), "14 January 2028")
+
+        let seen = DeviceSession.with { $0.name = "x"; $0.`class` = .tv; $0.current = false; $0.lastSeenMs = 1_798_545_600_000 }
+        XCTAssertEqual(macDeviceLine(seen, language: "en"), "29 December 2026")
 
         Speaking.digits = "arab"
         let ar = macFormatDay("2027-01-27", language: "ar")
         XCTAssertTrue(ar.contains("٢٧") && ar.contains("٢٠٢٧"), "got \(ar)")
         XCTAssertFalse(ar.contains("2027-01-27"))
 
-        // Invalid calendar days fall back safely.
+        // Unreadable days draw as nothing, never raw ISO strings.
         Speaking.digits = "latn"
-        XCTAssertEqual(macFormatDay("2027-02-29", language: "en"), "2027-02-29")
+        XCTAssertEqual(macFormatDay("2027-02-29", language: "en"), "")
+        XCTAssertEqual(macFormatDay("not-a-date", language: "en"), "")
         XCTAssertEqual(macFormatDay("", language: "en"), "")
+        XCTAssertEqual(macComingDay("2027-13-01", language: "en", today: today), "")
     }
 
     func testTitleCastAndMakersUseLocalizedTemplates() throws {
