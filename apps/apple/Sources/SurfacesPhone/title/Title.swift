@@ -162,7 +162,7 @@ public struct Title: View {
                     TitleFacts(data: data, words: words)
                     lead(data, words)
                     if !data.overview.isEmpty { Synopsis(text: data.overview, words: words) }
-                    if !data.genres.isEmpty { genres(data, words) }
+                    VStack(alignment: .leading, spacing: 2) { credits(data, words) }
                     actions(data, words).padding(.top, 6)
                 }
                 .padding(.horizontal, titleEdge)
@@ -186,8 +186,8 @@ public struct Title: View {
     @ViewBuilder
     private func lead(_ data: TitleDetail, _ words: [String: String]) -> some View {
         if data.hasAvailableFrom {
-            let day = dayWords(data.availableFrom, seen.language, "EEEEdMMMM")
-            Text((words[data.seasons.count > 1 ? "gate.seasons_coming" : "gate.coming"] ?? "").fill("date", day))
+            let day = dayWords(data.availableFrom, seen.language, "dMMMM")
+            Text((words["gate.coming"] ?? "").fill("date", day))
                 .brand(17, 700)
                 .foregroundStyle(.white)
             WideButton(
@@ -206,16 +206,36 @@ public struct Title: View {
         }
     }
 
-    /// The title's kinds, with a way to a page that holds the rest of what is known about it.
-    private func genres(_ data: TitleDetail, _ words: [String: String]) -> some View {
-        Button { place?.show { TitleMore(data: data, words: words) } } label: {
-            (Text(data.genres.prefix(3).joined(separator: ", ")).font(BrandFont.of(14, 400)).foregroundColor(Muted)
-                + Text(" " + (words["common.more"] ?? "")).font(BrandFont.of(14, 600)).foregroundColor(.white))
-                .multilineTextAlignment(.leading)
-                .frame(minHeight: 28)
+    /// Who is in it and who made it, with a way to a page that holds the rest of what is known
+    /// about it. A title with no cast sent says its kinds on that line instead.
+    @ViewBuilder
+    private func credits(_ data: TitleDetail, _ words: [String: String]) -> some View {
+        let kinds = data.genres.prefix(3).joined(separator: ", ")
+        let cast = data.cast.prefix(3).joined(separator: ", ")
+        let starring = words["title.starring"] ?? ""
+        let first = cast.isEmpty ? kinds : starring.fill("names", cast)
+        if !first.isEmpty {
+            Button { place?.show { TitleMore(data: data, words: words) } } label: {
+                ((cast.isEmpty ? Text(kinds).font(BrandFont.of(14, 400)) : credit(starring, cast)).foregroundColor(Muted)
+                    + Text(" " + (words["common.more"] ?? "")).font(BrandFont.of(14, 600)).foregroundColor(.white))
+                    .multilineTextAlignment(.leading)
+                    .frame(minHeight: 28)
+            }
+            .buttonStyle(Pressed())
+            .says(first, state: words["say.show_more"] ?? "")
         }
-        .buttonStyle(Pressed())
-        .says(data.genres.joined(separator: ", "), state: words["say.show_more"] ?? "")
+        if !data.madeBy.isEmpty {
+            credit(words[data.isSeries ? "title.created_by" : "title.directed_by"] ?? "", data.madeBy.joined(separator: ", "))
+                .foregroundStyle(Muted)
+        }
+    }
+
+    /// A credit's line, "Starring: {names}", with everything but the names bold.
+    private func credit(_ line: String, _ names: String) -> Text {
+        let part = line.components(separatedBy: "{names}")
+        let bold = BrandFont.of(14, 700)
+        return Text(part[0]).font(bold) + Text("\u{2068}\(names)\u{2069}").font(BrandFont.of(14, 400))
+            + Text(part.count > 1 ? part[1] : "").font(bold)
     }
 
     private func actions(_ data: TitleDetail, _ words: [String: String]) -> some View {
@@ -261,7 +281,7 @@ public struct Title: View {
     private func tabs(_ data: TitleDetail, _ words: [String: String]) -> some View {
         HStack(spacing: 0) {
             if data.isSeries {
-                TitleTabButton(word: words["title.episodes_more"] ?? "", chosen: selectedTab == .episodes) { selectedTab = .episodes }
+                TitleTabButton(word: words["title.episodes"] ?? "", chosen: selectedTab == .episodes) { selectedTab = .episodes }
             }
             if !data.moreLikeThis.isEmpty {
                 TitleTabButton(word: words["title.more_like"] ?? "", chosen: selectedTab == .moreLikeThis) { selectedTab = .moreLikeThis }
@@ -286,6 +306,14 @@ public struct Title: View {
     }
 }
 
+/// A length as the phone reference writes it: 1h 58m.
+@MainActor
+func shortLength(_ words: [String: String], _ minutes: Int) -> String {
+    minutes < 60
+        ? (words["title.length.minutes"] ?? "").fill("m", minutes)
+        : (words["title.length.hours"] ?? "").fill("h", minutes / 60).fill("m", minutes % 60)
+}
+
 /// The line of facts under a title's name: its year, its age ticket, how much of it there is.
 struct TitleFacts: View {
     let data: TitleDetail
@@ -294,11 +322,11 @@ struct TitleFacts: View {
     var body: some View {
         HStack(spacing: 9) {
             if data.hasYear { fact(number(data.year)) }
-            if data.hasAge { AgeTicket(data.age, size: 15) }
+            if data.hasAge { AgeTicket(data.age, size: 12) }
             if !data.seasons.isEmpty {
                 fact(words.counted("title.season", data.seasons.count))
             } else if data.runtimeMin > 0 {
-                fact(formatLength(words, Int(data.runtimeMin)))
+                fact(shortLength(words, Int(data.runtimeMin)))
             }
         }
     }
@@ -320,10 +348,10 @@ private struct Synopsis: View {
             .brand(16, 400)
             .lineSpacing(1.5)
             .foregroundStyle(.white)
-            .lineLimit(open ? nil : 4)
+            .lineLimit(open ? nil : 3)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background {
-                // Whether four lines hold all of it, asked of the text itself at this size.
+                // Whether three lines hold all of it, asked of the text itself at this size.
                 ViewThatFits(in: .vertical) {
                     Text(text).brand(16, 400).lineSpacing(1.5).fixedSize(horizontal: false, vertical: true).hidden().onAppear { cut = false }
                     Color.clear.onAppear { cut = true }
@@ -398,8 +426,8 @@ struct TitleTabButton: View {
 }
 
 /// The rest of what is known about a title, on a page of its own (reference: centred lists under
-/// bold headings, a round cross at the top's end). The reference lists the cast and the people who
-/// made it first; the service sends neither yet.
+/// bold headings, a round cross at the top's end). Rows are 39
+/// apart, a heading 57 under the list before it and 48 over its own.
 private struct TitleMore: View {
     let data: TitleDetail
     let words: [String: String]
@@ -408,31 +436,36 @@ private struct TitleMore: View {
     var body: some View {
         VStack(spacing: 0) {
             ZStack {
-                Text(data.name).brand(17, 700).foregroundStyle(.white).lineLimit(1).padding(.horizontal, 56).accessibilityAddTraits(.isHeader)
+                Text(data.name).brand(20, 700).foregroundStyle(.white).lineLimit(1).padding(.horizontal, 48).accessibilityAddTraits(.isHeader)
                 RoundClose(says: words["say.close"] ?? "") { place?.close() }.frame(maxWidth: .infinity, alignment: .trailing)
             }
             .padding(.horizontal, 6)
             .frame(height: grown(56))
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 14) {
-                    TitleFacts(data: data, words: words)
-                    ForEach(data.genres, id: \.self) { genre in
-                        Text(genre).brand(16, 400).foregroundStyle(quietInk).frame(minHeight: 26)
-                    }
-                    if !data.overview.isEmpty {
-                        Text(data.overview)
-                            .brand(16, 400)
-                            .foregroundStyle(quietInk)
-                            .multilineTextAlignment(.center)
-                            .padding(.top, 10)
-                    }
+                VStack(spacing: 0) {
+                    if !data.cast.isEmpty { part("title.cast") { names(data.cast) } }
+                    if !data.madeBy.isEmpty { part(data.isSeries ? "title.creator" : "title.director") { names(data.madeBy) } }
+                    if data.hasAge { part("title.age_rating") { AgeTicket(data.age, size: 15).frame(minHeight: grown(39)) } }
+                    if !data.genres.isEmpty { part("title.genres") { names(data.genres) } }
                 }
                 .frame(maxWidth: 560)
-                .padding(24)
+                .padding([.horizontal, .bottom], 24)
                 .frame(maxWidth: .infinity)
             }
         }
         .background(sheetFill.ignoresSafeArea())
+    }
+
+    private func part(_ key: String, @ViewBuilder _ inside: () -> some View) -> some View {
+        VStack(spacing: 0) {
+            Text(words[key] ?? "").brand(20, 700).foregroundStyle(.white).accessibilityAddTraits(.isHeader)
+                .frame(minHeight: grown(39)).padding(.top, 18).padding(.bottom, 9)
+            inside()
+        }
+    }
+
+    private func names(_ all: [String]) -> some View {
+        ForEach(all, id: \.self) { Text($0).brand(17, 400).foregroundStyle(Muted).multilineTextAlignment(.center).frame(minHeight: grown(39)) }
     }
 }
 
@@ -574,7 +607,7 @@ private struct PhoneEpisodeRow: View {
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
                         if episode.runtimeMin > 0 {
-                            Text(formatLength(shell.seen.words, Int(episode.runtimeMin))).brand(14, 400).foregroundStyle(Muted)
+                            Text(shortLength(shell.seen.words, Int(episode.runtimeMin))).brand(14, 400).foregroundStyle(Muted)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)

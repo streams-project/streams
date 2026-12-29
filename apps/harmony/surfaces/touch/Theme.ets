@@ -86,9 +86,8 @@ export const GATE_NEUTRAL_BAND: string = '#1a1a1a';
 /** A Top 10 numeral: filled this, stroked that. `browse/Rows.kt:282,292`. */
 export const RANK_FILL: string = '#1e1e1e';
 export const RANK_STROKE_INK: string = '#9e9e9e';
-/** The page the chips open, and the "more" that opens a synopsis. `browse/Home.kt:278`, `title/Title.kt:406`. */
+/** The page the chips open. `browse/Home.kt:278`. */
 export const CATEGORY_IDLE_INK: string = '#c0c0c0';
-export const MORE_INK: string = '#e7e7e7';
 /** Before the billboard's colours are read, the page wears our blue, darkened. `browse/Home.kt:79-80`. */
 export const FIRST_TINT: string = '#1a2a55';
 
@@ -97,3 +96,18 @@ export const CARD_PLATE: string = '#181818';
 
 /** Yellow subtitle text choice. `settings/Settings.kt:423`. */
 export const SUBTITLE_YELLOW: string = '#ffff00';
+
+/**
+ * The eight fills of an age ticket and the dark ink on the light four. The mark's own and not the
+ * brand's: a green ticket means the same thing in every app.
+ * `apps/android/surfaces/shared/src/main/kotlin/streams/shared/AgeInk.kt:14-21`.
+ */
+export const TICKET_GREEN: string = '#00a826';
+export const TICKET_YELLOW: string = '#f5a800';
+export const TICKET_ORANGE: string = '#f05a1a';
+export const TICKET_PINK: string = '#eb287f';
+export const TICKET_RED: string = '#dc1420';
+export const TICKET_DARK_RED: string = '#7f1d1d';
+export const TICKET_BLUE: string = '#0060cf';
+export const TICKET_GREY: string = '#6b6b72';
+export const TICKET_INK: string = '#0b0b0c';

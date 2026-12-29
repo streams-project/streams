@@ -26,7 +26,7 @@ import {
   Profile,
 } from '../contract/contract';
 import { abi, close, open, step } from './NativeCore';
-import { Answer, Call, Network, Pictures, Player, Reel, Secrets, Seen, Shell, Store } from '../ports/Ports';
+import { Answer, Call, Network, Pictures, Player, Reel, Secrets, Seen, Sharing, Shell, Store } from '../ports/Ports';
 // The seam. Everything ArkTS refuses about the generated contract lives there, in TypeScript.
 import {
   EffectHttp, EffectSecret, EffectStore,
@@ -141,6 +141,8 @@ export class Host implements Shell {
   // `Host.kt` does with its own `pictures`. There is no default: a family that forgets to plug an
   // adapter in fails to compile, which is where that mistake belongs.
   readonly pictures: Pictures;
+  // Carried for the screens in the same way.
+  readonly sharing: Sharing;
   private readonly machine: Machine;
   private readonly deviceClass: DeviceClass;
   private readonly form: Form;
@@ -154,6 +156,7 @@ export class Host implements Shell {
     player: Player,
     reel: Reel,
     pictures: Pictures,
+    sharing: Sharing,
     machine: Machine,
     deviceClass: DeviceClass,
     form: Form,
@@ -166,6 +169,7 @@ export class Host implements Shell {
     this.player = player;
     this.reel = reel;
     this.pictures = pictures;
+    this.sharing = sharing;
     this.machine = machine;
     this.deviceClass = deviceClass;
     this.form = form;

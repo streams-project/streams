@@ -2,15 +2,18 @@ package streams.shared
 
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 
 /** The brand's colours, from brand.json `colors` through `Colour` at the end of this file. */
 val Back = Color(Colour.BACKGROUND)
@@ -21,8 +24,13 @@ val Accent = Color(Colour.ACCENT)
 val Join = Color(Colour.JOIN)
 
 @Composable
-fun Brand(content: @Composable () -> Unit) {
+fun Brand(content: @Composable () -> Unit) = Brand(Typography(), content)
+
+/** The same with text styles of the surface's choosing: [BrandType] on a phone. */
+@Composable
+fun Brand(type: Typography, content: @Composable () -> Unit) {
     MaterialTheme(
+        typography = type,
         colorScheme = darkColorScheme(
             background = Back,
             surface = Back,
@@ -46,6 +54,26 @@ private fun inter(weight: Int) = Font(
 )
 
 val BrandFont = FontFamily(inter(400), inter(500), inter(600), inter(700), inter(800))
+
+/**
+ * The toolkit's text styles in the brand's face with no letter spacing. Material spaces its body
+ * text .5 sp apart, which is what an unstyled `Text` was drawn with; the reference spaces nothing.
+ */
+val BrandType: Typography = typeIn(BrandFont)
+
+/** The same in the system's face, for a language the brand's file holds only some letters of. */
+val PlainType: Typography = typeIn(null)
+
+private fun typeIn(face: FontFamily?): Typography = Typography().run {
+    fun TextStyle.ours() = copy(fontFamily = face, letterSpacing = 0.sp)
+    Typography(
+        displayLarge.ours(), displayMedium.ours(), displaySmall.ours(),
+        headlineLarge.ours(), headlineMedium.ours(), headlineSmall.ours(),
+        titleLarge.ours(), titleMedium.ours(), titleSmall.ours(),
+        bodyLarge.ours(), bodyMedium.ours(), bodySmall.ours(),
+        labelLarge.ours(), labelMedium.ours(), labelSmall.ours(),
+    )
+}
 
 /** The brand's corners from brand.json `shape`, in dp on a phone. Each family scales them for its screen. */
 object Corner {

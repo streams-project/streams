@@ -30,7 +30,7 @@ import { Pictures, Seen, Shell } from '../../ports/Ports';
 import { Art, mainColour } from './Pictures';
 import { Face } from './Face';
 import { logo } from './Pick';
-import { fill, number, word } from './Words';
+import { dayWords, fill, number, word } from './Words';
 import { SKIP_ALL } from './Heard';
 import { argb, BACK, BLACK, CORNER_CARD, INK, JOIN } from './Theme';
 import { ICON_CHECK, ICON_LOCKED, ICON_PENCIL, ICON_PLUS } from './Icons';
@@ -551,7 +551,7 @@ export struct Gate {
         return '';
       }
       const key = line.kind === 'coming' ? 'gate.coming' : 'gate.seasons_coming';
-      return fill(word(this.seen, key), 'date', number(day));
+      return fill(word(this.seen, key), 'date', dayWords(this.seen, day));
     }
     if (line.kind === 'ranked') {
       const rank = line.rank;

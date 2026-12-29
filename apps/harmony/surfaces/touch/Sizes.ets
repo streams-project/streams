@@ -209,12 +209,6 @@ export const TITLE_PLAY_ICON: number = 22;
 export const TITLE_SYNOPSIS_TYPE: number = 16;
 export const TITLE_SYNOPSIS_LINE: number = 21;
 export const TITLE_SYNOPSIS_LINES: number = 3;
-/** Past this many characters the synopsis offers more. `title/Title.kt:403`. */
-export const TITLE_SYNOPSIS_LONG: number = 120;
-export const TITLE_GENRES_TYPE: number = 13;
-export const TITLE_GENRES_LINE: number = 18;
-/** Genres shown before the line offers more. `title/Title.kt:418`. */
-export const TITLE_GENRES_FEW: number = 3;
 export const TITLE_ACTION_WIDE: number = 96;
 export const TITLE_ACTION_GAP: number = 8;
 export const TITLE_ACTION_ICON: number = 24;
@@ -465,7 +459,6 @@ export const TITLE_BUTTON_WORD_GAP: number = 8;
 /** The play button, 10 under the facts; the synopsis 10 under that; the genres 8 under that. `title/Title.kt:310,409,448`. */
 export const TITLE_PLAY_TOP: number = 10;
 export const TITLE_SYNOPSIS_TOP: number = 10;
-export const TITLE_GENRES_TOP: number = 8;
 
 /** The row of actions: 16 down, 4 in, each 4 deep inside. `title/Title.kt:457,497`. */
 export const TITLE_ACTIONS_TOP: number = 16;
@@ -623,3 +616,35 @@ export const SIGNIN_TITLE_TYPE: number = 32;
 export const SIGNIN_GAP: number = 24;
 export const SIGNIN_FIELD_GAP: number = 12;
 export const SIGNIN_NOTICE_GAP: number = 16;
+
+/** The title page's credits: names shown before the way to the rest, 14 type on 19 lines. `title/More.kt:143,157,158,160,174`. */
+export const TITLE_GENRES_FEW: number = 3;
+export const TITLE_GENRES_TOP: number = 8;
+export const TITLE_CREDITS_TYPE: number = 14;
+export const TITLE_CREDITS_LINE: number = 19;
+export const TITLE_MADE_BY_TOP: number = 4;
+
+/** The rest of a title's facts: a 56 bar, rows 39 apart, 20 headings, 17 names, a 28 cross. `title/More.kt:57,61,70,77,93,101,111,116,134`. */
+export const MORE_SHEET_BAR: number = 56;
+export const MORE_SHEET_EDGE: number = 24;
+export const MORE_CLOSE: number = 28;
+export const MORE_CLOSE_EDGE: number = 10;
+export const MORE_CLOSE_GLYPH: number = 20;
+export const MORE_ROW: number = 39;
+export const MORE_HEAD_TOP: number = 18;
+export const MORE_HEAD_GAP: number = 9;
+export const MORE_HEAD_TYPE: number = 20;
+export const MORE_NAME_TYPE: number = 17;
+export const MORE_TICKET_TYPE: number = 15;
+
+/** The age ticket, in shares of its label's type size, and its own crisp corner. `apps/android/surfaces/shared/src/main/kotlin/streams/shared/AgeTicket.kt:93,94,95,96,99`. */
+export const TICKET_HIGH: number = 1.7;
+export const TICKET_LEAST: number = 2.4;
+export const TICKET_BESIDE: number = 0.85;
+export const TICKET_NOTCH: number = 0.28;
+export const TICKET_CORNER: number = 2;
+
+/** A face's corner is the card's on a 56 face and the same share of it on a smaller one; the chosen
+ * one wears a 1.5 line. `parts/BottomBar.kt:196,205`. */
+export const FACE_WHOLE: number = 56;
+export const FACE_RING: number = 1.5;

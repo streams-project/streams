@@ -42,7 +42,7 @@ func dayWords(_ day: CalendarDay, _ language: String, _ template: String = "dMMM
     let words = DateFormatter()
     words.calendar = calendar
     words.timeZone = calendar.timeZone
-    words.locale = Locale(identifier: "\(language.isEmpty ? "en" : language)@numbers=\(Speaking.digits)")
+    words.locale = Locale(identifier: "\(language.isEmpty || language == "en" ? "en_GB" : language)@numbers=\(Speaking.digits)")
     words.setLocalizedDateFormatFromTemplate(template)
     return words.string(from: date)
 }

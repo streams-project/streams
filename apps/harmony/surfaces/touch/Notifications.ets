@@ -32,7 +32,7 @@ import { encodeNotificationRead, good, readNotifications } from '../../contract/
 import { Pictures, Seen, Shell } from '../../ports/Ports';
 import { Art } from './Pictures';
 import { tall, titleAddress } from './Pick';
-import { word } from './Words';
+import { dayWords, word } from './Words';
 import { SKIP_ALL } from './Heard';
 import {
   ACCENT, BACK, CORNER_BUTTON, CORNER_CARD, CORNER_CHIP, INK, MUTED, PLATE, RAISED, round,
@@ -379,7 +379,7 @@ export struct NotificationsScreen {
 
         Stack().height(NOTICE_DATE_GAP)
 
-        Text(item.date)
+        Text(dayWords(this.seen, item.date))
           .fontSize(NOTICE_DATE_TYPE)
           .fontColor(MUTED)
       }

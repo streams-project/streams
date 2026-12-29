@@ -174,7 +174,7 @@ private fun NavBarItem(
             verticalArrangement = Arrangement.Center,
         ) {
             if (item.face != null) {
-                BarFace(item.face, item.server)
+                BarFace(item.face, item.server, item.here)
             } else {
                 Icon(painterResource(item.icon), null, Modifier.size(24.dp), tint = if (item.here) Color.White else IdleInk)
             }
@@ -195,13 +195,14 @@ private fun NavBarItem(
 /** The brand's card corner on a face this small: the same share of it as of a 56 dp face. */
 private val FaceCorner = Corner.CARD.dp * (24f / 56f)
 
-/** The profile's face at the bar's icon size: its picture, or its first letter on its colour. */
+/** The profile's face at the bar's icon size: its picture, or its first letter on its colour, and a
+ * white line round it when its page is the one in view. */
 @Composable
-private fun BarFace(person: Profile, server: String) {
+private fun BarFace(person: Profile, server: String, here: Boolean) {
     Face(
         person = person,
         server = server,
-        modifier = Modifier.size(24.dp),
+        modifier = Modifier.size(24.dp).then(if (here) Modifier.border(1.5.dp, Color.White, RoundedCornerShape(FaceCorner)) else Modifier),
         shape = RoundedCornerShape(FaceCorner),
         fontSize = 13.sp,
     )

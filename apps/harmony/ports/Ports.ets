@@ -331,6 +331,11 @@ export class Seen {
   }
 }
 
+/** The system's own sheet for handing words to another app. */
+export interface Sharing {
+  text(words: string): void;
+}
+
 export interface Shell {
   readonly seen: Seen;
   readonly player: Player;
@@ -344,6 +349,7 @@ export interface Shell {
    * builds one and hands it to the host, so a family that forgets fails to compile.
    */
   readonly pictures: Pictures;
+  readonly sharing: Sharing;
 
   /**
    * Called on every change of `seen`, with a fresh object each time (see [Seen.copy]). A screen

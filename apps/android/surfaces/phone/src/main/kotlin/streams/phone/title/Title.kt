@@ -69,6 +69,7 @@ import contract.v1.ImageRole
 import contract.v1.Rating
 import contract.v1.Season
 import contract.v1.TitleDetail
+import streams.phone.profiles.formatGateDate
 import streams.phone.reminder.ReminderScheduler
 import streams.ports.Seen
 import streams.ports.Shell
@@ -157,7 +158,7 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false, openDownloads: (() -> U
     var rating by remember(data?.title, currentRating) { mutableStateOf(currentRating) }
     var rateMenuOpen by remember { mutableStateOf(false) }
     var synopsisExpanded by remember { mutableStateOf(false) }
-    var castExpanded by remember { mutableStateOf(false) }
+    var moreOpen by remember { mutableStateOf(false) }
     var footHigh by remember { mutableStateOf(0.dp) }
 
     val expanded = widthClass() == WidthClass.EXPANDED
@@ -165,6 +166,8 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false, openDownloads: (() -> U
     val layoutDirection = LocalLayoutDirection.current
     val rail = useNavigationRail()
     val barItems = phoneBottomBar(shell, seen, activeScreen = "home")
+
+    if (moreOpen && data != null) TitleMore(data, words) { moreOpen = false }
 
     val pageContent: @Composable (Modifier) -> Unit = { areaModifier ->
         Column(
@@ -308,8 +311,8 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false, openDownloads: (() -> U
 
                                 if (availableFrom != null) {
                                     val availableDate = availableFrom.text
-                                    val comingLabel = words["gate.coming"]?.replace("{date}", availableDate)
-                                        ?: "Coming on $availableDate"
+                                    val comingLabel = words["gate.coming"].orEmpty()
+                                        .fill("date", formatGateDate(availableDate, seen.language.ifEmpty { "en" }))
                                     Text(
                                         text = comingLabel,
                                         color = Color.White,
@@ -334,8 +337,8 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false, openDownloads: (() -> U
                                             .height(48.dp),
                                         shape = RoundedCornerShape(Corner.BUTTON.dp),
                                         colors = ButtonDefaults.buttonColors(
-                                            containerColor = if (reminded) Raised else Accent,
-                                            contentColor = Color.White,
+                                            containerColor = if (reminded) Raised else Color.White,
+                                            contentColor = if (reminded) Color.White else Color.Black,
                                         ),
                                         contentPadding = PaddingValues(horizontal = 16.dp),
                                     ) {
@@ -343,7 +346,7 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false, openDownloads: (() -> U
                                             painter = painterResource(if (reminded) R.drawable.icon_check else R.drawable.icon_bell),
                                             contentDescription = null,
                                             modifier = Modifier.size(22.dp),
-                                            tint = Color.White,
+                                            tint = if (reminded) Color.White else Color.Black,
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
@@ -351,7 +354,7 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false, openDownloads: (() -> U
                                                 ?: (if (reminded) "Reminder Set" else "Remind Me"),
                                             fontSize = 16.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = Color.White,
+                                            color = if (reminded) Color.White else Color.Black,
                                         )
                                     }
                                 } else {
@@ -453,7 +456,7 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false, openDownloads: (() -> U
                                     }
                                 }
 
-                                // Synopsis: 16 sp, expandable (3 lines with "… more")
+                                // Synopsis: 16 sp, three lines, and all of it at a tap
                                 val overview = data.overview.orEmpty()
                                 if (overview.isNotEmpty()) {
                                     Column(
@@ -474,56 +477,10 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false, openDownloads: (() -> U
                                             maxLines = if (synopsisExpanded) Int.MAX_VALUE else 3,
                                             overflow = TextOverflow.Ellipsis,
                                         )
-                                        if (!synopsisExpanded && overview.length > 120) {
-                                            Text(
-                                                text = words["common.more"].orEmpty(),
-                                                color = Color(0xFFE7E7E7),
-                                                fontSize = 14.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.padding(top = 2.dp),
-                                            )
-                                        }
                                     }
                                 }
 
-                                // Genres line: muted color with "… more" expandable
-                                val genres = data.genresList.orEmpty()
-                                if (genres.isNotEmpty()) {
-                                    val displayGenres = if (castExpanded) genres else genres.take(3)
-                                    Row(
-                                        modifier = Modifier
-                                            .padding(top = 8.dp)
-                                            .fillMaxWidth()
-                                            .then(
-                                                if (genres.size > 3) {
-                                                    Modifier
-                                                        .clickable { castExpanded = !castExpanded }
-                                                        .says(
-                                                            genres.joinToString(", "),
-                                                            words[if (castExpanded) "say.show_less" else "say.show_more"].orEmpty(),
-                                                        )
-                                                } else {
-                                                    Modifier
-                                                },
-                                            ),
-                                    ) {
-                                        Text(
-                                            text = displayGenres.joinToString(", "),
-                                            color = Muted,
-                                            fontSize = 13.sp,
-                                            lineHeight = 18.sp,
-                                        )
-                                        if (!castExpanded && genres.size > 3) {
-                                            Text(
-                                                text = words["common.more"].orEmpty(),
-                                                color = Color(0xFFE7E7E7),
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                modifier = Modifier.padding(start = 4.dp),
-                                            )
-                                        }
-                                    }
-                                }
+                                Credits(data, words) { moreOpen = true }
 
                                 // Action buttons: My List, Rate, Share (96 dp wide cells, 8 dp apart)
                                 Row(
@@ -553,7 +510,7 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false, openDownloads: (() -> U
                                         )
                                         Spacer(modifier = Modifier.height(6.dp))
                                         Text(
-                                            text = words[if (saved) "list.added" else "list.add"] ?: "My List",
+                                            text = words["list.add"].orEmpty(),
                                             color = Muted,
                                             fontSize = 12.sp,
                                             maxLines = 1,
@@ -711,7 +668,7 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false, openDownloads: (() -> U
                                 .background(Color.White.copy(alpha = 0.15f)),
                         )
 
-                        // Tabs: "Episodes & More" (for series) and "More Like This" (48 dp boxes, 4 dp accent bar on top)
+                        // Tabs: "Episodes" (for series) and "More Like This" (48 dp boxes, 4 dp accent bar on top)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -726,8 +683,7 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false, openDownloads: (() -> U
                                         .height(48.dp)
                                         .width(IntrinsicSize.Max)
                                         .clickable { selectedTab = TitleTab.EPISODES }
-                                        .saysItsWords()
-                                        .padding(horizontal = 12.dp),
+                                        .saysItsWords(),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     if (epChosen) {
@@ -740,10 +696,11 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false, openDownloads: (() -> U
                                         )
                                     }
                                     Text(
-                                        text = words["title.episodes_more"].orEmpty(),
+                                        text = words["title.episodes"].orEmpty(),
                                         color = if (epChosen) Color.White else Muted,
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 12.dp),
                                     )
                                 }
                             }
@@ -754,8 +711,7 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false, openDownloads: (() -> U
                                     .height(48.dp)
                                     .width(IntrinsicSize.Max)
                                     .clickable { selectedTab = TitleTab.MORE_LIKE_THIS }
-                                    .saysItsWords()
-                                    .padding(horizontal = 12.dp),
+                                    .saysItsWords(),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 if (moreChosen) {
@@ -772,6 +728,7 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false, openDownloads: (() -> U
                                     color = if (moreChosen) Color.White else Muted,
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 12.dp),
                                 )
                             }
                         }

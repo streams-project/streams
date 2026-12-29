@@ -1,3 +1,4 @@
+import { common } from '@kit.AbilityKit';
 import { Host } from '../core/Host';
 import { Root } from '../surfaces/touch/Root';
 import { AssetSecrets } from '../adapters/AssetSecrets';
@@ -7,6 +8,7 @@ import { FileStore } from '../adapters/FileStore';
 import { HarmonyMachine } from '../adapters/HarmonyMachine';
 import { HttpNetwork } from '../adapters/HttpNetwork';
 import { ImagePictures } from '../adapters/ImagePictures';
+import { SystemSharing } from '../adapters/SystemSharing';
 import { SERVER_URL } from '../ServerConfig';
 
 @Entry
@@ -19,6 +21,7 @@ struct Index {
     new AvPlayer(),
     new AvReel(),
     new ImagePictures(),
+    new SystemSharing(() => this.getUIContext().getHostContext() as common.UIAbilityContext),
     new HarmonyMachine(),
     'phone',
     'phone',

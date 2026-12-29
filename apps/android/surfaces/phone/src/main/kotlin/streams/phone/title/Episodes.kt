@@ -110,7 +110,6 @@ fun Episodes(shell: Shell, seen: Seen, data: TitleDetail) {
                     .height(36.dp)
                     .clip(chipShape)
                     .background(Raised)
-                    .border(1.dp, Color.White.copy(alpha = 0.14f), chipShape)
                     .clickable { showSeasonPicker = true }
                     .says(words["say.season_pick"].orEmpty(), words["title.season.number"].orEmpty().fill("n", seasonNumber))
                     .padding(horizontal = 14.dp),

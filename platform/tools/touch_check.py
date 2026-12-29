@@ -508,7 +508,9 @@ CHOSEN_ABOVE = {
     "Billboard.ets isSeries(this.tile",
     "Gate.ets key",
     "Notifications.ets kindKey(item.kind",
+    "Title.ets isSeriesKey(data.title",
     "Title.ets key",
+    "TitleMore.ets key",
 }
 
 
@@ -716,7 +718,7 @@ NOT_YET_DRAWN = {
     # `title/Title.kt:587` draws a Share control whose word is typed into the surface in English
     # and whose click body is empty in both families. `Title.ets` leaves it out rather than
     # drawing a control that does nothing; the icon stays named for when there is a port for it.
-    "ICON_SHARE",
+   
 }
 
 

@@ -73,7 +73,7 @@ struct BottomBar: View {
                             ProfileAvatar(pictures: pictures, profile: face, server: item.server, size: 24, cornerRadius: 6)
                                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(.white, lineWidth: item.here ? 1.5 : 0))
                         } else {
-                            Icon(item.here && item.icon == "icon_home" ? "icon_home_filled" : item.icon, 24, tint: item.here ? .white : quietInk)
+                            Icon(item.icon, 24, tint: item.here ? .white : quietInk)
                         }
                         Text(item.word)
                             .brand(capped(11), item.here ? 600 : 400)

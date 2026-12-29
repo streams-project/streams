@@ -18,17 +18,19 @@ import { commandAction, listCommand, rateCommand, remindCommand } from '../../co
 import { good, readSeason } from '../../contract/read';
 import { Pictures, Seen, Shell } from '../../ports/Ports';
 import { BottomBar, phoneBar } from './BottomBar';
+import { AgeTicket } from './AgeTicket';
 import { Art } from './Pictures';
 import { isSeriesKey, logo, tall, titleAddress, watchAddress, wide } from './Pick';
-import { counted, fill, number, word } from './Words';
+import { counted, dayWords, fill, number, word } from './Words';
+import { TitleMore } from './TitleMore';
 import { READ_ANYWAY, SKIP_ALL } from './Heard';
 import {
-  ACCENT, argb, BACK, BLACK, CORNER_BUTTON, CORNER_CARD, CORNER_CHIP, CORNER_FIELD, INK, MORE_INK,
+  ACCENT, argb, BACK, BLACK, CORNER_BUTTON, CORNER_CARD, CORNER_CHIP, INK,
   MUTED, PLATE, RAISED, round,
 } from './Theme';
 import {
   ICON_BACK, ICON_BELL, ICON_CARET_DOWN, ICON_CHECK, ICON_LOVE,
-  ICON_LOVE_FILLED, ICON_PLAY, ICON_PLUS, ICON_THUMB_DOWN, ICON_THUMB_DOWN_FILLED,
+  ICON_LOVE_FILLED, ICON_PLAY, ICON_PLUS, ICON_SHARE, ICON_THUMB_DOWN, ICON_THUMB_DOWN_FILLED,
   ICON_THUMB_UP, ICON_THUMB_UP_FILLED,
 } from './Icons';
 import {
@@ -42,12 +44,12 @@ import {
   SEASON_SHEET_BOTTOM, SEASON_SHEET_TOP, SEASON_TYPE_CHOSEN, SEASON_TYPE_IDLE, TILE_RATIO,
   TITLE_ACTION_GAP, TITLE_ACTION_ICON, TITLE_ACTION_PAD_HIGH, TITLE_ACTION_TYPE,
   TITLE_ACTION_WIDE, TITLE_ACTION_WORD_GAP, TITLE_ACTIONS_START, TITLE_ACTIONS_TOP,
-  TITLE_AGE_PAD_SIDE, TITLE_AGE_PAD_TOP, TITLE_AGE_TYPE, TITLE_ART_RATIO, TITLE_BAR,
+  TITLE_AGE_TYPE, TITLE_ART_RATIO, TITLE_BAR,
   TITLE_BODY_EDGE, TITLE_BUTTON_WORD_GAP, TITLE_COMING_TOP, TITLE_COMING_TYPE, TITLE_FACTS_GAP,
-  TITLE_FACTS_TOP, TITLE_FACTS_TYPE, TITLE_GENRES_FEW, TITLE_GENRES_LINE, TITLE_GENRES_TOP,
-  TITLE_GENRES_TYPE, TITLE_LOGO_HIGH, TITLE_LOGO_SHARE, TITLE_NAME_LINE, TITLE_NAME_TYPE,
+  TITLE_FACTS_TOP, TITLE_FACTS_TYPE, TITLE_CREDITS_LINE, TITLE_CREDITS_TYPE, TITLE_GENRES_FEW, TITLE_GENRES_TOP,
+  TITLE_MADE_BY_TOP, TITLE_LOGO_HIGH, TITLE_LOGO_SHARE, TITLE_NAME_LINE, TITLE_NAME_TYPE,
   TITLE_PLAY_HIGH, TITLE_PLAY_ICON, TITLE_PLAY_TOP, TITLE_PLAY_TYPE, TITLE_REMIND_TOP,
-  TITLE_RULE_TOP, TITLE_SYNOPSIS_LINE, TITLE_SYNOPSIS_LINES, TITLE_SYNOPSIS_LONG,
+  TITLE_RULE_TOP, TITLE_SYNOPSIS_LINE, TITLE_SYNOPSIS_LINES,
   TITLE_SYNOPSIS_TOP, TITLE_SYNOPSIS_TYPE, TITLE_TAB_HIGH, TITLE_TAB_LINE, TITLE_TAB_PAD,
   TITLE_TAB_TYPE,
 } from './Sizes';
@@ -66,7 +68,7 @@ export struct Title {
   @Local rating: string = '';
   @Local rateOpen: boolean = false;
   @Local synopsisOpen: boolean = false;
-  @Local genresOpen: boolean = false;
+  @Local moreOpen: boolean = false;
   @Local seasonNumber: number = 0;
   @Local season: Season | null = null;
   @Local seasonSheet: boolean = false;
@@ -97,7 +99,7 @@ export struct Title {
     this.reminded = data.reminder_set === true;
     this.rating = data.rating ?? '';
     this.synopsisOpen = false;
-    this.genresOpen = false;
+    this.moreOpen = false;
     this.season = null;
     const seasons = data.seasons;
     this.seasonNumber = seasons !== undefined && seasons.length > 0 ? seasons[0].number : 0;
@@ -166,6 +168,11 @@ export struct Title {
 
       if (this.seasonSheet && this.data() !== null) {
         this.seasonPicker(this.data()!)
+      }
+      if (this.moreOpen && this.data() !== null) {
+        TitleMore({ data: this.data()!, seen: this.seen, close: () => {
+          this.moreOpen = false;
+        } })
       }
     }
     .width('100%')
@@ -248,7 +255,7 @@ export struct Title {
       }
 
       this.synopsis(data)
-      this.genres(data)
+      this.credits(data)
       this.actions(data)
     }
     .width('100%')
@@ -287,18 +294,7 @@ export struct Title {
           .fontColor(MUTED)
       }
       if (data.age !== undefined) {
-        Text(data.age.label)
-          .fontSize(TITLE_AGE_TYPE)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(argb(INK, 0.9))
-          .backgroundColor(argb(INK, 0.15))
-          .borderRadius(CORNER_FIELD)
-          .padding({
-            start: LengthMetrics.vp(TITLE_AGE_PAD_SIDE),
-            end: LengthMetrics.vp(TITLE_AGE_PAD_SIDE),
-            top: LengthMetrics.vp(TITLE_AGE_PAD_TOP),
-            bottom: LengthMetrics.vp(TITLE_AGE_PAD_TOP),
-          })
+        AgeTicket({ mark: data.age, em: TITLE_AGE_TYPE })
       }
       if (this.length(data).length > 0) {
         Text(this.length(data))
@@ -334,7 +330,7 @@ export struct Title {
   /** A title that has not arrived yet, with a reminder. `title/Title.kt:301-349`. */
   @Builder
   coming(data: TitleDetail) {
-    Text(fill(word(this.seen, 'gate.coming'), 'date', data.available_from!))
+    Text(fill(word(this.seen, 'gate.coming'), 'date', dayWords(this.seen, data.available_from!)))
       .fontSize(TITLE_COMING_TYPE)
       .fontWeight(FontWeight.Medium)
       .fontColor(INK)
@@ -344,18 +340,18 @@ export struct Title {
       Image(this.reminded ? ICON_CHECK : ICON_BELL)
         .width(TITLE_PLAY_ICON)
         .height(TITLE_PLAY_ICON)
-        .fillColor(INK)
+        .fillColor(this.reminded ? INK : BLACK)
         .accessibilityLevel(SKIP_ALL)
       Stack().width(TITLE_BUTTON_WORD_GAP)
       Text(word(this.seen, this.reminded ? 'remind.set' : 'remind.me'))
         .fontSize(TITLE_PLAY_TYPE)
         .fontWeight(FontWeight.Bold)
-        .fontColor(INK)
+        .fontColor(this.reminded ? INK : BLACK)
     }
     .width('100%')
     .height(TITLE_PLAY_HIGH)
     .margin({ top: TITLE_REMIND_TOP })
-    .backgroundColor(this.reminded ? RAISED : ACCENT)
+    .backgroundColor(this.reminded ? RAISED : INK)
     .borderRadius(round(CORNER_BUTTON, TITLE_PLAY_HIGH))
     .justifyContent(FlexAlign.Center)
     .alignItems(VerticalAlign.Center)
@@ -452,13 +448,6 @@ export struct Title {
           .fontColor(INK)
           .maxLines(this.synopsisOpen ? -1 : TITLE_SYNOPSIS_LINES)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-        if (!this.synopsisOpen && data.overview.length > TITLE_SYNOPSIS_LONG) {
-          Text(word(this.seen, 'common.more'))
-            .fontSize(TITLE_FACTS_TYPE)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(MORE_INK)
-            .margin({ top: EPISODE_LENGTH_TOP })
-        }
       }
       .width('100%')
       .margin({ top: TITLE_SYNOPSIS_TOP })
@@ -472,47 +461,56 @@ export struct Title {
     }
   }
 
-  /** `title/Title.kt:415-453`. */
+  /** Who is in it and who made it; the first line opens the rest. `title/More.kt` `Credits`. */
   @Builder
-  genres(data: TitleDetail) {
-    if (data.genres !== undefined && data.genres.length > 0) {
-      Row({ space: RATE_GAP }) {
-        Text(this.genreLine(data))
-          .fontSize(TITLE_GENRES_TYPE)
-          .lineHeight(TITLE_GENRES_LINE)
-          .fontColor(MUTED)
-          .flexShrink(1)
-        if (!this.genresOpen && data.genres.length > TITLE_GENRES_FEW) {
-          Text(word(this.seen, 'common.more'))
-            .fontSize(TITLE_GENRES_TYPE)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(MORE_INK)
+  credits(data: TitleDetail) {
+    if (this.creditLine(data).length > 0) {
+      Text() {
+        if ((data.cast ?? []).length > 0) {
+          this.credit(word(this.seen, 'title.starring'), data.cast!.slice(0, TITLE_GENRES_FEW).join(', '))
+        } else {
+          Span(this.creditLine(data))
         }
+        Span(' ' + word(this.seen, 'common.more')).fontColor(INK).fontWeight(FontWeight.Medium)
       }
+      .fontSize(TITLE_CREDITS_TYPE)
+      .lineHeight(TITLE_CREDITS_LINE)
+      .fontColor(MUTED)
       .width('100%')
       .margin({ top: TITLE_GENRES_TOP })
-      .alignItems(VerticalAlign.Center)
       .onClick(() => {
-        if (data.genres!.length > TITLE_GENRES_FEW) {
-          this.genresOpen = !this.genresOpen;
-        }
+        this.moreOpen = true;
       })
-      .accessibilityGroup(data.genres.length > TITLE_GENRES_FEW)
-      .accessibilityText(data.genres.join(', '))
-      .accessibilityDescription(
-        data.genres.length > TITLE_GENRES_FEW
-          ? word(this.seen, this.genresOpen ? 'say.show_less' : 'say.show_more')
-          : '',
-      )
+      .accessibilityText(this.creditLine(data))
+      .accessibilityDescription(word(this.seen, 'say.show_more'))
+    }
+    if (data.made_by !== undefined && data.made_by.length > 0) {
+      Text() {
+        this.credit(word(this.seen, isSeriesKey(data.title) ? 'title.created_by' : 'title.directed_by'), data.made_by.join(', '))
+      }
+        .fontSize(TITLE_CREDITS_TYPE)
+        .lineHeight(TITLE_CREDITS_LINE)
+        .fontColor(MUTED)
+        .width('100%')
+        .margin({ top: TITLE_MADE_BY_TOP })
     }
   }
 
-  private genreLine(data: TitleDetail): string {
-    const genres = data.genres ?? [];
-    if (this.genresOpen || genres.length <= TITLE_GENRES_FEW) {
-      return genres.join(', ');
+  /** A credit's line, "Starring: {names}", with everything but the names bold. */
+  @Builder
+  credit(line: string, names: string) {
+    Span(line.split('{names}')[0]).fontWeight(FontWeight.Bold)
+    Span('\u2068' + names + '\u2069')
+    Span(line.split('{names}')[1] ?? '').fontWeight(FontWeight.Bold)
+  }
+
+  /** The cast's first names, or the title's kinds when no cast was sent. */
+  private creditLine(data: TitleDetail): string {
+    const cast = data.cast ?? [];
+    if (cast.length > 0) {
+      return fill(word(this.seen, 'title.starring'), 'names', cast.slice(0, TITLE_GENRES_FEW).join(', '));
     }
-    return genres.slice(0, TITLE_GENRES_FEW).join(', ');
+    return (data.genres ?? []).slice(0, TITLE_GENRES_FEW).join(', ');
   }
 
   /** My List, Rate and Share. `title/Title.kt:455-501`. */
@@ -521,7 +519,7 @@ export struct Title {
     Row({ space: TITLE_ACTION_GAP }) {
       this.action(
         this.saved ? ICON_CHECK : ICON_PLUS,
-        word(this.seen, this.saved ? 'list.added' : 'list.add'),
+        word(this.seen, 'list.add'),
         () => {
           this.saved = !this.saved;
           this.shell.act(commandAction(listCommand(data.title, this.saved)));
@@ -530,7 +528,7 @@ export struct Title {
       this.action(this.rateIcon(), word(this.seen, 'title.rate'), () => {
         this.rateOpen = !this.rateOpen;
       })
-      // Share stays omitted until a native share port exists on HarmonyOS so no dead control is drawn.
+      this.action(ICON_SHARE, word(this.seen, 'title.share'), () => this.shell.sharing.text(data.name))
     }
     .width('100%')
     .margin({ top: LengthMetrics.vp(TITLE_ACTIONS_TOP), start: LengthMetrics.vp(TITLE_ACTIONS_START) })
@@ -621,7 +619,7 @@ export struct Title {
   tabs(data: TitleDetail) {
     Row() {
       if (isSeriesKey(data.title)) {
-        this.tab(word(this.seen, 'title.episodes_more'), this.episodesTab, () => {
+        this.tab(word(this.seen, 'title.episodes'), this.episodesTab, () => {
           this.episodesTab = true;
         })
       }

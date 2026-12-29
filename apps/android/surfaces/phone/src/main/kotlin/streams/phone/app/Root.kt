@@ -42,6 +42,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import streams.shared.Back
 import streams.shared.Brand
+import streams.shared.BrandType
+import streams.shared.PlainType
 import streams.shared.Corner
 import streams.shared.Plate
 import streams.shared.R
@@ -76,7 +78,10 @@ fun Root(shell: Shell, tv: Boolean) {
     Speaking.code = seen.language.ifEmpty { "en" }
     val scale = seen.words["language.text_scale"]?.toFloatOrNull()?.coerceIn(0.8f, 1.4f) ?: 1f
     val density = LocalDensity.current
-    Brand {
+    // The brand's file holds the Western European letters. A language that needs more is drawn whole
+    // in the system's face: half a word in each, or an Arabic heading that lost its weight, is worse.
+    val held = remember(seen.words) { seen.words.values.all { word -> word.none { it.isLetter() && it.code > 0xFF } } }
+    Brand(if (held) BrandType else PlainType) {
         CompositionLocalProvider(
             LocalLayoutDirection provides if (seen.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr,
             LocalDensity provides Density(density.density, density.fontScale * scale),

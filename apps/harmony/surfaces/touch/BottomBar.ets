@@ -116,6 +116,7 @@ export struct BottomBar {
           pictures: this.pictures,
           box: BAR_FACE,
           letterType: 13,
+          chosen: item.here,
         })
       } else if (item.icon !== null) {
         Image(item.icon)
@@ -129,6 +130,7 @@ export struct BottomBar {
 
       Text(item.word)
         .fontSize(BAR_WORD_TYPE)
+        .fontWeight(item.here ? FontWeight.Medium : FontWeight.Regular)
         .fontColor(item.here ? INK : BAR_IDLE_INK)
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
