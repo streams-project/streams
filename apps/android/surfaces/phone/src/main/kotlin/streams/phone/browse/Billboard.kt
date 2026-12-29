@@ -138,6 +138,7 @@ fun Billboard(
     open: () -> Unit,
     tint: (Color) -> Unit,
     age: AgeMark? = null,
+    overview: String? = null,
 ) {
     val context = LocalContext.current
     val cfg = LocalConfiguration.current
@@ -309,6 +310,17 @@ fun Billboard(
                         }
                         Spacer(Modifier.height(if (shortHeight) 8.dp else 12.dp))
                         Tags(tile, words, age, TextAlign.Start)
+                        if (!shortHeight && cfg.screenHeightDp >= 600 && !overview.isNullOrBlank()) {
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                text = overview,
+                                color = Color.White.copy(alpha = 0.88f),
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                         Spacer(Modifier.height(if (shortHeight) 12.dp else 16.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Wide(
@@ -381,6 +393,17 @@ fun Billboard(
                             }
                             Spacer(Modifier.height(if (shortHeight) 8.dp else 12.dp))
                             Tags(tile, words, age, TextAlign.Start)
+                            if (!shortHeight && cfg.screenHeightDp >= 600 && !overview.isNullOrBlank()) {
+                                Spacer(Modifier.height(10.dp))
+                                Text(
+                                    text = overview,
+                                    color = Color.White.copy(alpha = 0.88f),
+                                    fontSize = 14.sp,
+                                    lineHeight = 20.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                             Spacer(Modifier.height(if (shortHeight) 14.dp else 18.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Wide(

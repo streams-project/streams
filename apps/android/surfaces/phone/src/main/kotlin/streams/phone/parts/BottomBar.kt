@@ -41,6 +41,7 @@ import streams.shared.Art
 import streams.shared.Corner
 import streams.shared.Face
 import streams.shared.Join
+import streams.shared.Plate
 import streams.shared.saysItsWords
 
 /**
@@ -51,7 +52,6 @@ data class BarItem(val icon: Int, val word: String, val here: Boolean, val face:
 
 /** The bar's plate, the chosen item's plate and the idle words, as the reference's. */
 private val BarFill = Color(0xFF2D2D2D)
-private val RailFill = Color(0xFF141418)
 private val ChosenFill = Color(0xFF383838)
 private val IdleInk = Color(0xFFC0C0C0)
 
@@ -117,7 +117,7 @@ fun BottomBar(items: List<BarItem>, modifier: Modifier = Modifier) {
 @Composable
 fun NavigationRailBar(items: List<BarItem>, modifier: Modifier = Modifier) {
     val itemShape = RoundedCornerShape(Corner.BUTTON.dp)
-    Row(modifier.fillMaxHeight().background(RailFill)) {
+    Row(modifier.fillMaxHeight().background(Plate)) {
         Column(
             Modifier
                 .width(96.dp)

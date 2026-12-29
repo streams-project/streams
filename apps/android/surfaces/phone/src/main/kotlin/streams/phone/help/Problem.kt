@@ -23,7 +23,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import streams.shared.Accent
 import streams.shared.Back
 import streams.shared.Corner
 import streams.shared.Muted
@@ -66,21 +65,23 @@ fun ProblemScreen(
                     body,
                     color = Muted,
                     fontSize = 15.sp,
+                    lineHeight = 22.sp,
                     textAlign = TextAlign.Center,
                 )
             }
             if (!action.isNullOrBlank() && onAction != null) {
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(28.dp))
                 Box(
                     Modifier
+                        .widthIn(min = 180.dp)
                         .clip(RoundedCornerShape(Corner.BUTTON.dp))
-                        .background(Accent)
+                        .background(Color.White)
                         .clickable(onClick = onAction)
                         .saysItsWords()
-                        .padding(horizontal = 24.dp, vertical = 12.dp),
+                        .padding(horizontal = 28.dp, vertical = 13.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(action, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text(action, color = Color.Black, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }

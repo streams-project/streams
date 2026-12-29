@@ -265,6 +265,7 @@ fun Home(shell: Shell, seen: Seen, openDownloads: (() -> Unit)? = null) {
                             open = { open(lead) },
                             tint = { tint = it },
                             age = detail?.takeIf { it.hasAge() }?.age,
+                            overview = detail?.overview,
                         )
                     }
                     item(key = "billboard-gap") { Box(Modifier.height(16.dp)) }

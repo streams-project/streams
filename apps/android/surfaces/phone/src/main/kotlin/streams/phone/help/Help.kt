@@ -153,39 +153,44 @@ fun HelpScreen(shell: Shell, seen: Seen) {
     }
 
     val cardShape = RoundedCornerShape(Corner.CARD.dp)
+    val rtl = layoutDirection == LayoutDirection.Rtl
+    val hairline = Color.White.copy(alpha = 0.08f)
 
     val actionsColumn: @Composable () -> Unit = {
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
             // Network diagnostics
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(cardShape)
-                    .background(Plate)
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(word("help.network"), color = Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                Text(word("help.check.hint"), color = Muted, fontSize = 14.sp)
-                Box(
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(word("help.network"), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Column(
                     Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(Corner.BUTTON.dp))
-                        .background(Accent)
-                        .clickable { runNetworkCheck() }
-                        .saysItsWords()
-                        .padding(vertical = 12.dp),
-                    contentAlignment = Alignment.Center,
+                        .clip(cardShape)
+                        .background(Plate)
+                        .border(1.dp, hairline, cardShape)
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text(
-                        if (checkBusy) word("say.loading") else word("help.check"),
-                        color = Color.White,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-                checkResult?.takeIf { it.isNotBlank() }?.let { result ->
-                    Text(result, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text(word("help.check.hint"), color = Muted, fontSize = 14.sp, lineHeight = 20.sp)
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(Corner.BUTTON.dp))
+                            .background(Accent)
+                            .clickable { runNetworkCheck() }
+                            .saysItsWords()
+                            .padding(vertical = 13.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            if (checkBusy) word("say.loading") else word("help.check"),
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    checkResult?.takeIf { it.isNotBlank() }?.let { result ->
+                        Text(result, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    }
                 }
             }
 
@@ -195,26 +200,44 @@ fun HelpScreen(shell: Shell, seen: Seen) {
                 topic.groupsList.flatMap { it.articlesList }
             }
             val policies = home?.policiesList.orEmpty()
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(cardShape)
-                    .background(Plate)
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(word("help.centre"), color = Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                if (allArticles.isEmpty() && policies.isEmpty()) {
-                    Text(word("help.off"), color = Muted, fontSize = 14.sp)
-                } else {
-                    allArticles.forEach { article ->
-                        HelpActionRow(article.title) { reader = HelpReader.Article(article.slug, article.title) }
-                    }
-                    if (policies.isNotEmpty()) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(word("help.policies"), color = Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        policies.forEach { policy ->
-                            HelpActionRow(policy.title) { reader = HelpReader.Policy(policy.id, policy.title) }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(word("help.centre"), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(cardShape)
+                        .background(Plate)
+                        .border(1.dp, hairline, cardShape),
+                ) {
+                    if (allArticles.isEmpty() && policies.isEmpty()) {
+                        Text(
+                            word("help.off"),
+                            Modifier.padding(16.dp),
+                            color = Muted,
+                            fontSize = 14.sp,
+                        )
+                    } else {
+                        allArticles.forEachIndexed { idx, article ->
+                            if (idx > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(hairline))
+                            HelpActionRow(article.title, rtl = rtl) {
+                                reader = HelpReader.Article(article.slug, article.title)
+                            }
+                        }
+                        if (policies.isNotEmpty()) {
+                            if (allArticles.isNotEmpty()) Box(Modifier.fillMaxWidth().height(1.dp).background(hairline))
+                            Text(
+                                word("help.policies"),
+                                Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                color = Muted,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            policies.forEachIndexed { idx, policy ->
+                                if (idx > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(hairline))
+                                HelpActionRow(policy.title, rtl = rtl) {
+                                    reader = HelpReader.Policy(policy.id, policy.title)
+                                }
+                            }
                         }
                     }
                 }
@@ -223,45 +246,43 @@ fun HelpScreen(shell: Shell, seen: Seen) {
     }
 
     val infoColumn: @Composable () -> Unit = {
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(cardShape)
-                    .background(Plate)
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(word("help.device"), color = Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                val mfr = Build.MANUFACTURER.orEmpty().trim()
-                val mdl = Build.MODEL.orEmpty().trim()
-                val modelLabel = when {
-                    mfr.isEmpty() -> mdl
-                    mdl.startsWith(mfr, ignoreCase = true) -> mdl
-                    else -> "$mfr $mdl"
-                }
-                HelpInfoRow(word("help.model"), modelLabel)
-                HelpInfoRow(word("help.software"), "Android ${Build.VERSION.RELEASE ?: ""}".trim())
-                HelpInfoRow(word("help.app_version"), "0.1.0")
-                if (seen.server.isNotBlank()) {
-                    HelpInfoRow(word("help.server"), seen.server)
-                }
-                if (seen.language.isNotBlank()) {
-                    HelpInfoRow(word("help.language"), seen.language)
-                }
-                if (signedIn && person != null) {
-                    HelpInfoRow(word("help.profile_name"), person.name)
-                }
-                if (signedIn && person?.kids != true) {
-                    account?.email?.takeIf { it.isNotBlank() }?.let { email ->
-                        HelpInfoRow(word("help.account_email"), email)
+        Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(word("help.device"), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(cardShape)
+                        .background(Plate)
+                        .border(1.dp, hairline, cardShape),
+                ) {
+                    val mfr = Build.MANUFACTURER.orEmpty().trim()
+                    val mdl = Build.MODEL.orEmpty().trim()
+                    val modelLabel = when {
+                        mfr.isEmpty() -> mdl
+                        mdl.startsWith(mfr, ignoreCase = true) -> mdl
+                        else -> "$mfr $mdl"
+                    }
+                    val infoRows = buildList<Pair<String, String>> {
+                        add(word("help.model") to modelLabel)
+                        add(word("help.software") to "Android ${Build.VERSION.RELEASE ?: ""}".trim())
+                        add(word("help.app_version") to "0.1.0")
+                        if (seen.server.isNotBlank()) add(word("help.server") to seen.server)
+                        if (seen.language.isNotBlank()) add(word("help.language") to seen.language)
+                        if (signedIn && person != null) add(word("help.profile_name") to person.name)
+                        if (signedIn && person?.kids != true) {
+                            account?.email?.takeIf { it.isNotBlank() }?.let { email ->
+                                add(word("help.account_email") to email)
+                            }
+                        }
+                        val support = hello?.takeIf { it.hasBrand() }?.brand?.takeIf { it.hasSupportEmail() }?.supportEmail.orEmpty()
+                        add(word("help.contact") to support.ifBlank { word("help.contact.none") })
+                    }
+                    infoRows.forEachIndexed { idx, (label, value) ->
+                        if (idx > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(hairline))
+                        HelpInfoRow(label, value)
                     }
                 }
-                val support = hello?.takeIf { it.hasBrand() }?.brand?.takeIf { it.hasSupportEmail() }?.supportEmail.orEmpty()
-                HelpInfoRow(
-                    word("help.contact"),
-                    support.ifBlank { word("help.contact.none") },
-                )
             }
 
             Column(
@@ -269,15 +290,18 @@ fun HelpScreen(shell: Shell, seen: Seen) {
                     .fillMaxWidth()
                     .clip(cardShape)
                     .background(Plate)
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                    .border(1.dp, hairline, cardShape),
             ) {
+                var needsDivider = false
                 if (canOpenSettings) {
-                    HelpActionRow(word("help.settings")) { shell.go(Address.SETTINGS) }
+                    HelpActionRow(word("help.settings"), rtl = rtl) { shell.go(Address.SETTINGS) }
+                    needsDivider = true
                 }
-                HelpActionRow(word("help.reload")) { shell.go(Address.START) }
+                if (needsDivider) Box(Modifier.fillMaxWidth().height(1.dp).background(hairline))
+                HelpActionRow(word("help.reload"), rtl = rtl) { shell.go(Address.START) }
                 if (signedIn) {
-                    HelpActionRow(word("menu.sign_out"), warn = true) { askSignOut = true }
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(hairline))
+                    HelpActionRow(word("menu.sign_out"), warn = true, rtl = rtl) { askSignOut = true }
                 }
             }
         }
@@ -309,9 +333,8 @@ fun HelpScreen(shell: Shell, seen: Seen) {
                     Icon(
                         painterResource(R.drawable.icon_back),
                         null,
-                        Modifier
-                            .size(24.dp)
-                            .graphicsLayer { if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f },
+                        // icon_back.xml sets android:autoMirrored="true", so Compose mirrors it in RTL.
+                        Modifier.size(24.dp),
                         tint = Color.White,
                     )
                 }
@@ -494,7 +517,7 @@ private fun HelpBlockView(block: HelpBlock) {
 @Composable
 private fun HelpInfoRow(label: String, value: String) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 13.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -511,24 +534,31 @@ private fun HelpInfoRow(label: String, value: String) {
 }
 
 @Composable
-private fun HelpActionRow(label: String, warn: Boolean = false, onClick: () -> Unit) {
-    Box(
+private fun HelpActionRow(label: String, warn: Boolean = false, rtl: Boolean = false, onClick: () -> Unit) {
+    Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(Corner.BUTTON.dp))
-            .background(Raised)
             .clickable(onClick = onClick)
             .saysItsWords()
-            .padding(horizontal = 14.dp, vertical = 13.dp),
-        contentAlignment = Alignment.CenterStart,
+            .padding(horizontal = 16.dp, vertical = 15.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             label,
+            Modifier.weight(1f),
             color = if (warn) Join else Color.White,
             fontSize = 15.sp,
-            fontWeight = FontWeight.Medium,
+            fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.width(12.dp))
+        Icon(
+            painterResource(R.drawable.icon_caret_down),
+            null,
+            Modifier.size(18.dp).graphicsLayer { rotationZ = if (rtl) 90f else -90f },
+            tint = if (warn) Join.copy(alpha = 0.8f) else Muted,
         )
     }
 }

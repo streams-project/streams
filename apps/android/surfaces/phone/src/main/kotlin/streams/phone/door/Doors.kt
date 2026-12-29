@@ -29,6 +29,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -52,6 +53,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
@@ -117,12 +119,7 @@ fun Door(shell: Shell, seen: Seen) {
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Box(
-                Modifier
-                    .width(44.dp)
-                    .height(5.dp)
-                    .background(Accent, CircleShape),
-            )
+            Mark(64.dp)
             Spacer(Modifier.height(16.dp))
             Text(
                 seen.brand,
@@ -131,7 +128,17 @@ fun Door(shell: Shell, seen: Seen) {
                 fontWeight = FontWeight.Black,
                 textAlign = TextAlign.Center,
             )
-            Spacer(Modifier.height(36.dp))
+            words["door.lead"]?.takeIf { it.isNotBlank() }?.let { lead ->
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    lead,
+                    color = Color.White.copy(alpha = 0.78f),
+                    fontSize = 15.sp,
+                    lineHeight = 22.sp,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            Spacer(Modifier.height(32.dp))
             DoorPrimaryButton(
                 label = words["door.sign_in"].orEmpty(),
                 enabled = true,
@@ -169,6 +176,7 @@ fun SignIn(shell: Shell, seen: Seen) {
     var firstName by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
     var newPassword by remember { mutableStateOf("") }
+    var showPassword by remember { mutableStateOf(false) }
     var codeSent by remember { mutableStateOf(false) }
     var recoverySent by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
@@ -299,22 +307,26 @@ fun SignIn(shell: Shell, seen: Seen) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Column(Modifier.fillMaxWidth().widthIn(max = 480.dp)) {
+            val fieldShape = RoundedCornerShape(Corner.FIELD.dp)
+            val fieldColors = doorFieldColors()
             Row(
                 Modifier.fillMaxWidth().height(48.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 DoorBackButton(
                     label = word("common.back"),
                     layoutDirection = layoutDirection,
                     onClick = ::handleBack,
                 )
+                Mark(28.dp)
             }
 
             Spacer(Modifier.height(4.dp))
             Text(
                 heading,
                 color = Color.White,
-                fontSize = 28.sp,
+                fontSize = 32.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -331,6 +343,8 @@ fun SignIn(shell: Shell, seen: Seen) {
                 label = { Text(word("signin.email")) },
                 singleLine = true,
                 enabled = !sending,
+                shape = fieldShape,
+                colors = fieldColors,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
             )
             Spacer(Modifier.height(12.dp))
@@ -346,7 +360,17 @@ fun SignIn(shell: Shell, seen: Seen) {
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text(word("signin.password")) },
                         singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
+                        shape = fieldShape,
+                        colors = fieldColors,
+                        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            DoorLinkButton(
+                                label = word(if (showPassword) "signin.password.hide" else "signin.password.show"),
+                                tint = Muted,
+                                compact = true,
+                                onClick = { showPassword = !showPassword },
+                            )
+                        },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(
                             onDone = {
@@ -378,6 +402,8 @@ fun SignIn(shell: Shell, seen: Seen) {
                             modifier = Modifier.fillMaxWidth(),
                             label = { Text(word("signin.code")) },
                             singleLine = true,
+                            shape = fieldShape,
+                            colors = fieldColors,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(
                                 onDone = {
@@ -418,6 +444,8 @@ fun SignIn(shell: Shell, seen: Seen) {
                         label = { Text(word("profile.name")) },
                         singleLine = true,
                         enabled = !sending,
+                        shape = fieldShape,
+                        colors = fieldColors,
                         keyboardOptions = KeyboardOptions(
                             capitalization = KeyboardCapitalization.Words,
                             imeAction = ImeAction.Next,
@@ -434,7 +462,17 @@ fun SignIn(shell: Shell, seen: Seen) {
                         label = { Text(word("signin.password")) },
                         singleLine = true,
                         enabled = !sending,
-                        visualTransformation = PasswordVisualTransformation(),
+                        shape = fieldShape,
+                        colors = fieldColors,
+                        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            DoorLinkButton(
+                                label = word(if (showPassword) "signin.password.hide" else "signin.password.show"),
+                                tint = Muted,
+                                compact = true,
+                                onClick = { showPassword = !showPassword },
+                            )
+                        },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { submitSignUp() }),
                     )
@@ -461,6 +499,8 @@ fun SignIn(shell: Shell, seen: Seen) {
                             label = { Text(word("signin.code")) },
                             singleLine = true,
                             enabled = !sending,
+                            shape = fieldShape,
+                            colors = fieldColors,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Next),
                         )
                         Spacer(Modifier.height(12.dp))
@@ -474,7 +514,9 @@ fun SignIn(shell: Shell, seen: Seen) {
                             label = { Text(word("signin.new_password")) },
                             singleLine = true,
                             enabled = !sending,
-                            visualTransformation = PasswordVisualTransformation(),
+                            shape = fieldShape,
+                            colors = fieldColors,
+                            visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(onDone = { submitRecoveryFinish() }),
                         )
@@ -493,25 +535,44 @@ fun SignIn(shell: Shell, seen: Seen) {
             }
 
             statusMessage?.takeIf { it.isNotBlank() }?.let { message ->
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(16.dp))
                 Text(message, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             }
             val shownError = errorMessage?.takeIf { it.isNotBlank() }
                 ?: seen.notice?.takeIf { it.isNotBlank() }
             if (shownError != null) {
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(16.dp))
                 Text(shownError, color = Join, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             }
 
-            Spacer(Modifier.height(20.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (mode != SignInMode.CODE) {
-                    DoorLinkButton(
-                        label = word("signin.code.send"),
-                        tint = Accent,
-                        onClick = { switchMode(SignInMode.CODE) },
+            if (mode != SignInMode.CODE) {
+                Spacer(Modifier.height(20.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(Modifier.weight(1f).height(1.dp).background(Color.White.copy(alpha = 0.14f)))
+                    Text(
+                        word("signin.or"),
+                        color = Muted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
                     )
+                    Box(Modifier.weight(1f).height(1.dp).background(Color.White.copy(alpha = 0.14f)))
                 }
+                Spacer(Modifier.height(16.dp))
+                DoorSecondaryButton(
+                    label = word("signin.code.send"),
+                    enabled = true,
+                    shape = buttonShape,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { switchMode(SignInMode.CODE) },
+                )
+            }
+
+            Spacer(Modifier.height(16.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (mode != SignInMode.RECOVER) {
                     DoorLinkButton(
                         label = word("signin.forgot"),
@@ -657,6 +718,8 @@ fun ActivateScreen(shell: Shell, seen: Seen) {
                         label = { Text(word("signin.code")) },
                         singleLine = true,
                         enabled = !sending,
+                        shape = RoundedCornerShape(Corner.FIELD.dp),
+                        colors = doorFieldColors(),
                         keyboardOptions = KeyboardOptions(
                             capitalization = KeyboardCapitalization.Characters,
                             imeAction = ImeAction.Done,
@@ -734,9 +797,9 @@ private fun DoorBackButton(
         Icon(
             painterResource(R.drawable.icon_back),
             null,
+            // icon_back.xml sets android:autoMirrored="true", so Compose mirrors it in RTL.
             Modifier
-                .size(24.dp)
-                .graphicsLayer { if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f },
+                .size(24.dp),
             tint = Color.White,
         )
     }
@@ -806,24 +869,40 @@ private fun DoorSecondaryButton(
 }
 
 @Composable
+private fun doorFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedContainerColor = Raised,
+    unfocusedContainerColor = Raised,
+    disabledContainerColor = Raised.copy(alpha = 0.6f),
+    focusedTextColor = Color.White,
+    unfocusedTextColor = Color.White,
+    disabledTextColor = Muted,
+    focusedBorderColor = Color.White.copy(alpha = 0.72f),
+    unfocusedBorderColor = Color.White.copy(alpha = 0.16f),
+    focusedLabelColor = Color.White,
+    unfocusedLabelColor = Muted,
+    cursorColor = Color.White,
+)
+
+@Composable
 private fun DoorLinkButton(
     label: String,
     tint: Color,
+    compact: Boolean = false,
     onClick: () -> Unit,
 ) {
     Box(
         Modifier
-            .defaultMinSize(minHeight = 44.dp)
+            .defaultMinSize(minHeight = if (compact) 40.dp else 44.dp)
             .clip(RoundedCornerShape(Corner.BUTTON.dp))
             .clickable(onClick = onClick)
             .saysItsWords()
-            .padding(horizontal = 4.dp, vertical = 10.dp),
-        contentAlignment = Alignment.CenterStart,
+            .padding(horizontal = if (compact) 10.dp else 4.dp, vertical = if (compact) 6.dp else 10.dp),
+        contentAlignment = if (compact) Alignment.Center else Alignment.CenterStart,
     ) {
         Text(
             label,
             color = tint,
-            fontSize = 14.sp,
+            fontSize = if (compact) 12.sp else 14.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

@@ -136,6 +136,8 @@ class Dec29VisualSweepTest {
 
     @After
     fun tearDown() {
+        Speaking.digits = "latn"
+        Speaking.code = "en"
         if (::artDir.isInitialized) artDir.deleteRecursively()
     }
 
@@ -696,6 +698,7 @@ class Dec29VisualSweepTest {
     @Test
     fun `12 help on phone`() {
         val seen = baseSeen().copy(
+            server = SERVER,
             route = RouteTarget.newBuilder().setTarget(Target.TARGET_SCREEN).setScreen(ScreenName.SCREEN_NAME_HELP).build(),
         )
         val shell = Showing(seen)
@@ -795,6 +798,8 @@ class Dec29VisualSweepTest {
         val seen = baseSeen().copy(screen = screen)
         val shell = Showing(seen)
         show { Home(shell, seen, openDownloads = { }) }
+        compose.mainClock.advanceTimeBy(400)
+        compose.waitForIdle()
         compose.runOnIdle {
             val detail = TitleDetail.newBuilder()
                 .setTitle(hero.title)
@@ -805,6 +810,7 @@ class Dec29VisualSweepTest {
             shell.answerWhere(200, detail.toByteArray()) { it == "/v1/titles/movie/101" }
         }
         settle()
+        compose.onNodeWithText("A remote lighthouse keeper decodes a twenty-year-old distress signal echoing across the strait.").assertExists()
         assertEquals(emptyList<String>(), silentControls(compose.onRoot().fetchSemanticsNode()))
         save("tablet-home-1280x800.png")
     }
@@ -839,5 +845,178 @@ class Dec29VisualSweepTest {
         }
         assertEquals(emptyList<String>(), silentControls(compose.onRoot().fetchSemanticsNode()))
         save("tablet-gate-portrait-840x1280.png")
+    }
+
+    @Test
+    fun `18 arabic rtl search with long titles on phone`() {
+        Speaking.digits = "arab"
+        Speaking.code = "ar"
+        val seen = baseSeen(lang = "ar").copy(
+            route = RouteTarget.newBuilder().setTarget(Target.TARGET_SCREEN).setScreen(ScreenName.SCREEN_NAME_SEARCH).build(),
+        )
+        val shell = Showing(seen)
+        val state = SearchState()
+        val offeredScreen = Screen.newBuilder()
+            .setName(ScreenName.SCREEN_NAME_SEARCH)
+            .addSections(
+                Section.newBuilder()
+                    .setId("recommended")
+                    .setKind(SectionKind.SECTION_KIND_GRID)
+                    .setTitle(seen.words.getValue("search.recommended"))
+                    .addTiles(richTile("movie:201", "أفق الإشارة والمنارة المهجورة في الشمال البعيد", "tower", badge = BadgeKind.BADGE_KIND_RANKED, rank = 1))
+                    .addTiles(richTile("movie:202", "عبّارة الليل الأخيرة عبر المضيق العاصف", "ferry", badge = BadgeKind.BADGE_KIND_NEW))
+                    .addTiles(richTile("movie:203", "الصدع العميق", "rift")),
+            )
+            .build()
+        show(rtl = true, fontScale = 1.2f) { SearchScreen(shell, seen, state, openDownloads = { }) }
+        compose.runOnIdle {
+            shell.answerWhere(200, offeredScreen.toByteArray()) { it == "/v1/screens/search" }
+            shell.answerWhere(200, Suggestions.getDefaultInstance().toByteArray()) { it == "/v1/search/suggest?q=" }
+        }
+        settle()
+        assertEquals(emptyList<String>(), silentControls(compose.onRoot().fetchSemanticsNode()))
+        save("search-ar-rtl-phone-411x914.png")
+    }
+
+    @Test
+    fun `19 arabic rtl new and popular on phone`() {
+        Speaking.digits = "arab"
+        Speaking.code = "ar"
+        val screen = Screen.newBuilder()
+            .setName(ScreenName.SCREEN_NAME_NEW)
+            .addSections(
+                Section.newBuilder()
+                    .setId("new-here")
+                    .setKind(SectionKind.SECTION_KIND_ROW)
+                    .setTitle("جديد هنا")
+                    .addTiles(richTile("tv:301", "أفق الإشارة والمنارة المهجورة", "tower", listOf("خيال علمي", "غموض"), badge = BadgeKind.BADGE_KIND_NEW)),
+            )
+            .addSections(
+                Section.newBuilder()
+                    .setId("coming")
+                    .setKind(SectionKind.SECTION_KIND_ROW)
+                    .setTitle("قريباً هذا الأسبوع")
+                    .addTiles(richTile("movie:305", "خزينة الحارس", "vault", listOf("مغامرة"))),
+            )
+            .build()
+        val seen = baseSeen(lang = "ar").copy(
+            route = RouteTarget.newBuilder().setTarget(Target.TARGET_SCREEN).setScreen(ScreenName.SCREEN_NAME_NEW).build(),
+            screen = screen,
+        )
+        val shell = Showing(seen)
+        show(rtl = true, fontScale = 1.2f) { NewPopularScreen(shell, seen, openDownloads = { }) }
+        compose.mainClock.advanceTimeBy(400)
+        compose.waitForIdle()
+        compose.runOnIdle {
+            val d1 = TitleDetail.newBuilder()
+                .setTitle(requireNotNull(titleKey("tv:301")))
+                .setName("أفق الإشارة والمنارة المهجورة")
+                .setOverview("يكتشف حارس محطة إرسال ساحلية إشارات مشفرة قادمة من منارة مهجورة منذ عشرين عاماً.")
+                .setAvailableFrom(CalendarDay.newBuilder().setYmd(20270112))
+                .setAge(AgeMark.newBuilder().setLabel("15").setTone(AgeTone.AGE_TONE_PINK))
+                .build()
+            shell.answerWhere(200, d1.toByteArray()) { it == "/v1/titles/tv/301" }
+        }
+        settle()
+        assertEquals(emptyList<String>(), silentControls(compose.onRoot().fetchSemanticsNode()))
+        save("new-popular-ar-rtl-phone-411x914.png")
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w360dp-h780dp-xhdpi")
+    fun `20 narrow 360dp phone title with long name and resume`() {
+        val key = requireNotNull(titleKey("movie:201"))
+        val detail = TitleDetail.newBuilder()
+            .setTitle(key)
+            .setName("The Extraordinary Chronicles of the Abandoned Northern Lighthouse")
+            .setOverview("A harbour pilot rescues a mysterious passenger during the last crossing before an arctic storm seals the entire northern strait.")
+            .setYear(2025)
+            .setRuntimeMin(128)
+            .addAllGenres(listOf("Adventure", "Mystery", "Drama", "Thriller"))
+            .setAge(AgeMark.newBuilder().setLabel("15").setTone(AgeTone.AGE_TONE_PINK))
+            .addImages(Image.newBuilder().setRole(ImageRole.IMAGE_ROLE_BACKDROP).setUrl(backdrops.getValue("tower")))
+            .setResume(Resume.newBuilder().setPositionS(3000))
+            .addAllMoreLikeThis(listOf(richTile("movie:202", "Amber Dock", "harbour"), richTile("movie:203", "The Rift", "rift")))
+            .build()
+        val seen = baseSeen().copy(
+            route = RouteTarget.newBuilder().setTarget(Target.TARGET_TITLE).setTitle(key).build(),
+            detail = detail,
+        )
+        show { Title(Showing(seen), seen, tv = false, openDownloads = { }) }
+        assertEquals(emptyList<String>(), silentControls(compose.onRoot().fetchSemanticsNode()))
+        save("title-narrow-360x780.png")
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w1280dp-h800dp-land-mdpi")
+    fun `21 tablet 1280x800 new and popular two-column grid with rail`() {
+        val screen = Screen.newBuilder()
+            .setName(ScreenName.SCREEN_NAME_NEW)
+            .addSections(
+                Section.newBuilder()
+                    .setId("new-here")
+                    .setKind(SectionKind.SECTION_KIND_ROW)
+                    .setTitle("New Here")
+                    .addTiles(richTile("tv:301", "Signal Horizon", "tower", listOf("Sci-Fi", "Mystery"), badge = BadgeKind.BADGE_KIND_NEW))
+                    .addTiles(richTile("movie:302", "Night Ferry", "ferry", listOf("Thriller", "Noir"), badge = BadgeKind.BADGE_KIND_RANKED, rank = 1)),
+            )
+            .build()
+        val seen = baseSeen().copy(
+            route = RouteTarget.newBuilder().setTarget(Target.TARGET_SCREEN).setScreen(ScreenName.SCREEN_NAME_NEW).build(),
+            screen = screen,
+        )
+        val shell = Showing(seen)
+        show { NewPopularScreen(shell, seen, openDownloads = { }) }
+        compose.mainClock.advanceTimeBy(400)
+        compose.waitForIdle()
+        compose.runOnIdle {
+            shell.answerWhere(
+                200,
+                TitleDetail.newBuilder()
+                    .setTitle(requireNotNull(titleKey("tv:301")))
+                    .setName("Signal Horizon")
+                    .setOverview("An isolated relay station intercepts an impossible broadcast.")
+                    .setAge(AgeMark.newBuilder().setLabel("15").setTone(AgeTone.AGE_TONE_PINK))
+                    .build().toByteArray(),
+            ) { it == "/v1/titles/tv/301" }
+            shell.answerWhere(
+                200,
+                TitleDetail.newBuilder()
+                    .setTitle(requireNotNull(titleKey("movie:302")))
+                    .setName("Night Ferry")
+                    .setOverview("The final crossing before a coastal storm forces strangers together.")
+                    .setAge(AgeMark.newBuilder().setLabel("12").setTone(AgeTone.AGE_TONE_ORANGE))
+                    .build().toByteArray(),
+            ) { it == "/v1/titles/movie/302" }
+        }
+        settle()
+        assertEquals(emptyList<String>(), silentControls(compose.onRoot().fetchSemanticsNode()))
+        save("tablet-new-popular-1280x800.png")
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w1280dp-h800dp-land-mdpi")
+    fun `22 tablet 1280x800 settings two-column layout`() {
+        val seen = baseSeen().copy(
+            server = SERVER,
+            route = RouteTarget.newBuilder().setTarget(Target.TARGET_SCREEN).setScreen(ScreenName.SCREEN_NAME_SETTINGS).build(),
+        )
+        val shell = Showing(seen)
+        show { SettingsScreen(shell, seen) }
+        compose.runOnIdle {
+            shell.answerWhere(200, LanguageList.newBuilder().addLanguages(Language.newBuilder().setCode("en").setName("English")).build().toByteArray()) { it == "/v1/languages" }
+            shell.answerWhere(200, ProfileSettings.newBuilder().setAutoplayNext(true).setAutoplayPreviews(false).setAudioLanguage("en").build().toByteArray()) { it == "/v1/profiles/me/settings" }
+            shell.answerWhere(
+                200,
+                DeviceList.newBuilder()
+                    .addDevices(DeviceSession.newBuilder().setId("d1").setName("Pixel Tablet").setClass_(DeviceClass.DEVICE_CLASS_TABLET).setCurrent(true).setLastSeenMs(1_700_000_000_000))
+                    .addDevices(DeviceSession.newBuilder().setId("d2").setName("Living Room TV").setClass_(DeviceClass.DEVICE_CLASS_TV).setCurrent(false).setLastSeenMs(1_700_000_000_000))
+                    .build().toByteArray(),
+            ) { it == "/v1/devices" }
+            shell.answerWhere(200, Account.newBuilder().setId("u1").setEmail("viewer@example.test").setFirstName("Ada").setLastName("Lovelace").build().toByteArray()) { it == "/v1/account" }
+        }
+        settle()
+        assertEquals(emptyList<String>(), silentControls(compose.onRoot().fetchSemanticsNode()))
+        save("tablet-settings-1280x800.png")
     }
 }
