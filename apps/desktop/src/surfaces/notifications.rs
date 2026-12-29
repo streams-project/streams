@@ -122,7 +122,11 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         let text_x = art.right() + 20.0;
         let text_w = (row.right() - 20.0 - text_x).max(60.0);
         scene.add(
-            Part::plate(Rect::new(row.x, row.y, row.wide, high - 1.0), Ink::Surface, Corner::Card)
+            Part::plate(
+                Rect::new(row.x, row.y, row.wide, high - 1.0),
+                Ink::Surface,
+                Corner::Card,
+            )
             .touched(Touch::Does(Ask::Local(LocalMove::OpenNotification {
                 id: item.id.clone(),
                 title: item.tile.title,
@@ -183,15 +187,13 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
             ));
             at += 20.0;
         }
-        scene.add(
-            Part::words(
-                Rect::new(text_x, at, text_w, 24.0),
-                Ink::Text,
-                item.tile.name.clone(),
-                17.0,
-                if item.unread { 600 } else { 500 },
-            ),
-        );
+        scene.add(Part::words(
+            Rect::new(text_x, at, text_w, 24.0),
+            Ink::Text,
+            item.tile.name.clone(),
+            17.0,
+            if item.unread { 600 } else { 500 },
+        ));
         at += 24.0;
         scene.add(
             Part::words(
@@ -232,7 +234,12 @@ fn feed_button(scene: &mut Scene, x: f64, y: f64, wide: f64, text: &str, ask: As
     );
     scene.add(
         Part::words(
-            Rect::new(rect.x + 12.0, rect.y, (rect.wide - 24.0).max(0.0), rect.high),
+            Rect::new(
+                rect.x + 12.0,
+                rect.y,
+                (rect.wide - 24.0).max(0.0),
+                rect.high,
+            ),
             Ink::Text,
             text,
             15.0,

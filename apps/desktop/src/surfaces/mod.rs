@@ -1819,7 +1819,14 @@ impl Surface {
         let help_lines = letters::lines_of(&help, 16.0, 400, max_help, usize::MAX).max(1);
         let help_h = help_lines as f64 * 24.0;
         let btn_h = if button_key.is_some() { 44.0 } else { 0.0 };
-        let total = head_h + 16.0 + help_h + if button_key.is_some() { 16.0 + btn_h } else { 0.0 };
+        let total = head_h
+            + 16.0
+            + help_h
+            + if button_key.is_some() {
+                16.0 + btn_h
+            } else {
+                0.0
+            };
         let mut y = ((high - total) / 2.0).max(32.0);
         scene.add(
             Part::words(
@@ -1847,8 +1854,8 @@ impl Surface {
         if let Some(key) = button_key {
             y += help_h + 16.0;
             let label = self.text(key);
-            let btn_w = (letters::wide_of(&label, 15.0, 600) + 56.0)
-                .clamp(96.0, max_heading.max(96.0));
+            let btn_w =
+                (letters::wide_of(&label, 15.0, 600) + 56.0).clamp(96.0, max_heading.max(96.0));
             let rect = Rect::new((wide - btn_w) / 2.0, y, btn_w, btn_h);
             scene.add(
                 Part::plate(rect, Ink::Text, Corner::Button)
@@ -1857,7 +1864,12 @@ impl Surface {
             );
             scene.add(
                 Part::words(
-                    Rect::new(rect.x + 28.0, rect.y + (btn_h - 20.0) / 2.0, rect.wide - 56.0, 20.0),
+                    Rect::new(
+                        rect.x + 28.0,
+                        rect.y + (btn_h - 20.0) / 2.0,
+                        rect.wide - 56.0,
+                        20.0,
+                    ),
                     Ink::Background,
                     label,
                     15.0,
@@ -1940,10 +1952,12 @@ impl Surface {
                 {
                     let across = sizes::across(self.last_window.get().wide) as usize;
                     let last = found.tiles.len().saturating_sub(across);
-                    self.paged
-                        .entry(section)
-                        .or_default()
-                        .step(on, across, last, self.reduce_motion);
+                    self.paged.entry(section).or_default().step(
+                        on,
+                        across,
+                        last,
+                        self.reduce_motion,
+                    );
                 }
                 Vec::new()
             }
@@ -2268,7 +2282,8 @@ impl Surface {
                     if let Some(end) = self.notifications.iter().position(|item| item.id == id) {
                         for item in &mut self.notifications[..=end] {
                             if item.unread {
-                                self.unread_notifications = self.unread_notifications.saturating_sub(1);
+                                self.unread_notifications =
+                                    self.unread_notifications.saturating_sub(1);
                             }
                             item.unread = false;
                         }
@@ -2811,7 +2826,10 @@ impl Surface {
             .values()
             .any(browse::RowPaging::moving)
             .then(|| Duration::from_millis(16));
-        [self.countdown(), due, peek, paging].into_iter().flatten().min()
+        [self.countdown(), due, peek, paging]
+            .into_iter()
+            .flatten()
+            .min()
     }
 
     /// What was waiting for this moment: the words in Search, once the typing has stopped, and what
@@ -3043,9 +3061,7 @@ impl Surface {
             box_w,
             box_h,
         );
-        scene.add(
-            Part::plate(rect, Ink::Raised, Corner::Button).border(Ink::Text, 0.12, 1.0),
-        );
+        scene.add(Part::plate(rect, Ink::Raised, Corner::Button).border(Ink::Text, 0.12, 1.0));
         scene.add(Part::words(
             Rect::new(rect.x + 20.0, rect.y + 12.0, text_w, 20.0),
             Ink::Text,
@@ -3054,7 +3070,12 @@ impl Surface {
             500,
         ));
         if !close.is_empty() {
-            let btn = Rect::new(rect.right() - 20.0 - (close_w - 16.0), rect.y, close_w, box_h);
+            let btn = Rect::new(
+                rect.right() - 20.0 - (close_w - 16.0),
+                rect.y,
+                close_w,
+                box_h,
+            );
             scene.add(
                 Part::words(
                     Rect::new(btn.x, rect.y + 12.0, close_w - 16.0, 20.0),
@@ -3632,7 +3653,11 @@ mod tests {
             .find(|part| part.says == english()["say.close"] && part.touch.is_some())
             .expect("close button on toast")
             .rect;
-        assert!(surface.click(window, close.x + 1.0, close.y + 1.0).is_empty());
+        assert!(
+            surface
+                .click(window, close.x + 1.0, close.y + 1.0)
+                .is_empty()
+        );
         assert!(!surface.draw(window).says(&failed));
     }
 

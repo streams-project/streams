@@ -1037,7 +1037,9 @@ fn Row(section: Section, depth: Depth) -> impl IntoView {
     let strip = NodeRef::<leptos::html::Div>::new();
     let paging = RwSignal::new(None::<RowMove>);
     let stop_paging = move || {
-        if paging.get_untracked().is_some() && let Some(strip) = strip.get() {
+        if paging.get_untracked().is_some()
+            && let Some(strip) = strip.get()
+        {
             paging.set(None);
             let _ = strip.remove_attribute("data-paging");
         }
@@ -1091,14 +1093,25 @@ fn Row(section: Section, depth: Depth) -> impl IntoView {
         };
         let across = super::empty::tiles_across(f64::from(strip.client_width()));
         let step = page_step(across, pitch);
-        let dir = if strip.matches("[dir=rtl] *").unwrap_or(false) { -1.0 } else { 1.0 };
+        let dir = if strip.matches("[dir=rtl] *").unwrap_or(false) {
+            -1.0
+        } else {
+            1.0
+        };
         let from = f64::from(strip.scroll_left());
         let target = paging.get_untracked().map_or(from, |motion| motion.to);
         let to = ((target * dir) + if back { -step } else { step }).clamp(0.0, last) * dir;
-        let still = window.match_media("(prefers-reduced-motion: reduce)")
-            .ok().flatten().is_some_and(|query| query.matches());
+        let still = window
+            .match_media("(prefers-reduced-motion: reduce)")
+            .ok()
+            .flatten()
+            .is_some_and(|query| query.matches());
         if let Some(clock) = window.performance().filter(|_| !still) {
-            let motion = RowMove { from, to, start: clock.now() };
+            let motion = RowMove {
+                from,
+                to,
+                start: clock.now(),
+            };
             paging.set(Some(motion));
             let _ = strip.set_attribute("data-paging", "");
             page_frame(strip.into(), clock, paging, motion);
@@ -2371,7 +2384,10 @@ mod tests {
         assert!((super::paging_progress(1.0) - 1.0).abs() < 1e-4);
         // cubic-bezier(0.4, 0, 0.2, 1) passes through ~0.80 at t = 0.5 (fast start, gentle settle).
         let mid = super::paging_progress(0.5);
-        assert!(mid > 0.75 && mid < 0.85, "expected ~0.80 at midpoint, got {mid}");
+        assert!(
+            mid > 0.75 && mid < 0.85,
+            "expected ~0.80 at midpoint, got {mid}"
+        );
     }
 
     /// Which of a row's controls stand, and when.

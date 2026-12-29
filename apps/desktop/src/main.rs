@@ -2006,7 +2006,6 @@ fn glyph_name(kind: Glyph) -> &'static str {
         Glyph::Mail => "mail",
         Glyph::Screen => "screen",
         Glyph::Smile => "smile",
-        Glyph::Next => "next",
         Glyph::Preview => "preview",
         Glyph::Star => "star",
         Glyph::History => "history",
@@ -3069,7 +3068,10 @@ enum WindowEvent {
 fn parse_window_event(raw: &str) -> Option<WindowEvent> {
     let ev = serde_json::from_str::<serde_json::Value>(raw).ok()?;
     match ev.get("ev").and_then(serde_json::Value::as_str)? {
-        "reduceMotion" => ev.get("reduce").and_then(serde_json::Value::as_bool).map(WindowEvent::ReduceMotion),
+        "reduceMotion" => ev
+            .get("reduce")
+            .and_then(serde_json::Value::as_bool)
+            .map(WindowEvent::ReduceMotion),
         "ready" => Some(WindowEvent::Ready {
             wid: ev
                 .get("wid")

@@ -766,11 +766,7 @@ fn StillWatching() -> impl IntoView {
 }
 
 #[component]
-fn SpeedPopover(
-    rate: RwSignal<u16>,
-    close: Callback<()>,
-    touched: Callback<()>,
-) -> impl IntoView {
+fn SpeedPopover(rate: RwSignal<u16>, close: Callback<()>, touched: Callback<()>) -> impl IntoView {
     let shared = expect_context::<Shared>();
     let panel = NodeRef::<Div>::new();
     focus::trap_modal(panel);
@@ -1352,7 +1348,11 @@ pub fn Watch() -> impl IntoView {
     let failed_message = move || {
         shared
             .notice
-            .with(|n| n.as_ref().filter(|n| !n.text.is_empty()).map(|n| n.text.clone()))
+            .with(|n| {
+                n.as_ref()
+                    .filter(|n| !n.text.is_empty())
+                    .map(|n| n.text.clone())
+            })
             .unwrap_or_else(|| label_text(shared, "error.no_source"))
     };
     // The flag draws for a signed-in viewer on a server that has its words: the server keeps

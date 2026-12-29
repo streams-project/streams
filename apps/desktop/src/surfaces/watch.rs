@@ -72,12 +72,13 @@ fn watch_overlay_card(
     let head_h = head_lines as f64 * head_line;
     let btn_h = 40.0;
     let left_w = (letters::wide_of(left_label, 14.0, 600) + 40.0).clamp(84.0, inner_w);
-    let right_w = right_label
-        .as_ref()
-        .map_or(0.0, |(label, _)| (letters::wide_of(label, 14.0, 700) + 44.0).clamp(100.0, inner_w));
+    let right_w = right_label.as_ref().map_or(0.0, |(label, _)| {
+        (letters::wide_of(label, 14.0, 700) + 44.0).clamp(100.0, inner_w)
+    });
     let gap = if right_label.is_some() { 12.0 } else { 0.0 };
     let btns_w = left_w + gap + right_w;
-    let card_w = (btns_w.max(letters::wide_of(heading, heading_size, 700).min(inner_w)) + pad * 2.0)
+    let card_w = (btns_w.max(letters::wide_of(heading, heading_size, 700).min(inner_w))
+        + pad * 2.0)
         .clamp(240.0, max_card_w);
     let card_h = pad * 2.0 + head_h + 16.0 + btn_h;
     let card = Rect::new(
@@ -110,9 +111,7 @@ fn watch_overlay_card(
             .touched(Touch::Does(left_ask))
             .saying(left_label),
     );
-    scene.add(
-        Part::words(left_rect, Ink::Text, left_label, 14.0, 600).middle(),
-    );
+    scene.add(Part::words(left_rect, Ink::Text, left_label, 14.0, 600).middle());
     if let Some((right_text, right_ask)) = right_label {
         let right_rect = Rect::new(left_rect.right() + gap, btn_y, right_w, btn_h);
         scene.add(
@@ -120,9 +119,7 @@ fn watch_overlay_card(
                 .touched(Touch::Does(right_ask))
                 .saying(right_text),
         );
-        scene.add(
-            Part::words(right_rect, Ink::Background, right_text, 14.0, 700).middle(),
-        );
+        scene.add(Part::words(right_rect, Ink::Background, right_text, 14.0, 700).middle());
     }
 }
 
@@ -191,13 +188,11 @@ fn draw_speed_panel(surface: &Surface, scene: &mut Scene, anchor_right: f64, anc
             );
         }
         let dot = if chosen { 14.0 } else { 9.0 };
-        scene.add(
-            Part::plate(
-                Rect::new(cx - dot / 2.0, line_y + 1.0 - dot / 2.0, dot, dot),
-                if chosen { Ink::Text } else { Ink::Muted },
-                Corner::ChipEnd,
-            ),
-        );
+        scene.add(Part::plate(
+            Rect::new(cx - dot / 2.0, line_y + 1.0 - dot / 2.0, dot, dot),
+            if chosen { Ink::Text } else { Ink::Muted },
+            Corner::ChipEnd,
+        ));
         scene.add(
             Part::words(
                 Rect::new(hit.x, panel.y + 72.0, hit.wide, 18.0),

@@ -155,7 +155,11 @@ pub fn Notices() -> impl IntoView {
         let left = total - (y + seen);
         let item_high = total / held as f64;
         if left <= item_high * READ_AHEAD as f64 {
-            let Reading { cursor: next, failure, .. } = reading.get_untracked();
+            let Reading {
+                cursor: next,
+                failure,
+                ..
+            } = reading.get_untracked();
             if next.is_some() && failure.is_none() {
                 read_part(next, true);
             }

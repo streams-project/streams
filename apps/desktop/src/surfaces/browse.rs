@@ -1005,7 +1005,12 @@ fn tile_at(surface: &Surface, scene: &mut Scene, rect: Rect, tile: &Tile, kind: 
         let percent = f64::from(raw_percent.min(100)) / 100.0;
         scene.add(
             Part::plate(
-                Rect::new(bar.x, bar.y, (bar.wide * percent).clamp(0.0, bar.wide), bar.high),
+                Rect::new(
+                    bar.x,
+                    bar.y,
+                    (bar.wide * percent).clamp(0.0, bar.wide),
+                    bar.high,
+                ),
                 Ink::Accent,
                 Corner::ChipEnd,
             )
@@ -1065,8 +1070,8 @@ impl RowPaging {
 
     pub(super) fn advance(&mut self, now: Instant) {
         if let Some((start, from)) = self.started {
-            let time = now.saturating_duration_since(start).as_secs_f64()
-                / ROW_PAGE_TIME.as_secs_f64();
+            let time =
+                now.saturating_duration_since(start).as_secs_f64() / ROW_PAGE_TIME.as_secs_f64();
             if time >= 1.0 {
                 self.finish();
             } else {
@@ -1128,7 +1133,11 @@ fn row(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) -> f64 {
     let count = across as usize;
     let last = section.tiles.len().saturating_sub(count);
     // The last page ends on the last tile, so it is full too.
-    let offset = surface.paged.get(&section.id).map_or(0.0, |page| page.offset).min(last as f64);
+    let offset = surface
+        .paged
+        .get(&section.id)
+        .map_or(0.0, |page| page.offset)
+        .min(last as f64);
     let from = offset.floor() as usize;
     let rect_of = |at: f64| {
         Rect::new(
@@ -1246,7 +1255,10 @@ fn my_streams(surface: &Surface) -> Option<ScreenName> {
 
 fn my_streams_waiting(surface: &Surface) -> bool {
     my_streams(surface).is_some_and(|name| {
-        !surface.screen.as_ref().is_some_and(|screen| screen.name == name)
+        !surface
+            .screen
+            .as_ref()
+            .is_some_and(|screen| screen.name == name)
     })
 }
 
@@ -1396,7 +1408,11 @@ fn page(surface: &Surface, scene: &mut Scene) {
         return;
     }
     let waiting_for_mine = my_streams_waiting(surface);
-    let sections = if waiting_for_mine { Vec::new() } else { drawn(surface) };
+    let sections = if waiting_for_mine {
+        Vec::new()
+    } else {
+        drawn(surface)
+    };
     if !waiting_for_mine && my_streams(surface).is_some() && sections.is_empty() {
         let wide = sizes::content(scene.window.wide).min(437.0);
         let words = surface.text("mine.empty");
@@ -1822,7 +1838,11 @@ mod tests {
             .rect;
         let asks = surface.click(window, on.x + 1.0, on.y + 1.0);
         assert!(asks.is_empty(), "paging a row asks the shell for nothing");
-        assert_eq!(page(&surface), first, "paging must move from the current tiles");
+        assert_eq!(
+            page(&surface),
+            first,
+            "paging must move from the current tiles"
+        );
         let started = Instant::now();
         surface.tick(started + Duration::from_millis(375));
         let moving = surface.draw(window);
@@ -1865,13 +1885,15 @@ mod tests {
                 .draw(window)
                 .parts
                 .iter()
-                .find(|part| {
-                    part.says == english()[label] && (part.rect.y - row_top).abs() < 20.0
-                })
+                .find(|part| part.says == english()[label] && (part.rect.y - row_top).abs() < 20.0)
                 .unwrap()
                 .rect;
             assert_eq!(arrow.x < window.wide / 2.0, left);
-            assert!(surface.click(window, arrow.x + 1.0, arrow.y + 1.0).is_empty());
+            assert!(
+                surface
+                    .click(window, arrow.x + 1.0, arrow.y + 1.0)
+                    .is_empty()
+            );
         };
         press(&mut surface, "common.next", true);
         press(&mut surface, "common.next", true);
