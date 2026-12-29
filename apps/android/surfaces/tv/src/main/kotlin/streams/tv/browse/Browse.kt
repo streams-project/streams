@@ -43,6 +43,11 @@ private class PageGrowth {
     var next by mutableStateOf<String?>(null)
     var busy = false
     var extra by mutableStateOf<List<Section>>(emptyList())
+
+    /** Extra tiles fetched per section id when following a row's own cursor. */
+    var rowExtra by mutableStateOf<Map<String, List<Tile>>>(emptyMap())
+    val rowCursor = HashMap<String, String?>()
+    val rowBusy = HashSet<String>()
 }
 
 /**
@@ -91,7 +96,15 @@ fun Browse(shell: Shell, seen: Seen) {
     // read `SectionKind`, which is one of the 184 getters Java cannot call.
     val asked = seen.route?.takeIf { it.hasScreen() }?.screen?.text
     val mine = answerIsThisPage(current, asked, data.name.text)
-    val rows = rowsOn(current, asked, data.name.text, data.sectionsList, growth.extra)
+    val baseRows = rowsOn(current, asked, data.name.text, data.sectionsList, growth.extra)
+    val rows = remember(baseRows, growth.rowExtra) {
+        if (growth.rowExtra.isEmpty()) baseRows
+        else baseRows.map { section ->
+            val added = growth.rowExtra[section.id].orEmpty()
+            if (added.isEmpty()) section
+            else section.toBuilder().addAllTiles(added).build()
+        }
+    }
     val lead = heroOn(current, data.sectionsList)
     val tabs = tabsOf(seen.nav)
     val active = tabs.indexOfFirst { it.screen.text == current }.coerceAtLeast(0)
@@ -135,6 +148,8 @@ fun Browse(shell: Shell, seen: Seen) {
     val onTile = remember(moved, place, rows, lead) {
         if (place.where() == Place.Where.ROW) {
             rows.getOrNull(place.row())?.tilesList.orEmpty().getOrNull(place.columnOf(place.row()))
+        } else if (lead == null) {
+            rows.getOrNull(0)?.tilesList.orEmpty().getOrNull(place.columnOf(0))
         } else {
             lead
         }
@@ -151,6 +166,9 @@ fun Browse(shell: Shell, seen: Seen) {
             growth.next = cursor
             growth.extra = emptyList()
             growth.busy = false
+            growth.rowExtra = emptyMap()
+            growth.rowCursor.clear()
+            growth.rowBusy.clear()
         }
     }
     // The page reads its next rows as the focus comes within reach of the last one it holds. A remote
@@ -172,6 +190,30 @@ fun Browse(shell: Shell, seen: Seen) {
             growth.extra = growth.extra + more.sectionsList.filter { !it.tilesList.isNullOrEmpty() }
         } finally {
             growth.busy = false
+        }
+    }
+    // Horizontal row pagination: follow a row's own cursor before the remote reaches its end.
+    val activeRow = if (place.where() == Place.Where.ROW) rows.getOrNull(place.row()) else null
+    val activeRowId = activeRow?.id.orEmpty()
+    val wantsTiles = moved >= 0 && place.wantsMoreTiles()
+    LaunchedEffect(wantsTiles, activeRowId, growth.rowExtra[activeRowId]?.size ?: 0, mine) {
+        if (!mine || !wantsTiles || activeRow == null || activeRowId.isEmpty()) return@LaunchedEffect
+        val nextCursor = if (growth.rowCursor.containsKey(activeRowId)) {
+            growth.rowCursor[activeRowId]
+        } else {
+            activeRow.cursor.takeIf { activeRow.hasCursor() }
+        } ?: return@LaunchedEffect
+        if (!growth.rowBusy.add(activeRowId)) return@LaunchedEffect
+        try {
+            val body = shell.read("/v1/more/$nextCursor") ?: return@LaunchedEffect
+            val more = runCatching { More.parseFrom(body) }.getOrNull() ?: return@LaunchedEffect
+            growth.rowCursor[activeRowId] = more.cursor.takeIf { more.hasCursor() && more.tilesCount > 0 }
+            if (more.tilesCount > 0) {
+                val existing = growth.rowExtra[activeRowId].orEmpty()
+                growth.rowExtra = growth.rowExtra + (activeRowId to (existing + more.tilesList))
+            }
+        } finally {
+            growth.rowBusy.remove(activeRowId)
         }
     }
 

@@ -615,6 +615,53 @@ public class PlaceTest {
         assertEquals("", place.says(empty));
     }
 
+    /**
+     * A Top 10 row announces rank via {@code say.ranked}, and a Continue Watching row announces
+     * watched progress via {@code say.watched}.
+     */
+    @Test
+    public void ranked_and_continue_rows_announce_rank_and_progress() {
+        Words words = new Words();
+        Map<String, String> said = new HashMap<String, String>();
+        said.put("say.ranked", "{title}, no. {rank} today");
+        said.put("say.watched", "{title}, {percent}% watched");
+        words.read(said);
+
+        Feed.Row top10 = new Feed.Row("top", "Top 10 Today", Feed.Row.Kind.RANKED, Arrays.asList(
+                card("tv:1", "First Show"),
+                card("tv:2", "Second Show")));
+        Feed.Row cont = new Feed.Row("cont", "Continue Watching", Feed.Row.Kind.CONTINUE,
+                Arrays.asList(new Feed.Card("tv:3", "Signal", "", "", "", new String[0], 42, 1, 3)));
+        Place place = new Place(feed(null, top10, cont), 0);
+
+        assertEquals("First Show, no. 1 today\nTop 10 Today", stripBidi(place.says(words)));
+        place.press(Word.RIGHT);
+        assertEquals("Second Show, no. 2 today\nTop 10 Today", stripBidi(place.says(words)));
+
+        place.press(Word.DOWN);
+        assertEquals("Signal, 42% watched\nContinue Watching", stripBidi(place.says(words)));
+    }
+
+    private static String stripBidi(String s) {
+        return s.replace("\u2068", "").replace("\u2069", "");
+    }
+
+    /** Horizontal row pagination triggers when focus approaches the last loaded tile in a row. */
+    @Test
+    public void horizontal_read_ahead_triggers_within_tile_reach() {
+        List<Feed.Card> ten = new ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            ten.add(card("movie:" + i, "Title " + i));
+        }
+        Place place = new Place(feed(null, new Feed.Row("r1", "Row", ten)), 0);
+        assertFalse("column 0 of 10 is far from the end", place.wantsMoreTiles());
+        for (int i = 0; i < 4; i++) {
+            place.press(Word.RIGHT);
+        }
+        assertEquals(4, place.column());
+        assertTrue("column 4 of 10 is within TILE_REACH of the last tile", place.wantsMoreTiles());
+    }
+
     /** The page's feed is the one it was last given, and the focus is not part of it. */
     @Test
     public void the_feed_is_replaced_and_the_focus_is_not() {

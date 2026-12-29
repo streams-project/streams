@@ -4,6 +4,7 @@ import contract.v1.ImageRole
 import contract.v1.NavItem
 import contract.v1.Profile
 import contract.v1.Section
+import contract.v1.SectionKind
 import contract.v1.Tile
 import contract.v1.TitleDetail
 import streams.ports.Painted
@@ -47,12 +48,23 @@ private fun cardOf(tile: Tile, words: Map<String, String>): Feed.Card = Feed.Car
     tile.name,
     tall(tile.imagesList).orEmpty(),
     wide(tile.imagesList).orEmpty(),
+    tile.imagesList.firstOrNull { it.role == ImageRole.IMAGE_ROLE_LOGO }?.url.orEmpty(),
     tile.badgesList.map { badgeLabel(it, words) }.filter { it.isNotEmpty() }.toTypedArray(),
+    if (tile.hasPercent()) tile.percent else 0,
+    if (tile.hasEpisode()) tile.episode.season else 0,
+    if (tile.hasEpisode()) tile.episode.episode else 0,
 )
+
+private fun rowKindOf(kind: SectionKind): Feed.Row.Kind = when (kind) {
+    SectionKind.SECTION_KIND_RANKED -> Feed.Row.Kind.RANKED
+    SectionKind.SECTION_KIND_CONTINUE -> Feed.Row.Kind.CONTINUE
+    else -> Feed.Row.Kind.STANDARD
+}
 
 private fun rowOf(section: Section, words: Map<String, String>): Feed.Row = Feed.Row(
     section.id,
     section.title.orEmpty(),
+    rowKindOf(section.kind),
     section.tilesList.map { cardOf(it, words) },
 )
 

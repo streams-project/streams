@@ -1,13 +1,18 @@
 package streams.tv.browse;
 
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.view.View;
+import android.widget.ImageView;
 import android.widget.TextView;
 import java.util.Arrays;
 import streams.shared.Ink;
 import streams.shared.Says;
 import streams.shared.Shade;
+import streams.shared.ThemeKt;
 import streams.shared.Type;
 import streams.tv.views.Ref;
 import streams.tv.views.RefLayout;
@@ -30,6 +35,77 @@ final class Cards {
     }
 
     /**
+     * Giant outlined rank numeral drawn behind each tile in a Top 10 row.
+     *
+     * Measured from {@code 04-top10-row-1920x1080.jpg}: numeral sits at the upper-left of each
+     * tile (~232 ref px high, hollow dark fill with a crisp muted stroke) and tucks 24 ref px
+     * behind the tile's start edge so {@code WIDE - OVERLAP = 122} shifts the focused card from
+     * {@code PAGE_EDGE (72)} to {@code 194}.
+     */
+    static final class Rank extends View {
+        static final int WIDE = 146;
+        static final int HIGH = 232;
+        static final int OVERLAP = 24;
+
+        private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private String label = "";
+        private boolean mirrored;
+
+        Rank(Context context) {
+            super(context);
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            fill.setStyle(Paint.Style.FILL);
+            fill.setColor(Ink.BACK);
+            fill.setTypeface(Type.face(context, Type.HEAVY));
+            stroke.setStyle(Paint.Style.STROKE);
+            stroke.setColor(Ink.white(52));
+            stroke.setStrokeJoin(Paint.Join.ROUND);
+            stroke.setTypeface(Type.face(context, Type.HEAVY));
+        }
+
+        void show(int rank) {
+            String next = rank > 0 ? ThemeKt.number(Integer.valueOf(rank)) : "";
+            if (!next.equals(label)) {
+                label = next;
+                invalidate();
+            }
+        }
+
+        void mirror(boolean rtl) {
+            if (mirrored != rtl) {
+                mirrored = rtl;
+                invalidate();
+            }
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            if (label.isEmpty() || getWidth() <= 0 || getHeight() <= 0) {
+                return;
+            }
+            float strokePx = Ref.px(this, 5);
+            float textPx = Ref.px(this, 236);
+            float scaleX = label.length() > 1 ? 0.66f : 0.90f;
+            Paint.Align align = mirrored ? Paint.Align.LEFT : Paint.Align.RIGHT;
+            fill.setTextSize(textPx);
+            fill.setTextScaleX(scaleX);
+            fill.setTextAlign(align);
+            stroke.setTextSize(textPx);
+            stroke.setTextScaleX(scaleX);
+            stroke.setTextAlign(align);
+            stroke.setStrokeWidth(strokePx);
+
+            Paint.FontMetrics fm = stroke.getFontMetrics();
+            float x = mirrored ? strokePx : getWidth() - strokePx;
+            float baseline = -fm.ascent * 0.92f;
+            canvas.drawText(label, x, baseline, fill);
+            canvas.drawText(label, x, baseline, stroke);
+        }
+    }
+
+    /**
      * A tile in a row, closed. {@code tv/browse/Rows.kt:59-66}.
      *
      * <h2>What a screen reader is handed, and why it is the title's name</h2>
@@ -46,14 +122,18 @@ final class Cards {
         static final int HIGH = 504;
 
         private static final int FALLBACK_INSET = 20;
+        private static final int PROGRESS_HIGH = 6;
 
         private final View fallbackWash;
         private final View fallbackAccent;
         private final TextView fallbackName;
         private final Art art;
+        private final View progressTrack;
+        private final View progressFill;
         private View chips;
         private String[] lastBadges;
         private boolean hasPicture;
+        private boolean lastMirrored;
 
         Poster(Context context, Art.Source pictures) {
             super(context);
@@ -68,7 +148,7 @@ final class Cards {
             fallbackWash = new View(context);
             fallbackWash.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             fallbackWash.setBackground(Shade.down(
-                    new int[] {0xFF1A233A, Ink.RAISED}, new float[] {0f, 1f}));
+                    new int[] {Ink.PLATE, Ink.RAISED}, new float[] {0f, 1f}));
             addView(fallbackWash, RefLayout.at(0, 0, WIDE, HIGH));
 
             fallbackAccent = new View(context);
@@ -89,6 +169,18 @@ final class Cards {
                 }
             });
             addView(art, RefLayout.at(0, 0, WIDE, HIGH));
+
+            progressTrack = new View(context);
+            progressTrack.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            progressTrack.setBackgroundColor(Ink.white(28));
+            progressTrack.setVisibility(GONE);
+            addView(progressTrack, RefLayout.at(0, HIGH - PROGRESS_HIGH, WIDE, PROGRESS_HIGH));
+
+            progressFill = new View(context);
+            progressFill.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            progressFill.setBackgroundColor(Ink.ACCENT);
+            progressFill.setVisibility(GONE);
+            addView(progressFill, RefLayout.at(0, HIGH - PROGRESS_HIGH, 0, PROGRESS_HIGH));
         }
 
         private void updateFallbackVisibility() {
@@ -106,20 +198,50 @@ final class Cards {
             art.show(card == null ? "" : card.tall, WIDE, HIGH);
             updateFallbackVisibility();
             Says.onto(this, Says.says(title));
+
+            int percent = card == null ? 0 : Math.max(0, Math.min(100, card.percent));
+            if (percent > 0) {
+                progressTrack.setVisibility(VISIBLE);
+                progressFill.setVisibility(VISIBLE);
+                RefLayout.Params fillParams = (RefLayout.Params) progressFill.getLayoutParams();
+                int nextW = Math.max(12, Math.round(WIDE * percent / 100f));
+                if (fillParams.refW != nextW) {
+                    fillParams.refW = nextW;
+                    progressFill.setLayoutParams(fillParams);
+                }
+            } else {
+                progressTrack.setVisibility(GONE);
+                progressFill.setVisibility(GONE);
+            }
+
             String[] nextBadges = card == null ? null : card.badges;
-            if (!Arrays.equals(nextBadges, lastBadges)) {
+            if (!Arrays.equals(nextBadges, lastBadges) || lastMirrored != isMirrored()) {
                 lastBadges = nextBadges == null ? null : Arrays.copyOf(nextBadges, nextBadges.length);
-                if (chips != null) {
-                    removeView(chips);
-                    chips = null;
-                }
-                if (nextBadges != null && nextBadges.length > 0) {
-                    chips = Parts.badges(getContext(), nextBadges);
-                    // `Rows.kt:64`: bottom left of the tile, inset 12. Compose aligns it to the bottom
-                    // and pads; here the inset is a coordinate, and the y is the tile's height less the
-                    // inset, measured after the row has laid itself out.
-                    addView(chips, RefLayout.at(12, 0));
-                }
+                lastMirrored = isMirrored();
+                rebuildChips();
+            }
+        }
+
+        void mirror(boolean rtl) {
+            setMirrored(rtl);
+            fallbackName.setLayoutDirection(rtl ? LAYOUT_DIRECTION_RTL : LAYOUT_DIRECTION_LTR);
+            if (lastMirrored != rtl) {
+                lastMirrored = rtl;
+                rebuildChips();
+            }
+        }
+
+        private void rebuildChips() {
+            if (chips != null) {
+                removeView(chips);
+                chips = null;
+            }
+            if (lastBadges != null && lastBadges.length > 0) {
+                chips = Parts.badges(getContext(), lastBadges, isMirrored());
+                // `Rows.kt:64`: bottom left of the tile, inset 12. Compose aligns it to the bottom
+                // and pads; here the inset is a coordinate, and the y is the tile's height less the
+                // inset, measured after the row has laid itself out.
+                addView(chips, RefLayout.at(12, 0));
             }
         }
 
@@ -127,7 +249,11 @@ final class Cards {
         protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
             super.onLayout(changed, left, top, right, bottom);
             int inset = Ref.px(this, FALLBACK_INSET);
-            int badgeClear = chips != null ? chips.getMeasuredHeight() + Ref.px(this, 24) : inset;
+            int progressPad = progressTrack.getVisibility() == VISIBLE
+                    ? Ref.px(this, PROGRESS_HIGH + 4) : 0;
+            int badgeClear = chips != null
+                    ? chips.getMeasuredHeight() + Ref.px(this, 24) + progressPad
+                    : inset + progressPad;
             if (fallbackName.getVisibility() == VISIBLE) {
                 int nameY = getHeight() - badgeClear - fallbackName.getMeasuredHeight();
                 int nameX = isMirrored() ? getWidth() - inset - fallbackName.getMeasuredWidth() : inset;
@@ -143,7 +269,7 @@ final class Cards {
                 // `padding(12.ref)` at `Rows.kt:64` is the tile's foot less the badge's own height
                 // and less the same inset.
                 int chipInset = Ref.px(this, 12);
-                int y = getHeight() - chipInset - chips.getMeasuredHeight();
+                int y = getHeight() - chipInset - progressPad - chips.getMeasuredHeight();
                 int x = isMirrored() ? getWidth() - chipInset - chips.getMeasuredWidth() : chipInset;
                 chips.layout(x, y, x + chips.getMeasuredWidth(), y + chips.getMeasuredHeight());
             }
@@ -187,17 +313,30 @@ final class Cards {
          */
         static final int NAME_WIDE = WIDE - 2 * INSET;
 
+        private static final int PROGRESS_HIGH = 6;
+        private static final int LOGO_MAX_W = 360;
+        private static final int LOGO_MAX_H = 110;
+
+        private final Art.Source pictures;
         private final Art art;
         private final Art fading;
         private final View foot;
+        private final ImageView logo;
         private final TextView name;
+        private final View progressTrack;
+        private final View progressFill;
         private final View edge;
         private View chips;
         private String[] lastBadges;
         private String showing = "";
+        private String logoUrl = "";
+        private boolean logoLoaded;
+        private Art.Stop logoReading;
+        private boolean lastMirrored;
 
         Open(Context context, Art.Source pictures) {
             super(context);
+            this.pictures = pictures;
             setClipChildren(true);
             setClipToOutline(true);
             setBackground(Round.plate(context, Round.CARD, Ink.RAISED));
@@ -220,8 +359,29 @@ final class Cards {
             Says.onto(foot, Says.decoration());
             addView(foot, RefLayout.at(0, HIGH - 200, WIDE, 200));
 
+            logo = new ImageView(context);
+            logo.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            logo.setScaleType(ImageView.ScaleType.FIT_START);
+            logo.setAdjustViewBounds(true);
+            logo.setMaxWidth(Ref.px(context, LOGO_MAX_W));
+            logo.setMaxHeight(Ref.px(context, LOGO_MAX_H));
+            logo.setVisibility(GONE);
+            addView(logo, RefLayout.at(INSET, 0));
+
             name = Type.line(context, 44, Type.HEAVY, Color.WHITE);
             addView(name, RefLayout.at(INSET, 0, NAME_WIDE, RefLayout.WRAP));
+
+            progressTrack = new View(context);
+            progressTrack.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            progressTrack.setBackgroundColor(Ink.white(28));
+            progressTrack.setVisibility(GONE);
+            addView(progressTrack, RefLayout.at(0, HIGH - PROGRESS_HIGH, WIDE, PROGRESS_HIGH));
+
+            progressFill = new View(context);
+            progressFill.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            progressFill.setBackgroundColor(Ink.ACCENT);
+            progressFill.setVisibility(GONE);
+            addView(progressFill, RefLayout.at(0, HIGH - PROGRESS_HIGH, 0, PROGRESS_HIGH));
 
             // `Rows.kt:110`: the white focus border, drawn over everything else, on the card's own
             // corner. A border and not a ring the platform draws: `RemoteHost` turns the platform's
@@ -231,7 +391,16 @@ final class Cards {
             Says.onto(edge, Says.decoration());
             addView(edge, RefLayout.at(0, 0, WIDE, HIGH));
 
-            Says.onto(this, Says.saysItsWords(true));
+            setFocusRing(true);
+        }
+
+        private void setFocusRing(boolean focused) {
+            edge.setVisibility(focused ? VISIBLE : GONE);
+            Says.onto(this, Says.saysItsWords(focused));
+        }
+
+        void show(Feed.Card card, boolean fade, int slideMs) {
+            show(card, fade, slideMs, true);
         }
 
         /**
@@ -240,21 +409,76 @@ final class Cards {
          * @param fade true to crossfade from what it was showing, which is every move along a row,
          *             and false to arrive already showing it, which is a page the viewer has just
          *             come back to
+         * @param focused false when the remote has moved up into the top bar on a hero-less page,
+         *                keeping the card expanded without a duplicate white focus border
          */
-        void show(Feed.Card card, boolean fade, int slideMs) {
+        void show(Feed.Card card, boolean fade, int slideMs, boolean focused) {
+            setFocusRing(focused);
             String wanted = card == null ? "" : card.wide;
             name.setText(card == null ? "" : card.name);
+
+            String wantedLogo = card == null ? "" : card.logo;
+            if (!wantedLogo.equals(logoUrl)) {
+                abandonLogo();
+                logoUrl = wantedLogo;
+                logoLoaded = false;
+                logo.setImageBitmap(null);
+                logo.setVisibility(GONE);
+                name.setAlpha(1f);
+                if (!wantedLogo.isEmpty() && pictures != null) {
+                    final String asked = wantedLogo;
+                    logoReading = pictures.fetch(
+                            wantedLogo,
+                            Ref.px(getContext(), LOGO_MAX_W),
+                            Ref.px(getContext(), LOGO_MAX_H),
+                            new Art.Done() {
+                                @Override
+                                public void painted(Bitmap bitmap) {
+                                    if (!asked.equals(logoUrl)) {
+                                        return;
+                                    }
+                                    if (bitmap != null) {
+                                        logoLoaded = true;
+                                        logo.setImageBitmap(bitmap);
+                                        logo.setVisibility(VISIBLE);
+                                        name.setAlpha(0f);
+                                        requestLayout();
+                                    } else {
+                                        logoLoaded = false;
+                                        logo.setVisibility(GONE);
+                                        name.setAlpha(1f);
+                                    }
+                                }
+                            });
+                }
+            } else if (logoLoaded) {
+                logo.setVisibility(VISIBLE);
+                name.setAlpha(0f);
+            } else {
+                logo.setVisibility(GONE);
+                name.setAlpha(1f);
+            }
+
+            int percent = card == null ? 0 : Math.max(0, Math.min(100, card.percent));
+            if (percent > 0) {
+                progressTrack.setVisibility(VISIBLE);
+                progressFill.setVisibility(VISIBLE);
+                RefLayout.Params fillParams = (RefLayout.Params) progressFill.getLayoutParams();
+                int nextW = Math.max(18, Math.round(WIDE * percent / 100f));
+                if (fillParams.refW != nextW) {
+                    fillParams.refW = nextW;
+                    progressFill.setLayoutParams(fillParams);
+                }
+            } else {
+                progressTrack.setVisibility(GONE);
+                progressFill.setVisibility(GONE);
+            }
+
             String[] nextBadges = card == null ? null : card.badges;
-            if (!Arrays.equals(nextBadges, lastBadges)) {
+            if (!Arrays.equals(nextBadges, lastBadges) || lastMirrored != isMirrored()) {
                 lastBadges = nextBadges == null ? null : Arrays.copyOf(nextBadges, nextBadges.length);
-                if (chips != null) {
-                    removeView(chips);
-                    chips = null;
-                }
-                if (nextBadges != null && nextBadges.length > 0) {
-                    chips = Parts.badges(getContext(), nextBadges);
-                    addView(chips, RefLayout.at(INSET, 0));
-                }
+                lastMirrored = isMirrored();
+                rebuildChips();
             }
             if (wanted.equals(showing)) {
                 return;
@@ -280,22 +504,70 @@ final class Cards {
             showing = wanted;
         }
 
-        @Override
-        protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
-            super.onLayout(changed, left, top, right, bottom);
-            // The name and the chips sit on the card's foot, so their tops depend on how tall they
-            // measured. `Rows.kt:103` puts the name 16 off the bottom and `:97` puts the chips 78
-            // off it, both inset 24 from the start.
-            int inset = Ref.px(this, INSET);
-            place(name, inset, Ref.px(this, 16));
-            if (chips != null) {
-                place(chips, inset, Ref.px(this, 78));
+        void mirror(boolean rtl) {
+            setMirrored(rtl);
+            name.setLayoutDirection(rtl ? LAYOUT_DIRECTION_RTL : LAYOUT_DIRECTION_LTR);
+            logo.setScaleType(rtl ? ImageView.ScaleType.FIT_END : ImageView.ScaleType.FIT_START);
+            if (lastMirrored != rtl) {
+                lastMirrored = rtl;
+                rebuildChips();
             }
         }
 
-        private void place(View child, int inset, int up) {
+        private void rebuildChips() {
+            if (chips != null) {
+                removeView(chips);
+                chips = null;
+            }
+            if (lastBadges != null && lastBadges.length > 0) {
+                chips = Parts.badges(getContext(), lastBadges, isMirrored());
+                addView(chips, RefLayout.at(INSET, 0));
+                edge.bringToFront();
+            }
+        }
+
+        private void abandonLogo() {
+            if (logoReading != null) {
+                logoReading.stop();
+                logoReading = null;
+            }
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            abandonLogo();
+            logoLoaded = false;
+            logoUrl = "";
+            logo.setImageBitmap(null);
+            super.onDetachedFromWindow();
+        }
+
+        @Override
+        protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+            super.onLayout(changed, left, top, right, bottom);
+            // The name/logo sits at the card's bottom-start and the chips sit at the card's
+            // bottom-end corner, clearing the progress bar when present.
+            int inset = Ref.px(this, INSET);
+            int progressPad = progressTrack.getVisibility() == VISIBLE
+                    ? Ref.px(this, PROGRESS_HIGH + 6) : 0;
+            placeStart(name, inset, Ref.px(this, 16) + progressPad);
+            if (logo.getVisibility() == VISIBLE) {
+                placeStart(logo, inset, Ref.px(this, 22) + progressPad);
+            }
+            if (chips != null) {
+                placeEnd(chips, inset, Ref.px(this, 22) + progressPad);
+            }
+        }
+
+        private void placeStart(View child, int inset, int up) {
             int y = getHeight() - up - child.getMeasuredHeight();
             int x = isMirrored() ? getWidth() - inset - child.getMeasuredWidth() : inset;
+            child.layout(x, y, x + child.getMeasuredWidth(), y + child.getMeasuredHeight());
+        }
+
+        private void placeEnd(View child, int inset, int up) {
+            int y = getHeight() - up - child.getMeasuredHeight();
+            int x = isMirrored() ? inset : getWidth() - inset - child.getMeasuredWidth();
             child.layout(x, y, x + child.getMeasuredWidth(), y + child.getMeasuredHeight());
         }
     }

@@ -8,6 +8,7 @@ import android.view.View;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import java.util.Arrays;
 import streams.shared.Ink;
 import streams.shared.R;
 import streams.shared.Says;
@@ -58,11 +59,14 @@ final class HeroView extends RefLayout implements Words.Bound {
     private final ImageView logo;
     private final TextView name;
     private final TextView story;
-    private final LinearLayout buttons;
+    private final Parts.RtlRow buttons;
     private final Parts.Pill play;
     private final Parts.Pill more;
     private View facts;
+    private View chips;
+    private String[] lastBadges;
     private Feed.Story lastTold;
+    private boolean lastMirrored;
     private String logoUrl = "";
     private boolean logoLoaded;
     private Art.Stop logoReading;
@@ -115,8 +119,7 @@ final class HeroView extends RefLayout implements Words.Bound {
         story = Type.story(context, 30, 39, 3, Ink.white(80));
         column.addView(story, gap(context, 16));
 
-        buttons = new LinearLayout(context);
-        buttons.setOrientation(LinearLayout.HORIZONTAL);
+        buttons = new Parts.RtlRow(context);
         buttons.setGravity(Gravity.CENTER_VERTICAL);
         play = new Parts.Pill(context, "common.play",
                 context.getDrawable(R.drawable.icon_play));
@@ -197,22 +200,44 @@ final class HeroView extends RefLayout implements Words.Bound {
             name.setVisibility(VISIBLE);
         }
 
-        if (told == null ? lastTold != null : !told.sameLine(lastTold)) {
+        if ((told == null ? lastTold != null : !told.sameLine(lastTold))
+                || lastMirrored != isMirrored()) {
             lastTold = told;
-            if (facts != null) {
-                column.removeView(facts);
-                facts = null;
-            }
-            if (told != null && told.hasLine()) {
-                facts = Parts.facts(getContext(), told);
-                // `HeroCard.kt:80-81`: 16 above the facts, and `:82` another 16 below them, which is
-                // the gap already on the story.
-                column.addView(facts, 2, gap(getContext(), 16));
-            }
+            rebuildFacts();
         }
+        String[] nextBadges = lead == null ? null : lead.badges;
+        if (!Arrays.equals(nextBadges, lastBadges) || lastMirrored != isMirrored()) {
+            lastBadges = nextBadges == null ? null : Arrays.copyOf(nextBadges, nextBadges.length);
+            rebuildChips();
+        }
+        lastMirrored = isMirrored();
         story.setText(told == null ? "" : told.overview);
         play.lit(button == 0);
         more.lit(button == 1);
+    }
+
+    private void rebuildFacts() {
+        if (facts != null) {
+            column.removeView(facts);
+            facts = null;
+        }
+        if (lastTold != null && lastTold.hasLine()) {
+            facts = Parts.facts(getContext(), lastTold, null, isMirrored());
+            // `HeroCard.kt:80-81`: 16 above the facts, and `:82` another 16 below them, which is
+            // the gap already on the story.
+            column.addView(facts, 2, gap(getContext(), 16));
+        }
+    }
+
+    private void rebuildChips() {
+        if (chips != null) {
+            removeView(chips);
+            chips = null;
+        }
+        if (lastBadges != null && lastBadges.length > 0) {
+            chips = Parts.badges(getContext(), lastBadges, isMirrored());
+            addView(chips, RefLayout.at(INSET, 0));
+        }
     }
 
     private void abandonLogo() {
@@ -244,9 +269,16 @@ final class HeroView extends RefLayout implements Words.Bound {
         // `HeroCard.kt:64`: the column is aligned to the card's bottom and inset from its start, so
         // its top is the card's foot less however tall the column measured.
         int inset = Ref.px(this, INSET);
-        int y = getHeight() - Ref.px(this, FOOT) - column.getMeasuredHeight();
+        int foot = Ref.px(this, FOOT);
+        int y = getHeight() - foot - column.getMeasuredHeight();
         int x = isMirrored() ? getWidth() - inset - column.getMeasuredWidth() : inset;
         column.layout(x, y, x + column.getMeasuredWidth(), y + column.getMeasuredHeight());
+        if (chips != null) {
+            int chipY = getHeight() - foot - chips.getMeasuredHeight();
+            int chipX = isMirrored() ? inset : getWidth() - inset - chips.getMeasuredWidth();
+            chips.layout(chipX, chipY, chipX + chips.getMeasuredWidth(),
+                    chipY + chips.getMeasuredHeight());
+        }
     }
 
     /**
@@ -270,5 +302,25 @@ final class HeroView extends RefLayout implements Words.Bound {
     void mirror(boolean mirrored) {
         setMirrored(mirrored);
         dress();
+        column.setGravity(mirrored ? Gravity.RIGHT : Gravity.LEFT);
+        buttons.setMirrored(mirrored);
+        name.setGravity(mirrored ? Gravity.RIGHT : Gravity.LEFT);
+        story.setGravity(mirrored ? Gravity.RIGHT : Gravity.LEFT);
+        logo.setScaleType(mirrored ? ImageView.ScaleType.FIT_END : ImageView.ScaleType.FIT_START);
+        play.mirror(mirrored);
+        more.mirror(mirrored);
+        LinearLayout.LayoutParams beside = (LinearLayout.LayoutParams) more.getLayoutParams();
+        int gapPx = Ref.px(getContext(), 16);
+        beside.leftMargin = mirrored ? 0 : gapPx;
+        beside.rightMargin = mirrored ? gapPx : 0;
+        more.setLayoutParams(beside);
+        LinearLayout.LayoutParams buttonsLp = (LinearLayout.LayoutParams) buttons.getLayoutParams();
+        buttonsLp.width = LinearLayout.LayoutParams.WRAP_CONTENT;
+        buttons.setLayoutParams(buttonsLp);
+        if (lastMirrored != mirrored) {
+            lastMirrored = mirrored;
+            rebuildFacts();
+            rebuildChips();
+        }
     }
 }

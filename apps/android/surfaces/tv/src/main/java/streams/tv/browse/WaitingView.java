@@ -52,6 +52,6 @@ public class WaitingView extends RefLayout {
 
     public void mirror(boolean rtl) {
         setMirrored(rtl);
-        bar.setMirrored(rtl);
+        bar.mirror(rtl);
     }
 }

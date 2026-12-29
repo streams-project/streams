@@ -155,17 +155,19 @@ public class BrowseView extends RemoteHost implements Words.Bound {
      */
     public void mirror(boolean rtl) {
         setRtl(rtl);
-        bar.setMirrored(rtl);
+        bar.mirror(rtl);
         hero.mirror(rtl);
-        open.setMirrored(rtl);
-        rising.setMirrored(rtl);
-        next.setMirrored(rtl);
+        open.mirror(rtl);
+        rising.mirror(rtl);
+        next.mirror(rtl);
     }
 
     /** What is known about the title the remote is on. {@code Browse.kt:143-153}. */
     public void told(Feed.Story story) {
         this.story = story;
-        if (place.where() == Place.Where.ROW) {
+        boolean showFirstRowWithoutHero = place.where() != Place.Where.ROW
+                && place.feed().hero == null && !place.feed().rows.isEmpty();
+        if (place.where() == Place.Where.ROW || showFirstRowWithoutHero) {
             held().tell(story);
         } else {
             hero.show(place.feed().hero, story, place.where() == Place.Where.HERO
@@ -271,14 +273,14 @@ public class BrowseView extends RemoteHost implements Words.Bound {
                 rise(row);
             } else {
                 held().setVisibility(VISIBLE);
-                held().show(row, place.columnOf(place.row()), true);
+                held().show(row, place.columnOf(place.row()), true, true);
                 held().tell(story);
             }
         } else if (showFirstRowWithoutHero) {
             spare().setVisibility(GONE);
             held().setVisibility(VISIBLE);
-            held().show(feed.row(0), place.columnOf(0), false);
-            held().tell(null);
+            held().show(feed.row(0), place.columnOf(0), false, false);
+            held().tell(story);
         } else {
             open.setVisibility(GONE);
             rising.setVisibility(GONE);
@@ -314,7 +316,7 @@ public class BrowseView extends RemoteHost implements Words.Bound {
         float rise = Ref.px(this, RISE);
 
         coming.setVisibility(VISIBLE);
-        coming.show(row, place.columnOf(place.row()), false);
+        coming.show(row, place.columnOf(place.row()), false, true);
         coming.tell(story);
         coming.animate().cancel();
         coming.setTranslationY(way * rise);
