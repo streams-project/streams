@@ -227,9 +227,8 @@ export const TITLE_TAB_PAD: number = 12;
 export const TITLE_TAB_LINE: number = 4;
 export const TITLE_TAB_TYPE: number = 14;
 
-/** The profile gate's tiles: 72 avatars rounded 10.8, names 14.8 under them. `profiles/GateGrid.kt:63,141,167,176,225`. */
+/** The profile gate's tiles: 72 avatars, names 14.8 under them. `profiles/GateGrid.kt:63,141,167,176,225`. */
 export const FACE_BOX: number = 72;
-export const FACE_CORNER: number = 10.8;
 export const FACE_NAME_GAP: number = 14.8;
 export const FACE_LETTER_TYPE: number = 32;
 /** Between the gate's columns and between its rows. `profiles/GateGrid.kt:76,81`. */
@@ -247,6 +246,8 @@ export const GATE_ACROSS: number = 3;
 export const GATE_ROW_TOP: number = 669.7;
 export const GATE_ROW_TOP_LEAST: number = 340;
 export const GATE_ROW_TOP_ROOM: number = 240;
+/** Two rows of faces need 320 vp of vertical room so row 2 names stay visible. `profiles/Gate.kt:309`. */
+export const GATE_TWO_ROW_ROOM: number = 320;
 export const GATE_SHEET_DROP: number = 15.9;
 export const GATE_BLOCK_LIFT: number = 65.2;
 /** The arc of the sheet. `profiles/Gate.kt:191`. */

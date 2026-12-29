@@ -19,6 +19,8 @@
 //     is said in the open items rather than drawn as a control that dies.
 //
 // NOT COMPILED. See ../../OPEN-QUESTIONS.md.
+import { ProfilePin } from './ProfileMenu';
+import { AddProfileScreen, EditProfileScreen } from './ProfileEdit';
 import { LengthMetrics } from '@kit.ArkUI';
 import { image } from '@kit.ImageKit';
 import { GateTitle, Profile } from '../../contract/contract';
@@ -30,17 +32,17 @@ import { Face } from './Face';
 import { logo } from './Pick';
 import { fill, number, word } from './Words';
 import { SKIP_ALL } from './Heard';
-import { argb, BLACK, INK, JOIN, round } from './Theme';
+import { argb, BACK, BLACK, CORNER_CARD, INK, JOIN } from './Theme';
 import { ICON_CHECK, ICON_LOCKED, ICON_PENCIL, ICON_PLUS } from './Icons';
 import { GateTint } from './GateTint';
 import {
-  BADGE_INSET, FACE_BOX, FACE_CORNER, FACE_LETTER_TYPE, FACE_LOCK, FACE_LOCK_GAP, FACE_NAME_GAP,
+  BADGE_INSET, FACE_BOX, FACE_LETTER_TYPE, FACE_LOCK, FACE_LOCK_GAP, FACE_NAME_GAP,
   FACE_NAME_TYPE, GATE_ACROSS, GATE_BLOCK_DROP, GATE_BLOCK_LIFT, GATE_COLUMN_GAP, GATE_EVERY_MS,
   GATE_FADE_MS, GATE_GRID_DROP, GATE_LABEL_EDGE, GATE_LABEL_LIFT, GATE_LABEL_TYPE, GATE_LINE_GAP,
   GATE_LINE_TYPE, GATE_LOGO_HIGH, GATE_LOGO_WIDE, GATE_NAME_TYPE, GATE_NAME_WIDE, GATE_PENCIL,
   GATE_ROW_GAP, GATE_ROW_TOP, GATE_ROW_TOP_LEAST, GATE_ROW_TOP_ROOM, GATE_SHEET_DROP,
-  GATE_SHEET_SAG, GATE_STILLS, GATE_ZOOM, KIDS_BADGE_CORNER, KIDS_BADGE_PAD_SIDE,
-  KIDS_BADGE_PAD_TOP, KIDS_BADGE_TYPE, PROFILES_MAX,
+  GATE_SHEET_SAG, GATE_STILLS, GATE_TWO_ROW_ROOM, GATE_ZOOM, KIDS_BADGE_CORNER,
+  KIDS_BADGE_PAD_SIDE, KIDS_BADGE_PAD_TOP, KIDS_BADGE_TYPE, PROFILES_MAX,
 } from './Sizes';
 
 /** What one cell of the grid is. The grid is profiles, then the actions. `profiles/GateGrid.kt:66-72`. */
@@ -78,6 +80,8 @@ export struct Gate {
   @Local profilesMax: number = PROFILES_MAX;
   /** The profile a PIN is being asked for, or null. */
   @Local locked: Profile | null = null;
+  @Local editing: Profile | null = null;
+  @Local adding: boolean = false;
 
   private turning: number = 0;
 
@@ -148,7 +152,8 @@ export struct Gate {
   // `profiles/Gate.kt:152-158`, which calls these "Responsive positioning matching Pixel 8".
 
   private rowTop(): number {
-    const room = this.screenHigh - GATE_ROW_TOP_ROOM;
+    const needsTwoRows = this.rows().length > 1;
+    const room = this.screenHigh - (needsTwoRows ? GATE_TWO_ROW_ROOM : GATE_ROW_TOP_ROOM);
     const most = room > GATE_ROW_TOP_LEAST ? room : GATE_ROW_TOP_LEAST;
     return GATE_ROW_TOP < most ? GATE_ROW_TOP : most;
   }
@@ -162,7 +167,23 @@ export struct Gate {
   }
 
   build() {
-    Stack({ alignContent: Alignment.TopStart }) {
+    if (this.editing !== null) {
+      EditProfileScreen({
+        shell: this.shell,
+        seen: this.seen,
+        pictures: this.pictures,
+        start: this.editing,
+        leave: () => { this.editing = null; },
+      })
+    } else if (this.adding) {
+      AddProfileScreen({
+        shell: this.shell,
+        seen: this.seen,
+        pictures: this.pictures,
+        leave: () => { this.adding = false; },
+      })
+    } else {
+      Stack({ alignContent: Alignment.TopStart }) {
       // 1. The art, zooming, with the band's colour under its foot.
       Stack() {
         Art({
@@ -287,7 +308,25 @@ export struct Gate {
     }
     .width('100%')
     .height('100%')
+    .bindSheet(this.locked !== null, this.pinSheet(), {
+      height: SheetSize.FIT_CONTENT,
+      backgroundColor: BACK,
+      onDisappear: () => { this.locked = null; },
+    })
     .backgroundColor(BLACK)
+    }
+  }
+
+  @Builder
+  pinSheet() {
+    if (this.locked !== null) {
+      ProfilePin({
+        shell: this.shell,
+        seen: this.seen,
+        person: this.locked,
+        cancel: () => { this.locked = null; },
+      })
+    }
   }
 
   @Builder
@@ -311,25 +350,29 @@ export struct Gate {
           server: this.seen.server,
           pictures: this.pictures,
           box: FACE_BOX,
-          corner: FACE_CORNER,
           letterType: FACE_LETTER_TYPE,
         })
 
         if (!this.manage && person.kids) {
-          Text(word(this.seen, 'profile.badge.kids'))
-            .fontSize(KIDS_BADGE_TYPE)
-            .fontWeight(FontWeight.Bolder)
-            .fontColor(INK)
-            .backgroundColor(JOIN)
-            .borderRadius(KIDS_BADGE_CORNER)
-            .padding({
-              left: KIDS_BADGE_PAD_SIDE,
-              right: KIDS_BADGE_PAD_SIDE,
-              top: KIDS_BADGE_PAD_TOP,
-              bottom: KIDS_BADGE_PAD_TOP,
-            })
-            .offset({ x: -BADGE_INSET, y: -BADGE_INSET })
-            .accessibilityLevel(SKIP_ALL)
+          Stack({ alignContent: Alignment.BottomEnd }) {
+            Text(word(this.seen, 'profile.badge.kids'))
+              .fontSize(KIDS_BADGE_TYPE)
+              .fontWeight(FontWeight.Bolder)
+              .fontColor(INK)
+              .backgroundColor(JOIN)
+              .borderRadius(KIDS_BADGE_CORNER)
+              .padding({
+                start: LengthMetrics.vp(KIDS_BADGE_PAD_SIDE),
+                end: LengthMetrics.vp(KIDS_BADGE_PAD_SIDE),
+                top: LengthMetrics.vp(KIDS_BADGE_PAD_TOP),
+                bottom: LengthMetrics.vp(KIDS_BADGE_PAD_TOP),
+              })
+              .margin({ bottom: LengthMetrics.vp(BADGE_INSET), end: LengthMetrics.vp(BADGE_INSET) })
+              .accessibilityLevel(SKIP_ALL)
+          }
+          .width('100%')
+          .height('100%')
+          .accessibilityLevel(SKIP_ALL)
         }
 
         if (this.manage) {
@@ -348,7 +391,7 @@ export struct Gate {
       }
       .width(FACE_BOX)
       .height(FACE_BOX)
-      .borderRadius(FACE_CORNER)
+      .borderRadius(CORNER_CARD)
       .clip(true)
 
       Stack().height(FACE_NAME_GAP)
@@ -402,7 +445,7 @@ export struct Gate {
       .width(FACE_BOX)
       .height(FACE_BOX)
       .backgroundColor(kind === Cell.ADD ? argb(INK, 0.1) : this.tint.editTile())
-      .borderRadius(FACE_CORNER)
+      .borderRadius(CORNER_CARD)
       .clip(true)
 
       Stack().height(FACE_NAME_GAP)
@@ -449,20 +492,19 @@ export struct Gate {
       this.manage = false;
       return;
     }
-    // Add. `profiles/AddProfile.kt` is the screen this opens and it is not written here; the open
-    // items in the note say so rather than this doing something that looks like it worked.
+    if (kind === Cell.ADD) {
+      this.adding = true;
+    }
   }
 
   /** `profiles/GateGrid.kt:95-103` and `profiles/Gate.kt:231-235`. */
   private chose(person: Profile): void {
     if (this.manage) {
-      // `profiles/EditProfile.kt` is the screen this opens. Not written here; see the note.
+      this.editing = person;
       return;
     }
     if (person.has_pin) {
       this.locked = person;
-      // `profiles/PinSheet.kt` is the sheet that asks. Not written here; see the note. The profile
-      // is held so that whoever writes it has the one thing it needs.
       return;
     }
     this.shell.speak(person.language ?? null);
@@ -555,6 +597,15 @@ export struct Gate {
    * In manage mode: the profiles, then Add when there is room, then Done. Otherwise: the profiles,
    * then Edit. Short rows are filled with blanks so the columns line up.
    */
+  private activeIsKids(): boolean {
+    for (const person of this.seen.profiles) {
+      if (person.id === this.seen.active) {
+        return person.kids;
+      }
+    }
+    return false;
+  }
+
   private rows(): Place[][] {
     const places: Place[] = [];
     for (const person of this.seen.profiles) {
@@ -565,7 +616,7 @@ export struct Gate {
         places.push(new Place(Cell.ADD, null));
       }
       places.push(new Place(Cell.DONE, null));
-    } else {
+    } else if (!this.activeIsKids()) {
       places.push(new Place(Cell.EDIT, null));
     }
     while (places.length % GATE_ACROSS !== 0) {

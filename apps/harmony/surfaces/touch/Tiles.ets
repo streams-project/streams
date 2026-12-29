@@ -177,14 +177,14 @@ export struct RankedTileCard {
 
   build() {
     Stack({ alignContent: Alignment.BottomEnd }) {
-      Stack({ alignContent: Alignment.Start }) {
+      Stack({ alignContent: Alignment.BottomStart }) {
         Canvas(this.painter)
           .width(this.rank >= 10 ? RANK_NUMERAL_WIDE_TWO : RANK_NUMERAL_WIDE)
           .height(RANK_NUMERAL_HIGH)
           .onReady(() => this.paint())
       }
-      .width(this.rank >= 10 ? RANK_NUMERAL_WIDE_TWO : RANK_NUMERAL_WIDE)
-      .height(RANK_NUMERAL_HIGH)
+      .width('100%')
+      .height('100%')
       .accessibilityLevel(SKIP_ALL)
 
       // The poster at the end, over the numeral. It carries the place, since the numeral does not.

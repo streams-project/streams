@@ -32,7 +32,7 @@ import {
   EffectHttp, EffectSecret, EffectStore,
   actionEvent, activityEvent, addressEvent, asHttp, asPlayer, asSecret, asStore, asView,
   coreConfigBytes, coreInBytes, driverEvent, httpDoneEvent, httpFailedEvent, networkEvent,
-  pauseAction, readCoreOut, requestAction, secretDoneEvent, storeDoneEvent, unsupportedEvent,
+  pauseAction, readCoreOut, requestAction, secretDoneEvent, stopAction, storeDoneEvent, unsupportedEvent,
   visibilityEvent,
 } from '../contract/effects';
 import {
@@ -171,7 +171,11 @@ export class Host implements Shell {
     this.form = form;
     this.version = version;
     this.server = server;
-    this.network.watch((online: boolean) => this.step([networkEvent(online)]));
+    this.network.watch((online: boolean) => {
+      this.seen.offline = !online;
+      this.changed();
+      this.step([networkEvent(online)]);
+    });
     this.player.listen((generation: number, event: DriverEvent) => {
       // The four driver sourced fields of [Seen], written where Host.kt's init block writes them: a
       // position event carries the scrubber, a tracks event carries the sound and subtitle pickers.
@@ -252,6 +256,7 @@ export class Host implements Shell {
       reply(0, new ArrayBuffer(0));
     }
     this.seen.notice = null;
+    this.seen.offline = false;
     this.changed();
     if (this.base.length > 0) {
       this.start();
@@ -298,6 +303,17 @@ export class Host implements Shell {
   back(): void {
     this.here = this.trail.pop() ?? '/';
     this.step([addressEvent(this.here)]);
+  }
+
+  /** Used by the native page Back action. A root page leaves Back to the system. */
+  systemBack(): boolean {
+    if (this.seen.route?.target === 'watch') {
+      this.act(stopAction());
+    } else if (this.trail.length === 0) {
+      return false;
+    }
+    this.back();
+    return true;
   }
 
   /** The app left the screen or came back. Nobody can see a film off screen, so it pauses. */
@@ -361,8 +377,9 @@ export class Host implements Shell {
     if (this.seen.active === null) {
       return;
     }
+    const profile = this.seen.active;
     this.ask('/v1/notifications/count', (status: number, body: ArrayBuffer) => {
-      if (status >= 200 && status <= 299) {
+      if (this.seen.active === profile && status >= 200 && status <= 299) {
         const count = readNotificationCount(body);
         if (count !== null) {
           this.seen.unreadNotifications = count.unread;
@@ -443,7 +460,17 @@ export class Host implements Shell {
       this.seen.play = view.play ?? this.seen.play;
       this.seen.brand = view.hello?.brand.name ?? this.seen.brand;
       this.seen.accountsRequired = view.hello?.features?.accounts_required ?? this.seen.accountsRequired;
-      this.seen.active = view.session?.profile ?? this.seen.active;
+      if (view.session !== undefined) {
+        this.seen.active = view.session.profile ?? null;
+        if (view.session.state === 'signed_out') {
+          this.seen.profiles = [];
+        }
+        if (view.session.state === 'signed_out' || this.seen.active !== wasActive) {
+          this.seen.screen = null;
+          this.seen.detail = null;
+          this.seen.unreadNotifications = 0;
+        }
+      }
       this.changed();
       this.matchLanguage();
       if (this.seen.active !== null && this.seen.active !== wasActive) {
@@ -572,6 +599,8 @@ export class Host implements Shell {
 
   private http(effect: EffectHttp): void {
     const owner = this.handle;
+    const profile = this.seen.active;
+    const route = this.seen.route;
     const call: Call = {
       method: effect.method,
       url: this.base + effect.path,
@@ -584,6 +613,10 @@ export class Host implements Shell {
         return;
       }
       if (answer.kind === 'no_reply') {
+        if (effect.path === '/v1/hello') {
+          this.seen.offline = true;
+          this.changed();
+        }
         this.retrying.delete(effect.id);
         const reply = this.waiting.get(effect.id);
         this.waiting.delete(effect.id);
@@ -592,9 +625,16 @@ export class Host implements Shell {
         return;
       }
       const good = answer.status >= 200 && answer.status <= 299;
+      if (effect.path === '/v1/hello' && (good || answer.status >= 500)) {
+        this.seen.offline = !good;
+        this.changed();
+      }
       const toScreen = effect.to === 'screen' && good;
-      if (toScreen) {
-        this.read(effect.path, answer.body);
+      if (toScreen && !this.waiting.has(effect.id) && this.seen.active === profile) {
+        const page = effect.path.startsWith('/v1/screens/');
+        if (!page || this.seen.route === route) {
+          this.read(effect.path, answer.body);
+        }
       }
       let carriedToken = false;
       if (effect.headers !== undefined) {

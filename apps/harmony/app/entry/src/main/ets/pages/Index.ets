@@ -26,6 +26,18 @@ struct Index {
     SERVER_URL,
   );
 
+  onPageShow(): void {
+    this.host.shown(true);
+  }
+
+  onPageHide(): void {
+    this.host.shown(false);
+  }
+
+  onBackPress(): boolean {
+    return this.host.systemBack();
+  }
+
   aboutToDisappear(): void {
     this.host.stop();
   }

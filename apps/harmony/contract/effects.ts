@@ -39,7 +39,7 @@
 // names.
 import {
   Action, Command, CoreConfig, CoreIn, CoreOut, DeviceClass, DriverCommand, DriverEvent, Effect,
-  EpisodeRef, ErrorClass, Event, Form, Rating, TitleKey, Track, WIRE_VERSION,
+  EpisodeRef, ErrorClass, Event, Form, Rating, SettingKey, TitleKey, Track, WIRE_VERSION,
 } from './contract';
 import { decode, encode } from './wire';
 
@@ -164,6 +164,14 @@ export function hideCommand(title: TitleKey): Command {
 
 export function remindCommand(title: TitleKey, on: boolean): Command {
   return { command: 'remind', on, title };
+}
+
+export function settingCommand(key: SettingKey, value: string): Command {
+  return { command: 'setting', key, value };
+}
+
+export function clearHistoryCommand(): Command {
+  return { command: 'clear_history' };
 }
 
 export function enterProfileAction(profile: string, pin?: string): Action {

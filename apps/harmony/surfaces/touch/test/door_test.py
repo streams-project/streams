@@ -44,9 +44,9 @@ def suite_wiring() -> None:
     effects_text = no_comments((HARMONY / "contract/effects.ts").read_text(encoding="utf-8"))
 
     ok(
-        "Root.ets imports DoorScreen and SignInScreen from ./Door",
+        "Root.ets imports ActivateScreen, DoorScreen and SignInScreen from ./Door",
         re.search(
-            r"import\s*\{\s*DoorScreen\s*,\s*SignInScreen\s*\}\s*from\s*'\./Door';",
+            r"import\s*\{\s*ActivateScreen\s*,\s*DoorScreen\s*,\s*SignInScreen\s*\}\s*from\s*'\./Door';",
             root_text,
         )
         is not None,
@@ -56,8 +56,11 @@ def suite_wiring() -> None:
         "this.target() === 'start'" in root_text and "DoorScreen({" in root_text,
     )
     ok(
-        "Root.ets routes target === 'sign_in' to SignInScreen",
-        "this.target() === 'sign_in'" in root_text and "SignInScreen({" in root_text,
+        "Root.ets routes target === 'sign_in' to SignInScreen and target === 'activate' to ActivateScreen",
+        "this.target() === 'sign_in'" in root_text
+        and "SignInScreen({" in root_text
+        and "this.target() === 'activate'" in root_text
+        and "ActivateScreen({" in root_text,
     )
     ok(
         "Root.ets isBrowse() excludes both notifications and search screens",
@@ -95,6 +98,56 @@ def suite_wiring() -> None:
         and "this.shell.send('POST', '/v1/auth/confirm'" in settings_text
         and "encodeConfirm(this.password)" in settings_text
         and "encode('contract.v1.Confirm', { password })" in read_text,
+    )
+    ok(
+        "Settings.ets loads playback settings, languages, devices, and links to ADDRESS.ACTIVATE",
+        "'/v1/profiles/me/settings'" in settings_text
+        and "'/v1/languages'" in settings_text
+        and "'/v1/devices'" in settings_text
+        and "clearHistoryCommand()" in settings_text
+        and "settingCommand(" in settings_text
+        and "ADDRESS.ACTIVATE" in settings_text,
+    )
+    ok(
+        "Door.ets wires Sign Up, password recovery, and TV activation endpoints",
+        "'/v1/auth/signup'" in door_text
+        and "'/v1/auth/recovery/start'" in door_text
+        and "'/v1/auth/recovery/finish'" in door_text
+        and "'/v1/auth/device/approve'" in door_text
+        and "'/v1/auth/device/deny'" in door_text,
+    )
+    profile_edit_text = no_comments((TOUCH / "ProfileEdit.ets").read_text(encoding="utf-8"))
+    header_text = no_comments((TOUCH / "Header.ets").read_text(encoding="utf-8"))
+    popular_text = no_comments((TOUCH / "PopularCard.ets").read_text(encoding="utf-8"))
+    title_text = no_comments((TOUCH / "Title.ets").read_text(encoding="utf-8"))
+    ok(
+        "ProfileEdit.ets uses PUT PinSet for setting/removing PINs and AvatarSet.name",
+        "this.shell.send('PUT', '/v1/profiles/' + encodeURIComponent(this.start.id) + '/pin', encodePinSet(undefined)"
+        in profile_edit_text
+        and "this.shell.send('DELETE', '/v1/profiles/' + encodeURIComponent(this.start.id) + '/pin'"
+        not in profile_edit_text
+        and "set.name" in profile_edit_text
+        and "set.title" not in profile_edit_text,
+    )
+    ok(
+        "Header.ets formats unread bell badge with localized digits and shows Kids pill badge",
+        "number(this.unread)" in header_text
+        and "word(this.seen, 'profile.badge.kids')" in header_text,
+    )
+    ok(
+        "PopularCard.ets wires Remind Me for upcoming titles and Play/My List for available titles",
+        "remind.set" in popular_text
+        and "remind.me" in popular_text
+        and "word(this.seen, 'common.play')" in popular_text
+        and "list.added" in popular_text,
+    )
+    ok(
+        "Title.ets wires Resume CTA, Rate label, more expander, and floating BottomBar",
+        "'title.resume'" in title_text
+        and "word(this.seen, 'title.continue_episode')" in title_text
+        and "word(this.seen, 'title.rate')" in title_text
+        and "word(this.seen, 'common.more')" in title_text
+        and "BottomBar({" in title_text,
     )
     ok(
         "contract/read.ts exports readAccount, readHelpHome, readHelpArticle, and readHelpPolicy",

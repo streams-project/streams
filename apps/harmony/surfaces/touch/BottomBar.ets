@@ -73,7 +73,6 @@ export struct BottomBar {
           server: this.server,
           pictures: this.pictures,
           box: BAR_FACE,
-          corner: 6,
           letterType: 13,
         })
       } else if (item.icon !== null) {

@@ -81,7 +81,8 @@ def suite_wiring() -> None:
         and "if (this.showSpeed && canSeek(this.seen) && !this.locked)" in watch_text
         and "if (!canSeek(this.seen) || play === null || play.next_episode === undefined)" in watch_text
         and "return canSeek(this.seen) && this.seen.play?.still_asking" in watch_text
-        and "Text('LIVE')" in watch_text,
+        and "word(this.seen, 'player.live')" in watch_text
+        and "Slider({" in watch_text,
     )
     ok(
         "Watch.ets seeks to skipTargetMs(window) when the skip pill is tapped",
@@ -118,6 +119,9 @@ def suite_wiring() -> None:
         "player.skip_intro",
         "player.skip_recap",
         "player.speed",
+        "player.live",
+        "player.audio_subtitles",
+        "player.next",
         "player.next_subtitle",
         "player.still",
         "player.still.yes",
@@ -299,6 +303,13 @@ check('isLiveStream and canSeek distinguish duration_ms == 0 live streams from V
 check('skipWindow suppresses intro/recap windows on live streams (lengthMs === 0) while keeping them on VOD',
   skipWindow({ play: { state: 'playing', title: 'tv:1', windows }, positionMs: 42000, lengthMs: 0 }) === null
   && skipWindow({ play: { state: 'playing', title: 'tv:1', windows }, positionMs: 42000, lengthMs: 120000 })?.kind === 'intro');
+check('isBufferingState detects resolving, starting, stalled, and switching',
+  isBufferingState({ state: 'resolving', title: 'tv:1' }) === true
+  && isBufferingState({ state: 'starting', title: 'tv:1' }) === true
+  && isBufferingState({ state: 'stalled', title: 'tv:1' }) === true
+  && isBufferingState({ state: 'switching', title: 'tv:1' }) === true
+  && isBufferingState({ state: 'playing', title: 'tv:1' }) === false
+  && isBufferingState(null) === false);
 
 console.log(JSON.stringify(results));
 """

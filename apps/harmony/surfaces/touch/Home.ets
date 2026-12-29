@@ -13,7 +13,7 @@
 // NOT COMPILED. See ../../OPEN-QUESTIONS.md.
 import { LengthMetrics } from '@kit.ArkUI';
 import { image } from '@kit.ImageKit';
-import { ADDRESS, NavItem, Profile, Section, Tile, TitleDetail } from '../../contract/contract';
+import { ADDRESS, NavItem, Profile, Screen, Section, Tile, TitleDetail } from '../../contract/contract';
 // Every action this page raises is built on the TypeScript side of the seam. An object literal in
 // ArkTS has to be typed by a named class or interface with no methods
 // (`arkts-no-untyped-obj-literals`, 10605038), and the contract writes `Action` and `Command` as
@@ -21,9 +21,11 @@ import { ADDRESS, NavItem, Profile, Section, Tile, TitleDetail } from '../../con
 import { commandAction, hideCommand, listCommand } from '../../contract/effects';
 import { Pictures, Seen, Shell } from '../../ports/Ports';
 import { Billboard } from './Billboard';
+import { ProfileMenu } from './ProfileMenu';
+import { PopularCard } from './PopularCard';
 import { BarItem, BottomBar } from './BottomBar';
 import { Chip, ChipRow, TopBar } from './Header';
-import { Depth, Page, pageStamp } from './Paging';
+import { Depth, Page } from './Paging';
 import { DetailStore } from './Details';
 import { WaitingRows } from './Empty';
 import { isRow, RowGrid, SectionRow } from './Rows';
@@ -31,12 +33,16 @@ import { mainColour } from './Pictures';
 import { genreAddress, isSeries, tabAddress, titleAddress, watchAddress } from './Pick';
 import { word } from './Words';
 import { SKIP_ALL } from './Heard';
-import { argb, BACK, CATEGORY_IDLE_INK, CORNER_BUTTON, FIRST_TINT, INK, round } from './Theme';
+import {
+  argb, BACK, CATEGORY_IDLE_INK, CORNER_BUTTON, CORNER_CARD, FIRST_TINT, INK, MUTED, PLATE, RAISED,
+  round,
+} from './Theme';
 import { ICON_CLIPS, ICON_HOME, ICON_SEARCH, ICON_USER } from './Icons';
 import {
-  AT_TOP_WITHIN, BAR_LIFT, BAR_ROOM, BILLBOARD_GAP, CATEGORY_PAD_HIGH, CATEGORY_PAD_SIDE,
+  AT_TOP_WITHIN, BAR_LIFT, BAR_ROOM, BILLBOARD_GAP, CARD_PAD, CATEGORY_PAD_HIGH, CATEGORY_PAD_SIDE,
   CATEGORY_TOP, CATEGORY_TYPE, CHIP_ROW, CHIPS_MS, CLOSE_BOX, CLOSE_GLYPH_TYPE, CLOSE_LIFT,
-  TINT_HIGH, TINT_MS, TOP_BAR,
+  HAIRLINE, ROW_NAME_TYPE, ROW_START, TINT_HIGH, TINT_MS, TOP_BAR, WIDE_BUTTON_GAP,
+  WIDE_BUTTON_HIGH, WIDE_BUTTON_TYPE,
 } from './Sizes';
 
 /** The pages the chips offer, in the reference's order. `browse/Home.kt:82`. */
@@ -67,6 +73,9 @@ export struct Home {
   @Local chipsHidden: boolean = false;
   @Local atTop: boolean = true;
   @Local categories: boolean = false;
+  @Local profileOpen: boolean = false;
+  @Local popularSection: string = '';
+  @Local popularTiles: Tile[] = [];
   /** The row a name opened as a page, and the titles it had when it opened. */
   @Local gridOf: Section | null = null;
   @Local gridTiles: Tile[] = [];
@@ -78,7 +87,8 @@ export struct Home {
   private page: Page | null = null;
   private depth: Depth | null = null;
   private store: DetailStore | null = null;
-  private stamp: string = '';
+  private routeKey: string = '';
+  private pageSource: Screen | null = null;
   private scroller: Scroller = new Scroller();
 
   aboutToAppear(): void {
@@ -86,40 +96,48 @@ export struct Home {
     this.build_page();
   }
 
-  /**
-   * The page is built again when the answer it was built from changes, and not on every step.
-   *
-   * `pageStamp` names the answer: the route, the cursor it carried and how many sections it
-   * carried. `browse/Paging.kt:59-69` records why both halves of the reading are keyed on the one
-   * stamp -- keyed apart, "a refreshed Home kept every row's old cursor while the rows themselves
-   * went back to the fifteen tiles the answer carries".
-   */
   @Monitor('seen')
   stepped(): void {
-    if (pageStamp(this.screenKey(), this.seen.screen) !== this.stamp) {
+    const source = this.currentScreen();
+    if (source !== this.pageSource || this.screenKey() !== this.routeKey) {
       this.build_page();
     }
   }
 
   private build_page(): void {
-    this.stamp = pageStamp(this.screenKey(), this.seen.screen);
-    const page = new Page(this.shell, this.seen.screen);
+    const key = this.screenKey();
+    if (key !== this.routeKey) {
+      this.categories = false;
+      this.profileOpen = false;
+      this.gridOf = null;
+      this.chipsHidden = false;
+      if (this.routeKey.length > 0) {
+        this.scroller.scrollToIndex(0);
+      }
+      this.popularSection = '';
+    }
+    this.routeKey = key;
+    this.pageSource = this.currentScreen();
+    const page = new Page(this.shell, this.pageSource);
     page.listen((sections: Section[]): void => {
-      this.sections = sections;
-      this.split();
+      if (this.page === page) {
+        this.sections = sections;
+        this.split();
+      }
     });
     this.page = page;
     this.depth = new Depth(this.shell);
     this.sections = page.sections();
     this.split();
-    this.chipsHidden = false;
     this.sawSaved = false;
     this.detail = null;
     const lead = this.lead;
     const store = this.store;
     if (lead !== null && store !== null) {
       store.settle(lead.title, (detail: TitleDetail): void => {
-        this.detail = detail;
+        if (this.page === page && this.lead?.title === detail.title) {
+          this.detail = detail;
+        }
       });
     }
   }
@@ -140,20 +158,27 @@ export struct Home {
     }
     this.lead = lead;
     this.rowList = rows;
+    if (this.onPopular()) {
+      const selected = rows.find((row: Section) => row.id === this.popularSection);
+      this.pickPopular(selected ?? rows[0] ?? null);
+    }
   }
 
   build() {
     Stack({ alignContent: Alignment.Top }) {
-      // The billboard's colour behind the top of the page, fading to black. `browse/Home.kt:171-177`.
-      Stack()
-        .width('100%')
-        .height(TINT_HIGH)
-        .linearGradient({
-          angle: 180,
-          colors: [[argb(this.tint, 0.95), 0], [BACK, 1]],
-        })
-        .animation({ duration: TINT_MS })
-        .accessibilityLevel(SKIP_ALL)
+      // The billboard's colour behind the top of the page, fading to black. Only shown on pages
+      // with a billboard so personal and feed tabs stay on pure background.
+      if (!this.onMine() && !this.onPopular()) {
+        Stack()
+          .width('100%')
+          .height(TINT_HIGH)
+          .linearGradient({
+            angle: 180,
+            colors: [[argb(this.tint, 0.95), 0], [BACK, 1]],
+          })
+          .animation({ duration: TINT_MS })
+          .accessibilityLevel(SKIP_ALL)
+      }
 
       // The reference "puts nothing else in an empty body, however long it stays empty"
       // (`browse/Home.kt:118-120`), so the placeholder rows are what an unarrived page shows, and
@@ -163,7 +188,7 @@ export struct Home {
           WaitingRows({ screenWide: this.screenWide })
         }
         .width('100%')
-        .padding({ top: TOP_BAR + CHIP_ROW, bottom: BAR_ROOM })
+        .padding({ top: this.headerRoom(), bottom: BAR_ROOM })
       }
 
       List({ scroller: this.scroller }) {
@@ -192,20 +217,72 @@ export struct Home {
             Stack().height(BILLBOARD_GAP)
           }
         }
-        Repeat<Section>(this.rowList)
-          .each((held: RepeatItem<Section>) => {
-            ListItem() {
-              this.aRow(held.item);
-            }
-          })
-          .key((section: Section, index: number) => section.id)
+        if (this.onPopular()) {
+          Repeat<Tile>(this.popularTiles)
+            .each((held: RepeatItem<Tile>) => {
+              ListItem() {
+                PopularCard({
+                  tile: held.item,
+                  shell: this.shell,
+                  seen: this.seen,
+                  pictures: this.pictures,
+                  cardWidth: this.screenWide - ROW_START * 2,
+                })
+              }
+              .padding({
+                start: LengthMetrics.vp(ROW_START),
+                end: LengthMetrics.vp(ROW_START),
+                bottom: LengthMetrics.vp(ROW_START),
+              })
+            })
+            .key((tile: Tile) => tile.title)
+            .virtualScroll()
+        } else {
+          Repeat<Section>(this.rowList)
+            .each((held: RepeatItem<Section>) => {
+              ListItem() {
+                this.aRow(held.item);
+              }
+            })
+            .key((section: Section, index: number) => section.id)
           // ArkUI's per-kind reuse pool is `.templateId()` plus a `.template()` per kind, which is
           // what Compose's `contentType` gives `browse/Home.kt:202-208`. It is deliberately NOT
           // wired here: all four row kinds build the same component, so four templates would be
           // four copies of one line, and whether separate pools are worth anything is a question
           // about fling cost on a device nobody has. It is an open item in the note, with the
           // measurement that would settle it.
-          .virtualScroll()
+            .virtualScroll()
+        }
+        if ((this.onMine() || this.onPopular()) && this.hasScreen() && this.rowList.length === 0) {
+          ListItem() {
+            Column({ space: WIDE_BUTTON_GAP }) {
+              Text(this.onMine() ? word(this.seen, 'mine.empty') : word(this.seen, 'error.not_found'))
+                .fontSize(ROW_NAME_TYPE)
+                .fontColor(MUTED)
+                .width('100%')
+              if (this.onMine()) {
+                Button(word(this.seen, 'nav.home'))
+                  .constraintSize({ minHeight: WIDE_BUTTON_HIGH })
+                  .borderRadius(round(CORNER_BUTTON, WIDE_BUTTON_HIGH))
+                  .backgroundColor(RAISED)
+                  .fontColor(INK)
+                  .fontSize(WIDE_BUTTON_TYPE)
+                  .onClick(() => this.shell.go(this.isKids() ? ADDRESS.KIDS : ADDRESS.HOME))
+              }
+            }
+            .width('100%')
+            .padding(CARD_PAD)
+            .backgroundColor(PLATE)
+            .borderRadius(CORNER_CARD)
+            .border({ width: HAIRLINE, color: argb(INK, 0.1) })
+            .alignItems(HorizontalAlign.Start)
+          }
+          .padding({
+            start: LengthMetrics.vp(ROW_START),
+            end: LengthMetrics.vp(ROW_START),
+            top: LengthMetrics.vp(ROW_START),
+          })
+        }
         // Room at the foot of the page for the floating bar. `browse/Home.kt:177` gets it from
         // `contentPadding`; `contentStartOffset` is verified on `List` (API 11) and a matching end
         // offset was not read off the reference, so this is one item of empty space, which is the
@@ -217,11 +294,13 @@ export struct Home {
       .width('100%')
       .height('100%')
       .scrollBar(BarState.Off)
-      .contentStartOffset(TOP_BAR + CHIP_ROW)
+      .contentStartOffset(this.headerRoom())
       .onDidScroll((y: number, _state: ScrollState) => this.travelled(y))
       .onScrollIndex((start: number, end: number) => {
         const page = this.page;
-        if (page !== null) {
+        if (this.onPopular()) {
+          this.morePopular(end);
+        } else if (page !== null) {
           // The billboard and the gap under it are two items of the list, so the rows start two in.
           page.near(this.rowList.length + (this.lead === null ? 0 : 2), end);
         }
@@ -233,26 +312,39 @@ export struct Home {
         TopBar({
           seen: this.seen,
           pictures: this.pictures,
-          name: this.pageName(),
-          back: !this.onHome(),
+          name: this.onMine() ? (this.person()?.name ?? this.pageName()) : this.pageName(),
+          person: this.onMine() ? this.person() : null,
+          back: !this.onHome() && !this.onMine(),
+          hasBell: (this.onHome() || this.onMine()) && !this.isKids(),
+          hasMore: this.onMine(),
+          goPerson: () => { this.profileOpen = true; },
+          goMore: () => { this.profileOpen = true; },
           unread: this.seen.unreadNotifications,
           goBack: () => this.shell.back(),
           goBell: () => this.shell.go(ADDRESS.NOTIFICATIONS),
         })
-        Stack({ alignContent: Alignment.Top }) {
-          ChipRow({
-            seen: this.seen,
-            chips: this.chips(),
-            shown: this.chipsHidden ? 0 : 1,
-          })
+        if (!this.onMine() && (!this.onPopular() || this.rowList.length > 0)) {
+          Stack({ alignContent: Alignment.Top }) {
+            ChipRow({
+              seen: this.seen,
+              chips: this.chips(),
+              shown: this.chipsHidden && !this.onPopular() ? 0 : 1,
+              separate: this.onPopular(),
+            })
+          }
+          .width('100%')
+          .height(this.chipsHidden && !this.onPopular() ? 0 : CHIP_ROW)
+          .clip(true)
+          .animation({ duration: CHIPS_MS })
         }
-        .width('100%')
-        .height(this.chipsHidden ? 0 : CHIP_ROW)
-        .clip(true)
-        .animation({ duration: CHIPS_MS })
       }
       .width('100%')
-      .backgroundColor(this.atTop ? argb(BACK, 0) : argb(BACK, 0.97))
+      .backgroundColor(this.onMine() || this.onPopular() || !this.atTop ? BACK : argb(BACK, 0))
+      .bindSheet(this.profileOpen, this.profileSheet(), {
+        height: SheetSize.LARGE,
+        backgroundColor: PLATE,
+        onDisappear: () => { this.profileOpen = false; },
+      })
 
       // The floating bar, lifted off the foot of the page. Positioned rather than laid out in a
       // full-size overlay, so that only the bar's own strip catches a tap -- an overlay the size of
@@ -292,6 +384,16 @@ export struct Home {
   }
 
   @Builder
+  profileSheet() {
+    ProfileMenu({
+      shell: this.shell,
+      seen: this.seen,
+      pictures: this.pictures,
+      close: () => { this.profileOpen = false; },
+    })
+  }
+
+  @Builder
   aRow(section: Section) {
     SectionRow({
       section: section,
@@ -321,7 +423,7 @@ export struct Home {
   @Builder
   categoryPage() {
     Column() {
-      List({ scroller: this.scroller }) {
+      List() {
         Repeat<NavItem>(this.genres())
           .each((held: RepeatItem<NavItem>) => {
             ListItem() {
@@ -377,8 +479,8 @@ export struct Home {
   // --- what the page is -------------------------------------------------------------------------
 
   private here(): string {
-    const screen = this.seen.route?.screen;
-    return screen === undefined ? 'home' : screen;
+    const route = this.seen.route;
+    return route?.screen ?? (route?.target === 'kids_home' ? 'kids' : 'home');
   }
 
   private onHome(): boolean {
@@ -386,11 +488,38 @@ export struct Home {
     return here === 'home' || here === 'kids';
   }
 
+  private onMine(): boolean {
+    return this.here() === 'mine';
+  }
+
+  private onPopular(): boolean {
+    return this.here() === 'new';
+  }
+
+  private pickPopular(section: Section | null): void {
+    this.popularSection = section?.id ?? '';
+    this.popularTiles = section === null ? [] : this.depth?.tiles(section) ?? section.tiles ?? [];
+  }
+
+  private morePopular(end: number): void {
+    const section = this.rowList.find((row: Section) => row.id === this.popularSection);
+    const depth = this.depth;
+    if (section !== undefined && depth !== null) {
+      depth.listen(section.id, (tiles: Tile[]) => {
+        if (this.depth === depth && section.id === this.popularSection) {
+          this.popularTiles = tiles;
+        }
+      });
+      depth.reach(section, this.popularTiles.length, end);
+    }
+  }
+
+  private headerRoom(): number {
+    return this.onMine() ? TOP_BAR : TOP_BAR + CHIP_ROW;
+  }
+
   /** `browse/Home.kt:102`. */
   private screenKey(): string {
-    if (this.onHome()) {
-      return 'home';
-    }
     return this.here() + ':' + (this.seen.route?.genre ?? '');
   }
 
@@ -445,27 +574,13 @@ export struct Home {
     return this.seen.brand;
   }
 
-  /**
-   * Whether what is on screen is this route's page. `browse/Home.kt:117-125`.
-   *
-   * Until it is, the page draws the placeholder rows and goes on drawing them.
-   */
-  private hasScreen(): boolean {
+  private currentScreen(): Screen | null {
     const screen = this.seen.screen;
-    if (screen === null) {
-      return false;
-    }
-    const target = this.seen.route?.target;
-    let wanted: string | null = null;
-    if (target === 'home') {
-      wanted = 'home';
-    } else if (target === 'kids_home') {
-      wanted = 'kids';
-    } else {
-      const named = this.seen.route?.screen;
-      wanted = named === undefined ? null : named;
-    }
-    return wanted === null || screen.name === wanted;
+    return screen?.name === this.here() ? screen : null;
+  }
+
+  private hasScreen(): boolean {
+    return this.currentScreen() !== null;
   }
 
   private genres(): NavItem[] {
@@ -545,6 +660,20 @@ export struct Home {
   /** On Home the pages the reference lists, on a page the Categories menu alone. `browse/Home.kt:324-343`. */
   private chips(): Chip[] {
     const held: Chip[] = [];
+    if (this.onPopular()) {
+      for (const section of this.rowList) {
+        const label = section.title ?? '';
+        if (label.length > 0) {
+          held.push(new Chip(label, section.id === this.popularSection, false, () => {
+            if (section.id !== this.popularSection) {
+              this.pickPopular(section);
+              this.scroller.scrollToIndex(0);
+            }
+          }));
+        }
+      }
+      return held;
+    }
     if (this.onHome()) {
       for (const screen of CHIP_SCREENS) {
         for (const item of this.seen.nav) {
@@ -571,10 +700,19 @@ export struct Home {
    * Home, Clips when the server offers it, Search, and the personal tab with the profile's face.
    * `browse/Home.kt:345-355`.
    */
+  private isKids(): boolean {
+    return this.person()?.kids === true;
+  }
+
   private bar(): BarItem[] {
     const held: BarItem[] = [];
-    held.push(new BarItem(ICON_HOME, this.navLabel('home'), this.onHome(), null, () => {
-      this.shell.go(ADDRESS.HOME);
+    const kids = this.isKids();
+    held.push(new BarItem(ICON_HOME, this.navLabel(kids ? 'kids' : 'home'), this.onHome(), null, () => {
+      if (this.onHome()) {
+        this.scroller.scrollToIndex(0);
+      } else {
+        this.shell.go(kids ? ADDRESS.KIDS : ADDRESS.HOME);
+      }
     }));
     const clips = this.navOf('clips');
     if (clips !== null) {
@@ -587,8 +725,12 @@ export struct Home {
     }));
     const mine = this.navOf('mine');
     if (mine !== null) {
-      held.push(new BarItem(ICON_USER, mine.label, false, this.person(), () => {
-        this.shell.go(ADDRESS.MINE);
+      held.push(new BarItem(ICON_USER, mine.label, this.onMine(), this.person(), () => {
+        if (this.onMine()) {
+          this.scroller.scrollToIndex(0);
+        } else {
+          this.shell.go(ADDRESS.MINE);
+        }
       }));
     }
     return held;
@@ -614,6 +756,6 @@ export struct Home {
         return profile;
       }
     }
-    return this.seen.profiles.length > 0 ? this.seen.profiles[0] : null;
+    return null;
   }
 }

@@ -268,6 +268,8 @@ export class Seen {
   rtl: boolean = false;
   detail: TitleDetail | null = null;
   notice: string | null = null;
+  /** Connection monitoring or a failed startup request reported an unavailable connection. */
+  offline: boolean = false;
   /**
    * How many notices have been said in this run. The slot is app wide and a notice is one time, so
    * a screen that acts records this count first and reads the slot as its own answer only once the
@@ -315,6 +317,7 @@ export class Seen {
     made.rtl = this.rtl;
     made.detail = this.detail;
     made.notice = this.notice;
+    made.offline = this.offline;
     made.notices = this.notices;
     made.brand = this.brand;
     made.server = this.server;
