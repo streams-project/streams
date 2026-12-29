@@ -191,6 +191,7 @@ pub enum LocalMove {
         title: TitleKey,
         unread: bool,
     },
+    ReloadNotifications,
     LoadMoreNotifications(String),
     OpenHelpArticle(String),
     OpenHelpPolicy(String),
@@ -345,6 +346,7 @@ pub struct Surface {
     notifications_cursor: Option<String>,
     notifications_has_more: bool,
     notifications_loaded: bool,
+    notifications_error: Option<u32>,
     notifications_asking: bool,
     /// Help Centre state (`/v1/help`).
     help_home: Option<HelpHome>,
@@ -472,6 +474,7 @@ impl Surface {
             notifications_cursor: None,
             notifications_has_more: false,
             notifications_loaded: false,
+            notifications_error: None,
             notifications_asking: false,
             help_home: None,
             help_loaded: false,
@@ -1195,7 +1198,11 @@ impl Surface {
                         } else {
                             self.notifications = feed.items;
                         }
-                        let next_cursor = feed.cursor.filter(|c| !c.trim().is_empty());
+                        self.notifications_error = None;
+                        let next_cursor = feed.cursor.filter(|c| {
+                            !c.trim().is_empty()
+                                && (!is_more || self.notifications_cursor.as_ref() != Some(c))
+                        });
                         self.notifications_has_more = feed.has_more && next_cursor.is_some();
                         self.notifications_cursor = if self.notifications_has_more {
                             next_cursor
@@ -1203,8 +1210,11 @@ impl Surface {
                             None
                         };
                     } else {
-                        self.notifications_has_more = false;
-                        self.notifications_cursor = None;
+                        self.notifications_error = Some(reply.status);
+                        if !is_more {
+                            self.notifications_has_more = false;
+                            self.notifications_cursor = None;
+                        }
                     }
                 }
             } else if reply.request == NOTIFICATIONS_READ_ID {
@@ -1376,6 +1386,7 @@ impl Surface {
             self.forget_secrets();
             self.notifications.clear();
             self.notifications_loaded = false;
+            self.notifications_error = None;
             self.notifications_asking = false;
             self.notifications_cursor = None;
             self.notifications_has_more = false;
@@ -1549,6 +1560,7 @@ impl Surface {
             if route.screen != Some(ScreenName::Notifications) {
                 self.notifications_loaded = false;
                 self.notifications_asking = false;
+                self.notifications_error = None;
             }
             if route.screen != Some(ScreenName::Help) {
                 self.help_article = None;
@@ -2098,12 +2110,14 @@ impl Surface {
             Ask::Local(LocalMove::OpenNotification { id, title, unread }) => {
                 let mut out = Vec::new();
                 if unread {
-                    for item in &mut self.notifications {
-                        if item.id == id {
+                    if let Some(end) = self.notifications.iter().position(|item| item.id == id) {
+                        for item in &mut self.notifications[..=end] {
+                            if item.unread {
+                                self.unread_notifications = self.unread_notifications.saturating_sub(1);
+                            }
                             item.unread = false;
                         }
                     }
-                    self.unread_notifications = self.unread_notifications.saturating_sub(1);
                     out.push(Ask::Request {
                         id: NOTIFICATIONS_READ_ID.to_owned(),
                         method: HttpMethod::Post,
@@ -2119,6 +2133,20 @@ impl Surface {
                 )));
                 out
             }
+            Ask::Local(LocalMove::ReloadNotifications) => {
+                if self.notifications_asking {
+                    return Vec::new();
+                }
+                let Some(key) = self.notifications_count_for.as_deref() else {
+                    return Vec::new();
+                };
+                self.notifications_asking = true;
+                self.notifications_error = None;
+                vec![Ask::Read {
+                    id: format!("{NOTIFICATIONS_PREFIX}{key}"),
+                    path: "/v1/notifications".to_owned(),
+                }]
+            }
             Ask::Local(LocalMove::LoadMoreNotifications(cursor)) => {
                 if self.notifications_asking || cursor.trim().is_empty() {
                     return Vec::new();
@@ -2127,6 +2155,7 @@ impl Surface {
                     return Vec::new();
                 };
                 self.notifications_asking = true;
+                self.notifications_error = None;
                 vec![Ask::Read {
                     id: format!("{NOTIFICATIONS_MORE_PREFIX}{key}"),
                     path: format!("/v1/notifications?cursor={}", url_encode(&cursor)),

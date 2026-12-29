@@ -450,7 +450,7 @@ fn AccountMenu(signed_in: Memo<bool>) -> impl IntoView {
 }
 
 #[component]
-fn Top() -> impl IntoView {
+pub(super) fn Top() -> impl IntoView {
     let shared = expect_context::<Shared>();
     let scrolled = RwSignal::new(false);
     on_window(leptos::ev::scroll, move |_| {

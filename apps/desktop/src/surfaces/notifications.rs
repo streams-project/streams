@@ -8,8 +8,7 @@ use contract::address;
 use contract::notification::NoticeKind;
 use contract::screen::ImageRole;
 
-use super::cards;
-use super::scene::{Corner, Glyph, Ink, Part, Rect, Scene, ScrimDir, Touch};
+use super::scene::{Corner, Glyph, Ink, Part, Rect, Scene, Touch};
 use super::{Ask, LocalMove, Surface, sizes};
 
 /// The words for a kind of notice. Every kind is said the same way, in the same quiet type.
@@ -64,7 +63,9 @@ pub(super) fn page_high(surface: &Surface, window: super::Window) -> f64 {
     let body = if surface.notifications.is_empty() {
         240.0
     } else {
-        let more = if surface.notifications_has_more && surface.notifications_cursor.is_some() {
+        let more = if surface.notifications_error.is_some() {
+            120.0
+        } else if surface.notifications_has_more && surface.notifications_cursor.is_some() {
             66.0
         } else {
             0.0
@@ -84,7 +85,6 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
     let back_rect = Rect::new(col_x, y, 40.0, 40.0);
     scene.add(
         Part::plate(back_rect, Ink::Raised, Corner::Button)
-            .opacity(0.85)
             .touched(Touch::Does(Ask::Go(address::HOME.to_owned())))
             .saying(surface.text("common.back")),
     );
@@ -98,7 +98,7 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
             Rect::new(col_x + 56.0, y, (col_wide - 56.0).max(80.0), 40.0),
             Ink::Text,
             surface.text("notifications.title"),
-            30.0,
+            24.0,
             700,
         )
         .displayed(),
@@ -106,61 +106,23 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
     y += HEAD;
 
     if surface.notifications.is_empty() {
-        let card = Rect::new(col_x, y, col_wide, 200.0);
-        cards::list(scene, card);
-        let icon_box = Rect::new(card.x + (card.wide - 52.0) / 2.0, card.y + 44.0, 52.0, 52.0);
-        scene.add(Part::plate(icon_box, Ink::Raised, Corner::Button));
-        scene.add(Part::glyph(
-            Rect::new(icon_box.x + 14.0, icon_box.y + 14.0, 24.0, 24.0),
-            Ink::Muted,
-            Glyph::Bell,
-        ));
-        let msg = if !surface.notifications_loaded || surface.notifications_asking {
-            surface.text("say.loading")
-        } else {
-            surface.text("notifications.empty")
-        };
-        scene.add(
-            Part::words(
-                Rect::new(
-                    card.x + 24.0,
-                    icon_box.bottom() + 18.0,
-                    card.wide - 48.0,
-                    26.0,
-                ),
-                Ink::Muted,
-                msg,
-                16.0,
-                500,
-            )
-            .middle(),
-        );
+        status(surface, scene, col_x, y, col_wide);
         return;
     }
 
     let high = row_high(wide);
-    let count = surface.notifications.len() as f64;
-    cards::list(scene, Rect::new(col_x, y, col_wide, count * high));
     // The dot has a column of its own at the start of every row, so the pictures of the read and
     // the unread stand in one line.
     let (dot, dot_wide) = (8.0, 34.0);
     let art_w = art_wide(wide);
     let art_h = art_w * 9.0 / 16.0;
-    for (place, item) in surface.notifications.iter().enumerate() {
+    for item in &surface.notifications {
         let row = Rect::new(col_x, y, col_wide, high);
         let art = Rect::new(row.x + dot_wide, row.y + (high - art_h) / 2.0, art_w, art_h);
         let text_x = art.right() + 20.0;
         let text_w = (row.right() - 20.0 - text_x).max(60.0);
-        if place > 0 {
-            cards::hairline(scene, text_x, row.y, text_w);
-        }
         scene.add(
-            Part::plate(
-                Rect::new(row.x + 6.0, row.y + 6.0, row.wide - 12.0, high - 12.0),
-                Ink::Raised,
-                Corner::CompactCard,
-            )
-            .opacity(0.01)
+            Part::plate(Rect::new(row.x, row.y, row.wide, high - 1.0), Ink::Surface, Corner::Card)
             .touched(Touch::Does(Ask::Local(LocalMove::OpenNotification {
                 id: item.id.clone(),
                 title: item.tile.title,
@@ -177,14 +139,14 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
                         dot,
                         dot,
                     ),
-                    Ink::Join,
+                    Ink::Accent,
                     Corner::Button,
                 )
                 .saying(surface.text("say.unread")),
             );
         }
 
-        scene.add(Part::plate(art, Ink::Raised, Corner::CompactCard));
+        scene.add(Part::plate(art, Ink::Raised, Corner::Card));
         if let Some(url) = [
             ImageRole::Still,
             ImageRole::Backdrop,
@@ -199,16 +161,7 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
                 .find(|img| img.role == *role)
                 .map(|img| img.url.clone())
         }) {
-            scene.add(Part::picture(art, Corner::CompactCard, url));
-        } else {
-            scene.add(Part::scrim(
-                art,
-                Ink::Accent,
-                Corner::CompactCard,
-                ScrimDir::TopToBottom,
-                0.30,
-                0.06,
-            ));
+            scene.add(Part::picture(art, Corner::Card, url));
         }
 
         let kind = kind_label(item.kind)
@@ -219,7 +172,11 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         if let Some(kind) = kind {
             scene.add(Part::words(
                 Rect::new(text_x, at, text_w, 20.0),
-                Ink::Muted,
+                if matches!(item.kind, NoticeKind::NewArrival | NoticeKind::ReminderLive) {
+                    Ink::Accent
+                } else {
+                    Ink::Muted
+                },
                 kind,
                 13.0,
                 500,
@@ -233,8 +190,7 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
                 item.tile.name.clone(),
                 17.0,
                 if item.unread { 600 } else { 500 },
-            )
-            .opacity(if item.unread { 1.0 } else { 0.82 }),
+            ),
         );
         at += 24.0;
         scene.add(
@@ -250,20 +206,75 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         y += high;
     }
 
-    if surface.notifications_has_more
+    if surface.notifications_error.is_some() || surface.notifications_asking {
+        status(surface, scene, col_x, y, col_wide);
+    } else if surface.notifications_has_more
         && let Some(cursor) = &surface.notifications_cursor
     {
-        let next_w = 180.0_f64.min(col_wide);
-        let next_rect = Rect::new(col_x + (col_wide - next_w) / 2.0, y + 24.0, next_w, 42.0);
-        scene.add(
-            Part::plate(next_rect, Ink::Raised, Corner::Button)
-                .touched(Touch::Does(Ask::Local(LocalMove::LoadMoreNotifications(
-                    cursor.clone(),
-                ))))
-                .saying(surface.text("common.next")),
+        feed_button(
+            scene,
+            col_x,
+            y + 24.0,
+            col_wide,
+            &surface.text("common.next"),
+            Ask::Local(LocalMove::LoadMoreNotifications(cursor.clone())),
         );
-        scene.add(
-            Part::words(next_rect, Ink::Text, surface.text("common.next"), 15.0, 500).middle(),
+    }
+}
+
+fn feed_button(scene: &mut Scene, x: f64, y: f64, wide: f64, text: &str, ask: Ask) {
+    let button_w = 180.0_f64.min(wide);
+    let rect = Rect::new(x + (wide - button_w) / 2.0, y, button_w, 42.0);
+    scene.add(
+        Part::plate(rect, Ink::Raised, Corner::Button)
+            .touched(Touch::Does(ask))
+            .saying(text),
+    );
+    scene.add(
+        Part::words(
+            Rect::new(rect.x + 12.0, rect.y, (rect.wide - 24.0).max(0.0), rect.high),
+            Ink::Text,
+            text,
+            15.0,
+            500,
+        )
+        .middle(),
+    );
+}
+
+fn status(surface: &Surface, scene: &mut Scene, x: f64, y: f64, wide: f64) {
+    let key = match surface.notifications_error {
+        Some(0) => "problem.offline.help",
+        Some(_) => "problem-failed",
+        None if surface.notifications_asking
+            || (surface.active_profile_is_adult() && !surface.notifications_loaded) =>
+        {
+            "say.loading"
+        }
+        None => "notifications.empty",
+    };
+    scene.add(
+        Part::words(
+            Rect::new(x, y + 32.0, wide, 20.0),
+            Ink::Muted,
+            surface.text(key),
+            16.0,
+            400,
+        )
+        .middle(),
+    );
+    if surface.notifications_error.is_some() {
+        let movement = surface.notifications_cursor.clone().map_or(
+            LocalMove::ReloadNotifications,
+            LocalMove::LoadMoreNotifications,
+        );
+        feed_button(
+            scene,
+            x,
+            y + 64.0,
+            wide,
+            &surface.text("problem.retry"),
+            Ask::Local(movement),
         );
     }
 }
@@ -378,6 +389,72 @@ mod tests {
     }
 
     #[test]
+    fn notifications_shows_empty_for_visitors_and_retry_on_initial_failure() {
+        let book = english();
+        let window = Window::new(960.0, 700.0);
+        let mut visitor = Surface::new();
+        let mut route_turn = Turn::default();
+        route_turn.views.push(View {
+            route: Some(RouteTarget {
+                target: Target::Screen,
+                screen: Some(ScreenName::Notifications),
+                genre: None,
+                title: None,
+                episode: None,
+                next: None,
+                code: None,
+            }),
+            ..View::default()
+        });
+        assert!(visitor.apply(&route_turn).is_empty());
+        let empty = visitor.draw(window);
+        assert!(empty.says(&book["notifications.empty"]));
+        assert!(!empty.says(&book["say.loading"]));
+
+        let mut member = Surface::new();
+        let mut signed_in = route_turn;
+        signed_in.views[0].session = Some(contract::core_msg::SessionView {
+            state: contract::core_msg::SessionState::SignedIn,
+            user_id: Some("u-1".to_owned()),
+            email: Some("ada@example.test".to_owned()),
+            expires_at_ms: None,
+            profile: Some("p-Ada".to_owned()),
+            scope: Some("u-1/p-Ada".to_owned()),
+            ended: None,
+        });
+        signed_in.views[0].profiles = Some(contract::account::ProfileList {
+            profiles: vec![super::super::tests::a_profile("Ada", false, false)],
+        });
+        let asks = member.apply(&signed_in);
+        let req = asks
+            .iter()
+            .find_map(|a| match a {
+                Ask::Read { id, path } if path == "/v1/notifications" => Some(id.clone()),
+                _ => None,
+            })
+            .expect("initial notifications read");
+
+        let mut fail = Turn::default();
+        fail.replies.push(Reply {
+            request: req,
+            status: 500,
+            elapsed_ms: 5,
+            body: Vec::new(),
+        });
+        member.apply(&fail);
+        let scene = member.draw(window);
+        assert!(scene.says(&book["problem-failed"]));
+        assert!(scene.says(&book["problem.retry"]));
+        let retry_asks = member.press(window, &book["problem.retry"]);
+        assert!(
+            retry_asks
+                .iter()
+                .any(|a| matches!(a, Ask::Read { path, .. } if path == "/v1/notifications")),
+            "retry must re-request /v1/notifications: {retry_asks:?}"
+        );
+    }
+
+    #[test]
     fn every_label_notifications_names_is_in_the_strings_file() {
         let book = english();
         for key in [
@@ -390,6 +467,9 @@ mod tests {
             "notification.reminder_live",
             "notifications.empty",
             "notifications.title",
+            "problem-failed",
+            "problem.offline.help",
+            "problem.retry",
             "say.loading",
             "say.notifications_unread",
             "say.unread",
