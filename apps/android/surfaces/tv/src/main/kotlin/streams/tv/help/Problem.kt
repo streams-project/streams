@@ -27,6 +27,7 @@ import kotlinx.coroutines.delay
 import streams.ports.Seen
 import streams.ports.Shell
 import streams.ports.text
+import streams.shared.Back
 import streams.shared.Muted
 import streams.shared.ref
 import streams.shared.refType
@@ -60,7 +61,7 @@ private fun ProblemView(
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(Back)
             .remote(sayBoth(heading, line), @DontMemoize { press(it) }),
         contentAlignment = Alignment.Center,
     ) {
@@ -123,7 +124,7 @@ fun BrowseOrProblem(shell: Shell, seen: Seen) {
         Target.TARGET_KIDS_HOME -> "kids"
         else -> seen.route?.takeIf { it.hasScreen() }?.screen?.text
     }
-    val hasScreen = seen.screen != null && (wanted == null || seen.screen?.name?.text == wanted)
+    val hasScreen = seen.screen != null && (wanted == null || wanted == "games" || seen.screen?.name?.text == wanted)
     var attempts by remember { mutableIntStateOf(0) }
     var timedOut by remember(seen.route, hasScreen, attempts) { mutableStateOf(false) }
 

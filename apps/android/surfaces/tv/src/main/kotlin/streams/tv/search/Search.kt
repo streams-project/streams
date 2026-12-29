@@ -6,15 +6,18 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -24,12 +27,14 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -45,13 +50,16 @@ import streams.ports.Seen
 import streams.ports.Shell
 import streams.ports.text
 import streams.shared.Back
+import streams.shared.Muted
+import streams.shared.R
+import streams.shared.fill
 import streams.shared.number
 import streams.shared.ref
 import streams.shared.refType
 import streams.shared.titleAddress
 
 private const val SETTLE_MS = 350L
-private const val OFFERED = 12
+private const val OFFERED = 24
 private const val GENRES = 6
 
 internal enum class Zone { TOP, LETTERS, GENRES, SUGGESTIONS, RESULTS }
@@ -69,6 +77,7 @@ class SearchState {
         internal set
     internal var searchGeneration by mutableIntStateOf(0)
     internal var submittedQuery by mutableStateOf<String?>(null)
+    internal var searchedFor by mutableStateOf<String?>(null)
     internal var initialSuggestStarted by mutableStateOf(false)
     internal var zone by mutableStateOf(Zone.LETTERS)
     var place by mutableStateOf(LetterPlace())
@@ -173,10 +182,16 @@ fun Search(shell: Shell, seen: Seen, state: SearchState) {
     )
     val scope = rememberCoroutineScope()
     val suggestionList = rememberLazyListState()
+    var menu by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         if (state.offered.isEmpty()) {
-            state.offered = shell.read("/v1/screens/home")?.let { tilesOf(it, OFFERED) }.orEmpty()
+            val recommended = shell.read("/v1/screens/search")?.let { tilesOf(it, OFFERED) }.orEmpty()
+            state.offered = if (recommended.isNotEmpty()) {
+                recommended
+            } else {
+                shell.read("/v1/screens/home")?.let { tilesOf(it, OFFERED) }.orEmpty()
+            }
         }
     }
     DisposableEffect(Unit) {
@@ -189,6 +204,7 @@ fun Search(shell: Shell, seen: Seen, state: SearchState) {
         val trimmed = current.trim()
         if (trimmed.isEmpty()) {
             state.results = emptyList()
+            state.searchedFor = null
             state.result = 0
             if (!state.initialSuggestStarted) {
                 state.initialSuggestStarted = true
@@ -214,6 +230,7 @@ fun Search(shell: Shell, seen: Seen, state: SearchState) {
                 val tiles = shell.read("/v1/search?q=$query")?.let { tilesOf(it, Int.MAX_VALUE) }.orEmpty()
                 if (searchGen == state.searchGeneration) {
                     state.results = tiles
+                    state.searchedFor = trimmed
                     state.result = 0
                 }
             }
@@ -222,6 +239,7 @@ fun Search(shell: Shell, seen: Seen, state: SearchState) {
 
     val showSuggestions = state.suggestionsOpen && state.suggestions.isNotEmpty()
     val shown = if (state.text.isBlank()) state.offered else state.results
+    val showEmpty = state.text.isNotBlank() && state.searchedFor == state.text.trim() && state.results.isEmpty()
 
     LaunchedEffect(state.zone, state.suggestion, showSuggestions) {
         if (state.zone == Zone.SUGGESTIONS && showSuggestions && state.suggestion in state.suggestions.indices) {
@@ -235,7 +253,8 @@ fun Search(shell: Shell, seen: Seen, state: SearchState) {
         state.text = chosen
         val searchGen = state.nextSearchGeneration()
         scope.launch {
-            val query = encodeQuery(chosen.trim())
+            val trimmed = chosen.trim()
+            val query = encodeQuery(trimmed)
             val found = if (query.isEmpty()) {
                 emptyList()
             } else {
@@ -243,6 +262,7 @@ fun Search(shell: Shell, seen: Seen, state: SearchState) {
             }
             if (searchGen == state.searchGeneration) {
                 state.results = found
+                state.searchedFor = trimmed.ifEmpty { null }
                 state.result = 0
                 if (found.isNotEmpty() && state.zone == Zone.LETTERS) {
                     state.zone = Zone.RESULTS
@@ -254,10 +274,22 @@ fun Search(shell: Shell, seen: Seen, state: SearchState) {
     fun press(word: Word): Boolean {
         when (state.zone) {
             Zone.TOP -> when (word) {
-                Word.LEFT -> if (state.tab == 0) state.tab = SEARCH_TAB else if (state.tab > 0) state.tab -= 1
-                Word.RIGHT -> if (state.tab == SEARCH_TAB) state.tab = 0 else if (state.tab < tabs.lastIndex) state.tab += 1
+                Word.LEFT -> when {
+                    state.tab == SEARCH_TAB -> state.tab = WHO_TAB
+                    state.tab == 0 -> state.tab = SEARCH_TAB
+                    state.tab > 0 -> state.tab -= 1
+                }
+                Word.RIGHT -> when {
+                    state.tab == WHO_TAB -> state.tab = SEARCH_TAB
+                    state.tab == SEARCH_TAB && tabs.isNotEmpty() -> state.tab = 0
+                    state.tab >= 0 && state.tab < tabs.lastIndex -> state.tab += 1
+                }
                 Word.DOWN -> state.zone = Zone.LETTERS
-                Word.OK -> tabs.getOrNull(state.tab)?.let { shell.go(Address.of(it.screen.text)) }
+                Word.OK -> when (state.tab) {
+                    WHO_TAB -> menu = true
+                    SEARCH_TAB -> state.zone = Zone.LETTERS
+                    else -> tabs.getOrNull(state.tab)?.let { shell.go(Address.of(it.screen.text)) }
+                }
                 // From the bar Back returns to the letters first; from the letters it leaves.
                 Word.BACK -> {
                     state.tab = SEARCH_TAB
@@ -329,6 +361,7 @@ fun Search(shell: Shell, seen: Seen, state: SearchState) {
                     state.suggestion = state.suggestion.coerceIn(0, state.suggestions.lastIndex)
                     state.zone = Zone.SUGGESTIONS
                 }
+                word == Word.UP && state.result < POSTERS_ACROSS -> state.zone = Zone.TOP
                 else -> state.result = gridMove(state.result, word, shown.lastIndex)
             }
         }
@@ -355,13 +388,24 @@ fun Search(shell: Shell, seen: Seen, state: SearchState) {
         Zone.RESULTS -> shown.getOrNull(state.result)?.name
     }
 
-    Box(Modifier.fillMaxSize().remote(here.orEmpty(), @DontMemoize { press(it) })) {
-        PosterGrid(
-            shown,
-            if (state.zone == Zone.RESULTS) state.result else -1,
-            566,
-            if (showSuggestions) 288 else 232,
-        )
+    Box(Modifier.fillMaxSize().background(Back).remote(here.orEmpty(), @DontMemoize { press(it) })) {
+        if (shown.isNotEmpty()) {
+            PosterGrid(
+                shown,
+                if (state.zone == Zone.RESULTS) state.result else -1,
+                566,
+                if (showSuggestions) 288 else 232,
+                words = seen.words,
+            )
+        } else if (showEmpty) {
+            Text(
+                seen.words["search.empty"].orEmpty().fill("query", state.text.trim()),
+                Modifier.offset(566.ref, (if (showSuggestions) 304 else 248).ref).width(1200.ref),
+                color = Muted,
+                fontSize = 30.refType,
+                lineHeight = 44.refType,
+            )
+        }
         TopBar(tabs, SEARCH_TAB, if (state.zone == Zone.TOP) state.tab else -1, person, seen.server, seen.words)
         LetterGrid(if (state.zone == Zone.LETTERS) state.place else null, keys, Modifier.offset(PAGE_EDGE.ref, 160.ref))
         Menu(
@@ -371,13 +415,34 @@ fun Search(shell: Shell, seen: Seen, state: SearchState) {
             Modifier.offset((PAGE_EDGE - MENU_WORDS).ref, (160 + keys.high + 14).ref),
             width = 440,
         )
-        Text(
-            state.text.ifBlank { seen.words["search.recommended"].orEmpty() },
-            Modifier.offset(566.ref, 150.ref).width(1280.ref),
-            fontSize = 40.refType,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        if (state.text.isNotBlank()) {
+            Row(
+                Modifier.offset(566.ref, 150.ref).width(1280.ref),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.ref),
+            ) {
+                Icon(
+                    painterResource(R.drawable.icon_search),
+                    null,
+                    Modifier.size(34.ref),
+                    tint = Color.White.copy(alpha = 0.85f),
+                )
+                Text(
+                    state.text,
+                    fontSize = 40.refType,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        } else {
+            Text(
+                seen.words["search.recommended"].orEmpty(),
+                Modifier.offset(566.ref, 150.ref).width(1280.ref),
+                fontSize = 40.refType,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         if (showSuggestions) {
             LazyRow(
                 state = suggestionList,
@@ -415,4 +480,5 @@ fun Search(shell: Shell, seen: Seen, state: SearchState) {
             }
         }
     }
+    if (menu) ProfileMenu(shell, seen, person) { menu = false }
 }

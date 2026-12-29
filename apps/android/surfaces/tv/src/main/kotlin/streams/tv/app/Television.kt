@@ -29,6 +29,7 @@ import streams.ports.ActionStop
 import contract.v1.Target
 import streams.ports.Shell
 import streams.ports.text
+import streams.shared.Back
 import streams.shared.Brand
 import streams.shared.BrandFont
 import streams.shared.installLoader
@@ -46,7 +47,7 @@ fun Television(shell: Shell) {
     var inside by remember { mutableStateOf(false) }
     Brand {
         ProvideTextStyle(TextStyle(fontFamily = BrandFont)) {
-            Box(Modifier.fillMaxSize().background(Color.Black)) {
+            Box(Modifier.fillMaxSize().background(Back)) {
                 val target = seen.route?.target
                 // Under the opening the first screen is built and loading, and drawn once the first stage is over.
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (opening.shown || opening.opened) 1f else 0f }) {

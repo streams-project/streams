@@ -25,6 +25,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import streams.ports.Seen
+import streams.shared.fill
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w960dp-h540dp-xhdpi")
@@ -65,7 +66,7 @@ class SearchTest {
     }
 
     private fun answerBlankSetup(shell: Watching, vararg recommended: String) {
-        shell.answerWhere(200, screenBody("Home Offer")) { it == "/v1/screens/home" }
+        shell.answerWhere(200, screenBody("Home Offer")) { it == "/v1/screens/search" }
         shell.answerWhere(200, suggestionsBody(*recommended)) { it == "/v1/search/suggest?q=" }
     }
 
@@ -281,5 +282,67 @@ class SearchTest {
         compose.mainClock.advanceTimeByFrame()
         assertEquals(Zone.RESULTS, state.zone)
         assertEquals(listOf("Second Pick Movie"), state.results.map { it.name })
+    }
+
+    @Test
+    fun `empty search results show search empty message and up from row 0 reaches top bar`() {
+        val seen = baseSeen()
+        val shell = Watching(seen)
+        val state = SearchState()
+        compose.mainClock.autoAdvance = false
+        compose.setContent { Search(shell, seen, state) }
+        compose.mainClock.advanceTimeByFrame()
+        answerBlankSetup(shell)
+        compose.mainClock.advanceTimeByFrame()
+
+        // Without suggestions, UP from row 0 of recommended results reaches TOP.
+        Snapshot.withMutableSnapshot { state.zone = Zone.RESULTS; state.result = 0 }
+        compose.waitForIdle()
+        press(android.view.KeyEvent.KEYCODE_DPAD_UP)
+        assertEquals(Zone.TOP, state.zone)
+
+        // Typing a query with 0 results shows search.empty once the answer arrives.
+        setQuery(state, "zzzznone")
+        compose.mainClock.advanceTimeBy(360)
+        compose.waitForIdle()
+        shell.answerLatestWhere(200, suggestionsBody()) { it == "/v1/search/suggest?q=zzzznone" }
+        shell.answerLatestWhere(
+            200,
+            Screen.newBuilder().setName(ScreenName.SCREEN_NAME_SEARCH).setTtlS(60).build().toByteArray(),
+        ) { it == "/v1/search?q=zzzznone" }
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+
+        val expected = book.getValue("search.empty").fill("query", "zzzznone")
+        assertTrue(
+            "expected search.empty message on zero matches",
+            compose.onAllNodesWithText(expected).fetchSemanticsNodes().isNotEmpty(),
+        )
+    }
+
+    @Test
+    fun `games tab stays on games soon message instead of timing out to offline problem`() {
+        val homeScreen = Screen.newBuilder().setName(ScreenName.SCREEN_NAME_HOME).setTtlS(60).build()
+        val seen = Seen(
+            words = book,
+            language = "en",
+            server = "https://example.test",
+            screen = homeScreen,
+            nav = listOf(
+                tab(id = "n-home", label = book.getValue("nav.home"), screen = ScreenName.SCREEN_NAME_HOME),
+                tab(id = "n-games", label = book.getValue("nav.games"), screen = ScreenName.SCREEN_NAME_GAMES),
+            ),
+            route = route(contract.v1.Target.TARGET_SCREEN, ScreenName.SCREEN_NAME_GAMES),
+        )
+        val shell = Watching(seen)
+        compose.mainClock.autoAdvance = false
+        compose.setContent { BrowseOrProblem(shell, seen) }
+        compose.mainClock.advanceTimeBy(10_000)
+        compose.waitForIdle()
+
+        assertTrue(
+            "games tab must not show offline problem after 8 seconds",
+            compose.onAllNodesWithText(book.getValue("problem.offline")).fetchSemanticsNodes().isEmpty(),
+        )
     }
 }

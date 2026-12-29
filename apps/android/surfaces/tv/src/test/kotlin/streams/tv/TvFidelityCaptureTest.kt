@@ -568,7 +568,7 @@ class TvFidelityCaptureTest {
         compose.setContent { Brand { Box(Modifier.fillMaxSize().background(Back)) { Search(shell, seen, state) } } }
         settle()
         compose.runOnIdle {
-            shell.answerWhere(200, homeOffers) { it == "/v1/screens/home" }
+            shell.answerWhere(200, homeOffers) { it == "/v1/screens/search" }
             shell.answerWhere(200, Suggestions.newBuilder().addAllItems(listOf("Lantern Hill", "Night Ferry", "Signal")).build().toByteArray()) {
                 it == "/v1/search/suggest?q="
             }
