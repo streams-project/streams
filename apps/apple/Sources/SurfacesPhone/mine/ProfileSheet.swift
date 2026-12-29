@@ -35,13 +35,14 @@ struct ProfileSheet: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(alignment: .top, spacing: 16) {
                             ForEach(others, id: \.id) { other($0, words) }
+                            if managing, seen.profiles.count < Int(seen.limits.profilesMax) { add(words) }
                         }
                         .padding(.horizontal, 24)
                         .containerRelativeFrame(.horizontal, alignment: .center) { width, _ in max(width, CGFloat(others.count) * 80 + 32) }
                     }
                     .padding(.top, 24)
 
-                    if !seen.profiles.isEmpty {
+                    if !seen.profiles.isEmpty, me?.kids != true {
                         Button { withAnimation(.easeOut(duration: 0.2)) { managing.toggle() } } label: {
                             Text(words[managing ? "common.done" : "profiles.manage"] ?? "")
                                 .brand(16, 700)
@@ -56,8 +57,11 @@ struct ProfileSheet: View {
                     }
 
                     VStack(spacing: 12) {
-                        line("icon_gear", words["settings.title"]) { settings([]) }
-                        line("icon_person", words["settings.account"]) { settings([.account]) }
+                        // The server keeps both from a Kids profile, so neither is offered on one.
+                        if me?.kids != true {
+                            line("icon_gear", words["settings.title"]) { settings([]) }
+                            line("icon_person", words["settings.account"]) { settings([.account]) }
+                        }
                         line("icon_question", words["help.title"]) { shell.go(Address.help) }
                         line("icon_leave", words["menu.sign_out"]) { leaving = true }
                     }
@@ -85,7 +89,7 @@ struct ProfileSheet: View {
     }
 
     private func settings(_ steps: [SettingsStep]) {
-        place?.steps = steps
+        place?.enter(steps)
         shell.go(Address.settings)
     }
 
@@ -98,11 +102,13 @@ struct ProfileSheet: View {
         .padding(.vertical, 16)
         .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: Corner.panel))
         .overlay(alignment: .trailing) {
-            Button { settings([.profile(me.id)]) } label: { Icon("icon_pencil", 24).frame(width: 56, height: 56) }
-                .buttonStyle(Pressed())
-                .says(sayBoth(words["profile.edit"], me.name))
-                .padding(.trailing, 12)
-                .padding(.bottom, 24)
+            if !me.kids {
+                Button { settings([.profile(me.id)]) } label: { Icon("icon_pencil", 24).frame(width: 56, height: 56) }
+                    .buttonStyle(Pressed())
+                    .says(sayBoth(words["profile.edit"], me.name))
+                    .padding(.trailing, 12)
+                    .padding(.bottom, 24)
+            }
         }
         .padding(.horizontal, 16)
     }
@@ -111,8 +117,9 @@ struct ProfileSheet: View {
         Button {
             if managing { return settings([.profile(person.id)]) }
             place?.close()
-            // A locked profile asks for its PIN at the gate, which is where that is typed.
-            if person.hasPin_p { shell.go(Address.profiles) } else { shell.act(.enterProfile(ActionEnterProfile(profile: person.id))) }
+            if person.hasPin_p {
+                place?.show { PinSheet(profile: person, shell: shell, seen: seen) { place?.close() } }
+            } else { shell.act(.enterProfile(ActionEnterProfile(profile: person.id))) }
         } label: {
             VStack(spacing: 6) {
                 ProfileAvatar(pictures: shell.pictures, profile: person, server: seen.server, size: 64, cornerRadius: Corner.card)
@@ -130,6 +137,20 @@ struct ProfileSheet: View {
             managing ? sayBoth(words["profile.edit"], person.name)
                 : person.hasPin_p ? (words["say.profile_locked"] ?? "").fill("name", person.name) : person.name
         )
+    }
+
+    private func add(_ words: [String: String]) -> some View {
+        Button { settings([.addProfile]) } label: {
+            VStack(spacing: 6) {
+                Icon("icon_plus", 24)
+                    .frame(width: 64, height: 64)
+                    .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: Corner.card))
+                Text(words["profile.add"] ?? "").brand(15, 600).foregroundStyle(.white).multilineTextAlignment(.center).lineLimit(2)
+            }
+            .frame(width: 72)
+        }
+        .buttonStyle(Pressed())
+        .saysItsWords()
     }
 
     private func line(_ icon: String, _ word: String?, _ go: @escaping () -> Void) -> some View {

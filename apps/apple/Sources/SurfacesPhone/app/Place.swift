@@ -16,13 +16,33 @@ final class Place {
     private(set) var sheet: AnyView?
     /// The pages opened one over another inside the settings, the last in view. The core has one
     /// address for all of them.
-    var steps: [SettingsStep] = []
+    private(set) var steps: [SettingsStep] = []
+    /// How many of them were there on arrival. Going back from the first of those leaves the
+    /// settings, since the viewer never saw the page under it.
+    private(set) var floor = 0
     /// A small word at the foot of the page, said once.
     private(set) var said: String?
     private var saying: Task<Void, Never>?
     /// How many notices the app had heard when the page in view was asked for. One more, with no
     /// page to show, is the page's own refusal.
     private var heard = 0
+
+    /// Settles which page of the settings is met first. Said before going to their address.
+    func enter(_ steps: [SettingsStep]) {
+        self.steps = steps
+        floor = steps.count
+    }
+
+    func push(_ step: SettingsStep) {
+        withAnimation(.easeOut(duration: 0.25)) { steps.append(step) }
+    }
+
+    /// Goes one page back inside the settings, and says whether there was one to go back to.
+    func pop() -> Bool {
+        guard steps.count > floor else { return false }
+        withAnimation(.easeOut(duration: 0.22)) { _ = steps.removeLast() }
+        return true
+    }
 
     func show(@ViewBuilder _ content: () -> some SwiftUI.View) {
         let made = AnyView(content())
@@ -53,6 +73,7 @@ final class Place {
         heard = seen.notices
         if sheet != nil { close() }
         guard let route else { return }
+        if route.target != .screen || route.screen != .settings { enter([]) }
         switch route.target {
         case .home, .kidsHome: tab = .home
         case .screen:
@@ -73,14 +94,18 @@ final class Place {
 let barRoom: CGFloat = 96
 
 /// A page inside the settings.
-enum SettingsStep: Equatable {
+enum SettingsStep: Hashable {
     case account
+    case password
     case devices
+    case transfer
+    case addProfile
     case profile(String)
     case language(String)
     case restrictions(String)
     case lock(String)
     case icon(String)
+    case spoken
     case subtitles
     case network
     case policy(String, String)

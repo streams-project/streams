@@ -41,7 +41,7 @@ struct ShelfArt: View {
 }
 
 /// A colour part of the way from one brand colour to another.
-private func mix(_ from: Color, _ to: Color, _ part: CGFloat) -> Color {
+func mix(_ from: Color, _ to: Color, _ part: CGFloat) -> Color {
     var a = (CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0)), b = a
     UIColor(from).getRed(&a.0, green: &a.1, blue: &a.2, alpha: &a.3)
     UIColor(to).getRed(&b.0, green: &b.1, blue: &b.2, alpha: &b.3)

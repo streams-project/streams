@@ -96,7 +96,7 @@ public struct Phone: View {
                 let from = rtl ? wide - drag.startLocation.x : drag.startLocation.x
                 let moved = rtl ? -drag.translation.width : drag.translation.width
                 guard from < 24, moved > 0, moved > abs(drag.translation.height) || aside > 0 else { return }
-                aside = route?.isGround == true ? 0 : moved
+                aside = route?.isGround == true || place.steps.count > place.floor ? 0 : moved
             }
             .onEnded { drag in
                 let from = rtl ? wide - drag.startLocation.x : drag.startLocation.x
@@ -107,6 +107,7 @@ public struct Phone: View {
                     return
                 }
                 if moved > wide / 3 || thrown > wide * 0.6 {
+                    if place.pop() { return }
                     guard route?.isGround != true else { return shell.back() }
                     withAnimation(.easeOut(duration: 0.18)) { aside = wide } completion: { shell.back() }
                 } else {

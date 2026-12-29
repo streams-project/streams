@@ -153,13 +153,12 @@ public struct GateView: View {
     public let seen: Seen
 
     @State private var gate: ProfileGate?
-    @State private var hello: Hello?
     @State private var currentIndex: Int = 0
     @State private var isManaging: Bool = false
-    @State private var selectedProfileForPin: Profile?
-    @State private var showPinSheet: Bool = false
-    @State private var editingProfile: Profile?
-    @State private var showAddProfile: Bool = false
+    /// The pages opened over the chooser: a profile to change, and what that page opens.
+    @State private var steps: [SettingsStep] = []
+    @State private var held = Held()
+    @Environment(Place.self) private var place: Place?
     @State private var zoomScale: CGFloat = 1.0
     @State private var tintState: GateTint = .neutral
     @State private var carouselTask: Task<Void, Never>?
@@ -204,35 +203,20 @@ public struct GateView: View {
                 profileGrid(width: totalW, row1Top: row1Top, widthClass: wc)
             }
             .frame(width: totalW, height: totalH, alignment: .top)
-        }
-        .sheet(isPresented: $showPinSheet) {
-            if let profile = selectedProfileForPin {
-                PinSheet(
-                    profile: profile,
-                    shell: shell,
-                    seen: seen,
-                    onDismiss: {
-                        showPinSheet = false
-                        selectedProfileForPin = nil
+            .accessibilityHidden(!steps.isEmpty)
+            .overlay {
+                ZStack {
+                    ForEach(Array(steps.enumerated()), id: \.offset) { at, step in
+                        StepView(shell: shell, seen: seen, held: held, step: step, open: open) {
+                            withAnimation(.easeOut(duration: 0.22)) { _ = steps.popLast() }
+                        }
+                        .id(step)
+                        .accessibilityHidden(at < steps.count - 1)
+                        .transition(.move(edge: .trailing))
+                        .zIndex(Double(at))
                     }
-                )
-                .presentationDetents([.height(340)])
-                .presentationDragIndicator(.visible)
+                }
             }
-        }
-        .sheet(item: $editingProfile) { profile in
-            ProfileEditorSheet(shell: shell, seen: seen, existing: profile) {
-                editingProfile = nil
-            }
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
-        }
-        .sheet(isPresented: $showAddProfile) {
-            ProfileEditorSheet(shell: shell, seen: seen, existing: nil) {
-                showAddProfile = false
-            }
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
         }
         .task {
             await loadGateData()
@@ -241,6 +225,10 @@ public struct GateView: View {
         .onDisappear {
             carouselTask?.cancel()
         }
+    }
+
+    private func open(_ step: SettingsStep) {
+        withAnimation(.easeOut(duration: 0.25)) { steps.append(step) }
     }
 
     // MARK: - Art Area
@@ -346,7 +334,7 @@ public struct GateView: View {
                 tintState.sheetGradient(apexY: apexY, sheetHeight: sheetH)
                     .overlay(Color.white.opacity(0.10))
             } else {
-                Color(red: 0x1A / 255.0, green: 0x1A / 255.0, blue: 0x1A / 255.0)
+                Plate
                     .overlay(Color.white.opacity(0.10))
             }
         }
@@ -372,23 +360,21 @@ public struct GateView: View {
         case .expanded: min(680, width - 80)
         }
 
-        LazyVGrid(columns: columns, spacing: 20) {
-            // Normal profiles
+        LazyVGrid(columns: columns, alignment: .center, spacing: 20) {
             ForEach(seen.profiles, id: \.id) { profile in
-                profileCell(profile)
+                profileCell(profile).frame(height: 101.3, alignment: .top)
             }
 
             // Manage mode: Add Profile tile
-            let profilesMax = hello.flatMap { $0.hasLimits && $0.limits.hasProfilesMax ? Int($0.limits.profilesMax) : nil } ?? 5
-            if isManaging && seen.profiles.count < profilesMax {
-                addProfileCell()
+            if isManaging && seen.profiles.count < Int(seen.limits.profilesMax) {
+                addProfileCell().frame(height: 101.3, alignment: .top)
             }
 
             // Edit tile / Done button
-            actionCell()
+            actionCell().frame(height: 101.3, alignment: .top)
         }
         .frame(width: gridWidth)
-        .position(x: width / 2.0, y: row1Top + 80.0)
+        .padding(.top, row1Top)
     }
 
     // MARK: - Grid Cells
@@ -397,10 +383,9 @@ public struct GateView: View {
     private func profileCell(_ profile: Profile) -> some View {
         Button {
             if isManaging {
-                editingProfile = profile
+                open(.profile(profile.id))
             } else if profile.hasPin_p {
-                selectedProfileForPin = profile
-                showPinSheet = true
+                place?.show { PinSheet(profile: profile, shell: shell, seen: seen) { place?.close() } }
             } else {
                 shell.act(.enterProfile(ActionEnterProfile(profile: profile.id)))
             }
@@ -454,7 +439,7 @@ public struct GateView: View {
                 }
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Pressed())
         // The padlock drawn under a locked profile's name, and the pencil drawn over its picture in
         // manage mode, are pictures: a person listening gets the name and nothing else unless the
         // cell says which it is. The locked form is the one `strings/` has words for.
@@ -466,24 +451,13 @@ public struct GateView: View {
     }
 
     @ViewBuilder
-    private func fallbackAvatarLetter(_ profile: Profile) -> some View {
-        RoundedRectangle(cornerRadius: Corner.card * 100.0 / 130.0)
-            .fill(profile.kids ? Join : Accent)
-            .overlay(
-                Text(String(profile.name.prefix(1)).uppercased())
-                    .brand(32, 800)
-                    .foregroundStyle(.white)
-            )
-    }
-
-    @ViewBuilder
     private func addProfileCell() -> some View {
         Button {
-            showAddProfile = true
+            open(.addProfile)
         } label: {
             VStack(spacing: 6) {
                 ZStack {
-                    Color(red: 0x33 / 255.0, green: 0x33 / 255.0, blue: 0x33 / 255.0)
+                    Color.white.opacity(0.16)
                     Icon("icon_plus", 24, tint: .white)
                 }
                 .frame(width: 72, height: 72)
@@ -496,7 +470,7 @@ public struct GateView: View {
                     .frame(maxWidth: 88)
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Pressed())
         // "Add Profile" is drawn under the plus, so the cell gathers it.
         .saysItsWords()
     }
@@ -511,14 +485,14 @@ public struct GateView: View {
             VStack(spacing: 6) {
                 ZStack {
                     if isManaging {
-                        Color(red: 0x33 / 255.0, green: 0x33 / 255.0, blue: 0x33 / 255.0)
+                        Color.white.opacity(0.16)
                         Icon("icon_check", 22, tint: .white)
                     } else {
                         if tintState != .neutral {
                             tintState.editTileColor
                                 .overlay(Color.white.opacity(0.20))
                         } else {
-                            Color(red: 0x33 / 255.0, green: 0x33 / 255.0, blue: 0x33 / 255.0)
+                            Color.white.opacity(0.16)
                         }
                         Icon("icon_pencil", 22.6, tint: .white)
                     }
@@ -534,7 +508,7 @@ public struct GateView: View {
                     .frame(maxWidth: 88)
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Pressed())
         // "Edit" or "Done" is drawn under the pencil or the tick, so the cell gathers it, and which
         // of the two it says is what tells a person listening which way the gate stands.
         .saysItsWords()
@@ -543,9 +517,6 @@ public struct GateView: View {
     // MARK: - Carousel & Data Loading
 
     private func loadGateData() async {
-        if let helloText = await shell.read("/v1/hello") {
-            hello = try? Hello(serializedBytes: helloText)
-        }
         if let gateText = await shell.read("/v1/profiles/gate") {
             gate = try? ProfileGate(serializedBytes: gateText)
             if let firstTitle = gate?.titles.first {
@@ -658,20 +629,19 @@ private func makeLineText(_ line: GateLine, _ seen: Seen) -> String? {
 
 // MARK: - PIN Sheet
 
-/// Numeric 4-digit PIN sheet with auto-focused keypad, masked dots, auto-submit on 4th digit,
-/// and error handling.
+/// Asks for the PIN of a locked profile: whose it is, a box for each digit, and why not when it is
+/// not right. The last digit sends it.
 public struct PinSheet: View {
-    public let profile: Profile
-    public let shell: Shell
-    public let seen: Seen
-    public let onDismiss: () -> Void
+    let profile: Profile
+    let shell: Shell
+    let seen: Seen
+    let onDismiss: () -> Void
 
-    @State private var pin: String = ""
-    @State private var errorMessage: String? = nil
-    /// How many notices had been said when this sheet last submitted a PIN. The notice slot is app
-    /// wide, so a notice is this sheet's answer only when the count has moved past this.
-    @State private var noticesAtSubmit: Int? = nil
-    @FocusState private var isFieldFocused: Bool
+    @State private var pin = ""
+    /// How many notices had been said when a PIN was last sent. The notice slot is the whole app's,
+    /// so one is this sheet's answer only when the count has moved past this.
+    @State private var before: Int?
+    @State private var wrong: String?
 
     public init(profile: Profile, shell: Shell, seen: Seen, onDismiss: @escaping () -> Void) {
         self.profile = profile
@@ -682,135 +652,48 @@ public struct PinSheet: View {
 
     public var body: some View {
         VStack(spacing: 20) {
-            // Dismiss bar
             HStack {
                 Spacer()
-                Button {
-                    onDismiss()
-                } label: {
-                    Icon("icon_back", 18, tint: .white.opacity(0.70))
-                        .padding(8)
-                }
-                .says(seen.say("say.close"))
+                RoundClose(says: seen.say("say.close"), go: onDismiss)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
-
-            // Header text
+            VStack(spacing: 10) {
+                ProfileAvatar(pictures: shell.pictures, profile: profile, server: seen.server, size: 64, cornerRadius: Corner.card)
+                Text(profile.name).brand(17, 700).foregroundStyle(.white)
+            }
+            .padding(.top, -28)
             Text(seen.say("profile.pin.enter"))
-                .brand(17, 700)
+                .brand(17, 600)
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.center)
-                .padding(.horizontal, 24)
                 .accessibilityAddTraits(.isHeader)
-
-            // Profile preview. The plate carries the profile's first letter when it has no picture,
-            // and a letter is not a word: the name is drawn beside it and says the whole of it.
-            HStack(spacing: 10) {
-                RoundedRectangle(cornerRadius: Corner.card * 100.0 / 130.0)
-                    .fill(profile.kids ? Join : Accent)
-                    .frame(width: 36, height: 36)
-                    .overlay(
-                        Text(String(profile.name.prefix(1)).uppercased())
-                            .brand(16, 700)
-                            .foregroundStyle(.white)
-                    )
-                    .decoration()
-                Text(profile.name)
-                    .brand(15, 700)
-                    .foregroundStyle(.white)
-            }
-
-            // 4 masked boxes over a field one point across. The field is what takes the digits and
-            // the boxes are a drawing of what it holds, so there is one control here and it has to
-            // be named: nothing about it can be seen, and without words a reader has no way into
-            // the sheet at all.
-            //
-            // Android names the field (`PinSheet.kt`). Here the words go on the boxes instead,
-            // because on this toolkit the field is not in the tree to name: measured on iPhone 17
-            // on 2026-11-12, a `TextField` of one point at 1 % opacity reaches no accessibility
-            // element whatever label it is given. The boxes are what a person sees, so they are
-            // what a person hears, and the field inside is read as part of them.
-            HStack(spacing: 16) {
-                ForEach(0..<4, id: \.self) { index in
-                    let isFilled = index < pin.count
-                    ZStack {
-                        RoundedRectangle(cornerRadius: Corner.field)
-                            .fill(Raised)
-                            .frame(width: 52, height: 56)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: Corner.field)
-                                    .stroke(index == pin.count ? Accent : Color.white.opacity(0.12), lineWidth: 1.5)
-                            )
-                        if isFilled {
-                            Circle()
-                                .fill(Color.white)
-                                .frame(width: 12, height: 12)
-                        }
-                    }
-                }
-            }
-            .overlay {
-                TextField("", text: $pin)
-                    .keyboardType(.numberPad)
-                    .focused($isFieldFocused)
-                    .accentColor(.clear)
-                    .foregroundColor(.clear)
-                    .frame(width: 1, height: 1)
-                    .opacity(0.01)
-                    .onChange(of: pin) { _, newValue in
-                        let filtered = newValue.filter { $0.isNumber }
-                        if filtered.count > 4 {
-                            pin = String(filtered.prefix(4))
-                        } else {
-                            pin = filtered
-                        }
-                        if pin.count == 4 {
-                            submit(pin)
-                        }
-                    }
-            }
-            .says(seen.say("say.pin"))
-
-            // Error notice
-            let wrongPinStr = seen.say("error.pin_wrong")
-            if let error = errorMessage {
-                Text(error)
-                    .brand(13, 400)
-                    .foregroundStyle(Join)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 20)
-            } else if let before = noticesAtSubmit, seen.notices > before {
-                Text((seen.notice ?? "").isEmpty ? wrongPinStr : (seen.notice ?? ""))
-                    .brand(13, 400)
-                    .foregroundStyle(Join)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 20)
-            }
-
-            Spacer()
+            PinBoxes(digits: pinDigits(seen), pin: $pin, wrong: wrong != nil, says: seen.say("say.pin"), full: send)
+            Wrong(word: wrong).multilineTextAlignment(.center)
         }
+        .padding(.horizontal, 16)
+        .padding(.top, 10)
+        .padding(.bottom, 24)
+        .frame(maxWidth: 560)
         .frame(maxWidth: .infinity)
-        .background(Back.ignoresSafeArea())
-        .onAppear {
-            isFieldFocused = true
+        .background {
+            UnevenRoundedRectangle(topLeadingRadius: Corner.card, topTrailingRadius: Corner.card)
+                .fill(sheetFill)
+                .ignoresSafeArea(edges: .bottom)
+        }
+        .frame(maxHeight: .infinity, alignment: .bottom)
+        .onChange(of: seen.notices) { _, now in
+            // One that was already there is somebody else's.
+            guard let before, now > before else { return }
+            self.before = nil
+            pin = ""
+            let known = seen.notice.flatMap { seen.words[$0] } ?? ""
+            wrong = known.isEmpty ? seen.say("error.pin_wrong") : known
         }
     }
 
-    private func submit(_ enteredPin: String) {
-        let before = seen.notices
-        noticesAtSubmit = before
-        shell.act(.enterProfile(ActionEnterProfile(pin: enteredPin, profile: profile.id)))
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 350_000_000)
-            // A notice that was already there is somebody else's. Only one said after this submit
-            // is an answer to this PIN.
-            if seen.notices > before {
-                let wrongPinStr = seen.say("error.pin_wrong")
-                errorMessage = wrongPinStr.isEmpty ? seen.notice : wrongPinStr
-                pin = ""
-            }
-        }
+    private func send(_ typed: String) {
+        wrong = nil
+        before = seen.notices
+        shell.act(.enterProfile(ActionEnterProfile(pin: typed, profile: profile.id)))
     }
 }
 
