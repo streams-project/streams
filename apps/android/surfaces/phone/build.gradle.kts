@@ -32,6 +32,9 @@ android {
                 System.getProperty("streams.captureFidelity")?.let { capture ->
                     it.systemProperty("streams.captureFidelity", capture)
                 }
+                System.getProperty("streams.captureDec29")?.let { capture ->
+                    it.systemProperty("streams.captureDec29", capture)
+                }
             }
         }
     }

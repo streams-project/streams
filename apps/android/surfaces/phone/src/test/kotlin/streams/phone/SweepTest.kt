@@ -191,7 +191,7 @@ class SweepTest {
         compose.setContent { Brand { SearchScreen(shell, seen) } }
         compose.runOnIdle {
             shell.answerWhere(200, homeScreen.toByteArray()) {
-                it == "/v1/screens/home"
+                it == "/v1/screens/search"
             }
             shell.answerWhere(200, Suggestions.newBuilder().addAllItems(listOf(lead.name)).build().toByteArray()) {
                 it == "/v1/search/suggest?q="
