@@ -16,7 +16,7 @@ final class MacSearch {
     /// Nothing yet, or what was found for `asked`.
     private(set) var found: [Tile]?
     private(set) var asked = ""
-    /// What the page offers before anyone has typed: titles from this profile's own home.
+    /// What the page offers before anyone has typed: the server's recommended titles.
     private(set) var offered: [Tile] = []
     private(set) var failed = false
     /// How far down the page is, so it comes back where it was.
@@ -92,16 +92,16 @@ final class MacSearch {
         }
     }
 
-    /// The same read the phone's search makes: the core loads no page for this route, and the last
-    /// page still in hand may be the viewer's own list, or another profile's.
+    /// The core loads no page for this route, and the last page still in hand may be the viewer's own
+    /// list, or another profile's.
     func offer(_ shell: Shell) async {
         failed = false
-        let raw = await shell.read("/v1/screens/home")
+        let raw = await shell.read("/v1/screens/search")
         guard let page = raw.flatMap({ try? Screen(serializedBytes: $0) }) else {
             failed = offered.isEmpty
             return
         }
-        offered = macOffered(page)
+        offered = page.sections.flatMap(\.tiles)
     }
 }
 
@@ -419,14 +419,6 @@ struct MacCross: Shape {
         path.closeSubpath()
         return path
     }
-}
-
-/// Titles to offer from a page of rows: each once, in the page's order, without the row of what is
-/// already being watched.
-func macOffered(_ page: Screen, limit: Int = 24) -> [Tile] {
-    var met = Set<String>()
-    let tiles = page.sections.filter { $0.kind != .continue }.flatMap(\.tiles)
-    return Array(tiles.filter { met.insert($0.title.rawValue).inserted }.prefix(limit))
 }
 
 /// A title found by name: its picture, with the name in the foot of it.

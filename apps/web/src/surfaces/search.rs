@@ -9,10 +9,8 @@
 //! `q` that matches nothing is answered with an empty list and a 200, which is why an empty list
 //! closes the list rather than drawing a box with nothing in it.
 
-use std::collections::BTreeSet;
-
 use contract::core_msg::HttpMethod;
-use contract::screen::{Screen, SectionKind, Suggestions, Tile};
+use contract::screen::{Screen, Suggestions};
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::Closure;
@@ -47,23 +45,6 @@ const WIDE: f64 = 960.0;
 
 fn is_wide() -> bool {
     host::viewport_width() >= WIDE
-}
-
-/// The most titles a page with nothing typed offers.
-const OFFERED: usize = 24;
-
-/// Titles to offer from a page of rows: each once, in the page's order, without the row of what is
-/// already being watched. The Mac's `macOffered` and the desktop window's `offered`.
-fn offered(page: &Screen) -> Vec<Tile> {
-    let mut met = BTreeSet::new();
-    page.sections
-        .iter()
-        .filter(|section| section.kind != SectionKind::Continue)
-        .flat_map(|section| &section.tiles)
-        .filter(|tile| met.insert(tile.title))
-        .take(OFFERED)
-        .cloned()
-        .collect()
 }
 
 impl Search {
@@ -104,17 +85,18 @@ impl Search {
         });
     }
 
-    /// Read what a page with nothing typed offers: titles from this viewer's own home.
+    /// Read what a page with nothing typed offers: the server's recommended titles.
     fn offer(self) {
         host::ask(
             HttpMethod::Get,
-            "/v1/screens/home",
+            "/v1/screens/search",
             None,
             move |status, body| {
                 if (200..300).contains(&status)
                     && let Some(page) = host::read::<Screen>(&body)
                 {
-                    self.offered.set(offered(&page));
+                    self.offered
+                        .set(page.sections.into_iter().flat_map(|s| s.tiles).collect());
                 }
             },
         );

@@ -1,10 +1,9 @@
 //! Search: a field in the bar, one line of suggestions while words are typed, and a grid of titles.
-//! With nothing typed the grid is of titles from this viewer's own home.
+//! With nothing typed the grid is of the titles the server recommends.
 //!
 //! The web in a wide window (`apps/web/style.css`, "Search in a wide window") and the Mac
 //! (`MacSearch.swift`) draw the same page, number for number.
 
-use std::collections::BTreeSet;
 use std::time::Instant;
 
 use contract::screen::{Screen, SectionKind, Suggestions, Tile};
@@ -45,9 +44,6 @@ const EMPTY_WIDE: f64 = 437.0;
 const EMPTY_LINE: f64 = 20.0;
 const EMPTY_GAP: f64 = 16.0;
 const EMPTY_INDENT: f64 = 40.0;
-/// The most titles a page with nothing typed offers.
-const OFFERED: usize = 24;
-
 /// What this page holds, apart from the words in its field.
 #[derive(Default)]
 pub(super) struct Search {
@@ -68,20 +64,6 @@ impl Search {
     pub(super) const fn due(&self) -> Option<Instant> {
         self.due
     }
-}
-
-/// Titles to offer from a page of rows: each once, in the page's order, without the row of what is
-/// already being watched. The Mac's `macOffered`.
-fn offered(page: &Screen) -> Vec<Tile> {
-    let mut met = BTreeSet::new();
-    page.sections
-        .iter()
-        .filter(|section| section.kind != SectionKind::Continue)
-        .flat_map(|section| &section.tiles)
-        .filter(|tile| met.insert(tile.title))
-        .take(OFFERED)
-        .cloned()
-        .collect()
 }
 
 impl Surface {
@@ -146,7 +128,7 @@ impl Surface {
         }
         Some(Ask::Read {
             id: format!("{SEARCH_OFFERED_PREFIX}{}", self.facts_round),
-            path: String::from("/v1/screens/home"),
+            path: String::from("/v1/screens/search"),
         })
     }
 
@@ -158,7 +140,7 @@ impl Surface {
                 && round == self.facts_round.to_string()
                 && let Some(page) = WIRE.read::<Screen>(&reply.body)
             {
-                self.search.offered = offered(&page);
+                self.search.offered = page.sections.into_iter().flat_map(|s| s.tiles).collect();
             }
         } else if let Some(round) = reply.request.strip_prefix(SEARCH_NAMES_PREFIX) {
             if round == self.search.round.to_string() {
@@ -561,6 +543,22 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    /// Before anything is typed the page shows what the server recommends, in the server's order,
+    /// and asks for it once each time it is opened.
+    #[test]
+    fn an_empty_search_shows_what_the_server_recommends() {
+        let mut surface = Surface::new();
+        let _ = surface.apply(&at(ScreenName::Search));
+        surface.search.offers_asked = false;
+        let Some(Ask::Read { id, path }) = surface.offer_titles() else {
+            panic!("the page asked for nothing");
+        };
+        assert_eq!(path, "/v1/screens/search");
+        assert!(surface.offer_titles().is_none(), "asked once");
+        answer(&mut surface, &id, page("Recommended Film"));
+        assert!(surface.draw(WINDOW).says("Recommended Film"));
     }
 
     /// Words are asked for once the typing stops and not before, and an answer to older words never

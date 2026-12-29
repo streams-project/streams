@@ -751,33 +751,23 @@ final class MacTests: XCTestCase {
     }
 
     @MainActor
-    func testAnEmptySearchOffersTitlesFromHomeOnceEach() async throws {
+    func testAnEmptySearchShowsWhatTheServerRecommends() async throws {
         let shell = MacFakeShell()
         shell.seen.words = try Self.loadStrings("en")
         shell.seen.language = "en"
-        func tile(_ card: String, _ key: String, _ tag: String) throws -> Tile {
-            Tile(images: img(card), name: "\(tag) \(key)", tags: [tag], title: try TitleKey(key))
+        func page(_ name: ScreenName, _ cards: ClosedRange<Int>) throws -> Screen {
+            let tiles = try cards.map { card in
+                Tile(images: img("card\(card)"), name: "Film \(card)", tags: ["Drama"], title: try TitleKey("movie:\(card)"))
+            }
+            return Screen(name: name, sections: [Contract.Section(id: "recommended", kind: .grid, tiles: tiles, title: "Recommended")], ttlS: 60)
         }
-        let shared = try tile("card1", "movie:1", "Drama")
-        let page = Screen(
-            name: .home,
-            sections: [
-                Contract.Section(id: "c", kind: .continue, tiles: [try tile("hero", "movie:9", "Crime")], title: "Continue"),
-                Contract.Section(id: "a", kind: .row, tiles: [shared, try tile("card2", "tv:2", "Comedy"), try tile("card3", "tv:3", "Mystery")], title: "A"),
-                Contract.Section(id: "b", kind: .row, tiles: [shared, try tile("card4", "movie:4", "Thriller"), try tile("card5", "movie:5", "Family")], title: "B"),
-            ],
-            ttlS: 60
-        )
-        XCTAssertEqual(macOffered(page).map(\.title.rawValue), ["movie:1", "tv:2", "tv:3", "movie:4", "movie:5"])
-        XCTAssertEqual(macOffered(page, limit: 2).count, 2)
-        XCTAssertEqual(macOffered(Screen()).count, 0)
-
-        shell.replies["/v1/screens/home"] = wire(page)
+        shell.replies["/v1/screens/search"] = wire(try page(.search, 1...5))
+        shell.replies["/v1/screens/home"] = wire(try page(.home, 6...6))
         try await renderPNG(MacSearchView(shell: shell, seen: shell.seen, search: MacSearch()).background(Back), size: CGSize(width: 1280, height: 720), name: "mac-search-recommended-1280x720")
         for card in 1...5 {
             XCTAssertTrue(shell.shown.asked.contains("fixture://card\(card)"), "card \(card) was never drawn")
         }
-        XCTAssertFalse(shell.shown.asked.contains("fixture://hero"), "a title already being watched is offered")
+        XCTAssertFalse(shell.shown.asked.contains("fixture://card6"), "a title was borrowed from Home")
     }
 
     /// A visitor at the sign-in pages, with the numbers this service gives.
