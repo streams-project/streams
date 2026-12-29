@@ -836,7 +836,7 @@ export struct EditProfileScreen {
         Column({ space: WIDE_BUTTON_GAP }) {
           ForEach(this.avatarSets, (set: AvatarSet) => {
             Column({ space: ROW_GAP }) {
-              Text(set.title)
+              Text(set.name)
                 .fontSize(ROW_NAME_TYPE)
                 .fontWeight(FontWeight.Bold)
                 .fontColor(INK)
@@ -867,7 +867,7 @@ export struct EditProfileScreen {
                     })
                     .focusable(true)
                     .accessibilityGroup(true)
-                    .accessibilityText(fill(fill(word(this.seen, 'say.avatar_in_set'), 'n', idx + 1), 'set', set.title))
+                    .accessibilityText(fill(fill(word(this.seen, 'say.avatar_in_set'), 'n', idx + 1), 'set', set.name))
                   }
                 }, (pic: AvatarPicture) => pic.path)
               }
@@ -878,7 +878,7 @@ export struct EditProfileScreen {
             }
             .width('100%')
             .alignItems(HorizontalAlign.Start)
-          }, (set: AvatarSet) => set.id)
+          }, (set: AvatarSet) => set.name)
         }
         .width('100%')
         .padding({
