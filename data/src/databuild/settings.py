@@ -33,6 +33,58 @@ class Tmdb:
 
 
 @dataclass(frozen=True)
+class Bar:
+    """What it takes to be on the shelves. Reasons and measurements are in `docs/bar.md`."""
+
+    # A story of this many characters, or of this many in Chinese, Japanese, Korean or Thai.
+    min_story: int = 60
+    min_story_dense: int = 20
+    min_runtime: int = 40
+    min_episodes: int = 2
+    # Encyclopaedia editions that prove a title alone. Fewer are a sign.
+    film_articles: int = 3
+    series_articles: int = 5
+    # Editions known to be filled by machine. The build finds others by itself.
+    hollow_editions: tuple[str, ...] = ()
+    # Editions that repeat another one of the same language.
+    twin_editions: tuple[str, ...] = ("simple",)
+    # An edition is machine made when it covers famous titles hardly more readily than lesser ones.
+    min_rise: float = 1.5
+    edition_titles: int = 100
+    lesser_articles: int = 3
+    famous_articles: int = 9
+    # Votes, as a share of what a known title of its kind, language and decade usually has.
+    audience_proof: float = 1.0
+    audience_sign: float = 0.25
+    votes_proof_least: int = 10
+    votes_sign_least: int = 3
+    cell_titles: int = 20
+    # Age boards that prove a title alone. Channels rate their own series, so those need more.
+    film_boards: int = 2
+    series_boards: int = 4
+    network_record: float = 0.6
+    network_series: int = 5
+    # New titles need one sign and not two for this long.
+    grace_days: int = 180
+    upcoming_days: int = 180
+    # A title this many people rated this badly is left out, unless it is famous for it.
+    bad_votes: int = 20
+    bad_rating: float = 4.0
+    rating_middle: float = 6.0
+    rating_weight: float = 10.0
+    # The score, 0 to 1: the values at which a group says all it can, and how far one is trusted.
+    full_articles: int = 30
+    full_audience: float = 20.0
+    full_boards: int = 12
+    trust: float = 0.7
+    # Awards count as proof. Paid services that count as proof, none until the operator names them,
+    # and services a build must not read at all.
+    count_awards: bool = True
+    services: tuple[str, ...] = ()
+    ignored_services: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class Embed:
     backend: str = "hashing"
     model: str = ""
@@ -103,6 +155,7 @@ class Age:
 class Settings:
     paths: Paths = field(default_factory=Paths)
     tmdb: Tmdb = field(default_factory=Tmdb)
+    bar: Bar = field(default_factory=Bar)
     embed: Embed = field(default_factory=Embed)
     group: Group = field(default_factory=Group)
     name: Name = field(default_factory=Name)
@@ -117,6 +170,7 @@ class Settings:
 SECTIONS: dict[str, type] = {
     "paths": Paths,
     "tmdb": Tmdb,
+    "bar": Bar,
     "embed": Embed,
     "group": Group,
     "name": Name,
