@@ -32,7 +32,7 @@ import {
   EffectHttp, EffectSecret, EffectStore,
   actionEvent, activityEvent, addressEvent, asHttp, asPlayer, asSecret, asStore, asView,
   coreConfigBytes, coreInBytes, driverEvent, httpDoneEvent, httpFailedEvent, networkEvent,
-  pauseAction, readCoreOut, requestAction, secretDoneEvent, storeDoneEvent, unsupportedEvent,
+  pauseAction, readCoreOut, requestAction, secretDoneEvent, stopAction, storeDoneEvent, unsupportedEvent,
   visibilityEvent,
 } from '../contract/effects';
 import {
@@ -303,6 +303,17 @@ export class Host implements Shell {
   back(): void {
     this.here = this.trail.pop() ?? '/';
     this.step([addressEvent(this.here)]);
+  }
+
+  /** Used by the native page Back action. A root page leaves Back to the system. */
+  systemBack(): boolean {
+    if (this.seen.route?.target === 'watch') {
+      this.act(stopAction());
+    } else if (this.trail.length === 0) {
+      return false;
+    }
+    this.back();
+    return true;
   }
 
   /** The app left the screen or came back. Nobody can see a film off screen, so it pauses. */
