@@ -199,7 +199,7 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
             Part::words(
                 Rect::new(text_x, at, text_w, 20.0),
                 Ink::Muted,
-                surface.in_digits(item.date.as_str()),
+                surface.readable_day(item.date.as_str()),
                 13.0,
                 400,
             )
@@ -361,6 +361,12 @@ mod tests {
         assert!(scene.says(&book["notifications.title"]));
         assert!(scene.says(&book["notification.new_arrival"]));
         assert!(scene.says("Solaris Dawn"));
+        assert!(scene.says("Dec 27, 2026"));
+        assert!(!scene.says("2026-12-27"));
+        assert!(scene.parts.iter().any(|part| matches!(
+            &part.mark,
+            super::super::scene::Mark::Words { day: Some(day), .. } if day == "2026-12-27"
+        )));
         assert!(scene.says(&book["common.next"]));
         assert!(scene.outside().is_empty());
 

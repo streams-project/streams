@@ -403,7 +403,11 @@ fn DetailsPanel(
                                     </button>
                                     <p class="tags">
                                         {move || filled(shared, "gate.coming", "date",
-                                            &shared.digits.with(|digits| super::words::in_digits(day.as_str(), digits)))}
+                                            &shared.lang.with(|lang| {
+                                                shared.digits.with(|digits| {
+                                                    super::words::calendar_day(day.as_str(), lang, digits)
+                                                })
+                                            }))}
                                     </p>
                                 }.into_any(),
                                 None => view! {

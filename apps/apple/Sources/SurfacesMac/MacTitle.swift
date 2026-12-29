@@ -224,7 +224,7 @@ struct MacTitleView: SwiftUI.View {
                     reminded.toggle()
                     shell.act(.command(ActionCommand(command: .remind(CommandRemind(on: reminded, title: detail.title)))))
                 }
-                Text(macFallbackWord(seen, "gate.coming", "{date}").replacingOccurrences(of: "{date}", with: number(detail.availableFrom)))
+                Text(macFallbackWord(seen, "gate.coming", "{date}").replacingOccurrences(of: "{date}", with: macFormatDay(detail.availableFrom.rawValue, language: seen.language)))
                     .brand(16, 500)
                     .foregroundStyle(.white.opacity(0.78))
                     .padding(.trailing, 4)

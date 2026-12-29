@@ -16,7 +16,7 @@ use contract::notification::{NoticeItem, NoticeKind, NotificationRead, Notificat
 use contract::screen::ImageRole;
 use leptos::prelude::*;
 
-use super::words::{filled, in_digits};
+use super::words::{calendar_day, filled, in_digits};
 use super::{icons, image, label_text, maybe_text, on_window, title_address};
 use crate::host;
 use crate::ports::address;
@@ -210,7 +210,11 @@ pub fn Notices() -> impl IntoView {
                     let now = is_now(item.kind);
                     let unread = item.unread;
                     let name = item.tile.name.clone();
-                    let day = shared.digits.with(|digits| in_digits(item.date.as_str(), digits));
+                    let day = shared.lang.with(|lang| {
+                        shared
+                            .digits
+                            .with(|digits| calendar_day(item.date.as_str(), lang, digits))
+                    });
                     let chosen = item.clone();
                     view! {
                         <button

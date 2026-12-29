@@ -129,7 +129,7 @@ struct MacNotificationsView: SwiftUI.View {
                     Text(item.tile.name).line(17, item.unread ? 600 : 500, high: 24)
                         .foregroundStyle(.white)
                         .lineLimit(1)
-                    Text(item.date.rawValue).line(13, 400, high: 20)
+                    Text(macFormatDay(item.date.rawValue, language: seen.language)).line(13, 400, high: 20)
                         .foregroundStyle(Muted)
                 }
                 .padding(.leading, 20)
@@ -193,5 +193,30 @@ struct MacNotificationsView: SwiftUI.View {
         }
         cursor = feed.hasMore_p && feed.hasCursor && !feed.cursor.isEmpty && feed.cursor != after ? feed.cursor : nil
     }
+}
+
+/// Format an ISO calendar day (`YYYY-MM-DD`) in the viewer's language and digits, matching Web
+/// (`toLocaleDateString` UTC) and Desktop (`dayWords`). Falls back to `number(raw)` if invalid.
+func macFormatDay(_ raw: String, language: String) -> String {
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    let parts = trimmed.split(separator: "-", omittingEmptySubsequences: false)
+    guard parts.count == 3,
+          parts[0].count == 4, parts[1].count == 2, parts[2].count == 2,
+          let year = Int(parts[0]), let month = Int(parts[1]), let day = Int(parts[2]),
+          (1...12).contains(month), (1...31).contains(day) else {
+        return number(trimmed)
+    }
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "UTC")!
+    let components = DateComponents(calendar: calendar, timeZone: calendar.timeZone, year: year, month: month, day: day)
+    guard components.isValidDate, let date = calendar.date(from: components) else {
+        return number(trimmed)
+    }
+    let formatter = DateFormatter()
+    formatter.calendar = calendar
+    formatter.timeZone = calendar.timeZone
+    formatter.locale = Locale(identifier: language.isEmpty ? "en" : language)
+    formatter.setLocalizedDateFormatFromTemplate("dMMMyyyy")
+    return number(formatter.string(from: date))
 }
 

@@ -1183,6 +1183,27 @@ final class MacTests: XCTestCase {
         XCTAssertEqual(macDeviceLine(device("x", .tv, current: false, seen: 0), language: "en"), "")
     }
 
+    func testNotificationAndComingDatesFormatReadably() {
+        let savedDigits = Speaking.digits
+        defer { Speaking.digits = savedDigits }
+
+        Speaking.digits = "latn"
+        XCTAssertEqual(macFormatDay("2026-12-28", language: "en"), "Dec 28, 2026")
+        XCTAssertEqual(macFormatDay("2027-01-27", language: "en"), "Jan 27, 2027")
+        XCTAssertEqual(macFormatDay("2027-01-27", language: "fr"), "27 janv. 2027")
+        XCTAssertFalse(macFormatDay("2027-01-27", language: "en").contains("2027-01-27"))
+
+        Speaking.digits = "arab"
+        let ar = macFormatDay("2027-01-27", language: "ar")
+        XCTAssertTrue(ar.contains("٢٧") && ar.contains("٢٠٢٧"), "got \(ar)")
+        XCTAssertFalse(ar.contains("2027-01-27"))
+
+        // Invalid calendar days fall back safely.
+        Speaking.digits = "latn"
+        XCTAssertEqual(macFormatDay("2027-02-29", language: "en"), "2027-02-29")
+        XCTAssertEqual(macFormatDay("", language: "en"), "")
+    }
+
     @MainActor
     func testASwitchTurnsWhenItIsClicked() async throws {
         final class Held: ObservableObject { @Published var on = false }

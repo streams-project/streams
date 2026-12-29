@@ -41,6 +41,74 @@ pub fn fill(text: &str, name: &str, value: &str) -> String {
     )
 }
 
+/// Parse a strict `YYYY-MM-DD` calendar day into `(year, month, day)`, verifying calendar bounds.
+fn parse_calendar_day(raw: &str) -> Option<(i32, u32, u32)> {
+    let mut parts = raw.trim().split('-');
+    let year_s = parts.next()?;
+    let month_s = parts.next()?;
+    let day_s = parts.next()?;
+    if parts.next().is_some()
+        || year_s.len() != 4
+        || month_s.len() != 2
+        || day_s.len() != 2
+        || !year_s.bytes().all(|b| b.is_ascii_digit())
+        || !month_s.bytes().all(|b| b.is_ascii_digit())
+        || !day_s.bytes().all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    let year: i32 = year_s.parse().ok()?;
+    let month: u32 = month_s.parse().ok()?;
+    let day: u32 = day_s.parse().ok()?;
+    let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    let max_day = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return None,
+    };
+    (1..=max_day).contains(&day).then_some((year, month, day))
+}
+
+/// Format an ISO calendar day (`YYYY-MM-DD`) in the viewer's language and digits, matching
+/// Desktop (`dayWords`) and Mac (`macFormatDay`). Falls back to `in_digits` if not an ISO day.
+#[must_use]
+pub fn calendar_day(raw: &str, lang: &str, digits: &str) -> String {
+    let trimmed = raw.trim();
+    let Some((year, month, day)) = parse_calendar_day(trimmed) else {
+        return in_digits(trimmed, digits);
+    };
+    #[cfg(target_arch = "wasm32")]
+    {
+        let utc_ms = js_sys::Date::utc(f64::from(year), f64::from(month - 1), f64::from(day));
+        if utc_ms.is_finite() {
+            let date = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(utc_ms));
+            let shape = js_sys::Object::new();
+            for (part, how) in [
+                ("day", "numeric"),
+                ("month", "short"),
+                ("year", "numeric"),
+                ("timeZone", "UTC"),
+            ] {
+                let _ = js_sys::Reflect::set(&shape, &part.into(), &how.into());
+            }
+            let locale = if lang.is_empty() { "en" } else { lang };
+            let formatted: String = date.to_locale_date_string(locale, &shape).into();
+            if !formatted.is_empty() {
+                return in_digits(&formatted, digits);
+            }
+        }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = lang;
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let formatted = format!("{} {day}, {year}", MONTHS[(month - 1) as usize]);
+    in_digits(&formatted, digits)
+}
+
 /// A number as a language writes it: its digits, isolated by the caller that fills it in.
 /// `Theme.kt:89`.
 #[must_use]
@@ -539,6 +607,26 @@ pub mod tests {
                 "locale {code} disagreed with strings/{code}.json"
             );
         }
+    }
+
+    #[test]
+    fn calendar_day_formats_iso_dates_readably_and_handles_digits_and_bounds() {
+        use super::calendar_day;
+
+        assert_eq!(calendar_day("2026-12-28", "en", "latn"), "Dec 28, 2026");
+        assert_eq!(calendar_day("2027-01-27", "en", "latn"), "Jan 27, 2027");
+        assert_eq!(calendar_day("2028-02-29", "en", "latn"), "Feb 29, 2028");
+        assert!(!calendar_day("2026-12-28", "en", "latn").contains("2026-12-28"));
+
+        // Arabic-Indic digits are applied to formatted dates.
+        let ar = calendar_day("2027-01-27", "ar", "arab");
+        assert!(ar.contains("٢٧") && ar.contains("٢٠٢٧"), "got {ar}");
+        assert!(!ar.contains("2027-01-27"));
+
+        // Invalid calendar dates fall back cleanly without panicking.
+        assert_eq!(calendar_day("2027-02-29", "en", "latn"), "2027-02-29");
+        assert_eq!(calendar_day("2027-13-01", "en", "latn"), "2027-13-01");
+        assert_eq!(calendar_day("", "en", "latn"), "");
     }
 
     #[test]

@@ -295,12 +295,17 @@ fn main_button(surface: &Surface, scene: &mut Scene, detail: &TitleDetail, x: f6
     let Some(day) = coming else {
         return button.right();
     };
-    let Some(says) = surface.filled("gate.coming", "date", &surface.in_digits(day.as_str())) else {
+    let Some(says) = surface.filled("gate.coming", "date", &surface.readable_day(day.as_str()))
+    else {
         return button.right();
     };
     let long = wide_of(&says, BODY.0, 500);
     let line = Rect::new(button.right() + BESIDE_PLAY, y, long + 4.0, PLAY);
-    scene.add(Part::words(line, Ink::Text, says, BODY.0, 500).opacity(0.78));
+    scene.add(
+        Part::words(line, Ink::Text, says, BODY.0, 500)
+            .opacity(0.78)
+            .on_day(day.as_str()),
+    );
     line.x + long - 4.0
 }
 

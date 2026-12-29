@@ -144,11 +144,23 @@ func dayWords(_ day: String, lang: String) -> String? {
     let moment = Double(day).map { Date(timeIntervalSince1970: $0 / 1000) }
     guard let date = moment ?? read.date(from: day) else { return nil }
     let write = DateFormatter()
-    write.locale = Locale(identifier: lang)
+    let base = lang.isEmpty ? "en" : lang
+    let localeId = base.hasPrefix("ar") ? "\(base)@numbers=arab" : base
+    write.locale = Locale(identifier: localeId)
     write.calendar = Calendar(identifier: .gregorian)
     write.timeZone = moment == nil ? read.timeZone : .current
     write.setLocalizedDateFormatFromTemplate("dMMMyyyy")
     return write.string(from: date)
+}
+
+func resolveDayText(_ text: String?, day: String?, lang: String) -> String? {
+    guard let day, let formatted = dayWords(day, lang: lang) else { return text }
+    if let text, let start = text.firstIndex(of: "\u{2068}"), let end = text[start...].firstIndex(of: "\u{2069}") {
+        var out = text
+        out.replaceSubrange(text.index(after: start)..<end, with: formatted)
+        return out
+    }
+    return formatted
 }
 
 func nsColor(_ hex: String, alpha: CGFloat = 1.0) -> NSColor {
@@ -1527,7 +1539,7 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
                 let tx = frame.rtl ? box.minX - gap - tw : box.maxX + gap
                 drawTicket(t, x: tx, midY: rect.midY, alpha: 1.0)
             }
-            if let str = part.day.flatMap({ dayWords($0, lang: frame.lang) }) ?? part.text, !str.isEmpty {
+            if let str = resolveDayText(part.text, day: part.day, lang: frame.lang), !str.isEmpty {
                 drawText(str, in: box, size: size, weight: weight, color: color, align: part.align ?? "start", rtl: frame.rtl, leading: part.leading.map { CGFloat($0) }, loud: part.loud, loudColor: nsColor(part.focusColor, alpha: alpha), marked: part.marked ?? [], markedColor: nsColor(part.focusColor), spaced: CGFloat(part.spaced ?? 0), underline: index == hovered && part.still != true && (part.marked ?? []).isEmpty)
             }
         case "code":

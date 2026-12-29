@@ -2986,6 +2986,47 @@ impl Surface {
             .collect()
     }
 
+    /// Format an ISO calendar day (`YYYY-MM-DD`) into readable words (`Jan 27, 2027`) in the active
+    /// digit family, so scenes and SVG exports never show raw ISO strings. The native painter also
+    /// receives `.on_day(raw)` to localize month names for every interface language.
+    pub(super) fn readable_day(&self, raw: &str) -> String {
+        const MONTHS: [&str; 12] = [
+            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+        ];
+        let trimmed = raw.trim();
+        let mut parts = trimmed.split('-');
+        let parsed = (|| {
+            let year_s = parts.next()?;
+            let month_s = parts.next()?;
+            let day_s = parts.next()?;
+            if parts.next().is_some()
+                || year_s.len() != 4
+                || month_s.len() != 2
+                || day_s.len() != 2
+                || !year_s.bytes().all(|b| b.is_ascii_digit())
+                || !month_s.bytes().all(|b| b.is_ascii_digit())
+                || !day_s.bytes().all(|b| b.is_ascii_digit())
+            {
+                return None;
+            }
+            let year: i32 = year_s.parse().ok()?;
+            let month: u32 = month_s.parse().ok()?;
+            let day: u32 = day_s.parse().ok()?;
+            let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+            let max_day = match month {
+                1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+                4 | 6 | 9 | 11 => 30,
+                2 if leap => 29,
+                2 => 28,
+                _ => return None,
+            };
+            (1..=max_day)
+                .contains(&day)
+                .then(|| format!("{} {day}, {year}", MONTHS[(month - 1) as usize]))
+        })();
+        self.in_digits(parsed.as_deref().unwrap_or(trimmed))
+    }
+
     /// A wheel or a two finger drag on a page of rows, or on the title page over it.
     pub fn wheel(&mut self, window: Window, by: f64) {
         self.shut_peek();
