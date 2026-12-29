@@ -90,7 +90,7 @@ export function counted(
   const forms = [pluralOf(n, lang), "other", "many", "one"];
   for (const form of forms) {
     const word = words[`${base}.${form}`];
-    if (word !== undefined) return fill(word, "n", n);
+    if (word !== undefined) return fill(word, "n", number(n, say(words, KEY.digits)));
   }
   return "";
 }

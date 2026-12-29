@@ -402,7 +402,7 @@ export function OpenRow(props: {
               detail={detail}
               words={props.words}
               language={props.language}
-              x={PAGE_EDGE}
+              x={places().factsX}
               y={FACTS_Y}
               rtl={props.rtl}
               frame={SCREEN_WIDE}

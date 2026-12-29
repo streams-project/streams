@@ -301,6 +301,8 @@ export interface OpenRowPlaces {
   ahead: Placed[];
   /** The story's left edge; it is `STORY_WIDE` across. */
   story: number;
+  /** Leading edge of facts/synopsis in LTR coordinates (`PAGE_EDGE` normal, `RANKED_LEAD` Top 10). */
+  factsX: number;
 }
 
 /**
@@ -341,7 +343,8 @@ export function openRowPlaces(
     card: across(lead, CARD_WIDE, rtl),
     cardRankX: ranked ? rankOfX(lead) : null,
     ahead,
-    story: across(PAGE_EDGE, STORY_WIDE, rtl),
+    story: across(lead, STORY_WIDE, rtl),
+    factsX: lead,
   };
 }
 
