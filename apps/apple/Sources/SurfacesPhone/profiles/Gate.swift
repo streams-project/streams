@@ -159,6 +159,7 @@ public struct GateView: View {
     @State private var steps: [SettingsStep] = []
     @State private var held = Held()
     @Environment(Place.self) private var place: Place?
+    @Environment(\.accessibilityReduceMotion) private var still
     @State private var zoomScale: CGFloat = 1.0
     @State private var tintState: GateTint = .neutral
     @State private var carouselTask: Task<Void, Never>?
@@ -212,7 +213,7 @@ public struct GateView: View {
                         }
                         .id(step)
                         .accessibilityHidden(at < steps.count - 1)
-                        .transition(.move(edge: .trailing))
+                        .transition(comes(from: .trailing, still))
                         .zIndex(Double(at))
                     }
                 }
@@ -529,9 +530,7 @@ public struct GateView: View {
         carouselTask?.cancel()
         carouselTask = Task { @MainActor in
             // Initial Ken Burns zoom
-            withAnimation(.linear(duration: 3.85)) {
-                zoomScale = 1.08
-            }
+            if !still { withAnimation(.linear(duration: 3.85)) { zoomScale = 1.08 } }
 
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 3_850_000_000)
@@ -549,6 +548,7 @@ public struct GateView: View {
                     }
                 }
 
+                if still { continue }
                 zoomScale = 1.00
                 withAnimation(.linear(duration: 3.85)) {
                     zoomScale = 1.08

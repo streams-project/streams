@@ -15,6 +15,7 @@ public struct Phone: View {
     @State private var aside: CGFloat = 0
     /// The system's text size, read as what it makes of a hundred points of a page's own words.
     @ScaledMetric(relativeTo: .body) private var hundred: CGFloat = 100
+    @Environment(\.accessibilityReduceMotion) private var still
 
     public init(shell: Shell) {
         self.shell = shell
@@ -48,7 +49,7 @@ public struct Phone: View {
                         // A page is set again when the text size changes under it, a film goes on.
                         .id(route.target == .watch ? 1 : BrandFont.asked)
                         .offset(x: seen.rtl ? -aside : aside)
-                        .transition(pushed(seen.rtl))
+                        .transition(.asymmetric(insertion: comes(from: .trailing, still).combined(with: .opacity), removal: .opacity))
                         .accessibilityHidden(place.sheet != nil)
                 }
                 if let route, route.keepsBar, seen.active != nil || !seen.nav.isEmpty {
@@ -83,10 +84,6 @@ public struct Phone: View {
         aside = 0
         place.follow(seen.route, seen)
         if let route = seen.route, route.isGround { ground = route }
-    }
-
-    private func pushed(_ rtl: Bool) -> AnyTransition {
-        .asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .opacity)
     }
 
     /// The system's own way back: a drag from the edge the page came in by. The core holds the
@@ -168,6 +165,7 @@ public struct Phone: View {
 private struct SheetLayer: View {
     @Environment(Place.self) private var place
     let says: String
+    @Environment(\.accessibilityReduceMotion) private var still
     @State private var pulled: CGFloat = 0
 
     var body: some View {
@@ -193,7 +191,7 @@ private struct SheetLayer: View {
                             }
                     )
                     #endif
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(comes(from: .bottom, still).combined(with: .opacity))
             }
             .accessibilityElement(children: .contain)
             .accessibilityAddTraits(.isModal)

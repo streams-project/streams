@@ -26,6 +26,12 @@ struct Pressed: ButtonStyle {
     }
 }
 
+/// How a page or a sheet comes in: from this edge, or where it stands for a viewer who asked the
+/// system for less movement.
+func comes(from edge: Edge, _ still: Bool) -> AnyTransition {
+    still ? .opacity : .move(edge: edge)
+}
+
 /// A day in the viewer's own month names and digits: `12 Jan`, or with its weekday.
 func dayWords(_ day: CalendarDay, _ language: String, _ template: String = "dMMM") -> String {
     let parts = day.rawValue.split(separator: "-").compactMap { Int($0) }

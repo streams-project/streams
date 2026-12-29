@@ -9,6 +9,7 @@ struct SettingsView: View {
     let seen: Seen
 
     @Environment(Place.self) private var place: Place?
+    @Environment(\.accessibilityReduceMotion) private var still
     @State private var held = Held()
 
     var body: some View {
@@ -23,7 +24,7 @@ struct SettingsView: View {
                 StepView(shell: shell, seen: seen, held: held, step: step, open: { place?.push($0) }, back: back)
                     .id(step)
                     .accessibilityHidden(at < steps.count - 1)
-                    .transition(at < (place?.floor ?? 0) ? .identity : .move(edge: .trailing))
+                    .transition(at < (place?.floor ?? 0) ? .identity : comes(from: .trailing, still))
                     .zIndex(Double(at + 1))
             }
         }

@@ -387,6 +387,7 @@ struct TitleTabButton: View {
                 .brand(15, 700)
                 .foregroundStyle(chosen ? .white : quietInk)
                 .lineLimit(1)
+                .minimumScaleFactor(0.7)
                 .padding(.horizontal, 12)
                 .frame(height: grown(48))
                 .overlay(alignment: .top) { if chosen { Accent.frame(height: 4) } }

@@ -11,6 +11,7 @@ struct HelpView: View {
     let seen: Seen
 
     @Environment(Place.self) private var place: Place?
+    @Environment(\.accessibilityReduceMotion) private var still
     @State private var home: HelpHome?
     @State private var refused = false
     @State private var mail = ""
@@ -43,7 +44,7 @@ struct HelpView: View {
                 page(open)
                     .id(open)
                     .accessibilityHidden(at < reading.count - 1)
-                    .transition(.move(edge: .trailing))
+                    .transition(comes(from: .trailing, still))
                     .zIndex(Double(at + 1))
             }
         }
