@@ -537,6 +537,12 @@ class Dec29VisualSweepTest {
         settle()
         assertEquals(emptyList<String>(), silentControls(compose.onRoot().fetchSemanticsNode()))
         save("profile-sheet-phone-411x914.png")
+
+        compose.onNodeWithText(said.getValue("profiles.manage")).performClick()
+        settle()
+        compose.onNodeWithText(said.getValue("common.done")).assertExists()
+        assertEquals(emptyList<String>(), silentControls(compose.onRoot().fetchSemanticsNode()))
+        save("profile-sheet-manage-phone-411x914.png")
     }
 
     @Test
