@@ -4,8 +4,10 @@
 // dynamic deserialization. Driven by `wire.ts` (generated tables from `contract.descriptor.binpb`).
 // Refuses malformed bodies by returning `null` rather than throwing into a screen.
 import {
-  Account, Hello, HelpArticle, HelpHome, HelpPolicy, More, Nav, NotificationCount, Notifications,
-  ProfileGate, Screen, Season, Strings, SubtitleBody, SubtitleList, Suggestions, TitleDetail,
+  Account, AvatarSets, DeviceList, Hello, HelpArticle, HelpHome, HelpPolicy, LanguageList, More,
+  Nav, NotificationCount, Notifications, PinSet, Profile, ProfileCreate, ProfileGate, ProfileList,
+  ProfileSettings, ProfileUpdate, Screen, Season, Strings, SubtitleBody, SubtitleList, Suggestions,
+  TitleDetail,
 } from './contract';
 import { decode, encode } from './wire';
 
@@ -67,6 +69,30 @@ export function readProfileGate(body: ArrayBuffer): ProfileGate | null {
   return read<ProfileGate>('contract.v1.ProfileGate', body);
 }
 
+export function readProfile(body: ArrayBuffer): Profile | null {
+  return read<Profile>('contract.v1.Profile', body);
+}
+
+export function readProfileList(body: ArrayBuffer): ProfileList | null {
+  return read<ProfileList>('contract.v1.ProfileList', body);
+}
+
+export function readAvatarSets(body: ArrayBuffer): AvatarSets | null {
+  return read<AvatarSets>('contract.v1.AvatarSets', body);
+}
+
+export function readLanguageList(body: ArrayBuffer): LanguageList | null {
+  return read<LanguageList>('contract.v1.LanguageList', body);
+}
+
+export function readProfileSettings(body: ArrayBuffer): ProfileSettings | null {
+  return read<ProfileSettings>('contract.v1.ProfileSettings', body);
+}
+
+export function readDeviceList(body: ArrayBuffer): DeviceList | null {
+  return read<DeviceList>('contract.v1.DeviceList', body);
+}
+
 export function readSubtitleList(body: ArrayBuffer): SubtitleList | null {
   return read<SubtitleList>('contract.v1.SubtitleList', body);
 }
@@ -93,6 +119,28 @@ export function readHelpPolicy(body: ArrayBuffer): HelpPolicy | null {
 
 export function encodeConfirm(password: string): ArrayBuffer {
   return encode('contract.v1.Confirm', { password });
+}
+
+export function encodeProfileCreate(name: string, kids: boolean): ArrayBuffer {
+  const payload: ProfileCreate = { name, kids };
+  return encode('contract.v1.ProfileCreate', payload);
+}
+
+export function encodeProfileUpdate(
+  name: string,
+  kids: boolean,
+  language: string,
+  avatar?: string,
+): ArrayBuffer {
+  const payload: ProfileUpdate = avatar !== undefined && avatar.length > 0
+    ? { name, kids, language, avatar }
+    : { name, kids, language };
+  return encode('contract.v1.ProfileUpdate', payload);
+}
+
+export function encodePinSet(pin?: string): ArrayBuffer {
+  const payload: PinSet = pin !== undefined && pin.length > 0 ? { pin } : {};
+  return encode('contract.v1.PinSet', payload);
 }
 
 /** `POST /v1/notifications/read` request body as protobuf bytes. */

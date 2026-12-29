@@ -246,6 +246,8 @@ export const GATE_ACROSS: number = 3;
 export const GATE_ROW_TOP: number = 669.7;
 export const GATE_ROW_TOP_LEAST: number = 340;
 export const GATE_ROW_TOP_ROOM: number = 240;
+/** Two rows of faces need 320 vp of vertical room so row 2 names stay visible. `profiles/Gate.kt:309`. */
+export const GATE_TWO_ROW_ROOM: number = 320;
 export const GATE_SHEET_DROP: number = 15.9;
 export const GATE_BLOCK_LIFT: number = 65.2;
 /** The arc of the sheet. `profiles/Gate.kt:191`. */

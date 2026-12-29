@@ -4,9 +4,19 @@ import { enterProfileAction, signOutAction } from '../../contract/effects';
 import { Pictures, Seen, Shell } from '../../ports/Ports';
 import { Face } from './Face';
 import { SKIP_ALL } from './Heard';
-import { ICON_LOCKED } from './Icons';
-import { BAR_BOX, BAR_FACE, BAR_ICON, CARD_PAD, GRID_TITLE_TYPE, ROW_GAP, ROW_NAME_TYPE } from './Sizes';
-import { ACCENT, CORNER_CARD, CORNER_FIELD, INK, JOIN, MUTED, PLATE, RAISED } from './Theme';
+import { ICON_LOCKED, ICON_PENCIL } from './Icons';
+import { EditProfileScreen } from './ProfileEdit';
+import {
+  BADGE_INSET, BAR_BOX, BAR_ICON, CARD_PAD, FACE_BOX, FACE_LETTER_TYPE, FACE_LOCK, FACE_LOCK_GAP,
+  FACE_NAME_TYPE, GRID_TITLE_TYPE, HAIRLINE, KIDS_BADGE_CORNER, KIDS_BADGE_PAD_SIDE,
+  KIDS_BADGE_PAD_TOP, KIDS_BADGE_TYPE, NOTICE_DATE_GAP, NOTICE_DATE_TYPE, NOTICE_NAME_TYPE,
+  ROW_GAP, ROW_NAME_TYPE, TITLE_CLOSE_GLYPH_TYPE, TITLE_TAB_LINE, WIDE_BUTTON_GAP,
+  WIDE_BUTTON_HIGH, WIDE_BUTTON_TYPE,
+} from './Sizes';
+import {
+  ACCENT, argb, BLACK, CORNER_BUTTON, CORNER_CARD, CORNER_FIELD, INK, JOIN, MUTED, PLATE, RAISED,
+  round,
+} from './Theme';
 import { fill, word } from './Words';
 
 @ComponentV2
@@ -70,12 +80,14 @@ export struct ProfilePin {
           .layoutWeight(1)
           .height(BAR_BOX)
           .backgroundColor(RAISED)
+          .borderRadius(round(CORNER_BUTTON, BAR_BOX))
           .fontColor(INK)
           .onClick(this.cancel)
         Button(word(this.seen, 'common.done'))
           .layoutWeight(1)
           .height(BAR_BOX)
           .backgroundColor(ACCENT)
+          .borderRadius(round(CORNER_BUTTON, BAR_BOX))
           .fontColor(INK)
           .enabled(this.pin.length > 0 && this.submittedAt < 0)
           .onClick(() => this.submit())
@@ -95,7 +107,36 @@ export struct ProfileMenu {
   @Event close: () => void = () => {};
 
   @Local locked: Profile | null = null;
+  @Local editing: Profile | null = null;
   @Local confirmSignOut: boolean = false;
+
+  private activeProfile(): Profile | null {
+    for (const person of this.seen.profiles) {
+      if (person.id === this.seen.active) {
+        return person;
+      }
+    }
+    return this.seen.profiles.length > 0 ? this.seen.profiles[0] : null;
+  }
+
+  private otherProfiles(): Profile[] {
+    const active = this.activeProfile();
+    const out: Profile[] = [];
+    for (const person of this.seen.profiles) {
+      if (active === null || person.id !== active.id) {
+        out.push(person);
+      }
+    }
+    return out;
+  }
+
+  private isKids(): boolean {
+    return this.activeProfile()?.kids === true;
+  }
+
+  private signedIn(): boolean {
+    return this.seen.profiles.length > 0;
+  }
 
   private choose(person: Profile): void {
     if (person.id === this.seen.active) {
@@ -104,6 +145,7 @@ export struct ProfileMenu {
       this.locked = person;
     } else {
       this.close();
+      this.shell.speak(person.language ?? null);
       this.shell.act(enterProfileAction(person.id));
     }
   }
@@ -111,12 +153,6 @@ export struct ProfileMenu {
   private open(address: string): void {
     this.close();
     this.shell.go(address);
-  }
-
-  private profiles(): Profile[] {
-    const active = this.seen.profiles.find((person: Profile) => person.id === this.seen.active);
-    const others = this.seen.profiles.filter((person: Profile) => person.id !== this.seen.active);
-    return active === undefined ? others : [active, ...others];
   }
 
   @Monitor('seen')
@@ -127,68 +163,283 @@ export struct ProfileMenu {
   }
 
   build() {
-    Scroll() {
-      Column({ space: ROW_GAP }) {
-        if (this.locked !== null) {
-          ProfilePin({ shell: this.shell, seen: this.seen, person: this.locked, cancel: () => { this.locked = null; } })
-        } else {
-          Text(word(this.seen, 'menu.switch'))
-            .fontSize(GRID_TITLE_TYPE)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(INK)
-            .width('100%')
-          ForEach(this.profiles(), (person: Profile) => {
-            this.profile(person)
-          }, (person: Profile) => person.id)
-          if (this.seen.profiles.some((person: Profile) => person.id === this.seen.active && !person.kids)) {
-            this.action(word(this.seen, 'menu.settings'), () => this.open(ADDRESS.SETTINGS))
+    if (this.editing !== null) {
+      EditProfileScreen({
+        shell: this.shell,
+        seen: this.seen,
+        pictures: this.pictures,
+        start: this.editing,
+        leave: () => { this.editing = null; },
+      })
+    } else {
+      Scroll() {
+        Column({ space: WIDE_BUTTON_GAP }) {
+          // Drag handle pill matching the Android phone profile sheet.
+          Row() {
+            Stack()
+              .width(BAR_BOX)
+              .height(TITLE_TAB_LINE)
+              .backgroundColor(argb(INK, 0.25))
+              .borderRadius(round(CORNER_BUTTON, TITLE_TAB_LINE))
           }
-          this.action(word(this.seen, 'menu.help'), () => this.open(ADDRESS.HELP))
-          if (this.confirmSignOut) {
-            Text(word(this.seen, 'help.sign_out.hint'))
-              .fontColor(MUTED)
-              .width('100%')
-            this.action(word(this.seen, 'common.cancel'), () => { this.confirmSignOut = false; })
-            this.action(word(this.seen, 'common.done'), () => {
-              this.close();
-              this.shell.act(signOutAction(false));
+          .width('100%')
+          .justifyContent(FlexAlign.Center)
+          .accessibilityLevel(SKIP_ALL)
+
+          if (this.locked !== null) {
+            ProfilePin({
+              shell: this.shell,
+              seen: this.seen,
+              person: this.locked,
+              cancel: () => { this.locked = null; },
             })
-          } else if (this.seen.active !== null) {
-            this.action(word(this.seen, 'menu.sign_out'), () => { this.confirmSignOut = true; })
+          } else {
+            // Sheet title + circular close button
+            Row() {
+              Text(this.activeProfile()?.name ?? word(this.seen, 'menu.switch'))
+                .fontSize(GRID_TITLE_TYPE)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(INK)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .layoutWeight(1)
+
+              Stack() {
+                Text('×')
+                  .fontSize(TITLE_CLOSE_GLYPH_TYPE)
+                  .fontColor(INK)
+                  .accessibilityLevel(SKIP_ALL)
+              }
+              .width(BAR_BOX)
+              .height(BAR_BOX)
+              .backgroundColor(RAISED)
+              .borderRadius(round(CORNER_BUTTON, BAR_BOX))
+              .onClick(() => this.close())
+              .focusable(true)
+              .accessibilityGroup(true)
+              .accessibilityText(word(this.seen, 'say.close'))
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
+
+            // Active profile hero card with edit pencil (hidden on Kids profiles)
+            if (this.activeProfile() !== null) {
+              this.activeCard(this.activeProfile()!)
+            }
+
+            // Other profiles horizontal quick-switch row
+            if (this.otherProfiles().length > 0) {
+              List({ space: WIDE_BUTTON_GAP }) {
+                ForEach(this.otherProfiles(), (person: Profile) => {
+                  ListItem() {
+                    this.otherTile(person)
+                  }
+                }, (person: Profile) => person.id)
+              }
+              .listDirection(Axis.Horizontal)
+              .scrollBar(BarState.Off)
+              .width('100%')
+              .height(FACE_BOX + BAR_BOX)
+            }
+
+            // Manage / Switch profiles pill
+            if (this.signedIn()) {
+              Row() {
+                Row() {
+                  Text(this.isKids() ? word(this.seen, 'menu.switch') : word(this.seen, 'profiles.manage'))
+                    .fontSize(WIDE_BUTTON_TYPE)
+                    .fontWeight(FontWeight.Bold)
+                    .fontColor(BLACK)
+                }
+                .height(WIDE_BUTTON_HIGH)
+                .padding({ start: LengthMetrics.vp(CARD_PAD), end: LengthMetrics.vp(CARD_PAD) })
+                .backgroundColor(INK)
+                .borderRadius(round(CORNER_BUTTON, WIDE_BUTTON_HIGH))
+                .justifyContent(FlexAlign.Center)
+                .alignItems(VerticalAlign.Center)
+                .onClick(() => this.open(ADDRESS.PROFILES))
+                .focusable(true)
+                .accessibilityGroup(true)
+              }
+              .width('100%')
+              .justifyContent(FlexAlign.Center)
+            }
+
+            // Action rows matching Android profile sheet order: Settings, Help, Sign Out
+            Column({ space: ROW_GAP }) {
+              if (this.signedIn() && !this.isKids()) {
+                this.sheetRow(word(this.seen, 'menu.settings'), false, () => this.open(ADDRESS.SETTINGS))
+              }
+              this.sheetRow(word(this.seen, 'menu.help'), false, () => this.open(ADDRESS.HELP))
+
+              if (this.confirmSignOut) {
+                Column({ space: NOTICE_DATE_GAP }) {
+                  Text(word(this.seen, 'help.sign_out.hint'))
+                    .fontSize(NOTICE_NAME_TYPE)
+                    .fontColor(INK)
+                    .width('100%')
+                  Row({ space: ROW_GAP }) {
+                    Row() {
+                      Text(word(this.seen, 'common.cancel'))
+                        .fontSize(WIDE_BUTTON_TYPE)
+                        .fontColor(INK)
+                    }
+                    .layoutWeight(1)
+                    .height(WIDE_BUTTON_HIGH)
+                    .justifyContent(FlexAlign.Center)
+                    .alignItems(VerticalAlign.Center)
+                    .backgroundColor(RAISED)
+                    .borderRadius(round(CORNER_BUTTON, WIDE_BUTTON_HIGH))
+                    .onClick(() => { this.confirmSignOut = false; })
+
+                    Row() {
+                      Text(word(this.seen, 'menu.sign_out'))
+                        .fontSize(WIDE_BUTTON_TYPE)
+                        .fontWeight(FontWeight.Bold)
+                        .fontColor(INK)
+                    }
+                    .layoutWeight(1)
+                    .height(WIDE_BUTTON_HIGH)
+                    .justifyContent(FlexAlign.Center)
+                    .alignItems(VerticalAlign.Center)
+                    .backgroundColor(JOIN)
+                    .borderRadius(round(CORNER_BUTTON, WIDE_BUTTON_HIGH))
+                    .onClick(() => {
+                      this.confirmSignOut = false;
+                      this.close();
+                      this.shell.act(signOutAction(false));
+                    })
+                  }
+                  .width('100%')
+                }
+                .width('100%')
+                .padding(CARD_PAD)
+                .backgroundColor(RAISED)
+                .borderRadius(CORNER_CARD)
+              } else if (this.signedIn()) {
+                this.sheetRow(word(this.seen, 'menu.sign_out'), true, () => { this.confirmSignOut = true; })
+              } else {
+                this.sheetRow(word(this.seen, 'door.sign_in'), false, () => this.open(ADDRESS.SIGN_IN))
+              }
+            }
+            .width('100%')
           }
         }
+        .width('100%')
+        .padding(CARD_PAD)
+        .alignItems(HorizontalAlign.Start)
       }
       .width('100%')
-      .padding(CARD_PAD)
+      .height('100%')
+      .align(Alignment.TopStart)
+      .backgroundColor(PLATE)
     }
-    .width('100%')
-    .backgroundColor(PLATE)
   }
 
   @Builder
-  profile(person: Profile) {
+  activeCard(person: Profile) {
     Row({ space: ROW_GAP }) {
-      Face({ person: person, server: this.seen.server, pictures: this.pictures, box: BAR_FACE,
-        letterType: ROW_NAME_TYPE })
+      Face({
+        person: person,
+        server: this.seen.server,
+        pictures: this.pictures,
+        box: FACE_BOX,
+        letterType: FACE_LETTER_TYPE,
+      })
+
+      Column({ space: NOTICE_DATE_GAP }) {
+        Text(person.name)
+          .fontSize(ROW_NAME_TYPE)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(INK)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        if (person.kids) {
+          Text(word(this.seen, 'profile.badge.kids'))
+            .fontSize(NOTICE_DATE_TYPE)
+            .fontColor(MUTED)
+        }
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+
+      if (!this.isKids()) {
+        Stack() {
+          Image(ICON_PENCIL)
+            .width(BAR_ICON)
+            .height(BAR_ICON)
+            .fillColor(INK)
+            .accessibilityLevel(SKIP_ALL)
+        }
+        .width(BAR_BOX)
+        .height(BAR_BOX)
+        .backgroundColor(PLATE)
+        .borderRadius(round(CORNER_BUTTON, BAR_BOX))
+        .onClick(() => { this.editing = person; })
+        .focusable(true)
+        .accessibilityGroup(true)
+        .accessibilityText(word(this.seen, 'profile.edit'))
+      }
+    }
+    .width('100%')
+    .padding(CARD_PAD)
+    .backgroundColor(RAISED)
+    .border({ width: HAIRLINE, color: argb(INK, 0.08) })
+    .borderRadius(CORNER_CARD)
+    .alignItems(VerticalAlign.Center)
+  }
+
+  @Builder
+  otherTile(person: Profile) {
+    Column({ space: FACE_LOCK_GAP }) {
+      Stack({ alignContent: Alignment.BottomEnd }) {
+        Face({
+          person: person,
+          server: this.seen.server,
+          pictures: this.pictures,
+          box: FACE_BOX,
+          letterType: FACE_LETTER_TYPE,
+        })
+        if (person.kids) {
+          Text(word(this.seen, 'profile.badge.kids'))
+            .fontSize(KIDS_BADGE_TYPE)
+            .fontWeight(FontWeight.Bolder)
+            .fontColor(INK)
+            .backgroundColor(JOIN)
+            .borderRadius(KIDS_BADGE_CORNER)
+            .padding({
+              start: LengthMetrics.vp(KIDS_BADGE_PAD_SIDE),
+              end: LengthMetrics.vp(KIDS_BADGE_PAD_SIDE),
+              top: LengthMetrics.vp(KIDS_BADGE_PAD_TOP),
+              bottom: LengthMetrics.vp(KIDS_BADGE_PAD_TOP),
+            })
+            .margin({ bottom: LengthMetrics.vp(BADGE_INSET), end: LengthMetrics.vp(BADGE_INSET) })
+            .accessibilityLevel(SKIP_ALL)
+        }
+      }
+      .width(FACE_BOX)
+      .height(FACE_BOX)
+      .borderRadius(CORNER_CARD)
+      .clip(true)
+
       Text(person.name)
-        .fontSize(ROW_NAME_TYPE)
+        .fontSize(FACE_NAME_TYPE)
         .fontColor(INK)
-        .maxLines(2)
+        .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .width(FACE_BOX)
+
       if (person.has_pin) {
         Image(ICON_LOCKED)
-          .width(BAR_ICON)
-          .height(BAR_ICON)
+          .width(FACE_LOCK)
+          .height(FACE_LOCK)
           .fillColor(MUTED)
           .accessibilityLevel(SKIP_ALL)
       }
     }
-    .width('100%')
-    .constraintSize({ minHeight: BAR_BOX })
-    .padding({ start: LengthMetrics.vp(CARD_PAD), end: LengthMetrics.vp(CARD_PAD) })
-    .backgroundColor(RAISED)
-    .borderRadius(CORNER_CARD)
+    .width(FACE_BOX)
+    .alignItems(HorizontalAlign.Center)
     .onClick(() => this.choose(person))
     .focusable(true)
     .accessibilityGroup(true)
@@ -196,14 +447,26 @@ export struct ProfileMenu {
   }
 
   @Builder
-  action(label: string, run: () => void) {
-    Button(label)
-      .width('100%')
-      .constraintSize({ minHeight: BAR_BOX })
-      .type(ButtonType.Normal)
-      .borderRadius(CORNER_CARD)
-      .backgroundColor(RAISED)
-      .fontColor(INK)
-      .onClick(run)
+  sheetRow(label: string, warn: boolean, run: () => void) {
+    Row() {
+      Text(label)
+        .fontSize(NOTICE_NAME_TYPE)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(warn ? JOIN : INK)
+        .layoutWeight(1)
+      Text(this.seen.rtl ? '‹' : '›')
+        .fontSize(ROW_NAME_TYPE)
+        .fontColor(MUTED)
+        .accessibilityLevel(SKIP_ALL)
+    }
+    .width('100%')
+    .constraintSize({ minHeight: BAR_BOX })
+    .padding({ start: LengthMetrics.vp(CARD_PAD), end: LengthMetrics.vp(CARD_PAD) })
+    .backgroundColor(RAISED)
+    .borderRadius(CORNER_CARD)
+    .alignItems(VerticalAlign.Center)
+    .onClick(run)
+    .focusable(true)
+    .accessibilityGroup(true)
   }
 }
