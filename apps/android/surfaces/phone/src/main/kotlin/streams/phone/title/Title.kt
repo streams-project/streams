@@ -62,6 +62,7 @@ import androidx.compose.ui.window.Popup
 import coil3.compose.AsyncImage
 import streams.ports.ActionCommand
 import contract.Address
+import streams.phone.downloads.canSave
 import streams.ports.CommandList
 import streams.ports.CommandRate
 import streams.ports.CommandRemind
@@ -103,7 +104,7 @@ private val TitleFootFade = Brush.verticalGradient(
     1f to Back,
 )
 
-private fun formatMinutes(minutes: Int, words: Map<String, String>): String = when {
+internal fun formatMinutes(minutes: Int, words: Map<String, String>): String = when {
     minutes >= 60 -> words["title.length.hours"].orEmpty().fill("h", minutes / 60).fill("m", minutes % 60)
     else -> words["title.length.minutes"].orEmpty().fill("m", minutes)
 }
@@ -167,6 +168,7 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false, openDownloads: (() -> U
     val rail = useNavigationRail()
     val barItems = phoneBottomBar(shell, seen, activeScreen = "home")
 
+    val savable = canSave(shell, seen, route.title)
     if (moreOpen && data != null) TitleMore(data, words) { moreOpen = false }
 
     val pageContent: @Composable (Modifier) -> Unit = { areaModifier ->
@@ -392,6 +394,8 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false, openDownloads: (() -> U
                                             color = Color.Black,
                                         )
                                     }
+
+                                    if (savable) SaveButton(shell, seen, data)
 
                                     // Resume indicator below CTA (matching Netflix Android 04-title-page.png).
                                     if (resume != null && resume.positionS > 0) {
@@ -735,7 +739,7 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false, openDownloads: (() -> U
 
                         // Tab Content
                         if (isSeries && selectedTab == TitleTab.EPISODES) {
-                            Episodes(shell = shell, seen = seen, data = data)
+                            Episodes(shell = shell, seen = seen, data = data, savable = savable)
                         } else {
                             MoreLike(shell = shell, seen = seen, data = data)
                         }

@@ -4,10 +4,9 @@ package streams.ports
 
 import contract.v1.Action
 import contract.v1.DeviceSignInView
-import contract.v1.DownloadGrant
+import contract.v1.DownloadsView
 import contract.v1.DriverCommand
 import contract.v1.DriverEvent
-import contract.v1.EpisodeRef
 import contract.v1.Hello
 import contract.v1.NavItem
 import contract.v1.PlayView
@@ -17,6 +16,8 @@ import contract.v1.Screen
 import contract.v1.TitleDetail
 import contract.v1.TitleKey
 import contract.v1.Track
+import contract.v1.TransferFile
+import contract.v1.TransferState
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -173,15 +174,27 @@ interface Pictures {
     fun warm(want: Want, done: () -> Unit = {})
 }
 
-/** Keeps and opens server-authorised media in an account-scoped private store. */
+/**
+ * Moves files to this device, one after another, and keeps them until it is told to remove them. It
+ * knows no rules: what may be kept, and until when, comes with each order. A key names a file.
+ */
 interface Downloads {
-    fun list(scope: String): List<SavedDownload> = emptyList()
-    fun download(scope: String, grant: DownloadGrant, label: String? = null): Boolean
-    fun ready(scope: String, title: TitleKey, episode: EpisodeRef?): String?
-    fun remove(scope: String, title: TitleKey, episode: EpisodeRef?): Boolean
+    /** Says how every file is doing: first the ones already here, then each as it changes. Any thread. */
+    fun listen(say: (key: String, state: TransferState, bytes: Long?) -> Unit)
+    /** Nobody is listening any more. What moves goes on moving. */
+    fun quiet() = Unit
+    fun start(key: String, file: TransferFile)
+    /** Stops it and keeps what came. */
+    fun pause(key: String)
+    fun remove(key: String)
+    /** The address of a whole file that may still be played. It reads the file, so never on the main thread. */
+    fun ready(key: String): String?
+    /** It walks the folder, so never on the main thread. */
+    fun storage(): Storage
 }
 
-data class SavedDownload(val title: TitleKey, val episode: EpisodeRef?, val label: String? = null)
+/** Bytes the downloads take on this device, bytes it has left, and all it can hold. */
+data class Storage(val used: Long, val free: Long, val total: Long)
 
 /**
  * What [Shell.pictures] answers while no picture adapter is plugged in.
@@ -237,6 +250,8 @@ data class Seen(
     val audio: List<Track> = emptyList(),
     val text: List<Track> = emptyList(),
     val unreadNotifications: Int = 0,
+    /** The titles kept on this device for the profile in use. Null when this app keeps none. */
+    val downloads: DownloadsView? = null,
     /** Private local media path handed to the app overlay while an offline item is open. */
     val localPlayback: String? = null,
 )
@@ -292,12 +307,8 @@ interface Shell {
     fun speak(language: String?)
     /** Refresh the unread notification count. */
     fun refreshNotifications()
-    /** Opens a local path returned by [Downloads.ready], pausing the online player first. */
-    fun openLocalPlayback(path: String) = Unit
-    /** Revalidates and opens a saved item under the current opaque profile scope. */
-    fun openSavedDownload(item: SavedDownload, onError: () -> Unit = {}) = Unit
-    /** Removes a saved item under the current opaque profile scope and closes it if currently open. */
-    fun removeSavedDownload(item: SavedDownload, onDone: (Boolean) -> Unit = {}) = Unit
+    /** Opens a kept file, or says it could not. The key is the one its row in [Seen.downloads] carries. */
+    fun openDownload(key: String, onError: () -> Unit = {}) = Unit
     /** Closes the app-owned local playback overlay. */
     fun closeLocalPlayback() = Unit
     /** Reports a local media decode/playback error so the caller can show an honest failure state. */

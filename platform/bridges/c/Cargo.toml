@@ -12,7 +12,7 @@ crate-type = ["rlib", "staticlib"]
 [features]
 default = ["layer"]
 # Leave this out on a device with no storage. The core works alone.
-layer = ["dep:offline"]
+layer = ["dep:offline", "offline/saved"]
 
 [dependencies]
 core-rules = { path = "../../core", package = "core" }

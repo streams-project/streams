@@ -29,7 +29,7 @@ import streams.adapters.HttpNetwork
 import streams.adapters.CoilPictures
 import streams.adapters.LocalMediaPlayback
 import streams.adapters.Media3Player
-import streams.adapters.PrivateDownloads
+import streams.adapters.DownloadLine
 import streams.adapters.Media3Reel
 import streams.adapters.PrefsSecrets
 import streams.adapters.ThisDevice
@@ -59,7 +59,7 @@ class Main : ComponentActivity() {
             form = if (tv) Form.FORM_TV else Form.FORM_PHONE,
             version = "0.1.0",
             server = BuildConfig.SERVER,
-            downloads = if (tv) null else PrivateDownloads(this),
+            downloads = if (tv) null else DownloadLine.of(this),
             offlineWordsByLanguage = readOfflineWords(),
         )
         if (savedInstanceState == null) {

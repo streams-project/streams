@@ -240,6 +240,17 @@ fn store_effect(out: &CoreOut, key: &str) -> String {
         .unwrap_or_else(|| panic!("no store effect for {key}"))
 }
 
+/// The answer to the read of the list of downloads: none was ever kept. In a build that keeps no
+/// downloads it is an answer nobody waits for.
+fn list_of_downloads(out: &CoreOut) -> Event {
+    let id = out.effects.iter().find_map(|effect| match &effect.body {
+        EffectBody::Store { key: Some(key), .. } if key == "saved.pb" => Some(effect.id.as_str()),
+        _ => None,
+    });
+    assert_eq!(id.is_some(), cfg!(feature = "saved"));
+    store_done(id.unwrap_or("nobody"), None, &[])
+}
+
 /// The id of the store read of a key under this prefix.
 fn store_read(out: &CoreOut, prefix: &str) -> String {
     out.effects
@@ -336,14 +347,14 @@ fn loaded(queue: &[&str], items: &[Body]) -> (Layer<Fake>, Rc<RefCell<Tape>>) {
     let out = step(&mut layer, 1_000, Vec::new());
     let list = store_effect(&out, "qp/");
     let index = store_effect(&out, "index.pb");
-    let saved = store_effect(&out, "saved.pb");
+    let saved = list_of_downloads(&out);
     let out = step(
         &mut layer,
         1_100,
         vec![
             store_done(&list, None, queue),
             store_done(&index, None, &[]),
-            store_done(&saved, None, &[]),
+            saved,
         ],
     );
     for (key, item) in queue.iter().copied().zip(items.iter().cloned()) {
@@ -437,14 +448,14 @@ fn with_cap(bytes: u64) -> (Layer<Fake>, Rc<RefCell<Tape>>) {
     let out = step(&mut layer, 1_000, Vec::new());
     let list = store_effect(&out, "qp/");
     let index = store_effect(&out, "index.pb");
-    let saved = store_effect(&out, "saved.pb");
+    let saved = list_of_downloads(&out);
     step(
         &mut layer,
         1_100,
         vec![
             store_done(&list, None, &[]),
             store_done(&index, None, &[]),
-            store_done(&saved, None, &[]),
+            saved,
         ],
     );
     (layer, tape)

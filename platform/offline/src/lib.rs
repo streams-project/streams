@@ -37,6 +37,10 @@ use core_rules::{BadMessage, Core, Step, Wire};
 use queue::{Admitted, Hold, Kept, KeptExt as _, Queue, SESSION_MAX};
 use saved::{Answer, Saved};
 
+/// False in a build for a page, which has no files to keep: nothing below it is then linked, and a
+/// television does not fetch it.
+const KEEPS_DOWNLOADS: bool = cfg!(feature = "saved");
+
 /// What the host tells the layer at start.
 pub use contract::core_msg::LayerConfig as Config;
 
@@ -241,8 +245,10 @@ impl<S: Step> Layer<S> {
             return;
         }
         self.phase = Phase::Loading;
-        let saved = String::from(saved::KEY);
-        self.store(StoreOp::Get, saved, None, Own::Saved, out);
+        if KEEPS_DOWNLOADS {
+            let saved = String::from(saved::KEY);
+            self.store(StoreOp::Get, saved, None, Own::Saved, out);
+        }
         if self.config.downloads_only {
             return;
         }
@@ -294,7 +300,7 @@ impl<S: Step> Layer<S> {
                     }
                 }
             }
-            (Some(Own::Saved), EventBody::StoreDone { value, .. }) => {
+            (Some(Own::Saved), EventBody::StoreDone { value, .. }) if KEEPS_DOWNLOADS => {
                 let kept = value.and_then(|text| self.wire.read(text.as_bytes()));
                 self.saved.load(kept.unwrap_or_default());
             }
@@ -526,8 +532,10 @@ impl<S: Step> Layer<S> {
         }
         self.scope.clone_from(&session.scope);
         self.pulling = false;
-        self.own.retain(|_, own| !matches!(own, Own::Grant));
-        self.saved.enter(session.scope.as_deref());
+        if KEEPS_DOWNLOADS {
+            self.own.retain(|_, own| !matches!(own, Own::Grant));
+            self.saved.enter(session.scope.as_deref());
+        }
         if let Some(scope) = session.scope.clone() {
             if self.queue.has_ops(&scope) {
                 self.queue.flush_now(mono_ms);
@@ -547,9 +555,11 @@ impl<S: Step> Layer<S> {
                 Own::Flush | Own::Pull { .. } | Own::Grant | Own::Fetch { scope: Some(_), .. }
             )
         });
-        let mut orders = Vec::new();
-        self.saved.clear(&mut orders);
-        self.order(orders, out);
+        if KEEPS_DOWNLOADS {
+            let mut orders = Vec::new();
+            self.saved.clear(&mut orders);
+            self.order(orders, out);
+        }
         self.cache.forget_waiting();
         let changed = !queued.is_empty() || !bodies.is_empty();
         for key in queued.into_iter().chain(bodies) {
@@ -618,7 +628,7 @@ impl<S: Step> Layer<S> {
     /// Bring the store, the screens and the server up to date with the list of downloads. With no
     /// store there is no list to keep, so there are no downloads and no screen is told of any.
     fn settle_saved(&mut self, input: (u64, u64), out: &mut Merged) {
-        if !self.durable {
+        if !KEEPS_DOWNLOADS || !self.durable {
             return;
         }
         self.saved.expire(input.0);
@@ -966,7 +976,7 @@ impl<S: Step> Layer<S> {
                 }
                 events.push(without_body(event));
             }
-            Some(Own::Grant) => {
+            Some(Own::Grant) if KEEPS_DOWNLOADS => {
                 // After a 401 the core sends it again under this same id.
                 if !refused_token(&event.body) {
                     self.forget(event.id.as_deref());
@@ -982,7 +992,11 @@ impl<S: Step> Layer<S> {
                 EventBody::Action {
                     action: Action::Download { .. } | Action::DownloadsWifiOnly { .. },
                 }
-                | EventBody::Transfer { .. } => self.take_download(event.body, out),
+                | EventBody::Transfer { .. }
+                    if KEEPS_DOWNLOADS =>
+                {
+                    self.take_download(event.body, out);
+                }
                 EventBody::Action {
                     action: Action::SignOut { .. } | Action::EnterProfile { .. },
                 } if !self.config.downloads_only => {
@@ -1160,7 +1174,7 @@ impl<S: Step> Step for Layer<S> {
         let wake = [
             self.inner_wake,
             self.queue.next_wake(),
-            self.saved.next_wake(),
+            self.saved.next_wake().filter(|_| KEEPS_DOWNLOADS),
         ]
         .into_iter()
         .flatten()

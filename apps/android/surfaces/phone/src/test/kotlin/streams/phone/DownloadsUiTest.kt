@@ -1,18 +1,21 @@
 package streams.phone
 
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import contract.v1.DownloadGrant
-import contract.v1.EpisodeRef
+import contract.v1.DownloadOffer
+import contract.v1.DownloadOp
+import contract.v1.DownloadState
+import contract.v1.DownloadView
 import contract.v1.RouteTarget
 import contract.v1.Target
-import contract.v1.TitleKey
-import streams.ports.titleKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -23,18 +26,16 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import streams.phone.downloads.DownloadsScreen
 import streams.ports.Downloads
-import streams.ports.SavedDownload
 import streams.ports.Seen
 import streams.ports.Shell
 import streams.ports.text
+import streams.phone.downloads.stateWords
 import streams.shared.Brand
 
 /**
- * Offline downloads UI lifecycle on phone:
- * - bundled offlineWords render full UI (Back, Title, Delete, Empty, Error) before server strings load
- * - play action opens saved download and surfaces honest error state when open fails
- * - delete action removes saved download from the profile scope and transitions to empty state
- * - Home BottomBar exposes Downloads cleanly, while Watch is never overlapped by a floating overlay
+ * Downloads on the phone, over the list the core sends: every state in its words, a series as one
+ * row, what a tap and a menu ask for, and the page with no connection, when only the words built
+ * into the app are there. The screens never move or delete a file: [Room] throws if one tries.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w411dp-h914dp-xxhdpi")
@@ -42,103 +43,162 @@ import streams.shared.Brand
 class DownloadsUiTest {
     @get:Rule val compose = createComposeRule()
 
-    private class MemoryDownloads(initial: Map<String, List<SavedDownload>>) : Downloads {
-        val byScope = initial.mapValues { it.value.toMutableList() }.toMutableMap()
-        val removed = mutableListOf<Pair<String, SavedDownload>>()
-
-        override fun list(scope: String): List<SavedDownload> = byScope[scope]?.toList().orEmpty()
-        override fun download(scope: String, grant: DownloadGrant, label: String?): Boolean = false
-        override fun ready(scope: String, title: TitleKey, episode: EpisodeRef?): String? = null
-        override fun remove(scope: String, title: TitleKey, episode: EpisodeRef?): Boolean {
-            val list = byScope[scope] ?: return false
-            val found = list.firstOrNull { it.title == title && it.episode == episode } ?: return false
-            list.remove(found)
-            removed += scope to found
-            return true
+    private class Holding(seen: Seen, private val opens: Boolean = true, val under: Showing = Showing(seen)) : Shell by under {
+        override val downloads: Downloads = Room()
+        val opened = mutableListOf<String>()
+        override fun openDownload(key: String, onError: () -> Unit) {
+            opened += key
+            if (!opens) onError()
         }
+        /** What was asked of the core about downloads: the act and the title's or episode's key. */
+        val asked get() = under.acted.filter { it.hasDownload() }.map { it.download }
     }
 
-    private class OfflineShell(
-        seen: Seen,
-        override val downloads: Downloads,
-        private val failOpen: Boolean = false,
-    ) : Shell by Showing(seen) {
-        val opened = mutableListOf<SavedDownload>()
-        val removedFromHost = mutableListOf<SavedDownload>()
-
-        override fun openSavedDownload(item: SavedDownload, onError: () -> Unit) {
-            opened += item
-            if (failOpen) onError()
-        }
-
-        override fun removeSavedDownload(item: SavedDownload, onDone: (Boolean) -> Unit) {
-            val s = seen.value
-            val fullScope = "${s.server.trimEnd('/')}/${s.sessionScope.orEmpty()}"
-            val removed = downloads.remove(fullScope, item.title, item.episode)
-            if (removed) removedFromHost += item
-            onDone(removed)
-        }
-    }
-
-    private val offlineBundle = mapOf(
-        "downloads.title" to words.getValue("downloads.title"),
-        "downloads.empty" to words.getValue("downloads.empty"),
-        "downloads.open_error" to words.getValue("downloads.open_error"),
-        "common.back" to words.getValue("common.back"),
-        "player.delete_download" to words.getValue("player.delete_download"),
-        "say.loading" to words.getValue("say.loading"),
+    /** The words the app is built with, read where the build reads them. */
+    private val offlineBundle = words.filterKeys(
+        Regex("\"([a-z_.]+)\"").findAll(
+            java.io.File("../../app/build.gradle.kts").readText().substringAfter("val keys = setOf(").substringBefore(")"),
+        ).map { it.groupValues[1] }.toSet().also { check("downloads.title" in it) }::contains,
     )
 
+    private val ferry = kept("movie:1", "Night Ferry", DownloadState.DOWNLOAD_STATE_DONE, minutes = 108, bytes = 1_240_000_000, total = 1_240_000_000)
+    private val one = kept("tv:2", "Signal Horizon", DownloadState.DOWNLOAD_STATE_DONE, 1 to 1, "First Light", minutes = 44, bytes = 600_000_000, total = 600_000_000)
+    private val two = kept("tv:2", "Signal Horizon", DownloadState.DOWNLOAD_STATE_RUNNING, 1 to 2, "Low Water", minutes = 46, bytes = 210_000_000, total = 620_000_000)
+
+    private fun away(vararg items: DownloadView) = Seen(
+        server = "https://stream.example", active = "p1", sessionScope = "u1/p1", words = emptyMap(), offlineWords = offlineBundle,
+        brand = "Name", downloads = list(*items),
+    )
+
+    /** The page without the marks that keep a value's own order inside a line. */
+    private fun plain(text: String) = text.replace("\u2068", "").replace("\u2069", "")
+    private fun said() = compose.onAllNodes(isRoot()).fetchSemanticsNodes().flatMap(::textsOf).map(::plain)
+    private fun textsOf(node: androidx.compose.ui.semantics.SemanticsNode): List<String> =
+        node.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }.map { it.text } + node.children.flatMap(::textsOf)
+
     @Test
-    fun `downloads screen works cold-start offline with play error, delete, and empty state`() {
-        val server = "https://stream.example"
-        val scope = "u1/p1"
-        val film = SavedDownload(requireNotNull(titleKey("movie:1")), null, "Cold Start Film")
-        val otherProfileFilm = SavedDownload(requireNotNull(titleKey("movie:2")), null, "Other Profile Film")
-        val store = MemoryDownloads(
-            mapOf(
-                "$server/$scope" to listOf(film),
-                "$server/u1/p2" to listOf(otherProfileFilm),
-            ),
-        )
-        // Server words are EMPTY (cold start offline); only bundled offlineWords are available.
-        val seen = Seen(
-            server = server,
-            active = "p1",
-            sessionScope = scope,
-            words = emptyMap(),
-            offlineWords = offlineBundle,
-        )
-        val shell = OfflineShell(seen, store, failOpen = true)
+    fun `with no connection a whole film plays, and one that cannot is said to`() {
+        val shell = Holding(away(ferry), opens = false)
         var backed = false
-        compose.setContent { Brand { DownloadsScreen(shell, seen) { backed = true } } }
-        compose.waitUntil(timeoutMillis = 5_000) {
-            compose.onAllNodesWithText("Cold Start Film").fetchSemanticsNodes().isNotEmpty()
-        }
-
-        // Only this profile's download is visible (profile scope isolation).
-        compose.onNodeWithText("Cold Start Film").assertIsDisplayed()
-        assertEquals(0, compose.onAllNodesWithText("Other Profile Film").fetchSemanticsNodes().size)
-        assertEquals(emptyList<String>(), silentControls(compose.onRoot().fetchSemanticsNode()))
-
-        // Tapping item attempts playback and surfaces honest offline open error.
-        compose.onNodeWithText("Cold Start Film").performClick()
+        compose.setContent { Brand { DownloadsScreen(shell, shell.seen.value, offline = true) { backed = true } } }
         compose.waitForIdle()
-        assertEquals(listOf(film), shell.opened)
+
+        compose.onNodeWithText(words.getValue("downloads.offline")).assertIsDisplayed()
+        assertTrue("its length and its size are said: ${said()}", said().containsAll(listOf("1h 48m", "1.2 GB")))
+        assertEquals(emptyList<String>(), silentControls(compose.onRoot().fetchSemanticsNode()))
+        compose.onNodeWithText("Night Ferry").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf(ferry.key), shell.opened)
         compose.onNodeWithText(words.getValue("downloads.open_error")).assertIsDisplayed()
-
-        // Deleting removes item from scoped store and reveals honest empty state.
-        compose.onNodeWithContentDescription(words.getValue("player.delete_download")).performClick()
-        compose.waitUntil(timeoutMillis = 5_000) {
-            compose.onAllNodesWithText(words.getValue("downloads.empty")).fetchSemanticsNodes().isNotEmpty()
-        }
-        assertEquals(listOf("$server/$scope" to film), store.removed)
-        assertEquals(listOf(film), shell.removedFromHost)
-        compose.onNodeWithText(words.getValue("downloads.empty")).assertIsDisplayed()
-
-        // Back button uses bundled offline word and returns cleanly.
         compose.onNodeWithContentDescription(words.getValue("common.back")).performClick()
         assertTrue(backed)
+    }
+
+    @Test
+    fun `every state says itself in its own words`() {
+        val total = 1_000_000_000L
+        val states = mapOf(
+            DownloadState.DOWNLOAD_STATE_QUEUED to words.getValue("downloads.queued"),
+            DownloadState.DOWNLOAD_STATE_RUNNING to "250 MB of 1 GB",
+            DownloadState.DOWNLOAD_STATE_PAUSED to "${words.getValue("player.paused")} · 250 MB of 1 GB",
+            DownloadState.DOWNLOAD_STATE_WAITING_WIFI to words.getValue("downloads.waiting_wifi"),
+            DownloadState.DOWNLOAD_STATE_WAITING_CONNECTION to words.getValue("downloads.waiting_connection"),
+            DownloadState.DOWNLOAD_STATE_NO_ROOM to words.getValue("downloads.no_room"),
+            DownloadState.DOWNLOAD_STATE_FAILED to words.getValue("player.download_failed"),
+            DownloadState.DOWNLOAD_STATE_EXPIRED to words.getValue("downloads.expired"),
+            DownloadState.DOWNLOAD_STATE_DONE to "1 GB",
+        )
+        assertEquals("a new state needs words", DownloadState.entries.size - 2, states.size)
+        states.forEach { (state, want) ->
+            assertEquals(want, plain(kept("movie:1", "A", state, bytes = 250_000_000, total = total).stateWords(words)))
+        }
+        assertEquals("no size is made up while none is known", words.getValue("player.downloading"), kept("movie:1", "A", DownloadState.DOWNLOAD_STATE_RUNNING).stateWords(words))
+    }
+
+    @Test
+    fun `a series is one row that opens its episodes, and each has its own menu`() {
+        val shell = Holding(away(two, ferry, one))
+        compose.setContent { Brand { DownloadsScreen(shell, shell.seen.value) {} } }
+        compose.waitForIdle()
+        assertEquals("a series is not drawn twice", 1, compose.onAllNodesWithText("Signal Horizon").fetchSemanticsNodes().size)
+        compose.onNodeWithText("Signal Horizon").performClick()
+        compose.waitForIdle()
+        val names = said().filter { it.startsWith("1. ") || it.startsWith("2. ") }
+        assertEquals(listOf("1. First Light", "2. Low Water"), names)
+
+        compose.onNodeWithText("2. Low Water").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(words.getValue("downloads.pause")).performClick()
+        compose.waitForIdle()
+        assertEquals(listOf(DownloadOp.DOWNLOAD_OP_PAUSE to two.episode), shell.asked.map { it.op to it.episode })
+        compose.onNodeWithText("1. First Light").performClick()
+        assertEquals("a whole one plays at a tap", listOf(one.key), shell.opened)
+    }
+
+    @Test
+    fun `edit takes away what was picked and nothing else`() {
+        val shell = Holding(away(ferry, one, two))
+        compose.setContent { Brand { DownloadsScreen(shell, shell.seen.value) {} } }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription(words.getValue("profiles.edit")).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Signal Horizon").performClick()
+        compose.waitForIdle()
+        assertEquals("nothing goes before it is confirmed", emptyList<Any>(), shell.asked)
+        compose.onNodeWithText("${words.getValue("say.delete")} (2)").performClick()
+        assertEquals(
+            listOf(one.episode, two.episode).map { DownloadOp.DOWNLOAD_OP_REMOVE to it },
+            shell.asked.map { it.op to it.episode },
+        )
+        assertTrue("picking never plays", shell.opened.isEmpty())
+    }
+
+    @Test
+    fun `an empty page says what it is for and leads to something to download`() {
+        val shell = Holding(homeSeen().copy(active = "p1", sessionScope = "u1/p1", downloads = list()))
+        compose.setContent { Brand { DownloadsScreen(shell, shell.seen.value) {} } }
+        compose.waitForIdle()
+        compose.onNodeWithText(words.getValue("downloads.empty")).assertIsDisplayed()
+        assertEquals("there is nothing to edit", 0, compose.onAllNodesWithContentDescription(words.getValue("profiles.edit")).fetchSemanticsNodes().size)
+        compose.onNodeWithText(words.getValue("downloads.find")).performClick()
+        assertEquals(listOf(contract.Address.HOME), shell.under.went)
+    }
+
+    @Test
+    fun `a title carries a download only when the server offers one`() {
+        val seen = homeSeen().copy(
+            active = "p1", sessionScope = "u1/p1", downloads = list(), detail = filmDetail,
+            route = RouteTarget.newBuilder().setTarget(Target.TARGET_TITLE).setTitle(filmDetail.title).build(),
+        )
+        val shell = Holding(seen)
+        val label = words.getValue("player.download")
+        compose.setContent { Brand { Title(shell, shell.seen.collectAsState().value) } }
+        compose.waitForIdle()
+        assertEquals("not before the server answered", 0, compose.onAllNodesWithText(label).fetchSemanticsNodes().size)
+        shell.under.answerWhere(200, DownloadOffer.newBuilder().setTotalBytes(5).build().toByteArray()) { it.endsWith("/download") }
+        compose.waitForIdle()
+        compose.onNodeWithText(label).performClick()
+        val ask = shell.asked.single()
+        assertEquals(DownloadOp.DOWNLOAD_OP_ADD to filmDetail.title, ask.op to ask.title)
+        assertEquals("the list can draw it with no connection", filmDetail.name, ask.card.name)
+
+        shell.under.show(seen.copy(downloads = list(ferry.toBuilder().setTitle(filmDetail.title).build())))
+        compose.waitForIdle()
+        compose.onNodeWithText(words.getValue("player.downloaded")).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a title the server does not offer has no download`() {
+        val seen = homeSeen().copy(
+            active = "p1", sessionScope = "u1/p1", downloads = list(), detail = filmDetail,
+            route = RouteTarget.newBuilder().setTarget(Target.TARGET_TITLE).setTitle(filmDetail.title).build(),
+        )
+        val shell = Holding(seen)
+        compose.setContent { Brand { Title(shell, seen) } }
+        compose.waitForIdle()
+        shell.under.answerWhere(200, DownloadOffer.getDefaultInstance().toByteArray()) { it.endsWith("/download") }
+        compose.waitForIdle()
+        assertEquals(0, compose.onAllNodesWithText(words.getValue("player.download")).fetchSemanticsNodes().size)
     }
 
     @Test
@@ -164,9 +224,8 @@ class DownloadsUiTest {
             offlineWords = offlineBundle,
             route = RouteTarget.newBuilder().setTarget(Target.TARGET_WATCH).build(),
         )
-        val store = MemoryDownloads(emptyMap())
         thisRun.finish()
-        compose.setContent { Root(OfflineShell(watchSeen, store), tv = false) }
+        compose.setContent { Root(Holding(watchSeen), tv = false) }
         compose.waitForIdle()
         assertEquals(
             "Watch must not have a floating Downloads button overlapping player controls",
@@ -185,9 +244,8 @@ class DownloadsUiTest {
             offlineWords = offlineBundle,
             route = RouteTarget.newBuilder().setTarget(Target.TARGET_WAIT).build(),
         )
-        val store = MemoryDownloads(emptyMap())
         thisRun.finish()
-        compose.setContent { Root(OfflineShell(waitSeen, store), tv = false) }
+        compose.setContent { Root(Holding(waitSeen), tv = false) }
         compose.waitForIdle()
 
         compose.onNodeWithText(words.getValue("downloads.title")).assertIsDisplayed().performClick()

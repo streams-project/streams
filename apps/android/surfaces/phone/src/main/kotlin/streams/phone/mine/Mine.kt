@@ -77,7 +77,7 @@ import streams.phone.SectionRow
 import streams.phone.TOP_BAR
 import streams.phone.WaitingRows
 import streams.phone.bellWords
-import streams.phone.downloads.rememberSavedCount
+import streams.phone.downloads.saved
 import streams.phone.pageEdge
 import streams.phone.pageStamp
 import streams.phone.phoneBottomBar
@@ -153,7 +153,7 @@ fun MineScreen(
     var editingProfile by remember { mutableStateOf<Profile?>(null) }
     var pinProfile by remember { mutableStateOf<Profile?>(null) }
     var askSignOut by remember { mutableStateOf(false) }
-    val savedDownloadCount = rememberSavedCount(shell, seen)
+    val savedDownloadCount = seen.saved().size
     var footHigh by remember { mutableStateOf(0.dp) }
 
     val list = rememberLazyListState()
@@ -344,11 +344,7 @@ fun MineScreen(
                                     )
                                 }
                                 Text(
-                                    if (savedDownloadCount > 0) {
-                                        number(savedDownloadCount)
-                                    } else {
-                                        word("downloads.empty")
-                                    },
+                                    word("downloads.help"),
                                     color = Muted,
                                     fontSize = 14.sp,
                                     maxLines = 2,

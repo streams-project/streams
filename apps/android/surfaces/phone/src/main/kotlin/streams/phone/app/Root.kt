@@ -88,8 +88,15 @@ fun Root(shell: Shell, tv: Boolean) {
         ) {
         Box(Modifier.fillMaxSize().background(Back)) {
             if (!tv && downloadsOpen) {
+                // It lies over the page that opened it, so going anywhere closes it first.
+                val leaving = remember(shell) {
+                    object : Shell by shell {
+                        override fun go(address: String) { downloadsOpen = false; shell.go(address) }
+                    }
+                }
+                val apart = seen.route?.target.let { it == null || it == Target.TARGET_WAIT || it == Target.TARGET_START }
                 key(seen.server, seen.active, seen.sessionScope) {
-                    DownloadsScreen(shell, seen) { downloadsOpen = false }
+                    DownloadsScreen(leaving, seen, offline = apart) { downloadsOpen = false }
                 }
                 return@Box
             }

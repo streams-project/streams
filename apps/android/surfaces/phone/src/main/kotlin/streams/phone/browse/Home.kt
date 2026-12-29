@@ -1,6 +1,6 @@
 package streams.phone
 
-import streams.phone.downloads.rememberSavedCount
+import streams.phone.downloads.saved
 import streams.ports.text
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -96,7 +96,7 @@ private val FirstTint = Color(0xFF1A2A55)
 private val ChipScreens = listOf("series", "films", "games", "new")
 
 /** The page's foot behind the floating bar: clear above it, black under it. */
-private val FootFade = Brush.verticalGradient(
+internal val FootFade = Brush.verticalGradient(
     0f to Color.Transparent,
     0.35f to Back.copy(alpha = 0.35f),
     0.75f to Back.copy(alpha = 0.88f),
@@ -166,7 +166,7 @@ fun Home(shell: Shell, seen: Seen, openDownloads: (() -> Unit)? = null) {
     // and a language with no `app.title` drew a header with nothing in it. `app.title` is still not
     // in `strings/` and is still listed as a deliberate gap by `WordsTest.kt`; the brand is the
     // answer either way, and it is what a person would call this app out loud.
-    val savedCount = rememberSavedCount(shell, seen)
+    val savedCount = seen.saved().size
     val title = pickedGenre?.label
         ?: seen.nav.firstOrNull { it.screen.text == here }?.label
         ?: words["app.title"]?.takeIf { it.isNotEmpty() }

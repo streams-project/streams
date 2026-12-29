@@ -32,7 +32,7 @@ import contract.v1.Cue
 import contract.v1.DeviceClass
 import contract.v1.DeviceList
 import contract.v1.DeviceSession
-import contract.v1.DownloadGrant
+import contract.v1.DownloadState
 import contract.v1.Episode
 import contract.v1.EpisodeRef
 import contract.v1.GateLine
@@ -74,7 +74,6 @@ import contract.v1.Suggestions
 import contract.v1.Target
 import contract.v1.Tile
 import contract.v1.TitleDetail
-import contract.v1.TitleKey
 import contract.v1.Track
 import java.io.File
 import java.io.FileOutputStream
@@ -100,7 +99,6 @@ import streams.phone.search.SearchScreen
 import streams.phone.search.SearchState
 import streams.phone.settings.SettingsScreen
 import streams.ports.Downloads
-import streams.ports.SavedDownload
 import streams.ports.Seen
 import streams.ports.Shell
 import streams.ports.titleKey
@@ -729,19 +727,14 @@ class Dec29VisualSweepTest {
 
     @Test
     fun `13 downloads populated and empty on phone`() {
-        val seen = baseSeen()
-        val saved = listOf(
-            SavedDownload(requireNotNull(titleKey("movie:201")), null, "Night Ferry"),
-            SavedDownload(requireNotNull(titleKey("tv:102")), EpisodeRef.newBuilder().setSeason(1).setEpisode(2).build(), "Signal Horizon"),
+        val seen = baseSeen().copy(
+            downloads = list(
+                kept("movie:201", "Night Ferry", DownloadState.DOWNLOAD_STATE_DONE, minutes = 108, bytes = 1_240_000_000, total = 1_240_000_000),
+                kept("tv:102", "Signal Horizon", DownloadState.DOWNLOAD_STATE_RUNNING, 1 to 2, "Low Water", minutes = 46, bytes = 210_000_000, total = 620_000_000),
+            ),
         )
-        val fakeDownloads = object : Downloads {
-            override fun list(scope: String): List<SavedDownload> = saved
-            override fun download(scope: String, grant: DownloadGrant, label: String?): Boolean = false
-            override fun ready(scope: String, title: TitleKey, episode: EpisodeRef?): String? = null
-            override fun remove(scope: String, title: TitleKey, episode: EpisodeRef?): Boolean = true
-        }
         val shell = object : Shell by Showing(seen) {
-            override val downloads: Downloads = fakeDownloads
+            override val downloads: Downloads = Room()
         }
         show { DownloadsScreen(shell, seen, onBack = { }) }
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Night Ferry").fetchSemanticsNodes().isNotEmpty() }

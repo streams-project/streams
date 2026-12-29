@@ -85,8 +85,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import contract.Address
 import contract.v1.Cue
-import contract.v1.DownloadGrant
-import contract.v1.DownloadGrantRequest
 import contract.v1.PlayState
 import contract.v1.PlayView
 import contract.v1.SubtitleBody
@@ -311,10 +309,6 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
     var dragging by remember { mutableStateOf(false) }
     var dragMs by remember { mutableLongStateOf(0L) }
     var pendingSeekMs by remember { mutableStateOf<Long?>(null) }
-    var downloadMessage by remember { mutableStateOf<String?>(null) }
-    var downloadBusy by remember { mutableStateOf(false) }
-    var downloadsChanged by remember { mutableIntStateOf(0) }
-    var savedPath by remember { mutableStateOf<String?>(null) }
     var seekFlashDir by remember { mutableIntStateOf(0) }
     var seekFlashSeconds by remember { mutableIntStateOf(0) }
     var seekFlashNonce by remember { mutableIntStateOf(0) }
@@ -324,7 +318,6 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
     var brightnessOverridden by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val layoutDirection = LocalLayoutDirection.current
-    val work = androidx.compose.runtime.rememberCoroutineScope()
     val focus = remember { FocusRequester() }
 
     DisposableEffect(context) {
@@ -391,74 +384,6 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
         val ep = current.takeIf { it.hasEpisode() }?.episode
         val address = if (ep != null) "${Address.WATCH}$path/${ep.season}/${ep.episode}" else "${Address.WATCH}$path"
         shell.swap(address)
-    }
-
-    val downloadScope = seen.server.trimEnd('/') + "/" + seen.sessionScope.orEmpty()
-    val download = shell.downloads
-    LaunchedEffect(download, downloadScope, seen.active, play?.title, play?.takeIf { it.hasEpisode() }?.episode, downloadsChanged, tv) {
-        val title = play?.title
-        val episode = play?.takeIf { it.hasEpisode() }?.episode
-        savedPath = null
-        val before = shell.seen.value
-        if (!tv && download != null && seen.active != null && !seen.sessionScope.isNullOrBlank() && title != null &&
-            before.server.trimEnd('/') == seen.server.trimEnd('/') && before.active == seen.active && before.sessionScope == seen.sessionScope
-        ) {
-            val path = withContext(Dispatchers.IO) { download.ready(downloadScope, title, episode) }
-            val after = shell.seen.value
-            if (after.server.trimEnd('/') == seen.server.trimEnd('/') && after.active == seen.active && after.sessionScope == seen.sessionScope) savedPath = path
-        }
-    }
-    fun saveCurrent() {
-        val current = play ?: return
-        val playId = current.takeIf { it.hasDownloadPlayId() }?.downloadPlayId ?: return
-        val profile = seen.active ?: return
-        val sessionScope = seen.sessionScope ?: return
-        val server = seen.server.trimEnd('/')
-        val adapter = download ?: return
-        val attemptId = current.takeIf { it.hasAttempt() }?.attempt ?: return
-        if (!playId.matches(Regex("[A-Za-z0-9_-]{1,128}"))) return
-        downloadBusy = true
-        downloadMessage = null
-        val expectedTitle = current.title
-        val expectedEpisode = current.takeIf { it.hasEpisode() }?.episode
-        val expectedAttemptId = attemptId
-        val reqBytes = DownloadGrantRequest.newBuilder().setAttemptId(attemptId).build().toByteArray()
-        shell.send("POST", "/v1/play/$playId/download", reqBytes) { status, body ->
-            val latest = shell.seen.value
-            val latestPlay = latest.play
-            val latestPlayId = latestPlay?.takeIf { it.hasDownloadPlayId() }?.downloadPlayId
-            val latestAttempt = latestPlay?.takeIf { it.hasAttempt() }?.attempt
-            val latestEpisode = latestPlay?.takeIf { it.hasEpisode() }?.episode
-            if (status !in 200..299 || latest.server.trimEnd('/') != server || latest.active != profile || latest.sessionScope != sessionScope || latestPlayId != playId || latestAttempt != expectedAttemptId || latestPlay.title != expectedTitle || latestEpisode != expectedEpisode) {
-                work.launch { downloadBusy = false; downloadMessage = words["player.download_failed"].orEmpty() }
-                return@send
-            }
-            val grant = readOrNull { DownloadGrant.parseFrom(body) }
-            val grantEpisode = grant?.takeIf { it.hasEpisode() }?.episode
-            if (grant == null || grant.profileId != profile || grant.title != expectedTitle || grantEpisode != expectedEpisode) {
-                work.launch { downloadBusy = false; downloadMessage = words["player.download_failed"].orEmpty() }
-                return@send
-            }
-            work.launch {
-                val transferred = withContext(Dispatchers.IO) {
-                    val before = shell.seen.value
-                    val beforePlay = before.play
-                    val beforePlayId = beforePlay?.takeIf { it.hasDownloadPlayId() }?.downloadPlayId
-                    val beforeAttempt = beforePlay?.takeIf { it.hasAttempt() }?.attempt
-                    val beforeEpisode = beforePlay?.takeIf { it.hasEpisode() }?.episode
-                    before.server.trimEnd('/') == server && before.active == profile && before.sessionScope == sessionScope && beforePlayId == playId && beforeAttempt == expectedAttemptId && beforePlay.title == expectedTitle && beforeEpisode == expectedEpisode && adapter.download(downloadScope, grant, before.detail?.takeIf { it.title == expectedTitle }?.name)
-                }
-                val after = shell.seen.value
-                val afterPlay = after.play
-                val afterPlayId = afterPlay?.takeIf { it.hasDownloadPlayId() }?.downloadPlayId
-                val afterAttempt = afterPlay?.takeIf { it.hasAttempt() }?.attempt
-                val stillCurrent = after.server.trimEnd('/') == server && after.active == profile && after.sessionScope == sessionScope && afterPlayId == playId && afterAttempt == expectedAttemptId
-                val ok = transferred && stillCurrent
-                downloadBusy = false
-                downloadsChanged += 1
-                downloadMessage = words[if (ok) "player.downloaded" else "player.download_failed"].orEmpty()
-            }
-        }
     }
 
     LaunchedEffect(seen.positionMs) {
@@ -1257,43 +1182,6 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
                         )
-                    }
-                    if (!tv && download != null && play != null && seen.active != null && !seen.sessionScope.isNullOrBlank() && (play.hasDownloadPlayId() || savedPath != null)) {
-                        val word = when {
-                            downloadBusy -> words["player.downloading"].orEmpty()
-                            savedPath != null -> words["player.open_download"].orEmpty()
-                            else -> words["player.download"].orEmpty()
-                        }
-                        Text(
-                            word,
-                            Modifier.clip(RoundedCornerShape(Corner.BUTTON.dp)).saysItsWords().clickable(enabled = !downloadBusy) {
-                                val latest = shell.seen.value
-                                val localPath = savedPath
-                                if (latest.server.trimEnd('/') == seen.server.trimEnd('/') && latest.active == seen.active && latest.sessionScope == seen.sessionScope) {
-                                    if (localPath != null) shell.openLocalPlayback(localPath) else saveCurrent()
-                                }
-                                woke += 1
-                            }.padding(horizontal = 12.dp, vertical = 8.dp),
-                            color = Color.White,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
-                        downloadMessage?.takeIf { it.isNotBlank() }?.let { message ->
-                            Text(message, color = Color.White, fontSize = 12.sp)
-                        }
-                        if (savedPath != null) {
-                            Text(
-                                words["player.delete_download"].orEmpty(),
-                                Modifier.clip(RoundedCornerShape(Corner.BUTTON.dp)).saysItsWords().clickable {
-                                    val shown = shell.seen.value
-                                    if (shown.server.trimEnd('/') == seen.server.trimEnd('/') && shown.active == seen.active && shown.sessionScope == seen.sessionScope)
-                                        work.launch(Dispatchers.IO) { download.remove(downloadScope, play.title, play.takeIf { it.hasEpisode() }?.episode); downloadsChanged += 1 }
-                                    woke += 1
-                                }.padding(horizontal = 12.dp, vertical = 8.dp),
-                                color = Color.White,
-                                fontSize = 14.sp,
-                            )
-                        }
                     }
                 }
             }

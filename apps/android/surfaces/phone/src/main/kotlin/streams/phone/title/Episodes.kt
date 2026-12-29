@@ -79,7 +79,7 @@ private val SeasonBottomFade = Brush.verticalGradient(
  * episodes with 130 x 80 dp thumbnails, play rings, localized durations, and synopses.
  */
 @Composable
-fun Episodes(shell: Shell, seen: Seen, data: TitleDetail) {
+fun Episodes(shell: Shell, seen: Seen, data: TitleDetail, savable: Boolean = false) {
     val words = seen.words
     val seasons = data.seasonsList.orEmpty()
     val resumeSeason = data.takeIf { it.hasResume() }?.resume?.takeIf { it.hasEpisode() }?.episode?.season
@@ -150,6 +150,7 @@ fun Episodes(shell: Shell, seen: Seen, data: TitleDetail) {
                     dataPath = data.title.text.replace(':', '/'),
                     words = words,
                     shell = shell,
+                    save = if (savable) ({ SaveArrow(shell, seen, data, seasonNumber, episode) }) else null,
                 )
             }
         }
@@ -241,6 +242,7 @@ private fun EpisodeRow(
     dataPath: String,
     words: Map<String, String>,
     shell: Shell,
+    save: (@Composable () -> Unit)? = null,
 ) {
     val ringShape = RoundedCornerShape(Corner.BUTTON.dp)
     val thumbShape = RoundedCornerShape(Corner.CARD.dp)
@@ -325,6 +327,7 @@ private fun EpisodeRow(
                     )
                 }
             }
+            save?.invoke()
         }
 
         val overview = episode.overview.orEmpty()
