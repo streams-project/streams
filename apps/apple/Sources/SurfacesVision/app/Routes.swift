@@ -214,12 +214,24 @@ struct SearchSubmission: Equatable {
     }
 }
 
+func recommendedSearch(_ screen: Screen?) -> (title: String?, tiles: [Tile]) {
+    guard let screen,
+          let section = screen.sections.first(where: { $0.id == "recommended" }) ?? screen.sections.first,
+          !section.tiles.isEmpty
+    else { return (nil, []) }
+    let title = section.hasTitle && !section.title.isEmpty ? section.title : nil
+    return (title, section.tiles)
+}
+
 struct SearchView: SwiftUI.View {
     let shell: Shell
     let seen: Seen
 
     @State private var query = ""
     @State private var submission: SearchSubmission?
+    @State private var recommendedTitle: String?
+    @State private var recommended: [Tile] = []
+    @State private var recommendedLoaded = false
     @State private var results: [Tile] = []
     @State private var failed = false
     @State private var loading = false
@@ -248,6 +260,8 @@ struct SearchView: SwiftUI.View {
                 .reachable(corner: Round.field)
             }
 
+            let showingRecommended = submission == nil && query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            let shownTiles = showingRecommended ? recommended : results
             if loading {
                 ProgressView(words["say.loading"] ?? "")
                     .frame(maxWidth: .infinity, minHeight: 160)
@@ -255,16 +269,24 @@ struct SearchView: SwiftUI.View {
                 Text(words["error.no_server"] ?? "")
                     .brand(16, 500)
                     .foregroundStyle(InkSoft)
-            } else if results.isEmpty {
-                Text(submission.map { (words["search.empty"] ?? "").fill("query", $0.query) } ?? "")
-                    .brand(16, 500)
-                    .foregroundStyle(InkSoft)
-                    .frame(maxWidth: .infinity, minHeight: 160)
+            } else if shownTiles.isEmpty {
+                if let submission {
+                    Text((words["search.empty"] ?? "").fill("query", submission.query))
+                        .brand(16, 500)
+                        .foregroundStyle(InkSoft)
+                        .frame(maxWidth: .infinity, minHeight: 160)
+                }
             } else {
+                if showingRecommended, let heading = recommendedTitle ?? words["search.recommended"], !heading.isEmpty {
+                    Text(heading)
+                        .brand(22, 700)
+                        .foregroundStyle(Ink)
+                        .accessibilityAddTraits(.isHeader)
+                }
                 ScrollView {
                     let cols = [GridItem(.adaptive(minimum: 200, maximum: 280), spacing: 20)]
                     LazyVGrid(columns: cols, spacing: 20) {
-                        ForEach(results, id: \.title.rawValue) { tile in
+                        ForEach(shownTiles, id: \.title.rawValue) { tile in
                             Button {
                                 shell.go(titleAddress(tile.title))
                             } label: {
@@ -285,6 +307,14 @@ struct SearchView: SwiftUI.View {
             Spacer(minLength: 0)
         }
         .padding(28)
+        .task {
+            guard !recommendedLoaded else { return }
+            recommendedLoaded = true
+            let screen = await shell.read("/v1/screens/search", as: Screen.self)
+            let decoded = recommendedSearch(screen)
+            recommendedTitle = decoded.title
+            recommended = decoded.tiles
+        }
         .onChange(of: query) { _, _ in
             submission = nil
             loading = false
