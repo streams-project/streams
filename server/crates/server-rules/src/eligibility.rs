@@ -42,6 +42,16 @@ fn has_genre(item: &CatalogItem, name: &str) -> bool {
     item.genres.iter().any(|g| g.eq_ignore_ascii_case(name))
 }
 
+/// A genre or a keyword that keeps a title from children whatever its certificate or its written
+/// profile says.
+fn blocked_for_children(item: &CatalogItem) -> bool {
+    KIDS_BLOCKED_GENRES.iter().any(|g| has_genre(item, g))
+        || item
+            .keywords
+            .iter()
+            .any(|k| KIDS_BLOCKED_KEYWORDS.iter().any(|b| k.contains(b)))
+}
+
 /// May this tier see this title?
 #[must_use]
 pub fn eligible(tier: Tier, item: &CatalogItem, models: &(impl TitleProfiles + ?Sized)) -> bool {
@@ -49,6 +59,9 @@ pub fn eligible(tier: Tier, item: &CatalogItem, models: &(impl TitleProfiles + ?
         return true;
     }
     if item.adult || item.flags & FLAG_SUGGESTIVE != 0 {
+        return false;
+    }
+    if tier.is_kids() && blocked_for_children(item) {
         return false;
     }
     if item.cert == 0 {
@@ -70,16 +83,6 @@ pub fn eligible(tier: Tier, item: &CatalogItem, models: &(impl TitleProfiles + ?
     if !tier.is_kids() {
         return true;
     }
-    if KIDS_BLOCKED_GENRES.iter().any(|g| has_genre(item, g)) {
-        return false;
-    }
-    let blocked_word = item
-        .keywords
-        .iter()
-        .any(|k| KIDS_BLOCKED_KEYWORDS.iter().any(|b| k.contains(b)));
-    if blocked_word {
-        return false;
-    }
     let kids_or_family = has_genre(item, "Kids") || has_genre(item, "Family");
     let kids_reality = has_genre(item, "Reality")
         && !matches!(item.tv_type.as_deref(), Some("Talk Show" | "News"));
@@ -91,6 +94,9 @@ pub fn eligible(tier: Tier, item: &CatalogItem, models: &(impl TitleProfiles + ?
 
 /// A page of an adult genre does not carry children's titles for an adult caller. Kids tiers are
 /// limited by eligibility, and pages about kids, family, animation or anime keep them.
+///
+/// A mild certificate alone does not make a title a children's one: most westerns, musicals and
+/// comedies made before 1970 are a U or a PG, and they belong on their own genre's page.
 #[must_use]
 pub fn audience_fits(
     keeps_children: bool,
@@ -101,8 +107,8 @@ pub fn audience_fits(
     if keeps_children || tier.is_kids() {
         return true;
     }
-    if item.cert != 0 {
-        return item.cert >= 3;
+    if item.cert >= 3 {
+        return true;
     }
     if let Some(model) = models.get(item.id) {
         return model.audience & (TEEN | ADULT) != 0;
@@ -305,6 +311,17 @@ mod tests {
         };
         assert!(eligible(Tier::OlderKids, &unrated, &kids));
         assert!(eligible(Tier::Twelve, &unrated, &kids));
+        for (genres, words) in [
+            (&["Family", "Horror"][..], &[][..]),
+            (&["Family"], &["murder"]),
+        ] {
+            let mut blocked = item(genres, words, false, 0);
+            blocked.media_type = "movie".into();
+            assert!(
+                !eligible(Tier::OlderKids, &blocked, &kids),
+                "a written profile does not lift the genre and keyword blocks"
+            );
+        }
         let grown = with_model(1, ADULT, &["nudity"]);
         assert!(!eligible(Tier::OlderKids, &unrated, &grown));
         assert!(!eligible(Tier::Twelve, &unrated, &grown));
@@ -321,6 +338,12 @@ mod tests {
         assert!(audience_fits(true, Tier::Adult, &none, &family));
         assert!(audience_fits(false, Tier::OlderKids, &none, &family));
         assert!(audience_fits(false, Tier::Adult, &none, &rated(3)));
+        for mild in [1, 2] {
+            assert!(
+                audience_fits(false, Tier::Adult, &none, &rated(mild)),
+                "an old drama rated U or PG stays on its genre's page"
+            );
+        }
         assert!(!audience_fits(
             false,
             Tier::Adult,

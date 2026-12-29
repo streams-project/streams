@@ -92,7 +92,7 @@ pub fn row_to_item(row: &rusqlite::Row) -> rusqlite::Result<CatalogItem> {
             .max(0) as u32,
         networks: json_list(row.get::<_, Option<String>>(21).unwrap_or(None), false),
         other_names: json_list(row.get::<_, Option<String>>(22).unwrap_or(None), false),
-        cert: cert_rank(certs.as_deref()),
+        cert: limit_rank(certs.as_deref()),
         cert_gb: gb,
         cert_us: us,
         flags,

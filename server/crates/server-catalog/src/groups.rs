@@ -155,7 +155,8 @@ mod tests {
         path
     }
 
-    const WORLD: &str = ", w1 INTEGER, w2 INTEGER, atom INTEGER, th1 INTEGER, th2 INTEGER, th3 INTEGER";
+    const WORLD: &str =
+        ", w1 INTEGER, w2 INTEGER, atom INTEGER, th1 INTEGER, th2 INTEGER, th3 INTEGER";
 
     #[test]
     fn a_built_set_without_review_vectors_keeps_its_groups() {
@@ -163,7 +164,9 @@ mod tests {
         assert_eq!(map.len(), 2, "only titles the view shows");
         let film = map[&item_key("movie", 7)];
         assert_eq!(
-            (film.w1, film.w2, film.atom, film.th1, film.theme, film.th3, film.vf),
+            (
+                film.w1, film.w2, film.atom, film.th1, film.theme, film.th3, film.vf
+            ),
             (1, 2, 3, 4, 5, 6, -1)
         );
         assert!(map.contains_key(&item_key("tv", 7)));
