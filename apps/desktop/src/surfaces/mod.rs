@@ -391,8 +391,9 @@ pub struct Surface {
     trail: Vec<(String, f64)>,
     /// How far the page being gone back to was scrolled when it was left.
     returning: Option<f64>,
-    /// How many pages each row has been moved along, by its section id.
-    paged: BTreeMap<String, u32>,
+    /// Scroll motion and position by section id.
+    paged: BTreeMap<String, browse::RowPaging>,
+    reduce_motion: bool,
     /// What the pointer has brought up over the page.
     peek: peek::Peek,
 }
@@ -504,6 +505,7 @@ impl Surface {
             trail: Vec::new(),
             returning: None,
             paged: BTreeMap::new(),
+            reduce_motion: false,
             peek: peek::Peek::default(),
         }
     }
@@ -1787,8 +1789,19 @@ impl Surface {
                 Vec::new()
             }
             Ask::Page { section, on } => {
-                let at = self.paged.entry(section).or_insert(0);
-                *at = if on { *at + 1 } else { at.saturating_sub(1) };
+                if let Some(found) = self
+                    .screen
+                    .iter()
+                    .flat_map(|screen| &screen.sections)
+                    .find(|candidate| candidate.id == section)
+                {
+                    let across = sizes::across(self.last_window.get().wide) as usize;
+                    let last = found.tiles.len().saturating_sub(across);
+                    self.paged
+                        .entry(section)
+                        .or_default()
+                        .step(on, across, last, self.reduce_motion);
+                }
                 Vec::new()
             }
             Ask::Local(LocalMove::Noop) => Vec::new(),
@@ -2580,17 +2593,35 @@ impl Surface {
             at.saturating_duration_since(now)
                 .max(Duration::from_millis(1))
         });
-        [self.countdown(), due, peek].into_iter().flatten().min()
+        let paging = self
+            .paged
+            .values()
+            .any(browse::RowPaging::moving)
+            .then(|| Duration::from_millis(16));
+        [self.countdown(), due, peek, paging].into_iter().flatten().min()
     }
 
     /// What was waiting for this moment: the words in Search, once the typing has stopped, and what
     /// comes up under a pointer that has rested.
     pub fn tick(&mut self, now: Instant) -> Vec<Ask> {
+        for page in self.paged.values_mut() {
+            page.advance(now);
+        }
         let mut asks = self.peek_tick(now);
         if self.search.due().is_some_and(|at| at <= now) {
             asks.extend(self.search_now());
         }
         asks
+    }
+
+    /// Honor the window system's motion preference for the rows, including a move in progress.
+    pub fn set_reduce_motion(&mut self, reduce: bool) {
+        self.reduce_motion = reduce;
+        if reduce {
+            for page in self.paged.values_mut() {
+                page.finish();
+            }
+        }
     }
 
     /// How long until the count beside a code changes.

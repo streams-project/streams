@@ -1649,6 +1649,14 @@ win.makeKeyAndOrderFront(nil)
 win.makeFirstResponder(canvas)
 app.activate(ignoringOtherApps: true)
 emit(["ev": "ready", "wid": win.windowNumber, "pid": ProcessInfo.processInfo.processIdentifier])
+func sendMotionPreference() {
+    emit(["ev": "reduceMotion", "reduce": NSWorkspace.shared.accessibilityDisplayShouldReduceMotion])
+}
+sendMotionPreference()
+let motionObserver = NSWorkspace.shared.notificationCenter.addObserver(
+    forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+    object: nil, queue: .main
+) { _ in sendMotionPreference() }
 
 var hasSized = false
 DispatchQueue.global(qos: .userInitiated).async {
@@ -2707,8 +2715,8 @@ fn scene_to_painter_json(
 #[cfg(target_os = "macos")]
 fn ensure_macos_painter(cache_dir: &Path) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(cache_dir)?;
-    let src_path = cache_dir.join("desktop_macos_painter_v17.swift");
-    let bin_path = cache_dir.join("desktop_macos_painter_v17");
+    let src_path = cache_dir.join("desktop_macos_painter_v18.swift");
+    let bin_path = cache_dir.join("desktop_macos_painter_v18");
     let font_path = cache_dir.join("inter.ttf");
     if std::fs::metadata(&font_path).map_or(0, |file| file.len()) != BRAND_FONT.len() as u64 {
         std::fs::write(&font_path, BRAND_FONT)?;
@@ -2963,6 +2971,7 @@ fn resolve_server(
 
 #[derive(Debug, PartialEq)]
 enum WindowEvent {
+    ReduceMotion(bool),
     Ready {
         wid: i64,
         pid: i64,
@@ -2998,6 +3007,7 @@ enum WindowEvent {
 fn parse_window_event(raw: &str) -> Option<WindowEvent> {
     let ev = serde_json::from_str::<serde_json::Value>(raw).ok()?;
     match ev.get("ev").and_then(serde_json::Value::as_str)? {
+        "reduceMotion" => ev.get("reduce").and_then(serde_json::Value::as_bool).map(WindowEvent::ReduceMotion),
         "ready" => Some(WindowEvent::Ready {
             wid: ev
                 .get("wid")
@@ -3093,6 +3103,10 @@ where
         let mut moved = None;
         while let Ok(ev) = ui_rx.try_recv() {
             match ev {
+                WindowEvent::ReduceMotion(reduce) => {
+                    surface.set_reduce_motion(reduce);
+                    dirty = true;
+                }
                 WindowEvent::Ready { wid, pid } => {
                     println!("window_ready wid={wid} pid={pid}");
                     let _ = std::io::stdout().flush();

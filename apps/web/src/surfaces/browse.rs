@@ -871,6 +871,60 @@ fn page_step(across: usize, pitch: f64) -> f64 {
     across as f64 * pitch
 }
 
+const ROW_PAGE_MS: f64 = 750.0;
+
+/// Invert the time coordinate of cubic-bezier(0.4, 0, 0.2, 1).
+fn paging_progress(time: f64) -> f64 {
+    let (mut lo, mut hi) = (0.0, 1.0);
+    for _ in 0..18 {
+        let t = (lo + hi) / 2.0;
+        let rest = 1.0 - t;
+        let x = (1.2 * rest * rest + 0.6 * rest * t + t * t) * t;
+        if x < time {
+            lo = t;
+        } else {
+            hi = t;
+        }
+    }
+    let t = (lo + hi) / 2.0;
+    t * t * (3.0 - 2.0 * t)
+}
+
+#[derive(Clone, Copy)]
+struct RowMove {
+    from: f64,
+    to: f64,
+    start: f64,
+}
+
+fn page_frame(
+    strip: web_sys::Element,
+    clock: web_sys::Performance,
+    paging: RwSignal<Option<RowMove>>,
+    motion: RowMove,
+) {
+    request_animation_frame(move || {
+        if !strip.is_connected()
+            || !paging
+                .try_get_untracked()
+                .flatten()
+                .is_some_and(|active| active.start == motion.start)
+        {
+            return;
+        }
+        let time = (clock.now() - motion.start) / ROW_PAGE_MS;
+        if time >= 1.0 {
+            strip.scroll_to_with_x_and_y(motion.to, 0.0);
+            paging.set(None);
+            let _ = strip.remove_attribute("data-paging");
+        } else {
+            let offset = motion.from + (motion.to - motion.from) * paging_progress(time);
+            strip.scroll_to_with_x_and_y(offset, 0.0);
+            page_frame(strip, clock, paging, motion);
+        }
+    });
+}
+
 /// Which of a row's two controls stand, from where the row is scrolled to: (the one that goes
 /// back, the one that goes on).
 ///
@@ -896,29 +950,77 @@ fn Row(section: Section, depth: Depth) -> impl IntoView {
     let opened = section.clone();
     let scrolled = section.clone();
     let strip = NodeRef::<leptos::html::Div>::new();
-    // Nothing is scrolled yet and a row almost always holds more than it shows, so the control
-    // that goes on stands from the start and the one that goes back does not. A row too short to
-    // scroll corrects the second of these on its first scroll event, which is also the only way
-    // a viewer can learn it is short.
-    let stand = RwSignal::new((false, true));
+    let paging = RwSignal::new(None::<RowMove>);
+    let stop_paging = move || {
+        if paging.get_untracked().is_some() && let Some(strip) = strip.get() {
+            paging.set(None);
+            let _ = strip.remove_attribute("data-paging");
+        }
+    };
+    let stand = RwSignal::new((false, false));
+    let measure = move || {
+        if let Some(strip) = strip.get_untracked() {
+            stand.set(controls(
+                f64::from(strip.scroll_left()).abs(),
+                f64::from(strip.client_width()),
+                f64::from(strip.scroll_width()),
+            ));
+        }
+    };
+    Effect::new(move |_| {
+        strip.track();
+        depth.parts.track();
+        // Read after the row and any newly appended tiles are in the document.
+        request_animation_frame(move || {
+            if stand.try_get_untracked().is_some() {
+                measure();
+            }
+        });
+    });
+    on_window(leptos::ev::resize, move |_| {
+        stop_paging();
+        measure();
+    });
     let page = move |back: bool| {
         let Some(strip) = strip.get() else {
             return;
         };
-        // The tiles in the document, counted off the row itself rather than off the answer it
-        // was built from: the control moves what is drawn, and the two are the same count only
-        // while the row is not mid-read. The reference counts them the same way, before a press
-        // and after it.
-        let held = f64::from(strip.child_element_count());
-        let length = f64::from(strip.scroll_width());
-        if held <= 0.0 || length <= 0.0 {
+        let Some(window) = web_sys::window() else {
             return;
-        }
-        // The strip spans the page, so its own box is the window the style sheet's queries are
-        // matched against, and the count it draws is the count this moves by.
+        };
+        let Some(first) = strip.first_element_child() else {
+            return;
+        };
+        let Some(tail) = strip.last_element_child().filter(|tail| tail != &first) else {
+            return;
+        };
+        let last = f64::from((strip.scroll_width() - strip.client_width()).max(0));
+        let pitch = if let (Some(first), Some(tail)) = (
+            first.dyn_ref::<web_sys::HtmlElement>(),
+            tail.dyn_ref::<web_sys::HtmlElement>(),
+        ) {
+            f64::from((tail.offset_left() - first.offset_left()).abs())
+                / f64::from(strip.child_element_count() - 1)
+        } else {
+            return;
+        };
         let across = super::empty::tiles_across(f64::from(strip.client_width()));
-        let step = page_step(across, length / held);
-        strip.scroll_by_with_x_and_y(if back { -step } else { step }, 0.0);
+        let step = page_step(across, pitch);
+        let dir = if strip.matches("[dir=rtl] *").unwrap_or(false) { -1.0 } else { 1.0 };
+        let from = f64::from(strip.scroll_left());
+        let target = paging.get_untracked().map_or(from, |motion| motion.to);
+        let to = ((target * dir) + if back { -step } else { step }).clamp(0.0, last) * dir;
+        let still = window.match_media("(prefers-reduced-motion: reduce)")
+            .ok().flatten().is_some_and(|query| query.matches());
+        if let Some(clock) = window.performance().filter(|_| !still) {
+            let motion = RowMove { from, to, start: clock.now() };
+            paging.set(Some(motion));
+            let _ = strip.set_attribute("data-paging", "");
+            page_frame(strip.into(), clock, paging, motion);
+        } else {
+            stop_paging();
+            strip.scroll_to_with_x_and_y(to, 0.0);
+        }
     };
     let heading = move || {
         let name = name.clone();
@@ -946,6 +1048,9 @@ fn Row(section: Section, depth: Depth) -> impl IntoView {
             <div
                 class="strip"
                 node_ref=strip
+                on:wheel=move |_| stop_paging()
+                on:pointerdown=move |_| stop_paging()
+                on:focusin=move |_| stop_paging()
                 on:scroll=move |event| {
                     let Some(strip) = event.target().and_then(|target| {
                         target.dyn_into::<web_sys::Element>().ok()
@@ -962,7 +1067,7 @@ fn Row(section: Section, depth: Depth) -> impl IntoView {
                     }
                     let pitch = whole / held;
                     let seen = f64::from(strip.client_width());
-                    let at = f64::from(strip.scroll_left());
+                    let at = f64::from(strip.scroll_left()).abs();
                     stand.set(controls(at, seen, whole));
                     let left = (whole - at - seen) / pitch;
                     if left <= tiles_ahead(seen / pitch) as f64 {
@@ -2146,6 +2251,16 @@ mod tests {
             ),
             arrow
         );
+    }
+
+    #[test]
+    fn row_paging_curve_matches_material_standard_750ms() {
+        assert_eq!(super::ROW_PAGE_MS, 750.0);
+        assert!(super::paging_progress(0.0).abs() < 1e-4);
+        assert!((super::paging_progress(1.0) - 1.0).abs() < 1e-4);
+        // cubic-bezier(0.4, 0, 0.2, 1) passes through ~0.80 at t = 0.5 (fast start, gentle settle).
+        let mid = super::paging_progress(0.5);
+        assert!(mid > 0.75 && mid < 0.85, "expected ~0.80 at midpoint, got {mid}");
     }
 
     /// Which of a row's controls stand, and when.

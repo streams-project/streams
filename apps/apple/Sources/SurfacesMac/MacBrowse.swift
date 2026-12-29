@@ -417,7 +417,9 @@ struct MacRow: SwiftUI.View {
 
     private func step(_ arrow: String, _ word: String, to place: Int, _ tiles: [Tile]) -> some SwiftUI.View {
         Button {
-            withAnimation(still ? nil : .easeInOut(duration: 0.4)) { first = tiles[place].title.rawValue }
+            withAnimation(still ? nil : .timingCurve(0.4, 0, 0.2, 1, duration: 0.75)) {
+                first = tiles[place].title.rawValue
+            }
         } label: {
             Text(arrow)
                 .brand(28, 400)
