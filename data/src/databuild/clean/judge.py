@@ -52,6 +52,17 @@ def story(row: Any, bar: Bar) -> str:
     return min(texts)[3] if texts else english
 
 
+def tongues(row: Any) -> int:
+    """In how many languages the title's story is told."""
+    held = _json(row["translations"], {})
+    told = {
+        tag.split("-")[0]
+        for tag, t in held.items()
+        if isinstance(t, dict) and str(t.get("overview") or "").strip()
+    }
+    return len(told | ({"en"} if (row["overview"] or "").strip() else set()))
+
+
 def facts_of(row: Any, known: Known, bar: Bar) -> Facts:
     """What a pulled row and the evidence say about one title."""
     return Facts(
@@ -70,6 +81,7 @@ def facts_of(row: Any, known: Known, bar: Bar) -> Facts:
         editions=known.editions,
         awards=known.awards,
         catalogues=known.catalogues,
+        tongues=tongues(row),
         certificates=_json(row["certs"], {}),
         shops=frozenset(_json(row["shops"], [])),
         networks=tuple(_json(row["networks"], [])),

@@ -201,6 +201,19 @@ def test_what_is_known_to_be_bad_leaves_search_too_unless_it_is_famous():
     assert shelf(replace(FILM, votes=900, rating=9.0, adult=True)) == OUT
 
 
+def test_a_story_told_in_many_languages_speaks_for_a_title():
+    assert shelf(replace(FILM, tongues=9)) == BROWSE
+    assert shelf(replace(FILM, tongues=8)) == SEARCH
+    assert shelf(replace(FILM, tongues=4, editions=articles("de"))) == BROWSE
+    assert shelf(replace(FILM, tongues=3, editions=articles("de"))) == SEARCH
+
+
+def test_two_boards_are_a_sign_even_when_nobody_sells_the_series():
+    rated = replace(SERIES, editions=articles("ko"), certificates={"KR": "15"})
+    assert shelf(rated) == SEARCH
+    assert shelf(replace(rated, certificates={"KR": "15", "US": "TV-14"})) == BROWSE
+
+
 def test_awards_and_services_are_switches():
     prized = replace(FILM, awards=1)
     assert shelf(prized) == BROWSE

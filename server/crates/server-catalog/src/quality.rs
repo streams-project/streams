@@ -47,6 +47,9 @@ const ROW_RATING: f32 = 5.0;
 /// The same on a page whose members were chosen one by one, and for reality and children's titles.
 const NICHE_ROW_RATING: f32 = 4.5;
 
+/// What the order takes off a title with no wide picture: about a point of rating.
+const NO_WIDE_PICTURE: f32 = 2.0;
+
 /// A rating pulled to the middle while few have voted. One 10 from one person is a 6.4, and a title
 /// nobody voted on yet is neither good nor bad.
 #[must_use]
@@ -55,19 +58,25 @@ pub fn settled_rating(item: &CatalogItem) -> f32 {
     (votes * item.vote_average + SETTLE_VOTES * MU_0) / (votes + SETTLE_VOTES)
 }
 
-/// May a title somebody vouches for stand in a row? It needs its pictures and must not be known to
-/// be poor. How popular it is today is not asked.
+/// May a title somebody vouches for stand in a row? It needs a poster and must not be known to be
+/// poor. A wide picture is not asked for: every app draws the poster in a wide place when there is none. How popular it is today is not asked.
 #[must_use]
 pub fn vouched_member(item: &CatalogItem, niche: bool) -> bool {
     let least = if niche { NICHE_ROW_RATING } else { ROW_RATING };
-    settled_rating(item) >= least && item.has_poster() && item.has_backdrop()
+    settled_rating(item) >= least && item.has_poster()
 }
 
 /// The order of titles somebody vouches for: how good people say it is, how strongly it is vouched
-/// for (0 to 1), and a little for today's popularity. On the scale of [`item_quality`].
+/// for (0 to 1), and a little for today's popularity. A title with no wide picture comes later,
+/// because a poster cut to a wide tile looks worse. On the scale of [`item_quality`].
 #[must_use]
 pub fn vouched_quality(item: &CatalogItem, proof: f32) -> f32 {
     2.0 * settled_rating(item) + 18.0 * proof + 0.5 * item.popularity.max(0.0).ln_1p()
+        - if item.has_backdrop() {
+            0.0
+        } else {
+            NO_WIDE_PICTURE
+        }
 }
 
 /// Sort items best quality first, ties by id (a page must not depend on the hash map order of the catalog). The score is computed once per item, not once per comparison.

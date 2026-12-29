@@ -342,6 +342,13 @@ fn a_row_takes_vouched_titles_whatever_their_popularity_and_no_poor_ones() {
     assert!(fits(1), "popularity 0.1 keeps nothing out");
     assert!(fits(4), "nobody voted yet, so nobody said it is poor");
     assert!(!fits(3), "900 people say it is poor");
+    let mut plain = map[&1].clone();
+    plain.flags &= !server_domain::catalog::FLAG_BACKDROP;
+    assert!(map.row_member(&plain, false), "a poster is enough");
+    assert!(
+        map.quality(&plain) < map.quality(&map[&1]),
+        "and stands after a wide picture"
+    );
 }
 
 #[test]

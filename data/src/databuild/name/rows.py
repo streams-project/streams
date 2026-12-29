@@ -90,11 +90,11 @@ def load_titles(titles_db: Path, where: str, bar: Bar) -> dict[int, dict[str, An
     held: dict[int, dict[str, Any]] = {}
     for row in db.execute(
         "SELECT id, media_type, genres, keywords, release_year, original_language, origin_country,"
-        " vote_average, vote_count, poster_path, backdrop_path,"
+        " vote_average, vote_count, poster_path,"
         f" is_anime FROM titles WHERE {where}"
     ):
         key, kind, genres, kw, year, language, country, rating, votes = row[:9]
-        poster, backdrop, anime = row[9:]
+        poster, anime = row[9:]
         settled = Facts(kind, key, votes=votes or 0, rating=rating or 0.0)
         held[key] = {
             "kind": kind,
@@ -105,9 +105,7 @@ def load_titles(titles_db: Path, where: str, bar: Bar) -> dict[int, dict[str, An
             "countries": _json_set(country),
             "anime": bool(anime),
             # the same test the server puts a title through before it stands in a row
-            "quality": settled_rating(settled, bar) >= bar.row_rating
-            and bool(poster)
-            and bool(backdrop),
+            "quality": settled_rating(settled, bar) >= bar.row_rating and bool(poster),
         }
     db.close()
     return held

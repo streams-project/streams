@@ -74,6 +74,9 @@ class Bar:
     famous_articles: int = 9
     # Film archives and databases that list a title, for a sign.
     catalogues: int = 15
+    # Languages with a story, among those `tmdb.languages` keeps. The numbers are for its seventeen.
+    tongues_sign: int = 4
+    tongues_proof: int = 9
     # Votes, as a share of what a known title of its kind, language and decade usually has.
     audience_proof: float = 1.0
     audience_sign: float = 0.25

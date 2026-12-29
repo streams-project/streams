@@ -1,8 +1,8 @@
 """Why a title is in the catalogue: proof, from people who do not copy one another.
 
-Five groups can vouch for a title: the people who write encyclopaedias, the archives and databases
-that catalogue films, the people who watch, the boards that rate what is released, and the channels
-that broadcast series. Each group gives a
+Six groups can vouch for a title: the people who write encyclopaedias, the archives and databases
+that catalogue films, the people who retell a title in their own language, the people who watch, the
+boards that rate what is released, and the channels that broadcast series. Each group gives a
 title nothing, a sign or a proof. A title goes on the shelves with one proof, or with signs from two
 groups. Popularity is not a group: it moves by the day and it favours one language, so it neither
 lets a title in nor keeps one out.
@@ -60,6 +60,7 @@ class Facts:
     editions: frozenset[str] = frozenset()
     awards: int = 0
     catalogues: int = 0
+    tongues: int = 0
     certificates: Mapping[str, str] = field(default_factory=dict)
     shops: frozenset[str] = frozenset()
     networks: tuple[str, ...] = ()
@@ -159,6 +160,14 @@ def catalogue_level(facts: Facts, bar: Bar) -> tuple[int, str]:
     return NOTHING, ""
 
 
+def translation_level(facts: Facts, bar: Bar) -> tuple[int, str]:
+    """Languages in which somebody wrote down the story. Nobody translates what nobody looks up."""
+    if facts.tongues >= bar.tongues_sign:
+        level = PROOF if facts.tongues >= bar.tongues_proof else SIGN
+        return level, f"languages:{facts.tongues}"
+    return NOTHING, ""
+
+
 def audience_level(facts: Facts, norms: Norms, bar: Bar) -> tuple[int, str]:
     usual = norms.usual_votes(facts)
     if facts.votes >= max(bar.votes_proof_least, bar.audience_proof * usual):
@@ -169,12 +178,12 @@ def audience_level(facts: Facts, norms: Norms, bar: Bar) -> tuple[int, str]:
 
 
 def release_level(facts: Facts, bar: Bar) -> tuple[int, str]:
-    """Age boards of several countries are a proof. One board is a sign when the title can also be
-    watched somewhere. A shop alone says nothing: anybody can sell their own film."""
+    """Age boards of several countries are a proof. Two are a sign, and one is when the title can
+    also be watched somewhere. A shop alone says nothing: anybody can sell their own film."""
     rated = boards(facts)
     if rated >= (bar.film_boards if facts.kind == "movie" else bar.series_boards):
         return PROOF, f"boards:{rated}"
-    if rated and shops(facts, bar):
+    if rated >= 2 or (rated and shops(facts, bar)):
         return SIGN, f"boards:{rated}"
     return NOTHING, ""
 
@@ -204,6 +213,7 @@ def about_itself(facts: Facts, norms: Norms, bar: Bar) -> dict[str, Level]:
     return {
         "articles": articles_level(facts, norms, bar),
         "catalogues": catalogue_level(facts, bar),
+        "translation": translation_level(facts, bar),
         "audience": audience_level(facts, norms, bar),
         "release": release_level(facts, bar),
     }
