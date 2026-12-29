@@ -22,6 +22,7 @@ import { commandAction, hideCommand, listCommand } from '../../contract/effects'
 import { Pictures, Seen, Shell } from '../../ports/Ports';
 import { Billboard } from './Billboard';
 import { ProfileMenu } from './ProfileMenu';
+import { PopularCard } from './PopularCard';
 import { BarItem, BottomBar } from './BottomBar';
 import { Chip, ChipRow, TopBar } from './Header';
 import { Depth, Page } from './Paging';
@@ -69,6 +70,8 @@ export struct Home {
   @Local atTop: boolean = true;
   @Local categories: boolean = false;
   @Local profileOpen: boolean = false;
+  @Local popularSection: string = '';
+  @Local popularTiles: Tile[] = [];
   /** The row a name opened as a page, and the titles it had when it opened. */
   @Local gridOf: Section | null = null;
   @Local gridTiles: Tile[] = [];
@@ -104,7 +107,10 @@ export struct Home {
       this.profileOpen = false;
       this.gridOf = null;
       this.chipsHidden = false;
-      this.scroller.scrollToIndex(0);
+      if (this.routeKey.length > 0) {
+        this.scroller.scrollToIndex(0);
+      }
+      this.popularSection = '';
     }
     this.routeKey = key;
     this.pageSource = this.currentScreen();
@@ -148,6 +154,10 @@ export struct Home {
     }
     this.lead = lead;
     this.rowList = rows;
+    if (this.onPopular()) {
+      const selected = rows.find((row: Section) => row.id === this.popularSection);
+      this.pickPopular(selected ?? rows[0] ?? null);
+    }
   }
 
   build() {
@@ -200,23 +210,41 @@ export struct Home {
             Stack().height(BILLBOARD_GAP)
           }
         }
-        Repeat<Section>(this.rowList)
-          .each((held: RepeatItem<Section>) => {
-            ListItem() {
-              this.aRow(held.item);
-            }
-          })
-          .key((section: Section, index: number) => section.id)
+        if (this.onPopular()) {
+          Repeat<Tile>(this.popularTiles)
+            .each((held: RepeatItem<Tile>) => {
+              ListItem() {
+                PopularCard({
+                  tile: held.item,
+                  shell: this.shell,
+                  seen: this.seen,
+                  pictures: this.pictures,
+                  cardWidth: this.screenWide - ROW_START * 2,
+                })
+              }
+              .padding({ start: LengthMetrics.vp(ROW_START), end: LengthMetrics.vp(ROW_START), bottom: ROW_START })
+            })
+            .key((tile: Tile) => tile.title)
+            .virtualScroll()
+        } else {
+          Repeat<Section>(this.rowList)
+            .each((held: RepeatItem<Section>) => {
+              ListItem() {
+                this.aRow(held.item);
+              }
+            })
+            .key((section: Section, index: number) => section.id)
           // ArkUI's per-kind reuse pool is `.templateId()` plus a `.template()` per kind, which is
           // what Compose's `contentType` gives `browse/Home.kt:202-208`. It is deliberately NOT
           // wired here: all four row kinds build the same component, so four templates would be
           // four copies of one line, and whether separate pools are worth anything is a question
           // about fling cost on a device nobody has. It is an open item in the note, with the
           // measurement that would settle it.
-          .virtualScroll()
-        if (this.onMine() && this.hasScreen() && this.rowList.length === 0) {
+            .virtualScroll()
+        }
+        if ((this.onMine() || this.onPopular()) && this.hasScreen() && this.rowList.length === 0) {
           ListItem() {
-            Text(word(this.seen, 'mine.empty'))
+            Text(this.onMine() ? word(this.seen, 'mine.empty') : word(this.seen, 'error.not_found'))
               .fontSize(ROW_NAME_TYPE)
               .fontColor(MUTED)
               .width('100%')
@@ -238,7 +266,9 @@ export struct Home {
       .onDidScroll((y: number, _state: ScrollState) => this.travelled(y))
       .onScrollIndex((start: number, end: number) => {
         const page = this.page;
-        if (page !== null) {
+        if (this.onPopular()) {
+          this.morePopular(end);
+        } else if (page !== null) {
           // The billboard and the gap under it are two items of the list, so the rows start two in.
           page.near(this.rowList.length + (this.lead === null ? 0 : 2), end);
         }
@@ -258,22 +288,22 @@ export struct Home {
           goBack: () => this.shell.back(),
           goBell: () => this.shell.go(ADDRESS.NOTIFICATIONS),
         })
-        if (!this.onMine()) {
+        if (!this.onMine() && (!this.onPopular() || this.rowList.length > 0)) {
           Stack({ alignContent: Alignment.Top }) {
             ChipRow({
               seen: this.seen,
               chips: this.chips(),
-              shown: this.chipsHidden ? 0 : 1,
+              shown: this.chipsHidden && !this.onPopular() ? 0 : 1,
             })
           }
           .width('100%')
-          .height(this.chipsHidden ? 0 : CHIP_ROW)
+          .height(this.chipsHidden && !this.onPopular() ? 0 : CHIP_ROW)
           .clip(true)
           .animation({ duration: CHIPS_MS })
         }
       }
       .width('100%')
-      .backgroundColor(this.onMine() || !this.atTop ? BACK : argb(BACK, 0))
+      .backgroundColor(this.onMine() || this.onPopular() || !this.atTop ? BACK : argb(BACK, 0))
       .bindSheet(this.profileOpen, this.profileSheet(), {
         height: SheetSize.LARGE,
         backgroundColor: PLATE,
@@ -426,6 +456,28 @@ export struct Home {
     return this.here() === 'mine';
   }
 
+  private onPopular(): boolean {
+    return this.here() === 'new';
+  }
+
+  private pickPopular(section: Section | null): void {
+    this.popularSection = section?.id ?? '';
+    this.popularTiles = section === null ? [] : this.depth?.tiles(section) ?? section.tiles ?? [];
+  }
+
+  private morePopular(end: number): void {
+    const section = this.rowList.find((row: Section) => row.id === this.popularSection);
+    const depth = this.depth;
+    if (section !== undefined && depth !== null) {
+      depth.listen(section.id, (tiles: Tile[]) => {
+        if (this.depth === depth && section.id === this.popularSection) {
+          this.popularTiles = tiles;
+        }
+      });
+      depth.reach(section, this.popularTiles.length, end);
+    }
+  }
+
   private headerRoom(): number {
     return this.onMine() ? TOP_BAR : TOP_BAR + CHIP_ROW;
   }
@@ -572,6 +624,20 @@ export struct Home {
   /** On Home the pages the reference lists, on a page the Categories menu alone. `browse/Home.kt:324-343`. */
   private chips(): Chip[] {
     const held: Chip[] = [];
+    if (this.onPopular()) {
+      for (const section of this.rowList) {
+        const label = section.title ?? '';
+        if (label.length > 0) {
+          held.push(new Chip(label, section.id === this.popularSection, false, () => {
+            if (section.id !== this.popularSection) {
+              this.pickPopular(section);
+              this.scroller.scrollToIndex(0);
+            }
+          }));
+        }
+      }
+      return held;
+    }
     if (this.onHome()) {
       for (const screen of CHIP_SCREENS) {
         for (const item of this.seen.nav) {
