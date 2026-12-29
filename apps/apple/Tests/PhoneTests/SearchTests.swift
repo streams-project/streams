@@ -91,10 +91,10 @@ final class SearchTests: XCTestCase {
 
     func testDebouncedSuggestAndSearchCancellationAndResultActivation() throws {
         let (_, seen) = searchSeen()
-        let homeScreen = Screen(
-            name: .home,
+        let recommendedScreen = Screen(
+            name: .search,
             sections: [
-                section("offers", "Offers", .row, [
+                section("recommended", "Recommended for You", .grid, [
                     tile("Dune", "movie:1"),
                     tile("Arrival", "movie:2"),
                 ])
@@ -120,7 +120,7 @@ final class SearchTests: XCTestCase {
             ttlS: 60
         )
         let answers: [String: Data] = [
-            "/v1/screens/home": wire(homeScreen),
+            "/v1/screens/search": wire(recommendedScreen),
             "/v1/search/suggest?q=": wire(Suggestions(items: ["Recommended Mix"])),
             "/v1/search/suggest?q=tw": wire(Suggestions(items: ["Twin Film", "Twin Peaks"])),
             "/v1/search?q=tw": wire(twResults),
@@ -131,13 +131,15 @@ final class SearchTests: XCTestCase {
         let host = hostPhone(SearchView(shell: shell, seen: seen, state: state))
         defer { host.window.isHidden = true }
 
-        // Initial blank load fetches home fallback tiles and immediate blank suggest mix.
+        // Initial blank load fetches /v1/screens/search (never /v1/screens/home) and blank suggest mix.
         pumpPhoneUntil(host.view) {
-            shell.asked.contains("/v1/screens/home")
+            shell.asked.contains("/v1/screens/search")
                 && shell.asked.contains("/v1/search/suggest?q=")
                 && state.offered.count == 2
                 && state.suggestions == ["Recommended Mix"]
         }
+        XCTAssertFalse(shell.asked.contains("/v1/screens/home"), "Search must not fall back to Home")
+        XCTAssertEqual(state.offeredTitle, "Recommended for You")
         XCTAssertEqual(state.offered.map(\.name), ["Dune", "Arrival"])
 
         // Rapid typing: "t" followed within settle by "tw" cancels intermediate "t" suggest/search.
@@ -176,7 +178,7 @@ final class SearchTests: XCTestCase {
         XCTAssertEqual(state.results, [])
         XCTAssertFalse(state.suggestionsShown)
         let afterClear = heard(in: host.view)
-        XCTAssertTrue(words(afterClear).contains(phoneWords["search.recommended"]!))
+        XCTAssertTrue(words(afterClear).contains("Recommended for You"))
 
         // Tapping a tile in SearchGrid opens Address.title + normalized key via shell.go.
         let gridHost = hostPhone(
@@ -187,6 +189,32 @@ final class SearchTests: XCTestCase {
         defer { gridHost.window.isHidden = true }
         XCTAssertTrue(activatePhoneElement(in: gridHost.view, label: "Twin Peaks"))
         XCTAssertEqual(shell.went.last, "/title/tv-4")
+    }
+
+    func testSearchHandles404HonestlyWithoutHomeFallback() {
+        let (_, seen) = searchSeen()
+        let homeScreen = Screen(
+            name: .home,
+            sections: [section("offers", "Offers", .row, [tile("Dune", "movie:1")])],
+            ttlS: 60
+        )
+        // Only /v1/screens/home exists; /v1/screens/search returns 404.
+        let shell = SearchTellingShell(seen: seen, answers: ["/v1/screens/home": wire(homeScreen)])
+        let state = SearchState()
+        let host = hostPhone(SearchView(shell: shell, seen: seen, state: state))
+        defer { host.window.isHidden = true }
+
+        pumpPhoneUntil(host.view) { state.loadedOffered }
+        XCTAssertTrue(shell.asked.contains("/v1/screens/search"))
+        XCTAssertFalse(shell.asked.contains("/v1/screens/home"), "404 on /v1/screens/search must not fall back to Home")
+        XCTAssertEqual(state.offered, [])
+        XCTAssertEqual(state.offeredTitle, "")
+        XCTAssertFalse(state.loadingOffered)
+        XCTAssertFalse(state.failed)
+        let spoken = words(heard(in: host.view))
+        XCTAssertFalse(spoken.contains(phoneWords["say.loading"]!), "404 must not stay in loading state: \(spoken)")
+        XCTAssertFalse(spoken.contains(phoneWords["problem-failed"]!), "404 must not show a generic failure: \(spoken)")
+        XCTAssertFalse(spoken.contains(phoneWords["search.recommended"]!), "404 must not show a hardcoded recommendations header: \(spoken)")
     }
 
     func testBackButtonAndHomeBarNavigationFromSearch() {

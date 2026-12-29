@@ -6,7 +6,6 @@ import SwiftUI
 /// How long after the last edit Search waits before asking `/v1/search/suggest` and `/v1/search`.
 public let phoneSearchSettleMs: UInt64 = 350
 
-private let offeredLimit = 12
 private let gridGap: CGFloat = 6
 
 /// Search state kept across title visits so Back returns to the query and results as left.
@@ -14,6 +13,7 @@ private let gridGap: CGFloat = 6
 @MainActor
 public final class SearchState {
     public var text: String = ""
+    public var offeredTitle: String = ""
     public var offered: [Tile] = []
     public var results: [Tile] = []
     public var suggestions: [String] = []
@@ -23,6 +23,8 @@ public final class SearchState {
     /// The last search never came back: that is not the same as finding nothing.
     public var failed: Bool = false
     public var loadingOffered: Bool = false
+    public var loadedOffered: Bool = false
+    var loadedLanguage: String? = nil
     private(set) var suggestGeneration: UInt64 = 0
     private(set) var searchGeneration: UInt64 = 0
     var activatedQuery: String? = nil
@@ -192,7 +194,7 @@ struct SearchGrid: View {
     }
 }
 
-/// Phone search screen with debounced `/v1/search/suggest` type-ahead, `/v1/search` results, and recommended fallback.
+/// Phone search screen with debounced `/v1/search/suggest` type-ahead, `/v1/search` results, and server-driven `/v1/screens/search` recommendations.
 public struct SearchView: View {
     let shell: Shell
     let seen: Seen
@@ -245,8 +247,10 @@ public struct SearchView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .task {
-            if state.offered.isEmpty { await readOffered() }
+        .task(id: seen.language) {
+            if (!state.loadedOffered && state.offered.isEmpty) || (state.loadedLanguage != nil && state.loadedLanguage != seen.language) {
+                await readOffered()
+            }
         }
         .task(id: state.text) {
             await handleQueryChange()
@@ -266,16 +270,28 @@ public struct SearchView: View {
                 .buttonStyle(Pressed())
                 .padding(.leading, 4)
                 .says(words["common.back"] ?? "")
-            TextField("", text: fieldBinding, prompt: Text(words["nav.search"] ?? "").font(BrandFont.of(capped(18, to: 1.4))).foregroundColor(Muted))
-                .font(BrandFont.of(capped(18, to: 1.4)))
-                .foregroundStyle(.white)
-                .tint(.white)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .submitLabel(.search)
-                .onSubmit { submitCurrent() }
-                .accessibilityLabel(words["nav.search"] ?? "")
-                .frame(maxHeight: .infinity)
+            ZStack(alignment: .leading) {
+                if state.text.isEmpty {
+                    Text(words["nav.search"] ?? "")
+                        .font(BrandFont.of(capped(18, to: 1.4)))
+                        .foregroundStyle(Muted)
+                        .lineLimit(1)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+                TextField("", text: fieldBinding)
+                    .font(BrandFont.of(capped(18, to: 1.4)))
+                    .multilineTextAlignment(.leading)
+                    .foregroundStyle(.white)
+                    .tint(.white)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.search)
+                    .onSubmit { submitCurrent() }
+                    .accessibilityLabel(words["nav.search"] ?? "")
+                    .frame(maxHeight: .infinity)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             if !state.text.isEmpty {
                 Button(action: clearQuery) {
                     CrossShape()
@@ -296,20 +312,24 @@ public struct SearchView: View {
     @ViewBuilder
     private func offered(_ words: [String: String]) -> some View {
         if state.offered.isEmpty {
-            if state.loadingOffered || !state.failed {
+            if state.loadingOffered || !state.loadedOffered {
                 WaitingLines(says: words["say.loading"] ?? "")
-            } else {
+            } else if state.failed {
                 refused(words) { Task { await readOffered() } }
+            } else {
+                Color.clear
             }
         } else {
             ScrollView(.vertical, showsIndicators: false) {
                 LazyVStack(spacing: 8) {
-                    Text(words["search.recommended"] ?? "")
-                        .brand(20, 700)
-                        .foregroundStyle(.white)
-                        .accessibilityAddTraits(.isHeader)
-                        .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
-                        .padding(.horizontal, 12)
+                    if !state.offeredTitle.isEmpty {
+                        Text(state.offeredTitle)
+                            .brand(20, 700)
+                            .foregroundStyle(.white)
+                            .accessibilityAddTraits(.isHeader)
+                            .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+                            .padding(.horizontal, 12)
+                    }
                     ForEach(state.offered, id: \.title.rawValue) { TitleLine(shell: shell, tile: $0, words: words) }
                     Color.clear.frame(height: barRoom)
                 }
@@ -346,10 +366,30 @@ public struct SearchView: View {
     private func readOffered() async {
         state.loadingOffered = true
         state.failed = false
-        let answer = await shell.read("/v1/screens/home")
+        let (status, body) = await shell.askStatus("/v1/screens/search")
+        guard !Task.isCancelled else {
+            state.loadingOffered = false
+            return
+        }
         state.loadingOffered = false
-        state.failed = answer == nil && !Task.isCancelled
-        state.offered = decodeSearchTiles(answer, limit: offeredLimit)
+        state.loadedOffered = true
+        state.loadedLanguage = seen.language
+        if (200...299).contains(status), let screen = try? Contract.Screen(serializedBytes: body) {
+            let section = screen.sections.first { $0.id == "recommended" } ?? screen.sections.first
+            state.offeredTitle = section?.hasTitle == true ? section!.title : ""
+            state.offered = decodeSearchTiles(body)
+            state.failed = false
+        } else if status == 404 {
+            // An older server has no search screen: stay honestly empty rather than reading Home
+            // or showing a failure.
+            state.offeredTitle = ""
+            state.offered = []
+            state.failed = false
+        } else {
+            state.offeredTitle = ""
+            state.offered = []
+            state.failed = true
+        }
     }
 
     private func handleQueryChange() async {
