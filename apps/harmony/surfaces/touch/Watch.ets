@@ -63,6 +63,17 @@ export function isLiveStream(seen: Seen): boolean {
     && (seen.play.state === 'playing' || seen.play.state === 'paused' || seen.play.state === 'stalled');
 }
 
+/** True when playback is resolving, starting, stalled, or switching sources. */
+export function isBufferingState(play: PlayView | null): boolean {
+  if (play === null) {
+    return false;
+  }
+  return play.state === 'resolving'
+    || play.state === 'starting'
+    || play.state === 'stalled'
+    || play.state === 'switching';
+}
+
 /** True when playback reports a positive known duration and can seek or skip. */
 export function canSeek(seen: Seen): boolean {
   return seen.lengthMs > 0;
@@ -288,9 +299,13 @@ export struct Watch {
   @Local locked: boolean = false;
   @Local showTracks: boolean = false;
   @Local showSpeed: boolean = false;
+  @Local scrubbing: boolean = false;
+  @Local scrubMs: number = 0;
+  @Local pendingSeekMs: number = -1;
   @Local loadedSubtitleFile: string = '';
   @Local sidecarCues: Cue[] = [];
   private requestedSubtitleFile: string = '';
+  private seekSettledAt: number = 0;
   private hideTimer: number = 0;
 
   aboutToAppear(): void {
@@ -307,6 +322,13 @@ export struct Watch {
     if (this.showSpeed && !canSeek(this.seen)) {
       this.showSpeed = false;
       this.wake();
+    }
+    if (this.pendingSeekMs >= 0) {
+      const closeEnough = Math.abs(this.seen.positionMs - this.pendingSeekMs) <= 2000;
+      const expired = Date.now() - this.seekSettledAt >= 1500;
+      if (closeEnough || expired) {
+        this.pendingSeekMs = -1;
+      }
     }
     this.syncSidecarCues();
   }
@@ -354,12 +376,22 @@ export struct Watch {
     }
     this.shown = true;
     this.clearHide();
-    if (!this.showTracks && !this.showSpeed) {
+    if (!this.showTracks && !this.showSpeed && !this.scrubbing) {
       this.hideTimer = setTimeout(() => {
         this.hideTimer = 0;
         this.shown = false;
       }, WATCH_CONTROLS_MS);
     }
+  }
+
+  private activePositionMs(): number {
+    if (this.scrubbing) {
+      return this.scrubMs;
+    }
+    if (this.pendingSeekMs >= 0) {
+      return this.pendingSeekMs;
+    }
+    return this.seen.positionMs;
   }
 
   private toggle(): void {
@@ -368,12 +400,23 @@ export struct Watch {
     this.shell.act(playing ? pauseAction() : unpauseAction());
   }
 
+  private seekTo(targetMs: number): void {
+    if (!canSeek(this.seen)) {
+      return;
+    }
+    const clamped = Math.max(0, Math.min(this.seen.lengthMs, Math.round(targetMs)));
+    this.pendingSeekMs = clamped;
+    this.seekSettledAt = Date.now();
+    this.wake();
+    this.shell.act(seekAction(clamped));
+  }
+
   private seekBy(deltaMs: number): void {
     this.wake();
     if (!canSeek(this.seen)) {
       return;
     }
-    this.shell.act(seekAction(seekTargetMs(this.seen.positionMs, this.seen.lengthMs, deltaMs)));
+    this.seekTo(seekTargetMs(this.activePositionMs(), this.seen.lengthMs, deltaMs));
   }
 
   private skip(window: TimeWindow): void {
@@ -436,22 +479,25 @@ export struct Watch {
 
   private positionLabel(): string {
     if (isLiveStream(this.seen)) {
-      return 'LIVE';
+      return word(this.seen, 'player.live');
     }
+    const atMs = this.activePositionMs();
     if (this.seen.lengthMs > 0) {
-      const at = fill(word(this.seen, 'say.position'), 'at', clock(this.seen.positionMs));
+      const at = fill(word(this.seen, 'say.position'), 'at', clock(atMs));
       return fill(at, 'length', clock(this.seen.lengthMs));
     }
-    return clock(this.seen.positionMs);
+    return clock(atMs);
   }
 
-  private donePercent(): string {
+  private sliderValue(): number {
     if (this.seen.lengthMs <= 0) {
-      return '0%';
+      return 0;
     }
-    const share = this.seen.positionMs / this.seen.lengthMs;
-    const clamped = share < 0 ? 0 : (share > 1 ? 1 : share);
-    return (clamped * 100).toString() + '%';
+    const atMs = this.activePositionMs();
+    if (atMs < 0) {
+      return 0;
+    }
+    return atMs > this.seen.lengthMs ? this.seen.lengthMs : atMs;
   }
 
   build() {
@@ -468,6 +514,19 @@ export struct Watch {
         this.cueOverlay()
       }
 
+      if (isBufferingState(this.seen.play) && !this.shown && this.seen.play?.state !== 'failed') {
+        Stack() {
+          LoadingProgress()
+            .width(WATCH_SEEK_BOX)
+            .height(WATCH_SEEK_BOX)
+            .color(INK)
+            .accessibilityText(word(this.seen, 'say.loading'))
+        }
+        .width('100%')
+        .height('100%')
+        .hitTestBehavior(HitTestMode.None)
+      }
+
       if (this.seen.play?.state === 'failed') {
         this.failedOverlay()
       }
@@ -480,7 +539,15 @@ export struct Watch {
         Stack()
           .width('100%')
           .height('100%')
-          .backgroundColor(argb(BLACK, 0.45))
+          .linearGradient({
+            angle: 180,
+            colors: [
+              [argb(BLACK, 0.72), 0.0],
+              [argb(BLACK, 0.22), 0.32],
+              [argb(BLACK, 0.22), 0.68],
+              [argb(BLACK, 0.85), 1.0],
+            ],
+          })
           .onClick(() => {
             this.shown = false;
             this.clearHide();
@@ -537,7 +604,7 @@ export struct Watch {
     .direction(Direction.Ltr)
     .onClick(() => {
       if (!this.locked && !this.shown && !this.showTracks && !this.showSpeed && !this.stillAsking()) {
-        this.toggle();
+        this.wake();
       }
     })
     .accessibilityGroup(true)
@@ -615,11 +682,19 @@ export struct Watch {
       }
 
       Stack() {
-        Image(this.seen.play?.state === 'playing' ? ICON_PAUSE : ICON_PLAY)
-          .width(WATCH_PLAY_ICON)
-          .height(WATCH_PLAY_ICON)
-          .fillColor(INK)
-          .accessibilityLevel(SKIP_ALL)
+        if (isBufferingState(this.seen.play)) {
+          LoadingProgress()
+            .width(WATCH_PLAY_ICON)
+            .height(WATCH_PLAY_ICON)
+            .color(INK)
+            .accessibilityLevel(SKIP_ALL)
+        } else {
+          Image(this.seen.play?.state === 'playing' ? ICON_PAUSE : ICON_PLAY)
+            .width(WATCH_PLAY_ICON)
+            .height(WATCH_PLAY_ICON)
+            .fillColor(INK)
+            .accessibilityLevel(SKIP_ALL)
+        }
       }
       .width(WATCH_PLAY_BOX)
       .height(WATCH_PLAY_BOX)
@@ -762,101 +837,86 @@ export struct Watch {
     Column() {
       if (isLiveStream(this.seen)) {
         Row({ space: WATCH_ACTION_ICON_GAP }) {
-          Stack()
-            .width(WATCH_BAR_HIGH)
-            .height(WATCH_BAR_HIGH)
-            .borderRadius(round(CORNER_BUTTON, WATCH_BAR_HIGH))
-            .backgroundColor(JOIN)
-          Text('LIVE')
-            .fontSize(WATCH_CLOCK_TYPE)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(INK)
-            .maxLines(1)
+          Row({ space: WATCH_ACTION_ICON_GAP }) {
+            Stack()
+              .width(WATCH_BAR_HIGH)
+              .height(WATCH_BAR_HIGH)
+              .borderRadius(round(CORNER_BUTTON, WATCH_BAR_HIGH))
+              .backgroundColor(JOIN)
+            Text(word(this.seen, 'player.live'))
+              .fontSize(WATCH_CLOCK_TYPE)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(INK)
+              .maxLines(1)
+          }
+          .padding({
+            start: LengthMetrics.vp(WATCH_ACTION_PAD_SIDE),
+            end: LengthMetrics.vp(WATCH_ACTION_PAD_SIDE),
+            top: LengthMetrics.vp(WATCH_ACTION_PAD_HIGH),
+            bottom: LengthMetrics.vp(WATCH_ACTION_PAD_HIGH),
+          })
+          .backgroundColor(argb(JOIN, 0.22))
+          .border({ width: HAIRLINE, color: JOIN })
+          .borderRadius(round(CORNER_CHIP, SEASON_CHIP_HIGH))
+          .alignItems(VerticalAlign.Center)
+
+          if (this.activePositionMs() > 0) {
+            Text(clock(this.activePositionMs()))
+              .fontSize(WATCH_CLOCK_TYPE)
+              .fontColor(argb(INK, 0.85))
+          }
         }
-        .padding({
-          start: LengthMetrics.vp(WATCH_ACTION_PAD_SIDE),
-          end: LengthMetrics.vp(WATCH_ACTION_PAD_SIDE),
-          top: LengthMetrics.vp(WATCH_ACTION_PAD_HIGH),
-          bottom: LengthMetrics.vp(WATCH_ACTION_PAD_HIGH),
-        })
-        .backgroundColor(argb(BLACK, 0.65))
-        .borderRadius(round(CORNER_CHIP, SEASON_CHIP_HIGH))
         .alignItems(VerticalAlign.Center)
         .margin({ bottom: WATCH_CLOCK_BOTTOM })
-      } else {
-        Text(clock(this.seen.positionMs) + ' / ' + clock(this.seen.lengthMs))
-          .fontSize(WATCH_CLOCK_TYPE)
-          .fontColor(INK)
-          .margin({ bottom: WATCH_CLOCK_BOTTOM })
 
-        Stack({ alignContent: Alignment.TopStart }) {
-          Stack()
-            .width(this.donePercent())
-            .height(WATCH_BAR_HIGH)
-            .backgroundColor(ACCENT)
+        Stack()
+          .width('100%')
+          .height(WATCH_BAR_HIGH)
+          .backgroundColor(JOIN)
+          .borderRadius(round(CORNER_BUTTON, WATCH_BAR_HIGH))
+      } else {
+        Row() {
+          Text(clock(this.activePositionMs()))
+            .fontSize(WATCH_CLOCK_TYPE)
+            .fontColor(INK)
+          Blank()
+          Text(clock(this.seen.lengthMs))
+            .fontSize(WATCH_CLOCK_TYPE)
+            .fontColor(argb(INK, 0.78))
         }
         .width('100%')
-        .height(WATCH_BAR_HIGH)
-        .backgroundColor(argb(INK, 0.33))
+        .margin({ bottom: WATCH_ACTION_PAD_HIGH })
+
+        Slider({
+          value: this.sliderValue(),
+          min: 0,
+          max: this.seen.lengthMs > 0 ? this.seen.lengthMs : 1,
+          style: SliderStyle.OutSet,
+        })
+          .width('100%')
+          .blockColor(ACCENT)
+          .trackColor(argb(INK, 0.33))
+          .selectedColor(ACCENT)
+          .trackThickness(WATCH_BAR_HIGH)
+          .enabled(canSeek(this.seen))
+          .onChange((value: number, mode: SliderChangeMode) => {
+            if (!canSeek(this.seen)) {
+              return;
+            }
+            const clamped = Math.max(0, Math.min(this.seen.lengthMs, Math.round(value)));
+            if (mode === SliderChangeMode.Begin || mode === SliderChangeMode.Moving) {
+              this.scrubbing = true;
+              this.scrubMs = clamped;
+              this.wake();
+            } else {
+              this.scrubbing = false;
+              this.seekTo(clamped);
+            }
+          })
+          .accessibilityText(this.positionLabel())
       }
 
-      Row({ space: WATCH_ACTIONS_GAP }) {
-        Row({ space: WATCH_ACTION_ICON_GAP }) {
-          Image(ICON_LOCKED)
-            .width(WATCH_ACTION_ICON)
-            .height(WATCH_ACTION_ICON)
-            .fillColor(INK)
-            .accessibilityLevel(SKIP_ALL)
-          Text(word(this.seen, 'player.lock'))
-            .fontSize(WATCH_CLOCK_TYPE)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(INK)
-        }
-        .padding({
-          start: LengthMetrics.vp(WATCH_ACTION_PAD_SIDE),
-          end: LengthMetrics.vp(WATCH_ACTION_PAD_SIDE),
-          top: LengthMetrics.vp(WATCH_ACTION_PAD_HIGH),
-          bottom: LengthMetrics.vp(WATCH_ACTION_PAD_HIGH),
-        })
-        .borderRadius(round(CORNER_BUTTON, SEASON_CHIP_HIGH))
-        .alignItems(VerticalAlign.Center)
-        .onClick(() => {
-          this.locked = true;
-          this.showTracks = false;
-          this.showSpeed = false;
-          this.shown = false;
-          this.clearHide();
-        })
-        .accessibilityGroup(true)
-        .accessibilityLevel(READ_ANYWAY)
-
-        Row({ space: WATCH_ACTION_ICON_GAP }) {
-          Image(ICON_SUBTITLES)
-            .width(WATCH_ACTION_ICON)
-            .height(WATCH_ACTION_ICON)
-            .fillColor(INK)
-            .accessibilityLevel(SKIP_ALL)
-          Text(word(this.seen, 'player.subtitles'))
-            .fontSize(WATCH_CLOCK_TYPE)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(INK)
-        }
-        .padding({
-          start: LengthMetrics.vp(WATCH_ACTION_PAD_SIDE),
-          end: LengthMetrics.vp(WATCH_ACTION_PAD_SIDE),
-          top: LengthMetrics.vp(WATCH_ACTION_PAD_HIGH),
-          bottom: LengthMetrics.vp(WATCH_ACTION_PAD_HIGH),
-        })
-        .borderRadius(round(CORNER_BUTTON, SEASON_CHIP_HIGH))
-        .alignItems(VerticalAlign.Center)
-        .onClick(() => {
-          this.showSpeed = false;
-          this.showTracks = true;
-          this.wake();
-        })
-        .accessibilityGroup(true)
-        .accessibilityLevel(READ_ANYWAY)
-
+      Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Start, alignItems: ItemAlign.Center }) {
         if (canSeek(this.seen)) {
           Row({ space: WATCH_ACTION_ICON_GAP }) {
             Text(formatRate(activeRatePercent(this.seen.play)))
@@ -874,6 +934,7 @@ export struct Watch {
             top: LengthMetrics.vp(WATCH_ACTION_PAD_HIGH),
             bottom: LengthMetrics.vp(WATCH_ACTION_PAD_HIGH),
           })
+          .margin({ end: LengthMetrics.vp(WATCH_ACTION_ICON_GAP) })
           .borderRadius(round(CORNER_BUTTON, SEASON_CHIP_HIGH))
           .alignItems(VerticalAlign.Center)
           .onClick(() => {
@@ -884,10 +945,93 @@ export struct Watch {
           .accessibilityGroup(true)
           .accessibilityLevel(READ_ANYWAY)
         }
+
+        Row({ space: WATCH_ACTION_ICON_GAP }) {
+          Image(ICON_LOCKED)
+            .width(WATCH_ACTION_ICON)
+            .height(WATCH_ACTION_ICON)
+            .fillColor(INK)
+            .accessibilityLevel(SKIP_ALL)
+          Text(word(this.seen, 'player.lock'))
+            .fontSize(WATCH_CLOCK_TYPE)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(INK)
+        }
+        .padding({
+          start: LengthMetrics.vp(WATCH_ACTION_PAD_SIDE),
+          end: LengthMetrics.vp(WATCH_ACTION_PAD_SIDE),
+          top: LengthMetrics.vp(WATCH_ACTION_PAD_HIGH),
+          bottom: LengthMetrics.vp(WATCH_ACTION_PAD_HIGH),
+        })
+        .margin({ end: LengthMetrics.vp(WATCH_ACTION_ICON_GAP) })
+        .borderRadius(round(CORNER_BUTTON, SEASON_CHIP_HIGH))
+        .alignItems(VerticalAlign.Center)
+        .onClick(() => {
+          this.locked = true;
+          this.showTracks = false;
+          this.showSpeed = false;
+          this.scrubbing = false;
+          this.shown = false;
+          this.clearHide();
+        })
+        .accessibilityGroup(true)
+        .accessibilityLevel(READ_ANYWAY)
+
+        Row({ space: WATCH_ACTION_ICON_GAP }) {
+          Image(ICON_SUBTITLES)
+            .width(WATCH_ACTION_ICON)
+            .height(WATCH_ACTION_ICON)
+            .fillColor(INK)
+            .accessibilityLevel(SKIP_ALL)
+          Text(word(this.seen, 'player.audio_subtitles'))
+            .fontSize(WATCH_CLOCK_TYPE)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(INK)
+        }
+        .padding({
+          start: LengthMetrics.vp(WATCH_ACTION_PAD_SIDE),
+          end: LengthMetrics.vp(WATCH_ACTION_PAD_SIDE),
+          top: LengthMetrics.vp(WATCH_ACTION_PAD_HIGH),
+          bottom: LengthMetrics.vp(WATCH_ACTION_PAD_HIGH),
+        })
+        .margin({ end: LengthMetrics.vp(WATCH_ACTION_ICON_GAP) })
+        .borderRadius(round(CORNER_BUTTON, SEASON_CHIP_HIGH))
+        .alignItems(VerticalAlign.Center)
+        .onClick(() => {
+          this.showSpeed = false;
+          this.showTracks = true;
+          this.wake();
+        })
+        .accessibilityGroup(true)
+        .accessibilityLevel(READ_ANYWAY)
+
+        if (canSeek(this.seen) && this.seen.play?.next_episode !== undefined) {
+          Row({ space: WATCH_ACTION_ICON_GAP }) {
+            Image(ICON_NEXT)
+              .width(WATCH_ACTION_ICON)
+              .height(WATCH_ACTION_ICON)
+              .fillColor(INK)
+              .accessibilityLevel(SKIP_ALL)
+            Text(word(this.seen, 'player.next'))
+              .fontSize(WATCH_CLOCK_TYPE)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(INK)
+          }
+          .padding({
+            start: LengthMetrics.vp(WATCH_ACTION_PAD_SIDE),
+            end: LengthMetrics.vp(WATCH_ACTION_PAD_SIDE),
+            top: LengthMetrics.vp(WATCH_ACTION_PAD_HIGH),
+            bottom: LengthMetrics.vp(WATCH_ACTION_PAD_HIGH),
+          })
+          .borderRadius(round(CORNER_BUTTON, SEASON_CHIP_HIGH))
+          .alignItems(VerticalAlign.Center)
+          .onClick(() => this.goNext())
+          .accessibilityGroup(true)
+          .accessibilityLevel(READ_ANYWAY)
+        }
       }
       .width('100%')
       .padding({ top: LengthMetrics.vp(WATCH_ACTIONS_TOP) })
-      .alignItems(VerticalAlign.Center)
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)
@@ -955,6 +1099,7 @@ export struct Watch {
             .alignItems(HorizontalAlign.Start)
           }
           .layoutWeight(1)
+          .align(Alignment.TopStart)
 
           Scroll() {
             Column() {
@@ -990,6 +1135,7 @@ export struct Watch {
             .alignItems(HorizontalAlign.Start)
           }
           .layoutWeight(1)
+          .align(Alignment.TopStart)
         }
         .width('100%')
         .alignItems(VerticalAlign.Top)
