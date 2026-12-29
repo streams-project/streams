@@ -6,6 +6,7 @@ use contract::account::ProfileSettings;
 use contract::command::{Command, SettingKey};
 use contract::core_msg::{Action, HttpMethod, PlayState, PlayView, SessionState};
 use contract::play::{Cue, SubtitleBody, SubtitleLanguage, TimeWindow, WindowKind};
+use contract::screen::TitleDetail;
 use leptos::html::Div;
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
@@ -18,7 +19,29 @@ use crate::host;
 use crate::ports::{address, player};
 use crate::state::Shared;
 
-const CONTROLS_STAY_MS: i32 = 3000;
+const CONTROLS_STAY_MS: i32 = 3200;
+const PAUSE_SCREEN_IDLE_MS: i32 = 7500;
+const FLASH_STAY_MS: i32 = 600;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FlashKind {
+    Play,
+    Pause,
+    Back10,
+    Forward10,
+}
+
+fn episode_code(season: u32, episode: u32, digits: &str) -> String {
+    format!(
+        "S{} E{}",
+        in_digits(&season.to_string(), digits),
+        in_digits(&episode.to_string(), digits)
+    )
+}
+
+fn title_api_path(title: contract::TitleKey) -> String {
+    format!("/v1/titles/{}", title.to_string().replace(':', "/"))
+}
 
 /// How far a key moves the film. The phone's `SEEK_MS` (`watch/Watch.kt:43`), which is the only
 /// surface in this project that states one.
@@ -705,27 +728,86 @@ fn StillWatching() -> impl IntoView {
     let shared = expect_context::<Shared>();
     let panel = NodeRef::<Div>::new();
     focus::trap_modal(panel);
+    let continue_play = move |_| {
+        let next_addr = shared.play.with_untracked(|play| {
+            play.as_ref().and_then(|p| {
+                let ep = p.next_episode.as_ref()?;
+                Some(watch_address(p.title, Some(ep)))
+            })
+        });
+        if let Some(addr) = next_addr {
+            host::go(&addr);
+        } else {
+            host::act(Action::Unpause);
+        }
+    };
     view! {
         <div class="watch-still-scrim">
             <div
-                class="watch-popover watch-still"
+                class="watch-dialog watch-still"
                 node_ref=panel
                 role="dialog"
                 aria-modal="true"
                 aria-label=move || label_text(shared, "player.still")
             >
                 <h2>{move || label_text(shared, "player.still")}</h2>
-                <div class="row-of-buttons">
-                    <button
-                        class="solid"
-                        on:click=move |_| host::act(Action::Unpause)
-                    >
-                        {move || label_text(shared, "player.still.yes")}
-                    </button>
-                    <button class="glass" on:click=move |_| leave()>
+                <div class="watch-dialog-actions">
+                    <button class="watch-btn-secondary" on:click=move |_| leave()>
                         {move || label_text(shared, "player.still.no")}
                     </button>
+                    <button class="watch-btn-primary" on:click=continue_play>
+                        {move || label_text(shared, "player.still.yes")}
+                    </button>
                 </div>
+            </div>
+        </div>
+    }
+}
+
+#[component]
+fn SpeedPopover(
+    rate: RwSignal<u16>,
+    close: Callback<()>,
+    touched: Callback<()>,
+) -> impl IntoView {
+    let shared = expect_context::<Shared>();
+    let panel = NodeRef::<Div>::new();
+    focus::trap_modal(panel);
+    view! {
+        <div
+            class="watch-speed-panel"
+            id="watch-speed"
+            node_ref=panel
+            role="dialog"
+            aria-label=move || label_text(shared, "player.speed")
+        >
+            <h3 class="watch-speed-title">{move || label_text(shared, "player.speed")}</h3>
+            <div class="watch-speed-track">
+                <div class="watch-speed-line" aria-hidden="true"></div>
+                {RATE_STEPS.into_iter().map(|(percent, label)| {
+                    let chosen = move || rate.get() == percent;
+                    view! {
+                        <button
+                            type="button"
+                            class="watch-speed-stop"
+                            class:chosen=chosen
+                            aria-pressed=move || if chosen() { "true" } else { "false" }
+                            on:click=move |_| {
+                                rate.set(percent);
+                                host::act(Action::SetRate {
+                                    percent: u32::from(percent),
+                                });
+                                touched.run(());
+                                close.run(());
+                            }
+                        >
+                            <span class="watch-speed-dot" aria-hidden="true"></span>
+                            <span class="watch-speed-label">
+                                {move || in_digits(label, &shared.digits.get())}
+                            </span>
+                        </button>
+                    }
+                }).collect_view()}
             </div>
         </div>
     }
@@ -741,6 +823,14 @@ pub fn Watch() -> impl IntoView {
     let shown = RwSignal::new(true);
     let idle = RwSignal::new(0_u32);
     let idle_timer = RwSignal::new(None::<i32>);
+    let pause_screen = RwSignal::new(false);
+    let pause_timer = RwSignal::new(None::<i32>);
+    let flash_kind = RwSignal::new(None::<FlashKind>);
+    let flash_token = RwSignal::new(0_u32);
+    let flash_timer = RwSignal::new(None::<i32>);
+    let hover_frac = RwSignal::new(None::<f64>);
+    let fetched_detail = RwSignal::new(None::<TitleDetail>);
+    let fetched_key = RwSignal::new(None::<contract::TitleKey>);
     let caption_style = RwSignal::new(CaptionStyle::default());
     let captions_open = RwSignal::new(false);
     let caption_edited = RwSignal::new(false);
@@ -750,6 +840,7 @@ pub fn Watch() -> impl IntoView {
     let failed_sub_files = RwSignal::new(BTreeSet::<String>::new());
     let tracked_attempt = RwSignal::new(None::<String>);
     let tracks_open = RwSignal::new(false);
+    let speed_open = RwSignal::new(false);
     let report_open = RwSignal::new(false);
     let report_preset = RwSignal::new(Trouble::Playback);
 
@@ -758,9 +849,21 @@ pub fn Watch() -> impl IntoView {
             host::window().clear_timeout_with_handle(handle);
         }
     };
+    let clear_pause_timer = move || {
+        if let Some(handle) = pause_timer.try_update(Option::take).flatten() {
+            host::window().clear_timeout_with_handle(handle);
+        }
+    };
+    let clear_flash_timer = move || {
+        if let Some(handle) = flash_timer.try_update(Option::take).flatten() {
+            host::window().clear_timeout_with_handle(handle);
+        }
+    };
 
     on_cleanup(move || {
         clear_idle();
+        clear_pause_timer();
+        clear_flash_timer();
         player::detach();
     });
 
@@ -823,6 +926,33 @@ pub fn Watch() -> impl IntoView {
             .play
             .with(|play| play.as_ref().and_then(|p| p.rate_percent).unwrap_or(100));
         rate.set(u16::try_from(current_rate).unwrap_or(100));
+    });
+    // Fetch TitleDetail for centered title/episode and pause screen when not already loaded.
+    Effect::new(move |_| {
+        let Some(key) = shared.play.with(|play| play.as_ref().map(|p| p.title)) else {
+            return;
+        };
+        if shared
+            .detail
+            .with_untracked(|d| d.as_ref().is_some_and(|d| d.title == key))
+        {
+            return;
+        }
+        if fetched_key.get_untracked() == Some(key) {
+            return;
+        }
+        fetched_key.set(Some(key));
+        let path = title_api_path(key);
+        host::ask(HttpMethod::Get, &path, None, move |status, bytes| {
+            if fetched_key.try_get_untracked().flatten() != Some(key) {
+                return;
+            }
+            if (200..300).contains(&status)
+                && let Some(detail) = host::read::<TitleDetail>(&bytes)
+            {
+                let _ = fetched_detail.try_set(Some(detail));
+            }
+        });
     });
     // Reset per-attempt unusable subtitle tracking when playback starts a new session.
     Effect::new(move |_| {
@@ -916,13 +1046,36 @@ pub fn Watch() -> impl IntoView {
             .with(|play| play.as_ref().is_some_and(|play| play.still_asking))
     });
     let playing = move || state.get() == Some(PlayState::Playing);
+    let paused = move || state.get() == Some(PlayState::Paused);
     let failed = move || state.get() == Some(PlayState::Failed);
     let is_live = move || shared.clock.get().duration_ms == 0;
+    let trigger_flash = move |kind: FlashKind| {
+        clear_flash_timer();
+        let next = flash_token.get_untracked().wrapping_add(1);
+        flash_token.set(next);
+        flash_kind.set(Some(kind));
+        let hide = Closure::once_into_js(move || {
+            let _ = flash_timer.try_set(None);
+            if flash_token.try_get_untracked() == Some(next) {
+                let _ = flash_kind.try_set(None);
+            }
+        });
+        let handle = host::window()
+            .set_timeout_with_callback_and_timeout_and_arguments_0(
+                hide.unchecked_ref(),
+                FLASH_STAY_MS,
+            )
+            .ok();
+        flash_timer.set(handle);
+    };
     let flip = move || {
+        pause_screen.set(false);
         if playing() {
             host::act(Action::Pause);
+            trigger_flash(FlashKind::Pause);
         } else {
             host::act(Action::Unpause);
+            trigger_flash(FlashKind::Play);
         }
     };
     let toggle_mute = move || {
@@ -947,16 +1100,19 @@ pub fn Watch() -> impl IntoView {
         silent.set(muted);
     };
     let wake = move || {
+        pause_screen.set(false);
         shown.set(true);
         let count = idle.get_untracked().wrapping_add(1);
         idle.set(count);
         clear_idle();
+        clear_pause_timer();
         let hide = Closure::once_into_js(move || {
             idle_timer.try_set(None);
             if idle.try_get_untracked() == Some(count)
                 && state.try_get_untracked() == Some(Some(PlayState::Playing))
                 && !captions_open.try_get_untracked().unwrap_or(false)
                 && !tracks_open.try_get_untracked().unwrap_or(false)
+                && !speed_open.try_get_untracked().unwrap_or(false)
                 && !report_open.try_get_untracked().unwrap_or(false)
             {
                 shown.try_set(false);
@@ -969,7 +1125,34 @@ pub fn Watch() -> impl IntoView {
             )
             .ok();
         idle_timer.set(handle);
+        if state.get_untracked() == Some(PlayState::Paused) {
+            let show_pause = Closure::once_into_js(move || {
+                pause_timer.try_set(None);
+                if idle.try_get_untracked() == Some(count)
+                    && state.try_get_untracked() == Some(Some(PlayState::Paused))
+                    && !captions_open.try_get_untracked().unwrap_or(false)
+                    && !tracks_open.try_get_untracked().unwrap_or(false)
+                    && !speed_open.try_get_untracked().unwrap_or(false)
+                    && !report_open.try_get_untracked().unwrap_or(false)
+                {
+                    let _ = pause_screen.try_set(true);
+                }
+            });
+            let ph = host::window()
+                .set_timeout_with_callback_and_timeout_and_arguments_0(
+                    show_pause.unchecked_ref(),
+                    PAUSE_SCREEN_IDLE_MS,
+                )
+                .ok();
+            pause_timer.set(ph);
+        }
     };
+    Effect::new(move |_| {
+        if state.get() != Some(PlayState::Paused) {
+            pause_screen.set(false);
+            clear_pause_timer();
+        }
+    });
     let apply_style = Callback::new(move |next: CaptionStyle| {
         caption_edited.set(true);
         caption_style.set(next);
@@ -1000,6 +1183,11 @@ pub fn Watch() -> impl IntoView {
                 .min(clock.duration_ms)
         };
         host::act(Action::Seek { to_ms: next });
+        trigger_flash(if delta < 0 {
+            FlashKind::Back10
+        } else {
+            FlashKind::Forward10
+        });
         wake();
     };
     let retry = move |_| {
@@ -1034,6 +1222,14 @@ pub fn Watch() -> impl IntoView {
         if tracks_open.get_untracked() {
             if key == "Escape" {
                 tracks_open.set(false);
+                event.prevent_default();
+                wake();
+            }
+            return;
+        }
+        if speed_open.get_untracked() {
+            if key == "Escape" {
+                speed_open.set(false);
                 event.prevent_default();
                 wake();
             }
@@ -1120,8 +1316,43 @@ pub fn Watch() -> impl IntoView {
             && !failed()
             && !captions_open.get()
             && !tracks_open.get()
+            && !speed_open.get()
             && !report_open.get()
             && !still_asking.get()
+    };
+    let active_detail = move || {
+        let key = shared.play.with(|play| play.as_ref().map(|p| p.title))?;
+        if let Some(d) = shared.detail.get()
+            && d.title == key
+        {
+            return Some(d);
+        }
+        fetched_detail.get().filter(|d| d.title == key)
+    };
+    let remaining_clock = move || {
+        let clock = shared.clock.get();
+        let digits = shared.digits.get();
+        let ms = if clock.duration_ms > 0 {
+            clock.duration_ms.saturating_sub(clock.time_ms)
+        } else {
+            clock.time_ms
+        };
+        clock_text(ms, &digits)
+    };
+    let age_label = move || {
+        let at_ms = shared.clock.get().time_ms;
+        shared.play.with(|play| {
+            play.as_ref()
+                .and_then(|p| window_now(&p.windows, at_ms, &[WindowKind::AgeCard]))
+                .and_then(|w| w.text.clone())
+                .filter(|t| !t.is_empty())
+        })
+    };
+    let failed_message = move || {
+        shared
+            .notice
+            .with(|n| n.as_ref().filter(|n| !n.text.is_empty()).map(|n| n.text.clone()))
+            .unwrap_or_else(|| label_text(shared, "error.no_source"))
     };
     // The flag draws for a signed-in viewer on a server that has its words: the server keeps
     // reports from members only (`api.rs`, `REPORTS`).
@@ -1174,19 +1405,42 @@ pub fn Watch() -> impl IntoView {
             on:focusin=move |_| wake()
         >
             <div class="stage" node_ref=stage aria-hidden="true" on:click=on_stage_tap></div>
+            {move || flash_kind.get().map(|kind| {
+                let pos_class = match kind {
+                    FlashKind::Play | FlashKind::Pause => "watch-flash watch-flash-center",
+                    FlashKind::Back10 => "watch-flash watch-flash-left",
+                    FlashKind::Forward10 => "watch-flash watch-flash-right",
+                };
+                view! {
+                    <div class=pos_class aria-hidden="true">
+                        {match kind {
+                            FlashKind::Play => icons::icon(icons::PLAY).into_any(),
+                            FlashKind::Pause => icons::icon(icons::PAUSE).into_any(),
+                            FlashKind::Back10 => icons::back_10().into_any(),
+                            FlashKind::Forward10 => icons::forward_10().into_any(),
+                        }}
+                    </div>
+                }
+            })}
+            {move || (!failed()).then(|| age_label().map(|label| view! {
+                <div class="watch-age-card" aria-live="polite">
+                    <span class="watch-age-bar" aria-hidden="true"></span>
+                    <span>{label}</span>
+                </div>
+            }))}
             {move || matches!(state.get(), None | Some(PlayState::Resolving | PlayState::Starting | PlayState::Stalled | PlayState::Switching))
                 .then(|| view! {
                     <div class="ring" role="status" aria-label=move || label_text(shared, "say.loading")></div>
                 })}
             {move || failed().then(|| view! {
-                <div class="watch-fail-box" role="alert">
-                    <p class="watch-fail">{move || label_text(shared, "error.no_source")}</p>
-                    <div class="row-of-buttons">
-                        <button class="solid" on:click=retry>
-                            {move || label_text(shared, "problem.retry")}
-                        </button>
-                        <button class="glass" on:click=move |_| leave()>
+                <div class="watch-dialog watch-fail-box" role="alert">
+                    <p class="watch-fail">{failed_message}</p>
+                    <div class="watch-dialog-actions">
+                        <button class="watch-btn-secondary" on:click=move |_| leave()>
                             {move || label_text(shared, "player.back")}
+                        </button>
+                        <button class="watch-btn-primary" on:click=retry>
+                            {move || label_text(shared, "problem.retry")}
                         </button>
                     </div>
                     {move || can_report().then(|| view! {
@@ -1196,36 +1450,67 @@ pub fn Watch() -> impl IntoView {
                     })}
                 </div>
             })}
-            <div class="watch-top">
-                <button
-                    class="plain"
-                    aria-label=move || label_text(shared, "player.back")
-                    on:click=move |_| leave()
-                >
-                    {move || label_text(shared, "player.back")}
-                </button>
-                {move || can_report().then(|| view! {
+            {move || (pause_screen.get() && paused() && !failed() && !still_asking.get()).then(|| {
+                let detail = active_detail();
+                let name = detail.as_ref().map(|d| d.name.clone()).unwrap_or_default();
+                let synopsis = detail.as_ref().and_then(|d| d.overview.clone()).unwrap_or_default();
+                let ep = shared.play.with(|p| p.as_ref().and_then(|p| p.episode.clone()));
+                let ep_text = ep.map(|e| episode_code(e.season, e.episode, &shared.digits.get()));
+                view! {
+                    <div class="watch-pause-screen" on:click=move |_| wake()>
+                        <div class="watch-pause-meta">
+                            {(!name.is_empty()).then(|| view! { <h1 class="watch-pause-title">{name}</h1> })}
+                            {ep_text.map(|text| view! { <p class="watch-pause-episode">{text}</p> })}
+                            {(!synopsis.is_empty()).then(|| view! { <p class="watch-pause-synopsis">{synopsis}</p> })}
+                        </div>
+                        <span class="watch-pause-badge">{move || label_text(shared, "say.pause")}</span>
+                    </div>
+                }
+            })}
+            {move || (!failed() && !still_asking.get() && !pause_screen.get()).then(|| view! {
+                <div class="watch-top">
                     <button
-                        class="plain watch-flag"
+                        class="watch-back"
                         type="button"
-                        aria-label=move || label_text(shared, report::REPORT)
-                        aria-haspopup="dialog"
-                        aria-expanded=move || if report_open.get() { "true" } else { "false" }
-                        on:click=move |_| {
-                            if report_open.get_untracked() {
-                                report_open.set(false);
-                            } else {
-                                open_report(Trouble::Playback);
-                            }
-                            wake();
-                        }
+                        aria-label=move || label_text(shared, "player.back")
+                        on:click=move |_| leave()
                     >
-                        {icons::icon(icons::FLAG)}
+                        {icons::turning(icons::BACK)}
                     </button>
-                })}
-            </div>
+                    {move || can_report().then(|| view! {
+                        <button
+                            class="watch-icon-btn watch-flag"
+                            type="button"
+                            aria-label=move || label_text(shared, report::REPORT)
+                            aria-haspopup="dialog"
+                            aria-expanded=move || if report_open.get() { "true" } else { "false" }
+                            on:click=move |_| {
+                                if report_open.get_untracked() {
+                                    report_open.set(false);
+                                } else {
+                                    speed_open.set(false);
+                                    open_report(Trouble::Playback);
+                                }
+                                wake();
+                            }
+                        >
+                            {icons::icon(icons::FLAG)}
+                        </button>
+                    })}
+                </div>
+            })}
             {move || report_open.get().then(|| view! {
                 <report::ReportDialog open=report_open preset=report_preset.get_untracked()/>
+            })}
+            {move || speed_open.get().then(|| view! {
+                <SpeedPopover
+                    rate=rate
+                    close=Callback::new(move |()| {
+                        speed_open.set(false);
+                        wake();
+                    })
+                    touched=Callback::new(move |()| wake())
+                />
             })}
             {move || tracks_open.get().then(|| view! {
                 <TracksPanel
@@ -1250,200 +1535,280 @@ pub fn Watch() -> impl IntoView {
                 />
             })}
             {move || still_asking.get().then(|| view! { <StillWatching/> })}
-            <div class="watch-overlays">
-                {move || {
-                    let time_ms = shared.clock.get().time_ms;
-                    let style = caption_style.get();
-                    sidecar_cues
-                        .with(|cues| active_cue_text(cues, time_ms))
-                        .map(|text| {
-                            let inline = format!(
-                                "font-size:{};color:{};background:{};",
-                                style.size.css(),
-                                style.color.css(),
-                                style.background.css()
-                            );
-                            view! {
-                                <div class="watch-cue" aria-live="off">
-                                    <span class="watch-cue-text" dir="auto" style=inline>{text}</span>
-                                </div>
-                            }
-                        })
-                }}
-                {move || skip.get().map(|(words, offer)| view! {
-                    <button
-                        class="solid watch-skip"
-                        on:click=move |_| offer.target.run()
-                    >
-                        {words}
-                    </button>
-                })}
-                <div class="watch-bottom">
-                    <input
-                        type="range"
-                        min="0"
-                        step="1000"
-                        aria-label=move || label_text(shared, "say.position")
-                        aria-valuetext=position_says
-                        aria-disabled=move || if is_live() { "true" } else { "false" }
-                        disabled=is_live
-                        prop:max=move || shared.clock.get().duration_ms.to_string()
-                        prop:value=move || shared.clock.get().time_ms.to_string()
-                        on:change=seek
-                    />
-                    <div class="watch-row">
-                        <button
-                            class="plain"
-                            aria-label=move || label_text(shared, "player.back_10")
-                            disabled=is_live
-                            on:click=move |_| seek_by(-(SEEK_MS as i64))
-                        >
-                            <span aria-hidden="true">
-                                {move || format!("↺ {}", in_digits("10", &shared.digits.get()))}
-                            </span>
-                        </button>
-                        <button
-                            class="plain"
-                            aria-label=move || label_text(shared, if playing() { "say.pause" } else { "common.play" })
-                            on:click=move |_| flip()
-                        >
-                            {move || label_text(shared, if playing() { "say.pause" } else { "common.play" })}
-                        </button>
-                        <button
-                            class="plain"
-                            aria-label=move || label_text(shared, "player.forward_10")
-                            disabled=is_live
-                            on:click=move |_| seek_by(SEEK_MS as i64)
-                        >
-                            <span aria-hidden="true">
-                                {move || format!("{} ↻", in_digits("10", &shared.digits.get()))}
-                            </span>
-                        </button>
-                        <span class="watch-clock">{position_says}</span>
-                        {move || (!is_live() && shared.clock.get().time_ms > 5_000).then(|| view! {
-                            <button
-                                class="plain"
-                                aria-label=move || label_text(shared, "player.restart")
-                                on:click=move |_| {
-                                    host::act(Action::Seek { to_ms: 0 });
-                                    wake();
+            {move || (!failed() && !still_asking.get() && !pause_screen.get()).then(|| view! {
+                <div class="watch-overlays">
+                    {move || {
+                        let time_ms = shared.clock.get().time_ms;
+                        let style = caption_style.get();
+                        sidecar_cues
+                            .with(|cues| active_cue_text(cues, time_ms))
+                            .map(|text| {
+                                let inline = format!(
+                                    "font-size:{};color:{};background:{};",
+                                    style.size.css(),
+                                    style.color.css(),
+                                    style.background.css()
+                                );
+                                view! {
+                                    <div class="watch-cue" aria-live="off">
+                                        <span class="watch-cue-text" dir="auto" style=inline>{text}</span>
+                                    </div>
                                 }
-                            >
-                                {move || label_text(shared, "player.restart")}
-                            </button>
-                        })}
-                        <span class="grow"></span>
-                        <div class="watch-volume">
-                            <button
-                                class="plain watch-mute"
-                                aria-label=move || label_text(shared, if silent.get() { "player.unmute" } else { "player.audio" })
-                                aria-pressed=move || if silent.get() { "true" } else { "false" }
-                                on:click=move |_| {
-                                    toggle_mute();
-                                    wake();
-                                }
-                            >
-                                {move || if silent.get() {
-                                    view! {
-                                        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
-                                            <path fill="currentColor" d="M11 5 6 9H3v6h3l5 4V5Zm5.59 7L14 9.41 15.41 8 18 10.59 20.59 8 22 9.41 19.41 12 22 14.59 20.59 16 18 13.41 15.41 16 14 14.59 16.59 12Z"/>
-                                        </svg>
-                                    }.into_any()
-                                } else {
-                                    view! {
-                                        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
-                                            <path fill="currentColor" d="M11 5 6 9H3v6h3l5 4V5Zm4.5 7a4.5 4.5 0 0 0-2.5-4.03v8.05A4.48 4.48 0 0 0 15.5 12ZM13 3.23v2.06a7 7 0 0 1 0 13.42v2.06a9 9 0 0 0 0-17.54Z"/>
-                                        </svg>
-                                    }.into_any()
-                                }}
-                            </button>
-                            <input
-                                type="range"
-                                min="0"
-                                max="100"
-                                step="5"
-                                aria-label=move || label_text(shared, "player.audio")
-                                prop:value=move || if silent.get() { "0".to_owned() } else { volume.get().to_string() }
-                                on:input=move |event| {
-                                    if let Ok(next) = event_target_value(&event).parse::<u8>() {
-                                        set_vol(next);
-                                        wake();
+                            })
+                    }}
+                    {move || skip.get().map(|(words, offer)| view! {
+                        <button
+                            class="watch-btn-primary watch-skip"
+                            on:click=move |_| offer.target.run()
+                        >
+                            {words}
+                        </button>
+                    })}
+                    <div class="watch-bottom">
+                        <div class="watch-scrubber-row">
+                            <div
+                                class="watch-scrubber"
+                                on:pointermove=move |event| {
+                                    if let Some(target) = event.current_target()
+                                        && let Ok(el) = target.dyn_into::<web_sys::Element>()
+                                    {
+                                        let rect = el.get_bounding_client_rect();
+                                        if rect.width() > 0.0 {
+                                            let frac = ((f64::from(event.client_x()) - rect.left()) / rect.width()).clamp(0.0, 1.0);
+                                            hover_frac.set(Some(frac));
+                                        }
                                     }
                                 }
-                            />
-                        </div>
-                        <select
-                            class="watch-rate"
-                            aria-label=move || label_text(shared, "player.speed")
-                            prop:value=move || rate.get().to_string()
-                            on:change=move |event| {
-                                if let Ok(next) = event_target_value(&event).parse::<u16>() {
-                                    rate.set(next);
-                                    host::act(Action::SetRate {
-                                        percent: u32::from(next),
-                                    });
-                                    wake();
-                                }
-                            }
-                        >
-                            {RATE_STEPS.into_iter().map(|(percent, label)| view! {
-                                <option
-                                    value=percent.to_string()
-                                    selected=move || rate.get() == percent
-                                >
-                                    {move || in_digits(label, &shared.digits.get())}
-                                </option>
-                            }).collect_view()}
-                        </select>
-                        {move || offers_panel().then(|| view! {
-                            <button
-                                class="plain watch-tracks-button"
-                                type="button"
-                                aria-label=move || tracks_button_name(shared)
-                                aria-haspopup="dialog"
-                                aria-expanded=move || if tracks_open.get() { "true" } else { "false" }
-                                aria-controls="watch-tracks"
-                                on:click=move |_| {
-                                    captions_open.set(false);
-                                    report_open.set(false);
-                                    tracks_open.update(|open| *open = !*open);
-                                    wake();
-                                }
+                                on:pointerleave=move |_| hover_frac.set(None)
                             >
-                                <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false">
-                                    <path fill="currentColor" d="M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H8.4L4 21.5V18a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm0 2v10h2v1.5L7.7 16H20V6H4Zm2 3h5v2H6V9Zm7 0h5v2h-5V9Zm-7 3h8v2H6v-2Zm10 0h2v2h-2v-2Z"/>
-                                </svg>
-                            </button>
-                        })}
-                        <button
-                            class="plain"
-                            aria-label=move || label_text(shared, "settings.subtitles")
-                            aria-expanded=move || if captions_open.get() { "true" } else { "false" }
-                            aria-controls="watch-captions"
-                            on:click=move |_| {
-                                tracks_open.set(false);
-                                report_open.set(false);
-                                captions_open.update(|open| *open = !*open);
-                                wake();
-                            }
-                        >
-                            {move || label_text(shared, "settings.subtitles")}
-                        </button>
-                        {move || next().map(|address| view! {
-                            <button class="plain" on:click=move |_| host::go(&address)>
-                                {move || label_text(shared, "player.next")}
-                            </button>
-                        })}
-                        <button
-                            class="plain"
-                            aria-label=move || label_text(shared, "player.full_screen")
-                            on:click=move |_| player::fullscreen()
-                        >
-                            <span aria-hidden="true">"⛶"</span>
-                        </button>
+                                {move || hover_frac.get().and_then(|frac| {
+                                    let dur = shared.clock.get().duration_ms;
+                                    (dur > 0).then(|| {
+                                        let ms = (dur as f64 * frac).round() as u64;
+                                        let pct = (frac * 100.0).clamp(3.0, 97.0);
+                                        let label = clock_text(ms, &shared.digits.get());
+                                        view! {
+                                            <span
+                                                class="watch-scrub-pill"
+                                                style=format!("left:{pct:.2}%")
+                                                aria-hidden="true"
+                                            >
+                                                {label}
+                                            </span>
+                                        }
+                                    })
+                                })}
+                                <div class="watch-scrub-track" aria-hidden="true">
+                                    <div
+                                        class="watch-scrub-fill"
+                                        style=move || {
+                                            let c = shared.clock.get();
+                                            let pct = if c.duration_ms > 0 {
+                                                ((c.time_ms as f64 / c.duration_ms as f64) * 100.0).clamp(0.0, 100.0)
+                                            } else {
+                                                0.0
+                                            };
+                                            format!("width:{pct:.3}%")
+                                        }
+                                    ></div>
+                                    <div
+                                        class="watch-scrub-thumb"
+                                        style=move || {
+                                            let c = shared.clock.get();
+                                            let pct = if c.duration_ms > 0 {
+                                                ((c.time_ms as f64 / c.duration_ms as f64) * 100.0).clamp(0.0, 100.0)
+                                            } else {
+                                                0.0
+                                            };
+                                            format!("left:{pct:.3}%")
+                                        }
+                                    ></div>
+                                </div>
+                                <input
+                                    class="watch-scrub-input"
+                                    type="range"
+                                    min="0"
+                                    step="1000"
+                                    aria-label=move || label_text(shared, "say.position")
+                                    aria-valuetext=position_says
+                                    aria-disabled=move || if is_live() { "true" } else { "false" }
+                                    disabled=is_live
+                                    prop:max=move || shared.clock.get().duration_ms.to_string()
+                                    prop:value=move || shared.clock.get().time_ms.to_string()
+                                    on:change=seek
+                                />
+                            </div>
+                            <span class="watch-clock">{remaining_clock}</span>
+                        </div>
+                        <div class="watch-row">
+                            <div class="watch-cluster">
+                                <button
+                                    class="watch-icon-btn watch-icon-play"
+                                    type="button"
+                                    aria-label=move || label_text(shared, if playing() { "say.pause" } else { "common.play" })
+                                    on:click=move |_| {
+                                        flip();
+                                        wake();
+                                    }
+                                >
+                                    {move || if playing() {
+                                        icons::icon(icons::PAUSE).into_any()
+                                    } else {
+                                        icons::icon(icons::PLAY).into_any()
+                                    }}
+                                </button>
+                                {move || (!is_live()).then(|| view! {
+                                    <button
+                                        class="watch-icon-btn"
+                                        type="button"
+                                        aria-label=move || label_text(shared, "player.back_10")
+                                        on:click=move |_| seek_by(-(SEEK_MS as i64))
+                                    >
+                                        {icons::back_10()}
+                                    </button>
+                                    <button
+                                        class="watch-icon-btn"
+                                        type="button"
+                                        aria-label=move || label_text(shared, "player.forward_10")
+                                        on:click=move |_| seek_by(SEEK_MS as i64)
+                                    >
+                                        {icons::forward_10()}
+                                    </button>
+                                })}
+                                {move || (!is_live() && shared.clock.get().time_ms > 5_000).then(|| view! {
+                                    <button
+                                        class="watch-icon-btn watch-icon-sm"
+                                        type="button"
+                                        aria-label=move || label_text(shared, "player.restart")
+                                        on:click=move |_| {
+                                            host::act(Action::Seek { to_ms: 0 });
+                                            wake();
+                                        }
+                                    >
+                                        {icons::icon(icons::RESTART)}
+                                    </button>
+                                })}
+                                <div class="watch-volume">
+                                    <button
+                                        class="watch-icon-btn watch-mute"
+                                        type="button"
+                                        aria-label=move || label_text(shared, if silent.get() { "player.unmute" } else { "player.audio" })
+                                        aria-pressed=move || if silent.get() { "true" } else { "false" }
+                                        on:click=move |_| {
+                                            toggle_mute();
+                                            wake();
+                                        }
+                                    >
+                                        {move || if silent.get() || volume.get() == 0 {
+                                            icons::icon(icons::MUTED).into_any()
+                                        } else {
+                                            icons::icon(icons::SPEAKER).into_any()
+                                        }}
+                                    </button>
+                                    <input
+                                        type="range"
+                                        min="0"
+                                        max="100"
+                                        step="5"
+                                        aria-label=move || label_text(shared, "player.audio")
+                                        prop:value=move || if silent.get() { "0".to_owned() } else { volume.get().to_string() }
+                                        on:input=move |event| {
+                                            if let Ok(next) = event_target_value(&event).parse::<u8>() {
+                                                set_vol(next);
+                                                wake();
+                                            }
+                                        }
+                                    />
+                                </div>
+                            </div>
+                            <div class="watch-title-center">
+                                {move || active_detail().map(|detail| {
+                                    let ep = shared.play.with(|p| p.as_ref().and_then(|p| p.episode.clone()));
+                                    let ep_text = ep.map(|e| episode_code(e.season, e.episode, &shared.digits.get()));
+                                    view! {
+                                        <span class="watch-title-name">{detail.name}</span>
+                                        {ep_text.map(|code| view! { <span class="watch-title-ep">{code}</span> })}
+                                    }
+                                })}
+                            </div>
+                            <div class="watch-cluster">
+                                {move || next().map(|address| view! {
+                                    <button
+                                        class="watch-icon-btn"
+                                        type="button"
+                                        aria-label=move || label_text(shared, "player.next")
+                                        on:click=move |_| host::go(&address)
+                                    >
+                                        {icons::icon(icons::NEXT)}
+                                    </button>
+                                })}
+                                {move || (!is_live()).then(|| view! {
+                                    <button
+                                        class="watch-icon-btn watch-speed-btn"
+                                        class:active=move || speed_open.get()
+                                        type="button"
+                                        aria-label=move || label_text(shared, "player.speed")
+                                        aria-haspopup="dialog"
+                                        aria-expanded=move || if speed_open.get() { "true" } else { "false" }
+                                        aria-controls="watch-speed"
+                                        on:click=move |_| {
+                                            tracks_open.set(false);
+                                            captions_open.set(false);
+                                            report_open.set(false);
+                                            speed_open.update(|open| *open = !*open);
+                                            wake();
+                                        }
+                                    >
+                                        {icons::icon(icons::SPEED)}
+                                        {move || {
+                                            let r = rate.get();
+                                            (r != 100).then(|| {
+                                                let plain = RATE_STEPS
+                                                    .iter()
+                                                    .find(|(p, _)| *p == r)
+                                                    .map_or("1×", |(_, l)| *l);
+                                                view! {
+                                                    <span class="watch-rate-badge">
+                                                        {in_digits(plain, &shared.digits.get())}
+                                                    </span>
+                                                }
+                                            })
+                                        }}
+                                    </button>
+                                })}
+                                {move || offers_panel().then(|| view! {
+                                    <button
+                                        class="watch-icon-btn watch-tracks-button"
+                                        class:active=move || tracks_open.get()
+                                        type="button"
+                                        aria-label=move || tracks_button_name(shared)
+                                        aria-haspopup="dialog"
+                                        aria-expanded=move || if tracks_open.get() { "true" } else { "false" }
+                                        aria-controls="watch-tracks"
+                                        on:click=move |_| {
+                                            speed_open.set(false);
+                                            captions_open.set(false);
+                                            report_open.set(false);
+                                            tracks_open.update(|open| *open = !*open);
+                                            wake();
+                                        }
+                                    >
+                                        {icons::icon_256(icons::SUBTITLES_256)}
+                                    </button>
+                                })}
+                                <button
+                                    class="watch-icon-btn"
+                                    type="button"
+                                    aria-label=move || label_text(shared, "player.full_screen")
+                                    on:click=move |_| player::fullscreen()
+                                >
+                                    {icons::icon(icons::FULL_SCREEN)}
+                                </button>
+                            </div>
+                        </div>
                     </div>
                 </div>
-            </div>
+            })}
         </div>
     }
 }

@@ -1954,6 +1954,11 @@ fn glyph_name(kind: Glyph) -> &'static str {
         Glyph::Plus => "plus",
         Glyph::Back10 => "back10",
         Glyph::Forward10 => "forward10",
+        Glyph::Speed => "speed",
+        Glyph::Next => "next",
+        Glyph::FullScreen => "full_screen",
+        Glyph::Speaker => "speaker",
+        Glyph::Muted => "muted",
         Glyph::LiveDot => "live_dot",
         Glyph::Refresh => "refresh",
         Glyph::ChevronDown => "chevron_down",
@@ -4003,8 +4008,8 @@ mod tests {
         assert!(
             frames
                 .iter()
-                .any(|(_, _, words)| words.iter().any(|w| w.contains("0:04"))),
-            "autonomous loop must advance playback clock without UI input; saw frames={frames:?}"
+                .any(|(_, _, words)| words.iter().any(|w| w.contains("0:08"))),
+            "autonomous loop must advance playback clock (remaining time 0:11 -> 0:08) without UI input; saw frames={frames:?}"
         );
         assert!(
             frames

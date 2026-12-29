@@ -152,6 +152,7 @@ pub enum LocalMove {
     ToggleAutoplayPreviews,
     ToggleProfileMenu,
     ToggleTracksPanel,
+    ToggleSpeedPanel,
     DismissNotice,
     ToggleSeasonMenu,
     SelectSeason(u32),
@@ -332,6 +333,7 @@ pub struct Surface {
     autoplay_previews: bool,
     profile_menu_open: bool,
     tracks_panel_open: bool,
+    speed_panel_open: bool,
     /// Offline downloads state (strictly profile-scoped; cleared on profile switch / sign-out).
     downloads_open: bool,
     download_scope_prefix: String,
@@ -462,6 +464,7 @@ impl Surface {
             autoplay_previews: true,
             profile_menu_open: false,
             tracks_panel_open: false,
+            speed_panel_open: false,
             downloads_open: false,
             download_scope_prefix: String::new(),
             active_scope_key: None,
@@ -766,6 +769,10 @@ impl Surface {
         if key == "Escape" {
             if self.tracks_panel_open {
                 self.tracks_panel_open = false;
+                return Vec::new();
+            }
+            if self.speed_panel_open {
+                self.speed_panel_open = false;
                 return Vec::new();
             }
             if self.profile_menu_open {
@@ -1580,6 +1587,7 @@ impl Surface {
             }
             if route.target != Target::Watch {
                 self.tracks_panel_open = false;
+                self.speed_panel_open = false;
             }
             self.forget_secrets();
             self.leave_managing();
@@ -1915,6 +1923,16 @@ impl Surface {
             }
             Ask::Local(LocalMove::ToggleTracksPanel) => {
                 self.tracks_panel_open = !self.tracks_panel_open;
+                if self.tracks_panel_open {
+                    self.speed_panel_open = false;
+                }
+                Vec::new()
+            }
+            Ask::Local(LocalMove::ToggleSpeedPanel) => {
+                self.speed_panel_open = !self.speed_panel_open;
+                if self.speed_panel_open {
+                    self.tracks_panel_open = false;
+                }
                 Vec::new()
             }
             Ask::Local(LocalMove::DismissNotice) => {
@@ -2381,6 +2399,11 @@ impl Surface {
             Ask::Act(Action::SelectText { .. } | Action::SelectAudio { .. }) => {
                 self.failed_subtitles.clear();
                 self.tracks_panel_open = false;
+                self.caret = None;
+                vec![ask]
+            }
+            Ask::Act(Action::SetRate { .. }) => {
+                self.speed_panel_open = false;
                 self.caret = None;
                 vec![ask]
             }

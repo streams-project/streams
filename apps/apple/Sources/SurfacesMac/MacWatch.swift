@@ -531,10 +531,14 @@ struct MacWatchView: SwiftUI.View {
         case .back10: "icon_back_10"
         case .forward10: "icon_forward_10"
         }
+        let iconSize: CGFloat = switch kind {
+        case .play, .pause: 32
+        case .back10, .forward10: 38
+        }
         let disc = Circle()
-            .fill(Color.black.opacity(0.42))
-            .frame(width: 88, height: 88)
-            .overlay(Icon(iconName, 34, tint: .white))
+            .fill(Color.black.opacity(0.40))
+            .frame(width: 100, height: 100)
+            .overlay(Icon(iconName, iconSize, tint: .white))
 
         return ZStack {
             switch kind {
@@ -952,21 +956,21 @@ struct MacWatchView: SwiftUI.View {
             GeometryReader { geo in
                 let width = max(1, geo.size.width)
                 let barHeight: CGFloat = (scrubberHovered || dragging) ? 7 : 3
-                let thumbSize: CGFloat = (scrubberHovered || dragging) ? 14 : 11
+                let thumbSize: CGFloat = 14
 
                 ZStack(alignment: .leading) {
                     // Hover time pill (`note 126`: #1F1F1F pill floating above bar)
                     if let hoverFrac = scrubHoverFrac, seen.lengthMs > 0 {
                         let hoverMs = Int64(Double(seen.lengthMs) * Double(hoverFrac))
-                        let clampedX = min(max(hoverFrac * width, 28), width - 28)
+                        let clampedX = min(max(hoverFrac * width, 34), width - 34)
                         Text(macClock(hoverMs))
-                            .brand(12, 600)
+                            .brand(14, 600)
                             .foregroundStyle(.white)
                             .monospacedDigit()
-                            .padding(.horizontal, 10)
-                            .frame(height: 26)
+                            .padding(.horizontal, 14)
+                            .frame(height: 28)
                             .background(Raised.opacity(0.96), in: MacRounded(Corner.chipEnd))
-                            .position(x: clampedX, y: -14)
+                            .position(x: clampedX, y: -22)
                     }
 
                     // Track background

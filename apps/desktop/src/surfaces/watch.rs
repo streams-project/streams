@@ -13,41 +13,202 @@ use contract::play::{Cue, TimeWindow, WindowKind};
 use contract::screen::ImageRole;
 use contract::{EpisodeRef, TitleKey};
 
-use super::cards;
 use super::downloads::DownloadStatus;
+use super::letters;
 use super::scene::{Corner, Glyph, Ink, Part, Rect, Scene, ScrimDir, Touch};
 use super::{Ask, LocalMove, Surface, readable_language, sizes};
 
-/// Sleek dark-translucent cinema pill used for secondary Watch actions (Back, Speed, Subtitles, Download).
-fn watch_pill(scene: &mut Scene, rect: Rect, ink: Ink, on: Ink, text: &str, ask: Ask) -> f64 {
-    let mut plate = Part::plate(rect, ink, Corner::Button)
-        .touched(Touch::Does(ask))
-        .saying(text);
-    if matches!(ink, Ink::Surface | Ink::Raised) {
-        plate = plate.opacity(0.20);
-    }
-    scene.add(plate);
-    let font_size = if scene.window.wide < 600.0 {
-        12.5
-    } else {
-        14.0
-    };
+const RATE_STEPS: [(u32, &str); 6] = [
+    (50, "0.5×"),
+    (75, "0.75×"),
+    (100, "1×"),
+    (125, "1.25×"),
+    (150, "1.5×"),
+    (200, "2×"),
+];
+
+fn cinema_icon_button(
+    scene: &mut Scene,
+    rect: Rect,
+    icon_size: f64,
+    ink: Ink,
+    glyph: Glyph,
+    label: &str,
+    ask: Ask,
+) {
+    scene.add(
+        Part::plate(rect, Ink::Surface, Corner::Button)
+            .opacity(0.01)
+            .touched(Touch::Does(ask))
+            .saying(label),
+    );
+    scene.add(Part::glyph(
+        Rect::new(
+            rect.x + (rect.wide - icon_size) / 2.0,
+            rect.y + (rect.high - icon_size) / 2.0,
+            icon_size,
+            icon_size,
+        ),
+        ink,
+        glyph,
+    ));
+}
+
+fn watch_overlay_card(
+    scene: &mut Scene,
+    heading: &str,
+    heading_size: f64,
+    left_label: &str,
+    left_ask: Ask,
+    right_label: Option<(&str, Ask)>,
+) {
+    let wide = scene.window.wide;
+    let high = scene.window.high;
+    let pad = 28.0;
+    let max_card_w = (wide - 48.0).clamp(240.0, 440.0);
+    let inner_w = (max_card_w - pad * 2.0).max(160.0);
+    let head_line = heading_size + 6.0;
+    let head_lines = letters::lines_of(heading, heading_size, 700, inner_w, 4).max(1);
+    let head_h = head_lines as f64 * head_line;
+    let btn_h = 40.0;
+    let left_w = (letters::wide_of(left_label, 14.0, 600) + 40.0).clamp(84.0, inner_w);
+    let right_w = right_label
+        .as_ref()
+        .map_or(0.0, |(label, _)| (letters::wide_of(label, 14.0, 700) + 44.0).clamp(100.0, inner_w));
+    let gap = if right_label.is_some() { 12.0 } else { 0.0 };
+    let btns_w = left_w + gap + right_w;
+    let card_w = (btns_w.max(letters::wide_of(heading, heading_size, 700).min(inner_w)) + pad * 2.0)
+        .clamp(240.0, max_card_w);
+    let card_h = pad * 2.0 + head_h + 16.0 + btn_h;
+    let card = Rect::new(
+        (wide - card_w) / 2.0,
+        ((high - card_h) / 2.0).max(24.0),
+        card_w,
+        card_h,
+    );
+    scene.add(
+        Part::plate(card, Ink::Surface, Corner::Panel)
+            .opacity(0.94)
+            .border(Ink::Text, 0.12, 1.0),
+    );
     scene.add(
         Part::words(
-            Rect::new(
-                rect.x + 12.0,
-                rect.y,
-                (rect.wide - 24.0).max(0.0),
-                rect.high,
-            ),
-            on,
-            text,
-            font_size,
-            500,
+            Rect::new(card.x + pad, card.y + pad, card.wide - pad * 2.0, head_h),
+            Ink::Text,
+            heading,
+            heading_size,
+            700,
         )
+        .leading(head_line)
         .middle(),
     );
-    rect.high
+    let btn_y = card.y + pad + head_h + 16.0;
+    let start_x = card.x + (card.wide - btns_w) / 2.0;
+    let left_rect = Rect::new(start_x, btn_y, left_w, btn_h);
+    scene.add(
+        Part::plate(left_rect, Ink::Raised, Corner::Button)
+            .touched(Touch::Does(left_ask))
+            .saying(left_label),
+    );
+    scene.add(
+        Part::words(left_rect, Ink::Text, left_label, 14.0, 600).middle(),
+    );
+    if let Some((right_text, right_ask)) = right_label {
+        let right_rect = Rect::new(left_rect.right() + gap, btn_y, right_w, btn_h);
+        scene.add(
+            Part::plate(right_rect, Ink::Text, Corner::Button)
+                .touched(Touch::Does(right_ask))
+                .saying(right_text),
+        );
+        scene.add(
+            Part::words(right_rect, Ink::Background, right_text, 14.0, 700).middle(),
+        );
+    }
+}
+
+/// Horizontal Speed dot-bar popover matching MacWatch (`390px` wide, 6 speed stops).
+fn draw_speed_panel(surface: &Surface, scene: &mut Scene, anchor_right: f64, anchor_bottom: f64) {
+    let wide = scene.window.wide;
+    let margin = 28.0_f64.min(sizes::margin(wide));
+    let panel_w = 390.0_f64.min((wide - margin * 2.0).max(240.0));
+    let panel_h = 104.0;
+    let panel_x = (anchor_right - panel_w).max(margin);
+    let panel_y = (anchor_bottom - panel_h).max(margin + 48.0);
+    let panel = Rect::new(panel_x, panel_y, panel_w, panel_h);
+    scene.add(
+        Part::plate(panel, Ink::Surface, Corner::Panel)
+            .opacity(0.95)
+            .border(Ink::Text, 0.14, 1.0),
+    );
+    scene.add(Part::words(
+        Rect::new(panel.x + 22.0, panel.y + 16.0, panel.wide - 44.0, 20.0),
+        Ink::Text,
+        surface.text("player.speed"),
+        15.0,
+        700,
+    ));
+    let current = surface
+        .play
+        .as_ref()
+        .and_then(|p| p.rate_percent)
+        .unwrap_or(100);
+    let inner_x = panel.x + 22.0;
+    let inner_w = panel.wide - 44.0;
+    let step_w = inner_w / RATE_STEPS.len() as f64;
+    let line_y = panel.y + 56.0;
+    scene.add(
+        Part::plate(
+            Rect::new(
+                inner_x + step_w / 2.0,
+                line_y,
+                (inner_w - step_w).max(0.0),
+                2.0,
+            ),
+            Ink::Text,
+            Corner::Square,
+        )
+        .opacity(0.22),
+    );
+    for (idx, (percent, label)) in RATE_STEPS.iter().enumerate() {
+        let cx = inner_x + step_w * (idx as f64 + 0.5);
+        let chosen = current == *percent;
+        let text = surface.in_digits(label);
+        let hit = Rect::new(inner_x + step_w * idx as f64, panel.y + 40.0, step_w, 52.0);
+        scene.add(
+            Part::plate(hit, Ink::Surface, Corner::Field)
+                .opacity(0.01)
+                .touched(Touch::Does(Ask::Act(Action::SetRate { percent: *percent })))
+                .saying(text.clone()),
+        );
+        if chosen {
+            scene.add(
+                Part::plate(
+                    Rect::new(cx - 10.0, line_y - 9.0, 20.0, 20.0),
+                    Ink::Accent,
+                    Corner::ChipEnd,
+                )
+                .opacity(0.80),
+            );
+        }
+        let dot = if chosen { 14.0 } else { 9.0 };
+        scene.add(
+            Part::plate(
+                Rect::new(cx - dot / 2.0, line_y + 1.0 - dot / 2.0, dot, dot),
+                if chosen { Ink::Text } else { Ink::Muted },
+                Corner::ChipEnd,
+            ),
+        );
+        scene.add(
+            Part::words(
+                Rect::new(hit.x, panel.y + 72.0, hit.wide, 18.0),
+                if chosen { Ink::Text } else { Ink::Muted },
+                text,
+                12.0,
+                if chosen { 700 } else { 500 },
+            )
+            .middle(),
+        );
+    }
 }
 
 /// Sleek cinema pill with a centered icon + label pair (zero lopsided trailing whitespace).
@@ -252,38 +413,17 @@ fn age_card(scene: &mut Scene, wide: f64, label: &str) {
 
 /// The "Are you still watching?" card shown when several episodes autoplayed untouched.
 fn still_asking(surface: &Surface, scene: &mut Scene, play: &PlayView) {
-    let wide = scene.window.wide;
-    let (_, head_high) = sizes::row_title(wide);
-    let pill = sizes::pill(wide);
-    let inset = sizes::hero_inset(wide);
-    let high = head_high + 2.0 * pill + 2.0 * sizes::GUTTER + 2.0 * inset;
-    let card = cards::card(scene, high);
-    let mut at = Rect::new(
-        card.x + inset,
-        card.y + inset,
-        (card.wide - 2.0 * inset).max(0.0),
-        0.0,
-    );
-    at.y += cards::heading(scene, at, &surface.text("player.still")) + sizes::GUTTER;
     let yes_ask = match &play.next_episode {
         Some(episode) => Ask::Go(watch_address(play.title, episode)),
         None => Ask::Act(Action::Unpause),
     };
-    at.y += cards::button(
+    watch_overlay_card(
         scene,
-        at,
-        Ink::Accent,
-        Ink::AccentText,
-        &surface.text("player.still.yes"),
-        yes_ask,
-    ) + sizes::GUTTER;
-    cards::button(
-        scene,
-        at,
-        Ink::Surface,
-        Ink::Text,
+        &surface.text("player.still"),
+        20.0,
         &surface.text("player.still.no"),
         Ask::Act(Action::Stop),
+        Some((&surface.text("player.still.yes"), yes_ask)),
     );
 }
 
@@ -507,9 +647,53 @@ fn draw_tracks_panel(surface: &Surface, scene: &mut Scene, anchor_right: f64, an
 pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
     let wide = scene.window.wide;
     let high = scene.window.high;
-    let margin = sizes::margin(wide);
-    let pill = 38.0_f64;
+    let edge = 28.0_f64.min(sizes::margin(wide));
+    let compact = wide < 940.0;
     let button_wide = control_wide(wide);
+
+    // Pure black stage behind the player.
+    let all = Rect::new(0.0, 0.0, wide, high);
+    scene.add(Part::plate(all, Ink::Background, Corner::Square));
+
+    let failed = surface
+        .play
+        .as_ref()
+        .is_some_and(|play| play.state == PlayState::Failed);
+    if failed {
+        let said = surface
+            .notice
+            .as_ref()
+            .filter(|notice| !notice.text.is_empty())
+            .map(|notice| notice.text.clone())
+            .or_else(|| surface.maybe_text("error.no_source"))
+            .unwrap_or_default();
+        let retry_label = surface.text("problem.retry");
+        let retry = surface.play.as_ref().map(|play| {
+            (
+                retry_label.as_str(),
+                Ask::Act(Action::Play {
+                    title: play.title,
+                    episode: play.episode.clone(),
+                }),
+            )
+        });
+        watch_overlay_card(
+            scene,
+            &said,
+            18.0,
+            &surface.text("player.back"),
+            Ask::Act(Action::Stop),
+            retry,
+        );
+        return;
+    }
+
+    if let Some(play) = &surface.play
+        && play.still_asking
+    {
+        still_asking(surface, scene, play);
+        return;
+    }
 
     // The picture plays in the player's own window. Behind these controls is what is playing, so
     // the window that holds them is not an empty one.
@@ -523,21 +707,20 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
                 .find_map(|role| facts.images.iter().find(|image| image.role == *role))
         })
     {
-        let all = Rect::new(0.0, 0.0, wide, high);
         scene.add(Part::picture(all, Corner::Square, still.url.clone()));
         scene.add(Part::plate(all, Ink::Background, Corner::Square).opacity(0.18));
     }
 
     // Top and bottom cinema vignette gradients so controls read crisply over any video frame.
     scene.add(Part::scrim(
-        Rect::new(0.0, 0.0, wide, 128.0_f64.min(high * 0.30)),
+        Rect::new(0.0, 0.0, wide, 112.0_f64.min(high * 0.28)),
         Ink::Background,
         Corner::Square,
         ScrimDir::TopToBottom,
-        0.84,
+        0.72,
         0.0,
     ));
-    let bottom_scrim_h = 210.0_f64.min(high * 0.45);
+    let bottom_scrim_h = 180.0_f64.min(high * 0.42);
     scene.add(Part::scrim(
         Rect::new(0.0, (high - bottom_scrim_h).max(0.0), wide, bottom_scrim_h),
         Ink::Background,
@@ -547,91 +730,24 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         0.0,
     ));
 
-    // Top-left sleek translucent Back pill + title/episode context (`mac-watch-subtitles-1280x720.png`).
-    let top_y = (margin * 0.65).max(18.0);
-    let back_label = surface.text("player.back");
-    let back_w = pill_width_for(wide, &back_label, 92.0, 140.0);
-    watch_icon_pill(
-        scene,
-        Rect::new(margin, top_y, back_w, pill),
-        Ink::Surface,
+    // Top-left 40x40 Back icon button (matching MacWatch & Web).
+    let top_y = 20.0;
+    let back_rect = Rect::new(edge, top_y, 40.0, 40.0);
+    scene.add(
+        Part::plate(back_rect, Ink::Raised, Corner::Button)
+            .opacity(0.32)
+            .border(Ink::Text, 0.14, 1.0)
+            .touched(Touch::Does(Ask::Act(Action::Stop)))
+            .saying(surface.text("player.back")),
+    );
+    scene.add(Part::glyph(
+        Rect::new(back_rect.x + 11.0, back_rect.y + 11.0, 18.0, 18.0),
         Ink::Text,
         Glyph::Back,
-        &back_label,
-        Ask::Act(Action::Stop),
-    );
-    if let Some(play) = &surface.play {
-        let mut header_parts = Vec::new();
-        if let Some(detail) = surface.facts_of(play.title) {
-            header_parts.push(detail.name.clone());
-        }
-        if let Some(ep) = &play.episode {
-            header_parts.push(format!(
-                "S{} · E{}",
-                surface.in_digits(&ep.season.to_string()),
-                surface.in_digits(&ep.episode.to_string())
-            ));
-        }
-        if !header_parts.is_empty() {
-            let hx = margin + back_w + 16.0;
-            let hw = (wide - margin - hx - 160.0).max(0.0);
-            if hw >= 80.0 {
-                scene.add(Part::words(
-                    Rect::new(hx, top_y, hw, pill),
-                    Ink::Text,
-                    header_parts.join("   "),
-                    15.5,
-                    600,
-                ));
-            }
-        }
-    }
-
-    let failed = surface
-        .play
-        .as_ref()
-        .is_some_and(|play| play.state == PlayState::Failed);
-    if failed {
-        let (_, line_high) = sizes::body_type(wide);
-        let inset = sizes::hero_inset(wide);
-        let btn_h = sizes::pill(wide);
-        let card = cards::card(scene, line_high + btn_h + sizes::GUTTER + 2.0 * inset);
-        let said = surface
-            .notice
-            .as_ref()
-            .filter(|notice| !notice.text.is_empty())
-            .map(|notice| notice.text.clone())
-            .or_else(|| surface.maybe_text("error.no_source"))
-            .unwrap_or_default();
-        let line_rect = Rect::new(
-            card.x + inset,
-            card.y + inset,
-            (card.wide - 2.0 * inset).max(0.0),
-            line_high,
-        );
-        cards::line(scene, line_rect, Ink::Text, &said);
-        if let Some(play) = &surface.play {
-            cards::button(
-                scene,
-                Rect::new(
-                    card.x + inset,
-                    line_rect.bottom() + sizes::GUTTER,
-                    line_rect.wide,
-                    btn_h,
-                ),
-                Ink::Accent,
-                Ink::AccentText,
-                &surface.text("problem.retry"),
-                Ask::Act(Action::Play {
-                    title: play.title,
-                    episode: play.episode.clone(),
-                }),
-            );
-        }
-        return;
-    }
+    ));
 
     let is_live = surface.is_live_stream();
+    let pill = 40.0_f64;
 
     // Top-right offline download pill (VOD + grant-capable + signed-in).
     if !is_live
@@ -668,8 +784,8 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
                 )
             };
         let dl_w = pill_width_for(wide, &dl_label, 124.0, 190.0);
-        let dl_x = (wide - margin - dl_w).max(margin + back_w + 16.0);
-        if dl_x + dl_w <= wide - margin + 0.01 {
+        let dl_x = (wide - edge - dl_w).max(back_rect.right() + 16.0);
+        if dl_x + dl_w <= wide - edge + 0.01 {
             watch_icon_pill(
                 scene,
                 Rect::new(dl_x, top_y, dl_w, pill),
@@ -683,7 +799,7 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
     }
 
     let row_h = 44.0_f64;
-    let bottom_y = (high - (margin * 0.65).max(20.0) - row_h).max(top_y + pill + 16.0);
+    let bottom_y = (high - 18.0 - row_h).max(top_y + pill + 16.0);
     let playing = surface.play.as_ref().is_some_and(|play| {
         !matches!(
             play.state,
@@ -697,40 +813,31 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         Action::Unpause
     });
 
-    // VOD cinema progress bar with left/right timestamps above transport row (`mac-watch-subtitles-1280x720.png`).
+    // Cinema scrubber: 3px track (Accent fill + 14px Accent knob) + remaining time on right.
     let scrubber_y = (bottom_y - 22.0).max(top_y + pill + 12.0);
     if !is_live && (surface.duration_ms > 0 || surface.position_ms > 0) {
-        let elapsed_str = format_clock(surface, surface.position_ms);
-        let total_str = if surface.duration_ms > 0 {
-            format_clock(surface, surface.duration_ms)
+        let remaining_ms = if surface.duration_ms > 0 {
+            surface.duration_ms.saturating_sub(surface.position_ms)
         } else {
-            String::new()
+            surface.position_ms
         };
-        let left_w = 54.0;
-        let right_w = if total_str.is_empty() { 0.0 } else { 54.0 };
-        scene.add(Part::words(
-            Rect::new(margin, scrubber_y - 8.0, left_w, 20.0),
-            Ink::Text,
-            elapsed_str,
-            12.5,
-            500,
-        ));
-        if !total_str.is_empty() {
-            scene.add(
-                Part::words(
-                    Rect::new(wide - margin - right_w, scrubber_y - 8.0, right_w, 20.0),
-                    Ink::Muted,
-                    total_str,
-                    12.5,
-                    500,
-                )
-                .ending(),
-            );
-        }
-        let track_x = margin + left_w + 10.0;
-        let track_w = (wide - margin - right_w - 10.0 - track_x).max(40.0);
-        let track = Rect::new(track_x, scrubber_y, track_w, 4.0);
-        scene.add(Part::plate(track, Ink::Text, Corner::Chip).opacity(0.26));
+        let rem_str = format_clock(surface, remaining_ms);
+        let right_w = (letters::wide_of(&rem_str, 13.0, 500) + 6.0).max(40.0);
+        scene.add(
+            Part::words(
+                Rect::new(wide - edge - right_w, scrubber_y - 8.0, right_w, 20.0),
+                Ink::Text,
+                rem_str,
+                13.0,
+                500,
+            )
+            .opacity(0.88)
+            .ending(),
+        );
+        let track_x = edge;
+        let track_w = (wide - edge - right_w - 14.0 - track_x).max(40.0);
+        let track = Rect::new(track_x, scrubber_y, track_w, 3.0);
+        scene.add(Part::plate(track, Ink::Text, Corner::ChipEnd).opacity(0.32));
         if surface.duration_ms > 0 {
             let frac = (surface.position_ms as f64 / surface.duration_ms as f64).clamp(0.0, 1.0);
             let filled_w = (track_w * frac).max(0.0);
@@ -738,77 +845,37 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
                 scene.add(Part::plate(
                     Rect::new(track.x, track.y, filled_w, track.high),
                     Ink::Accent,
-                    Corner::Chip,
+                    Corner::ChipEnd,
                 ));
             }
             let knob_x = (track.x + filled_w - 7.0).clamp(track.x, track.right() - 14.0);
             scene.add(Part::plate(
-                Rect::new(knob_x, track.y - 5.0, 14.0, 14.0),
+                Rect::new(knob_x, track.y - 5.5, 14.0, 14.0),
                 Ink::Accent,
-                Corner::Button,
+                Corner::ChipEnd,
             ));
         }
     }
 
-    // Bottom-left borderless cinema transport cluster + circular white Play/Pause disc.
-    let mut bx = margin;
-    if !is_live && surface.position_ms > 5_000 {
-        let r_rect = Rect::new(bx, bottom_y + 4.0, 36.0, 36.0);
-        scene.add(
-            Part::plate(r_rect, Ink::Surface, Corner::Button)
-                .opacity(0.01)
-                .touched(Touch::Does(Ask::Act(Action::Seek { to_ms: 0 })))
-                .saying(surface.text("player.restart")),
-        );
-        scene.add(Part::glyph(
-            Rect::new(r_rect.x + 8.0, r_rect.y + 8.0, 20.0, 20.0),
-            Ink::Text,
-            Glyph::Refresh,
-        ));
-        bx += 42.0;
-    }
+    // Bottom-left borderless cinema transport cluster (Play/Pause, Back 10, Forward 10, Restart).
+    let icon_gap = if compact { 10.0 } else { 16.0 };
+    let icon_y = bottom_y + (row_h - 36.0) / 2.0;
+    let mut bx = edge;
 
-    if !is_live {
-        let back10_rect = Rect::new(bx, bottom_y + 4.0, 50.0, 36.0);
-        scene.add(
-            Part::plate(back10_rect, Ink::Surface, Corner::Button)
-                .opacity(0.01)
-                .touched(Touch::Does(Ask::Act(Action::Seek {
-                    to_ms: surface.position_ms.saturating_sub(10_000),
-                })))
-                .saying(surface.text("player.back_10")),
-        );
-        scene.add(
-            Part::words(
-                back10_rect,
-                Ink::Text,
-                format!("↺ {}", surface.in_digits("10")),
-                14.5,
-                600,
-            )
-            .middle(),
-        );
-        bx += 58.0;
-    }
-
-    // Primary circular white 44x44 Play/Pause disc (`mac-watch-subtitles-1280x720.png`).
-    let disc = Rect::new(bx, bottom_y, 44.0, 44.0);
-    scene.add(
-        Part::plate(disc, Ink::Text, Corner::Button)
-            .touched(Touch::Does(transport_ask))
-            .saying(transport_word),
-    );
-    scene.add(Part::glyph(
-        Rect::new(disc.x + 13.0, disc.y + 12.0, 20.0, 20.0),
-        Ink::Background,
+    cinema_icon_button(
+        scene,
+        Rect::new(bx, icon_y, 36.0, 36.0),
+        26.0,
+        Ink::Text,
         if playing { Glyph::Pause } else { Glyph::Play },
-    ));
-    bx += 54.0;
+        &transport_word,
+        transport_ask,
+    );
+    bx += 36.0 + icon_gap;
 
     if is_live {
-        // Crisp red-dot LIVE badge next to circular Play/Pause disc.
         let live_w = 70.0;
-        let live_rect = Rect::new(bx + 4.0, bottom_y + 7.0, live_w, 30.0);
+        let live_rect = Rect::new(bx, bottom_y + 7.0, live_w, 30.0);
         scene.add(
             Part::plate(live_rect, Ink::Join, Corner::Chip)
                 .opacity(0.24)
@@ -827,7 +894,21 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
             12.5,
             700,
         ));
+        bx += live_w + icon_gap;
     } else {
+        cinema_icon_button(
+            scene,
+            Rect::new(bx, icon_y, 36.0, 36.0),
+            24.0,
+            Ink::Text,
+            Glyph::Back10,
+            &surface.text("player.back_10"),
+            Ask::Act(Action::Seek {
+                to_ms: surface.position_ms.saturating_sub(10_000),
+            }),
+        );
+        bx += 36.0 + icon_gap;
+
         let fwd_target = {
             let next = surface.position_ms.saturating_add(10_000);
             if surface.duration_ms > 0 {
@@ -836,28 +917,33 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
                 next
             }
         };
-        let fwd10_rect = Rect::new(bx, bottom_y + 4.0, 50.0, 36.0);
-        scene.add(
-            Part::plate(fwd10_rect, Ink::Surface, Corner::Button)
-                .opacity(0.01)
-                .touched(Touch::Does(Ask::Act(Action::Seek { to_ms: fwd_target })))
-                .saying(surface.text("player.forward_10")),
+        cinema_icon_button(
+            scene,
+            Rect::new(bx, icon_y, 36.0, 36.0),
+            24.0,
+            Ink::Text,
+            Glyph::Forward10,
+            &surface.text("player.forward_10"),
+            Ask::Act(Action::Seek { to_ms: fwd_target }),
         );
-        scene.add(
-            Part::words(
-                fwd10_rect,
+        bx += 36.0 + icon_gap;
+
+        if surface.position_ms > 5_000 && bx + 36.0 < wide * 0.45 {
+            cinema_icon_button(
+                scene,
+                Rect::new(bx, icon_y, 36.0, 36.0),
+                20.0,
                 Ink::Text,
-                format!("{} ↻", surface.in_digits("10")),
-                14.5,
-                600,
-            )
-            .middle(),
-        );
+                Glyph::Refresh,
+                &surface.text("player.restart"),
+                Ask::Act(Action::Seek { to_ms: 0 }),
+            );
+            bx += 36.0 + icon_gap;
+        }
     }
 
-    // Bottom-right sleek pills: Subtitles/Audio toggle, Try another subtitle, Speed (VOD only).
-    let mut right_edge = wide - margin;
-    let pill_y = bottom_y + (row_h - pill) / 2.0;
+    // Bottom-right borderless cinema cluster: Next, Speed, Audio & Subtitles, Next Subtitle, Fullscreen.
+    let mut right_edge = wide - edge;
 
     let has_tracks = surface
         .play
@@ -867,70 +953,58 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         || !surface.text_tracks.is_empty()
         || surface.audio_tracks.len() > 1;
 
-    if has_tracks {
+    let active_sidecar = surface
+        .play
+        .as_ref()
+        .and_then(|play| play.active_subtitle_file.as_deref());
+    let has_multiple_sidecars = surface
+        .play
+        .as_ref()
+        .and_then(|play| play.subtitles.as_ref())
+        .is_some_and(|subtitles| {
+            active_sidecar.is_some_and(|active| {
+                subtitles
+                    .languages
+                    .iter()
+                    .any(|lang| lang.files.len() > 1 && lang.files.iter().any(|f| f.id == active))
+            })
+        });
+
+    if has_multiple_sidecars && right_edge - 36.0 >= bx + 12.0 {
+        let nx = right_edge - 36.0;
+        cinema_icon_button(
+            scene,
+            Rect::new(nx, icon_y, 36.0, 36.0),
+            20.0,
+            Ink::Text,
+            Glyph::Refresh,
+            &surface.text("player.next_subtitle"),
+            Ask::Act(Action::NextSubtitleFile),
+        );
+        right_edge = nx - icon_gap;
+    }
+
+    if has_tracks && right_edge - 36.0 >= bx + 12.0 {
+        let sx = right_edge - 36.0;
         let sub_label = format!(
             "{} & {}",
             surface.text("player.audio"),
             surface.text("player.subtitles")
         );
-        let sub_w = pill_width_for(wide, &sub_label, 152.0, 200.0);
-        let sub_x = (right_edge - sub_w).max(margin);
-        if sub_x >= bx + 64.0 {
+        cinema_icon_button(
+            scene,
+            Rect::new(sx, icon_y, 36.0, 36.0),
+            23.0,
             if surface.tracks_panel_open {
-                watch_icon_pill_styled(
-                    scene,
-                    Rect::new(sub_x, pill_y, sub_w, pill),
-                    Ink::Raised,
-                    Ink::Accent,
-                    Ink::Text,
-                    Some((Ink::Accent, 0.85, 1.2)),
-                    Glyph::Subtitles,
-                    &sub_label,
-                    Ask::Local(LocalMove::ToggleTracksPanel),
-                );
+                Ink::Accent
             } else {
-                watch_icon_pill(
-                    scene,
-                    Rect::new(sub_x, pill_y, sub_w, pill),
-                    Ink::Surface,
-                    Ink::Text,
-                    Glyph::Subtitles,
-                    &sub_label,
-                    Ask::Local(LocalMove::ToggleTracksPanel),
-                );
-            }
-            right_edge = sub_x - 10.0;
-        }
-    }
-
-    let active_sidecar = surface
-        .play
-        .as_ref()
-        .and_then(|play| play.active_subtitle_file.as_deref());
-    if let Some(subtitles) = surface
-        .play
-        .as_ref()
-        .and_then(|play| play.subtitles.as_ref())
-        && let Some(active) = active_sidecar
-        && subtitles
-            .languages
-            .iter()
-            .any(|lang| lang.files.len() > 1 && lang.files.iter().any(|f| f.id == active))
-    {
-        let next_sub_text = surface.text("player.next_subtitle");
-        let nw = pill_width_for(wide, &next_sub_text, 148.0, 210.0);
-        let nx = right_edge - nw;
-        if nx >= bx + 64.0 {
-            watch_pill(
-                scene,
-                Rect::new(nx, pill_y, nw, pill),
-                Ink::Surface,
-                Ink::Text,
-                &next_sub_text,
-                Ask::Act(Action::NextSubtitleFile),
-            );
-            right_edge = nx - 10.0;
-        }
+                Ink::Text
+            },
+            Glyph::Subtitles,
+            &sub_label,
+            Ask::Local(LocalMove::ToggleTracksPanel),
+        );
+        right_edge = sx - icon_gap;
     }
 
     if !is_live {
@@ -939,41 +1013,82 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
             .as_ref()
             .and_then(|play| play.rate_percent)
             .unwrap_or(100);
-        let next_rate = match current_rate {
-            100 => 125,
-            125 => 150,
-            150 => 200,
-            200 => 75,
-            75 => 50,
-            _ => 100,
-        };
-        let rate_plain = match current_rate {
-            50 => "0.5×",
-            75 => "0.75×",
-            100 => "1×",
-            125 => "1.25×",
-            150 => "1.5×",
-            200 => "2×",
-            _ => "1×",
-        };
+        let rate_plain = RATE_STEPS
+            .iter()
+            .find(|(p, _)| *p == current_rate)
+            .map_or("1×", |(_, label)| *label);
         let rate_label = surface.in_digits(rate_plain);
-        let rate_w = pill_width_for(wide, &rate_label, 68.0, 100.0);
-        let rate_x = right_edge - rate_w;
-        if rate_x >= bx + 64.0 {
-            watch_pill(
-                scene,
-                Rect::new(rate_x, pill_y, rate_w, pill),
-                Ink::Surface,
-                Ink::Text,
-                &rate_label,
-                Ask::Act(Action::SetRate { percent: next_rate }),
+        let show_badge = current_rate != 100;
+        let speed_w = if show_badge {
+            (36.0 + letters::wide_of(&rate_label, 13.0, 700) + 6.0).min(88.0)
+        } else {
+            36.0
+        };
+        if right_edge - speed_w >= bx + 12.0 {
+            let rx = right_edge - speed_w;
+            let hit = Rect::new(rx, icon_y, speed_w, 36.0);
+            scene.add(
+                Part::plate(hit, Ink::Surface, Corner::Button)
+                    .opacity(0.01)
+                    .touched(Touch::Does(Ask::Local(LocalMove::ToggleSpeedPanel)))
+                    .saying(surface.text("player.speed")),
+            );
+            scene.add(Part::glyph(
+                Rect::new(rx + 8.0, icon_y + 8.0, 20.0, 20.0),
+                if surface.speed_panel_open {
+                    Ink::Accent
+                } else {
+                    Ink::Text
+                },
+                Glyph::Speed,
+            ));
+            if show_badge {
+                scene.add(Part::words(
+                    Rect::new(rx + 32.0, icon_y, speed_w - 32.0, 36.0),
+                    Ink::Text,
+                    rate_label,
+                    13.0,
+                    700,
+                ));
+            }
+            right_edge = rx - icon_gap;
+        }
+    }
+
+    // Centered Title + Episode on the transport row (matching MacWatch & Netflix).
+    if let Some(play) = &surface.play {
+        let mut center_parts = Vec::new();
+        if let Some(detail) = surface.facts_of(play.title)
+            && !detail.name.is_empty()
+        {
+            center_parts.push(detail.name.clone());
+        }
+        if let Some(ep) = &play.episode {
+            center_parts.push(format!(
+                "S{} E{}",
+                surface.in_digits(&ep.season.to_string()),
+                surface.in_digits(&ep.episode.to_string())
+            ));
+        }
+        let avail_w = right_edge - bx - 16.0;
+        if !center_parts.is_empty() && avail_w >= 80.0 {
+            let label = center_parts.join("  ");
+            scene.add(
+                Part::words(
+                    Rect::new(bx + 8.0, bottom_y, avail_w, row_h),
+                    Ink::Text,
+                    label,
+                    15.0,
+                    700,
+                )
+                .middle(),
             );
         }
     }
 
     // Active sidecar subtitle cue overlay centered cleanly above the scrubber bar.
-    // Hidden while the Audio & Subtitles picker is open so captions never collide behind the panel.
     if !surface.tracks_panel_open
+        && !surface.speed_panel_open
         && let Some(cue_text) = active_cue_text(&surface.sidecar_cues, surface.position_ms)
     {
         let (cue_size, cue_line) = sizes::body_type(wide);
@@ -981,7 +1096,7 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         let cue_high = cue_line + 14.0;
         let cue_y = (scrubber_y - cue_high - 28.0).max(top_y + pill + 16.0);
         let cue_rect = Rect::new(
-            ((wide - cue_wide) / 2.0).max(margin),
+            ((wide - cue_wide) / 2.0).max(edge),
             cue_y,
             cue_wide,
             cue_high,
@@ -1004,9 +1119,13 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         );
     }
 
-    // Two-column dark-glass Audio & Subtitles overlay panel when toggled open.
+    // Popover panels above bottom-right of transport bar.
+    if !is_live && surface.speed_panel_open {
+        draw_speed_panel(surface, scene, wide - edge, scrubber_y - 16.0);
+        return;
+    }
     if has_tracks && surface.tracks_panel_open {
-        draw_tracks_panel(surface, scene, wide - margin, scrubber_y - 16.0);
+        draw_tracks_panel(surface, scene, wide - edge, scrubber_y - 16.0);
         return;
     }
 
@@ -1024,22 +1143,17 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
     if !is_live && let Some(offer) = skip_offer(play, surface.position_ms) {
         let words = surface.text(offer.label);
         if !words.is_empty() {
-            let skip_w = pill_width_for(wide, &words, 124.0, button_wide);
-            let skip_x = (wide - margin - skip_w).max(margin);
-            let skip_y = (scrubber_y - pill - 24.0).max(top_y + pill + 16.0);
-            watch_pill(
-                scene,
-                Rect::new(skip_x, skip_y, skip_w, pill),
-                Ink::Text,
-                Ink::Background,
-                &words,
-                offer.target.ask(),
+            let skip_w = (letters::wide_of(&words, 14.0, 700) + 40.0).clamp(112.0, button_wide);
+            let skip_x = (wide - edge - skip_w).max(edge);
+            let skip_y = (scrubber_y - pill - 20.0).max(top_y + pill + 16.0);
+            let skip_rect = Rect::new(skip_x, skip_y, skip_w, pill);
+            scene.add(
+                Part::plate(skip_rect, Ink::Text, Corner::Button)
+                    .touched(Touch::Does(offer.target.ask()))
+                    .saying(words.clone()),
             );
+            scene.add(Part::words(skip_rect, Ink::Background, words, 14.0, 700).middle());
         }
-    }
-
-    if play.still_asking {
-        still_asking(surface, scene, play);
     }
 }
 
@@ -1278,6 +1392,7 @@ mod tests {
             "player.restart",
             "player.skip_intro",
             "player.skip_recap",
+            "player.speed",
             "player.still",
             "player.still.no",
             "player.still.yes",
@@ -1315,7 +1430,7 @@ mod tests {
             scene
                 .parts
                 .iter()
-                .find(|part| part.mark == Mark::Plate && part.ink == ink && part.rect.high == 4.0)
+                .find(|part| part.mark == Mark::Plate && part.ink == ink && part.rect.high == 3.0)
                 .expect("a line")
                 .rect
         };
@@ -1324,6 +1439,22 @@ mod tests {
         assert!(scene.parts.iter().any(|part| part.ink == Ink::Accent
             && part.rect.high == 14.0
             && (part.rect.x + 7.0 - played.right()).abs() < 0.001));
+    }
+
+    #[test]
+    fn speed_panel_opens_selects_rate_and_closes_on_escape() {
+        let book = english();
+        let window = Window::new(1440.0, 900.0);
+        let mut surface = watching(sample_play());
+        surface.clock(10_000, 120_000);
+        assert!(surface.press(window, &book["player.speed"]).is_empty());
+        let open = surface.draw(window);
+        assert!(open.says("1.5×"));
+        assert_eq!(
+            surface.press(window, "1.5×"),
+            vec![Ask::Act(Action::SetRate { percent: 150 })]
+        );
+        assert!(!surface.draw(window).says("1.5×"));
     }
 
     #[test]
