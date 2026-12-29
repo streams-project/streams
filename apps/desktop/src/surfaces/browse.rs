@@ -1173,8 +1173,9 @@ pub(super) fn page_high(surface: &Surface, window: super::Window) -> f64 {
         _ => {}
     }
     let wide = window.wide;
-    let mut high = sizes::BAR_HIGH;
-    for section in drawn(surface) {
+    let sections = drawn(surface);
+    let mut high = page_top(&sections);
+    for section in sections {
         if section.kind.drawn_as() == SectionKind::Hero {
             high += sizes::hero_top(wide) + hero_high(window) + sizes::hero_foot(wide);
         } else if section.kind.drawn_as() == SectionKind::Notice {
@@ -1185,6 +1186,17 @@ pub(super) fn page_high(surface: &Surface, window: super::Window) -> f64 {
         }
     }
     high
+}
+
+/// Where a page's first section starts: under the bar for a billboard, which carries its own gap,
+/// and one row's gap further down for a page that opens on rows.
+fn page_top(sections: &[&Section]) -> f64 {
+    match sections.first() {
+        Some(first) if first.kind.drawn_as() != SectionKind::Hero => {
+            sizes::BAR_HIGH + sizes::ROW_GAP
+        }
+        _ => sizes::BAR_HIGH,
+    }
 }
 
 /// What is open: a title, or a page. The page a title is opened from stays until the title is here.
@@ -1226,8 +1238,9 @@ fn page(surface: &Surface, scene: &mut Scene) {
         super::peek::draw(surface, scene);
         return;
     }
-    let mut y = sizes::BAR_HIGH - surface.down;
-    for section in drawn(surface) {
+    let sections = drawn(surface);
+    let mut y = page_top(&sections) - surface.down;
+    for section in sections {
         let kind = section.kind.drawn_as();
         if kind == SectionKind::Hero {
             y += hero(surface, scene, section, y);

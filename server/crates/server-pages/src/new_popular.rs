@@ -3,7 +3,7 @@
 
 use server_catalog::DataSet;
 use server_catalog::det::HashSet;
-use server_catalog::fresh::parse_days;
+use server_catalog::fresh::{FreshItem, parse_days};
 use server_catalog::quality::chart_ok;
 use server_domain::catalog::CatalogItem;
 
@@ -13,7 +13,7 @@ use crate::page::{Row, RowItem, Tier, eligible, is_childrens_title};
 const ROW_TITLES: usize = 40;
 const MIN_ROW_ITEMS: usize = 6;
 /// A row of upcoming titles is shown from three.
-const MIN_UPCOMING_ITEMS: usize = 3;
+pub(crate) const MIN_UPCOMING_ITEMS: usize = 3;
 const SCREEN_ROWS: usize = 6;
 /// New means released within this many days.
 const NEW_DAYS: i64 = 60;
@@ -24,12 +24,26 @@ fn items_of<'a>(list: &[&Candidate<'a>]) -> Vec<&'a CatalogItem> {
 
 struct Candidate<'a> {
     item: &'a CatalogItem,
-    release: String,
+    /// The day it came out.
+    release: Option<i64>,
+    /// The day it is due: its own release, or the first episode of a series' next season.
+    due: Option<i64>,
 }
 
-impl Candidate<'_> {
-    fn days_since(&self, today: i64) -> Option<i64> {
-        parse_days(&self.release).map(|day| today - day)
+impl<'a> Candidate<'a> {
+    fn read(item: &'a CatalogItem, fresh: &FreshItem, today: i64) -> Self {
+        let release = parse_days(&fresh.release_date);
+        let season = fresh
+            .next_season
+            .as_ref()
+            .and_then(|season| parse_days(&season.air_date));
+        Self {
+            item,
+            release: release.filter(|day| *day <= today),
+            due: release
+                .filter(|day| *day > today)
+                .or_else(|| season.filter(|day| *day > today)),
+        }
     }
 }
 
@@ -122,10 +136,7 @@ pub fn new_popular_rows(data: &DataSet, tier: Tier, today_days: i64) -> Vec<Row>
             (eligible(tier, item, &data.profiles)
                 && item.has_poster()
                 && (kids || !is_childrens_title(&data.kids_channels, item)))
-            .then(|| Candidate {
-                item,
-                release: fresh.release_date.clone(),
-            })
+            .then(|| Candidate::read(item, fresh, today_days))
         })
         .collect();
     let by_popularity = |list: &mut Vec<&Candidate<'_>>, wanted: usize| {
@@ -140,26 +151,24 @@ pub fn new_popular_rows(data: &DataSet, tier: Tier, today_days: i64) -> Vec<Row>
     let mut new_on: Vec<&Candidate<'_>> = pool
         .iter()
         .filter(|c| {
-            c.item.has_backdrop()
-                && c.days_since(today_days)
-                    .is_some_and(|d| (0..=NEW_DAYS).contains(&d))
+            c.item.has_backdrop() && c.release.is_some_and(|day| today_days - day <= NEW_DAYS)
         })
         .collect();
     by_popularity(&mut new_on, ROW_TITLES);
-    new_on.sort_by(|a, b| b.release.cmp(&a.release));
+    new_on.sort_by_key(|candidate| std::cmp::Reverse(candidate.release));
     let soon = |low: i64, high: i64| {
         let mut list: Vec<&Candidate<'_>> = pool
             .iter()
             .filter(|c| {
-                c.days_since(today_days)
-                    .is_some_and(|d| (-high..=-low).contains(&d) && d < 0)
+                c.due
+                    .is_some_and(|day| (low..=high).contains(&(day - today_days)))
             })
             .collect();
         by_popularity(&mut list, ROW_TITLES);
-        list.sort_by(|a, b| a.release.cmp(&b.release));
+        list.sort_by_key(|candidate| candidate.due);
         list
     };
-    let (this_week, next_week, later) = (soon(0, 7), soon(8, 14), soon(15, 365));
+    let (this_week, next_week, later) = (soon(1, 7), soon(8, 14), soon(15, 365));
     let films = chart(data, tier, "movie", year, &today);
     let series = chart(data, tier, "tv", year, &today);
     let (film_name, series_name) = if kids {
@@ -219,4 +228,47 @@ fn keep_rows(order: Vec<Row>) -> Vec<Row> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use server_catalog::fresh::FreshStore;
+    use server_catalog::sample::{sample_trust, write_sample};
+
+    const TODAY: &str = "2023-11-14";
+
+    fn set(name: &str, fresh: &serde_json::Value) -> DataSet {
+        let dir = std::env::temp_dir().join(format!("new-popular-{name}-{}", std::process::id()));
+        let mut data = DataSet::load(&write_sample(&dir), &sample_trust()).expect("the sample");
+        data.fresh = FreshStore::from_json(&fresh.to_string()).expect("a list");
+        data
+    }
+
+    fn ids(rows: &[Row], title: &str) -> Vec<u32> {
+        rows.iter()
+            .find(|row| row.title == title)
+            .map(|row| row.items.iter().map(|item| item.title_id).collect())
+            .unwrap_or_default()
+    }
+
+    /// Films 100 and 103 and series 102, 105 of the sample are all suitable for an adult.
+    #[test]
+    fn a_series_with_a_dated_new_season_is_coming_on_the_day_it_returns() {
+        let film = |id: u32, day: &str| serde_json::json!({ "media_type": "movie", "id": id, "release_date": day });
+        let data = set(
+            "season",
+            &serde_json::json!({ "items": [
+                film(100, "2023-11-20"),
+                film(103, "2023-11-16"),
+                { "media_type": "tv", "id": 102, "release_date": "2019-01-01",
+                  "next_season": { "number": 3, "air_date": "2023-11-18" } },
+                { "media_type": "tv", "id": 105, "release_date": "2019-01-01",
+                  "next_season": { "number": 2, "air_date": TODAY } },
+            ]}),
+        );
+        let rows = new_popular_rows(&data, Tier::Adult, parse_days(TODAY).unwrap());
+        // In date order, and a season that starts today is no longer coming.
+        assert_eq!(ids(&rows, "Coming This Week"), [103, 102, 100]);
+    }
 }

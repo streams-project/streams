@@ -356,24 +356,44 @@ fn seed_bytes(titles: &[SampleTitle]) -> Vec<u8> {
     bytes
 }
 
-/// Release dates near the sample's own time: 2023-11-14.
-fn fresh_json(titles: &[SampleTitle]) -> String {
-    let items: Vec<serde_json::Value> = titles
+/// Release dates around a day: 12 days ahead of it to 35 behind. With `further`, also eight titles
+/// weeks away and four older series that return with a new season.
+fn fresh_json(titles: &[SampleTitle], today: i64, further: bool) -> String {
+    let entry = |title: &SampleTitle, day: i64| {
+        serde_json::json!({
+            "media_type": title.kind,
+            "id": title.id,
+            "title": title.name,
+            "release_date": crate::fresh::ymd(day),
+            "popularity": title.popularity,
+            "lists": ["trending_day"],
+        })
+    };
+    let mut items: Vec<serde_json::Value> = titles
         .iter()
         .take(48)
-        .enumerate()
-        .map(|(n, title)| {
-            let day = crate::fresh::parse_days("2023-11-14").unwrap_or(0) + 12 - n as i64;
-            serde_json::json!({
-                "media_type": title.kind,
-                "id": title.id,
-                "title": title.name,
-                "release_date": crate::fresh::ymd(day),
-                "popularity": title.popularity,
-                "lists": ["trending_day"],
-            })
-        })
+        .zip(0..)
+        .map(|(title, n)| entry(title, today + 12 - n))
         .collect();
+    if further {
+        items.extend(
+            titles
+                .iter()
+                .skip(48)
+                .take(8)
+                .zip(0..)
+                .map(|(title, n)| entry(title, today + 20 + 9 * n)),
+        );
+        let series = titles.iter().skip(56).filter(|title| title.kind == "tv");
+        items.extend(series.take(4).zip(0..).map(|(title, n)| {
+            let mut back = entry(title, today - 900);
+            back["next_season"] = serde_json::json!({
+                "number": 2 + n,
+                "air_date": crate::fresh::ymd(today + 3 + 4 * n),
+            });
+            back
+        }));
+    }
     serde_json::json!({ "generated": "sample", "items": items }).to_string()
 }
 
@@ -490,12 +510,32 @@ pub fn write_composed_sample(dir: &Path) -> PathBuf {
     path
 }
 
-/// Write the sample into `dir` and return the manifest path.
+/// Write the sample into `dir` and return the manifest path. Its titles are new and coming around
+/// one fixed day, 2023-11-14, which is the time tests run at, and none is further away than 12
+/// days: tests count on what is left when those have passed.
 ///
 /// # Panics
 /// A test folder cannot be written.
 #[must_use]
 pub fn write_sample(dir: &Path) -> PathBuf {
+    write_dated_sample(
+        dir,
+        crate::fresh::parse_days("2023-11-14").unwrap_or(0),
+        false,
+    )
+}
+
+/// The same sample with its titles new and coming around `today`, in days since 1970, and more of
+/// them weeks away, for a server that runs on the real clock.
+///
+/// # Panics
+/// The folder cannot be written.
+#[must_use]
+pub fn write_sample_around(dir: &Path, today: i64) -> PathBuf {
+    write_dated_sample(dir, today, true)
+}
+
+fn write_dated_sample(dir: &Path, today: i64, further: bool) -> PathBuf {
     std::fs::create_dir_all(dir).expect("sample folder");
     let titles = sample_titles();
     let catalog = dir.join("catalog.db");
@@ -526,7 +566,8 @@ pub fn write_sample(dir: &Path) -> PathBuf {
         serde_json::to_vec(&names).expect("names"),
     )
     .expect("sample names");
-    std::fs::write(dir.join("fresh.json"), fresh_json(&titles)).expect("sample fresh list");
+    std::fs::write(dir.join("fresh.json"), fresh_json(&titles, today, further))
+        .expect("sample fresh list");
     std::fs::write(dir.join("events.json"), EVENTS_JSON).expect("sample events");
     std::fs::write(
         dir.join(KIDS_CHANNELS_FILE),

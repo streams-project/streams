@@ -800,6 +800,8 @@ impl Pages {
             if kept.len()
                 < if own_list {
                     MIN_OWN_ROW_ITEMS
+                } else if row.archetype == "soon" {
+                    crate::new_popular::MIN_UPCOMING_ITEMS
                 } else {
                     MIN_ROW_ITEMS
                 }

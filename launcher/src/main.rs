@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
 use launcher::address::{self, Family, Site};
@@ -276,7 +276,12 @@ fn data_set(stack: &Stack) -> Result<Data> {
         ),
     }
     let (folder, key) = data::sample_at(&stack.home);
-    let manifest = server_catalog::sample::write_sample(&folder);
+    // Around today, so New & Popular has titles that are new and coming on any day it is started.
+    let now_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| u64::try_from(since.as_millis()).unwrap_or(0));
+    let today = server_catalog::fresh::days_of_ms(now_ms);
+    let manifest = server_catalog::sample::write_sample_around(&folder, today);
     std::fs::write(&key, &sample_key)?;
     let films = folder.join("films.json");
     let titles: Vec<films::Title> = server_catalog::sample::sample_titles()

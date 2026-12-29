@@ -170,7 +170,7 @@ struct MacBrowseView: SwiftUI.View {
                                     .padding(.vertical, 12)
                             }
                         }
-                        .padding(.top, macChromeHeight + (hero == nil ? 0 : layout.heroTop))
+                        .padding(.top, macChromeHeight + (hero == nil ? MacBrowseLayout.rowGap : layout.heroTop))
                         .background(alignment: .top) {
                             if let hero {
                                 // Behind the bar and down to a fifth above the card's foot. It is
