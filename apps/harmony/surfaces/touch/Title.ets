@@ -22,15 +22,15 @@ import { isSeriesKey, logo, tall, titleAddress, watchAddress, wide } from './Pic
 import { counted, fill, number, word } from './Words';
 import { READ_ANYWAY, SKIP_ALL } from './Heard';
 import {
-  ACCENT, argb, BLACK, CORNER_BUTTON, CORNER_CARD, CORNER_CHIP, CORNER_FIELD, INK, MUTED, PLATE,
-  RAISED, round,
+  ACCENT, argb, BACK, BLACK, CORNER_BUTTON, CORNER_CARD, CORNER_CHIP, CORNER_FIELD, INK, MORE_INK,
+  MUTED, PLATE, RAISED, round,
 } from './Theme';
 import {
-  ICON_BACK, ICON_BELL, ICON_CHECK, ICON_LOVE, ICON_LOVE_FILLED, ICON_PLAY, ICON_PLUS,
-  ICON_THUMB_DOWN, ICON_THUMB_DOWN_FILLED, ICON_THUMB_UP, ICON_THUMB_UP_FILLED,
+  ICON_BACK, ICON_BELL, ICON_CARET_DOWN, ICON_CHECK, ICON_LOVE, ICON_LOVE_FILLED, ICON_PLAY,
+  ICON_PLUS, ICON_THUMB_DOWN, ICON_THUMB_DOWN_FILLED, ICON_THUMB_UP, ICON_THUMB_UP_FILLED,
 } from './Icons';
 import {
-  BAR_BOX, BAR_ICON, BAR_ROOM, EPISODE_ART_HIGH, EPISODE_ART_WIDE, EPISODE_GAP,
+  BAR_BOX, BAR_ICON, BAR_ROOM, CHIP_CARET, EPISODE_ART_HIGH, EPISODE_ART_WIDE, EPISODE_GAP,
   EPISODE_LENGTH_TOP, EPISODE_LENGTH_TYPE, EPISODE_NAME_LINE, EPISODE_NAME_TYPE, EPISODE_PAD_HIGH,
   EPISODE_RING, EPISODE_RING_EDGE, EPISODE_RING_ICON, EPISODE_ROW_GAP, EPISODE_TEXT_LINE,
   EPISODE_TEXT_LINES, EPISODE_TEXT_TOP, EPISODE_TEXT_TYPE, EPISODES_EDGE, HAIRLINE, MORE_ACROSS,
@@ -41,11 +41,11 @@ import {
   TITLE_ACTION_GAP, TITLE_ACTION_ICON, TITLE_ACTION_PAD_HIGH, TITLE_ACTION_TYPE,
   TITLE_ACTION_WIDE, TITLE_ACTION_WORD_GAP, TITLE_ACTIONS_START, TITLE_ACTIONS_TOP,
   TITLE_AGE_PAD_SIDE, TITLE_AGE_PAD_TOP, TITLE_AGE_TYPE, TITLE_ART_RATIO, TITLE_BAR,
-  TITLE_BODY_EDGE, TITLE_BUTTON_WORD_GAP, TITLE_CLOSE_GLYPH_TYPE, TITLE_COMING_TOP,
-  TITLE_COMING_TYPE, TITLE_FACTS_GAP, TITLE_FACTS_TOP, TITLE_FACTS_TYPE, TITLE_GENRES_FEW,
-  TITLE_GENRES_LINE, TITLE_GENRES_TOP, TITLE_GENRES_TYPE, TITLE_LOGO_HIGH, TITLE_LOGO_SHARE,
-  TITLE_NAME_LINE, TITLE_NAME_TYPE, TITLE_PLAY_HIGH, TITLE_PLAY_ICON, TITLE_PLAY_TOP,
-  TITLE_PLAY_TYPE, TITLE_REMIND_TOP, TITLE_RULE_TOP, TITLE_SYNOPSIS_LINE, TITLE_SYNOPSIS_LINES,
+  TITLE_BODY_EDGE, TITLE_BUTTON_WORD_GAP, TITLE_COMING_TOP, TITLE_COMING_TYPE, TITLE_FACTS_GAP,
+  TITLE_FACTS_TOP, TITLE_FACTS_TYPE, TITLE_GENRES_FEW, TITLE_GENRES_LINE, TITLE_GENRES_TOP,
+  TITLE_GENRES_TYPE, TITLE_LOGO_HIGH, TITLE_LOGO_SHARE, TITLE_NAME_LINE, TITLE_NAME_TYPE,
+  TITLE_PLAY_HIGH, TITLE_PLAY_ICON, TITLE_PLAY_TOP, TITLE_PLAY_TYPE, TITLE_REMIND_TOP,
+  TITLE_RULE_TOP, TITLE_SYNOPSIS_LINE, TITLE_SYNOPSIS_LINES, TITLE_SYNOPSIS_LONG,
   TITLE_SYNOPSIS_TOP, TITLE_SYNOPSIS_TYPE, TITLE_TAB_HIGH, TITLE_TAB_LINE, TITLE_TAB_PAD,
   TITLE_TAB_TYPE,
 } from './Sizes';
@@ -119,46 +119,52 @@ export struct Title {
   }
 
   build() {
-    Column() {
-      if (this.data() !== null) {
+    Stack({ alignContent: Alignment.TopStart }) {
+      Column() {
         this.bar()
-        Scroll() {
+        if (this.data() !== null) {
+          Scroll() {
+            Column() {
+              this.body(this.data()!)
+            }
+            .width('100%')
+            .alignItems(HorizontalAlign.Start)
+          }
+          .layoutWeight(1)
+          .width('100%')
+          .scrollBar(BarState.Off)
+          .align(Alignment.TopStart)
+        } else {
           Column() {
-            this.body(this.data()!)
+            LoadingProgress()
+              .width(BAR_ICON)
+              .height(BAR_ICON)
+              .color(ACCENT)
+              .accessibilityText(word(this.seen, 'say.loading'))
           }
           .width('100%')
-          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1)
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Center)
         }
-        .layoutWeight(1)
-        .width('100%')
-        .scrollBar(BarState.Off)
-        .align(Alignment.TopStart)
+      }
+      .width('100%')
+      .height('100%')
+
+      if (this.seasonSheet && this.data() !== null) {
+        this.seasonPicker(this.data()!)
       }
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(BLACK)
+    .backgroundColor(BACK)
   }
 
-  /** The pinned bar: back at the start, close at the end. `title/Title.kt:134-186`. */
+  /** The pinned bar: back arrow at the start, matching the Android phone reference. */
   @Builder
   bar() {
     Row() {
       this.barBox(ICON_BACK, word(this.seen, 'common.back'), true, () => this.shell.back())
-      Blank()
-      // The reference's close is two lines, which has nothing for a reader to gather, so it is
-      // given words (`title/Title.kt:176-177`).
-      Stack() {
-        Text('×')
-          .fontSize(TITLE_CLOSE_GLYPH_TYPE)
-          .fontColor(INK)
-          .accessibilityLevel(SKIP_ALL)
-      }
-      .width(BAR_BOX)
-      .height(BAR_BOX)
-      .onClick(() => this.shell.back())
-      .accessibilityGroup(true)
-      .accessibilityText(word(this.seen, 'say.close'))
     }
     .width('100%')
     .height(TITLE_BAR)
@@ -352,7 +358,7 @@ export struct Title {
     .accessibilityGroup(true)
   }
 
-  /** `title/Title.kt:351-379`. */
+  /** `title/Title.kt:351-379` and Android phone reference (`04-title-page.png`): Resume when started. */
   @Builder
   playButton(data: TitleDetail) {
     Row() {
@@ -362,7 +368,7 @@ export struct Title {
         .fillColor(BLACK)
         .accessibilityLevel(SKIP_ALL)
       Stack().width(TITLE_BUTTON_WORD_GAP)
-      Text(word(this.seen, 'common.play'))
+      Text(word(this.seen, data.resume !== undefined ? 'title.resume' : 'common.play'))
         .fontSize(TITLE_PLAY_TYPE)
         .fontWeight(FontWeight.Bold)
         .fontColor(BLACK)
@@ -376,6 +382,14 @@ export struct Title {
     .alignItems(VerticalAlign.Center)
     .onClick(() => this.play(data))
     .accessibilityGroup(true)
+
+    if (data.resume?.episode !== undefined) {
+      Text(fill(word(this.seen, 'title.continue_episode'), 'n', data.resume.episode.episode))
+        .fontSize(TITLE_COMING_TYPE)
+        .fontWeight(FontWeight.Bold)
+        .fontColor(INK)
+        .margin({ top: TITLE_COMING_TOP })
+    }
   }
 
   /**
@@ -425,9 +439,13 @@ export struct Title {
           .fontColor(INK)
           .maxLines(this.synopsisOpen ? -1 : TITLE_SYNOPSIS_LINES)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-        // `title/Title.kt:404-411` draws "… more" here, typed into the surface. There is no key for
-        // it; `say.show_more` is the words a reader hears, not words to draw. So nothing is drawn,
-        // and the whole block stays tappable, which is how the reference opens it anyway.
+        if (!this.synopsisOpen && data.overview.length > TITLE_SYNOPSIS_LONG) {
+          Text(word(this.seen, 'common.more'))
+            .fontSize(TITLE_FACTS_TYPE)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(MORE_INK)
+            .margin({ top: EPISODE_LENGTH_TOP })
+        }
       }
       .width('100%')
       .margin({ top: TITLE_SYNOPSIS_TOP })
@@ -445,24 +463,34 @@ export struct Title {
   @Builder
   genres(data: TitleDetail) {
     if (data.genres !== undefined && data.genres.length > 0) {
-      Text(this.genreLine(data))
-        .fontSize(TITLE_GENRES_TYPE)
-        .lineHeight(TITLE_GENRES_LINE)
-        .fontColor(MUTED)
-        .width('100%')
-        .margin({ top: TITLE_GENRES_TOP })
-        .onClick(() => {
-          if (data.genres!.length > TITLE_GENRES_FEW) {
-            this.genresOpen = !this.genresOpen;
-          }
-        })
-        .accessibilityGroup(data.genres.length > TITLE_GENRES_FEW)
-        .accessibilityText(data.genres.join(', '))
-        .accessibilityDescription(
-          data.genres.length > TITLE_GENRES_FEW
-            ? word(this.seen, this.genresOpen ? 'say.show_less' : 'say.show_more')
-            : '',
-        )
+      Row({ space: RATE_GAP }) {
+        Text(this.genreLine(data))
+          .fontSize(TITLE_GENRES_TYPE)
+          .lineHeight(TITLE_GENRES_LINE)
+          .fontColor(MUTED)
+          .flexShrink(1)
+        if (!this.genresOpen && data.genres.length > TITLE_GENRES_FEW) {
+          Text(word(this.seen, 'common.more'))
+            .fontSize(TITLE_GENRES_TYPE)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(MORE_INK)
+        }
+      }
+      .width('100%')
+      .margin({ top: TITLE_GENRES_TOP })
+      .alignItems(VerticalAlign.Center)
+      .onClick(() => {
+        if (data.genres!.length > TITLE_GENRES_FEW) {
+          this.genresOpen = !this.genresOpen;
+        }
+      })
+      .accessibilityGroup(data.genres.length > TITLE_GENRES_FEW)
+      .accessibilityText(data.genres.join(', '))
+      .accessibilityDescription(
+        data.genres.length > TITLE_GENRES_FEW
+          ? word(this.seen, this.genresOpen ? 'say.show_less' : 'say.show_more')
+          : '',
+      )
     }
   }
 
@@ -486,16 +514,13 @@ export struct Title {
           this.shell.act(commandAction(listCommand(data.title, this.saved)));
         },
       )
-      this.action(this.rateIcon(), '', () => {
+      this.action(this.rateIcon(), word(this.seen, 'title.rate'), () => {
         this.rateOpen = !this.rateOpen;
       })
-      // `title/Title.kt:179-200` draws a Share control whose word is typed into the surface, and
-      // whose action is empty in both families. There is no key and no port for it, so it is left
-      // out rather than drawn dead: a control that does nothing is worse than one that is not
-      // there, and a reader would be told it exists. Named in the note as an open item.
+      // Share stays omitted until a native share port exists on HarmonyOS so no dead control is drawn.
     }
     .width('100%')
-    .margin({ top: TITLE_ACTIONS_TOP, left: TITLE_ACTIONS_START })
+    .margin({ top: LengthMetrics.vp(TITLE_ACTIONS_TOP), start: LengthMetrics.vp(TITLE_ACTIONS_START) })
     .alignItems(VerticalAlign.Top)
 
     if (this.rateOpen) {
@@ -552,7 +577,7 @@ export struct Title {
     .margin({ top: RATE_TOP })
     .padding({ start: LengthMetrics.vp(RATE_PAD_SIDE), end: LengthMetrics.vp(RATE_PAD_SIDE), top: LengthMetrics.vp(RATE_PAD_HIGH), bottom: LengthMetrics.vp(RATE_PAD_HIGH) })
     .backgroundColor(RAISED)
-    .borderRadius(round(CORNER_BUTTON, 40))
+    .borderRadius(round(CORNER_BUTTON, BAR_BOX))
     .alignItems(VerticalAlign.Center)
   }
 
@@ -599,14 +624,7 @@ export struct Title {
 
   @Builder
   tab(says: string, chosen: boolean, go: () => void) {
-    Stack({ alignContent: Alignment.Top }) {
-      if (chosen) {
-        Stack()
-          .width('100%')
-          .height(TITLE_TAB_LINE)
-          .backgroundColor(ACCENT)
-          .accessibilityLevel(SKIP_ALL)
-      }
+    Row() {
       Text(says)
         .fontSize(TITLE_TAB_TYPE)
         .fontWeight(FontWeight.Bold)
@@ -614,6 +632,11 @@ export struct Title {
     }
     .height(TITLE_TAB_HIGH)
     .padding({ start: LengthMetrics.vp(TITLE_TAB_PAD), end: LengthMetrics.vp(TITLE_TAB_PAD) })
+    .border({
+      width: { top: TITLE_TAB_LINE },
+      color: chosen ? ACCENT : argb(ACCENT, 0),
+    })
+    .alignItems(VerticalAlign.Center)
     .onClick(go)
     .accessibilityGroup(true)
   }
@@ -686,9 +709,10 @@ export struct Title {
             .fontSize(SEASON_CHIP_TYPE)
             .fontWeight(FontWeight.Medium)
             .fontColor(INK)
-          Text(this.seen.rtl ? '‹' : '›')
-            .fontSize(SEASON_CHIP_TYPE)
-            .fontColor(INK)
+          Image(ICON_CARET_DOWN)
+            .width(CHIP_CARET)
+            .height(CHIP_CARET)
+            .fillColor(INK)
             .accessibilityLevel(SKIP_ALL)
         }
         .height(SEASON_CHIP_HIGH)
@@ -719,10 +743,6 @@ export struct Title {
       }
       .width('100%')
       .alignItems(HorizontalAlign.Start)
-
-      if (this.seasonSheet) {
-        this.seasonPicker(data)
-      }
     }
     .width('100%')
     .padding({ start: LengthMetrics.vp(EPISODES_EDGE), end: LengthMetrics.vp(EPISODES_EDGE) })
@@ -755,16 +775,19 @@ export struct Title {
           .accessibilityLevel(SKIP_ALL)
 
           if (episode.percent !== undefined) {
-            Stack({ alignContent: Alignment.Start }) {
-              Stack()
-                .width(this.watched(episode.percent) + '%')
-                .height(PROGRESS_HIGH)
-                .backgroundColor(ACCENT)
+            Stack({ alignContent: Alignment.BottomStart }) {
+              Stack({ alignContent: Alignment.Start }) {
+                Stack()
+                  .width(this.watched(episode.percent) + '%')
+                  .height(PROGRESS_HIGH)
+                  .backgroundColor(ACCENT)
+              }
+              .width('100%')
+              .height(PROGRESS_HIGH)
+              .backgroundColor(argb(INK, 0.3))
             }
             .width('100%')
-            .height(PROGRESS_HIGH)
-            .backgroundColor(argb(INK, 0.3))
-            .offset({ y: EPISODE_ART_HIGH - PROGRESS_HIGH })
+            .height('100%')
             .accessibilityLevel(SKIP_ALL)
           }
         }
@@ -822,33 +845,40 @@ export struct Title {
     return percent < 0 ? 0 : (percent > 100 ? 100 : percent);
   }
 
-  /** The season sheet. `title/Episodes.kt:160-215`. */
+  /** The season sheet, drawn over the entire page. `title/Episodes.kt:160-215`. */
   @Builder
   seasonPicker(data: TitleDetail) {
     Column() {
-      Column() {
-        Repeat<SeasonSummary>(data.seasons ?? [])
-          .each((held: RepeatItem<SeasonSummary>) => {
-            Stack() {
-              Text(fill(word(this.seen, 'title.season.number'), 'n', held.item.number))
-                .fontSize(held.item.number === this.seasonNumber ? SEASON_TYPE_CHOSEN : SEASON_TYPE_IDLE)
-                .fontColor(held.item.number === this.seasonNumber ? INK : MUTED)
-            }
-            .width(SEASON_ROW_WIDE)
-            .height(SEASON_ROW_HIGH)
-            .onClick(() => {
-              this.seasonNumber = held.item.number;
-              this.season = null;
-              this.seasonSheet = false;
-              this.readSeason(held.item.number);
+      Scroll() {
+        Column() {
+          Repeat<SeasonSummary>(data.seasons ?? [])
+            .each((held: RepeatItem<SeasonSummary>) => {
+              Stack() {
+                Text(fill(word(this.seen, 'title.season.number'), 'n', held.item.number))
+                  .fontSize(held.item.number === this.seasonNumber ? SEASON_TYPE_CHOSEN : SEASON_TYPE_IDLE)
+                  .fontWeight(held.item.number === this.seasonNumber ? FontWeight.Bold : FontWeight.Normal)
+                  .fontColor(held.item.number === this.seasonNumber ? INK : MUTED)
+              }
+              .width(SEASON_ROW_WIDE)
+              .height(SEASON_ROW_HIGH)
+              .onClick(() => {
+                this.seasonNumber = held.item.number;
+                this.season = null;
+                this.seasonSheet = false;
+                this.readSeason(held.item.number);
+              })
+              .accessibilityGroup(true)
             })
-            .accessibilityGroup(true)
-          })
-          .key((season: SeasonSummary, index: number) => season.number.toString())
+            .key((season: SeasonSummary, index: number) => season.number.toString())
+        }
+        .width('100%')
+        .alignItems(HorizontalAlign.Center)
+        .padding({ top: SEASON_SHEET_TOP, bottom: SEASON_SHEET_BOTTOM })
       }
       .layoutWeight(1)
-      .justifyContent(FlexAlign.Center)
-      .padding({ top: SEASON_SHEET_TOP, bottom: SEASON_SHEET_BOTTOM })
+      .width('100%')
+      .scrollBar(BarState.Off)
+      .align(Alignment.Center)
 
       Stack() {
         Text('×')
