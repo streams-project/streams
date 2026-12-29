@@ -29,11 +29,11 @@ using streams::remote::Word;
 using streams::settings::Words;
 
 // Measured layout constants in 1080p reference pixels (`LetterGrid.kt:20-22`, `Search.kt:53-54`,
-// `PosterGrid.kt`).
+// `PosterGrid.kt`, and `GET /v1/screens/search` recommended section cap of 24).
 constexpr int Across = 7;
 constexpr int StepPx = 66;
 constexpr int CellPx = 62;
-constexpr int OfferedLimit = 12;
+constexpr int OfferedLimit = 24;
 constexpr int GenresLimit = 6;
 constexpr int PostersAcross = 4;
 constexpr std::int64_t SettleMs = 350;
@@ -94,12 +94,24 @@ struct GenreItem {
     std::string genre;
 };
 
+// Recommended titles returned by `GET /v1/screens/search` before anything is typed.
+// Keeps the server's exact section title and tile order (no fallback to Home on 404).
+struct Recommended {
+    std::string title;
+    std::vector<Feed::Card> cards;
+};
+
+// Explicit load status for the search query results grid.
+enum class LoadState : std::uint8_t { Idle, Loading, Ready, Empty, Failed };
+
 // What a press on `Search` asks the shell above to do.
 enum class Did : std::uint8_t {
     Nothing,
     Moved,
     TextChanged,
     SearchNow,
+    OpenMenu,
+    OpenNotifications,
     GoTab,
     GoGenre,
     OpenTitle,
@@ -110,15 +122,19 @@ enum class Did : std::uint8_t {
 class Search {
 public:
     void setNav(const std::vector<Feed::Tab> &tabs, const std::vector<GenreItem> &genres,
-                const std::string &who_name = std::string());
+                const std::string &who_name = std::string(), bool has_bell = false, int unread = 0);
 
     const std::vector<Feed::Tab> &tabs() const { return tabs_; }
     const std::vector<GenreItem> &genres() const { return genres_; }
+    bool hasWho() const { return !who_name_.empty(); }
+    bool hasBell() const { return has_bell_; }
+    int unread() const { return unread_; }
 
     const std::string &text() const { return text_; }
     void setText(const std::string &text);
 
     Zone zone() const { return zone_; }
+    LoadState loadState() const { return load_state_; }
     const LetterPlace &place() const { return place_; }
     int tab() const { return tab_; }
     int genre() const { return genre_; }
@@ -138,15 +154,28 @@ public:
     void dismissSuggestions();
     int nextSearchGeneration();
 
+    void beginLoading();
+    void setRecommended(const Recommended &recommended);
+    void setRecommended(const std::string &title, const std::vector<Feed::Card> &tiles);
+    void clearRecommended();
     void setOffered(const std::vector<Feed::Card> &tiles);
     void landSuggestions(int generation, const std::vector<std::string> &items);
     void landResults(int generation, const std::vector<Feed::Card> &tiles, bool focus_if_letters = false);
+    void landFailed(int generation);
 
+    const std::string &recommendedTitle() const { return recommended_title_; }
     const std::vector<Feed::Card> &offered() const { return offered_; }
     const std::vector<Feed::Card> &results() const { return results_; }
     const std::vector<std::string> &suggestions() const { return suggestions_; }
     bool showSuggestions() const { return suggestions_open_ && !suggestions_.empty(); }
     const std::vector<Feed::Card> &shown() const;
+
+    // Heading above the results/recommendations grid: typed text when non-blank, otherwise the
+    // server-written `recommended` title from `GET /v1/screens/search`, or `search.recommended`.
+    std::string heading(const Words &words) const;
+
+    // Localized empty-search message with `{query}` substituted (never leaving raw `{query}`).
+    std::string emptyMessage(const Words &words) const;
 
     const std::string &targetTabScreen() const { return target_tab_screen_; }
     const std::string &targetGenreId() const { return target_genre_id_; }
@@ -161,12 +190,16 @@ private:
     std::vector<Feed::Tab> tabs_;
     std::vector<GenreItem> genres_;
     std::string who_name_;
+    bool has_bell_ = false;
+    int unread_ = 0;
 
     std::string text_;
     std::string submitted_query_;
     bool has_submitted_ = false;
     bool initial_suggest_started_ = false;
+    LoadState load_state_ = LoadState::Idle;
 
+    std::string recommended_title_;
     std::vector<Feed::Card> offered_;
     std::vector<Feed::Card> results_;
     std::vector<std::string> suggestions_;

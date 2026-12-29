@@ -54,18 +54,35 @@ export const CARD_HIGH = 508;
  */
 export const STEP = TILE_WIDE + 17;
 
+/**
+ * Top 10 ranked rows keep the same 311 px tile and widen the gutter to 146 px (pitch 457) so an
+ * outlined rank numeral sits before each tile (`reference/netflix-on-the-tv.md`, `Rows.swift:34-60`).
+ */
+export const RANKED_GUTTER = 146;
+export const RANKED_STEP = TILE_WIDE + RANKED_GUTTER;
+export const RANKED_LEAD = 199;
+export const RANK_HIGH = 219;
+export const RANK_GAP = 8;
+export const RANK_ROOM = RANKED_LEAD - RANK_GAP;
+export const RANK_TOP = 204;
+
 /** The open card's corner, at 1920. Where the row's posters sit. (`tv/browse/Rows.kt:87`) */
 export const CARD_X = PAGE_EDGE;
 export const CARD_Y = 200;
 
-/** The closed posters of the open row sit three pixels lower than the card. (`tv/browse/Rows.kt:132-137`) */
+/** The closed posters of the open row sit two pixels lower than the card. (`tv/browse/Rows.kt:132-137`) */
 export const POSTER_Y = 202;
 
 /** The first poster after the open card. (`tv/browse/Rows.kt:137`) */
-export const POSTER_AHEAD_X = PAGE_EDGE + CARD_WIDE + 19;
+export const CARD_GUTTER = 19;
+export const POSTER_AHEAD_X = PAGE_EDGE + CARD_WIDE + CARD_GUTTER;
 
 /** The poster already passed, half off the left edge. (`tv/browse/Rows.kt:132`) */
 export const POSTER_BEHIND_X = -264;
+
+/** Continue Watching progress bar height and margin at the foot of a tile. */
+export const PROGRESS_HIGH = 6;
+export const PROGRESS_INSET = 16;
 
 /** The open row's name, above its card. (`tv/browse/Rows.kt:128`) */
 export const ROW_NAME_Y = 146;
@@ -154,6 +171,8 @@ export const ASK_MS = 10 * 1000;
 export const BAR_MID = 68;
 export const BAR_HIGH = 64;
 export const FACE = 48;
+export const BAR_CARET = 22;
+export const BAR_COUNT_HIGH = BAR_HIGH / 2;
 
 /** Where search and the tabs start, and the gap between tabs. (`tv/browse/TopBar.kt:91,111,114`) */
 export const SEARCH_X = 539;
@@ -172,6 +191,9 @@ export const TAB_LIMIT = 6;
 
 /** The title page. (`tv/title/TitlePage.kt:196-229`) */
 export const TITLE_LOGO = { x: PAGE_EDGE, y: 26, wide: 900, high: 200, maxWide: 600, maxHigh: 200 };
+/** Open card logo box scaled proportionally from the hero logo box (`Rows.swift:25-26`). */
+export const OPEN_MARK_WIDE = Math.round((TITLE_LOGO.maxWide * CARD_WIDE) / (SCREEN_WIDE - PAGE_EDGE * 2));
+export const OPEN_MARK_HIGH = Math.round((TITLE_LOGO.maxHigh * CARD_WIDE) / (SCREEN_WIDE - PAGE_EDGE * 2));
 export const TITLE_NAME_SIZE = 76;
 export const TITLE_NAME_LINE = 84;
 export const TITLE_FACTS_Y = 244;
@@ -261,9 +283,11 @@ export function alongLine(at: number[], wides: number[], total: number, rtl: boo
 export interface Placed {
   index: number;
   x: number;
+  /** Outlined rank numeral x coordinate on ranked (Top 10) rows. */
+  rankX?: number;
 }
 
-/** Every place the open row draws, from the left edge of the screen. (`Rows.kt:114-156`) */
+/** Every place the open row draws, from the left edge of the screen. (`Rows.kt:114-156`, `Rows.swift:225-260`) */
 export interface OpenRowPlaces {
   /** The row's name, the facts and the story all start on this column and keep to `side`. */
   words: { x: number; wide: number; side: "left" | "right" };
@@ -271,30 +295,56 @@ export interface OpenRowPlaces {
   behind: Placed | null;
   /** The open card's left edge. */
   card: number;
+  /** The open card's rank numeral left edge when `ranked` is true, else null. */
+  cardRankX: number | null;
   /** The tiles after the open one, in reading order. */
   ahead: Placed[];
   /** The story's left edge; it is `STORY_WIDE` across. */
   story: number;
+  /** Leading edge of facts/synopsis in LTR coordinates (`PAGE_EDGE` normal, `RANKED_LEAD` Top 10). */
+  factsX: number;
 }
 
 /**
- * The open row on either page. On a left to right page every number is the Kotlin's; on a right to
- * left page each one is that number turned about the screen's middle, so the open card sits at the
- * right edge, the tiles still to come run leftwards from it and the one just passed hangs off the
- * right edge.
+ * The open row on either page. On a left to right page every number is the Kotlin's (or `Rows.swift`
+ * for Top 10 ranked rows); on a right to left page each one is that number turned about the screen's
+ * middle, so the open card sits at the right edge, the tiles still to come run leftwards from it and
+ * the one just passed hangs off the right edge.
  */
-export function openRowPlaces(count: number, at: number, rtl: boolean): OpenRowPlaces {
+export function openRowPlaces(
+  count: number,
+  at: number,
+  rtl: boolean,
+  ranked = false,
+): OpenRowPlaces {
   const open = Math.max(0, Math.min(at, count - 1));
+  const lead = ranked ? RANKED_LEAD : CARD_X;
+  const pitch = ranked ? RANKED_STEP : STEP;
+  const aheadStart = ranked ? lead + CARD_WIDE + RANKED_GUTTER : POSTER_AHEAD_X;
+  const behindRaw = ranked ? lead - pitch - 8 : POSTER_BEHIND_X;
+  const rankOfX = (rawTileX: number): number =>
+    across(rawTileX - RANK_GAP - RANK_ROOM, RANK_ROOM, rtl);
+
   const ahead: Placed[] = [];
   for (let index = open + 1; index < count; index++) {
-    ahead.push({ index, x: across(POSTER_AHEAD_X + (index - 1 - open) * STEP, TILE_WIDE, rtl) });
+    const rawX = aheadStart + (index - 1 - open) * pitch;
+    const item: Placed = { index, x: across(rawX, TILE_WIDE, rtl) };
+    if (ranked) item.rankX = rankOfX(rawX);
+    ahead.push(item);
+  }
+  let behind: Placed | null = null;
+  if (open > 0) {
+    behind = { index: open - 1, x: across(behindRaw, TILE_WIDE, rtl) };
+    if (ranked) behind.rankX = rankOfX(behindRaw);
   }
   return {
     words: { x: PAGE_EDGE, wide: SCREEN_WIDE - PAGE_EDGE * 2, side: lineStart(rtl) },
-    behind: open > 0 ? { index: open - 1, x: across(POSTER_BEHIND_X, TILE_WIDE, rtl) } : null,
-    card: across(CARD_X, CARD_WIDE, rtl),
+    behind,
+    card: across(lead, CARD_WIDE, rtl),
+    cardRankX: ranked ? rankOfX(lead) : null,
     ahead,
-    story: across(PAGE_EDGE, STORY_WIDE, rtl),
+    story: across(lead, STORY_WIDE, rtl),
+    factsX: lead,
   };
 }
 
@@ -304,13 +354,25 @@ export function nextRowPlaces(
   at: number,
   shown: number,
   rtl: boolean,
+  ranked = false,
 ): { behind: Placed | null; tiles: Placed[] } {
+  const lead = ranked ? RANKED_LEAD : PAGE_EDGE;
+  const pitch = ranked ? RANKED_STEP : STEP;
+  const rankOfX = (rawTileX: number): number =>
+    across(rawTileX - RANK_GAP - RANK_ROOM, RANK_ROOM, rtl);
+
   const tiles: Placed[] = [];
   for (let index = at; index < Math.min(count, at + shown); index++) {
-    tiles.push({ index, x: across(PAGE_EDGE + (index - at) * STEP, TILE_WIDE, rtl) });
+    const rawX = lead + (index - at) * pitch;
+    const item: Placed = { index, x: across(rawX, TILE_WIDE, rtl) };
+    if (ranked) item.rankX = rankOfX(rawX);
+    tiles.push(item);
   }
-  return {
-    behind: at > 0 && at - 1 < count ? { index: at - 1, x: across(PAGE_EDGE - STEP, TILE_WIDE, rtl) } : null,
-    tiles,
-  };
+  let behind: Placed | null = null;
+  if (at > 0 && at - 1 < count) {
+    const rawBehind = lead - pitch;
+    behind = { index: at - 1, x: across(rawBehind, TILE_WIDE, rtl) };
+    if (ranked) behind.rankX = rankOfX(rawBehind);
+  }
+  return { behind, tiles };
 }

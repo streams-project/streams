@@ -90,7 +90,8 @@ int main(int argc, char **argv) {
     const Words book = loadStrings(argv[1]);
     ok(!book.empty(), "strings/en.json was found and parsed");
     for (const char *key : {"nav.search", "say.space", "say.delete", "say.letters",
-                            "search.letters", "search.recommended"}) {
+                            "search.letters", "search.recommended", "search.empty",
+                            "notifications.title", "say.notifications_unread"}) {
         ok(book.count(key) == 1, key);
     }
 
@@ -210,6 +211,72 @@ int main(int argc, char **argv) {
         ok(press(search, "DO", book) == Did::GoGenre && search.targetGenreId() == "90",
            "Down + OK in Genres opens selected genre id");
         ok(press(search, "B", book) == Did::Went, "Back from Genres leaves Search");
+    }
+
+    // ------------------- GET /v1/screens/search (24 tiles), TopBar WHO/BELL, empty/failed states
+    {
+        Search search;
+        search.setNav({{"Home", "home"}, {"Films", "films"}},
+                      {{"Action", "80"}}, "Sam", true, 3);
+        search.setRecommended("Recommended for Sam", sampleTiles(30));
+
+        ok(search.offered().size() == 24 && search.shown().size() == 24,
+           "recommended tiles cap at 24 matching GET /v1/screens/search");
+        ok(search.heading(book) == "Recommended for Sam",
+           "before typing, heading keeps the server's recommended section title");
+
+        // Reaching WHO_TAB (profile menu) and BELL_TAB (notifications) from Search TopBar.
+        ok(press(search, "UU", book) == Did::Moved && search.zone() == Zone::Top &&
+               search.tab() == Feed::SEARCH_TAB,
+           "Up twice from Letters reaches Search TopBar");
+        ok(press(search, "L", book) == Did::Moved && search.tab() == Feed::WHO_TAB &&
+               search.saying(book) == "Sam",
+           "Left from Search tab reaches profile avatar WHO_TAB");
+        ok(press(search, "O", book) == Did::OpenMenu, "OK on WHO_TAB emits OpenMenu");
+        ok(press(search, "RRRR", book) == Did::Moved && search.tab() == Feed::BELL_TAB,
+           "Right walks past last tab onto BELL_TAB when signed in");
+        const std::string bellSpeech = search.saying(book);
+        ok(bellSpeech.find('3') != std::string::npos && bellSpeech.find('{') == std::string::npos,
+           "BELL_TAB speech fills {n} unread count with no raw placeholder left");
+        ok(press(search, "O", book) == Did::OpenNotifications,
+           "OK on BELL_TAB emits OpenNotifications");
+
+        // Up from Row 0 of Results with no suggestions reaches TopBar.
+        press(search, "B", book); // back to Letters (line 0: Space -> 123 -> Delete -> Results)
+        press(search, "RRR", book);
+        ok(search.zone() == Zone::Results && search.result() == 0,
+           "Right from letter grid enters recommended results grid");
+        ok(press(search, "U", book) == Did::Moved && search.zone() == Zone::Top,
+           "Up from row 0 of Results reaches TopBar when suggestions strip is closed");
+
+        // 404 server response clears recommendations cleanly without any Home fallback.
+        search.clearRecommended();
+        ok(search.shown().empty() && search.heading(book) == book.at("search.recommended"),
+           "404 clearRecommended leaves grid empty (no Home fallback) and falls back to string key");
+
+        // Empty search results substitute {query} and leave zero {placeholder} tokens.
+        search.setText("  zebra  ");
+        ok(search.loadState() == streams::search::LoadState::Loading,
+           "typing a non-blank query enters LoadState::Loading");
+        const int gEmpty = search.nextSearchGeneration();
+        search.landResults(gEmpty, {}, false);
+        ok(search.loadState() == streams::search::LoadState::Empty,
+           "empty search answer enters LoadState::Empty");
+        const std::string emptyMsg = search.emptyMessage(book);
+        ok(emptyMsg.find("zebra") != std::string::npos &&
+               emptyMsg.find("{query}") == std::string::npos &&
+               emptyMsg.find('{') == std::string::npos,
+           "search.empty substitutes {query} with zero raw placeholders remaining");
+
+        // Failed search respects generation guard and clears stale tiles.
+        const int gStale = search.nextSearchGeneration();
+        const int gLive = search.nextSearchGeneration();
+        search.landFailed(gStale);
+        ok(search.loadState() == streams::search::LoadState::Empty,
+           "stale search failure is ignored");
+        search.landFailed(gLive);
+        ok(search.loadState() == streams::search::LoadState::Failed,
+           "current search failure enters LoadState::Failed");
     }
 
     if (failures > 0) {

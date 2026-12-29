@@ -56,7 +56,7 @@ export function lengthWord(words: Record<string, string>, minutes: number, lang:
  * A fact with nothing behind it is left out rather than drawn empty, so a title that carries only
  * a name returns an empty list and the line disappears.
  */
-export function facts(
+export function factsWithoutAge(
   detail: TitleDetail,
   words: Record<string, string>,
   lang: string,
@@ -73,9 +73,30 @@ export function facts(
   } else if (minutes !== undefined && minutes > 0) {
     line.push(lengthWord(words, minutes, lang));
   }
-  const label = detail.age?.label;
-  if (label !== undefined) {
-    line.push(words[`age.${label}`] ?? number(label, digits));
-  }
+  return line;
+}
+
+/** The translated age label alongside its server-provided mark for the maturity ticket. */
+export function ageOf(
+  detail: TitleDetail,
+  words: Record<string, string>,
+): { label: string; mark: NonNullable<TitleDetail["age"]> } | null {
+  const mark = detail.age;
+  if (mark === undefined || mark.label === "") return null;
+  const digits = say(words, "language.digits");
+  return {
+    label: words[`age.${mark.label}`] ?? number(mark.label, digits),
+    mark,
+  };
+}
+
+export function facts(
+  detail: TitleDetail,
+  words: Record<string, string>,
+  lang: string,
+): string[] {
+  const line = factsWithoutAge(detail, words, lang);
+  const age = ageOf(detail, words);
+  if (age !== null) line.push(age.label);
   return line;
 }

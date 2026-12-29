@@ -100,6 +100,9 @@ export const ROUTE = {
   /** `api.rs:209`. The 301 words of the interface in one language. */
   strings: (lang: string) => `/v1/strings/${lang}`,
 
+  /** `api.rs:267`. Available interface/audio/subtitle languages. */
+  languages: () => "/v1/languages",
+
   /** `api.rs:217`. Help Centre topics, popular articles, and policy links. */
   help: () => "/v1/help",
 
@@ -149,11 +152,18 @@ export const ROUTE = {
   /** `api.rs:381`. Poll TV device-code approval. */
   authDeviceToken: () => "/v1/auth/device/token",
 
+  /** `api.rs:417,426`. Signed-in devices (`GET`) and sign-out one or all others (`DELETE`). */
+  devices: (id?: string | null) =>
+    id ? `/v1/devices?id=${encodeURIComponent(id)}` : "/v1/devices",
+
   /** `api.rs:509`. List profiles on the signed-in account. */
   profiles: () => "/v1/profiles",
 
   /** `api.rs:516`. Featured gate artwork and lines for the profile chooser. */
   profileGate: () => "/v1/profiles/gate",
+
+  /** `api.rs:523`. Featured title for one profile on the profile chooser. */
+  profileFeature: (id: string) => `/v1/profiles/${encodeURIComponent(id)}/feature`,
 
   /** `api.rs:565`. Enter a profile (with optional PIN), returning scoped tokens. */
   profileEnter: (id: string) => `/v1/profiles/${encodeURIComponent(id)}/enter`,
@@ -181,6 +191,12 @@ export const ROUTE = {
 
   /** `api.rs:662`. One season's episodes. */
   season: (kind: string, id: string, n: number) => `/v1/titles/${kind}/${id}/seasons/${n}`,
+
+  /** `api.rs:670`. Search titles by query text. */
+  search: (query: string) => `/v1/search?q=${encodeURIComponent(query)}`,
+
+  /** `api.rs:685`. Type-ahead search suggestions. */
+  searchSuggest: (query: string) => `/v1/search/suggest?q=${encodeURIComponent(query)}`,
 
   /** `api.rs:731`. What the viewer changed. This surface sends changes as an action, not here. */
   commands: () => "/v1/commands",

@@ -39,6 +39,7 @@ import {
   decodeMarks,
   decodeMoreAttempts,
   decodeNav,
+  decodeNotificationCount,
   decodePlayAnswer,
   decodeProfileEntered,
   decodeProfileList,
@@ -210,6 +211,10 @@ export class Host implements Shell {
     return this.state;
   }
 
+  after(ms: number, run: () => void): Stop {
+    return this.fittings.clock.after(ms, run);
+  }
+
   watch(told: (seen: Seen) => void): void {
     this.watchers.push(told);
     told(this.state);
@@ -316,6 +321,7 @@ export class Host implements Shell {
         this.loadProfiles();
       } else {
         this.loadProfileSettings();
+        this.loadUnreadCount();
       }
     }
     this.arrive(this.here);
@@ -356,6 +362,21 @@ export class Host implements Shell {
         this.profileSubtitleDefault = settings.subtitle_language ?? null;
       } catch {
         // Ignore malformed profile settings.
+      }
+    });
+  }
+
+  private loadUnreadCount(): void {
+    const mine = this.connection;
+    const active = this.state.active;
+    if (active === null || !this.isMember()) return;
+    this.ask(ROUTE.notificationsCount(), (status, body) => {
+      if (mine !== this.connection || this.state.active !== active) return;
+      if (status < 200 || status > 299) return;
+      try {
+        this.change({ unreadNotifications: decodeNotificationCount(body).unread });
+      } catch {
+        // Ignore malformed unread count.
       }
     });
   }
@@ -440,7 +461,7 @@ export class Host implements Shell {
     if (route.target === "screen" && route.screen !== undefined) {
       // Dedicated surfaces request their own payloads. A parallel /screens request can
       // otherwise replace the surface with a page error even when its actual read succeeds.
-      if (["help", "notifications", "settings"].includes(route.screen)) return;
+      if (["help", "notifications", "settings", "search"].includes(route.screen)) return;
       return this.page(route.screen);
     }
     if (route.target === "profiles") {
@@ -763,6 +784,7 @@ export class Host implements Shell {
       patch.text = [];
       patch.reading = false;
       patch.lost = false;
+      patch.unreadNotifications = 0;
     }
     this.change(patch);
     if (selected !== null && limits === null) {
@@ -837,6 +859,7 @@ export class Host implements Shell {
         this.setProfile(merged, entered.profile.id);
         this.loadNav();
         this.loadProfileSettings();
+        this.loadUnreadCount();
         const destination =
           this.pendingNext ?? (this.profileHome === "kids_home" ? ADDRESS.KIDS : ADDRESS.HOME);
         this.pendingNext = null;
@@ -1625,6 +1648,7 @@ export class Host implements Shell {
           limits: null,
           tier: this.currentTier(null),
           notice: null,
+          unreadNotifications: 0,
         });
         this.swap(ADDRESS.START);
         return;

@@ -101,6 +101,8 @@ export interface Seen {
   /** Most recent localized notice/error message, with monotonic counter `notices`. */
   notice: string | null;
   notices: number;
+  /** Unread notifications count for the top bar bell badge (`/v1/notifications/count`). */
+  unreadNotifications: number;
 }
 
 /** A view with nothing in it, so a screen is never handed undefined. */
@@ -133,6 +135,7 @@ export const NOTHING_SEEN: Seen = {
   device: null,
   notice: null,
   notices: 0,
+  unreadNotifications: 0,
 };
 
 /**
@@ -273,6 +276,9 @@ export interface Shell {
 
   /** Read the words of this language, or the default when there is none. */
   speak(language: string | null): void;
+
+  /** Schedule a cancellable timer through the host's clock port (screens never call setTimeout). */
+  after?(ms: number, run: () => void): Stop;
 }
 
 /**

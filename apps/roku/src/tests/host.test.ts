@@ -43,6 +43,7 @@ import {
   SubtitleBodySchema,
   SubtitleListSchema,
 } from "../../wire/contract/v1/play_pb";
+import { NotificationCountSchema } from "../../wire/contract/v1/notification_pb";
 import { MoreSchema, NavSchema, ScreenSchema, SeasonSchema, TitleDetailSchema } from "../../wire/contract/v1/screen_pb";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
@@ -94,6 +95,7 @@ const ANSWERS: [string, DescMessage][] = [
   ["/v1/play", PlayAnswerSchema],
   ["/v1/subtitles?", SubtitleListSchema],
   ["/v1/subtitles/", SubtitleBodySchema],
+  ["/v1/notifications/count", NotificationCountSchema],
 ];
 
 /**
@@ -1006,5 +1008,29 @@ describe("hello, visitor access, and profile tiers", () => {
     expect(all.seen().accountsRequired).toBe(true);
     expect(all.seen().tier).toBeNull();
     expect(all.seen().limits).toBeNull();
+  });
+
+  it("loads unread notification count on profile entry, clears it on sign-out, and skips /v1/screens/search", () => {
+    const all = made(LAUNCHED);
+    all.host.start();
+    all.network.answer("/v1/hello", 200, HELLO);
+    all.host.act({ action: "enter_profile", profile: MAIN_PROFILE.id });
+    all.network.answer(
+      `/v1/profiles/${MAIN_PROFILE.id}/enter`,
+      200,
+      fixture("ProfileEntered.main.json"),
+    );
+    expect(all.network.paths()).toContain("https://streams.example/v1/notifications/count");
+    all.network.answer("/v1/notifications/count", 200, JSON.stringify({ unread: 4 }));
+    expect(all.seen().unreadNotifications).toBe(4);
+
+    // Search uses `/v1/search`, never `/v1/screens/search`
+    all.host.go(ADDRESS.SEARCH);
+    expect(all.seen().route).toEqual({ target: "screen", screen: "search" });
+    expect(all.network.paths()).not.toContain("https://streams.example/v1/screens/search");
+    expect(all.seen().reading).toBe(false);
+
+    all.host.act({ action: "sign_out", everywhere: false });
+    expect(all.seen().unreadNotifications).toBe(0);
   });
 });

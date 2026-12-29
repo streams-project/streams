@@ -134,7 +134,8 @@ $cxx $flags -I "$contract" apps/xbox/surfaces/remote/remote.cpp \
     apps/xbox/surfaces/remote/keys.cpp apps/xbox/surfaces/remote/place.cpp \
     apps/xbox/surfaces/remote/settings.cpp apps/xbox/surfaces/remote/help.cpp \
     apps/xbox/surfaces/remote/gate.cpp apps/xbox/surfaces/remote/notifications.cpp \
-    apps/xbox/surfaces/remote/search.cpp apps/xbox/surfaces/remote/watch.cpp \
+    apps/xbox/surfaces/remote/search.cpp apps/xbox/surfaces/remote/title.cpp \
+    apps/xbox/surfaces/remote/watch.cpp \
     apps/xbox/surfaces/remote/reading.cpp apps/xbox/surfaces/remote/reading_test.cpp \
     -o "$out/reading"
 "$out/reading" "$fixtures"

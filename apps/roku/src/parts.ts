@@ -14,7 +14,102 @@
 // A citation written `tv/...` is relative to `apps/android/surfaces/tv/src/main/`, where `kotlin/`
 // holds the behaviour spec and `java/` holds the views that draw it today.
 
+import type { AgeMark } from "./contract";
 import { COLOUR } from "./numbers";
+
+/**
+ * The eight semantic colours of a maturity ticket (`apps/android/surfaces/shared/.../AgeInk.kt`).
+ * Each fill/ink pair meets >= 4.5:1 contrast across every surface.
+ */
+export interface AgeInk {
+  readonly fill: string;
+  readonly ink: string;
+}
+
+export const AGE_INK = {
+  green: { fill: "0x00a826ff", ink: "0x0b0b0cff" },
+  yellow: { fill: "0xf5a800ff", ink: "0x0b0b0cff" },
+  orange: { fill: "0xf05a1aff", ink: "0x0b0b0cff" },
+  pink: { fill: "0xeb287fff", ink: "0x0b0b0cff" },
+  red: { fill: "0xdc1420ff", ink: "0xffffffff" },
+  dark_red: { fill: "0x7f1d1dff", ink: "0xffffffff" },
+  blue: { fill: "0x0060cfff", ink: "0xffffffff" },
+  grey: { fill: "0x6b6b72ff", ink: "0xffffffff" },
+} as const satisfies Record<string, AgeInk>;
+
+/** Maturity ticket proportions from `AgeLabel.java` + `TicketPlate.kt` (`em = 20` beside 24 px facts). */
+export const AGE_TICKET = {
+  type: 20,
+  before: 20,
+  high: Math.round(20 * 1.7),
+  minWide: Math.round(20 * 2.4),
+  beside: Math.round(20 * 0.85),
+  corner: 2,
+  rimShare: 55,
+};
+
+/** Fallback colours when only a raw certificate label arrives without a server-picked tone. */
+export function ageInkOfLabel(label: string): AgeInk {
+  switch (label.trim().toUpperCase()) {
+    case "U":
+    case "G":
+    case "TV-Y":
+    case "TV-G":
+    case "ALL":
+      return AGE_INK.green;
+    case "PG":
+    case "TV-PG":
+    case "TV-Y7":
+    case "TV-Y7-FV":
+    case "8+":
+      return AGE_INK.yellow;
+    case "12":
+    case "12A":
+    case "PG-13":
+    case "TV-14":
+    case "12+":
+      return AGE_INK.orange;
+    case "15":
+    case "15+":
+      return AGE_INK.pink;
+    case "18":
+    case "R":
+    case "TV-MA":
+    case "16+":
+    case "18+":
+      return AGE_INK.red;
+    case "NC-17":
+      return AGE_INK.dark_red;
+    case "R18":
+      return AGE_INK.blue;
+    default:
+      return AGE_INK.grey;
+  }
+}
+
+/** Paints the server-picked tone directly, falling back to the label only for unknown tones. */
+export function ageInkOf(mark: AgeMark): AgeInk {
+  switch (mark.tone) {
+    case "green":
+      return AGE_INK.green;
+    case "yellow":
+      return AGE_INK.yellow;
+    case "orange":
+      return AGE_INK.orange;
+    case "pink":
+      return AGE_INK.pink;
+    case "red":
+      return AGE_INK.red;
+    case "dark_red":
+      return AGE_INK.dark_red;
+    case "blue":
+      return AGE_INK.blue;
+    case "grey":
+      return AGE_INK.grey;
+    default:
+      return ageInkOfLabel(mark.label);
+  }
+}
 
 /**
  * The line of facts: the size of a word, the dot between two of them, and the room each side of it.

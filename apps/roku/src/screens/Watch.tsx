@@ -14,11 +14,12 @@
 import { For, Show, createEffect, createSignal, onCleanup, onMount } from "@roku-sdk/solid";
 
 import { watchAddress } from "../api";
+import { logo } from "../art";
 import type { Attempt, DriverCommand, Rating, Track } from "../contract";
 import { ICON, RATING_ICONS, icon } from "../icons";
 import type { MediaWord, Word } from "../keys";
 import { COLOUR, PAGE_EDGE, ROUND, SCREEN_HIGH, SCREEN_WIDE } from "../numbers";
-import { PILL, black, white } from "../parts";
+import { PILL, ageInkOfLabel, black, white } from "../parts";
 import {
   PLAYBACK_RATES,
   activeAgeCard,
@@ -38,7 +39,7 @@ import {
 import type { Shell, VideoSurfacePort } from "../ports";
 import { textWide } from "../type";
 import { KEY, fill, number as localizedDigits, say } from "../words";
-import { Pill } from "./Parts";
+import { AgeTicket, Pill, ageTicketWide } from "./Parts";
 import { scaledFont, screenRemote } from "./remote";
 
 type Reach = "top" | "rate" | "bar" | "tracks";
@@ -619,9 +620,11 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
     return Math.min(1, Math.max(0, seen().positionMs / len));
   };
 
-  const BAR_X = 240;
-  const BAR_W = 1320;
-  const BAR_Y = 856;
+  const BAR_X = 392;
+  const BAR_W = 1220;
+  const BAR_Y = 890;
+  const titleName = (): string => seen().detail?.name ?? "";
+  const titleMark = (): string | null => logo(seen().detail?.images);
 
   return (
     <group ref={ref}>
@@ -724,32 +727,66 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
         </group>
       </Show>
 
-      {/* Age rating card window (`Watch.kt:533`) */}
+      {/* Age rating card window (`Watch.kt:533`, positioned below top controls when overlay is visible) */}
       <Show when={!failed() && ageText() !== ""}>
-        <group translation={[PAGE_EDGE, 96]}>
-          <rectangle
-            width={8}
-            height={58}
-            color={COLOUR.accent}
-            effect={<effect borderRadius={8 / 2} />}
-          />
-          <rectangle
-            translation={[8, 0]}
-            width={Math.max(140, textWide(ageText(), 28) + 44)}
-            height={58}
-            color={black(74)}
-            effect={<effect borderRadius={ROUND.chip} />}
-          />
-          <label
-            text={ageText()}
-            translation={[28, 0]}
-            width={Math.max(100, textWide(ageText(), 28) + 24)}
-            height={58}
-            vertAlign="center"
-            font={scaledFont("medium", true, scale())}
-            color={COLOUR.text}
-          />
-        </group>
+        {(() => {
+          const parsed = () => {
+            const raw = ageText().trim();
+            const split = raw.split(/\s*[·|]\s*/);
+            return {
+              label: split[0] ?? raw,
+              reasons: split.slice(1).join(" · "),
+            };
+          };
+          const ratingLabel = () => parsed().label;
+          const reasons = () => parsed().reasons;
+          const cardY = () => (shown() && !panelOpen() && !asking() ? 252 : 96);
+          const ticketW = () => ageTicketWide(ratingLabel(), scale());
+          const reasonsW = () => (reasons() !== "" ? Math.min(540, textWide(reasons(), 24) + 28) : 0);
+          const boxW = () => 32 + ticketW() + (reasons() !== "" ? 18 + reasonsW() : 0);
+          const tone = (): string => {
+            const detailAge = seen().detail?.age;
+            if (detailAge !== undefined && detailAge.label === ratingLabel()) return detailAge.tone;
+            const ink = ageInkOfLabel(ratingLabel());
+            if (ink.fill === "0x00a826ff") return "green";
+            if (ink.fill === "0xf5a800ff") return "yellow";
+            if (ink.fill === "0xf05a1aff") return "orange";
+            if (ink.fill === "0xeb287fff") return "pink";
+            if (ink.fill === "0xdc1420ff") return "red";
+            if (ink.fill === "0x7f1d1dff") return "dark_red";
+            if (ink.fill === "0x0060cfff") return "blue";
+            return "grey";
+          };
+          return (
+            <group translation={[120, cardY()]}>
+              <rectangle
+                width={boxW()}
+                height={58}
+                color={black(74)}
+                effect={<effect borderRadius={ROUND.chip} />}
+              />
+              <AgeTicket
+                label={ratingLabel()}
+                mark={{ label: ratingLabel(), tone: tone() }}
+                x={16}
+                y={12}
+                scale={scale()}
+              />
+              <Show when={reasons() !== ""}>
+                <label
+                  text={reasons()}
+                  translation={[16 + ticketW() + 18, 0]}
+                  width={reasonsW()}
+                  height={58}
+                  vertAlign="center"
+                  maxLines={1}
+                  font={scaledFont("small", false, scale())}
+                  color={COLOUR.text}
+                />
+              </Show>
+            </group>
+          );
+        })()}
       </Show>
 
       {/* Sidecar subtitle cue overlay pill (lifts above transport bar when controls are shown) */}
@@ -795,11 +832,11 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
           <rectangle
             width={SCREEN_WIDE}
             height={260}
-            color={black(55)}
+            color={COLOUR.none}
             effect={
               <effect
                 gradientStyle="linear"
-                gradientAngle={270}
+                gradientAngle={90}
                 gradientColors={["0x000000cc", "0x00000055", "0x00000000"]}
               />
             }
@@ -808,71 +845,77 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
             translation={[0, SCREEN_HIGH - 360]}
             width={SCREEN_WIDE}
             height={360}
-            color={black(72)}
+            color={COLOUR.none}
             effect={
               <effect
                 gradientStyle="linear"
-                gradientAngle={270}
+                gradientAngle={90}
                 gradientColors={["0x00000000", "0x00000099", "0x000000ee"]}
               />
             }
           />
 
-          {/* Top-left controls: Back, Restart, Next Episode */}
-          {(() => {
-            const controls = topControls();
-            let curX = 120;
-            const placed = controls.map((ctrl, idx) => {
-              const key =
+          {/* Top-left circular 72x72 icon buttons with focused label below (`side-watch.jpg`, `android-tv.md`) */}
+          <For each={topControls()}>
+            {(ctrl: TopControl, idx: () => number) => {
+              const focused = () =>
+                zone() === "top" && Math.min(topAt(), topControls().length - 1) === idx();
+              const labelKey =
                 ctrl === "back"
                   ? KEY.playerBack
                   : ctrl === "restart"
                     ? KEY.playerRestart
                     : KEY.playerNext;
-              const word = say(seen().words, key);
-              const w = Math.max(132, textWide(word, 26) + 56);
-              const item = { ctrl, word, idx, x: curX, w };
-              curX += w + 18;
-              return item;
-            });
-            return (
-              <For each={placed}>
-                {(item) => {
-                  const focused = () => zone() === "top" && Math.min(topAt(), topControls().length - 1) === item.idx;
-                  return (
-                    <group translation={[item.x, 96]}>
-                      <rectangle
-                        width={item.w}
-                        height={64}
-                        color={focused() ? COLOUR.focus : white(18)}
-                        effect={<effect borderRadius={ROUND.button(64)} />}
-                      />
-                      <label
-                        text={item.word}
-                        width={item.w}
-                        height={64}
-                        horizAlign="center"
-                        vertAlign="center"
-                        font={scaledFont("small", true, scale())}
-                        color={focused() ? COLOUR.background : COLOUR.text}
-                      />
-                    </group>
-                  );
-                }}
-              </For>
-            );
-          })()}
+              const iconName =
+                ctrl === "back" ? ICON.back : ctrl === "restart" ? ICON.restart : ICON.next;
+              const cx = 120 + idx() * 124;
+              const word = () => say(seen().words, labelKey);
+              return (
+                <group>
+                  <group translation={[cx, 112]}>
+                    <rectangle
+                      width={72}
+                      height={72}
+                      color={focused() ? COLOUR.focus : white(18)}
+                      effect={<effect borderRadius={ROUND.button(72)} />}
+                    />
+                    <poster
+                      translation={[15, 15]}
+                      width={42}
+                      height={42}
+                      audioGuideText={word()}
+                      blendColor={focused() ? COLOUR.background : COLOUR.text}
+                      uri={icon(iconName)}
+                    />
+                  </group>
+                  <Show when={focused() && word() !== ""}>
+                    <label
+                      text={word()}
+                      translation={[Math.max(PAGE_EDGE, cx - 74), 196]}
+                      width={220}
+                      horizAlign="center"
+                      maxLines={1}
+                      font={scaledFont("small", true, scale())}
+                      color={COLOUR.text}
+                    />
+                  </Show>
+                </group>
+              );
+            }}
+          </For>
 
-          {/* Top-right title and S:E label */}
-          <group translation={[1060, 92]}>
-            <label
-              text={seen().detail?.name ?? play()?.title ?? ""}
-              width={740}
-              horizAlign="right"
-              maxLines={1}
-              font={scaledFont("large", true, scale())}
-              color={COLOUR.text}
-            />
+          {/* Top-right title name (never raw wire id) and localized S:E label */}
+          <group translation={[1060, 104]}>
+            <Show when={titleName() !== ""}>
+              <label
+                text={titleName()}
+                width={740}
+                horizAlign="right"
+                maxLines={1}
+                font={scaledFont("large", true, scale())}
+                color={COLOUR.text}
+              />
+            </Show>
             <Show when={play()?.episode ?? seen().route?.episode} keyed>
               {(ep) => (
                 <label
@@ -887,82 +930,126 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
             </Show>
           </group>
 
-          {/* Paused reaction pills (`Watch.kt:529`) */}
+          {/* Paused show logo/title + labeled rating pills + player.hint (`side-watch.jpg`, `android-tv.md`) */}
           <Show when={paused()}>
-            <group translation={[120, 726]}>
-              <For each={RATE_BUTTONS}>
-                {(btn, idx: () => number) => {
-                  const focused = () => zone() === "rate" && rateAt() === idx();
-                  const active = () => rated() === btn.rating;
-                  const iconSpec = RATING_ICONS[btn.iconIndex];
-                  return (
-                    <group translation={[idx() * 88, 0]}>
-                      <rectangle
-                        width={68}
-                        height={68}
-                        color={focused() ? COLOUR.focus : active() ? COLOUR.accent : white(18)}
-                        effect={<effect borderRadius={ROUND.button(68)} />}
-                      />
-                      <poster
-                        translation={[15, 15]}
-                        width={38}
-                        height={38}
-                        audioGuideText={say(seen().words, btn.key)}
-                        blendColor={focused() ? COLOUR.background : COLOUR.text}
-                        uri={icon(active() ? (iconSpec?.filled ?? ICON.thumbUp) : (iconSpec?.plain ?? ICON.thumbUp))}
-                      />
-                    </group>
-                  );
-                }}
-              </For>
+            <group>
+              <Show
+                when={titleMark()}
+                keyed
+                fallback={
+                  <Show when={titleName() !== ""}>
+                    <label
+                      text={titleName()}
+                      translation={[120, 484]}
+                      width={760}
+                      maxLines={2}
+                      wrap={true}
+                      font={scaledFont("xlarge", true, scale())}
+                      color={COLOUR.text}
+                    />
+                  </Show>
+                }
+              >
+                {(markUrl: string) => (
+                  <poster
+                    translation={[120, 452]}
+                    width={420}
+                    height={104}
+                    loadDisplayMode="scaleToFit"
+                    audioGuideText={titleName()}
+                    uri={markUrl}
+                  />
+                )}
+              </Show>
+              {(() => {
+                let rx = 120;
+                const placed = RATE_BUTTONS.map((btn, idx) => {
+                  const word = say(seen().words, btn.key);
+                  const w = Math.max(176, textWide(word, 26) + 92);
+                  const item = { btn, idx, x: rx, w, word };
+                  rx += w + 16;
+                  return item;
+                });
+                return (
+                  <For each={placed}>
+                    {(item) => {
+                      const focused = () => zone() === "rate" && rateAt() === item.idx;
+                      const active = () => rated() === item.btn.rating;
+                      const iconSpec = RATING_ICONS[item.btn.iconIndex];
+                      const ink = () => (focused() ? COLOUR.background : COLOUR.text);
+                      return (
+                        <group translation={[item.x, 596]}>
+                          <rectangle
+                            width={item.w}
+                            height={62}
+                            color={focused() ? COLOUR.focus : active() ? white(32) : white(18)}
+                            effect={<effect borderRadius={ROUND.button(62)} />}
+                          />
+                          <poster
+                            translation={[22, 14]}
+                            width={34}
+                            height={34}
+                            audioGuideText={item.word}
+                            blendColor={ink()}
+                            uri={icon(
+                              active()
+                                ? (iconSpec?.filled ?? ICON.thumbUp)
+                                : (iconSpec?.plain ?? ICON.thumbUp),
+                            )}
+                          />
+                          <label
+                            text={item.word}
+                            translation={[66, 0]}
+                            width={item.w - 86}
+                            height={62}
+                            vertAlign="center"
+                            maxLines={1}
+                            font={scaledFont("small", focused() || active(), scale())}
+                            color={ink()}
+                          />
+                        </group>
+                      );
+                    }}
+                  </For>
+                );
+              })()}
+              <Show when={say(seen().words, KEY.playerHint) !== ""}>
+                <label
+                  text={say(seen().words, KEY.playerHint)}
+                  translation={[120, 676]}
+                  width={1200}
+                  maxLines={1}
+                  font={scaledFont("small", false, scale())}
+                  color={COLOUR.muted}
+                />
+              </Show>
             </group>
           </Show>
 
-          {/* Transport play/pause button + timeline progress bar + clocks */}
-          <group translation={[120, BAR_Y - 30]}>
+          {/* Transport play/pause circle + elapsed clock LEFT + track MIDDLE + total clock RIGHT */}
+          <group translation={[120, BAR_Y - 35]}>
             <rectangle
-              width={76}
-              height={76}
+              width={78}
+              height={78}
               color={zone() === "bar" ? COLOUR.focus : white(22)}
-              effect={<effect borderRadius={ROUND.button(76)} />}
+              effect={<effect borderRadius={ROUND.button(78)} />}
             />
-            <Show
-              when={!paused()}
-              fallback={
-                <poster
-                  translation={[21, 21]}
-                  width={34}
-                  height={34}
-                  blendColor={zone() === "bar" ? COLOUR.background : COLOUR.text}
-                  uri={icon(ICON.play)}
-                />
-              }
-            >
-              <group translation={[25, 22]}>
-                <rectangle
-                  width={9}
-                  height={32}
-                  color={zone() === "bar" ? COLOUR.background : COLOUR.text}
-                  effect={<effect borderRadius={ROUND.chip / 3} />}
-                />
-                <rectangle
-                  translation={[17, 0]}
-                  width={9}
-                  height={32}
-                  color={zone() === "bar" ? COLOUR.background : COLOUR.text}
-                  effect={<effect borderRadius={ROUND.chip / 3} />}
-                />
-              </group>
-            </Show>
+            <poster
+              translation={[21, 21]}
+              width={36}
+              height={36}
+              blendColor={zone() === "bar" ? COLOUR.background : COLOUR.text}
+              uri={icon(paused() ? ICON.play : ICON.pause)}
+            />
           </group>
 
-          {/* Progress track (always LTR) or LIVE indicator when duration_ms == 0 */}
+          {/* Progress track (always LTR) or localized LIVE indicator when duration_ms == 0 */}
           <Show
             when={!live()}
             fallback={
-              <group translation={[BAR_X, BAR_Y - 16]}>
+              <group translation={[224, BAR_Y - 19]}>
                 <rectangle
-                  width={126}
+                  width={Math.max(126, textWide(say(seen().words, KEY.playerLive), 24) + 64)}
                   height={46}
                   color={white(16)}
                   effect={<effect borderRadius={ROUND.chip} />}
@@ -975,72 +1062,89 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
                   effect={<effect borderRadius={14 / 2} />}
                 />
                 <label
-                  text="LIVE"
+                  text={say(seen().words, KEY.playerLive)}
                   translation={[42, 0]}
-                  width={76}
+                  width={Math.max(76, textWide(say(seen().words, KEY.playerLive), 24) + 12)}
                   height={46}
                   vertAlign="center"
+                  maxLines={1}
                   font={scaledFont("small", true, scale())}
                   color={COLOUR.text}
                 />
               </group>
             }
           >
+            {/* Elapsed time on LEFT of bar (wide enough so 1:23:45 never wraps) */}
+            <label
+              text={formatClock(seen().positionMs, digits())}
+              translation={[214, BAR_Y - 19]}
+              width={158}
+              height={46}
+              horizAlign="right"
+              vertAlign="center"
+              maxLines={1}
+              font={scaledFont("small", true, scale())}
+              color={COLOUR.text}
+            />
             <group translation={[BAR_X, BAR_Y]}>
               <rectangle
                 width={BAR_W}
-                height={14}
-                color={white(26)}
-                effect={<effect borderRadius={14 / 2} />}
+                height={8}
+                color={white(28)}
+                effect={<effect borderRadius={4} />}
               />
               <Show when={progressRatio() > 0}>
                 <rectangle
-                  width={Math.max(14, Math.round(BAR_W * progressRatio()))}
-                  height={14}
+                  width={Math.max(8, Math.round(BAR_W * progressRatio()))}
+                  height={8}
                   color={COLOUR.accent}
-                  effect={<effect borderRadius={14 / 2} />}
+                  effect={<effect borderRadius={4} />}
                 />
               </Show>
               <Show when={seekable()}>
                 <rectangle
-                  translation={[Math.round(BAR_W * progressRatio()) - 13, -6]}
-                  width={26}
-                  height={26}
+                  translation={[Math.round(BAR_W * progressRatio()) - 12, -8]}
+                  width={24}
+                  height={24}
                   color={zone() === "bar" ? COLOUR.focus : COLOUR.accent}
-                  effect={<effect borderRadius={26 / 2} />}
+                  effect={<effect borderRadius={12} />}
                 />
               </Show>
             </group>
-
+            {/* Total duration on RIGHT of bar */}
             <label
-              text={`${formatClock(seen().positionMs, digits())} / ${formatClock(seen().lengthMs, digits())}`}
-              translation={[BAR_X + BAR_W + 24, BAR_Y - 18]}
-              width={220}
-              height={48}
+              text={formatClock(seen().lengthMs, digits())}
+              translation={[BAR_X + BAR_W + 22, BAR_Y - 19]}
+              width={168}
+              height={46}
+              horizAlign="left"
               vertAlign="center"
-              font={scaledFont("small", true, scale())}
-              color={COLOUR.text}
+              maxLines={1}
+              font={scaledFont("small", false, scale())}
+              color={COLOUR.muted}
             />
           </Show>
 
-          {/* Bottom quick choice strip (`Choices.kt` + `Try another subtitle` + `Playback speed`) */}
+          {/* Bottom quick choice strip with checkmark icon on active chips (`Choices.kt`, `side-watch.jpg`) */}
           {(() => {
             let x = 120;
             const placed = stripChoices().map((choice, idx) => {
-              const w = Math.max(148, textWide(choice.word, 26) + 56);
-              const entry = { choice, idx, x, w };
-              x += w + 16;
+              const hasIcon = choice.ticked || choice.kind === "speed";
+              const w = Math.max(148, textWide(choice.word, 24) + (hasIcon ? 84 : 56));
+              const entry = { choice, idx, x, w, hasIcon };
+              x += w + 14;
               return entry;
             });
             return (
               <For each={placed}>
                 {(entry) => {
                   const focused = () => zone() === "tracks" && choiceAt() === entry.idx;
+                  const ink = () => (focused() ? COLOUR.background : COLOUR.text);
                   return (
-                    <group translation={[entry.x, 944]}>
+                    <group translation={[entry.x, 954]}>
                       <rectangle
                         width={entry.w}
-                        height={60}
+                        height={54}
                         color={
                           focused()
                             ? COLOUR.focus
@@ -1048,16 +1152,27 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
                               ? white(28)
                               : white(14)
                         }
-                        effect={<effect borderRadius={ROUND.button(60)} />}
+                        effect={<effect borderRadius={ROUND.button(54)} />}
                       />
+                      <Show when={entry.hasIcon}>
+                        <poster
+                          translation={[20, 14]}
+                          width={26}
+                          height={26}
+                          blendColor={ink()}
+                          uri={icon(entry.choice.ticked ? ICON.checkTick : ICON.speed)}
+                        />
+                      </Show>
                       <label
                         text={entry.choice.word}
-                        width={entry.w}
-                        height={60}
-                        horizAlign="center"
+                        translation={[entry.hasIcon ? 54 : 0, 0]}
+                        width={entry.hasIcon ? entry.w - 72 : entry.w}
+                        height={54}
+                        horizAlign={entry.hasIcon ? "left" : "center"}
                         vertAlign="center"
+                        maxLines={1}
                         font={scaledFont("small", focused() || entry.choice.ticked, scale())}
-                        color={focused() ? COLOUR.background : COLOUR.text}
+                        color={ink()}
                       />
                     </group>
                   );
@@ -1151,12 +1266,12 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
                             effect={<effect borderRadius={ROUND.button(62)} />}
                           />
                           <Show when={item.active}>
-                            <rectangle
-                              translation={[22, 23]}
-                              width={16}
-                              height={16}
-                              color={focused() ? COLOUR.background : COLOUR.accent}
-                              effect={<effect borderRadius={16 / 2} />}
+                            <poster
+                              translation={[18, 17]}
+                              width={28}
+                              height={28}
+                              blendColor={focused() ? COLOUR.background : COLOUR.accent}
+                              uri={icon(ICON.checkTick)}
                             />
                           </Show>
                           <label

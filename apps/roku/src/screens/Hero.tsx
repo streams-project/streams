@@ -22,11 +22,10 @@ import type { Tile, TitleDetail } from "../contract";
 import { facts as factsOf } from "../facts";
 import { BUTTON_GAP, HERO, HERO_NAME, SHADE, heroLogo, heroStack, shadeTop } from "../hero";
 import { ICON, icon } from "../icons";
-import { COLOUR, ROUND, STORY_LINE, STORY_LINES, STORY_SIZE, TITLE_LOGO } from "../numbers";
-import { black, white } from "../parts";
-import { across, lineStart } from "../numbers";
+import { COLOUR, ROUND, STORY_LINE, STORY_LINES, STORY_SIZE, TITLE_LOGO, across, lineStart } from "../numbers";
+import { badgeHigh, black, white } from "../parts";
 import { KEY, say } from "../words";
-import { FactsLine, Pill, pillWide } from "./Parts";
+import { FactsLine, Pill, TileBadges, pillWide } from "./Parts";
 import { scaledFont } from "./remote";
 
 export function Hero(props: {
@@ -58,13 +57,14 @@ export function Hero(props: {
     heroStack(mark() !== null, hasFacts());
   const playWord = (): string => say(props.words, KEY.play);
   const scale = (): string => props.words[KEY.textScale] ?? "1";
+  const sideWide = Math.round(HERO.wide * 0.58);
   return (
     <group translation={[HERO.x, HERO.y]}>
       <rectangle
         width={HERO.wide}
         height={HERO.high}
         color={COLOUR.surface}
-        effect={<effect borderRadius={ROUND.panel} borderWidth={HERO.edge} borderColor={white(HERO.edgeShare)} />}
+        effect={<effect borderRadius={ROUND.panel} />}
       />
       <Show when={wide(props.lead.images)} keyed>
         {(url: string) => (
@@ -78,11 +78,28 @@ export function Hero(props: {
           />
         )}
       </Show>
+      {/* Side gradient scrim on the reading-start side (`HeroCard.kt:43`, `02-home-first-screen-hero-1920x1080.jpg`). */}
+      <rectangle
+        translation={[inCard(0, sideWide), 0]}
+        width={sideWide}
+        height={HERO.high}
+        color={COLOUR.none}
+        effect={
+          <effect
+            borderRadius={rtl() ? [0, ROUND.panel, ROUND.panel, 0] : [ROUND.panel, 0, 0, ROUND.panel]}
+            gradientStyle="linear"
+            gradientAngle={rtl() ? 180 : 0}
+            gradientColors={[black(82), black(42), "0x00000000"]}
+            gradientStops={[0, 0.55, 1]}
+          />
+        }
+      />
+      {/* Foot gradient scrim up the bottom of the hero card (`HeroCard.kt:44`). */}
       <rectangle
         translation={[0, shadeTop()]}
         width={HERO.wide}
         height={HERO.high - shadeTop()}
-        color={black(SHADE.strength)}
+        color={COLOUR.none}
         effect={
           <effect
             borderRadius={[0, 0, ROUND.panel, ROUND.panel]}
@@ -91,6 +108,22 @@ export function Hero(props: {
             gradientColors={["0x00000000", black(SHADE.strength)]}
           />
         }
+      />
+      {/* Crisp thin light border drawn OVER the artwork and scrims (`HeroView.java:70`, `02-home-first-screen-hero-1920x1080.jpg`). */}
+      <rectangle
+        width={HERO.wide}
+        height={HERO.high}
+        color={COLOUR.none}
+        effect={<effect borderRadius={ROUND.panel} borderWidth={HERO.edge} borderColor={white(HERO.edgeShare)} />}
+      />
+      <TileBadges
+        badges={props.lead.badges}
+        words={props.words}
+        x={HERO.inset}
+        y={HERO.high - HERO.foot - badgeHigh()}
+        rtl={rtl()}
+        frame={HERO.wide}
+        end={true}
       />
       <Show
         when={mark()}

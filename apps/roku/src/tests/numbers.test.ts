@@ -8,9 +8,11 @@
 // Four levels up from `src/tests/`, not three: `apps/roku/src/tests` -> `apps/roku/src` ->
 // `apps/roku` -> `apps` -> the repository root, which is where `brand.json` is.
 import brand from "../../../../brand.json";
+import { rankMark } from "../icons";
 import {
   BAR_HIGH,
   BAR_MID,
+  CARD_GUTTER,
   CARD_HIGH,
   CARD_INSET,
   CARD_NAME_WIDE,
@@ -20,14 +22,22 @@ import {
   COLOUR,
   MARK_X,
   NEXT_ROW_TOP,
+  OPEN_MARK_HIGH,
+  OPEN_MARK_WIDE,
   PAGE_EDGE,
   POSTER_AHEAD_X,
+  RANK_GAP,
+  RANK_ROOM,
+  RANKED_GUTTER,
+  RANKED_LEAD,
+  RANKED_STEP,
   ROUND,
   SCREEN_HIGH,
   SCREEN_WIDE,
   STEP,
   TILE_HIGH,
   TILE_WIDE,
+  TITLE_LOGO,
 } from "../numbers";
 
 describe("a row's rhythm", () => {
@@ -37,8 +47,28 @@ describe("a row's rhythm", () => {
   });
 
   it("puts the first poster clear of the open card, by the same gutter rounded up", () => {
-    expect(POSTER_AHEAD_X - (PAGE_EDGE + CARD_WIDE)).toBe(19);
+    expect(POSTER_AHEAD_X - (PAGE_EDGE + CARD_WIDE)).toBe(CARD_GUTTER);
     expect(POSTER_AHEAD_X).toBeGreaterThan(CARD_X + CARD_WIDE);
+  });
+
+  it("widens a ranked row by the rank gutter and leaves room for the outlined numeral", () => {
+    expect(RANKED_STEP - TILE_WIDE).toBe(RANKED_GUTTER);
+    expect(RANKED_STEP).toBeGreaterThan(STEP);
+    expect(RANK_ROOM + RANK_GAP).toBe(RANKED_LEAD);
+  });
+
+  it("scales the open card logo box proportionally from the hero logo box", () => {
+    const heroWide = SCREEN_WIDE - PAGE_EDGE * 2;
+    expect(OPEN_MARK_WIDE).toBe(Math.round((TITLE_LOGO.maxWide * CARD_WIDE) / heroWide));
+    expect(OPEN_MARK_HIGH).toBe(Math.round((TITLE_LOGO.maxHigh * CARD_WIDE) / heroWide));
+  });
+
+  it("resolves pre-rasterized rank marks for 1..10 across digit scripts and rejects out-of-range", () => {
+    expect(rankMark(1, "latn")).toBe("pkg:/images/ranks/1.png");
+    expect(rankMark(10, "arab")).toBe("pkg:/images/ranks/arab-10.png");
+    expect(rankMark(5, "arabext")).toBe("pkg:/images/ranks/arabext-5.png");
+    expect(rankMark(0, "latn")).toBeNull();
+    expect(rankMark(11, "latn")).toBeNull();
   });
 
   it("keeps the open card and a closed tile the same shape within a twentieth", () => {

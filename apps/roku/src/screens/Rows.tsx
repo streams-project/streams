@@ -1,42 +1,15 @@
 // The row that owns the screen, and the dim row below it.
 //
-// A port of `apps/android/surfaces/tv/src/main/kotlin/streams/tv/browse/Rows.kt`. Every number it
-// lays out with comes from `src/numbers.ts`, where each one carries the Kotlin line it was read
-// from. Nothing here handles a key: the screen does that, once, in `Browse.tsx`.
-//
-// WHAT IS VERIFIED HERE. This file uses only the elements and fields read on Roku's own pages on
-// 2026-11-12, and no others, because a drawing layer written from memory is worse than one with
-// gaps:
-//   * `<group ref translation>`, `<rectangle width height color>`, `<label text color translation>`
-//     - from Roku's own example (https://developer.roku.com/dev/docs/rsg-sdk-usefocusable); JSX
-//     element names are the SceneGraph node names in lower case.
-//   * `<label lineSpacing>` - the Label node's own field list
-//     (https://developer.roku.com/dev/docs/label, page updated 2026-11-10).
-//   * `<poster uri width height loadDisplayMode blendColor>` - the Poster node's field list
-//     (https://developer.roku.com/dev/docs/poster, page updated 2026-11-04).
-//
-// WHAT IS MISSING AND WHY. Two things the Kotlin does are left undone rather than guessed:
-//   * The brand's 21 px card corner. Poster has no corner radius: its page says rounded corners
-//     come from an `effect` node, with `shaderCompatible` set before `uri`. That needs the Effect
-//     node's own field list, which was not read.
-//   * A line limit on the story and the card's name. Neither `maxLines` nor `wrap` appears in the
-//     Label page's field list, and the inherited LabelBase fields were not read.
-// Dimming is done with `blendColor` rather than an opacity, because `opacity` is an inherited Group
-// field that was not read either. A grey blend multiplies the artwork down, which is what the
-// Kotlin's alpha does to it: 0.55 becomes 0x8c8c8cff and 0.5 becomes 0x808080ff.
+// A port of `apps/android/surfaces/tv/src/main/kotlin/streams/tv/browse/Rows.kt` and Top 10
+// ranked layout from `apps/apple/Sources/SurfacesTV/browse/Rows.swift` + `04-top10-row-1920x1080.jpg`.
+// Every number comes from `src/numbers.ts`. Nothing here handles a key: `Browse.tsx` owns input.
 
 import { For, Show } from "@roku-sdk/solid";
 
-import { tall, wide } from "../art";
+import { logo, tall, wide } from "../art";
 import type { Section, Tile, TitleDetail } from "../contract";
-import { lineStart, nextRowPlaces, openRowPlaces } from "../numbers";
-import type { Placed } from "../numbers";
-import { badgeHigh, black } from "../parts";
-import { KEY } from "../words";
-import { FactsLine, TileBadges } from "./Parts";
-import { scaledFont } from "./remote";
+import { rankMark } from "../icons";
 import {
-  CARD_BADGE_BOTTOM,
   CARD_FOOT_HIGH,
   CARD_HIGH,
   CARD_INSET,
@@ -51,11 +24,19 @@ import {
   NEXT_POSTERS,
   NEXT_ROW_NAME_Y,
   NEXT_ROW_TOP,
+  OPEN_MARK_HIGH,
+  OPEN_MARK_WIDE,
   PAGE_EDGE,
   POSTER_Y,
+  PROGRESS_HIGH,
+  PROGRESS_INSET,
+  RANK_HIGH,
+  RANK_ROOM,
+  RANK_TOP,
   ROUND,
   ROW_NAME_Y,
   SCREEN_WIDE,
+  SLIDE_MS,
   STORY_LINE,
   STORY_LINES,
   STORY_SIZE,
@@ -64,16 +45,80 @@ import {
   TILE_BADGE_INSET,
   TILE_HIGH,
   TILE_WIDE,
+  across,
+  lineStart,
+  nextRowPlaces,
+  openRowPlaces,
+  type Placed,
 } from "../numbers";
+import { badgeHigh, black, white } from "../parts";
+import { KEY } from "../words";
+import { FactsLine, SlideGroup, TileBadges } from "./Parts";
+import { scaledFont } from "./remote";
 
 /** A grey that multiplies artwork down to the share of itself the Kotlin draws with an alpha. */
 const PASSED = "0x8c8c8cff";
 const BELOW = "0x808080ff";
 
+function rankOf(tile: Tile, index: number): number {
+  const fromBadge = tile.badges?.find((badge) => badge.kind === "ranked")?.rank;
+  return fromBadge !== undefined && fromBadge >= 1 ? fromBadge : index + 1;
+}
+
+/** Continue Watching progress bar along the foot of a tile (`tile.percent > 0`). */
+function ProgressBar(props: { percent: number; wide: number; y: number; rtl: boolean }) {
+  const trackWide = (): number => Math.max(0, props.wide - PROGRESS_INSET * 2);
+  const clamped = (): number => Math.max(0, Math.min(100, props.percent));
+  const fillWide = (): number => Math.round((trackWide() * clamped()) / 100);
+  return (
+    <Show when={clamped() > 0 && trackWide() > 0}>
+      <group translation={[PROGRESS_INSET, props.y]}>
+        <rectangle
+          width={trackWide()}
+          height={PROGRESS_HIGH}
+          color={white(28)}
+          effect={<effect borderRadius={Math.trunc(PROGRESS_HIGH / 2)} />}
+        />
+        <rectangle
+          translation={[across(0, fillWide(), props.rtl, trackWide()), 0]}
+          width={fillWide()}
+          height={PROGRESS_HIGH}
+          color={COLOUR.accent}
+          effect={<effect borderRadius={Math.trunc(PROGRESS_HIGH / 2)} />}
+        />
+      </group>
+    </Show>
+  );
+}
+
+/** Outlined Top 10 rank numeral rendered from pre-rasterized package bitmaps (`pkg:/images/ranks/`). */
+function RankNumeral(props: {
+  rank: number;
+  x: number;
+  y: number;
+  digits: string;
+  blend?: string;
+}) {
+  const uri = (): string | null => rankMark(props.rank, props.digits);
+  return (
+    <Show when={uri()} keyed>
+      {(src: string) => (
+        <poster
+          width={RANK_ROOM}
+          height={RANK_HIGH}
+          translation={[props.x, props.y]}
+          loadDisplayMode="scaleToFit"
+          blendColor={props.blend ?? COLOUR.text}
+          uri={src}
+        />
+      )}
+    </Show>
+  );
+}
+
 /**
- * A tile in a row. The artwork is the title, so the title's name is what a person hears in place of
- * seeing it; `audioGuideText` is the Poster field that carries it, and the marks drawn on top say
- * the rest themselves. (`Rows.kt:55-66`, and `Rows.kt:64` for where the marks sit)
+ * A tile in a row. Artwork carries the title when present; fallback text appears only when no
+ * poster artwork is available (`03-row-grid-focused-tile-1920x1080.jpg`, `Rows.kt:55-66`).
  */
 function Poster(props: {
   tile: Tile;
@@ -81,18 +126,37 @@ function Poster(props: {
   y: number;
   words: Record<string, string>;
   blend?: string;
-  /** True on a right to left page: the name and the marks keep to the tile's right. */
   rtl: boolean;
+  stripRanked?: boolean;
 }) {
+  const art = (): string | null => tall(props.tile.images);
+  const progress = (): number => props.tile.percent ?? 0;
+  const badgeBottom = (): number =>
+    TILE_HIGH - TILE_BADGE_INSET - badgeHigh() - (progress() > 0 ? PROGRESS_HIGH + 12 : 0);
   return (
-    <group translation={[props.x, props.y]}>
+    <SlideGroup x={props.x} y={props.y} ms={SLIDE_MS}>
       <rectangle
         width={TILE_WIDE}
         height={TILE_HIGH}
         color={COLOUR.raised}
         effect={<effect borderRadius={ROUND.compact} />}
       />
-      <Show when={tall(props.tile.images)} keyed>
+      <Show
+        when={art()}
+        keyed
+        fallback={
+          <label
+            text={props.tile.name}
+            translation={[TILE_BADGE_INSET, TILE_HIGH - 84]}
+            width={TILE_WIDE - TILE_BADGE_INSET * 2}
+            horizAlign={lineStart(props.rtl)}
+            maxLines={2}
+            wrap={true}
+            font={scaledFont("small", true, props.words[KEY.textScale])}
+            color={COLOUR.text}
+          />
+        }
+      >
         {(url: string) => (
           <poster
             width={TILE_WIDE}
@@ -106,35 +170,45 @@ function Poster(props: {
           />
         )}
       </Show>
-      <label
-        text={props.tile.name}
-        translation={[TILE_BADGE_INSET, TILE_HIGH - 84]}
-        width={TILE_WIDE - TILE_BADGE_INSET * 2}
-        horizAlign={lineStart(props.rtl)}
-        maxLines={1}
-        font={scaledFont("small", true, props.words[KEY.textScale])}
-        color={COLOUR.text}
-      />
       <TileBadges
         badges={props.tile.badges}
         words={props.words}
         x={TILE_BADGE_INSET}
-        y={TILE_HIGH - TILE_BADGE_INSET - badgeHigh()}
+        y={badgeBottom()}
         rtl={props.rtl}
         frame={TILE_WIDE}
+        stripRanked={props.stripRanked === true}
       />
-    </group>
+      <ProgressBar
+        percent={progress()}
+        wide={TILE_WIDE}
+        y={TILE_HIGH - PROGRESS_HIGH - 12}
+        rtl={props.rtl}
+      />
+    </SlideGroup>
   );
 }
 
-function OpenCard(props: { tile: Tile; words: Record<string, string>; x: number; rtl: boolean }) {
+function OpenCard(props: {
+  tile: Tile;
+  detail: TitleDetail | null;
+  words: Record<string, string>;
+  x: number;
+  rtl: boolean;
+  stripRanked?: boolean;
+}) {
+  const mark = (): string | null =>
+    logo(props.tile.images) ??
+    (props.detail?.title === props.tile.title ? logo(props.detail.images) : null);
+  const progress = (): number => props.tile.percent ?? 0;
+  const footLift = (): number => (progress() > 0 ? PROGRESS_HIGH + 14 : 0);
   return (
-    <group translation={[props.x, CARD_Y]}>
+    <SlideGroup x={props.x} y={CARD_Y} ms={SLIDE_MS}>
       <rectangle
         width={CARD_WIDE}
         height={CARD_HIGH}
         color={COLOUR.raised}
-        effect={<effect borderRadius={ROUND.card} borderWidth={FOCUS_RING} borderColor={COLOUR.focus} />}
+        effect={<effect borderRadius={ROUND.card} />}
       />
       <Show when={wide(props.tile.images)} keyed>
         {(url: string) => (
@@ -144,7 +218,7 @@ function OpenCard(props: { tile: Tile; words: Record<string, string>; x: number;
             loadDisplayMode="scaleToZoom"
             audioGuideText={props.tile.name}
             shaderCompatible={true}
-            effect={<effect borderRadius={ROUND.card} borderWidth={FOCUS_RING} borderColor={COLOUR.focus} />}
+            effect={<effect borderRadius={ROUND.card} />}
             uri={url}
           />
         )}
@@ -153,45 +227,80 @@ function OpenCard(props: { tile: Tile; words: Record<string, string>; x: number;
         translation={[0, CARD_HIGH - CARD_FOOT_HIGH]}
         width={CARD_WIDE}
         height={CARD_FOOT_HIGH}
-        color={black(70)}
+        color={COLOUR.none}
         effect={
           <effect
             borderRadius={[0, 0, ROUND.card, ROUND.card]}
             gradientStyle="linear"
             gradientAngle={90}
-            gradientColors={["0x00000000", black(80)]}
+            gradientColors={["0x00000000", black(82)]}
           />
         }
       />
+      {/* Title logo at leading foot corner (`03-row-grid-focused-tile-1920x1080.jpg`), text fallback when absent. */}
+      <Show
+        when={mark()}
+        keyed
+        fallback={
+          <label
+            text={props.tile.name}
+            translation={[
+              across(CARD_INSET, CARD_NAME_WIDE, props.rtl, CARD_WIDE),
+              CARD_HIGH - CARD_NAME_BOTTOM - CARD_NAME_SIZE - footLift(),
+            ]}
+            width={CARD_NAME_WIDE}
+            horizAlign={lineStart(props.rtl)}
+            maxLines={1}
+            font={scaledFont("large", true, props.words[KEY.textScale])}
+            color={COLOUR.text}
+          />
+        }
+      >
+        {(url: string) => (
+          <poster
+            width={OPEN_MARK_WIDE}
+            height={OPEN_MARK_HIGH}
+            translation={[
+              across(CARD_INSET, OPEN_MARK_WIDE, props.rtl, CARD_WIDE),
+              CARD_HIGH - CARD_NAME_BOTTOM - OPEN_MARK_HIGH - footLift(),
+            ]}
+            loadDisplayMode="scaleToFit"
+            audioGuideText={props.tile.name}
+            uri={url}
+          />
+        )}
+      </Show>
+      {/* Badges at trailing foot corner so they never overlap the logo/title (`03-row-grid-focused-tile-1920x1080.jpg`). */}
       <TileBadges
         badges={props.tile.badges}
         words={props.words}
         x={CARD_INSET}
-        y={CARD_HIGH - CARD_BADGE_BOTTOM - badgeHigh()}
+        y={CARD_HIGH - CARD_NAME_BOTTOM - badgeHigh() - footLift()}
         rtl={props.rtl}
         frame={CARD_WIDE}
+        end={true}
+        stripRanked={props.stripRanked === true}
       />
-      <label
-        text={props.tile.name}
-        translation={[CARD_INSET, CARD_HIGH - CARD_NAME_BOTTOM - CARD_NAME_SIZE]}
-        width={CARD_NAME_WIDE}
-        horizAlign={lineStart(props.rtl)}
-        maxLines={1}
-        font={scaledFont("large", true, props.words[KEY.textScale])}
-        color={COLOUR.text}
+      <ProgressBar
+        percent={progress()}
+        wide={CARD_WIDE}
+        y={CARD_HIGH - PROGRESS_HIGH - 12}
+        rtl={props.rtl}
       />
-    </group>
+      {/* Crisp white focus ring drawn over artwork and scrim (`03-row-grid-focused-tile-1920x1080.jpg`). */}
+      <rectangle
+        width={CARD_WIDE}
+        height={CARD_HIGH}
+        color={COLOUR.none}
+        effect={<effect borderRadius={ROUND.card} borderWidth={FOCUS_RING} borderColor={COLOUR.focus} />}
+      />
+    </SlideGroup>
   );
 }
 
 /**
  * The row that owns the screen: its focused title opens wide with the next ones beside it.
- * (`Rows.kt:114-156`)
- *
- * Every place comes from `openRowPlaces` in `src/mirror.ts`. On a right to left page the open card
- * keeps to the right page edge, the titles still to come run leftwards from it and the one just
- * passed hangs off the right edge, so the turned Left arrow (`src/keys.ts`) moves the focus onto the
- * tile drawn on the left. Words keep to the start of their line on either page.
+ * Supports standard rows, Continue Watching (progress bar), and Top 10 ranked rows (outlined numerals).
  */
 export function OpenRow(props: {
   section: Section;
@@ -203,8 +312,11 @@ export function OpenRow(props: {
   rtl: boolean;
 }) {
   const tiles = (): Tile[] => props.section.tiles ?? [];
-  const tile = (): Tile => tiles()[Math.min(props.at, tiles().length - 1)]!;
-  const places = () => openRowPlaces(tiles().length, props.at, props.rtl);
+  const openIndex = (): number => Math.max(0, Math.min(props.at, tiles().length - 1));
+  const tile = (): Tile => tiles()[openIndex()]!;
+  const ranked = (): boolean => props.section.kind === "ranked";
+  const digits = (): string => props.words[KEY.digits] ?? "latn";
+  const places = () => openRowPlaces(tiles().length, props.at, props.rtl, ranked());
   return (
     <group>
       <label
@@ -217,23 +329,67 @@ export function OpenRow(props: {
       />
       <Show when={places().behind} keyed>
         {(behind: Placed) => (
-          <Poster
-            tile={tiles()[behind.index]!}
-            x={behind.x}
-            y={POSTER_Y}
-            words={props.words}
-            blend={PASSED}
-            rtl={props.rtl}
-          />
+          <group>
+            <Show when={behind.rankX !== undefined}>
+              <RankNumeral
+                rank={rankOf(tiles()[behind.index]!, behind.index)}
+                x={behind.rankX!}
+                y={RANK_TOP}
+                digits={digits()}
+                blend={PASSED}
+              />
+            </Show>
+            <Poster
+              tile={tiles()[behind.index]!}
+              x={behind.x}
+              y={POSTER_Y}
+              words={props.words}
+              blend={PASSED}
+              rtl={props.rtl}
+              stripRanked={ranked()}
+            />
+          </group>
         )}
       </Show>
       {/* The posters after the open card, a step apart along the line. (`Rows.kt:120-121,137`) */}
       <For each={places().ahead}>
         {(one: Placed) => (
-          <Poster tile={tiles()[one.index]!} x={one.x} y={POSTER_Y} words={props.words} rtl={props.rtl} />
+          <group>
+            <Show when={one.rankX !== undefined}>
+              <RankNumeral
+                rank={rankOf(tiles()[one.index]!, one.index)}
+                x={one.rankX!}
+                y={RANK_TOP}
+                digits={digits()}
+              />
+            </Show>
+            <Poster
+              tile={tiles()[one.index]!}
+              x={one.x}
+              y={POSTER_Y}
+              words={props.words}
+              rtl={props.rtl}
+              stripRanked={ranked()}
+            />
+          </group>
         )}
       </For>
-      <OpenCard tile={tile()} words={props.words} x={places().card} rtl={props.rtl} />
+      <Show when={places().cardRankX !== null}>
+        <RankNumeral
+          rank={rankOf(tile(), openIndex())}
+          x={places().cardRankX!}
+          y={RANK_TOP}
+          digits={digits()}
+        />
+      </Show>
+      <OpenCard
+        tile={tile()}
+        detail={props.detail}
+        words={props.words}
+        x={places().card}
+        rtl={props.rtl}
+        stripRanked={ranked()}
+      />
       {/*
         The title's own facts and its story, under the card. Both arrive with the detail, after the
         row has moved, and both are left undrawn until it does rather than drawn empty.
@@ -246,7 +402,7 @@ export function OpenRow(props: {
               detail={detail}
               words={props.words}
               language={props.language}
-              x={PAGE_EDGE}
+              x={places().factsX}
               y={FACTS_Y}
               rtl={props.rtl}
               frame={SCREEN_WIDE}
@@ -281,9 +437,11 @@ export function NextRow(props: {
   rtl: boolean;
 }) {
   const tiles = (): Tile[] => props.section.tiles ?? [];
+  const ranked = (): boolean => props.section.kind === "ranked";
+  const digits = (): string => props.words[KEY.digits] ?? "latn";
   const top = (): number => (props.high ? NEXT_ROW_TOP.underHero : NEXT_ROW_TOP.underCard);
   const name = (): number => (props.high ? NEXT_ROW_NAME_Y.underHero : NEXT_ROW_NAME_Y.underCard);
-  const places = () => nextRowPlaces(tiles().length, props.at, NEXT_POSTERS, props.rtl);
+  const places = () => nextRowPlaces(tiles().length, props.at, NEXT_POSTERS, props.rtl, ranked());
   return (
     <group>
       <label
@@ -296,19 +454,50 @@ export function NextRow(props: {
       />
       <Show when={places().behind} keyed>
         {(behind: Placed) => (
-          <Poster
-            tile={tiles()[behind.index]!}
-            x={behind.x}
-            y={top()}
-            words={props.words}
-            blend={BELOW}
-            rtl={props.rtl}
-          />
+          <group>
+            <Show when={behind.rankX !== undefined}>
+              <RankNumeral
+                rank={rankOf(tiles()[behind.index]!, behind.index)}
+                x={behind.rankX!}
+                y={top() + (RANK_TOP - POSTER_Y)}
+                digits={digits()}
+                blend={BELOW}
+              />
+            </Show>
+            <Poster
+              tile={tiles()[behind.index]!}
+              x={behind.x}
+              y={top()}
+              words={props.words}
+              blend={BELOW}
+              rtl={props.rtl}
+              stripRanked={ranked()}
+            />
+          </group>
         )}
       </Show>
       <For each={places().tiles}>
         {(one: Placed) => (
-          <Poster tile={tiles()[one.index]!} x={one.x} y={top()} words={props.words} blend={BELOW} rtl={props.rtl} />
+          <group>
+            <Show when={one.rankX !== undefined}>
+              <RankNumeral
+                rank={rankOf(tiles()[one.index]!, one.index)}
+                x={one.rankX!}
+                y={top() + (RANK_TOP - POSTER_Y)}
+                digits={digits()}
+                blend={BELOW}
+              />
+            </Show>
+            <Poster
+              tile={tiles()[one.index]!}
+              x={one.x}
+              y={top()}
+              words={props.words}
+              blend={BELOW}
+              rtl={props.rtl}
+              stripRanked={ranked()}
+            />
+          </group>
         )}
       </For>
     </group>

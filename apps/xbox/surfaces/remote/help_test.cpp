@@ -222,6 +222,7 @@ int main(int argc, char **argv) {
             "menu.exit",
             "menu.help",
             "menu.sign_out",
+            "menu.sign_out.ask",
             "nav.home",
             "problem.not_found",
             "problem.not_found.help",
@@ -322,6 +323,8 @@ int main(int argc, char **argv) {
            "Down reaches Sign Out");
         ok(press(help, "O", book) == Did::Moved && help.asking() && help.answer() == 1,
            "OK on Sign Out opens the prompt defaulting to Cancel (index 1)");
+        ok(help.signOutAsk(book) == book.at("menu.sign_out.ask"),
+           "Sign Out confirmation reads menu.sign_out.ask");
         ok(help.saying(book) == book.at("common.cancel"),
            "screen reader speaks Cancel while the prompt defaults there");
         ok(press(help, "R", book) == Did::Nothing && help.answer() == 1,
@@ -468,6 +471,8 @@ int main(int argc, char **argv) {
            "screenHere rejects a screen left over from another tab");
         ok(!streams::help::screenHere("home", std::nullopt, std::nullopt),
            "screenHere returns false when no screen has arrived yet");
+        ok(streams::help::screenHere("screen", std::string("games"), std::nullopt),
+           "Games tab has no server screen and never triggers the 8 s Offline error");
 
         Problem notFound(ProblemKind::NotFound);
         ok(notFound.visible(book) && notFound.heading(book) == book.at("problem.not_found") &&

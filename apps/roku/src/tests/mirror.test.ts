@@ -12,6 +12,11 @@ import {
   CARD_WIDE,
   NEXT_POSTERS,
   PAGE_EDGE,
+  RANK_GAP,
+  RANK_ROOM,
+  RANKED_GUTTER,
+  RANKED_LEAD,
+  RANKED_STEP,
   SCREEN_WIDE,
   STEP,
   STORY_WIDE,
@@ -132,5 +137,39 @@ describe("the next row", () => {
     expect(rtl.tiles[1]!.x).toBe(rtl.tiles[0]!.x - STEP);
     expect(rtl.behind).toEqual({ index: 1, x: SCREEN_WIDE - (PAGE_EDGE - STEP) - TILE_WIDE });
     expect(rtl.tiles.length).toBe(Math.min(NEXT_POSTERS, 8));
+  });
+});
+
+describe("the ranked (Top 10) row, left to right and right to left", () => {
+  it("keeps the outlined numeral clear before every tile in LTR and mirrored after the card in RTL", () => {
+    const ltr = openRowPlaces(10, 2, false, true);
+    const rtl = openRowPlaces(10, 2, true, true);
+    expect(ltr.card).toBe(RANKED_LEAD);
+    expect(ltr.cardRankX).toBe(0);
+    expect(ltr.card - (ltr.cardRankX! + RANK_ROOM)).toBe(RANK_GAP);
+    expect(ltr.ahead[0]!.x).toBe(RANKED_LEAD + CARD_WIDE + RANKED_GUTTER);
+    expect(ltr.ahead[1]!.x - ltr.ahead[0]!.x).toBe(RANKED_STEP);
+    expect(ltr.ahead[0]!.x - (ltr.ahead[0]!.rankX! + RANK_ROOM)).toBe(RANK_GAP);
+
+    // Mirror symmetry: RTL places turn every box about SCREEN_WIDE / 2
+    expect(rtl.card).toBe(SCREEN_WIDE - ltr.card - CARD_WIDE);
+    expect(rtl.cardRankX).toBe(SCREEN_WIDE - ltr.cardRankX! - RANK_ROOM);
+    // In RTL the numeral sits to the RIGHT of the card with RANK_GAP separation
+    expect(rtl.cardRankX! - (rtl.card + CARD_WIDE)).toBe(RANK_GAP);
+    for (let i = 0; i < rtl.ahead.length; i++) {
+      expect(rtl.ahead[i]!.x).toBe(SCREEN_WIDE - ltr.ahead[i]!.x - TILE_WIDE);
+      expect(rtl.ahead[i]!.rankX).toBe(SCREEN_WIDE - ltr.ahead[i]!.rankX! - RANK_ROOM);
+      expect(rtl.ahead[i]!.rankX! - (rtl.ahead[i]!.x + TILE_WIDE)).toBe(RANK_GAP);
+    }
+  });
+
+  it("places ranked next-row tiles at RANKED_STEP pitch with numerals", () => {
+    const ltr = nextRowPlaces(10, 0, NEXT_POSTERS, false, true);
+    const rtl = nextRowPlaces(10, 0, NEXT_POSTERS, true, true);
+    expect(ltr.tiles[0]!.x).toBe(RANKED_LEAD);
+    expect(ltr.tiles[0]!.rankX).toBe(0);
+    expect(ltr.tiles[1]!.x - ltr.tiles[0]!.x).toBe(RANKED_STEP);
+    expect(rtl.tiles[0]!.x).toBe(SCREEN_WIDE - RANKED_LEAD - TILE_WIDE);
+    expect(rtl.tiles[0]!.rankX).toBe(SCREEN_WIDE - RANK_ROOM);
   });
 });

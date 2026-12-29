@@ -1,7 +1,16 @@
 // A title's page: which lines it has, and what each key does. Needs no SDK and no Roku.
 
-import type { TitleDetail } from "../contract";
-import { REACTION_COUNT, TitleFocus, linesOf, playWord } from "../title";
+import type { Episode, TitleDetail } from "../contract";
+import {
+  EpisodesFocus,
+  MoreLikeFocus,
+  REACTION_COUNT,
+  TitleFocus,
+  cardIn,
+  cardsOf,
+  linesOf,
+  playWord,
+} from "../title";
 
 const WORDS: Record<string, string> = {
   "common.play": "P",
@@ -183,5 +192,81 @@ describe("title eligibility against active tier and blocked titles", () => {
     const unrated = film();
     expect(linesOf(unrated, "little_kids")).toEqual(["play", "list"]);
     expect(new TitleFocus(unrated, 0, "little_kids").allowed).toBe(true);
+  });
+});
+
+describe("EpisodesFocus and stale-season guards", () => {
+  const s1: Episode[] = [
+    { number: 1, name: "Pilot", runtime_min: 48 },
+    { number: 2, name: "Low Tide", runtime_min: 46 },
+    { number: 3, name: "Breakwater", runtime_min: 52 },
+  ];
+  const s2: Episode[] = [{ number: 1, name: "Return", runtime_min: 50 }];
+  const show = series({
+    seasons: [
+      { number: 1, episode_count: 3 },
+      { number: 2, episode_count: 1 },
+    ],
+    resume: { position_s: 120, episode: { season: 1, episode: 2 } },
+  });
+
+  it("hides stale season cards while a new season is being fetched and clamps cardIn safely", () => {
+    expect(cardIn(-1, 0)).toBe(0);
+    expect(cardIn(5, 0)).toBe(0);
+    expect(cardIn(5, 3)).toBe(2);
+    expect(cardsOf({ season: 1, episodes: s1 }, 2)).toEqual([]);
+    expect(cardsOf({ season: 1, episodes: s1 }, 1)).toEqual(s1);
+  });
+
+  it("opens on the resume episode, switches seasons without flashing stale episodes, and launches watch", () => {
+    const ep = new EpisodesFocus(show);
+    expect(ep.seasonNumber).toBe(1);
+    expect(ep.episodes).toEqual([]);
+    // Down while still loading does not produce -1
+    ep.press("down");
+    expect(ep.card).toBe(0);
+
+    ep.land(1, s1);
+    expect(ep.card).toBe(1); // episode 2 from resume!
+
+    // Left enters season list at chosen season, Down selects season 2, OK triggers season load
+    ep.press("left");
+    expect(ep.inList).toBe(true);
+    expect(ep.line).toBe(0);
+    ep.press("down");
+    expect(ep.press("ok")).toEqual({ kind: "season", season: 2 });
+    // Season 1 cards are immediately hidden while Season 2 fetches!
+    expect(ep.episodes).toEqual([]);
+    expect(ep.press("ok")).toEqual({ kind: "none" });
+
+    // Stale Season 1 response does not populate Season 2
+    ep.land(1, s1);
+    expect(ep.episodes).toEqual([]);
+
+    // Season 2 lands and OK opens watch on (2, 1)
+    ep.land(2, s2);
+    expect(ep.episodes).toEqual(s2);
+    expect(ep.press("ok")).toEqual({ kind: "watch", season: 2, episode: 1 });
+
+    // Left twice leaves Episodes back to Title summary
+    ep.press("left");
+    expect(ep.inList).toBe(true);
+    expect(ep.press("left")).toEqual({ kind: "leave" });
+  });
+});
+
+describe("MoreLikeFocus", () => {
+  it("walks a 4-across grid and leaves on Left from column 0 or Back", () => {
+    const tiles = [1, 2, 3, 4, 5].map((n) => ({ title: `movie:${n}` as const, name: `T${n}` }));
+    const m = new MoreLikeFocus(tiles);
+    expect(m.press("left")).toEqual({ kind: "leave" });
+    m.press("right");
+    expect(m.at).toBe(1);
+    m.press("left");
+    expect(m.at).toBe(0);
+    m.press("down");
+    expect(m.at).toBe(4);
+    expect(m.press("ok")).toEqual({ kind: "open", title: "movie:5" });
+    expect(m.press("back")).toEqual({ kind: "leave" });
   });
 });

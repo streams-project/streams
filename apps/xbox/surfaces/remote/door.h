@@ -188,6 +188,9 @@ enum class Way : std::uint8_t {
 // Which of the two the keyboard is filling. `SignIn.kt:45`, `SignIn.swift:7`.
 enum class Ask : std::uint8_t { Email, Password };
 
+// State of the device-code flow on the Phone tab (`View.device_sign_in_*`).
+enum class PhoneState : std::uint8_t { Waiting, Ready, Denied, Expired, Off };
+
 // What a press on the sign in screen did.
 enum class Asked : std::uint8_t {
     // The word was used and the screen is as it was.
@@ -201,6 +204,8 @@ enum class Asked : std::uint8_t {
     // The email address and the password are to go to the server, as `ActionSignIn`. `email()` and
     // `password()` are what to send, and the password is gone as soon as it has been read once.
     Asks,
+    // The phone device code expired or was denied and the viewer asked for a fresh code.
+    RetryCode,
 };
 
 class SignIn {
@@ -209,6 +214,16 @@ public:
 
     Way way() const { return way_; }
     Ask ask() const { return ask_; }
+    PhoneState phoneState() const { return phone_state_; }
+    const std::string &verificationUri() const { return verification_uri_; }
+    const std::string &userCode() const { return user_code_; }
+    bool canRetryPhone() const {
+        return phone_state_ == PhoneState::Denied || phone_state_ == PhoneState::Expired;
+    }
+    bool retryFocused() const { return way_ == Way::Phone && on_retry_; }
+
+    void setPhone(PhoneState state, const std::string &uri = std::string(),
+                  const std::string &code = std::string());
 
     // True while the remote is on the keyboard rather than on the two pills. `SignIn.kt:157`'s
     // `onPills`, the other way up.
@@ -245,6 +260,10 @@ private:
 
     Way way_ = Way::Phone;
     Ask ask_ = Ask::Email;
+    PhoneState phone_state_ = PhoneState::Waiting;
+    std::string verification_uri_;
+    std::string user_code_;
+    bool on_retry_ = false;
     bool on_keys_ = false;
     std::string email_;
     std::string password_;

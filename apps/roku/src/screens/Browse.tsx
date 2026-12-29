@@ -29,6 +29,7 @@ import { eligible } from "../tier";
 import { KEY, say, sayBoth } from "../words";
 import type { Word } from "../keys";
 import { Hero } from "./Hero";
+import { ProfileMenu } from "./ProfileMenu";
 import { NextRow, OpenRow } from "./Rows";
 import { TopBar, tabsOf } from "./TopBar";
 import { scaledFont, screenRemote } from "./remote";
@@ -38,6 +39,7 @@ export function Browse(props: { shell: Shell }) {
   const growth = new PageGrowth();
   const [extra, setExtra] = createSignal<Section[]>([]);
   const [detail, setDetail] = createSignal<TitleDetail | null>(null);
+  const [menuOpen, setMenuOpen] = createSignal(false);
 
   const current = createMemo(() => screenOf(seen().route?.screen));
   const asked = createMemo(() => seen().route?.screen ?? null);
@@ -125,8 +127,13 @@ export function Browse(props: { shell: Shell }) {
       setDetail(null);
       return;
     }
+    const existing = seen().detail;
+    if (existing !== null && existing.title === tile.title) {
+      setDetail(existing);
+    } else if (detail()?.title !== tile.title) {
+      setDetail(null);
+    }
     const [kind, id] = tile.title.split(":");
-    setDetail(null);
     props.shell.ask(ROUTE.title(kind!, id!), (status, body) => {
       if (status < 200 || status > 299) return;
       let got: TitleDetail;
@@ -144,7 +151,7 @@ export function Browse(props: { shell: Shell }) {
     const choice = focus.choose(lead());
     switch (choice.kind) {
       case "who":
-        props.shell.go(ADDRESS.PROFILES);
+        setMenuOpen(true);
         return;
       case "search":
         props.shell.go(tabAddress("search"));
@@ -200,7 +207,7 @@ export function Browse(props: { shell: Shell }) {
     return false;
   }
 
-  const { ref } = screenRemote({
+  const { ref, focus: focusBrowse } = screenRemote({
     read,
     rtl: () => seen().rtl,
     says: () => here(),
@@ -279,6 +286,16 @@ export function Browse(props: { shell: Shell }) {
     look();
   });
 
+  /**
+   * True only while the destination tab's screen has not arrived yet (`00-netflix-on-the-tv-measured.md` §5,
+   * `Waiting.kt`). While loading, only TopBar (with destination tab lit) + empty #141414 body render —
+   * never flashing `mine.empty` or a spinner.
+   */
+  const waiting = createMemo(() => {
+    if (current() === "games") return seen().reading && data() === null;
+    return data() === null || !mine();
+  });
+
   return (
     <group ref={ref}>
       <rectangle width={SCREEN_WIDE} height={SCREEN_HIGH} color={COLOUR.background} />
@@ -290,61 +307,74 @@ export function Browse(props: { shell: Shell }) {
         server={seen().server}
         words={seen().words}
         showBell={seen().profiles.length > 0}
+        unread={seen().unreadNotifications}
         rtl={seen().rtl}
       />
-      {/*
-        The hero is the page's own card and the open row takes its place: a page shows one or the
-        other, never both. (`BrowseView.java:253-256`)
-      */}
-      <Show when={inRow() ? null : lead()} keyed>
-        {(tile: Tile) => (
-          <Hero
-            lead={tile}
-            detail={detail()}
-            words={seen().words}
-            language={seen().language}
-            button={onButton()}
-            rtl={seen().rtl}
-            eligible={
-              detail()?.title === tile.title
-                ? eligible(seen().tier, detail(), blocked())
-                : eligible(seen().tier, tile, blocked())
-            }
+      <Show when={!waiting()}>
+        {/*
+          The hero is the page's own card and the open row takes its place: a page shows one or the
+          other, never both. (`BrowseView.java:253-256`)
+        */}
+        <Show when={inRow() ? null : lead()} keyed>
+          {(tile: Tile) => (
+            <Hero
+              lead={tile}
+              detail={detail()}
+              words={seen().words}
+              language={seen().language}
+              button={onButton()}
+              rtl={seen().rtl}
+              eligible={
+                detail()?.title === tile.title
+                  ? eligible(seen().tier, detail(), blocked())
+                  : eligible(seen().tier, tile, blocked())
+              }
+            />
+          )}
+        </Show>
+        <Show when={inRow() ? open() : null} keyed>
+          {(section: Section) => (
+            <OpenRow
+              section={section}
+              at={openColumn()}
+              detail={detail()}
+              words={seen().words}
+              language={seen().language}
+              rtl={seen().rtl}
+            />
+          )}
+        </Show>
+        <Show when={!inRow() && lead() === null && rows().length === 0}>
+          <label
+            text={say(seen().words, current() === "games" ? KEY.gamesSoon : KEY.mineEmpty)}
+            translation={[PAGE_EDGE, Math.round((SCREEN_HIGH - ROW_NAME_SIZE) / 2)]}
+            width={SCREEN_WIDE - PAGE_EDGE * 2}
+            horizAlign="center"
+            font={scaledFont("medium", false, seen().words[KEY.textScale])}
+            color={COLOUR.muted}
           />
-        )}
+        </Show>
+        <Show when={below()} keyed>
+          {(section: Section) => (
+            <NextRow
+              section={section}
+              high={!inRow()}
+              at={belowColumn()}
+              words={seen().words}
+              rtl={seen().rtl}
+            />
+          )}
+        </Show>
       </Show>
-      <Show when={inRow() ? open() : null} keyed>
-        {(section: Section) => (
-          <OpenRow
-            section={section}
-            at={openColumn()}
-            detail={detail()}
-            words={seen().words}
-            language={seen().language}
-            rtl={seen().rtl}
-          />
-        )}
-      </Show>
-      <Show when={!inRow() && lead() === null && rows().length === 0}>
-        <label
-          text={say(seen().words, current() === "games" ? KEY.gamesSoon : KEY.mineEmpty)}
-          translation={[PAGE_EDGE, Math.round((SCREEN_HIGH - ROW_NAME_SIZE) / 2)]}
-          width={SCREEN_WIDE - PAGE_EDGE * 2}
-          horizAlign="center"
-          font={scaledFont("medium", false, seen().words[KEY.textScale])}
-          color={COLOUR.muted}
+      <Show when={menuOpen()}>
+        <ProfileMenu
+          shell={props.shell}
+          person={person()}
+          leave={() => {
+            setMenuOpen(false);
+            focusBrowse();
+          }}
         />
-      </Show>
-      <Show when={below()} keyed>
-        {(section: Section) => (
-          <NextRow
-            section={section}
-            high={!inRow()}
-            at={belowColumn()}
-            words={seen().words}
-            rtl={seen().rtl}
-          />
-        )}
       </Show>
     </group>
   );

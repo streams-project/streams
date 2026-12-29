@@ -1,21 +1,21 @@
-// One title: its artwork, its story, three ratings and a menu of what to do next.
+// One title: its artwork, its story, three ratings (with white focus tooltip pill), a menu with
+// icons (transparent unfocused, white pill focused), plus Episodes and More Like This sub-pages.
 //
-// A port of the summary screen of
-// `apps/android/surfaces/tv/src/main/kotlin/streams/tv/title/TitlePage.kt:85-231`. The lines, the
-// key map and what each line does are `src/title.ts`, apart from the drawing and checked without a
-// Roku. Episodes and More Like This are their own screens and are not written yet: the README says
-// so.
+// A port of `TitlePage.kt`, `Episodes.kt`, and `MoreLike.kt`, aligned with `side-title.jpg` and
+// `05-episodes-screen-1920x1080.jpg`.
 
-import { For, Show, createSignal } from "@roku-sdk/solid";
+import { For, Match, Show, Switch, createSignal } from "@roku-sdk/solid";
 
 import { ROUTE, watchAddress } from "../api";
 import { logo, wide } from "../art";
 import type { Season, TitleDetail } from "../contract";
 import { decodeSeason } from "../decode";
+import { ICON, RATING_ICONS, icon } from "../icons";
+import type { Word } from "../keys";
 import {
   COLOUR,
-  ROUND,
   PAGE_EDGE,
+  ROUND,
   SCREEN_HIGH,
   SCREEN_WIDE,
   TITLE_FACTS_Y,
@@ -25,53 +25,59 @@ import {
   TITLE_NAME_SIZE,
   TITLE_REACTIONS,
   TITLE_STORY,
+  across,
+  lineStart,
 } from "../numbers";
 import type { Shell } from "../ports";
-import { ICON, RATING_ICONS, icon } from "../icons";
 import { eligible } from "../tier";
-import { FACES, REACTION_COUNT, TitleFocus, isSeries, lineWord, linesOf } from "../title";
+import { FACES, REACTION_COUNT, TitleFocus, isSeries, lineWord, linesOf, type Line } from "../title";
+import { textWide } from "../type";
+import { KEY, say, sayBoth } from "../words";
+import { Episodes } from "./Episodes";
+import { MoreLike } from "./MoreLike";
 import { FactsLine } from "./Parts";
-import { KEY, say } from "../words";
-import type { Word } from "../keys";
 import { scaledFont, screenRemote } from "./remote";
 
 /** How far apart the three reactions sit, and how big each one is. (`Reactions.kt:48-49`) */
 const REACTION_STEP = 90;
 const REACTION_SIZE = 64;
+const TOOLTIP_HIGH = 42;
+const TOOLTIP_GAP = 12;
 
-/** A line of the menu: its height and the gap to the next, as `parts/Menu.kt` draws them. */
+/** A line of the menu: its height, icon size, and gap to the next (`Menu.kt`, `side-title.jpg`). */
 const LINE_HIGH = 64;
 const LINE_GAP = 8;
+const LINE_ICON = 32;
+const LINE_INSET = 34;
+const LINE_ICON_GAP = 20;
 
-export function TitlePage(props: { shell: Shell }) {
-  const seen = () => props.shell.seen();
-  const data = (): TitleDetail | null => {
-    const held = seen().detail;
-    if (held === null) return null;
-    return held.title === seen().route?.title ? held : null;
-  };
+type SubPage = "summary" | "episodes" | "more";
 
-  const blocked = (): readonly string[] | undefined => seen().limits?.blocked_titles;
-
-  // A new title starts at its summary, and the line opened there is kept for coming back to it.
-  // (`TitlePage.kt:89-90`, and note 187's row for this page)
-  let focus: TitleFocus | null = null;
-  let heldFor: string | null = null;
-  let heldTier: string | null = null;
-  let heldBlocked: readonly string[] | undefined = undefined;
-  function state(): TitleFocus | null {
-    const held = data();
-    if (held === null) return null;
-    const tier = seen().tier;
-    const refused = blocked();
-    if (focus === null || heldFor !== held.title || heldTier !== tier || heldBlocked !== refused) {
-      focus = new TitleFocus(held, 0, tier, refused);
-      heldFor = held.title;
-      heldTier = tier;
-      heldBlocked = refused;
-    }
-    return focus;
+function lineIcon(line: Line, saved: boolean): string {
+  switch (line) {
+    case "play":
+      return icon(ICON.play);
+    case "episodes":
+      return icon(ICON.episodes);
+    case "more":
+      return icon(ICON.grid);
+    case "list":
+      return icon(saved ? ICON.check : ICON.plus);
   }
+}
+
+function TitleSummary(props: {
+  shell: Shell;
+  held: TitleDetail;
+  focus: TitleFocus;
+  open: (sub: SubPage) => void;
+}) {
+  const seen = () => props.shell.seen();
+  const blocked = (): readonly string[] | undefined => seen().limits?.blocked_titles;
+  const [moved, setMoved] = createSignal(0);
+  const bump = (): void => {
+    setMoved((n) => n + 1);
+  };
 
   /** Play: a film from where it was left, a series from the episode the viewer is on. (`TitlePage.kt:114-130`) */
   function play(held: TitleDetail): void {
@@ -90,8 +96,6 @@ export function TitlePage(props: { shell: Shell }) {
     props.shell.ask(ROUTE.season(kind!, id!, number), (status, body) => {
       let first = 1;
       if (status >= 200 && status <= 299) {
-        // A season that cannot be read starts the first episode, as one that did not arrive does:
-        // the viewer asked to play, and a refused answer must not be the reason nothing happens.
         try {
           const season: Season = decodeSeason(body);
           first = season.episodes?.[0]?.number ?? 1;
@@ -103,194 +107,311 @@ export function TitlePage(props: { shell: Shell }) {
     });
   }
 
-  const [moved, setMoved] = createSignal(0);
-  const bump = (): void => {
-    setMoved(moved() + 1);
-  };
-
   function read(word: Word): boolean {
-    const held = data();
-    const at = state();
-    if (held === null || at === null) return false;
+    const at = props.focus;
     const deed = at.press(word);
     bump();
     switch (deed.kind) {
       case "play":
-        play(held);
+        play(props.held);
         return true;
-      // A change the viewer made goes through the rules, as `TitlePage.kt:135,140` does, and not
-      // as a request this screen builds: the rules queue it, retry it and hold the token.
+      case "episodes":
+        props.open("episodes");
+        return true;
+      case "more":
+        props.open("more");
+        return true;
       case "list":
         props.shell.act({
           action: "command",
-          command: { command: "list", in_list: at.saved, title: held.title },
+          command: { command: "list", in_list: at.saved, title: props.held.title },
         });
         return true;
-      // `rating` is left out rather than sent as null when the viewer took a rating back: "An
-      // optional field is left out and never sent as null" (`platform/contract/README.md:40`).
       case "rate":
         props.shell.act({
           action: "command",
           command:
             deed.rating === null
-              ? { command: "rate", title: held.title }
-              : { command: "rate", rating: deed.rating, title: held.title },
+              ? { command: "rate", title: props.held.title }
+              : { command: "rate", rating: deed.rating, title: props.held.title },
         });
         return true;
       case "back":
         props.shell.back();
         return true;
-      // Episodes and More Like This are not written yet, so their lines do nothing rather than
-      // opening a screen that is not there.
       default:
         return true;
     }
   }
 
-  const { ref } = screenRemote({ read, rtl: () => seen().rtl });
+  const { ref } = screenRemote({
+    read,
+    rtl: () => seen().rtl,
+    says: () => {
+      void moved();
+      const words = seen().words;
+      if (props.focus.part === "reactions") {
+        return say(words, FACES[props.focus.reaction]?.word ?? "");
+      }
+      const here = props.focus.here;
+      if (here === null) return props.held.name;
+      return sayBoth(lineWord(here, props.held, props.focus.saved, words), props.held.name);
+    },
+  });
+
+  const rtl = (): boolean => seen().rtl;
+  const scale = (): string => seen().words[KEY.textScale] ?? "1";
+  const scaleFactor = (): number => {
+    const n = Number(scale());
+    return Number.isFinite(n) && n > 1 ? Math.min(n, 1.35) : 1;
+  };
+  const labelWide = TITLE_MENU.wide - LINE_INSET * 2 - LINE_ICON - LINE_ICON_GAP;
 
   return (
     <group ref={ref}>
       <rectangle width={SCREEN_WIDE} height={SCREEN_HIGH} color={COLOUR.background} />
-      <Show when={data()} keyed>
-        {(held: TitleDetail) => (
-          <group>
-            <Show when={wide(held.images)} keyed>
-              {(url: string) => (
-                <poster width={SCREEN_WIDE} height={SCREEN_HIGH} loadDisplayMode="scaleToZoom" uri={url} />
-              )}
-            </Show>
-            <rectangle
-              width={SCREEN_WIDE}
-              height={SCREEN_HIGH}
-              color="0x141414cc"
-              effect={
-                <effect
-                  gradientStyle="linear"
-                  gradientAngle={0}
-                  gradientColors={["0x141414f2", "0x141414b8", "0x14141455"]}
-                />
-              }
-            />
-            <Show
-              when={logo(held.images)}
-              keyed
-              fallback={
-                <label
-                  text={held.name}
-                  translation={[TITLE_LOGO.x, TITLE_LOGO.y + TITLE_LOGO.high - TITLE_NAME_LINE * 2]}
-                  width={TITLE_LOGO.wide}
-                  maxLines={2}
-                  wrap={true}
-                  font={scaledFont("xlarge", true, seen().words[KEY.textScale])}
-                  color={COLOUR.text}
-                />
-              }
-            >
-              {(url: string) => (
-                <poster
-                  width={TITLE_LOGO.maxWide}
-                  height={TITLE_LOGO.maxHigh}
-                  translation={[TITLE_LOGO.x, TITLE_LOGO.y]}
-                  loadDisplayMode="scaleToFit"
-                  audioGuideText={held.name}
-                  uri={url}
-                />
-              )}
-            </Show>
-            <label
-              text={held.overview ?? ""}
-              translation={[PAGE_EDGE, TITLE_STORY.y]}
-              width={TITLE_STORY.wide}
-              maxLines={TITLE_STORY.lines}
-              wrap={true}
-              font={scaledFont("medium", false, seen().words[KEY.textScale])}
-              color={COLOUR.muted}
-              lineSpacing={TITLE_STORY.line - TITLE_STORY.size}
-            />
-            <Show
-              when={eligible(seen().tier, held, blocked())}
-              fallback={
-                <label
-                  text={say(seen().words, KEY.titleRefused)}
-                  translation={[PAGE_EDGE, TITLE_MENU.y]}
-                  width={TITLE_MENU.wide}
-                  font={scaledFont("medium", false, seen().words[KEY.textScale])}
-                  color={COLOUR.muted}
-                />
-              }
-            >
-              <group>
-                <For each={FACES}>
-                  {(face: { rating: string; word: string }, index: () => number) => (
-                    <group
-                      translation={[TITLE_REACTIONS.x + index() * REACTION_STEP, TITLE_REACTIONS.y]}
-                    >
+      <Show when={wide(props.held.images)} keyed>
+        {(url: string) => (
+          <poster width={SCREEN_WIDE} height={SCREEN_HIGH} loadDisplayMode="scaleToZoom" uri={url} />
+        )}
+      </Show>
+      <rectangle
+        width={SCREEN_WIDE}
+        height={SCREEN_HIGH}
+        color={COLOUR.none}
+        effect={
+          <effect
+            gradientStyle="linear"
+            gradientAngle={rtl() ? 180 : 0}
+            gradientColors={["0x141414f5", "0x141414c4", "0x14141440"]}
+            gradientStops={[0, 0.52, 1]}
+          />
+        }
+      />
+      <Show
+        when={logo(props.held.images)}
+        keyed
+        fallback={
+          <label
+            text={props.held.name}
+            translation={[
+              across(TITLE_LOGO.x, TITLE_LOGO.wide, rtl(), SCREEN_WIDE),
+              TITLE_LOGO.y + TITLE_LOGO.high - TITLE_NAME_LINE * 2,
+            ]}
+            width={TITLE_LOGO.wide}
+            horizAlign={lineStart(rtl())}
+            maxLines={2}
+            wrap={true}
+            font={scaledFont("xlarge", true, scale())}
+            color={COLOUR.text}
+          />
+        }
+      >
+        {(url: string) => (
+          <poster
+            width={TITLE_LOGO.maxWide}
+            height={TITLE_LOGO.maxHigh}
+            translation={[across(TITLE_LOGO.x, TITLE_LOGO.maxWide, rtl(), SCREEN_WIDE), TITLE_LOGO.y]}
+            loadDisplayMode="scaleToFit"
+            audioGuideText={props.held.name}
+            uri={url}
+          />
+        )}
+      </Show>
+      <FactsLine
+        detail={props.held}
+        words={seen().words}
+        language={seen().language}
+        x={PAGE_EDGE}
+        y={TITLE_FACTS_Y}
+        rtl={rtl()}
+        frame={SCREEN_WIDE}
+      />
+      <label
+        text={props.held.overview ?? ""}
+        translation={[across(PAGE_EDGE, TITLE_STORY.wide, rtl(), SCREEN_WIDE), TITLE_STORY.y]}
+        width={TITLE_STORY.wide}
+        horizAlign={lineStart(rtl())}
+        maxLines={TITLE_STORY.lines}
+        wrap={true}
+        font={scaledFont("medium", false, scale())}
+        color={COLOUR.muted}
+        lineSpacing={TITLE_STORY.line - TITLE_STORY.size}
+      />
+      <Show
+        when={eligible(seen().tier, props.held, blocked())}
+        fallback={
+          <label
+            text={say(seen().words, KEY.titleRefused)}
+            translation={[across(PAGE_EDGE, TITLE_MENU.wide, rtl(), SCREEN_WIDE), TITLE_MENU.y]}
+            width={TITLE_MENU.wide}
+            horizAlign={lineStart(rtl())}
+            font={scaledFont("medium", false, scale())}
+            color={COLOUR.muted}
+          />
+        }
+      >
+        <group>
+          <For each={FACES}>
+            {(face: { rating: string; word: string }, index: () => number) => {
+              const on = (): boolean =>
+                (moved(), props.focus.part === "reactions" && props.focus.reaction === index());
+              const chosen = (): boolean => (moved(), props.focus.rating === face.rating);
+              const tipText = (): string => say(seen().words, face.word);
+              const tipWide = (): number =>
+                Math.max(120, Math.round(textWide(tipText(), 24) * scaleFactor()) + 36);
+              const rx = (): number =>
+                across(TITLE_REACTIONS.x + index() * REACTION_STEP, REACTION_SIZE, rtl(), SCREEN_WIDE);
+              const tipX = (): number => {
+                const center = rx() + REACTION_SIZE / 2;
+                const raw = Math.round(center - tipWide() / 2);
+                return Math.max(PAGE_EDGE, Math.min(SCREEN_WIDE - PAGE_EDGE - tipWide(), raw));
+              };
+              return (
+                <group>
+                  {/* White tooltip pill above the focused reaction circle (`side-title.jpg`). */}
+                  <Show when={on() && tipText() !== ""}>
+                    <group translation={[tipX(), TITLE_REACTIONS.y - TOOLTIP_HIGH - TOOLTIP_GAP]}>
                       <rectangle
-                        width={REACTION_SIZE}
-                        height={REACTION_SIZE}
-                        color={
-                          (moved(), state()?.part === "reactions" && state()?.reaction === index())
-                            ? COLOUR.focus
-                            : COLOUR.tabHere
-                        }
-                        effect={<effect borderRadius={ROUND.button(REACTION_SIZE)} />}
+                        width={tipWide()}
+                        height={TOOLTIP_HIGH}
+                        color={COLOUR.focus}
+                        effect={<effect borderRadius={ROUND.button(TOOLTIP_HIGH)} />}
                       />
-                      <poster
-                        width={38}
-                        height={38}
-                        translation={[(REACTION_SIZE - 38) / 2, (REACTION_SIZE - 38) / 2]}
-                        audioGuideText={say(seen().words, face.word)}
-                        blendColor={
-                          (moved(), state()?.part === "reactions" && state()?.reaction === index())
-                            ? COLOUR.background
-                            : COLOUR.text
-                        }
-                        uri={icon(
-                          (moved(), state()?.rating === face.rating)
-                            ? (RATING_ICONS[index()]?.filled ?? ICON.thumbUp)
-                            : (RATING_ICONS[index()]?.plain ?? ICON.thumbUp),
-                        )}
+                      <label
+                        text={tipText()}
+                        width={tipWide()}
+                        height={TOOLTIP_HIGH}
+                        horizAlign="center"
+                        vertAlign="center"
+                        maxLines={1}
+                        font={scaledFont("small", true, scale())}
+                        color={COLOUR.background}
                       />
                     </group>
-                  )}
-                </For>
-                <For each={linesOf(held, seen().tier, blocked())}>
-                  {(line, index: () => number) => {
-                    const focused = () => (moved(), state()?.part === "menu" && state()?.line === index());
-                    return (
-                      <group
-                        translation={[PAGE_EDGE, TITLE_MENU.y + index() * (LINE_HIGH + LINE_GAP)]}
-                      >
-                        <rectangle
-                          width={TITLE_MENU.wide}
-                          height={LINE_HIGH}
-                          color={focused() ? COLOUR.focus : COLOUR.tabHere}
-                          effect={<effect borderRadius={ROUND.button(LINE_HIGH)} />}
-                        />
-                        <label
-                          text={lineWord(line, held, (moved(), state()?.saved ?? false), seen().words)}
-                          translation={[24, 0]}
-                          width={TITLE_MENU.wide - 48}
-                          height={LINE_HIGH}
-                          vertAlign="center"
-                          font={scaledFont("medium", focused(), seen().words[KEY.textScale])}
-                          color={focused() ? COLOUR.background : COLOUR.text}
-                        />
-                      </group>
-                    );
-                  }}
-                </For>
-              </group>
-            </Show>
-            <FactsLine
-              detail={held}
-              words={seen().words}
-              language={seen().language}
-              x={PAGE_EDGE}
-              y={TITLE_FACTS_Y}
-            />
-          </group>
+                  </Show>
+                  <group translation={[rx(), TITLE_REACTIONS.y]}>
+                    <rectangle
+                      width={REACTION_SIZE}
+                      height={REACTION_SIZE}
+                      color={on() ? COLOUR.focus : COLOUR.tabHere}
+                      effect={<effect borderRadius={ROUND.button(REACTION_SIZE)} />}
+                    />
+                    <poster
+                      width={36}
+                      height={36}
+                      translation={[(REACTION_SIZE - 36) / 2, (REACTION_SIZE - 36) / 2]}
+                      audioGuideText={tipText()}
+                      blendColor={on() ? COLOUR.background : COLOUR.text}
+                      uri={icon(
+                        chosen()
+                          ? (RATING_ICONS[index()]?.filled ?? ICON.thumbUp)
+                          : (RATING_ICONS[index()]?.plain ?? ICON.thumbUp),
+                      )}
+                    />
+                  </group>
+                </group>
+              );
+            }}
+          </For>
+          {/* Vertical action menu: icons on every row, transparent unfocused, white pill focused (`side-title.jpg`). */}
+          <For each={linesOf(props.held, seen().tier, blocked())}>
+            {(line: Line, index: () => number) => {
+              const focused = (): boolean =>
+                (moved(), props.focus.part === "menu" && props.focus.line === index());
+              const saved = (): boolean => (moved(), props.focus.saved);
+              const ink = (): string => (focused() ? COLOUR.background : COLOUR.text);
+              return (
+                <group
+                  translation={[
+                    across(PAGE_EDGE, TITLE_MENU.wide, rtl(), SCREEN_WIDE),
+                    TITLE_MENU.y + index() * (LINE_HIGH + LINE_GAP),
+                  ]}
+                >
+                  <rectangle
+                    width={TITLE_MENU.wide}
+                    height={LINE_HIGH}
+                    color={focused() ? COLOUR.focus : COLOUR.none}
+                    effect={<effect borderRadius={ROUND.button(LINE_HIGH)} />}
+                  />
+                  <poster
+                    width={LINE_ICON}
+                    height={LINE_ICON}
+                    translation={[
+                      across(LINE_INSET, LINE_ICON, rtl(), TITLE_MENU.wide),
+                      Math.round((LINE_HIGH - LINE_ICON) / 2),
+                    ]}
+                    blendColor={ink()}
+                    uri={lineIcon(line, saved())}
+                  />
+                  <label
+                    text={lineWord(line, props.held, saved(), seen().words)}
+                    translation={[
+                      across(LINE_INSET + LINE_ICON + LINE_ICON_GAP, labelWide, rtl(), TITLE_MENU.wide),
+                      0,
+                    ]}
+                    width={labelWide}
+                    height={LINE_HIGH}
+                    horizAlign={lineStart(rtl())}
+                    vertAlign="center"
+                    maxLines={1}
+                    font={scaledFont("medium", focused(), scale())}
+                    color={ink()}
+                  />
+                </group>
+              );
+            }}
+          </For>
+        </group>
+      </Show>
+    </group>
+  );
+}
+
+export function TitlePage(props: { shell: Shell }) {
+  const seen = () => props.shell.seen();
+  const data = (): TitleDetail | null => {
+    const held = seen().detail;
+    if (held === null) return null;
+    return held.title === seen().route?.title ? held : null;
+  };
+  const blocked = (): readonly string[] | undefined => seen().limits?.blocked_titles;
+  const [sub, setSub] = createSignal<SubPage>("summary");
+
+  let focus: TitleFocus | null = null;
+  let heldFor: string | null = null;
+  let heldTier: string | null = null;
+  let heldBlocked: readonly string[] | undefined = undefined;
+
+  function state(held: TitleDetail): TitleFocus {
+    const tier = seen().tier;
+    const refused = blocked();
+    if (focus === null || heldFor !== held.title || heldTier !== tier || heldBlocked !== refused) {
+      focus = new TitleFocus(held, 0, tier, refused);
+      heldFor = held.title;
+      heldTier = tier;
+      heldBlocked = refused;
+      setSub("summary");
+    }
+    return focus;
+  }
+
+  return (
+    <group>
+      <rectangle width={SCREEN_WIDE} height={SCREEN_HIGH} color={COLOUR.background} />
+      <Show when={data()} keyed>
+        {(held: TitleDetail) => (
+          <Switch>
+            <Match when={sub() === "episodes"}>
+              <Episodes shell={props.shell} data={held} leave={() => setSub("summary")} />
+            </Match>
+            <Match when={sub() === "more"}>
+              <MoreLike shell={props.shell} data={held} leave={() => setSub("summary")} />
+            </Match>
+            <Match when={sub() === "summary"}>
+              <TitleSummary shell={props.shell} held={held} focus={state(held)} open={setSub} />
+            </Match>
+          </Switch>
         )}
       </Show>
     </group>

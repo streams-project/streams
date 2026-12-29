@@ -220,6 +220,9 @@ int main(int count, char **args) {
         ok(both.badges.size() == 1 && both.badges[0].kind == "ranked" && both.badges[0].has_rank &&
                both.badges[0].rank == 2,
            "and its mark crosses as the kind and the number, with no word made for it here");
+        ok(both.has_percent && both.percent == 40 && both.has_episode && both.season == 1 &&
+               both.episode == 3,
+           "and Continue Watching percent (40) and episode (S1 E3) cross cleanly into Feed::Card");
     }
 
     // ------------------------------------------------- the whole way: a fixture to a key press
@@ -229,13 +232,19 @@ int main(int count, char **args) {
                 "home", asked, home.name.value, home.sections, list.sections);
         const std::optional<contract::Tile> lead = streams::reading::heroOn("home", home.sections);
         const std::vector<contract::NavItem> bar = streams::reading::tabs(nav.items);
+        const contract::NotificationCount notifCount = contract::NotificationCount::read(
+                contract::Json::parse(slurp(folder + "NotificationCount.basic.json")));
+        const int unread = streams::reading::unreadCountOf(notifCount);
         const Feed feed = streams::reading::feedOf(bar, 0, kid, "https://box.invalid", rows, lead,
-                                                   std::string());
+                                                   std::string(), unread);
 
         ok(feed.tabs.size() == 1 && feed.tabs[0].label == "Home",
            "the page carries the bar's own label, which the server sent and nobody here wrote");
         ok(feed.has_who && feed.who.kids && feed.who.name == "Kids",
            "and who is watching, with the plate a child's profile asks for");
+        ok(feed.unread == 3 && feed.rows[0].kind == "row" && feed.rows[0].cursor == "c-row-1" &&
+               feed.rows[1].kind == "grid",
+           "feed preserves unread count, section kind, and row pagination cursor");
         const Feed visitor = streams::reading::feedOf(bar, 0, std::nullopt, "", rows, lead, "");
         ok(feed.has_bell && !visitor.has_bell, "only a profile feed offers notifications");
         Place bell(feed, 0);
@@ -319,9 +328,9 @@ int main(int count, char **args) {
     {
         const contract::HelpHome helpHome =
                 contract::HelpHome::read(contract::Json::parse(slurp(folder + "HelpHome.basic.json")));
-        const streams::help::Home home = streams::reading::helpHomeOf(helpHome);
-        ok(home.topics.size() == helpHome.topics.size() &&
-               home.policies.size() == helpHome.policies.size(),
+        const streams::help::Home helpHomeView = streams::reading::helpHomeOf(helpHome);
+        ok(helpHomeView.topics.size() == helpHome.topics.size() &&
+               helpHomeView.policies.size() == helpHome.policies.size(),
            "HelpHome.basic.json flattens topics and policies into help::Home");
 
         const contract::HelpArticle helpArt = contract::HelpArticle::read(
@@ -389,6 +398,56 @@ int main(int count, char **args) {
         const auto suggItems = streams::reading::suggestionsOf(sugg);
         ok(suggItems.size() == 2 && suggItems[0] == "sample" && suggItems[1] == "sample film",
            "Suggestions.basic.json flattens non-blank search suggestions");
+
+        // ProfileGate.three.json: logo, backdrop, coming, seasons_coming, and ranked line.
+        const contract::ProfileGate gateDoc = contract::ProfileGate::read(
+                contract::Json::parse(slurp(folder + "ProfileGate.three.json")));
+        const auto gateItems = streams::reading::gateTitlesOf(gateDoc);
+        ok(gateItems.size() == 3 &&
+               gateItems[0].logo == "https://images.example/l/2001.png" &&
+               gateItems[0].backdrop == "https://images.example/b/2001.jpg" &&
+               gateItems[0].line_kind == "coming" && gateItems[0].date == "2026-11-20" &&
+               gateItems[2].line_kind == "ranked" && gateItems[2].media == "tv" &&
+               gateItems[2].has_rank && gateItems[2].rank == 5,
+           "ProfileGate.three.json flattens logo, backdrop, and GateLine fields into gate::FeatureItem");
+
+        const contract::ProfileGate emptyGate = contract::ProfileGate::read(
+                contract::Json::parse(slurp(folder + "ProfileGate.empty.json")));
+        ok(streams::reading::gateTitlesOf(emptyGate).empty(),
+           "ProfileGate.empty.json produces an empty feature list");
+
+        // GET /v1/screens/search recommended section (`ecf5dc8c`) keeps exact server title & order.
+        const std::string searchScreenJson =
+            R"json({"name":"search","ttl_s":120,"refresh_on":[],"sections":[)json"
+            R"json({"id":"recommended","kind":"grid","title":"Top Picks for You","tiles":[)json"
+            R"json({"title":"movie:1001","name":"First Film"},)json"
+            R"json({"title":"tv:1002","name":"Second Series"}]}]})json";
+        const contract::Screen searchScreen =
+            contract::Screen::read(contract::Json::parse(searchScreenJson));
+        const streams::search::Recommended rec =
+            streams::reading::recommendedFromScreen(searchScreen);
+        ok(rec.title == "Top Picks for You" && rec.cards.size() == 2 &&
+               rec.cards[0].key == "movie:1001" && rec.cards[1].key == "tv:1002",
+           "GET /v1/screens/search recommended grid preserves server title and tile order");
+        ok(streams::reading::recommendedFromScreen(home).cards.empty(),
+           "a Home screen without a recommended section never leaks into Search recommendations");
+
+        // TitleDetail.film.json & Season.basic.json flatten into title::Detail & title::Episode.
+        const contract::TitleDetail filmDoc = contract::TitleDetail::read(
+                contract::Json::parse(slurp(folder + "TitleDetail.film.json")));
+        const streams::title::Detail filmDetail = streams::reading::detailOf(filmDoc);
+        ok(filmDetail.key == "movie:1001" && filmDetail.year == 2024 &&
+               filmDetail.runtime_min == 101 && filmDetail.more.size() == 1 &&
+               filmDetail.more[0].has_percent && filmDetail.more[0].percent == 40,
+           "TitleDetail.film.json flattens year, runtime, and more-like-this tiles into title::Detail");
+
+        const contract::Season seasonDoc = contract::Season::read(
+                contract::Json::parse(slurp(folder + "Season.basic.json")));
+        const auto eps = streams::reading::episodesOf(seasonDoc);
+        ok(eps.size() == 2 && eps[0].has_percent && eps[0].percent == 100 &&
+               eps[0].runtime_min == 42 && !eps[1].has_percent &&
+               eps[1].overview == "An invented episode.",
+           "Season.basic.json flattens episode progress percent, runtime, and overview");
     }
 
     if (failures > 0) {

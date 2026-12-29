@@ -222,6 +222,15 @@ Did Landing::press(Word word) {
 
 SignIn::SignIn() : keys_(std::string()) {}
 
+void SignIn::setPhone(PhoneState state, const std::string &uri, const std::string &code) {
+    phone_state_ = state;
+    verification_uri_ = uri;
+    user_code_ = code;
+    if (!canRetryPhone()) {
+        on_retry_ = false;
+    }
+}
+
 void SignIn::forget() { password_.clear(); }
 
 // `SignIn.kt:160-176`, branch for branch and in the same order.
@@ -257,6 +266,27 @@ Asked SignIn::press(Word word) {
     // password is gone by the next press whatever the shell did with it. It costs nothing, because
     // a shell reads what a press answered in the same turn it answered it.
     forget();
+    if (way_ == Way::Phone && on_retry_) {
+        switch (word) {
+            case Word::Up:
+            case Word::Back:
+                on_retry_ = false;
+                return Asked::Moved;
+            case Word::Left:
+                on_retry_ = false;
+                return Asked::Went;
+            case Word::Ok:
+                on_retry_ = false;
+                phone_state_ = PhoneState::Waiting;
+                verification_uri_.clear();
+                user_code_.clear();
+                return Asked::RetryCode;
+            case Word::Down:
+            case Word::Right:
+                return Asked::Nothing;
+        }
+        return Asked::Nothing;
+    }
     if (on_keys_) {
         const streams::keys::Did did = keys_.press(word);
         switch (did) {
@@ -306,10 +336,20 @@ Asked SignIn::press(Word word) {
             return Asked::Moved;
         case Word::Down:
         case Word::Ok:
-            // `:187`. Either word goes down into the keys, and neither does anything on the Phone
-            // way, which has nothing below it but a code the core keeps alive.
-            if (way_ != Way::Remote) {
-                return Asked::Nothing;
+            // `:187`. Either word goes down into the keys on Remote; on Phone they do nothing while
+            // waiting or displaying a live code, and focus/trigger Retry once expired or denied.
+            if (way_ == Way::Phone) {
+                if (!canRetryPhone()) {
+                    return Asked::Nothing;
+                }
+                if (word == Word::Down) {
+                    on_retry_ = true;
+                    return Asked::Moved;
+                }
+                phone_state_ = PhoneState::Waiting;
+                verification_uri_.clear();
+                user_code_.clear();
+                return Asked::RetryCode;
             }
             on_keys_ = true;
             return Asked::Moved;

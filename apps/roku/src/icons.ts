@@ -1,12 +1,5 @@
-// The icons, by name, from the one set the whole project draws from.
-//
-// `platform/icons/icons.json` holds 50 icons (counted 2026-11-12) and
-// `platform/tools/make_icons.py` writes them out per family: `television()` emits
-// the deleted television page's `icon-data.js` (gone 2026-11-12), `android()` emits Android vector XML, `apple()` emits
-// an asset catalog. **There is no `roku()`**, so nothing produces the files the paths below name.
-// That is the finding, not a thing to work around here: the names come from the shared set, and the
-// generator has to grow a Roku emitter. Roku draws a Poster from a bitmap, so that emitter has to
-// rasterise rather than copy SVG.
+// The icons, by name, from the one set the whole project draws from (`platform/icons/icons.json`),
+// plus pre-rasterized outlined Top 10 rank numerals (Roku `<label>` has no text stroke).
 //
 // `pkg:/` is how a path inside an app package is written, as Roku's own manifest examples show
 // (verified 2026-11-12,
@@ -17,8 +10,10 @@ export const ICON = {
   search: "search",
   bell: "bell",
   play: "play",
+  pause: "pause",
   plus: "plus",
   check: "check",
+  checkTick: "check-tick",
   grid: "grid",
   episodes: "episodes",
   caretDown: "caret-down",
@@ -28,11 +23,36 @@ export const ICON = {
   thumbUpFilled: "thumb-up-filled",
   love: "love",
   loveFilled: "love-filled",
+  back: "back",
+  restart: "restart",
+  next: "next",
+  speed: "speed",
+  subtitles: "subtitles",
+  gear: "gear",
+  space: "space",
+  globe: "globe",
+  erase: "erase",
+  shift: "shift",
+  pencil: "pencil",
+  locked: "locked",
+  question: "question",
+  leave: "leave",
 } as const;
 
 /** Where an icon sits inside the package. */
 export function icon(name: string): string {
   return `pkg:/images/icons/${name}.png`;
+}
+
+/**
+ * Outlined Top 10 rank numeral bitmap (1..10), because Roku `<label>` cannot draw stroked text.
+ * Matches `04-top10-row-1920x1080.jpg` (219 px tall, 5 px stroke) and follows `language.digits`.
+ */
+export function rankMark(rank: number, digits = "latn"): string | null {
+  const whole = Math.trunc(rank);
+  if (whole < 1 || whole > 10) return null;
+  const prefix = digits === "arab" ? "arab-" : digits === "arabext" ? "arabext-" : "";
+  return `pkg:/images/ranks/${prefix}${whole}.png`;
 }
 
 /**

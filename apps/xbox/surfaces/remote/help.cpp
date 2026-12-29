@@ -438,6 +438,10 @@ std::string GetHelp::hint(const Words &words) const {
     }
 }
 
+std::string GetHelp::signOutAsk(const Words &words) const {
+    return lookup(words, "menu.sign_out.ask");
+}
+
 Did GetHelp::press(Word word, const Words &words) {
     if (in_centre_) {
         const Did did = centre_.press(word, words);
@@ -538,6 +542,11 @@ std::string GetHelp::saying(const Words &words) const {
 
 bool screenHere(std::string_view route_target, const std::optional<std::string> &route_screen,
                 const std::optional<std::string> &screen_name) {
+    // Games carries no server screen (empty state only), so it must never trigger the 8 s Offline
+    // problem fallback.
+    if (route_screen.has_value() && *route_screen == "games") {
+        return true;
+    }
     if (!screen_name.has_value()) {
         return false;
     }
