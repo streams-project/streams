@@ -17,7 +17,8 @@
 //   * A word's width cannot be asked of a Roku before it is drawn, so where the next thing along a
 //     line starts is an estimate from `src/type.ts`, in one place, named as one.
 
-import { For, Show } from "@roku-sdk/solid";
+import { Tween } from "@roku-sdk/components";
+import { For, Show, untrack, type JSX } from "@roku-sdk/solid";
 
 import type { Badge, TitleDetail } from "../contract";
 import { badgeWords } from "../badges";
@@ -27,6 +28,37 @@ import { BADGE, FACTS, PILL, badgeHigh, black } from "../parts";
 import { textWide, laidOut } from "../type";
 import { KEY } from "../words";
 import { scaledFont } from "./remote";
+
+/**
+ * Smoothly animates a group's `translation` on the Roku render thread via RSG 2.0 `<Tween>`.
+ * Uses `outCubic`, the closest built-in Roku easing to the TV surface glide curve (`GLIDE`),
+ * since RSG 2.0 has no arbitrary cubic-bezier curve.
+ */
+export function SlideGroup(props: {
+  x: number;
+  y: number;
+  ms: number;
+  children: JSX.Element;
+}) {
+  let node: unknown;
+  const startX = untrack(() => props.x);
+  const startY = untrack(() => props.y);
+  return (
+    <group>
+      <group ref={(el: unknown) => { node = el; }} translation={[startX, startY]}>
+        {props.children}
+      </group>
+      <Tween
+        targetNode={() => node}
+        field="translation"
+        axis="all"
+        targetVector={[props.x, props.y]}
+        duration={props.ms / 1000}
+        easeFunction="outCubic"
+      />
+    </group>
+  );
+}
 
 /**
  * The line of facts about a title, in one order on every screen: genre, year, length, age.
@@ -195,40 +227,69 @@ export function TileBadges(props: {
   /** True on a right to left page: the plates start `x` from the right of a frame `frame` wide. */
   rtl?: boolean;
   frame?: number;
+  /**
+   * True to anchor at the trailing edge of the frame (bottom-right in LTR, bottom-left in RTL),
+   * matching Hero and OpenCard in the TV reference so badges stay clear of the title logo/name.
+   */
+  end?: boolean;
+  /** True on Top 10 ranked rows where the outlined numeral already announces the rank. */
+  stripRanked?: boolean;
 }) {
-  const plateWide = (word: string): number => textWide(word, BADGE.size) + BADGE.across * 2;
+  const scaleFactor = (): number => {
+    const n = Number(props.words[KEY.textScale] ?? "1");
+    return Number.isFinite(n) && n > 1 ? Math.min(n, 1.35) : 1;
+  };
+  const filtered = (): Badge[] | undefined =>
+    props.stripRanked === true
+      ? (props.badges ?? []).filter((badge) => badge.kind !== "ranked")
+      : props.badges;
+  const plateWide = (word: string): number =>
+    Math.round(textWide(word, BADGE.size) * scaleFactor()) + BADGE.across * 2;
+  const plateHigh = (): number => Math.round(badgeHigh() * scaleFactor());
+  const lineWide = (): number => {
+    const said = badgeWords(filtered(), props.words);
+    if (said.length === 0) return 0;
+    return said.reduce((sum, word) => sum + plateWide(word), 0) + BADGE.gap * (said.length - 1);
+  };
   const places = (): { word: string; x: number }[] => {
-    const said = badgeWords(props.badges, props.words);
-    const { at } = laidOut(said, BADGE.size, BADGE.across * 2 + BADGE.gap);
-    const xs = alongLine(at, said.map(plateWide), lineWide(), props.rtl === true);
+    const said = badgeWords(filtered(), props.words);
+    const wides = said.map(plateWide);
+    const at: number[] = [];
+    let cursor = 0;
+    for (const w of wides) {
+      at.push(cursor);
+      cursor += w + BADGE.gap;
+    }
+    const xs = alongLine(at, wides, lineWide(), props.rtl === true);
     return said.map((word, index) => ({ word, x: xs[index] ?? 0 }));
   };
-  const lineWide = (): number => {
-    const said = badgeWords(props.badges, props.words);
-    return laidOut(said, BADGE.size, BADGE.across * 2 + BADGE.gap).wide + (said.length > 0 ? BADGE.across * 2 : 0);
-  };
+  const placeMirror = (): boolean => (props.end === true ? props.rtl !== true : props.rtl === true);
   return (
-    <group translation={[across(props.x, lineWide(), props.rtl === true, props.frame), props.y]}>
-      <For each={places()}>
-        {(place: { word: string; x: number }) => (
-          <group translation={[place.x, 0]}>
-            <rectangle
-              width={plateWide(place.word)}
-              height={badgeHigh()}
-              color={black(BADGE.plate)}
-              effect={<effect borderRadius={ROUND.chip} />}
-            />
-            <label
-              text={place.word}
-              translation={[BADGE.across, 0]}
-              height={badgeHigh()}
-              vertAlign="center"
-              font={scaledFont("small", true, props.words[KEY.textScale])}
-              color={COLOUR.text}
-            />
-          </group>
-        )}
-      </For>
-    </group>
+    <Show when={places().length > 0}>
+      <group translation={[across(props.x, lineWide(), placeMirror(), props.frame), props.y]}>
+        <For each={places()}>
+          {(place: { word: string; x: number }) => (
+            <group translation={[place.x, 0]}>
+              <rectangle
+                width={plateWide(place.word)}
+                height={plateHigh()}
+                color={black(BADGE.plate)}
+                effect={<effect borderRadius={ROUND.chip} />}
+              />
+              <label
+                text={place.word}
+                translation={[BADGE.across, 0]}
+                width={plateWide(place.word) - BADGE.across * 2}
+                height={plateHigh()}
+                horizAlign="center"
+                vertAlign="center"
+                font={scaledFont("small", true, props.words[KEY.textScale])}
+                color={COLOUR.text}
+              />
+            </group>
+          )}
+        </For>
+      </group>
+    </Show>
   );
 }

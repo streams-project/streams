@@ -32,14 +32,16 @@ import {
   PublicTitlesSchema,
   ScreenSchema,
   SeasonSchema,
+  SuggestionsSchema,
   TitleDetailSchema,
 } from "../wire/contract/v1/screen_pb";
-import { HelloSchema, StringsSchema } from "../wire/contract/v1/hello_pb";
+import { HelloSchema, LanguageListSchema, StringsSchema } from "../wire/contract/v1/hello_pb";
 import { CommandAnswerSchema } from "../wire/contract/v1/command_pb";
 import {
   AccountSchema,
   CodeSentSchema,
   DeviceCodeSchema,
+  DeviceListSchema,
   DeviceTokenAnswerSchema,
   ProfileEnteredSchema,
   ProfileLimitsSchema,
@@ -69,12 +71,14 @@ import type {
   CodeSent,
   CommandAnswer,
   DeviceCode,
+  DeviceList,
   DeviceTokenAnswer,
   ErrorBody,
   Hello,
   HelpArticle,
   HelpHome,
   HelpPolicy,
+  LanguageList,
   Marks,
   More,
   MoreAttempts,
@@ -94,6 +98,7 @@ import type {
   Strings,
   SubtitleBody,
   SubtitleList,
+  Suggestions,
   TitleDetail,
 } from "./contract";
 import { ensureUtf8 } from "./utf8";
@@ -301,3 +306,9 @@ export const decodeNotifications = (bytes: Uint8Array): Notifications =>
   convert(NotificationsSchema, bytes) as Notifications;
 export const decodeNotificationCount = (bytes: Uint8Array): NotificationCount =>
   convert(NotificationCountSchema, bytes) as NotificationCount;
+export const decodeSuggestions = (bytes: Uint8Array): Suggestions =>
+  convert(SuggestionsSchema, bytes) as Suggestions;
+export const decodeDeviceList = (bytes: Uint8Array): DeviceList =>
+  convert(DeviceListSchema, bytes) as DeviceList;
+export const decodeLanguageList = (bytes: Uint8Array): LanguageList =>
+  convert(LanguageListSchema, bytes) as LanguageList;
