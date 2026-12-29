@@ -213,10 +213,21 @@ fn Links(articles: Vec<HelpLink>, open: Open) -> impl IntoView {
     }
 }
 
+/// Append the viewer's active language to a Help API path so articles and search match the UI.
+fn with_lang(path: &str, lang: &str) -> String {
+    let lang = lang.trim();
+    if lang.is_empty() {
+        path.to_owned()
+    } else if path.contains('?') {
+        format!("{path}&lang={lang}")
+    } else {
+        format!("{path}?lang={lang}")
+    }
+}
+
 #[component]
 pub fn Help() -> impl IntoView {
     let shared = expect_context::<Shared>();
-    let started = RwSignal::new(false);
     let unavailable = RwSignal::new(false);
     let home = RwSignal::new(None::<HelpHome>);
     let page = RwSignal::new(Read::Waiting);
@@ -232,14 +243,16 @@ pub fn Help() -> impl IntoView {
     });
 
     Effect::new(move |_| {
-        if started.get_untracked() {
-            return;
-        }
-        started.set(true);
-        host::ask(HttpMethod::Get, "/v1/help", None, move |status, body| {
+        let lang = shared.lang.get();
+        let path = with_lang("/v1/help", &lang);
+        host::ask(HttpMethod::Get, &path, None, move |status, body| {
+            if shared.lang.try_get_untracked().as_deref() != Some(lang.as_str()) {
+                return;
+            }
             if (200..300).contains(&status)
                 && let Some(parsed) = host::read::<HelpHome>(&body)
             {
+                let _ = unavailable.try_set(false);
                 let _ = home.try_set(Some(parsed));
             } else {
                 let _ = unavailable.try_set(true);
@@ -247,19 +260,24 @@ pub fn Help() -> impl IntoView {
         });
     });
 
-    // Whatever page is open is read again when the address changes. A page that has been left does
-    // not draw over the one that is open now.
+    // Whatever page is open is read again when the address or language changes. A page that has
+    // been left does not draw over the one that is open now.
     Effect::new(move |_| {
         let now = place.get();
+        let lang = shared.lang.get();
         page.set(Read::Waiting);
         let encoded = |word: &str| String::from(js_sys::encode_uri_component(word));
         let path = match &now {
             Place::Home => return,
-            Place::Article(slug) => format!("/v1/help/articles/{}", encoded(slug)),
-            Place::Policy(id) => format!("/v1/help/policies/{}", encoded(id)),
+            Place::Article(slug) => {
+                with_lang(&format!("/v1/help/articles/{}", encoded(slug)), &lang)
+            }
+            Place::Policy(id) => with_lang(&format!("/v1/help/policies/{}", encoded(id)), &lang),
         };
         host::ask(HttpMethod::Get, &path, None, move |status, body| {
-            if place.try_get_untracked().as_ref() != Some(&now) {
+            if place.try_get_untracked().as_ref() != Some(&now)
+                || shared.lang.try_get_untracked().as_deref() != Some(lang.as_str())
+            {
                 return;
             }
             let read = match (&now, (200..300).contains(&status)) {
@@ -289,7 +307,8 @@ pub fn Help() -> impl IntoView {
             return;
         }
         let encoded: String = js_sys::encode_uri_component(trimmed).into();
-        let path = format!("/v1/help/search?q={encoded}");
+        let lang = shared.lang.get_untracked();
+        let path = with_lang(&format!("/v1/help/search?q={encoded}"), &lang);
         host::ask(HttpMethod::Get, &path, None, move |status, body| {
             if (200..300).contains(&status)
                 && let Some(found) = host::read::<HelpResults>(&body)
@@ -500,6 +519,18 @@ mod tests {
         }
         assert_eq!(Place::at("article/"), Place::Home);
         assert_eq!(Place::at("something"), Place::Home);
+    }
+
+    #[test]
+    fn help_paths_carry_the_active_language() {
+        use super::with_lang;
+
+        assert_eq!(with_lang("/v1/help", "ar"), "/v1/help?lang=ar");
+        assert_eq!(
+            with_lang("/v1/help/search?q=pin", "ar"),
+            "/v1/help/search?q=pin&lang=ar"
+        );
+        assert_eq!(with_lang("/v1/help", "  "), "/v1/help");
     }
 
     #[test]

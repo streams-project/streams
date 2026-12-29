@@ -99,6 +99,8 @@ struct MacProfileSettings: SwiftUI.View {
                     .padding(.top, 8)
                     .padding(.bottom, 48)
                 }
+                .scrollContentBackground(.hidden)
+                .scrollIndicators(.never)
                 .id(page)
             }
         }

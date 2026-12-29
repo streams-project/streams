@@ -1416,4 +1416,21 @@ mod tests {
         assert!(!active_profile_is_kids(Some(&signed_out), &profiles));
         assert!(!active_profile_is_kids(None, &profiles));
     }
+
+    #[test]
+    fn settings_spacing_modifiers_follow_settings_card() {
+        let css = include_str!("../../style.css");
+        let card = css
+            .find(".settings-card {")
+            .expect(".settings-card rule in style.css");
+        for modifier in [".settings-more {", ".settings-last {"] {
+            let at = css
+                .find(modifier)
+                .unwrap_or_else(|| panic!("{modifier} rule in style.css"));
+            assert!(
+                at > card,
+                "{modifier} must follow .settings-card so its margin-top is not reset to 0"
+            );
+        }
+    }
 }

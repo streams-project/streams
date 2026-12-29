@@ -159,6 +159,7 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
                 }
             }
             .background(Back)
+            .onChange(of: seen.route) { _, _ in menuOpen = false }
             .modifier(MacPeekLayer(shell: shell, seen: seen, window: geo.size))
         }
     }
