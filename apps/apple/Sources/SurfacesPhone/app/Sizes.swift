@@ -48,7 +48,7 @@ let askedMost: CGFloat = 28.0 / 17
 /// A reference size for words that have to stay inside a mark or a bar, which follow the viewer's
 /// text size only so far.
 @MainActor func capped(_ size: CGFloat, to most: CGFloat = 1.15) -> CGFloat {
-    size * min(1, most / BrandFont.asked)
+    BrandFont.fixed(min(size * most, BrandFont.drawn(size) / BrandFont.scale))
 }
 
 private struct TileBoxKey: EnvironmentKey {

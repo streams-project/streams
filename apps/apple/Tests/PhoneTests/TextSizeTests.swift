@@ -44,6 +44,15 @@ final class TextSizeTests: XCTestCase {
         XCTAssertEqual(grown(48), 48)
     }
 
+    func testAFilmsWordsKeepTheirOwnSize() {
+        for asked in [CGFloat(0.8), 1, 1.3, askedMost] {
+            BrandFont.asked = asked
+            for size in [CGFloat(11), 17, 24, 40] {
+                XCTAssertEqual(BrandFont.drawn(BrandFont.fixed(size)), size * BrandFont.scale, accuracy: 0.01)
+            }
+        }
+    }
+
     func testAMarksWordsStopGrowing() {
         BrandFont.asked = askedMost
         XCTAssertEqual(BrandFont.drawn(capped(11)), 11 * 1.15 * BrandFont.scale, accuracy: 0.01)

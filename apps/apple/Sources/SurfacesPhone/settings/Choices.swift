@@ -137,7 +137,7 @@ struct SubtitleLook: View {
                     .aspectRatio(2, contentMode: .fit)
                     .overlay(alignment: .bottom) {
                         Text(words["settings.subtitle_preview"] ?? "")
-                            .brand(17 * look.fontScale, 600)
+                            .brand(BrandFont.fixed(17 * look.fontScale), 600)
                             .foregroundStyle(look.foregroundColor)
                             .multilineTextAlignment(.center)
                             .shadow(color: .black.opacity(look.hasSolidBackground ? 0 : 0.9), radius: 2, y: 1)
@@ -156,7 +156,7 @@ struct SubtitleLook: View {
                             pick(on: look.sizeIndex == size, says: words[Self.sizes[size]] ?? "") {
                                 // One letter at three sizes says size in any language the brand's
                                 // font has an A in, and the reader hears the word for it.
-                                Text(verbatim: "A").brand([12, 16, 21][size], 500)
+                                Text(verbatim: "A").brand(BrandFont.fixed([12, 16, 21][size]), 500)
                             } go: { set("size", "\(size)") }
                         }
                     }

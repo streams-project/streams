@@ -169,7 +169,7 @@ public struct SidecarSubtitleOverlay: SwiftUI.View {
                 VStack {
                     Spacer(minLength: 0)
                     Text(line)
-                        .brand(scaledSize, 600)
+                        .brand(BrandFont.fixed(scaledSize), 600)
                         .foregroundStyle(style.foregroundColor)
                         .multilineTextAlignment(.center)
                         .shadow(color: style.hasSolidBackground ? .clear : .black.opacity(0.9), radius: 3, x: 0, y: 1)

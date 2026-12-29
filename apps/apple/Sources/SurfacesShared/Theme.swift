@@ -45,6 +45,12 @@ public enum BrandFont {
         (size + min(size, 17) * (asked - 1)) * scale
     }
 
+    /// The reference size whose words come out at this size whatever the viewer asked for: a letter
+    /// inside a picture, a name inside a box, the words of a film, which have a size of their own.
+    public static func fixed(_ size: CGFloat) -> CGFloat {
+        size <= 17 * asked ? size / asked : size - 17 * (asked - 1)
+    }
+
     /// How wide these words are, to the fraction. SwiftUI takes a line up to the next pixel, which adds
     /// up along a bar of words.
     public static func wide(_ words: String, _ size: CGFloat, _ weight: Int = 400) -> CGFloat {
