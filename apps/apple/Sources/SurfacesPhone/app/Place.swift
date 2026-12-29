@@ -20,6 +20,9 @@ final class Place {
     /// How many of them were there on arrival. Going back from the first of those leaves the
     /// settings, since the viewer never saw the page under it.
     private(set) var floor = 0
+    /// Whether the way in was asked for by someone new. The core has one address for signing in and
+    /// for joining.
+    var joining = false
     /// A small word at the foot of the page, said once.
     private(set) var said: String?
     private var saying: Task<Void, Never>?

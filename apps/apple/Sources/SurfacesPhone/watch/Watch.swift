@@ -819,7 +819,7 @@ public struct Watch: View {
 
                                         AirPlayPicker(player: shell.player)
                                             .frame(width: 34, height: 34)
-                                            .accessibilityLabel(seen.say("player.cast"))
+                                            .accessibilityLabel(seen.say("say.cast"))
                                     }
                                 }
                             }
