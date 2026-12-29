@@ -155,7 +155,7 @@ export struct Title {
 
       Row() {
         BottomBar({
-          items: this.bar(),
+          items: this.bottomItems(),
           server: this.seen.server,
           pictures: this.pictures,
         })
@@ -196,7 +196,7 @@ export struct Title {
     return found === null ? '' : found.label;
   }
 
-  private bar(): BarItem[] {
+  private bottomItems(): BarItem[] {
     const held: BarItem[] = [];
     const kids = this.person()?.kids === true;
     held.push(new BarItem(ICON_HOME, this.navLabel(kids ? 'kids' : 'home'), false, null, () => {
