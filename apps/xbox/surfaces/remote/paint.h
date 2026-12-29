@@ -425,8 +425,20 @@ constexpr int LOGO_Y = 26;
 constexpr int LOGO_HIGH = 200;
 constexpr int FACTS_Y = 244;
 constexpr int STORY_Y = 300;
+constexpr int STORY_WIDE = 820;
+constexpr int STORY_TYPE = 28;
+constexpr int STORY_LINE = 38;
+constexpr int STORY_LINES = 3;
+// The cast and makers lines under the story: the gap above them, their type and line height.
+// `TitlePage.kt` CREDITS_*.
+constexpr int CREDITS_GAP = 10;
+constexpr int CREDITS_TYPE = 22;
+constexpr int CREDITS_LINE = 30;
+constexpr int REACTIONS_X = Corner::PAGE_EDGE + 18;
+constexpr int REACTIONS_Y = 504;
 constexpr int REACTION_SIZE = 64;
 constexpr int REACTION_STEP = 90;
+constexpr int MENU_Y = 581;
 constexpr int MENU_WIDE = 570;
 constexpr int MENU_HIGH = 63;
 

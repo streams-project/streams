@@ -30,6 +30,7 @@
 #define STREAMS_XBOX_TITLE_H
 
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -111,6 +112,10 @@ struct Detail {
     std::int64_t year = 0;
     std::int64_t runtime_min = 0;
     std::vector<std::string> genres;
+    // Who is in it, in billing order, and who made it: a film's directors, a series' creators.
+    // `TitleDetail.cast` and `made_by`, as the server sent them.
+    std::vector<std::string> cast;
+    std::vector<std::string> made_by;
     // Maturity rating ticket from `TitleDetail.age` (`AgeMark { label, tone }`).
     std::string age_label;
     std::string age_tone;
@@ -146,6 +151,35 @@ struct Detail {
     // Which place a season number is at, or -1. `Episodes.kt:139`'s `indexOfFirst`.
     int seasonAt(std::int64_t number) const;
 };
+
+// The lines under a title's story that name who is in it and who made it, as the reference's title
+// page carries them under the synopsis. The same rule as `tv/parts/Credits.kt`: `title.starring`,
+// then `title.created_by` for a series or `title.directed_by` for a film. A list the server leaves
+// empty, or a run without the words, gives no line. Names are joined with a comma, the Arabic comma
+// in a right to left language, and set inside an isolate as every filled word is.
+std::vector<std::string> credits(const Detail &detail, const std::map<std::string, std::string> &words,
+                                 bool rtl);
+
+// One cast or makers line placed on the title summary under the story, in 1920x1080 reference
+// pixels, ready for a Win2D painter to draw without re-deriving coordinates or tokens.
+struct CreditLine {
+    std::string text;
+    int x = 0;
+    int y = 0;
+    int wide = 0;
+    int high = 0;
+    int type_size = 0;
+    int max_lines = 1;
+    std::uint32_t color = 0;
+};
+
+// Places the cast and makers lines directly beneath the title summary's story using
+// `paint::TitlePage::STORY_*` and `CREDITS_*`, mirrored for RTL with `paint::Rtl::across`.
+// `story_lines` is the number of wrapped lines the story took (clamped to `STORY_LINES`); pass -1
+// when not yet measured to fall back to 0 for an empty overview or `STORY_LINES` otherwise.
+std::vector<CreditLine> creditPlaces(const Detail &detail,
+                                     const std::map<std::string, std::string> &words, bool rtl,
+                                     int story_lines = -1);
 
 // What Play asks for. The three branches of `TitlePage.kt:114-130`.
 //
@@ -211,6 +245,10 @@ public:
 
     // What Play would ask for from here. `TitlePage.kt:114-130`.
     Play play() const;
+
+    // The cast and makers lines placed under this title's story, for the summary painter to draw.
+    std::vector<CreditLine> creditLines(const std::map<std::string, std::string> &words, bool rtl,
+                                        int story_lines = -1) const;
 
     Did press(Word word);
 

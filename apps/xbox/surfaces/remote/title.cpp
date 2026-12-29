@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+#include "paint.h"
+
 namespace streams::title {
 namespace {
 
@@ -31,6 +33,64 @@ int Detail::seasonAt(std::int64_t number) const {
 }
 
 // ------------------------------------------------------------------------------- the summary
+
+std::vector<std::string> credits(const Detail &detail, const std::map<std::string, std::string> &words,
+                                 bool rtl) {
+    const std::string comma = rtl ? "\u060C " : ", ";
+    std::vector<std::string> out;
+    auto line = [&](const char *key, const std::vector<std::string> &names) {
+        const auto found = words.find(key);
+        const std::string said = found == words.end() ? std::string() : found->second;
+        std::string joined;
+        for (const std::string &name : names) {
+            const std::size_t from = name.find_first_not_of(" \t\n");
+            if (from == std::string::npos) {
+                continue;
+            }
+            const std::size_t to = name.find_last_not_of(" \t\n");
+            joined += (joined.empty() ? std::string() : comma) + name.substr(from, to - from + 1);
+        }
+        const std::string hole = "{names}";
+        const std::size_t at = said.find(hole);
+        if (said.empty() || joined.empty() || at == std::string::npos) {
+            return;
+        }
+        out.push_back(said.substr(0, at) + "\u2068" + joined + "\u2069" + said.substr(at + hole.size()));
+    };
+    line("title.starring", detail.cast);
+    line(detail.series() ? "title.created_by" : "title.directed_by", detail.made_by);
+    return out;
+}
+
+std::vector<CreditLine> creditPlaces(const Detail &detail,
+                                     const std::map<std::string, std::string> &words, bool rtl,
+                                     int story_lines) {
+    const std::vector<std::string> lines = credits(detail, words, rtl);
+    std::vector<CreditLine> out;
+    if (lines.empty()) {
+        return out;
+    }
+    const int wrapped = story_lines < 0
+                            ? (detail.overview.empty() ? 0 : paint::TitlePage::STORY_LINES)
+                            : clamp(story_lines, 0, paint::TitlePage::STORY_LINES);
+    const int x = paint::Rtl::across(paint::Corner::PAGE_EDGE, paint::TitlePage::STORY_WIDE, rtl);
+    const int top = paint::TitlePage::STORY_Y + wrapped * paint::TitlePage::STORY_LINE +
+                    paint::TitlePage::CREDITS_GAP;
+    out.reserve(lines.size());
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        CreditLine placed;
+        placed.text = lines[i];
+        placed.x = x;
+        placed.y = top + static_cast<int>(i) * paint::TitlePage::CREDITS_LINE;
+        placed.wide = paint::TitlePage::STORY_WIDE;
+        placed.high = paint::TitlePage::CREDITS_LINE;
+        placed.type_size = paint::TitlePage::CREDITS_TYPE;
+        placed.max_lines = 1;
+        placed.color = paint::Ink::MUTED;
+        out.push_back(placed);
+    }
+    return out;
+}
 
 Summary::Summary(const Detail &detail) { rebuild(detail); }
 
@@ -77,6 +137,11 @@ Play Summary::play() const {
     asked.season = first == nullptr ? 1 : first->number;
     asked.known = false;
     return asked;
+}
+
+std::vector<CreditLine> Summary::creditLines(const std::map<std::string, std::string> &words,
+                                             bool rtl, int story_lines) const {
+    return creditPlaces(detail_, words, rtl, story_lines);
 }
 
 // A translation of `TitlePage.kt:143-171` branch for branch and in the same order.

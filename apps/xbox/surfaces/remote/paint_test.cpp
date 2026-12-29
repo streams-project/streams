@@ -407,6 +407,15 @@ int main(int argc, char **argv) {
         ok(paint::Hero::WIDE == 1776 && paint::Hero::HIGH == 767 &&
                paint::Hero::Y == 143 && paint::Hero::X == paint::Corner::PAGE_EDGE,
            "Hero box keeps the 72 px margin on both edges");
+        ok(paint::TitlePage::STORY_Y == 300 && paint::TitlePage::STORY_WIDE == 820 &&
+               paint::TitlePage::STORY_TYPE == 28 && paint::TitlePage::STORY_LINE == 38 &&
+               paint::TitlePage::STORY_LINES == 3 && paint::TitlePage::CREDITS_GAP == 10 &&
+               paint::TitlePage::CREDITS_TYPE == 22 && paint::TitlePage::CREDITS_LINE == 30 &&
+               paint::TitlePage::STORY_Y +
+                       paint::TitlePage::STORY_LINES * paint::TitlePage::STORY_LINE +
+                       paint::TitlePage::CREDITS_GAP + 2 * paint::TitlePage::CREDITS_LINE <=
+                   paint::TitlePage::REACTIONS_Y,
+           "TitlePage story (3 lines) and two credit lines sit cleanly above the reactions");
         ok(paint::Door::NEXT_PEEK_X == 1653,
            "Door next card peeks at 1653 (72 + 1581)");
 

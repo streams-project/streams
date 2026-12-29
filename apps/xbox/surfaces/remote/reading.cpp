@@ -605,6 +605,12 @@ title::Detail detailOf(const contract::TitleDetail &detail) {
     if (detail.genres.has_value()) {
         out.genres = *detail.genres;
     }
+    if (detail.cast.has_value()) {
+        out.cast = *detail.cast;
+    }
+    if (detail.made_by.has_value()) {
+        out.made_by = *detail.made_by;
+    }
     if (detail.age.has_value()) {
         out.age_label = detail.age->label;
         out.age_tone = detail.age->tone.value;

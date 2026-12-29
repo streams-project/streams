@@ -9,6 +9,7 @@
 //         apps/xbox/surfaces/remote/title.cpp apps/xbox/surfaces/remote/title_test.cpp \
 //         -o title && ./title
 #include <cstdio>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -402,6 +403,90 @@ int main() {
            "and the line is clamped into the menu rather than left past its end");
         ok(press(title, "O") == Did::Listed,
            "so OK presses My List, where the Kotlin would read past the end of the list");
+    }
+
+    // ------------------------------------------------------ who is in it and who made it
+    {
+        const std::map<std::string, std::string> words = {
+            {"title.starring", "Starring: {names}"},
+            {"title.directed_by", "Directed by: {names}"},
+            {"title.created_by", "Created by: {names}"},
+        };
+        Detail made = film();
+        made.cast = {"Ana", " Tom ", "  "};
+        made.made_by = {"Jon"};
+        const std::vector<std::string> lines = streams::title::credits(made, words, false);
+        ok(lines.size() == 2 && lines[0] == "Starring: \u2068Ana, Tom\u2069" &&
+               lines[1] == "Directed by: \u2068Jon\u2069",
+           "a film names its cast, then its directors, blank names dropped");
+        Detail show = series();
+        show.made_by = {"Jon"};
+        const std::vector<std::string> shown = streams::title::credits(show, words, false);
+        ok(shown.size() == 1 && shown[0] == "Created by: \u2068Jon\u2069",
+           "a series names its creators, and no cast line when there is no cast");
+        Detail arabic = film();
+        arabic.cast = {"A", "B"};
+        const std::vector<std::string> rtl = streams::title::credits(arabic, words, true);
+        ok(rtl.size() == 1 && rtl[0] == "Starring: \u2068A\u060C B\u2069",
+           "right to left joins with the Arabic comma");
+        ok(streams::title::credits(film(), words, false).empty() &&
+               streams::title::credits(arabic, {}, false).empty(),
+           "no names or no words draw no line");
+
+        made.overview = "Two lines of story.";
+        Summary summary(made);
+        const auto placed = summary.creditLines(words, false, 2);
+        ok(placed.size() == 2 &&
+               placed[0].text == "Starring: \u2068Ana, Tom\u2069" &&
+               placed[0].x == streams::paint::Corner::PAGE_EDGE &&
+               placed[0].y == streams::paint::TitlePage::STORY_Y +
+                                  2 * streams::paint::TitlePage::STORY_LINE +
+                                  streams::paint::TitlePage::CREDITS_GAP &&
+               placed[0].wide == streams::paint::TitlePage::STORY_WIDE &&
+               placed[0].high == streams::paint::TitlePage::CREDITS_LINE &&
+               placed[0].type_size == streams::paint::TitlePage::CREDITS_TYPE &&
+               placed[0].max_lines == 1 &&
+               placed[0].color == streams::paint::Ink::MUTED &&
+               placed[1].text == "Directed by: \u2068Jon\u2069" &&
+               placed[1].y == placed[0].y + streams::paint::TitlePage::CREDITS_LINE &&
+               placed[1].y + placed[1].high <= streams::paint::TitlePage::REACTIONS_Y,
+           "Summary places cast and makers lines under the story in muted type above the reactions");
+
+        const auto clamped = summary.creditLines(words, false, 7);
+        ok(clamped.size() == 2 &&
+               clamped[0].y == streams::paint::TitlePage::STORY_Y +
+                                   streams::paint::TitlePage::STORY_LINES *
+                                       streams::paint::TitlePage::STORY_LINE +
+                                   streams::paint::TitlePage::CREDITS_GAP &&
+               clamped[1].y + clamped[1].high <= streams::paint::TitlePage::REACTIONS_Y,
+           "story line count is clamped to STORY_LINES so credits never collide with reactions");
+
+        const auto unmeasured = summary.creditLines(words, false);
+        ok(unmeasured.size() == 2 && unmeasured[0].y == clamped[0].y,
+           "omitting story_lines on a titled overview reserves STORY_LINES");
+
+        Detail bareStory = made;
+        bareStory.overview.clear();
+        const auto noOverview = Summary(bareStory).creditLines(words, false);
+        ok(noOverview.size() == 2 &&
+               noOverview[0].y ==
+                   streams::paint::TitlePage::STORY_Y + streams::paint::TitlePage::CREDITS_GAP,
+           "an empty overview places credits directly below STORY_Y plus CREDITS_GAP");
+
+        const auto rtlPlaced = Summary(arabic).creditLines(words, true, 1);
+        ok(rtlPlaced.size() == 1 &&
+               rtlPlaced[0].x == streams::paint::Rtl::across(streams::paint::Corner::PAGE_EDGE,
+                                                             streams::paint::TitlePage::STORY_WIDE,
+                                                             true) &&
+               rtlPlaced[0].text == "Starring: \u2068A\u060C B\u2069",
+           "RTL mirrors the credit line box to the right edge with the Arabic comma");
+
+        Title arrivedTitle(film(), streams::paint::Grid::ACROSS);
+        ok(arrivedTitle.summary().creditLines(words, false).empty(),
+           "a title with no cast or makers places no credit lines");
+        arrivedTitle.arrived(made);
+        ok(arrivedTitle.summary().creditLines(words, false, 1).size() == 2,
+           "arrived TitleDetail updates the summary's placed credit lines");
     }
 
     std::printf("\n%d of %d held\n", checks - failures, checks);
