@@ -1988,6 +1988,7 @@ fn glyph_name(kind: Glyph) -> &'static str {
         Glyph::Star => "star",
         Glyph::History => "history",
         Glyph::Transfer => "transfer",
+        Glyph::Flag => "flag",
         Glyph::Subtitles => "subtitles",
     }
 }

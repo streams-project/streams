@@ -1587,35 +1587,23 @@ body:has(.watch) .notice { bottom: calc(var(--unit) * 28); }
   .watch-tracks { grid-template-columns: 1fr; max-height: 68vh; overflow-y: auto; }
 }
 
-.watch-report { bottom: auto; top: calc(var(--unit) * 18); }
-.report-form { display: grid; gap: calc(var(--unit) * 3);
+.watch-report { bottom: auto; top: calc(var(--unit) * 18);
+  & .settings-pick { min-height: 48px; padding-inline: 16px; }
+  & .settings-card > * + *::before { inset-inline: 16px; }
+  & .settings-name { font-size: 16px; line-height: 24px; }
+}
+.report-form { display: grid; gap: 16px;
+  & .row-of-buttons, & .door-trouble { margin-top: 0; }
+}
+.report-sent { color: rgb(from var(--text) r g b / 70%); font-size: 16px; line-height: 24px; }
+/* Over a title's page it is the card a new profile has, and Cancel is its way out. */
+.title-report-scrim { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; overflow-y: auto; padding: 24px var(--edge); background: color-mix(in srgb, var(--background) 72%, transparent); }
+.title-report-box { width: min(480px, 100%); }
+.title-report-dialog { display: grid; gap: 16px; padding: 32px; border: 1px solid rgb(from var(--text) r g b / 10%); border-radius: var(--radius-panel); background: var(--surface);
+  & h2 { font-size: 24px; line-height: 36px; font-weight: 600; }
+  & .close { display: none; }
   & .row-of-buttons { margin-top: 0; }
-}
-.report-kinds { display: grid; gap: calc(var(--unit) * 1.5); }
-.report-kind {
-  width: 100%;
-  padding: calc(var(--unit) * 2.5) calc(var(--unit) * 3);
-  border-radius: var(--radius-field);
-  background: var(--raised);
-  color: var(--text);
-  font-size: 14px;
-  font-weight: 500;
-  text-align: start;
-  border: 1px solid transparent;
-  transition: background-color 120ms ease-out, border-color 120ms ease-out;
-  &:hover, &:focus-visible { background: var(--glass-strong); }
-  &.chosen { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
-}
-.title-report-scrim { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: calc(var(--unit) * 4); background: rgb(0 0 0 / 60%); }
-.title-report-box { position: relative; width: min(360px, 100%); }
-.title-report-dialog {
-  display: grid;
-  gap: calc(var(--unit) * 3);
-  padding: calc(var(--unit) * 5);
-  border-radius: var(--radius-panel);
-  background: var(--raised);
-  & .report-kind { background: var(--glass); }
-  & .report-kind.chosen { background: var(--accent); }
+  & .row-of-buttons > * { flex: 1; min-height: 48px; }
 }
 
 .page { overflow-x: clip; }

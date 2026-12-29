@@ -234,6 +234,8 @@ pub enum Glyph {
     History,
     /// Over to another account.
     Transfer,
+    /// Something is wrong here.
+    Flag,
 }
 
 /// The drawings the phone, the television and the Mac use, one file each.
@@ -304,6 +306,9 @@ impl Glyph {
             }
             Self::Transfer => {
                 r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M6.99 11 3 15l3.99 4v-3H14v-2H6.99v-3ZM21 9l-3.99-4v3H10v2h7.01v3L21 9Z"/></svg>"#
+            }
+            Self::Flag => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M5 21V4h9.2l.4 2H20v10h-6.2l-.4-2H7v7H5Zm2-9h8.05l.4 2H18V8h-5.05l-.4-2H7v6Z"/></svg>"#
             }
             Self::ChevronRight => {
                 r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6-6-6Z"/></svg>"#

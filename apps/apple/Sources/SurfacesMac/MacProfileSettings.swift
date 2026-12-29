@@ -213,8 +213,8 @@ struct MacProfileSettings: SwiftUI.View {
                 }
             }
             if let trouble { MacTrouble(words: trouble, over: 0) }
-            // The first profile of an account stays with it, so it has no such button.
-            if !person.main { end }
+            // The first profile of an account stays, and so does the one that is watching.
+            if !person.main, person.id != seen.active { end }
         }
     }
 

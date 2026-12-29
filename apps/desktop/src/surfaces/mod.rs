@@ -32,6 +32,7 @@ mod letters;
 mod notifications;
 mod peek;
 mod profile;
+mod report;
 pub mod scene;
 mod search;
 mod settings;
@@ -65,6 +66,7 @@ use contract::{EpisodeRef, TitleKey};
 
 use crate::host::{Turn, WIRE};
 pub use downloads::{DownloadItem, DownloadStatus};
+pub use report::ReportMove;
 pub use scene::Ticket;
 pub use scene::{Corner, Glyph, Ink, Letters, Mark, Part, Rect, ScrimDir, Touch};
 use scene::{Field, Scene};
@@ -179,6 +181,7 @@ pub enum LocalMove {
     Rate,
     /// Shut the title and go back to what it was opened from.
     CloseTitle,
+    Report(ReportMove),
     CloseProfile,
     SaveProfile,
     AskDeleteProfile,
@@ -299,6 +302,8 @@ pub struct Surface {
     detail_season: Option<Season>,
     detail_season_num: Option<u32>,
     detail_season_menu_open: bool,
+    /// The card that says something is wrong with a title.
+    report: Option<report::Open>,
     loaded_season: Option<(TitleKey, u32)>,
     /// What the server says about a title that a page shows only as a name: the hero's synopsis and
     /// age mark, and a download's artwork. Neither a tile nor a saved file carries them.
@@ -443,6 +448,7 @@ impl Surface {
             detail_season: None,
             detail_season_num: None,
             detail_season_menu_open: false,
+            report: None,
             loaded_season: None,
             facts: BTreeMap::new(),
             facts_asked: BTreeSet::new(),
@@ -794,6 +800,10 @@ impl Surface {
                 self.downloads_open = false;
                 return Vec::new();
             }
+            if self.report.take().is_some() {
+                self.focus = None;
+                return Vec::new();
+            }
             if self.detail_season_menu_open {
                 self.detail_season_menu_open = false;
                 return Vec::new();
@@ -1033,6 +1043,7 @@ impl Surface {
             if let Some(asks) = self
                 .profile_answered(reply)
                 .or_else(|| self.settings_answered(reply))
+                .or_else(|| self.report_answered(reply))
             {
                 out_asks.extend(asks);
             } else if reply.request == WORDS
@@ -1613,6 +1624,7 @@ impl Surface {
             self.leave_managing();
             self.profile_menu_open = false;
             self.detail_season_menu_open = false;
+            self.report = None;
             self.downloads_open = false;
             let was_title = self.on_a_title();
             let back_to = self.returning.take();
@@ -2214,6 +2226,7 @@ impl Surface {
                 }]
             }
             Ask::Local(LocalMove::Settings(what)) => self.settings_does(what),
+            Ask::Local(LocalMove::Report(what)) => self.report_does(what),
             Ask::Local(LocalMove::SettingsTab(tab)) => {
                 self.settings_tab = tab;
                 self.confirm_action = None;

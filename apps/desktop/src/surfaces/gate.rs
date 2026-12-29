@@ -326,7 +326,7 @@ fn adder(surface: &Surface, scene: &mut Scene) {
 /// A card's room round what is in it, and the line round the card.
 pub(super) const CARD_PAD: f64 = 33.0;
 
-fn card_wide(scene: &Scene, most: f64) -> f64 {
+pub(super) fn card_wide(scene: &Scene, most: f64) -> f64 {
     sizes::content(scene.window.wide).min(most)
 }
 
@@ -382,26 +382,26 @@ pub(super) fn say_wrong(scene: &mut Scene, at: Rect, words: String) {
 /// Yes and no, side by side across this column.
 pub(super) fn answers(surface: &Surface, scene: &mut Scene, at: Rect, yes: Ask, no: Ask) {
     let half = (at.wide - 12.0) / 2.0;
-    let no_at = Rect::new(at.x + half + 12.0, at.y, half, 48.0);
-    for (button, label, on, alpha, ask) in [
-        (
-            Rect::new(at.x, at.y, half, 48.0),
-            "common.done",
-            Ink::Background,
-            1.0,
-            yes,
-        ),
-        (no_at, "common.cancel", Ink::Text, 0.16, no),
-    ] {
-        let words = surface.text(label);
-        scene.add(
-            Part::plate(button, Ink::Text, Corner::Button)
-                .opacity(alpha)
-                .touched(Touch::Does(ask))
-                .saying(words.clone()),
-        );
-        scene.add(Part::words(button, on, words, 16.0, 600).middle());
-    }
+    answer(surface, scene, Rect::new(at.x, at.y, half, 48.0), true, yes);
+    let beside = Rect::new(at.x + half + 12.0, at.y, half, 48.0);
+    answer(surface, scene, beside, false, no);
+}
+
+/// One of the two.
+pub(super) fn answer(surface: &Surface, scene: &mut Scene, at: Rect, yes: bool, ask: Ask) {
+    let (label, on, alpha) = if yes {
+        ("common.done", Ink::Background, 1.0)
+    } else {
+        ("common.cancel", Ink::Text, 0.16)
+    };
+    let words = surface.text(label);
+    scene.add(
+        Part::plate(at, Ink::Text, Corner::Button)
+            .opacity(alpha)
+            .touched(Touch::Does(ask))
+            .saying(words.clone()),
+    );
+    scene.add(Part::words(at, on, words, 16.0, 600).middle());
 }
 
 /// The card that asks for a PIN, over the faces.

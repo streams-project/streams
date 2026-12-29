@@ -1243,6 +1243,21 @@ final class MacTests: XCTestCase {
         XCTAssertEqual(MacPlace.shown(signedIn: false, kids: false), [.languages])
     }
 
+    /// The four kinds are the website's, and a report names the title and nobody.
+    @MainActor
+    func testAReportNamesTheTitleAndNobody() throws {
+        let web = try String(contentsOf: Self.repoRoot().appendingPathComponent("apps/web/src/surfaces/report.rs"), encoding: .utf8)
+        let words = try Self.loadStrings("en")
+        for kind in MacTroubleKind.allCases {
+            XCTAssertTrue(web.contains("\"\(kind.rawValue)\"") && web.contains("\"\(kind.word)\""), kind.word)
+            XCTAssertNotNil(words[kind.word])
+        }
+        let sent = MacTroubleKind.sound.report(about: try TitleKey("tv:102"))
+        XCTAssertEqual(sent.code, "viewer_audio")
+        XCTAssertEqual(sent.detail, "title=tv:102 surface=title")
+        XCTAssertTrue(sent.build.hasPrefix("mac ") && sent.build.count <= 80)
+    }
+
     /// Five faces stand in one row of the smallest window, and wrap where they do not.
     func testTheFacesStandWhereTheWebsDo() throws {
         let sheet = try String(contentsOf: Self.repoRoot().appendingPathComponent("apps/web/style.css"), encoding: .utf8)

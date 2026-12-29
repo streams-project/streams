@@ -14,7 +14,7 @@ use super::browse::length;
 use super::letters::{lines_of, wide_of};
 use super::peek::{self, GREY};
 use super::scene::{Corner, Glyph, Ink, Part, Rect, Scene, ScrimDir, Ticket, Touch};
-use super::{Ask, LocalMove, Surface, sizes};
+use super::{Ask, LocalMove, Surface, report, sizes};
 
 /// The column everything stands in, and the air under the last of it.
 const COLUMN: f64 = 1080.0;
@@ -33,6 +33,8 @@ const PLAY: f64 = 48.0;
 const DISC: f64 = 44.0;
 const BESIDE_PLAY: f64 = 12.0;
 const BETWEEN: f64 = 8.0;
+/// From the picture's foot to the flag across from them.
+const FLAG_FOOT: f64 = 24.0;
 /// The title's own lettering, or its name: the type, and its line.
 const LETTERING: (f64, f64) = (420.0, 132.0);
 const NAME: (f64, f64) = (56.0, 66.0);
@@ -95,6 +97,7 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene, detail: &TitleDetail) {
     let x = sizes::margin(scene.window.wide);
     disc(scene, x, y, Glyph::Back, says, ask);
     peek::rating(surface, scene, detail);
+    report::draw(surface, scene, detail.title);
 }
 
 /// The first picture of the first of these roles that has one, and whether it is a tall one.
@@ -223,6 +226,13 @@ fn head(surface: &Surface, scene: &mut Scene, detail: &TitleDetail, art: f64, in
         let says = surface.text("player.open_download");
         let rect = next();
         disc(scene, rect.x, rect.y, Glyph::Download, says, ask);
+    }
+    // Across from the row: something is wrong with this title.
+    if surface.may_report() {
+        let says = surface.text("report.problem");
+        let ask = Ask::Local(LocalMove::Report(report::ReportMove::Open(title)));
+        let foot = art - FLAG_FOOT - DISC;
+        disc(scene, inside.right() - DISC, foot, Glyph::Flag, says, ask);
     }
 }
 
@@ -699,6 +709,7 @@ mod tests {
             ),
             format!("transparent {}%);", SHADE_BESIDE.1 * 100.0),
             format!("padding: 0 var(--beside) {};", px(UNDER_CONTROLS)),
+            format!(".title-report {{ bottom: {};", px(FLAG_FOOT)),
             format!(
                 "max-width: {}; font-size: {}; line-height: {};",
                 px(NAME_WIDE),

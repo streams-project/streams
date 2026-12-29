@@ -47,6 +47,7 @@ enum MacDrawing: Equatable {
     static let transfer = path("M6.99 11 3 15l3.99 4v-3H14v-2H6.99v-3ZM21 9l-3.99-4v3H10v2h7.01v3L21 9Z")
     static let subtitles = path("M21 4H3a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h18a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1ZM20 18H4V6h16ZM6 11h12v2H6ZM8 14h8v2H8Z")
     static let alert = path("M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm1 15h-2v-2h2v2Zm0-4h-2V7h2v6Z")
+    static let flag = path("M5 21V4h9.2l.4 2H20v10h-6.2l-.4-2H7v7H5Zm2-9h8.05l.4 2H18V8h-5.05l-.4-2H7v6Z")
     static let onward = path("M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6-6-6Z")
     static let down = path("M12 16 5 9l1.4-1.4 5.6 5.6 5.6-5.6L19 9z")
 }

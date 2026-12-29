@@ -280,15 +280,17 @@ pub fn ProfileSettings(id: String, leave: Callback<()>) -> impl IntoView {
             None => turn_to(Step::All),
         }
     };
-    let speak = move |code: String| {
-        // The words on the screen follow only the profile that is watching.
-        let watching = shared.session.with_untracked(|session| {
+    let watching = Memo::new(move |_| {
+        shared.session.with(|session| {
             session
                 .as_ref()
                 .and_then(|session| session.profile.clone())
                 .is_some_and(|active| id.with_value(|id| active == *id))
-        });
-        if watching {
+        })
+    });
+    let speak = move |code: String| {
+        // The words on the screen follow only the profile that is watching.
+        if watching.get_untracked() {
             host::choose_language(shared, &code);
         }
         send(ProfileUpdate {
@@ -393,8 +395,8 @@ pub fn ProfileSettings(id: String, leave: Callback<()>) -> impl IntoView {
                 }}
             </section>
             {said}
-            // The first profile of an account stays with it, so it has no such button.
-            {move || profile.with(|p| p.as_ref().is_some_and(|p| !p.main)).then(|| {
+            // The first profile of an account stays, and so does the one that is watching.
+            {move || (!watching.get() && profile.with(|p| p.as_ref().is_some_and(|p| !p.main))).then(|| {
                 if deleting.get() {
                     view! {
                         <div class="settings-card">
