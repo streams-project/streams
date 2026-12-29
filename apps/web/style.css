@@ -727,18 +727,19 @@ button { cursor: pointer; border: 0; background: none; }
 .watch-title-ep { font-size: 14px; font-weight: 500; color: rgb(255 255 255 / 75%); white-space: nowrap; flex: none; }
 .watch-age-card {
   position: absolute;
-  top: 76px;
+  top: 96px;
   inset-inline-start: 28px;
   z-index: 4;
   display: inline-flex;
   align-items: center;
-  gap: 12px;
-  font-size: 20px;
-  font-weight: 500;
-  color: var(--text);
+  line-height: 1;
   pointer-events: none;
+  & .age {
+    margin: 0;
+    font-size: 16px;
+    filter: drop-shadow(0 0 1px rgb(0 0 0 / 55%)) drop-shadow(0 2px 5px rgb(0 0 0 / 55%));
+  }
 }
-.watch-age-bar { width: 6px; height: 28px; background: var(--accent); }
 .watch-flash {
   position: absolute;
   top: 50%;

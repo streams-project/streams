@@ -6,12 +6,13 @@ use contract::account::ProfileSettings;
 use contract::command::{Command, SettingKey};
 use contract::core_msg::{Action, HttpMethod, PlayState, PlayView, SessionState};
 use contract::play::{Cue, SubtitleBody, SubtitleLanguage, TimeWindow, WindowKind};
-use contract::screen::TitleDetail;
+use contract::screen::{AgeMark, AgeTone, TitleDetail};
 use leptos::html::Div;
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::Closure;
 
+use super::age::AgeTicket;
 use super::report::{self, Trouble};
 use super::words::{fill, in_digits, readable_language};
 use super::{focus, icons, label_text, maybe_text, on_window, watch_address};
@@ -41,6 +42,30 @@ fn episode_code(season: u32, episode: u32, digits: &str) -> String {
 
 fn title_api_path(title: contract::TitleKey) -> String {
     format!("/v1/titles/{}", title.to_string().replace(':', "/"))
+}
+
+/// The maturity ticket shown at the start of play (`WindowKind::AgeCard`).
+///
+/// Prefers the title's server-decided [`AgeMark`] so the tone is never re-ranked from the label
+/// alone, and never borrows a rating from a different title. Falls back to the active age-card
+/// window's label with [`AgeTone::Unknown`] before title details arrive.
+fn watch_age_mark(
+    playing: contract::TitleKey,
+    detail: Option<&TitleDetail>,
+    window_label: Option<&str>,
+) -> Option<AgeMark> {
+    let label = window_label.map(str::trim).filter(|text| !text.is_empty())?;
+    if let Some(mark) = detail
+        .filter(|d| d.title == playing)
+        .and_then(|d| d.age.as_ref())
+        .filter(|mark| !mark.label.trim().is_empty())
+    {
+        return Some(mark.clone());
+    }
+    Some(AgeMark {
+        label: label.to_owned(),
+        tone: AgeTone::Unknown,
+    })
 }
 
 /// How far a key moves the film. The phone's `SEEK_MS` (`watch/Watch.kt:43`), which is the only
@@ -1336,14 +1361,18 @@ pub fn Watch() -> impl IntoView {
         };
         clock_text(ms, &digits)
     };
-    let age_label = move || {
+    let age_mark = move || {
         let at_ms = shared.clock.get().time_ms;
-        shared.play.with(|play| {
-            play.as_ref()
-                .and_then(|p| window_now(&p.windows, at_ms, &[WindowKind::AgeCard]))
+        let (playing, label) = shared.play.with(|play| {
+            let Some(play) = play.as_ref() else {
+                return (None, None);
+            };
+            let label = window_now(&play.windows, at_ms, &[WindowKind::AgeCard])
                 .and_then(|w| w.text.clone())
-                .filter(|t| !t.is_empty())
-        })
+                .filter(|t| !t.trim().is_empty());
+            (Some(play.title), label)
+        });
+        watch_age_mark(playing?, active_detail().as_ref(), label.as_deref())
     };
     // The reason the server gave, by its words or its label, and the plain sentence without one.
     let failed_message = move || {
@@ -1428,10 +1457,9 @@ pub fn Watch() -> impl IntoView {
                     </div>
                 }
             })}
-            {move || (!failed()).then(|| age_label().map(|label| view! {
+            {move || (!failed()).then(|| age_mark().map(|mark| view! {
                 <div class="watch-age-card" aria-live="polite">
-                    <span class="watch-age-bar" aria-hidden="true"></span>
-                    <span>{label}</span>
+                    <AgeTicket mark=mark/>
                 </div>
             }))}
             {move || matches!(state.get(), None | Some(PlayState::Resolving | PlayState::Starting | PlayState::Stalled | PlayState::Switching))
@@ -2346,5 +2374,87 @@ mod tests {
         assert!(offers_tracks(2, 0, &[]));
         assert!(offers_tracks(1, 1, &[]));
         assert!(offers_tracks(1, 0, &sidecar));
+    }
+
+    #[test]
+    fn watch_age_mark_uses_ticket_preserves_server_tone_and_falls_back_to_window() {
+        use contract::screen::{AgeMark, AgeTone, TitleDetail};
+        use contract::{TitleKey, TitleKind};
+
+        use super::watch_age_mark;
+
+        let playing = TitleKey::new(TitleKind::Movie, 100).expect("valid title key");
+        let other = TitleKey::new(TitleKind::Movie, 999).expect("valid title key");
+        let server_detail = TitleDetail {
+            title: playing,
+            name: String::from("Signal"),
+            year: Some(2026),
+            overview: None,
+            age: Some(AgeMark {
+                label: String::from("16+"),
+                tone: AgeTone::Pink,
+            }),
+            genres: Vec::new(),
+            cast: Vec::new(),
+            made_by: Vec::new(),
+            images: Vec::new(),
+            seasons: Vec::new(),
+            runtime_min: Some(110),
+            in_list: false,
+            available_from: None,
+            reminder_set: false,
+            rating: None,
+            resume: None,
+            more_like_this: Vec::new(),
+        };
+        let other_detail = TitleDetail {
+            title: other,
+            age: Some(AgeMark {
+                label: String::from("U"),
+                tone: AgeTone::Green,
+            }),
+            ..server_detail.clone()
+        };
+
+        // Server tone is preserved when the detail matches what is playing.
+        assert_eq!(
+            watch_age_mark(playing, Some(&server_detail), Some("16+")),
+            Some(AgeMark {
+                label: String::from("16+"),
+                tone: AgeTone::Pink,
+            })
+        );
+        // A different title's detail is never borrowed; falls back to the window label.
+        assert_eq!(
+            watch_age_mark(playing, Some(&other_detail), Some("16+")),
+            Some(AgeMark {
+                label: String::from("16+"),
+                tone: AgeTone::Unknown,
+            })
+        );
+        // Before detail arrives, falls back to the window label.
+        assert_eq!(
+            watch_age_mark(playing, None, Some(" 15 ")),
+            Some(AgeMark {
+                label: String::from("15"),
+                tone: AgeTone::Unknown,
+            })
+        );
+        // Outside the age-card window, nothing is shown.
+        assert_eq!(watch_age_mark(playing, Some(&server_detail), None), None);
+        assert_eq!(
+            watch_age_mark(playing, Some(&server_detail), Some("  ")),
+            None
+        );
+
+        let css = crate::surfaces::tests_support::flat(&source("apps/web/style.css"));
+        assert!(
+            !css.contains(".watch-age-bar"),
+            "watch age card must draw the cinema ticket, not a red bar"
+        );
+        assert!(
+            css.contains(".watch-age-card { position: absolute; top: 96px; inset-inline-start: 28px;"),
+            "watch age ticket position must align with Desktop and Mac (top 96px, leading 28px)"
+        );
     }
 }

@@ -12,12 +12,12 @@ use std::time::{Duration, Instant};
 use contract::address;
 use contract::core_msg::{Action, PlayState, PlayView};
 use contract::play::{Cue, TimeWindow, WindowKind};
-use contract::screen::ImageRole;
+use contract::screen::{AgeMark, AgeTone, ImageRole, TitleDetail};
 use contract::{EpisodeRef, TitleKey};
 
 use super::downloads::DownloadStatus;
 use super::letters;
-use super::scene::{Corner, Glyph, Ink, Part, Rect, Scene, ScrimDir, Touch};
+use super::scene::{Corner, Glyph, Ink, Part, Rect, Scene, ScrimDir, Ticket, Touch};
 use super::{Ask, LocalMove, Surface, readable_language, sizes};
 
 /// How long a paused title is left alone before its pause screen comes up: the web's
@@ -427,29 +427,38 @@ fn control_wide(wide: f64) -> f64 {
     ((sizes::content(wide) - sizes::GUTTER) / 2.0).clamp(0.0, sizes::READING / 2.0)
 }
 
-/// The age rating card shown once at the start of play (`WindowKind::AgeCard`).
-fn age_card(scene: &mut Scene, wide: f64, label: &str) {
-    let margin = sizes::margin(wide);
-    let top = margin + sizes::pill(wide) + sizes::HERO_GAP;
-    let (size, line_high) = sizes::row_title(wide);
-    let bar_wide = 6.0;
-    let gap = sizes::GUTTER * 2.0;
-    let text_wide = (sizes::content(wide) - bar_wide - gap).max(0.0);
-    scene.add(Part::plate(
-        Rect::new(margin, top, bar_wide, line_high),
-        Ink::Accent,
-        Corner::Square,
-    ));
-    scene.add(
-        Part::words(
-            Rect::new(margin + bar_wide + gap, top, text_wide, line_high),
-            Ink::Text,
-            label,
-            size,
-            500,
-        )
-        .displayed(),
-    );
+/// The maturity mark shown at the start of play (`WindowKind::AgeCard`).
+///
+/// Prefers the title's server-decided [`AgeMark`] so the tone is never re-ranked from the label
+/// alone, and never borrows another title's rating. Falls back to the active age-card window's
+/// label with [`AgeTone::Unknown`] before title details arrive.
+fn watch_age_mark(
+    playing: TitleKey,
+    detail: Option<&TitleDetail>,
+    window_label: Option<&str>,
+) -> Option<AgeMark> {
+    let label = window_label.map(str::trim).filter(|text| !text.is_empty())?;
+    if let Some(mark) = detail
+        .filter(|d| d.title == playing)
+        .and_then(|d| d.age.as_ref())
+        .filter(|mark| !mark.label.trim().is_empty())
+    {
+        return Some(mark.clone());
+    }
+    Some(AgeMark {
+        label: label.to_owned(),
+        tone: AgeTone::Unknown,
+    })
+}
+
+/// The age rating ticket shown once at the start of play (`WindowKind::AgeCard`).
+fn age_card(scene: &mut Scene, wide: f64, mark: &AgeMark) {
+    let edge = 28.0_f64.min(sizes::margin(wide));
+    let top = sizes::BAR_HIGH + 16.0;
+    let ticket = Ticket::new(mark, 16.0);
+    let width = letters::wide_of_ticket(&ticket);
+    let height = ticket.high();
+    scene.add(Part::ticket(Rect::new(edge, top, width, height), ticket).saying(mark.label.clone()));
 }
 
 /// The "Are you still watching?" card shown when several episodes autoplayed untouched.
@@ -1252,11 +1261,13 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         return;
     };
 
-    if let Some(age) = window_now(&play.windows, surface.position_ms, &[WindowKind::AgeCard])
-        .and_then(|window| window.text.as_deref())
-        .filter(|text| !text.is_empty())
-    {
-        age_card(scene, wide, age);
+    if let Some(mark) = watch_age_mark(
+        play.title,
+        surface.facts_of(play.title),
+        window_now(&play.windows, surface.position_ms, &[WindowKind::AgeCard])
+            .and_then(|window| window.text.as_deref()),
+    ) {
+        age_card(scene, wide, &mark);
     }
 
     if !is_live && let Some(offer) = skip_offer(play, surface.position_ms) {
@@ -1457,6 +1468,115 @@ mod tests {
         assert!(scene.says(&book["player.next"]));
         let asks = surface.press(window, &book["player.next"]);
         assert_eq!(asks, vec![Ask::Go("/watch/tv/42/1/3".to_owned())]);
+    }
+
+    #[test]
+    fn age_card_draws_maturity_ticket_and_preserves_server_tone() {
+        use contract::screen::{AgeMark, AgeTone, TitleDetail};
+
+        let window = Window::new(1440.0, 900.0);
+        let play = sample_play();
+        let mut surface = watching(play.clone());
+        surface.at(2_000);
+
+        // Without TitleDetail yet, the age-card window still draws a 16 px cinema ticket at (28, 96).
+        let scene = surface.draw(window);
+        let tickets: Vec<_> = scene
+            .parts
+            .iter()
+            .filter_map(|part| match &part.mark {
+                Mark::Ticket(ticket) => Some((part.rect, ticket)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(tickets.len(), 1, "start of play must draw a maturity ticket");
+        let (rect, ticket) = tickets[0];
+        assert_eq!(ticket.label, "16+");
+        assert_eq!(ticket.tone, AgeTone::Red);
+        assert!((ticket.size - 16.0).abs() < 0.01);
+        assert!((rect.x - 28.0).abs() < 0.01);
+        assert!((rect.y - 96.0).abs() < 0.01);
+        assert!(
+            !scene
+                .parts
+                .iter()
+                .any(|part| matches!(part.mark, Mark::Plate) && part.ink == Ink::Accent && (part.rect.wide - 6.0).abs() < 0.1),
+            "old 6 px accent bar must not be drawn"
+        );
+
+        // With a different title's detail loaded, its rating is never borrowed.
+        let other_title = TitleKey::new(TitleKind::Movie, 999).expect("valid title key");
+        surface.detail = Some(TitleDetail {
+            title: other_title,
+            name: String::from("Other"),
+            year: Some(2026),
+            overview: None,
+            age: Some(AgeMark {
+                label: String::from("U"),
+                tone: AgeTone::Green,
+            }),
+            genres: Vec::new(),
+            cast: Vec::new(),
+            made_by: Vec::new(),
+            images: Vec::new(),
+            seasons: Vec::new(),
+            runtime_min: None,
+            in_list: false,
+            available_from: None,
+            reminder_set: false,
+            rating: None,
+            resume: None,
+            more_like_this: Vec::new(),
+        });
+        let scene = surface.draw(window);
+        let label = scene.parts.iter().find_map(|part| match &part.mark {
+            Mark::Ticket(ticket) => Some(ticket.label.as_str()),
+            _ => None,
+        });
+        assert_eq!(label, Some("16+"));
+
+        // With matching TitleDetail, the server's exact tone is preserved (never re-ranked).
+        surface.detail = Some(TitleDetail {
+            title: play.title,
+            name: String::from("Signal"),
+            year: Some(2026),
+            overview: None,
+            age: Some(AgeMark {
+                label: String::from("16+"),
+                tone: AgeTone::Pink,
+            }),
+            genres: Vec::new(),
+            cast: Vec::new(),
+            made_by: Vec::new(),
+            images: Vec::new(),
+            seasons: Vec::new(),
+            runtime_min: None,
+            in_list: false,
+            available_from: None,
+            reminder_set: false,
+            rating: None,
+            resume: None,
+            more_like_this: Vec::new(),
+        });
+        let scene = surface.draw(window);
+        let tone = scene
+            .parts
+            .iter()
+            .find_map(|part| match &part.mark {
+                Mark::Ticket(ticket) => Some(ticket.tone),
+                _ => None,
+            });
+        assert_eq!(tone, Some(AgeTone::Pink));
+
+        // After the age-card window ends, the ticket disappears.
+        surface.at(4_000);
+        let scene = surface.draw(window);
+        assert!(
+            !scene
+                .parts
+                .iter()
+                .any(|part| matches!(part.mark, Mark::Ticket(_)))
+        );
     }
 
     #[test]

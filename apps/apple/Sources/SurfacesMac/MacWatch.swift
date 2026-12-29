@@ -120,7 +120,7 @@ struct MacWatchView: SwiftUI.View {
             return nil
         }()
         let titleName = activeDetail?.name ?? ""
-        let ageMark = activeDetail.flatMap { macAgeMark($0, playing: play) }
+        let ageMark = macAgeMark(activeDetail, playing: play, positionMs: seen.positionMs)
         let ratePercent = currentRatePercent(for: play)
         let activeSidecar = activeSidecarFileId(for: play)
         let activeSidecarLang = activeSidecarLanguage(for: play)?.lang
@@ -238,7 +238,7 @@ struct MacWatchView: SwiftUI.View {
                 if showingTicket, startedItem == item, let ageMark, !failed {
                     AgeTicket(ageMark, size: 16)
                         .shadow(color: .black.opacity(0.55), radius: 5)
-                        .padding(.leading, 30)
+                        .padding(.leading, 28)
                         .padding(.top, macChromeHeight + 16)
                         .allowsHitTesting(false)
                         .transition(.opacity)
@@ -1252,9 +1252,25 @@ struct MacWatchView: SwiftUI.View {
 }
 
 /// The rating of what is playing, and never the rating of a title whose page was open before it.
-func macAgeMark(_ detail: TitleDetail, playing play: PlayView?) -> AgeMark? {
-    guard let play, play.hasTitle, detail.title == play.title, detail.hasAge, !detail.age.label.isEmpty else { return nil }
-    return detail.age
+/// Falls back to an active `ageCard` time window before title details arrive.
+func macAgeMark(_ detail: TitleDetail?, playing play: PlayView?, positionMs: Int64 = 0) -> AgeMark? {
+    guard let play, play.hasTitle else { return nil }
+    if let detail, detail.title == play.title, detail.hasAge,
+       !detail.age.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        return detail.age
+    }
+    let pos = UInt64(max(0, positionMs))
+    if let card = play.windows.first(where: { $0.kind == .ageCard && pos >= $0.startMs && pos < $0.endMs }),
+       card.hasText {
+        let label = card.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !label.isEmpty {
+            return AgeMark.with {
+                $0.label = label
+                $0.tone = .unspecified
+            }
+        }
+    }
+    return nil
 }
 
 func macUniqueTracks(_ tracks: [Track]) -> [Track] {

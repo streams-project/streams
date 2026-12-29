@@ -685,6 +685,20 @@ final class MacTests: XCTestCase {
         XCTAssertNil(macAgeMark(other, playing: play), "the rating of a title that is not playing")
         XCTAssertNil(macAgeMark(bare, playing: play))
         XCTAssertNil(macAgeMark(own, playing: nil))
+
+        // Before TitleDetail arrives, an active ageCard window still yields a ticket without
+        // borrowing another title's rating.
+        var playWithCard = play
+        playWithCard.windows = [TimeWindow.with {
+            $0.kind = .ageCard
+            $0.startMs = 0
+            $0.endMs = 5_000
+            $0.text = "16+"
+        }]
+        XCTAssertEqual(macAgeMark(nil, playing: playWithCard, positionMs: 1_000)?.label, "16+")
+        XCTAssertEqual(macAgeMark(other, playing: playWithCard, positionMs: 1_000)?.label, "16+")
+        XCTAssertEqual(macAgeMark(own, playing: playWithCard, positionMs: 1_000)?.tone, .pink)
+        XCTAssertNil(macAgeMark(nil, playing: playWithCard, positionMs: 5_000))
     }
 
     // MARK: Pages
