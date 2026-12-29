@@ -599,6 +599,14 @@ def stale_titles(
     return [(kind, title_id) for kind, title_id in rows]
 
 
+def oldest_titles(db: sqlite3.Connection, count: int) -> list[tuple[str, int]]:
+    """The titles asked about longest ago."""
+    rows = db.execute(
+        "SELECT media_type, id FROM titles ORDER BY fetched_at, media_type, id LIMIT ?", (count,)
+    )
+    return [(kind, title_id) for kind, title_id in rows]
+
+
 def season_numbers(seasons: int | None) -> range:
     """Specials and every numbered season. One TMDB does not have is left out of its answer."""
     return range(0, max(1, seasons or 1) + 1)

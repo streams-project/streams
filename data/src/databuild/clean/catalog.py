@@ -169,6 +169,7 @@ def shelved(facts: Facts, verdict: Verdict) -> dict[str, Any]:
         "proof": verdict.score,
         "reasons": json.dumps(verdict.reasons, ensure_ascii=False),
         "item": facts.item,
+        "runtime": facts.runtime or None,
     }
 
 

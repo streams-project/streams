@@ -187,7 +187,7 @@ def speak_for(ctx, titles=(("movie", 1), ("tv", 2), ("movie", 6)), votes=20):
     at = int(NOW.timestamp())
     for kind, title_id in titles:
         db.execute("INSERT INTO items VALUES (?,?,?)", (kind, title_id, f"Q{title_id}{kind}"))
-        db.execute("INSERT INTO known VALUES (?,?,?,?)", (f"Q{title_id}{kind}", "en fr", 0, at))
+        db.execute("INSERT INTO known VALUES (?,?,0,0,0,?)", (f"Q{title_id}{kind}", "en fr", at))
         db.execute("INSERT INTO listed VALUES (?,?,'voted',?,'',?)", (kind, title_id, votes, at))
     db.commit()
     db.close()
@@ -516,7 +516,9 @@ def test_six_month_refresh_fetches_old_titles_and_purges_what_is_gone(context, k
     assert db.execute("SELECT count(*) FROM episodes").fetchone() == (0,)
 
 
-def test_refresh_comes_before_an_answer_is_too_old_and_sooner_for_a_new_title(context, key_file):
+def test_refresh_comes_before_an_answer_is_too_old_and_sooner_for_a_new_title(
+    context, key_file, monkeypatch
+):
     transport = full_transport()
     ctx = context(transport, api_base=API, exports_base=EXPORTS, key_file=key_file)
     speak_for(ctx)
@@ -534,11 +536,25 @@ def test_refresh_comes_before_an_answer_is_too_old_and_sooner_for_a_new_title(co
         pull_refresh(ctx)
         return [c.path for c in transport.calls[before:]]
 
+    monkeypatch.setattr("databuild.pull.details.RESTED_DAYS", 999)
     assert refreshed(149, "2020-01-01") == []
     assert refreshed(151, "2020-01-01") == ["/movie/1"]
     # facts about a new title change by the week, and they decide whether it outlives its grace
     assert refreshed(29, "2026-10-01") == []
     assert refreshed(31, "2026-10-01") == ["/movie/1"]
+
+
+def test_refresh_spreads_a_first_pull_over_the_months_that_follow(context, key_file):
+    transport = full_transport()
+    ctx = context(transport, api_base=API, exports_base=EXPORTS, key_file=key_file)
+    speak_for(ctx)
+    pull_details(ctx)
+    db = sqlite3.connect(ctx.work / "pull.db")
+    db.execute("UPDATE titles SET fetched_at = ?", (int(NOW.timestamp()) - 40 * 86400,))
+    db.commit()
+    before = len(transport.calls)
+    pull_refresh(ctx)
+    assert [c.path for c in transport.calls[before:]] == ["/movie/1"], "one week's share of two"
 
 
 def test_refresh_leaves_titles_inside_the_limit(context, key_file):

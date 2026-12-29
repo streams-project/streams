@@ -1,7 +1,8 @@
 """Why a title is in the catalogue: proof, from people who do not copy one another.
 
-Four groups can vouch for a title: the people who write encyclopaedias, the people who watch, the
-boards and shops that release films, and the channels that broadcast series. Each group gives a
+Five groups can vouch for a title: the people who write encyclopaedias, the archives and databases
+that catalogue films, the people who watch, the boards that rate what is released, and the channels
+that broadcast series. Each group gives a
 title nothing, a sign or a proof. A title goes on the shelves with one proof, or with signs from two
 groups. Popularity is not a group: it moves by the day and it favours one language, so it neither
 lets a title in nor keeps one out.
@@ -58,6 +59,7 @@ class Facts:
     rating: float = 0.0
     editions: frozenset[str] = frozenset()
     awards: int = 0
+    catalogues: int = 0
     certificates: Mapping[str, str] = field(default_factory=dict)
     shops: frozenset[str] = frozenset()
     networks: tuple[str, ...] = ()
@@ -148,6 +150,15 @@ def articles_level(facts: Facts, norms: Norms, bar: Bar) -> tuple[int, str]:
     return SIGN, words
 
 
+def catalogue_level(facts: Facts, bar: Bar) -> tuple[int, str]:
+    """Film archives and databases that list the title. Each country has its own, so this speaks
+    for films few write about in English. Machines copy such lists too, so it takes many to be a
+    sign and no number is a proof."""
+    if facts.catalogues >= bar.catalogues:
+        return SIGN, f"catalogues:{facts.catalogues}"
+    return NOTHING, ""
+
+
 def audience_level(facts: Facts, norms: Norms, bar: Bar) -> tuple[int, str]:
     usual = norms.usual_votes(facts)
     if facts.votes >= max(bar.votes_proof_least, bar.audience_proof * usual):
@@ -189,9 +200,10 @@ Level = tuple[int, str]
 
 
 def about_itself(facts: Facts, norms: Norms, bar: Bar) -> dict[str, Level]:
-    """The three groups that speak about the title and not about who showed it."""
+    """The groups that speak about the title and not about who showed it."""
     return {
         "articles": articles_level(facts, norms, bar),
+        "catalogues": catalogue_level(facts, bar),
         "audience": audience_level(facts, norms, bar),
         "release": release_level(facts, bar),
     }
@@ -223,6 +235,7 @@ def score_of(facts: Facts, norms: Norms, bar: Bar) -> float:
     against_peers = facts.votes / max(norms.usual_votes(facts), float(bar.votes_sign_least))
     parts = [
         part(counted(facts, norms, bar), bar.full_articles),
+        part(max(0, facts.catalogues - bar.catalogues // 2), bar.full_catalogues),
         part(against_peers, bar.full_audience),
         part(boards(facts) + min(1, shops(facts, bar)), bar.full_boards),
     ]
@@ -273,12 +286,14 @@ def judge(facts: Facts, norms: Norms, bar: Bar, as_of: date) -> Verdict:
 
     if facts.extra and best < PROOF:
         return to(SEARCH, "extra", "an extra")
-    if facts.kind == "movie" and facts.runtime < bar.min_runtime:
-        # A short needs more behind it than a feature, and signs are not enough for a film nobody
-        # timed, because most of those are shorts.
-        if best == PROOF and (signs >= 2 or not facts.runtime):
+    if facts.kind == "movie" and 0 < facts.runtime < bar.min_runtime:
+        # a short needs more behind it than a feature
+        if best == PROOF and signs >= 2:
             return to(BROWSE, "proof")
-        return to(SEARCH, "form", "short" if facts.runtime else "no running time")
+        return to(SEARCH, "form", "short")
+    if facts.kind == "movie" and not facts.runtime and not facts.item and best < PROOF:
+        # a film nobody timed and no encyclopaedia knows of is most often a short
+        return to(SEARCH, "form", "no running time")
 
     if vouched(found):
         return to(BROWSE, "proof")

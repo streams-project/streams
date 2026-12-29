@@ -72,6 +72,8 @@ class Bar:
     edition_titles: int = 100
     lesser_articles: int = 3
     famous_articles: int = 9
+    # Film archives and databases that list a title, for a sign.
+    catalogues: int = 15
     # Votes, as a share of what a known title of its kind, language and decade usually has.
     audience_proof: float = 1.0
     audience_sign: float = 0.25
@@ -99,6 +101,7 @@ class Bar:
     row_rating: float = 5.5
     # The score, 0 to 1: the values at which a group says all it can, and how far one is trusted.
     full_articles: int = 30
+    full_catalogues: int = 40
     full_audience: float = 20.0
     full_boards: int = 12
     trust: float = 0.7

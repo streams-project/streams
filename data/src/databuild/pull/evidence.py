@@ -1,5 +1,6 @@
-"""What people outside TMDB say about its titles: encyclopaedia articles and awards, from Wikidata,
-which is CC0. Kept in `evidence.db` beside the pull file, so a day without an answer loses nothing.
+"""What people outside TMDB say about its titles: encyclopaedia articles, awards, how many film
+archives and databases list a title, and its running time. All from Wikidata, which is CC0. Kept in
+`evidence.db` beside the pull file, so a day without an answer loses nothing.
 
 A list of every entry with a TMDB id comes first, in one query a kind. Articles and awards then come
 in batches, the entries never asked about first and the oldest answers after them.
@@ -26,21 +27,25 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS items (
   media_type TEXT, id INTEGER, item TEXT, PRIMARY KEY (media_type, id)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS known (
-  item TEXT PRIMARY KEY, editions TEXT NOT NULL, awards INTEGER NOT NULL, asked INTEGER NOT NULL
-) WITHOUT ROWID;
+  item TEXT PRIMARY KEY, editions TEXT NOT NULL, awards INTEGER NOT NULL,
+  catalogues INTEGER NOT NULL, minutes INTEGER NOT NULL, asked INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS listed (
   media_type TEXT, id INTEGER, list TEXT, votes INTEGER, day TEXT, seen INTEGER,
   PRIMARY KEY (media_type, id, list)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS runs (name TEXT PRIMARY KEY, day TEXT, rows INTEGER);
 """
-ITEMS = "SELECT ?item ?id WHERE {{ ?item wdt:{prop} ?id . }}"
+# The list of a kind is too long for one answer, so it is asked for by the last digit of the id.
+ITEMS = 'SELECT ?item ?id WHERE {{ ?item wdt:{prop} ?id . FILTER(STRENDS(?id, "{digit}")) }}'
 KNOWN = """
 SELECT ?item (GROUP_CONCAT(DISTINCT ?site; separator=" ") AS ?sites)
-       (COUNT(DISTINCT ?award) AS ?awards) WHERE {{
+       (COUNT(DISTINCT ?award) AS ?awards) (SAMPLE(?ids) AS ?catalogues)
+       (MAX(?time) AS ?minutes) WHERE {{
   VALUES ?item {{ {items} }}
   OPTIONAL {{ ?page schema:about ?item ; schema:isPartOf ?site .
              FILTER(CONTAINS(STR(?site), "{wikipedia}")) }}
   OPTIONAL {{ ?item wdt:P166 ?award . }}
+  OPTIONAL {{ ?item wikibase:identifiers ?ids . }}
+  OPTIONAL {{ ?item wdt:P2047 ?time . }}
 }} GROUP BY ?item
 """
 
@@ -50,6 +55,8 @@ class Known:
     item: str = ""
     editions: frozenset[str] = frozenset()
     awards: int = 0
+    catalogues: int = 0
+    minutes: int = 0
 
 
 def open_evidence(path: Path) -> sqlite3.Connection:
@@ -67,6 +74,15 @@ def editions_of(sites: str) -> str:
     """The addresses of editions as their short names, such as `en fr`."""
     names = (site.split("//")[-1].split(WIKIPEDIA)[0] for site in sites.split() if site)
     return " ".join(sorted({name for name in names if name}))
+
+
+def _whole(text: str | None) -> int:
+    """A count or a number of minutes. Anything longer than a day is a slip."""
+    try:
+        value = round(float(text or 0))
+    except ValueError:
+        return 0
+    return value if 0 <= value <= 1440 else 0
 
 
 def note_run(db: sqlite3.Connection, name: str, day: str, rows: int) -> None:
@@ -121,7 +137,12 @@ def pull_evidence(
     )
     db = open_evidence(evidence_db(ctx))
     for kind, prop in (("movie", FILM_ID), ("tv", SERIES_ID)):
-        count = replace_items(ctx, db, kind, client.select(ITEMS.format(prop=prop)))
+        rows = [
+            row
+            for digit in range(10)
+            for row in client.select(ITEMS.format(prop=prop, digit=digit))
+        ]
+        count = replace_items(ctx, db, kind, rows)
         ctx.say(f"evidence: {count} entries of kind {kind}")
     now = int(ctx.now().timestamp())
     todo = due(db, now - settings.refresh_days * 86400)
@@ -129,17 +150,22 @@ def pull_evidence(
         todo = todo[:limit]
     ctx.say(f"evidence: {len(todo)} entries to ask about")
 
-    def ask(items: list[str]) -> list[tuple[str, str, int, int]] | StageFailed:
+    def ask(items: list[str]) -> list[tuple] | StageFailed:
         names = " ".join(f"wd:{item}" for item in items)
         try:
             rows = client.select(KNOWN.format(items=names, wikipedia=WIKIPEDIA))
         except StageFailed as lost:
             return lost
         found = {
-            item_of(r["item"]): (editions_of(r.get("sites", "")), int(r.get("awards", 0)))
+            item_of(r["item"]): (
+                editions_of(r.get("sites", "")),
+                _whole(r.get("awards")),
+                _whole(r.get("catalogues")),
+                _whole(r.get("minutes")),
+            )
             for r in rows
         }
-        return [(item, *found.get(item, ("", 0)), now) for item in items]
+        return [(item, *found.get(item, ("", 0, 0, 0)), now) for item in items]
 
     batches = [todo[i : i + BATCH] for i in range(0, len(todo), BATCH)]
     lost = 0
@@ -148,7 +174,7 @@ def pull_evidence(
             if isinstance(answer, StageFailed):
                 lost += 1
                 continue
-            db.executemany("INSERT OR REPLACE INTO known VALUES (?,?,?,?)", answer)
+            db.executemany("INSERT OR REPLACE INTO known VALUES (?,?,?,?,?,?)", answer)
             db.commit()
     note_run(db, "known", ctx.as_of.isoformat(), len(todo) - lost * BATCH)
     db.commit()
@@ -168,16 +194,17 @@ def read_known(path: Path) -> dict[tuple[str, int], Known]:
     db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     try:
         rows = db.execute(
-            "SELECT i.media_type, i.id, i.item, k.editions, k.awards FROM items i"
+            "SELECT i.media_type, i.id, i.item, k.editions, k.awards, k.catalogues, k.minutes"
+            " FROM items i"
             " LEFT JOIN known k ON k.item = i.item"
         )
         # editions repeat across titles, so each set of them is held once
         sets: dict[str, frozenset[str]] = {}
         held = {}
-        for kind, title_id, item, editions, awards in rows:
+        for kind, title_id, item, editions, *counts in rows:
             text = editions or ""
             held[kind, title_id] = Known(
-                item, sets.setdefault(text, frozenset(text.split())), awards or 0
+                item, sets.setdefault(text, frozenset(text.split())), *(n or 0 for n in counts)
             )
         return held
     finally:

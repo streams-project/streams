@@ -172,9 +172,17 @@ def test_a_short_needs_more_behind_it_than_a_feature():
     short = replace(FILM, runtime=12)
     assert shelf(replace(short, votes=90)) == SEARCH
     assert shelf(replace(short, votes=90, editions=articles("en"))) == BROWSE
-    untimed = replace(FILM, runtime=0)
+    untimed = replace(FILM, runtime=0, votes=10, editions=articles("en"))
+    assert shelf(untimed) == SEARCH
     assert shelf(replace(untimed, votes=90)) == BROWSE
-    assert shelf(replace(untimed, votes=10, editions=articles("en"))) == SEARCH
+    assert shelf(replace(untimed, item="Q1")) == BROWSE, "it is known as a film, only not timed"
+
+
+def test_many_catalogues_are_a_sign_and_never_a_proof():
+    listed = replace(FILM, catalogues=60)
+    assert shelf(listed) == SEARCH
+    assert shelf(replace(listed, editions=articles("de"))) == BROWSE
+    assert shelf(replace(FILM, catalogues=14, editions=articles("de"))) == SEARCH
 
 
 def test_a_title_needs_a_poster_and_a_story():

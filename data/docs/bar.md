@@ -12,6 +12,7 @@ number while nothing about it changed, and the number favours one language.
 | Who speaks | A sign | A proof |
 |---|---|---|
 | Encyclopaedia writers | 1 article | 3 articles for a film, 5 for a series |
+| Film archives and databases | 15 of them list it | never |
 | Viewers | a quarter of the votes usual for its kind, language and decade, and at least 3 | as many as usual, and at least 10 |
 | Age boards | 1 country's certificate, and it can be watched somewhere | 2 countries for a film, 4 for a series |
 | Channels | 60 percent of the channel's other series are vouched for | never |
@@ -37,6 +38,11 @@ evidence at all that is 22 to 29 percent. Three in four counts as a proof, one i
 | 2 articles | 0.69 to 0.73 | 0.54 to 0.79 |
 | 3 or 4 articles | 0.76 to 0.83 | 0.67 to 0.75 |
 | 5 to 8 articles | 0.81 to 1.00 | 0.85 to 0.96 |
+| listed by 0 archives and databases | 0.18 | 0.19 |
+| listed by 5 to 9 | 0.42 | 0.38 to 0.52 |
+| listed by 10 to 14 | 0.54 | 0.69 |
+| listed by 15 or more | 0.88 | 0.92 |
+| listed by 15 or more, and no article | 0.77 | 0.96 |
 | no votes | 0.22 | 0.24 |
 | under a quarter of the usual votes | 0.35 to 0.41 | 0.36 to 0.49 |
 | a quarter to a half | 0.72 | 0.52 |
@@ -51,7 +57,29 @@ evidence at all that is 22 to 29 percent. Three in four counts as a proof, one i
 | channel under half vouched for | | 0.52 |
 | channel 70 percent or more | | 0.88 |
 
-The final score uses other evidence, which no rule reads.
+## What it scores
+
+Scored on 2026-12-29 on evidence no rule reads: titles seen on a large service's own pages, titles
+with an award, and a fair draw from all of TMDB. The usual values were learned from the sample above
+and not from these titles. The honest score has that service and all awards switched off.
+
+| | Old rule | This bar, signals off | This bar, signals on |
+|---|---|---|---|
+| titles of the large service kept | 62.9% | 94.6% | 95.2% |
+| titles with an award kept | 34.6% | 90.7% | 97.3% |
+| wanted titles ranked above others of their kind, side and era (0.5 is chance) | 0.851 | 0.938 | 0.955 |
+| films, scaled to all of TMDB | 20,700 | 202,400 (186,700 to 219,100) | 202,400 |
+| series | 25,100 | 54,800 (49,800 to 60,200) | 55,000 |
+
+**The award column is not fully independent.** Awards, articles and the count of databases all come from
+Wikidata, and a title can only have an award there if it has an entry there. An entry alone earns
+nothing, but people who enter awards also enter articles and database ids, so that column flatters the
+bar. The large service's column does not have this fault and is the one to trust.
+
+Known weak spots: award winners in Chinese (22 of 41 kept with awards off). Most have one article, no
+votes and no certificate, since mainland China has no age board. No general rule was found that keeps them and
+not the titles that look the same. They can be found by name, and awards, which are on by default, keep
+93 percent of them.
 
 ## Rules that need a word
 
@@ -68,7 +96,11 @@ The final score uses other evidence, which no rule reads.
   judged like any other, on facts asked for again every month.
 - **Titles that are not out** wait on the shelf `soon`, with one sign, and only a list of what is coming
   shows them.
-- **Shorts** need a proof and a second group. A film nobody timed needs a proof, since most are shorts.
+- **Shorts** need a proof and a second group. A running time TMDB lacks is taken from Wikidata. A film
+  neither has timed counts as a feature when Wikidata knows it: of 46 such films it could settle, one
+  was a short. Otherwise it needs a proof.
+- **Archives and databases** are counted by the identifiers of a Wikidata entry. They never prove a
+  title alone, because machines copy such lists.
 - **Known to be bad** is a settled rating under 4 with 20 votes or more. Such a title leaves search too,
   unless enough articles say it is famous for it.
 - **One work with two entries** is recognised by the same Wikidata item or the same IMDb id. The better
@@ -85,8 +117,9 @@ The final score uses other evidence, which no rule reads.
 
 ## What the pull asks about
 
-`evidence` asks Wikidata which TMDB ids have articles and awards. `lists` asks TMDB for every title
+`evidence` asks Wikidata which TMDB ids have articles, awards and other identifiers. `lists` asks TMDB for every title
 with 3 votes or more and for every title that came out in the last 180 days or will in the next. `pull`
 fetches what either names and the daily export says still exists, the best spoken for first, so a run
 that is stopped has the titles that matter. Nothing is left out for being unpopular. Seasons are fetched
-for kept series only.
+for kept series only. `refresh` renews answers from 150 days, those of new titles from 30, and a week's
+share of the oldest every time, so a first pull does not fall due all at once.

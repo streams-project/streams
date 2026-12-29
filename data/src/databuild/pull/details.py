@@ -12,9 +12,21 @@ from ..context import Context
 from ..errors import StageFailed
 from .evidence import evidence_db, read_known, read_lists
 from .exports import read_export
-from .tmdb import Client, make_client, open_pull, pull_db, pull_seasons, pull_titles, stale_titles
+from .tmdb import (
+    Client,
+    make_client,
+    oldest_titles,
+    open_pull,
+    pull_db,
+    pull_seasons,
+    pull_titles,
+    stale_titles,
+)
 
 Key = tuple[str, int]
+WEEK = 7
+# An answer younger than this is not asked for again to spread the work.
+RESTED_DAYS = 30
 
 
 def candidates(ctx: Context) -> list[Key]:
@@ -99,6 +111,13 @@ def pull_refresh(ctx: Context, limit: int = 0) -> None:
     days = min(ctx.settings.tmdb.refresh_after, ctx.settings.tmdb.refresh_days)
     new = (ctx.as_of - timedelta(days=ctx.settings.bar.grace_days)).isoformat()
     todo = stale_titles(db, _cutoff(ctx, days), new, _cutoff(ctx, ctx.settings.tmdb.refresh_new))
+    # A first pull fetches everything in a day or two, and would all fall due together half a year
+    # later. A slice of the oldest goes along each week, so the work is spread and none is late.
+    held = db.execute("SELECT count(*) FROM titles").fetchone()[0]
+    recent = int(_cutoff(ctx, RESTED_DAYS).timestamp())
+    rested = db.execute("SELECT count(*) FROM titles WHERE fetched_at < ?", (recent,)).fetchone()[0]
+    slice_ = min(math.ceil(held * WEEK / days), rested)
+    todo = list(dict.fromkeys([*todo, *oldest_titles(db, slice_)]))
     if limit:
         todo = todo[:limit]
     ctx.say(f"refresh: {len(todo)} titles older than {days} days, or new and changing")

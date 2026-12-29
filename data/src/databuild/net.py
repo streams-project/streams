@@ -5,6 +5,7 @@ An error text never holds an address or a query, because a query can hold a key.
 
 from __future__ import annotations
 
+import http.client
 import json
 import urllib.error
 import urllib.parse
@@ -58,7 +59,8 @@ class UrlTransport:
                 return Reply(r.status, r.read(), {k.lower(): v for k, v in r.headers.items()})
         except urllib.error.HTTPError as e:
             return Reply(e.code, e.read(), {k.lower(): v for k, v in e.headers.items()})
-        except (urllib.error.URLError, TimeoutError, OSError) as e:
+        except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as e:
+            # an answer cut off in the middle is no answer
             raise NetError(type(e).__name__) from None
 
 

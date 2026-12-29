@@ -29,9 +29,10 @@ ENDPOINT = "https://facts.fake.test/sparql"
 class FakeWikidata:
     """Answers the two questions of the stage from tables. `down` makes every batch fail."""
 
-    def __init__(self, films, series, articles, awards=None):
+    def __init__(self, films, series, articles, awards=None, more=None):
         self.ids = {"P4947": films, "P4983": series}
         self.articles, self.awards = articles, awards or {}
+        self.more = more or {}
         self.down = False
         self.batches = []
 
@@ -40,9 +41,11 @@ class FakeWikidata:
         rows = []
         if "VALUES" not in query:
             prop = re.search(r"wdt:(P\d+) \?id", query)[1]
+            digit = re.search(r'STRENDS\(\?id, "(\d)"\)', query)[1]
             rows = [
                 {"item": f"http://facts.fake.test/entity/{item}", "id": str(title_id)}
                 for item, title_id in self.ids[prop]
+                if str(title_id).endswith(digit)
             ]
         else:
             items = re.findall(r"wd:(Q\d+)", query)
@@ -52,6 +55,7 @@ class FakeWikidata:
             for item in items:
                 sites = " ".join(f"//{e}.wikipedia.org/" for e in self.articles.get(item, ()))
                 row = {"item": f"x/{item}", "sites": sites, "awards": self.awards.get(item, 0)}
+                row.update(self.more.get(item, {}))
                 rows.append(row)
         found = [{k: {"value": str(v)} for k, v in row.items()} for row in rows]
         return Reply(200, json.dumps({"results": {"bindings": found}}).encode())
@@ -78,6 +82,15 @@ def test_articles_and_awards_are_kept_by_title(context):
     assert (held["movie", 10].item, held["movie", 10].awards) == ("Q1", 0)
     assert (held["tv", 10].editions, held["tv", 10].awards) == (frozenset(), 3)
     assert editions_of("//en.wikipedia.org/ //en.wikipedia.org/") == "en"
+
+
+def test_catalogues_and_minutes_come_with_the_same_question(context):
+    more = {"Q1": {"catalogues": 21, "minutes": "95.0"}, "Q2": {"minutes": "5400"}}
+    ctx = ask(context, FakeWikidata([("Q1", 1)], [("Q2", 2)], {}, more=more))
+    run(ctx)
+    held = read_known(evidence_db(ctx))
+    assert (held["movie", 1].catalogues, held["movie", 1].minutes) == (21, 95)
+    assert held["tv", 2].minutes == 0, "seconds written as minutes are left out"
 
 
 def test_an_id_two_entries_claim_goes_to_the_older_one(context):
@@ -108,6 +121,22 @@ def test_a_source_that_is_down_loses_nothing_and_fails_the_job(context):
     fake.down = True
     with pytest.raises(StageFailed, match="what is held stays"):
         run(ctx)
+    assert read_known(evidence_db(ctx))["movie", 1].editions == frozenset({"en"})
+
+
+def test_an_answer_that_ends_in_an_error_text_is_asked_for_again(context):
+    fake = FakeWikidata([("Q1", 1)], [("Q2", 2)], {"Q1": ["en"]})
+    broken = [True]
+
+    def cut(request):
+        whole = fake(request)
+        if broken:
+            broken.clear()
+            return Reply(200, whole.body[:-3] + b"java.util.concurrent.TimeoutException")
+        return whole
+
+    ctx = ask(context, cut)
+    run(ctx)
     assert read_known(evidence_db(ctx))["movie", 1].editions == frozenset({"en"})
 
 
