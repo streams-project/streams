@@ -26,7 +26,7 @@ import {
   lineStart,
 } from "../numbers";
 import type { Shell } from "../ports";
-import { KEY, say, sayBoth } from "../words";
+import { KEY, dayWords, say, sayBoth } from "../words";
 import { scaledFont, screenRemote } from "./remote";
 
 const STILL_WIDE = 459;
@@ -238,7 +238,7 @@ export function Notifications(props: { shell: Shell }) {
                       color={COLOUR.text}
                     />
                     <label
-                      text={row.item.date ?? ""}
+                      text={dayWords(row.item.date, seen().language, words()[KEY.digits])}
                       translation={[0, 144]}
                       width={textColWide}
                       horizAlign={lineStart(rtl())}

@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+#include "days.h"
+
 namespace streams::gate {
 namespace {
 
@@ -64,7 +66,9 @@ std::string fillAge(const std::string &pattern, const std::string &age) {
 
 // ------------------------------------------------------------------------------- FeatureItem
 
-std::string FeatureItem::lineText(const streams::settings::Words &words) const {
+std::string FeatureItem::lineText(const streams::settings::Words &words,
+                                  const std::string &language,
+                                  const std::string &today) const {
     if (line_kind == "ranked" && has_rank && rank > 0) {
         const bool is_series = media == "tv" || key.rfind("tv:", 0) == 0;
         const std::string pattern =
@@ -72,10 +76,22 @@ std::string FeatureItem::lineText(const streams::settings::Words &words) const {
         return fillToken(pattern, "{rank}", std::to_string(rank));
     }
     if (line_kind == "coming" && !date.empty()) {
-        return fillToken(streams::settings::lookup(words, "gate.coming"), "{date}", date);
+        const std::string pattern = streams::settings::lookup(words, "gate.coming");
+        const std::string formatted = streams::days::comingDayWords(
+            date, language, streams::settings::lookup(words, "language.digits"), today);
+        if (pattern.empty() || formatted.empty()) {
+            return std::string();
+        }
+        return fillToken(pattern, "{date}", "\u2068" + formatted + "\u2069");
     }
     if (line_kind == "seasons_coming" && !date.empty()) {
-        return fillToken(streams::settings::lookup(words, "gate.seasons_coming"), "{date}", date);
+        const std::string pattern = streams::settings::lookup(words, "gate.seasons_coming");
+        const std::string formatted = streams::days::comingDayWords(
+            date, language, streams::settings::lookup(words, "language.digits"), today);
+        if (pattern.empty() || formatted.empty()) {
+            return std::string();
+        }
+        return fillToken(pattern, "{date}", "\u2068" + formatted + "\u2069");
     }
     return std::string();
 }

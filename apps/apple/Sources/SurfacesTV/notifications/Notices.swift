@@ -58,7 +58,7 @@ struct NoticeLine: View {
                     Text(kindWords).brand(Self.smallType, 600).foregroundStyle(Accent).lineLimit(1)
                 }
                 Text(notice.tile.name).brand(Self.nameType, 700).foregroundStyle(ink).lineLimit(1)
-                Text(notice.date.rawValue).brand(Self.smallType).foregroundStyle(Muted).lineLimit(1)
+                Text(dayWords(notice.date.rawValue)).brand(Self.smallType).foregroundStyle(Muted).lineLimit(1)
             }
             Spacer(minLength: 0)
         }

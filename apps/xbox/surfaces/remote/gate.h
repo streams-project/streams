@@ -101,8 +101,11 @@ struct FeatureItem {
     std::string date;
 
     // Formats the localized feature line (`gate.ranked.films`, `gate.ranked.series`, `gate.coming`,
-    // `gate.seasons_coming`) with all placeholders filled, or empty when `line_kind == "none"`.
-    std::string lineText(const streams::settings::Words &words) const;
+    // `gate.seasons_coming`) with all placeholders filled and coming-soon dates formatted without
+    // the year unless strictly more than 11 months after `today`, or empty when unreadable.
+    std::string lineText(const streams::settings::Words &words,
+                         const std::string &language = "en",
+                         const std::string &today = "") const;
 };
 
 // Top-left Profile Menu overlay (`ProfileMenu.kt` / Roku `ProfileMenu.tsx`): floating card over a

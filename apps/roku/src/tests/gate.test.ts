@@ -62,9 +62,20 @@ describe("GateFocus vertical TV column and PIN modal", () => {
     expect(arRanked).toContain("٣");
     expect(arRanked).not.toContain("{rank}");
 
-    const coming = gateLineText({ kind: "coming", date: "2027-01-15" }, "movie:202", EN);
-    expect(coming).toContain("2027-01-15");
+    const today = { year: 2026, month: 12, day: 29 };
+    const coming = gateLineText({ kind: "coming", date: "2027-01-15" }, "movie:202", EN, "en", today);
+    expect(coming).toContain("15 January");
+    expect(coming).not.toContain("2027");
     expect(coming).not.toContain("{date}");
+
+    const comingFar = gateLineText({ kind: "coming", date: "2028-01-15" }, "movie:202", EN, "en", today);
+    expect(comingFar).toContain("15 January 2028");
+
+    const seasonsComing = gateLineText({ kind: "seasons_coming", date: "2027-02-04" }, "tv:203", EN, "en", today);
+    expect(seasonsComing).toContain("4 February");
+    expect(seasonsComing).not.toContain("{date}");
+
+    expect(gateLineText({ kind: "coming", date: "2026-13-45" }, "movie:204", EN, "en", today)).toBe("");
   });
 });
 

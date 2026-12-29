@@ -1,4 +1,5 @@
 import Contract
+import Foundation
 import Ports
 import SwiftUI
 
@@ -392,7 +393,7 @@ struct NotificationsView: SwiftUI.View {
                                         .clipShape(RoundedRectangle(cornerRadius: Round.card))
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text(item.tile.name).brand(16, item.unread ? 700 : 500).foregroundStyle(Ink)
-                                        Text(item.date.rawValue).brand(13, 400).foregroundStyle(InkSoft)
+                                        Text(visionDayWords(item.date.rawValue, language: seen.language, digits: seen.words["language.digits"] ?? "latn")).brand(13, 400).foregroundStyle(InkSoft)
                                     }
                                     Spacer()
                                 }
@@ -747,4 +748,32 @@ struct VisionProblemView: SwiftUI.View {
         .plate(Round.panel)
         .forward(Depth.panel)
     }
+}
+
+/// Formats a `CalendarDay` as day, full month, and year ("29 December 2026" in English), or empty
+/// when unreadable, matching `SurfacesTV/parts/Days.swift`.
+private func visionDayWords(_ raw: String, language: String, digits: String) -> String {
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    let parts = trimmed.split(separator: "-", omittingEmptySubsequences: false)
+    guard parts.count == 3,
+          parts[0].count == 4, parts[1].count == 2, parts[2].count == 2,
+          let year = Int(parts[0]), let month = Int(parts[1]), let day = Int(parts[2])
+    else { return "" }
+    var cal = Calendar(identifier: .gregorian)
+    cal.timeZone = TimeZone(identifier: "UTC")!
+    var comps = DateComponents()
+    comps.calendar = cal
+    comps.timeZone = cal.timeZone
+    comps.year = year
+    comps.month = month
+    comps.day = day
+    guard comps.isValidDate(in: cal), let date = cal.date(from: comps) else { return "" }
+    let base = (language.isEmpty || language == "en") ? "en_GB" : language
+    let nums = digits.isEmpty ? "latn" : digits
+    let formatter = DateFormatter()
+    formatter.calendar = cal
+    formatter.timeZone = cal.timeZone
+    formatter.locale = Locale(identifier: "\(base)@numbers=\(nums)")
+    formatter.setLocalizedDateFormatFromTemplate("dMMMMy")
+    return formatter.string(from: date)
 }

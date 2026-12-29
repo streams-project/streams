@@ -44,16 +44,8 @@ public struct SettingsRow: Equatable, Sendable {
     }
 }
 
-private let dateFormatter: DateFormatter = {
-    let formatter = DateFormatter()
-    formatter.dateFormat = "yyyy-MM-dd HH:mm"
-    return formatter
-}()
-
 public func formatSeenMs(_ ms: Int) -> String {
-    guard ms > 0 else { return "" }
-    let date = Date(timeIntervalSince1970: Double(ms) / 1000.0)
-    return dateFormatter.string(from: date)
+    momentWords(ms)
 }
 
 public func buildSettingsRows(

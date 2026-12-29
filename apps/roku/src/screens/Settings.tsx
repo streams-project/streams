@@ -25,7 +25,7 @@ import {
 } from "../numbers";
 import { black, white } from "../parts";
 import type { Shell } from "../ports";
-import { KEY, say } from "../words";
+import { KEY, momentWords, say } from "../words";
 import { Pill, pillWide } from "./Parts";
 import { SignIn } from "./SignIn";
 import { scaledFont, screenRemote } from "./remote";
@@ -335,16 +335,20 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
       case "devices": {
         const rows: RightRow[] = devices()
           .slice(0, 6)
-          .map((dev) => ({
-            id: `dev-${dev.id}`,
-            label: dev.name,
-            value: dev.current ? say(w, KEY.settingsDeviceCurrent) : say(w, KEY.settingsDeviceRemove),
-            onActivate: () => {
-              if (dev.current) return;
-              setConfirmPick(1);
-              setConfirming({ kind: "remove_device", id: dev.id, name: dev.name });
-            },
-          }));
+          .map((dev) => {
+            const tag = dev.current ? ` · ${say(w, KEY.settingsDeviceCurrent)}` : "";
+            const seenText = momentWords(dev.last_seen_ms, seen().language, w[KEY.digits]);
+            return {
+              id: `dev-${dev.id}`,
+              label: `${dev.name} (${dev.class})${tag}`,
+              value: seenText,
+              onActivate: () => {
+                if (dev.current) return;
+                setConfirmPick(1);
+                setConfirming({ kind: "remove_device", id: dev.id, name: dev.name });
+              },
+            };
+          });
         if (devices().some((d) => !d.current)) {
           rows.push({
             id: "sign_out_others",

@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+#include "days.h"
+
 namespace streams::notifications {
 namespace {
 
@@ -24,6 +26,10 @@ Notice Notice::markRead() const {
     Notice copy = *this;
     copy.unread = false;
     return copy;
+}
+
+std::string Notice::dayWords(const std::string &language, const std::string &digits) const {
+    return streams::days::dayWords(day, language, digits);
 }
 
 const Notice *Notices::at(int index) const {
@@ -111,16 +117,18 @@ bool Spot::wantsMore() const {
     return feed_.more && at_ >= feed_.last() - Reach;
 }
 
-std::string Spot::says(const Words &words) const {
+std::string Spot::says(const Words &words, const std::string &language) const {
     const Notice *notice = feed_.at(at_);
     if (notice == nullptr) {
         return sayBoth(streams::settings::lookup(words, "notifications.title"),
                        streams::settings::lookup(words, "notifications.empty"));
     }
     const std::string what = sayBoth(streams::settings::lookup(words, notice->kind), notice->name);
+    const std::string day_text =
+        notice->dayWords(language, streams::settings::lookup(words, "language.digits"));
     const std::string when =
-        sayBoth(notice->day, notice->unread ? streams::settings::lookup(words, "say.unread")
-                                            : std::string());
+        sayBoth(day_text, notice->unread ? streams::settings::lookup(words, "say.unread")
+                                         : std::string());
     return sayBoth(what, when);
 }
 

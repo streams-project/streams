@@ -163,7 +163,7 @@ public final class Ask {
      */
     public String comingWords(Words words) {
         String said = words.of("gate.coming");
-        String day = Days.dayWords(title.day);
+        String day = Days.comingDayWords(title.day);
         if (said.isEmpty() || day.isEmpty()) {
             return "";
         }

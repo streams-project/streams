@@ -166,8 +166,12 @@ public class AskTest {
      */
     @Test
     public void when_it_arrives_is_filled_in_the_way_every_other_counted_word_is() {
-        // The day as a viewer reads it, never the wire's 2026-12-25 (Days.kt).
-        assertEquals("Coming on ⁨25 December 2026⁩", new Ask(DUNE).comingWords(words()));
+        // Coming soon omits the year within 11 months and adds it beyond 11 months (Days.kt).
+        assertEquals("Coming on ⁨25 December⁩", new Ask(DUNE).comingWords(words()));
+        Coming far = new Coming("movie:8", "Dune", "", "2030-12-25", false);
+        assertEquals("Coming on ⁨25 December 2030⁩", new Ask(far).comingWords(words()));
+        Coming bad = new Coming("movie:9", "Dune", "", "2026-13-45", false);
+        assertEquals("", new Ask(bad).comingWords(words()));
     }
 
     @Test
@@ -186,9 +190,9 @@ public class AskTest {
     @Test
     public void a_reader_is_handed_the_title_when_it_arrives_and_the_line_the_remote_is_on() {
         Ask ask = new Ask(DUNE);
-        assertEquals("Dune\nComing on ⁨25 December 2026⁩\nCancel", ask.says(words()));
+        assertEquals("Dune\nComing on ⁨25 December⁩\nCancel", ask.says(words()));
         ask.press(Word.UP);
-        assertEquals("Dune\nComing on ⁨25 December 2026⁩\nRemind Me", ask.says(words()));
+        assertEquals("Dune\nComing on ⁨25 December⁩\nRemind Me", ask.says(words()));
     }
 
     @Test
@@ -196,7 +200,7 @@ public class AskTest {
         Ask ask = new Ask(DUNE);
         ask.press(Word.UP);
         ask.arrived(ask.title().turned(true));
-        assertEquals("Dune\nComing on ⁨25 December 2026⁩\nReminder Set", ask.says(words()));
+        assertEquals("Dune\nComing on ⁨25 December⁩\nReminder Set", ask.says(words()));
         assertEquals("and the focus did not move under the viewer's hand", Ask.TURN, ask.at());
     }
 }

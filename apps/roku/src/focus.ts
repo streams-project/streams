@@ -11,7 +11,7 @@
 // (`notes/187-tv-navigation-per-page-2026-11-08.md:16-19`, and its row "Browse" at line 44).
 
 import type { GateLine, NavItem, Profile, Screen, Section, Tile, TitleKey } from "./contract";
-import { KEY, fill, number as formatNumber, say } from "./words";
+import { KEY, comingDayWords, fill, number as formatNumber, say, type CalendarParts } from "./words";
 import type { Word } from "./keys";
 import { REACH } from "./numbers";
 
@@ -1013,11 +1013,13 @@ export const PROFILE_MENU_LAYOUT = {
   y: 14,
 } as const;
 
-/** Formats a server `GateLine` into localized text without raw placeholders. */
+/** Formats a server `GateLine` into localized text without raw placeholders or raw dates. */
 export function gateLineText(
   line: GateLine | undefined,
   titleKey: string,
   words: Record<string, string>,
+  language = "en",
+  today?: CalendarParts,
 ): string {
   if (line === undefined) return "";
   const digits = words[KEY.digits] ?? "latn";
@@ -1030,12 +1032,19 @@ export function gateLineText(
             formatNumber(line.rank, digits),
           )
         : "";
-    case "coming":
-      return line.date !== undefined
-        ? fill(say(words, KEY.gateComing), "date", line.date)
-        : "";
-    case "seasons_coming":
-      return say(words, KEY.gateSeasonsComing);
+    case "coming": {
+      const formatted = comingDayWords(line.date, language, digits, today);
+      if (formatted === "") return "";
+      const pattern = say(words, KEY.gateComing);
+      return pattern === "" ? "" : fill(pattern, "date", formatted);
+    }
+    case "seasons_coming": {
+      const pattern = say(words, KEY.gateSeasonsComing);
+      if (pattern === "") return "";
+      if (!pattern.includes("{date}")) return pattern;
+      const formatted = comingDayWords(line.date, language, digits, today);
+      return formatted === "" ? "" : fill(pattern, "date", formatted);
+    }
     default:
       return "";
   }

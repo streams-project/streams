@@ -125,7 +125,7 @@ export function Gate(props: { shell: Shell; pictures?: Pictures | undefined }) {
     const entry = currentGateEntry();
     const tile = perProfile ?? entry?.tile ?? null;
     if (tile === null) return null;
-    const line = gateLineText(entry?.line, tile.title, seen().words);
+    const line = gateLineText(entry?.line, tile.title, seen().words, seen().language);
     return { tile, line };
   };
 
