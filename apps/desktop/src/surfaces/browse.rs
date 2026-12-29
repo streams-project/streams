@@ -466,8 +466,8 @@ fn bar(surface: &Surface, scene: &mut Scene) {
                 17.0,
                 17.0,
             );
-            scene.add(Part::plate(dot, Ink::Join, Corner::ChipEnd));
-            scene.add(Part::words(dot, Ink::JoinText, badge, 10.0, 700).middle());
+            scene.add(Part::plate(dot, Ink::Accent, Corner::ChipEnd));
+            scene.add(Part::words(dot, Ink::AccentText, badge, 10.0, 700).middle());
         }
         right_cursor = bx - util_gap;
     }
@@ -2586,5 +2586,52 @@ mod tests {
         surface.point(narrow, Some((spot.rect.x + 9.0, spot.rect.y + 9.0)));
         surface.tick(Instant::now() + Duration::from_secs(1));
         assert!(surface.draw(narrow).overs.is_empty());
+    }
+
+    #[test]
+    fn the_bell_unread_count_uses_the_accent_color() {
+        use super::super::scene::Ink;
+        use contract::account::Profile;
+        use contract::core_msg::{SessionState, SessionView};
+
+        let mut surface = browsing();
+        surface.session = Some(SessionView {
+            state: SessionState::SignedIn,
+            user_id: None,
+            email: Some("viewer@streams.test".into()),
+            expires_at_ms: None,
+            profile: Some("p1".into()),
+            scope: None,
+            ended: None,
+        });
+        surface.profiles = vec![Profile {
+            id: "p1".into(),
+            name: "Nora".into(),
+            avatar: None,
+            kids: false,
+            has_pin: false,
+            main: true,
+            language: None,
+        }];
+        surface.unread_notifications = 12;
+
+        let scene = surface.draw(Window::new(1440.0, 900.0));
+        let label_part = scene
+            .parts
+            .iter()
+            .find(|p| matches!(&p.mark, Mark::Words { text, .. } if text == "9+"))
+            .expect("bell badge 9+ should be drawn");
+        assert_eq!(label_part.ink, Ink::AccentText);
+        let plate_part = scene
+            .parts
+            .iter()
+            .find(|p| {
+                matches!(p.mark, Mark::Plate)
+                    && (p.rect.x - label_part.rect.x).abs() < 0.01
+                    && (p.rect.y - label_part.rect.y).abs() < 0.01
+                    && (p.rect.wide - 17.0).abs() < 0.01
+            })
+            .expect("bell badge plate should be drawn behind 9+");
+        assert_eq!(plate_part.ink, Ink::Accent);
     }
 }

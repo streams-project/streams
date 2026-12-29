@@ -1279,6 +1279,15 @@ final class MacTests: XCTestCase {
         XCTAssertTrue(src.contains(".scrollIndicators(.never)"), "MacNotifications must hide scrollbars to match Web and Desktop")
     }
 
+    func testBellUnreadCountUsesAccentColor() throws {
+        XCTAssertEqual(macBellBadgeColor, Accent)
+        let webCss = try String(
+            contentsOf: Self.repoRoot().appendingPathComponent("apps/web/style.css"),
+            encoding: .utf8
+        )
+        XCTAssertTrue(webCss.contains("background: var(--accent); color: var(--accent-text);"))
+    }
+
     @MainActor
     func testASwitchTurnsWhenItIsClicked() async throws {
         final class Held: ObservableObject { @Published var on = false }

@@ -422,7 +422,7 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
                             .foregroundStyle(.white)
                             .padding(.horizontal, 4)
                             .frame(minWidth: 17, minHeight: 17)
-                            .background(Join, in: MacRounded(Corner.chipEnd))
+                            .background(macBellBadgeColor, in: MacRounded(Corner.chipEnd))
                             .offset(x: 2, y: -1)
                     }
                 }
@@ -435,6 +435,9 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
         .accessibilityIdentifier(id)
     }
 }
+
+/// The bell's unread count uses the brand accent role, matching Web and Desktop.
+let macBellBadgeColor = Accent
 
 /// Where the capsule stands and how wide each place in it is: in the middle of the window, or as near
 /// it as the brand and the viewer's controls leave, and squeezed only when the room runs out. The
